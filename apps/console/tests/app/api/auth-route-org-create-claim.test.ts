@@ -24,6 +24,12 @@ vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: vi.fn(() => ({ org
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(async () => ({ orgId: "org-1" })) }));
 vi.mock("@/lib/authz/grants", () => ({ ensureMemberGrant: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: () => mocks.db }));
+// The per-account create ceiling (#8080) has its own tests (auth-route-org-create-limit.test.ts); here
+// it lets every create through, so only the paid-setup claim is counted on the queued database.
+vi.mock("@/lib/auth/owner", () => ({ findOwnerScope: vi.fn(async () => ({ userId: "user-1", sessionId: "s-1" })) }));
+vi.mock("@/lib/abuse/org-create-limit", () => ({
+	runLimitedOrgCreate: (_userId: string | null, run: () => Promise<Response>) => run(),
+}));
 vi.mock("better-auth/next-js", () => ({
 	toNextJsHandler: vi.fn(() => ({ GET: vi.fn(), POST: mocks.post })),
 }));
