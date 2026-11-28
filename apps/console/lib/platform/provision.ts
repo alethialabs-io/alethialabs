@@ -277,13 +277,16 @@ export async function setOrgPlan(input: SetOrgPlanInput, tx?: Tx): Promise<void>
 
 	const periodEnd = input.periodEnd ?? null;
 	if (input.plan !== undefined && input.status !== undefined) {
-		await upsertOrgBilling({
+		const write = {
 			organizationId: input.orgId,
 			plan: input.plan,
 			status: input.status,
 			seats: input.seats ?? null,
 			currentPeriodEnd: periodEnd,
-		}, tx);
+		};
+		// The transaction is passed only when there is one, so the pool path calls the writer exactly
+		// as it always has.
+		await (tx ? upsertOrgBilling(write, tx) : upsertOrgBilling(write));
 	}
 	if (input.ai) {
 		await writeOffStripeAiTier(input.orgId, input.ai, periodEnd, input.plan !== undefined, tx);
