@@ -52,6 +52,7 @@ export * from "./paddle-transaction";
 export * from "./usage-charge";
 export * from "./factura";
 export * from "./early-access";
+export * from "./plan-gifts";
 export * from "./teams";
 export * from "./sso";
 export * from "./alerts";
