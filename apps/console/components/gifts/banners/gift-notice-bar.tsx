@@ -14,7 +14,6 @@ import { AlethiaMark } from "@repo/brand/lockup";
 import { X } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
 import { cn } from "@repo/ui/utils";
 import type { GiftNotice } from "@/lib/gifts/banner";
 import { globalHref } from "@/lib/routing";
@@ -113,12 +112,11 @@ export function GiftNoticeBar({ notice, orgSlug }: { notice: GiftNotice | null; 
 	}
 
 	if (notice.kind === "ending") {
+		// Keep Pro (#8019) opens Billing with the Keep Pro dialog (`?keep=pro`).
 		const keep = notice.canKeep ? (
-			<DisabledReason reason={NOTICE.keepUnavailable(noticeDay(notice.endsAt))}>
-				<Button size="sm" disabled>
-					{NOTICE.keepPro}
-				</Button>
-			</DisabledReason>
+			<Button size="sm" nativeButton={false} render={<a href={keepHref(orgSlug)} />}>
+				{NOTICE.keepPro}
+			</Button>
 		) : (
 			<span className="text-ui-sm text-text-tertiary">{NOTICE.askOwner}</span>
 		);

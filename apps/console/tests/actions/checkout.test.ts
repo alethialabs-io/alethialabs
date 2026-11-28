@@ -44,6 +44,7 @@ const h = vi.hoisted(() => {
 		resumeSubscription: vi.fn(),
 		changeSubscriptionPlan: vi.fn(),
 		createBillingPortalSession: vi.fn(),
+		giftHeldProEnd: vi.fn(),
 	};
 });
 
@@ -77,6 +78,7 @@ vi.mock("@/lib/billing/purchase-lock", () => ({
 	withPurchaseLock: async (_key: string, fn: () => Promise<unknown>) => ({ acquired: true, value: await fn() }),
 }));
 vi.mock("@/lib/billing/seats", () => ({ countBillableSeats: async () => 3 }));
+vi.mock("@/lib/gifts/keep-pro", () => ({ giftHeldProEnd: h.giftHeldProEnd }));
 vi.mock("@/lib/billing/ai-plan", () => ({ resolveAiTier: h.resolveAiTier }));
 vi.mock("@/lib/billing/paddle/config", () => ({
 	getPaddleConfig: () => ({ appUrl: "https://console.example.invalid" }),
@@ -175,6 +177,7 @@ beforeEach(() => {
 	h.prepareMorOrder.mockResolvedValue(ORDER);
 	h.recordPaidOrder.mockResolvedValue("33333333-3333-4333-8333-333333333333");
 	h.resolveAiTier.mockResolvedValue("ai_plus");
+	h.giftHeldProEnd.mockResolvedValue(null);
 });
 
 describe("startCheckout — routing", () => {
@@ -260,6 +263,29 @@ describe("startCheckout — Paddle", () => {
 		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing" }));
 		const trial = await startCheckout({ item: { kind: "plan", plan: "team" } });
 		expect(trial).toMatchObject({ ok: true, data: { provider: "paddle" } });
+	});
+
+	it("keeps Pro for a gift-held org: Pro with the first charge on the gift's end, not a contract refusal (#8019)", async () => {
+		const giftEnd = new Date("2027-02-28T09:30:00.000Z");
+		const gifted = row({ plan: "team", status: "active", currentPeriodEnd: giftEnd });
+		h.getOrgBilling.mockResolvedValue(gifted);
+		h.giftHeldProEnd.mockResolvedValue(giftEnd);
+		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		expect(res).toMatchObject({ ok: true, data: { provider: "paddle", transactionId: "txn_01abc" } });
+		expect(h.giftHeldProEnd).toHaveBeenCalledWith(ORG, gifted);
+		expect(adapter.startPurchase).toHaveBeenCalledWith(
+			expect.objectContaining({ item: { kind: "plan", plan: "team", seats: 3, firstChargeAt: giftEnd } }),
+		);
+		// The same consents and order record as any purchase.
+		expect(h.assertGate).toHaveBeenCalled();
+		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "team", renewsAutomatically: true }));
+	});
+
+	it("still refuses Pro held by something other than a gift (a contract or Early Access grant)", async () => {
+		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "active", currentPeriodEnd: new Date("2027-06-01T00:00:00Z") }));
+		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		expect(res).toMatchObject({ ok: false, error: { kind: "conflict", message: expect.stringContaining("contract") } });
+		expect(adapter.startPurchase).not.toHaveBeenCalled();
 	});
 
 	it("sells a credit pack as a one-time purchase only on a paid AI tier (O6)", async () => {

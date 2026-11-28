@@ -9,7 +9,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+	catalogItemForLinePrice,
 	catalogItemForPrice,
+	DEFERRED_PRICE_MARKER,
 	normalizePaddleEvent,
 	PaddlePayloadError,
 	paddleStatusToBillingStatus,
@@ -323,5 +325,30 @@ describe("unhandled event types", () => {
 	it("are ignored without their data being parsed", () => {
 		const ev = normalize(envelope("customer.updated", { anything: true }));
 		expect(ev).toMatchObject({ kind: "ignored", eventType: "customer.updated", organizationId: null });
+	});
+});
+
+describe("the deferred-start Pro line (#8019, keep Pro while a gift runs)", () => {
+	const deferred = { id: "pri_01noncatalog", custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_TEAM } };
+
+	it("is Pro only when its price's custom_data names the configured Pro price", () => {
+		expect(catalogItemForLinePrice(deferred, CATALOG)).toEqual({ slot: "plan", plan: "team" });
+		expect(catalogItemForLinePrice({ id: PRICE_TEAM }, CATALOG)).toEqual({ slot: "plan", plan: "team" });
+		// Naming another configured price, a stranger price, or no marker at all buys nothing.
+		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_ENTERPRISE } }, CATALOG)).toBeNull();
+		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: { [DEFERRED_PRICE_MARKER]: "pri_stranger" } }, CATALOG)).toBeNull();
+		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: { other: PRICE_TEAM } }, CATALOG)).toBeNull();
+		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: "junk" }, CATALOG)).toBeNull();
+		expect(catalogItemForLinePrice({ id: "pri_x" }, CATALOG)).toBeNull();
+	});
+
+	it("normalizes a trialing subscription on it as Pro, with its seats and trial period", () => {
+		const event = normalize(
+			envelope(
+				"subscription.created",
+				subscriptionData({ status: "trialing", items: [{ quantity: 4, price: deferred }] }),
+			),
+		);
+		expect(event).toMatchObject({ kind: "subscription_upserted", slot: "plan", plan: "team", status: "trialing", seats: 4 });
 	});
 });
