@@ -936,14 +936,15 @@ export function AuthForm({ mode }: AuthFormProps) {
 			return;
 		}
 		const slug = ssoSlugFrom(values.slug);
-		const query = new URLSearchParams();
-		if (next) query.set("next", next);
 		// On an OAuth resume, the provider's signed query goes to the route, which puts it in the
 		// sign-in body as the auth client does for email and social sign-in (#8042). Without it the
 		// SSO sign-in lands in the console and the connecting app never hears back.
 		const oauthQuery = isOAuthResume ? signedOAuthQuery(window.location.search) : null;
-		if (oauthQuery) query.set("oauth_query", oauthQuery);
-		const search = query.toString() ? `?${query.toString()}` : "";
+		const params = [
+			next ? `next=${encodeURIComponent(next)}` : null,
+			oauthQuery ? `oauth_query=${encodeURIComponent(oauthQuery)}` : null,
+		].filter((p) => p !== null);
+		const search = params.length > 0 ? `?${params.join("&")}` : "";
 		// A full document load: `/sso/<slug>` is a route handler that redirects to the identity
 		// provider, which a client-side push cannot follow.
 		hardNavigate(`/sso/${encodeURIComponent(slug)}${search}`);
