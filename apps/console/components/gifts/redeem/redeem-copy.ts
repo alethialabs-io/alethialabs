@@ -45,6 +45,7 @@ export const REDEEM_SCREEN_REASONS = [
 	"person_has_paid",
 	"person_already_redeemed",
 	"org_on_enterprise",
+	"org_pays_for_pro",
 	"org_has_gift",
 	"open_ended_plan",
 	"billing_conflict",
@@ -152,7 +153,21 @@ export type OutcomeInput =
 	| { kind: "granted"; endsAt: string; replacesPass: boolean }
 	| { kind: "extended"; startsAt: string; endsAt: string; after: "gift" | "guest_pass" | "pro" }
 	| { kind: "renewal_deferred"; startsAt: string; endsAt: string }
-	| { kind: "blocked"; reason: "org_on_enterprise" | "org_has_gift" | "open_ended_plan" | "not_owner_or_admin"; until: string | null };
+	| {
+			kind: "blocked";
+			reason: "org_on_enterprise" | "org_pays_for_pro" | "org_has_gift" | "open_ended_plan" | "not_owner_or_admin";
+			until: string | null;
+	  };
+
+/**
+ * Why a gift or pass cannot go to an org that already pays for Pro (#8018): the renewal deferral that
+ * would turn it into credit is not built yet, so the person is pointed elsewhere, or at us.
+ */
+export function paysForProSentence(link: LinkKind, org: string): string {
+	return link === "gift"
+		? `${org} already pays for Pro. Use this gift on another organization, or ask us to apply it as credit.`
+		: `${org} already pays for Pro, so a guest pass can't go here.`;
+}
 
 /** What redeeming would do to `org`, in the chooser's words. */
 export function outcomeSentence(link: LinkKind, org: string, outcome: OutcomeInput): string {
@@ -172,6 +187,8 @@ export function outcomeSentence(link: LinkKind, org: string, outcome: OutcomeInp
 			switch (outcome.reason) {
 				case "org_on_enterprise":
 					return `${org} is on Enterprise, which already includes Pro. For anything about its plan, ask your Alethia contact.`;
+				case "org_pays_for_pro":
+					return paysForProSentence(link, org);
 				case "org_has_gift":
 					return outcome.until
 						? `${org} is on a gift until ${day(outcome.until)}, so a guest pass can't go here.`
@@ -400,6 +417,18 @@ export function refusalScreen(reason: RedeemScreenReason, ctx: RefusalContext): 
 				"You can't redeem a gift you created",
 				"Send the link to the person it's for. It hasn't been used up.",
 				[{ label: CHOOSE.goToAlethia, to: "dashboard" }],
+			);
+		case "org_pays_for_pro":
+			return screen(
+				`${orgName} already pays for Pro`,
+				gift
+					? "Use this gift on another organization, or ask us to apply it as credit. It hasn't been used up."
+					: `A guest pass can't go to an organization that pays for Pro. ${notUsedUp(ctx)}`,
+				[
+					...chooseAgain(ctx),
+					...(gift ? [{ label: "Ask us to apply it as credit", to: "support" as const }] : []),
+					{ label: DONE.goTo(orgName), to: "org", slug: ctx.org?.slug ?? null },
+				],
 			);
 		case "org_has_gift":
 			return screen(

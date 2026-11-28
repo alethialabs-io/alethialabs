@@ -73,9 +73,9 @@ describe("choiceOutcome", () => {
 		});
 	});
 
-	it("defers a paid Pro renewal", () => {
+	it("blocks an org that pays for Pro: the renewal deferral is not built yet (#8018)", () => {
 		const paid = row({ plan: "team", status: "active", stripeSubscriptionId: "sub_1", currentPeriodEnd: IN_30 });
-		expect(choiceOutcome(paid, GIFT, null, true, NOW).kind).toBe("renewal_deferred");
+		expect(choiceOutcome(paid, GIFT, null, true, NOW)).toEqual({ kind: "blocked", reason: "org_pays_for_pro", until: null });
 	});
 
 	it("blocks what the server refuses, and roles that cannot redeem", () => {

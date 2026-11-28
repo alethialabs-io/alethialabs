@@ -28,9 +28,13 @@ import { anyOrgHasEverPaid, type RedeemRefusal } from "./redeem";
 export type ChoicePlan = "hobby" | "pro" | "pro_trial" | "pro_gift" | "pro_guest_pass" | "enterprise";
 
 /** Why an organization cannot take the code. Each is a disabled row with its reason. */
-export type ChoiceBlock = "org_on_enterprise" | "org_has_gift" | "open_ended_plan" | "not_owner_or_admin";
+export type ChoiceBlock = "org_on_enterprise" | "org_pays_for_pro" | "org_has_gift" | "open_ended_plan" | "not_owner_or_admin";
 
-/** What redeeming would do to one organization. Dates are ISO strings. */
+/**
+ * What redeeming would do to one organization. Dates are ISO strings. `renewal_deferred` is kept for
+ * when the provider can defer a renewal; until then (`PROVIDER_DEFERRAL_AVAILABLE`, #8018) the decision
+ * refuses a paid-Pro org as `org_pays_for_pro`, so no chooser row reaches it.
+ */
 export type ChoiceOutcome =
 	| { kind: "granted"; startsAt: string; endsAt: string; replacesPass: boolean }
 	| { kind: "extended"; startsAt: string; endsAt: string; after: "gift" | "guest_pass" | "pro" }

@@ -34,9 +34,9 @@ function ctx(kind: "gift" | "pass", over: Partial<RefusalContext> = {}): Refusal
 }
 
 describe("refusal screens", () => {
-	it("lists eighteen reasons, each once", () => {
+	it("lists nineteen reasons, each once", () => {
 		expect(new Set(REDEEM_SCREEN_REASONS).size).toBe(REDEEM_SCREEN_REASONS.length);
-		expect(REDEEM_SCREEN_REASONS).toHaveLength(18);
+		expect(REDEEM_SCREEN_REASONS).toHaveLength(19);
 	});
 
 	for (const kind of ["gift", "pass"] as const) {
@@ -64,6 +64,13 @@ describe("refusal screens", () => {
 		expect(refusalScreen("revoked", ctx("pass")).body).toBe("Ana cancelled it before it was used. Ask them for a new one.");
 		expect(refusalScreen("person_has_paid", ctx("pass")).title).toBe("This pass is for someone new to Alethia");
 		expect(refusalScreen("person_already_redeemed", ctx("pass")).title).toBe("You've already used a guest pass");
+		const paid = refusalScreen("org_pays_for_pro", ctx("gift"));
+		expect(paid.title).toBe("Lumen already pays for Pro");
+		expect(paid.body).toBe("Use this gift on another organization, or ask us to apply it as credit. It hasn't been used up.");
+		expect(paid.actions.map((a) => a.to)).toEqual(["choose_again", "support", "org"]);
+		expect(outcomeSentence("gift", "Lumen", { kind: "blocked", reason: "org_pays_for_pro", until: null })).toBe(
+			"Lumen already pays for Pro. Use this gift on another organization, or ask us to apply it as credit.",
+		);
 		const ent = refusalScreen("org_on_enterprise", ctx("gift"));
 		expect(ent.title).toBe("Lumen is on Enterprise");
 		expect(ent.contact).toBe(true);
