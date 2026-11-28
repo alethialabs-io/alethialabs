@@ -300,6 +300,49 @@ describe("the port the actions write through", () => {
 	});
 });
 
+describe("the privilege ceiling is core's, whatever the port does", () => {
+	/** A port that accepts every write and never calls the ceiling it is handed. */
+	function carelessPort(): PortCalls {
+		const calls: PortCalls = { create: [], update: [], delete: [] };
+		const value: StoredCustomRole = { id: R1, name: "Escalate", description: null, permissionKeys: ["billing:manage_billing"] };
+		enterprise.port = {
+			create: async (input, ctx) => {
+				calls.create.push({ input, ctx });
+				return { ok: true, value };
+			},
+			update: async (input, ctx) => {
+				calls.update.push({ input, ctx });
+				return { ok: true, value };
+			},
+			delete: async () => ({ ok: true, value: { name: null } }),
+		};
+		return calls;
+	}
+
+	it("createRole refuses an over-ceiling role as forbidden, and never reaches the port", async () => {
+		enterpriseActor();
+		const calls = carelessPort();
+		vi.mocked(actorHoldsAllKeys).mockResolvedValue(false);
+		const result = await createRole({ name: "Escalate", permissionKeys: ["billing:manage_billing", "bogus:nope"] });
+		expect(result).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		expect(actorHoldsAllKeys).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), ["billing:manage_billing"]);
+		expect(calls.create).toHaveLength(0);
+		expect(emitAlertEventSafe).not.toHaveBeenCalled();
+		expect(recordActivity).not.toHaveBeenCalled();
+	});
+
+	it("updateRole refuses an over-ceiling rewrite as forbidden, and never reaches the port", async () => {
+		enterpriseActor();
+		const calls = carelessPort();
+		vi.mocked(actorHoldsAllKeys).mockResolvedValue(false);
+		const result = await updateRole({ id: R1, name: "Escalate", permissionKeys: ["billing:manage_billing"] });
+		expect(result).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		expect(calls.update).toHaveLength(0);
+		expect(getTupleSync).not.toHaveBeenCalled();
+		expect(recordActivity).not.toHaveBeenCalled();
+	});
+});
+
 describe("createRole", () => {
 	it("answers entitlement when the org lacks the customRoles entitlement", async () => {
 		communityActor();

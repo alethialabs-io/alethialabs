@@ -10,7 +10,8 @@
 // roles port (`CustomRolesPort`, reached through `getCustomRolesPort` in lib/enterprise.ts), whose
 // every operation decides the `customRoles` entitlement inside the ee/ engine. What stays here is
 // core's: the `manage_members` PDP check, the permission registry the keys are filtered to, the
-// privilege ceiling, the tuple resync, and the alert and Activity records. Evaluating a role that
+// privilege ceiling (enforced here before the port is called, and handed to the port as well), the
+// tuple resync, and the alert and Activity records. Evaluating a role that
 // exists is the PDP's and is not touched by any of this.
 
 import type { CustomRolesPort, CustomRolesPortContext, PortResult } from "@alethia/enterprise-api";
@@ -102,6 +103,22 @@ function portContext(actor: Actor, reason: string): CustomRolesPortContext {
 	};
 }
 
+/** Keep only known, de-duplicated permission keys: the registry's filter, applied in core. */
+function sanitize(keys: readonly string[]): string[] {
+	return [...new Set(keys.filter((k) => VALID_KEYS.has(k)))];
+}
+
+/**
+ * The privilege ceiling, enforced in core before the port is called: a safety invariant does not
+ * depend on the engine remembering to apply it. The port applies it again through
+ * {@link portContext} as defence in depth.
+ */
+async function enforceCeiling(actor: Actor, permissionKeys: readonly string[], reason: string): Promise<void> {
+	if (!(await actorHoldsAllKeys(actor, sanitize(permissionKeys)))) {
+		throw new ForbiddenError("manage_members", { type: "member" }, reason);
+	}
+}
+
 /** The value of a port result, or the port's refusal thrown as the action's. */
 function unwrap<T>(result: PortResult<T>): T {
 	if (result.ok) return result.value;
@@ -142,6 +159,7 @@ async function insertRole(
 	description?: string,
 ): Promise<CustomRole> {
 	const { actor, port } = await requireCustomRoles();
+	await enforceCeiling(actor, permissionKeys, "role_exceeds_author_privilege");
 	const created = unwrap(
 		await port.create(
 			{ organizationId: actor.orgId, name, description, permissionKeys },
@@ -186,8 +204,11 @@ async function rewriteRole(
 	description?: string,
 ): Promise<void> {
 	const { actor, port } = await requireCustomRoles();
-	// The port holds the new key set to the editor's own permissions before it looks the role up,
-	// and answers not-found for anything but one of this org's roles that is not built in.
+	// The load-bearing half of the ceiling: a role is a MUTABLE bundle, so without it an admin could
+	// self-grant an empty role (ceiling passes vacuously) then rewrite it here to add billing/owner.
+	// Checked in core before the role is looked up, as before; the port checks it again, then
+	// answers not-found for anything but one of this org's roles that is not built in.
+	await enforceCeiling(actor, permissionKeys, "role_exceeds_editor_privilege");
 	unwrap(
 		await port.update(
 			{ organizationId: actor.orgId, roleId: id, name, description, permissionKeys },
