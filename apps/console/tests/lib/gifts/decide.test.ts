@@ -8,7 +8,7 @@
 // the term over the org's own plan.
 
 import { describe, expect, it } from "vitest";
-import { type CreditBillingRow, decideCredit, hasLivePlan } from "@/lib/gifts/decide";
+import { type CreditBillingRow, type CreditRequest, decideCredit, hasLivePlan, type RunningCredit } from "@/lib/gifts/decide";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-12-01T00:00:00.000Z");
@@ -30,8 +30,14 @@ function row(over: Partial<CreditBillingRow> = {}): CreditBillingRow {
 	};
 }
 
-const PRO_30 = { plan: "team" as const, termDays: 30, seats: 5 };
-const ENT_90 = { plan: "enterprise" as const, termDays: 90, seats: null };
+const PRO_30: CreditRequest = { plan: "team", termDays: 30, seats: 5, source: "gift" };
+const ENT_90: CreditRequest = { plan: "enterprise", termDays: 90, seats: null, source: "gift" };
+/** A running own-layer credit. */
+function run(source: RunningCredit["source"], endsAt: Date, tailPlan: RunningCredit["tailPlan"]): RunningCredit {
+	return { source, endsAt, tailPlan };
+}
+
+const PASS: CreditRequest = { plan: "team", termDays: 14, seats: null, source: "guest_pass" };
 
 describe("decideCredit — no live plan", () => {
 	it("grants the plan for the term from now, with its seats, when there is no row", () => {
@@ -41,6 +47,7 @@ describe("decideCredit — no live plan", () => {
 			seats: 5,
 			startsAt: NOW,
 			endsAt: at(30),
+			replacesPass: false,
 		});
 	});
 
@@ -127,5 +134,53 @@ describe("decideCredit — a higher plan (up for the term, then back)", () => {
 	it("an expired overlay is not continued", () => {
 		const stale = row({ plan: "team", status: "active", currentPeriodEnd: at(20), giftPlan: "enterprise", giftPlanEndsAt: at(-2) });
 		expect(decideCredit(stale, ENT_90, NOW)).toMatchObject({ mode: "upgraded", startsAt: NOW });
+	});
+});
+
+describe("decideCredit — stacking (round 2)", () => {
+	const gifted = row({ plan: "team", status: "active", currentPeriodEnd: at(20) });
+
+	it("a second Pro gift on a running Pro gift queues by moving the end", () => {
+		const running = run("gift", at(20), "team");
+		expect(decideCredit(gifted, PRO_30, NOW, running)).toEqual({ mode: "extended", plan: "team", startsAt: at(20), endsAt: at(50) });
+	});
+
+	it("an Enterprise gift on a running Pro gift queues rather than upgrading now", () => {
+		const running = run("gift", at(20), "team");
+		expect(decideCredit(gifted, ENT_90, NOW, running)).toEqual({
+			mode: "queued",
+			plan: "enterprise",
+			seats: null,
+			startsAt: at(20),
+			endsAt: at(110),
+		});
+	});
+
+	it("a Pro gift behind a queued Enterprise gift queues behind the tail, not as an extension", () => {
+		const running = run("gift", at(110), "enterprise");
+		expect(decideCredit(gifted, PRO_30, NOW, running)).toMatchObject({ mode: "queued", startsAt: at(110), endsAt: at(140) });
+	});
+
+	it("a gift redeemed while a guest pass runs replaces the pass from today", () => {
+		const running = run("guest_pass", at(9), "team");
+		expect(decideCredit(gifted, ENT_90, NOW, running)).toEqual({
+			mode: "granted",
+			plan: "enterprise",
+			seats: null,
+			startsAt: NOW,
+			endsAt: at(90),
+			replacesPass: true,
+		});
+	});
+
+	it("a pass redeemed while a gift runs queues behind it", () => {
+		const running = run("gift", at(20), "team");
+		expect(decideCredit(gifted, PASS, NOW, running)).toMatchObject({ mode: "extended", startsAt: at(20), endsAt: at(34) });
+	});
+
+	it("running credit is ignored once the org pays a provider subscription", () => {
+		const paid = row({ plan: "team", status: "active", stripeSubscriptionId: "sub_s", currentPeriodEnd: at(20) });
+		const running = run("guest_pass", at(9), "team");
+		expect(decideCredit(paid, PRO_30, NOW, running).mode).toBe("renewal_deferred");
 	});
 });

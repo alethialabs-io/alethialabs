@@ -26,6 +26,7 @@ function credit(over: Partial<PlanCredit> = {}): PlanCredit {
 		plan: "team",
 		mode: "granted",
 		termDays: 14,
+		seats: null,
 		startsAt: new Date(NOW.getTime() - 7 * DAY),
 		endsAt: new Date(NOW.getTime() + 7 * DAY),
 		providerDeferral: "not_needed",
@@ -47,6 +48,7 @@ describe("noticePayload / noticeKey", () => {
 	it("carries what a template needs, and says where the org falls to", () => {
 		expect(noticePayload("ending_7d", credit())).toEqual({
 			kind: "credit_ending",
+			audience: "owners_and_billing_admins",
 			leadDays: 7,
 			creditId: "c-1",
 			source: "guest_pass",
@@ -57,6 +59,7 @@ describe("noticePayload / noticeKey", () => {
 		});
 		expect(noticePayload("ended", credit({ mode: "upgraded" }))).toMatchObject({ kind: "credit_ended", fallsTo: "own_plan" });
 		expect(fallbackOf("extended")).toBe("hobby");
+		expect(fallbackOf("queued")).toBe("hobby");
 		expect(fallbackOf("renewal_deferred")).toBe("own_plan");
 	});
 
@@ -75,10 +78,10 @@ describe("guest-pass allowance helpers", () => {
 	});
 
 	it("counts a live provider subscription and an Enterprise contract as paying — never a trial or a gift", () => {
-		const base = {
-			plan: "team" as const,
-			status: "active" as const,
-			billingProvider: "paddle" as const,
+		const base: Parameters<typeof isPayingRow>[0] & object = {
+			plan: "team",
+			status: "active",
+			billingProvider: "paddle",
 			currentPeriodStart: NOW,
 			currentPeriodEnd: new Date(NOW.getTime() + 20 * DAY),
 			stripeSubscriptionId: null,
@@ -86,10 +89,11 @@ describe("guest-pass allowance helpers", () => {
 		};
 		expect(isPayingRow(base, false, NOW)).toBe(true);
 		expect(isPayingRow({ ...base, status: "trialing" }, false, NOW)).toBe(false);
-		const contract = { ...base, plan: "enterprise" as const, billingProvider: null, paddleSubscriptionId: null };
+		const contract: typeof base = { ...base, plan: "enterprise", billingProvider: null, paddleSubscriptionId: null };
 		expect(isPayingRow(contract, false, NOW)).toBe(true);
 		expect(isPayingRow(contract, true, NOW)).toBe(false);
-		expect(isPayingRow({ ...contract, plan: "team" as const }, false, NOW)).toBe(false);
+		const proContract: typeof base = { ...contract, plan: "team" };
+		expect(isPayingRow(proContract, false, NOW)).toBe(false);
 		expect(isPayingRow(null, false, NOW)).toBe(false);
 	});
 });

@@ -118,6 +118,8 @@ const teamRow: OrganizationBilling = {
 	welcomedAt: null,
 	trialEndingNoticeFor: null,
 	trialEndedNoticeFor: null,
+	giftPlan: null,
+	giftPlanEndsAt: null,
 	createdAt: new Date(0),
 	updatedAt: new Date(0),
 };
