@@ -28,7 +28,7 @@ import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import type { GiftCodeStatus } from "@/lib/db/schema/plan-gifts";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { GUEST_PASSES_PER_MONTH, PASS_ISSUES_PER_HOUR } from "./constants";
+import { CODE_TTL_DAYS, DAY_MS, GUEST_PASSES_PER_MONTH, PASS_ISSUES_PER_HOUR } from "./constants";
 import { codeHash, generateCode, parseCode } from "./codes";
 
 /** A pass as its sender reads it: whether it was redeemed, and when — nothing about who. */
@@ -77,9 +77,12 @@ export function allowanceMonth(at: Date): string {
 	return `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** When a pass issued at `at` expires: the end of that calendar month (UTC), i.e. the next month's start. */
+/**
+ * When an unredeemed pass issued at `at` expires: `CODE_TTL_DAYS` (30) days after it was sent. The
+ * monthly allowance is separate — it resets each calendar month whatever the links' expiries.
+ */
 export function passExpiry(at: Date): Date {
-	return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
+	return new Date(at.getTime() + CODE_TTL_DAYS * DAY_MS);
 }
 
 /** The billing-row columns the paying test reads. */

@@ -81,9 +81,9 @@ describe("guest-pass allowance helpers", () => {
 		expect(allowanceMonth(new Date("2026-12-01T00:00:00.000Z"))).toBe("2026-12");
 	});
 
-	it("a pass link expires at the end of the calendar month it was given", () => {
-		expect(passExpiry(new Date("2026-12-10T12:00:00.000Z"))).toEqual(new Date("2027-01-01T00:00:00.000Z"));
-		expect(passExpiry(new Date("2026-02-28T23:59:00.000Z"))).toEqual(new Date("2026-03-01T00:00:00.000Z"));
+	it("a pass link expires 30 days after it is sent, across a month end", () => {
+		expect(passExpiry(new Date("2026-12-10T12:00:00.000Z"))).toEqual(new Date("2027-01-09T12:00:00.000Z"));
+		expect(passExpiry(new Date("2026-02-28T23:59:00.000Z"))).toEqual(new Date("2026-03-30T23:59:00.000Z"));
 	});
 
 	it("a staff-set gift expiry must be in the future and within a year", () => {

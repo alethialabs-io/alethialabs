@@ -8,9 +8,9 @@ import type { BillingPlan } from "@/lib/db/schema/enums";
 import type { GiftPlan } from "@/lib/db/schema/plan-gifts";
 
 /**
- * How long an unredeemed staff gift link stays redeemable by default, in days. Staff may set another
- * expiry, up to `MAX_CODE_TTL_DAYS`. A guest-pass link instead expires at the end of the calendar
- * month (UTC) it was issued in (lib/gifts/guest-passes.ts `passExpiry`).
+ * How long an unredeemed link stays redeemable, in days: a guest-pass link always, 30 days after it
+ * is sent (lib/gifts/guest-passes.ts `passExpiry`); a staff gift link by default, where staff may set
+ * another expiry up to `MAX_CODE_TTL_DAYS`.
  */
 export const CODE_TTL_DAYS = 30;
 
