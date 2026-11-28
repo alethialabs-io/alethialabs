@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getProjects } from "@/app/server/actions/projects";
 import { type CatalogCategory, CATEGORIES } from "@/lib/alerts/catalog";
 import { getPdp } from "@/lib/authz";
+import { type PlanLapse, readPlanLapse } from "@/lib/gifts/lapse";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorize } from "@/lib/authz/guard";
 import { ACTIONS, RESOURCES } from "@/lib/authz/registry";
@@ -46,8 +47,18 @@ export interface AlertsSettings {
 	alerting: boolean;
 	/** Whether PDP-sourced (authz.*) security events are unlocked (enterprise). */
 	advancedAlerting: boolean;
-	/** Whether the caller holds `manage_alerts` — drives create/edit/delete UI. */
+	/**
+	 * Whether the caller may create, edit and delete: `manage_alerts`, and not an org whose gifted
+	 * plan ended (then the hub is view-only for everyone, the owner included).
+	 */
 	canManage: boolean;
+	/** Whether `canManage: false` is the lapsed gift's (`manageReason` says "Read-only on Hobby"). */
+	readOnly?: boolean;
+	/**
+	 * The lapsed gift, when the org is below the plan gate because its gift ended (#8089): the hub
+	 * then renders view-only with the owner's strip instead of the upsell. Null otherwise.
+	 */
+	lapse?: PlanLapse | null;
 	encryptionConfigured: boolean;
 	/** The curated event catalog (categories → events) for the policy editor. */
 	categories: CatalogCategory[];
@@ -82,12 +93,19 @@ async function canManageAlerts(actor: Actor): Promise<boolean> {
 export async function readAlertsSettings(): Promise<AlertsSettings> {
 	const actor = await authorize("view_alerts", { type: "alert" });
 	const entitlements = getEntitlements(actor);
-	const canManage = await canManageAlerts(actor);
+	// Below the plan gate, an org whose gift ended keeps its policies on view (#8089).
+	const [allowed, lapse] = await Promise.all([
+		canManageAlerts(actor),
+		entitlements.alerting ? null : readPlanLapse(actor),
+	]);
+	const canManage = allowed && lapse === null;
 	const projectList = entitlements.alerting ? await getProjects().catch(() => []) : [];
 	return {
 		alerting: entitlements.alerting,
 		advancedAlerting: entitlements.advancedAlerting,
 		canManage,
+		readOnly: lapse !== null,
+		lapse,
 		encryptionConfigured: isCredEncryptionConfigured(),
 		categories: CATEGORIES,
 		conditionOptions: {

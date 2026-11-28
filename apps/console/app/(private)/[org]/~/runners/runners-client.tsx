@@ -22,6 +22,10 @@ import { lookup } from "@/lib/typed-object";
 import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { AddRunnerButton } from "@/components/runners/add-runner-button";
+import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
+import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
+import type { PlanLapse } from "@/lib/gifts/lapse";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -55,9 +59,12 @@ import { useMemo } from "react";
 /**
  * The runners page body, rendered only for a viewer the server has already found entitled
  * (`page.tsx` renders the upsell otherwise). `hosted` decides whether the Pools column exists: the
- * managed fleet is never shown to a hosted tenant.
+ * managed fleet is never shown to a hosted tenant. `lapse` is set when the org is below the plan gate
+ * because its gifted plan ended (#8089): the runners stay on view, read-only, under the owner's strip.
  */
-export function RunnersClient({ hosted }: { hosted: boolean }) {
+export function RunnersClient({ hosted, lapse = null }: { hosted: boolean; lapse?: PlanLapse | null }) {
+	const readOnly = lapse !== null;
+	const addReason = readOnly ? MANAGE_READ_ONLY_REASON : null;
 	// The console filter standard (#578), now end to end: zustand store → URL sync → debounced
 	// search → normalize → the TanStack key → the SERVER's filtered read. The narrowing and the
 	// facet tally used to happen in this component over the whole universe (#4890).
@@ -132,6 +139,10 @@ export function RunnersClient({ hosted }: { hosted: boolean }) {
 
 			{/* Right column — runners. */}
 			<div className="min-w-0 space-y-4" aria-busy={busy}>
+				{/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
+				{lapse !== null && !lapse.viewerReadOnly ? (
+					<ReadOnlyStrip body={NOTICE.readOnlyRunners} canRestore={lapse.canRestore} />
+				) : null}
 				{/* The section heading comes from the shared primitive, with no count: the list
 				    standard carries no list sizes (#7484); totals live only in the facet options. */}
 				{refused ? (
@@ -147,7 +158,7 @@ export function RunnersClient({ hosted }: { hosted: boolean }) {
 						<SectionHeading title="Runners" />
 
 						<RunnersToolbar
-							actions={<AddRunnerButton />}
+							actions={<AddRunnerButton disabledReason={addReason} />}
 							cloudOptions={facets.clouds}
 							regionOptions={facets.regions}
 							versionOptions={facets.versions}
@@ -169,7 +180,7 @@ export function RunnersClient({ hosted }: { hosted: boolean }) {
 						))}
 					</div>
 				) : firstRun ? (
-					<EmptyRunners />
+					<EmptyRunners disabledReason={addReason} />
 				) : rows.length === 0 ? (
 					<FilterEmpty noun="runners" onClear={resetFilters} className="py-12" />
 				) : (
@@ -186,6 +197,7 @@ export function RunnersClient({ hosted }: { hosted: boolean }) {
 									key={runner.id}
 									runner={runner}
 									initialAssignments={classMap[runner.id]}
+									readOnly={readOnly}
 								/>
 							))}
 						</div>
@@ -197,15 +209,15 @@ export function RunnersClient({ hosted }: { hosted: boolean }) {
 	);
 }
 
-/** First-run state when no runners exist at all. */
-function EmptyRunners() {
+/** First-run state when no runners exist at all. `disabledReason` closes its Add runner. */
+function EmptyRunners({ disabledReason }: { disabledReason: string | null }) {
 	return (
 		<EmptyState
 			icon={<Server />}
 			level={3}
 			title="No runners yet"
 			description="Runners execute provisioning jobs. Managed runners are operated and billed by Alethia; you can also deploy your own into a cloud account or register an existing one."
-			action={<AddRunnerButton />}
+			action={<AddRunnerButton disabledReason={disabledReason} />}
 			className="py-16"
 		/>
 	);

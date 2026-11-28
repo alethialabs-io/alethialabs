@@ -29,18 +29,13 @@ import { member, organizationBilling, planCredit } from "@/lib/db/schema";
 import { OWN_LAYER_MODES } from "@/lib/db/schema/plan-gifts";
 
 /**
- * Whether `userId` is read-only in `orgId` because its gifted plan ended. Call only for an org whose
- * entitlements resolved without `organizations` (Hobby's); the caller decides that.
+ * Whether the organization `orgId` is one whose gifted plan ended with nothing after it: an own-layer
+ * credit (a gift or a guest pass that held the plan) has ended, none is running, and the billing row
+ * carries no plan subscription. Who is looking does not matter here; `isGiftLapsedReadOnly` adds that.
+ * Call only for an org whose entitlements resolved without `organizations` (Hobby's).
  */
-export async function isGiftLapsedReadOnly(orgId: string, userId: string, now: Date = new Date()): Promise<boolean> {
+export async function isGiftLapsedOrg(orgId: string, now: Date = new Date()): Promise<boolean> {
 	const db = getServiceDb();
-	const [membership] = await db
-		.select({ role: member.role })
-		.from(member)
-		.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
-		.limit(1);
-	// Not a member: the PDP refuses them anyway. The owner is within Hobby's limit.
-	if (!membership || toPdpRole(membership.role) === "owner") return false;
 	const ownLayer = inArray(planCredit.mode, OWN_LAYER_MODES);
 	const [ended] = await db
 		.select({ id: planCredit.id })
@@ -67,4 +62,19 @@ export async function isGiftLapsedReadOnly(orgId: string, userId: string, now: D
 		)
 		.limit(1);
 	return subscribed === undefined;
+}
+
+/**
+ * Whether `userId` is read-only in `orgId` because its gifted plan ended. Call only for an org whose
+ * entitlements resolved without `organizations` (Hobby's); the caller decides that.
+ */
+export async function isGiftLapsedReadOnly(orgId: string, userId: string, now: Date = new Date()): Promise<boolean> {
+	const [membership] = await getServiceDb()
+		.select({ role: member.role })
+		.from(member)
+		.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
+		.limit(1);
+	// Not a member: the PDP refuses them anyway. The owner is within Hobby's limit.
+	if (!membership || toPdpRole(membership.role) === "owner") return false;
+	return isGiftLapsedOrg(orgId, now);
 }
