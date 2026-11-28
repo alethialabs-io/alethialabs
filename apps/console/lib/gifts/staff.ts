@@ -31,6 +31,12 @@ export const createGiftInput = z.object({
 	expiresAt: z.iso.datetime().optional(),
 	seats: z.number().int().positive().max(10_000).nullable().default(null),
 	note: z.string().trim().max(2000).nullable().default(null),
+	/**
+	 * Who the gift is for (#8095). When set, the gift-received email carries the link and the code to
+	 * this address once the gift exists. It is not stored: the code is the gift, and who it was
+	 * sent to is staff's to keep.
+	 */
+	recipientEmail: z.email().max(254).nullable().default(null),
 });
 
 /** The revoke request staff send. */
