@@ -281,11 +281,76 @@ export function openInBrowser(url) {
 	});
 }
 
-/** The page the browser shows after the redirect. It carries no code and no token. */
-function callbackPage(ok, message) {
-	const text = ok ? "Signed in. You can close this tab and return to the terminal." : `Sign-in failed: ${message}. Return to the terminal.`;
-	const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-	return `<!doctype html><meta charset="utf-8"><title>pnpm mcp:matrix</title><p>${escaped}</p>`;
+/** `text` with the five HTML-significant characters escaped, safe in element content and attributes. */
+export function escapeHtml(text) {
+	return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/**
+ * The `[ Alethia · LABS ]` lockup, inlined: the bracket paths, the dot and the two words of
+ * `AlethiaLockup` (packages/brand/src/lockup.tsx), with `.ah-mark`'s geometry from
+ * packages/brand/src/tokens.css restated in CALLBACK_CSS. The page loads nothing, so it cannot
+ * import either; change the lockup there and change it here.
+ */
+const LOCKUP_HTML = [
+	'<span class="ah-mark" role="img" aria-label="Alethia Labs">',
+	'<svg class="ah-mark__br" viewBox="5 4.5 7.5 23" fill="none" aria-hidden="true"><path d="M11 6 H6.5 V26 H11" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+	'<span class="ah-mark__word ah-mark__alethia" aria-hidden="true">Alethia</span>',
+	'<span class="ah-mark__dot" aria-hidden="true"></span>',
+	'<span class="ah-mark__word ah-mark__labs" aria-hidden="true">LABS</span>',
+	'<svg class="ah-mark__br" viewBox="19.5 4.5 7.5 23" fill="none" aria-hidden="true"><path d="M21 6 H25.5 V26 H21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+	"</span>",
+].join("");
+
+/**
+ * The page's styles: the brand's grayscale ramp (dark first, light under prefers-color-scheme),
+ * the `.ah-mark` lockup geometry at a fixed 28px, and one centred panel. Fonts are the brand's
+ * families when the machine has them installed, else the system's: the page fetches nothing.
+ */
+const CALLBACK_CSS = `
+:root{color-scheme:dark light;--background:oklch(0.130 0 0);--surface:oklch(0.165 0 0);--border:oklch(1 0 0 / 0.10);--text-primary:oklch(0.985 0 0);--text-secondary:oklch(0.664 0 0);--sunken:oklch(0.108 0 0)}
+@media (prefers-color-scheme: light){:root{--background:oklch(0.985 0 0);--surface:oklch(1 0 0);--border:oklch(0.928 0 0);--text-primary:oklch(0.165 0 0);--text-secondary:oklch(0.440 0 0);--sunken:oklch(0.967 0 0)}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--background);color:var(--text-primary);font-family:"Geist","Geist Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:32px}
+.ah-mark{--mark-s:28px;display:inline-flex;align-items:center;height:var(--mark-s);white-space:nowrap;margin-bottom:28px}
+.ah-mark__br{display:block;flex:none;width:calc(var(--mark-s) * 7.5 / 32);height:calc(var(--mark-s) * 23 / 32)}
+.ah-mark__word{display:inline-block;white-space:nowrap;line-height:1}
+.ah-mark__alethia{font-family:"Space Grotesk","Geist",system-ui,sans-serif;font-weight:600;font-size:calc(var(--mark-s) * .625);letter-spacing:-0.02em;margin-left:calc(var(--mark-s) * .3)}
+.ah-mark__labs{font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:500;font-size:calc(var(--mark-s) * .3125);letter-spacing:.26em;color:color-mix(in oklch, currentColor 55%, transparent);margin-right:calc(var(--mark-s) * .2);padding-top:1px}
+.ah-mark__dot{flex:none;width:calc(var(--mark-s) * 5.8 / 32);height:calc(var(--mark-s) * 5.8 / 32);border-radius:50%;background:currentColor;margin:0 calc(var(--mark-s) * .3)}
+h1{font-family:"Space Grotesk","Geist",system-ui,sans-serif;font-weight:600;font-size:22px;line-height:1.25;letter-spacing:-0.015em;margin:0 0 8px}
+p{margin:0;color:var(--text-secondary)}
+.reason{margin-top:16px;padding:12px 14px;background:var(--sunken);border:1px solid var(--border);border-radius:8px;font-family:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--text-primary);overflow-wrap:anywhere}
+.reason-label{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);margin-bottom:4px}
+`.trim();
+
+/**
+ * The page the browser shows after the redirect: a self-contained HTML page in the Alethia design
+ * system, the success state or, when `ok` is false, the error state with `message` HTML-escaped.
+ * It carries no code and no token, and loads nothing from the network.
+ */
+export function callbackPage(ok, message) {
+	const headline = ok ? "You're signed in" : "Sign-in didn't finish";
+	const body = ok
+		? "<p>Return to your terminal; the matrix is running. You can close this tab.</p>"
+		: `<p>Return to your terminal and run the sign-in again.</p><div class="reason"><span class="reason-label">Reason</span>${escapeHtml(message)}</div>`;
+	return [
+		"<!doctype html>",
+		'<html lang="en">',
+		"<head>",
+		'<meta charset="utf-8">',
+		'<meta name="viewport" content="width=device-width, initial-scale=1">',
+		'<meta name="referrer" content="no-referrer">',
+		`<title>${escapeHtml(headline)} · Alethia</title>`,
+		`<style>${CALLBACK_CSS}</style>`,
+		"</head>",
+		"<body>",
+		`<main>${LOCKUP_HTML}<h1>${escapeHtml(headline)}</h1>${body}</main>`,
+		"</body>",
+		"</html>",
+	].join("\n");
 }
 
 /**
