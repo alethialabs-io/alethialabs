@@ -65,10 +65,26 @@ describe("decideCredit — Enterprise is a kind refusal", () => {
 	});
 });
 
-describe("decideCredit — paid Pro (a credit, not a swap)", () => {
+describe("decideCredit — paid Pro is refused while the provider cannot defer a renewal (#8018)", () => {
+	it("refuses a gift and a pass for an org paying a Paddle or a Stripe Pro subscription, by default", () => {
+		const paddle = row({ plan: "team", status: "active", billingProvider: "paddle", paddleSubscriptionId: "sub_p", currentPeriodEnd: at(12) });
+		const stripe = row({ plan: "team", status: "trialing", stripeSubscriptionId: "sub_s", currentPeriodEnd: at(5) });
+		for (const r of [paddle, stripe]) {
+			expect(decideCredit(r, GIFT, NOW)).toEqual({ mode: "refused", reason: "org_pays_for_pro" });
+			expect(decideCredit(r, PASS, NOW)).toEqual({ mode: "refused", reason: "org_pays_for_pro" });
+		}
+	});
+
+	it("still grants over a cancelled subscription — that org no longer pays", () => {
+		const cancelled = row({ plan: "community", status: "canceled", paddleSubscriptionId: "sub_p" });
+		expect(decideCredit(cancelled, GIFT, NOW).mode).toBe("granted");
+	});
+});
+
+describe("decideCredit — paid Pro once the provider can defer (a credit, not a swap)", () => {
 	it("defers a provider subscription's renewal from its renewal date", () => {
 		const paid = row({ plan: "team", status: "active", billingProvider: "paddle", paddleSubscriptionId: "sub_p", currentPeriodEnd: at(12) });
-		expect(decideCredit(paid, GIFT, NOW)).toEqual({
+		expect(decideCredit(paid, GIFT, NOW, null, true)).toEqual({
 			mode: "renewal_deferred",
 			plan: "team",
 			provider: "paddle",
@@ -79,7 +95,7 @@ describe("decideCredit — paid Pro (a credit, not a swap)", () => {
 
 	it("names Stripe for a Stripe subscription", () => {
 		const paid = row({ plan: "team", status: "active", stripeSubscriptionId: "sub_s", currentPeriodEnd: at(5) });
-		expect(decideCredit(paid, GIFT, NOW)).toMatchObject({ mode: "renewal_deferred", provider: "stripe" });
+		expect(decideCredit(paid, GIFT, NOW, null, true)).toMatchObject({ mode: "renewal_deferred", provider: "stripe" });
 	});
 });
 
