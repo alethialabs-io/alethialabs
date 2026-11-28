@@ -241,8 +241,15 @@ if (resource !== null) {
 	plugins.push(
 		mcp({
 			loginPage: "/login",
-			// Shown when a client requests prompt=consent (e.g. a re-auth/scope grant);
-			// clients that omit it are issued a code directly (documented MVP posture).
+			// The consent screen (it records the consent AND the grant: org, scopes, projects). The
+			// provider answers with a code WITHOUT it only when the client is marked `skip_consent` —
+			// settable only through the server-only admin endpoints, never at registration, and no
+			// client is marked so by the console — or when this person's recorded consent for this
+			// client already covers every requested scope, claim and resource. A first-time client, a
+			// new scope or `prompt=consent` always lands here; `prompt=none` then gets
+			// `consent_required`. No trusted-client list and no consent reference are configured, so
+			// a consent is per (person, client); the org comes from the grant, not the request.
+			// Pinned by tests/lib/auth/oauth-consent-policy.test.ts against the real pipeline.
 			consentPage: "/auth/oauth/consent",
 			resource,
 			// The agent scopes (read, design, plan, apply, destroy) beside the OpenID Connect ones.
