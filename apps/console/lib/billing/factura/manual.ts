@@ -46,6 +46,7 @@ import {
 	type FacturaPdfStorage,
 	type IssuedFactura,
 	issueInSeries,
+	issuesFacturi,
 	sofiaDay,
 } from "./issue";
 import { renderFacturaPdf } from "./render-pdf";
@@ -214,6 +215,7 @@ export function toMinor(decimal: string, currency: string): number | null {
  */
 export type ManualFailure =
 	| VatTreatmentRefusal
+	| "not_supplier"
 	| "no_rate"
 	| "idempotency_conflict"
 	| "no_original"
@@ -440,6 +442,16 @@ function sameOrganization(existing: Factura, organizationId: string | null, key:
 	);
 }
 
+/**
+ * The refusal of a self-managed instance, or null on Alethia's hosted instance. Only that instance is
+ * the supplier (its ЕИК and its one numbered series), so only it may issue a manual фактура.
+ */
+function notSupplier(): ManualRefusal | null {
+	return issuesFacturi()
+		? null
+		: refuse("not_supplier", "only Alethia's hosted instance issues фактури; this instance is self-managed, so nothing was issued");
+}
+
 /** A failure of `documentFor` as a manual refusal. */
 function fromDocument(reason: string, detail: string): ManualRefusal {
 	return refuse(reason === "pdf_integrity" ? "pdf_integrity" : reason === "pdf_failed" ? "pdf_failed" : "store_failed", detail);
@@ -453,6 +465,8 @@ export async function proposeManualFactura(
 	input: ManualFacturaInput,
 	deps: Partial<ManualDeps> = {},
 ): Promise<ManualProposal | ManualRefusal> {
+	const refused = notSupplier();
+	if (refused) return refused;
 	const all: ManualDeps = { ...defaultDeps, ...deps };
 	const decision = decideVatTreatment(all.supplier, {
 		country: input.recipient.country,
@@ -550,6 +564,8 @@ export async function proposeManualCreditNote(
 	input: ManualCreditNoteInput,
 	deps: Partial<ManualDeps> = {},
 ): Promise<CreditNoteProposal | ManualRefusal> {
+	const refused = notSupplier();
+	if (refused) return refused;
 	const all: ManualDeps = { ...defaultDeps, ...deps };
 	const original = await all.store.findByNumber(input.originalNumber);
 	if (!original || original.kind !== "invoice") {

@@ -5,7 +5,7 @@
 // with --issue it issues. Input comes from flags or a JSON file, never both, and is validated before
 // anything is looked up.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
@@ -13,6 +13,15 @@ vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
 import { runIssueManualCli } from "@/lib/billing/factura/manual-cli";
 import type { ManualDeps, ManualFacturaStore } from "@/lib/billing/factura/manual";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
+// that instance unless it says otherwise.
+beforeEach(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 /** A memory store recording every issue call. */
 function store() {
@@ -128,6 +137,16 @@ describe("factura:issue-manual", () => {
 		expect(c.s.issues).toBe(1);
 		expect(await runIssueManualCli(PADDLE_FLAGS, c.deps)).toBe(0);
 		expect(c.out.at(-1)).toContain("already issued as фактура 0000000001");
+	});
+
+	it("refuses on a self-managed instance, dry run or --issue, and takes no number", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		const c = cli();
+		expect(await runIssueManualCli(PADDLE_FLAGS, c.deps)).toBe(1);
+		expect(await runIssueManualCli([...PADDLE_FLAGS, "--issue"], c.deps)).toBe(1);
+		expect(c.err.join("\n")).toContain("refused (not_supplier)");
+		expect(c.s.issues).toBe(0);
+		expect(c.s.rows).toHaveLength(0);
 	});
 
 	it("reads a JSON file, and a credit note from flags", async () => {

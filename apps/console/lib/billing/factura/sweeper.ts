@@ -39,7 +39,7 @@ import { log } from "@/lib/observability/log";
 import { storage } from "@/lib/storage";
 import type { FacturaSource } from "./checks";
 import { renderFacturaPdf } from "./render-pdf";
-import { dbFacturaStore, documentFor, type FacturaOutcome, requestFactura } from "./issue";
+import { dbFacturaStore, documentFor, type FacturaOutcome, issuesFacturi, requestFactura } from "./issue";
 
 /** At most this many pending invoices, and this many PDF-less credit notes, per pass. */
 export const SWEEP_BATCH = 50;
@@ -198,8 +198,10 @@ async function alertOwed(row: PendingInvoice, paidAt: Date, why: string, deps: S
  * read that fails throws, so the reconcile loop records the pass as failed.
  */
 export async function runFacturaSweep(now: Date = new Date(), deps: Partial<SweepDeps> = {}): Promise<SweepReport> {
-	const all = withDefaults(deps);
 	const report: SweepReport = { retried: 0, issued: 0, alerted: 0, pdfsRendered: 0, failures: 0 };
+	// Only Alethia's hosted instance issues фактури, so elsewhere none is owed and there is nothing to sweep.
+	if (!issuesFacturi()) return report;
+	const all = withDefaults(deps);
 
 	for (const row of await all.store.pendingInvoices(SWEEP_BATCH)) {
 		report.retried++;
