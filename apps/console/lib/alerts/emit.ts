@@ -4,10 +4,16 @@
 // The ingest seam (dataroom/spec/mvp/25-alerting-notifications.md). `emitActionEvent` is called
 // from the single PDP chokepoint (enforceDecision) for EVERY decision, so any action is
 // alertable by config; system sources call `emitAlertEvent` with a `system.*` key.
-// emitAlertEvent matches the org's enabled rules (cached) by event-key glob + field
-// `match`, gates `authz.*` keys on advancedAlerting, applies the per-rule throttle, fans
-// out to bound channels as `pending` deliveries, and dispatches. Fire-and-forget — a
-// notification failure can never fail a deploy or an authz decision.
+// emitAlertEvent matches the org's enabled rules (cached) by event-key glob + field `match`,
+// applies the per-rule throttle, fans out to bound channels as `pending` deliveries, and
+// dispatches. Fire-and-forget — a notification failure can never fail a deploy or an authz
+// decision.
+//
+// Security events (`authz.*` keys) are the advanced alerting capability, and this module does not
+// deliver them on its own: they go through lib/alerts/security-events.ts to the enterprise
+// module's advanced alerting port, which builds the alert of a PDP decision and decides the
+// `advancedAlerting` entitlement (docs/legal/OPEN_CORE_FEATURE_PLACEMENT.md, #8028). With no
+// enterprise module loaded, a security event raises no alert.
 
 import { and, eq, gt, ne } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
@@ -20,10 +26,11 @@ import {
 import type { Action, Resource } from "@/lib/authz/registry";
 import type { ResolvedScope } from "@/lib/authz/types";
 import type { AlertEventContext } from "@/types/jsonb.types";
-import { authzEventKey, eventMatches, isSecurityKey, labelForKey } from "./catalog";
+import { authzEventKey, eventMatches, isSecurityKey } from "./catalog";
 import { dispatchDeliveries } from "./dispatch";
 import { matchesRule, meetsSeverity } from "./events";
 import { getEnabledRules } from "./rule-cache";
+import { type AlertPipeline, emitDecisionAlert, emitSecurityEvent } from "./security-events";
 import { log } from "@/lib/observability/log";
 
 /** The event "subject" — distinguishes throttle buckets within one rule+channel. */
@@ -37,36 +44,61 @@ function subjectOf(context: AlertEventContext): string {
 	);
 }
 
+/** The org's enabled rules that an event with this key and context matches (cached rules). */
+async function matchedRules(
+	orgId: string,
+	eventKey: string,
+	context: AlertEventContext,
+): Promise<AlertRule[]> {
+	const rules = await getEnabledRules(orgId);
+	if (rules.length === 0) return [];
+	return rules.filter(
+		(r) =>
+			r.event_patterns.some((p) => eventMatches(p, eventKey)) &&
+			matchesRule(r.match, context, context.severity ?? r.severity),
+	);
+}
+
+/**
+ * Whether an enabled rule of the org matches this event. Reads the cached rules only, so the
+ * advanced alerting port asks it before it reads the org's entitlements.
+ */
+async function alertEventMatches(
+	orgId: string,
+	eventKey: string,
+	context: AlertEventContext,
+): Promise<boolean> {
+	return (await matchedRules(orgId, eventKey, context)).length > 0;
+}
+
 /**
  * Emits an event for an org against its configured rules. Returns the number of
- * deliveries created. No-op (and no insert) when no rule matches.
+ * deliveries created. No-op (and no insert) when no rule matches. A security (`authz.*`) event is
+ * handed to the advanced alerting port (./security-events) and delivers only when the port does.
  */
 export async function emitAlertEvent(
 	orgId: string,
 	eventKey: string,
 	context: AlertEventContext,
 ): Promise<number> {
-	const rules = await getEnabledRules(orgId);
-	if (rules.length === 0) return 0;
+	if (isSecurityKey(eventKey)) return emitSecurityEvent(orgId, eventKey, context, PIPELINE);
+	return deliverAlertEvent(orgId, eventKey, context);
+}
 
-	const matched = rules.filter(
-		(r) =>
-			r.event_patterns.some((p) => eventMatches(p, eventKey)) &&
-			matchesRule(r.match, context, context.severity ?? r.severity),
-	);
+/**
+ * The delivery half of the pipeline: matches the event against the org's enabled rules, applies
+ * the throttle, writes one `pending` delivery per bound channel and dispatches them. It decides no
+ * entitlement, and it is not exported: every core source reaches it through
+ * {@link emitAlertEvent}, and a security event reaches it only as the `deliver` the advanced
+ * alerting port is handed (./security-events), after the port has decided the org may have it.
+ */
+async function deliverAlertEvent(
+	orgId: string,
+	eventKey: string,
+	context: AlertEventContext,
+): Promise<number> {
+	const matched = await matchedRules(orgId, eventKey, context);
 	if (matched.length === 0) return 0;
-
-	// Open-core gate: PDP-sourced (authz.*) events require enterprise (advancedAlerting), read
-	// through the enterprise seam (#8025): ee/ answers from the instance licence when one grants and
-	// from the org's billing record otherwise, so a licensed self-managed instance (no billing row)
-	// is not refused. Reading the billing record directly, as this did, dropped those alerts. No
-	// ee/ loaded = the community baseline, which has no advancedAlerting. Imported at call time
-	// because lib/enterprise.ts itself imports this module.
-	if (isSecurityKey(eventKey)) {
-		const { getEnterprise } = await import("@/lib/enterprise");
-		const resolve = getEnterprise()?.resolveEntitlements;
-		if (!resolve || !(await resolve(orgId)).advancedAlerting) return 0;
-	}
 
 	const db = getServiceDb();
 	const subject = subjectOf(context);
@@ -105,6 +137,9 @@ export async function emitAlertEvent(
 	return inserted.length;
 }
 
+/** The two halves of this pipeline the security path hands the advanced alerting port. */
+const PIPELINE: AlertPipeline = { matches: alertEventMatches, deliver: deliverAlertEvent };
+
 /** True if a non-dead delivery with this dedupe_key exists inside the rule's window. */
 async function isThrottled(rule: AlertRule, dedupeKey: string): Promise<boolean> {
 	if (rule.throttle_seconds <= 0) return false;
@@ -135,8 +170,10 @@ export function emitAlertEventSafe(
 }
 
 /**
- * Emits an `authz.<resource>.<action>.<allowed|denied>` event from a PDP decision — the
- * universal action seam (enforceDecision). Cheap when the org has no rules (cached).
+ * Raises the security alert of a PDP decision — the universal action seam (enforceDecision).
+ * Fire-and-forget. The alert is built and gated by the advanced alerting port
+ * (./security-events); cheap when the org has no rule for the event (cached rules, no entitlement
+ * read).
  */
 export function emitActionEvent(
 	actor: ResolvedScope,
@@ -144,15 +181,8 @@ export function emitActionEvent(
 	resource: { type: Resource; id?: string },
 	allowed: boolean,
 ): void {
-	const key = authzEventKey(resource.type, action, allowed);
-	emitAlertEventSafe(actor.orgId, key, {
-		title: allowed
-			? `Allowed: ${labelForKey(key)}`
-			: `Denied: ${labelForKey(key)}`,
-		severity: allowed ? "info" : "warning",
-		actor_id: actor.userId,
-		action,
-		resource_type: resource.type,
-		resource_id: resource.id,
+	void emitDecisionAlert(actor, action, resource, allowed, PIPELINE).catch((err) => {
+		const key = authzEventKey(resource.type, action, allowed);
+		log.error(`[alerts] emit failed (${key})`, { event_key: key, err });
 	});
 }

@@ -12,7 +12,6 @@
 // `live: false` events are configurable now but won't fire until their emitter ships
 // (Phase 2/3+). `authz.*` keys are the security/governance half (advancedAlerting-gated).
 
-import type { Action, Resource } from "@/lib/authz/registry";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 
 /** lucide icon names the UI resolves (data stays JSX-free). */
@@ -208,10 +207,14 @@ export const CATEGORIES: CatalogCategory[] = [
 export const ALL_EVENTS: CatalogEvent[] = CATEGORIES.flatMap((c) => c.events);
 const KEY_LABEL = new Map(ALL_EVENTS.map((e) => [e.key, e.label]));
 
-/** Builds the concrete key for a PDP decision (the enforceDecision seam). */
+/**
+ * Builds the concrete key for a PDP decision (the enforceDecision seam). Takes plain strings
+ * because the advanced alerting port (`AlertCatalog.decisionKey` in @alethia/enterprise-api) names
+ * a decision's resource and action as strings; core callers pass a `Resource` and an `Action`.
+ */
 export function authzEventKey(
-	resource: Resource,
-	action: Action,
+	resource: string,
+	action: string,
 	allowed: boolean,
 ): string {
 	return `authz.${resource}.${action}.${allowed ? "allowed" : "denied"}`;

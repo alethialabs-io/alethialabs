@@ -20,6 +20,7 @@ import {
   type CustomRolesPort,
   type SsoPort,
   type SsoPortProvider,
+  type AdvancedAlertingPort,
 } from "@alethia/enterprise-api";
 import type { BetterAuthOptions } from "better-auth";
 import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
@@ -232,6 +233,13 @@ export interface EnterpriseModule
     ActivityExportPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
+  /**
+   * The advanced alerting capability port (`AdvancedAlertingPortProvider` in
+   * `@alethia/enterprise-api`): builds security-event (`authz.*`) alerts and decides the
+   * `advancedAlerting` entitlement inside the module before core's pipeline delivers one. Absent =
+   * security events raise no alert (lib/alerts/security-events.ts).
+   */
+  advancedAlerting?: AdvancedAlertingPort;
   /** OpenFGA dual-write writer. Community = absent → the seam's no-op. */
   tupleSync?: TupleSync;
   /**
@@ -442,6 +450,15 @@ export function getEnterprise(): EnterpriseModule | null {
  */
 export function getCustomRolesPort(): CustomRolesPort | null {
   return getEnterprise()?.customRoles ?? null;
+}
+
+/**
+ * The advanced alerting port, or null when no enterprise module provides it (the community
+ * edition, or a module without the capability). Core answers null by raising no security alert,
+ * which is what an organization without the entitlement gets.
+ */
+export function getAdvancedAlertingPort(): AdvancedAlertingPort | null {
+  return getEnterprise()?.advancedAlerting ?? null;
 }
 
 /**

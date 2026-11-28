@@ -24,6 +24,7 @@ import { agentPolicy, type EntitlementResolver } from "./agent-policy";
 import { type PlanLadderInputs, planEntitlements, resolveOrgEntitlements } from "./entitlements";
 import { customRolesPort } from "./custom-roles";
 import { FgaTupleSync } from "./fga-tuple-sync";
+import { advancedAlertingPort } from "./advanced-alerting";
 import {
   graceEndsAt,
   type InstanceLicense,
@@ -558,6 +559,10 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
     // The custom roles capability port: creating, rewriting and deleting a custom role, each
     // operation deciding the `customRoles` entitlement itself. Evaluating a role stays core's PDP.
     customRoles: customRolesPort({ db: core.db, resolveEntitlements }),
+
+    // The advanced alerting capability port: builds security-event alerts, and every operation
+    // decides the `advancedAlerting` entitlement itself before core's pipeline delivers one.
+    advancedAlerting: advancedAlertingPort({ resolveEntitlements }),
 
     // The single sign-on capability port: every operation decides the `sso` entitlement itself.
     sso: ssoPort(ssoDeps),
