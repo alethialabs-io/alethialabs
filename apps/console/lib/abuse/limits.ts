@@ -17,6 +17,7 @@
 //   - free daily jobs       → REL-L11 (`lib/billing/job-quota.ts`, through `abuseLimit("free_daily_jobs")`;
 //                             the unit test fails if that file grows its own copy again)
 //   - scans, repository size → GIT-A1 (`lib/scanner/**`)
+//   - organization creates  → #8080 (`lib/abuse/org-create-limit.ts`, called by the `/api/auth` route)
 // A row whose enforcer has not landed is still documented, which is why `enforcedBy` names the
 // unit rather than claiming a file.
 //
@@ -36,13 +37,14 @@ export type AbuseLimitKey =
 	| "free_ai_global_daily_credits"
 	| "free_daily_jobs"
 	| "scans_per_org_daily"
-	| "repository_size_mb";
+	| "repository_size_mb"
+	| "org_creates_per_account_daily";
 
 /** The product surface a ceiling protects; the docs page groups rows by it. */
-export type AbuseLimitSurface = "sign-up" | "trial" | "ai" | "jobs" | "scans";
+export type AbuseLimitSurface = "sign-up" | "trial" | "ai" | "jobs" | "scans" | "organizations";
 
 /** What one unit of a ceiling counts. */
-export type AbuseLimitUnit = "accounts" | "trials" | "credits" | "jobs" | "scans" | "megabytes";
+export type AbuseLimitUnit = "accounts" | "trials" | "credits" | "jobs" | "scans" | "megabytes" | "organizations";
 
 /**
  * The window a ceiling is counted over. `utc-day` resets at 00:00 UTC; `trailing-24h` and
@@ -52,10 +54,10 @@ export type AbuseLimitWindow = "utc-day" | "trailing-24h" | "trailing-30d" | "li
 
 /**
  * Who the count is kept against. `network` is the client network the edge reports (the trusted
- * `cf-connecting-ip`); `person` is a verified email address; `platform` is one count across every
- * free organization.
+ * `cf-connecting-ip`); `person` is a verified email address; `account` is one signed-in account;
+ * `platform` is one count across every free organization.
  */
-export type AbuseLimitScope = "network" | "person" | "organization" | "platform";
+export type AbuseLimitScope = "network" | "person" | "account" | "organization" | "platform";
 
 /** Which plans a ceiling binds. `free` is Hobby (`community`) and an unpaid trial; `all` is every plan. */
 export type AbuseLimitAppliesTo = "free" | "all";
@@ -175,6 +177,20 @@ export const ABUSE_LIMITS: Readonly<Record<AbuseLimitKey, Readonly<AbuseLimit>>>
 		whenReached: "The scan is refused with the repository's size and the ceiling stated.",
 		enforcedBy: "GIT-A1",
 	},
+	org_creates_per_account_daily: {
+		key: "org_creates_per_account_daily",
+		surface: "organizations",
+		defaultValue: 10,
+		unit: "organizations",
+		window: "utc-day",
+		scope: "account",
+		appliesTo: "all",
+		env: "ALETHIA_ORG_CREATES_PER_ACCOUNT_DAILY",
+		description:
+			"Organizations one account can create in one day. The organization made for you when you sign up is not counted, and a create that fails gives its place back.",
+		whenReached: "Creating another organization is refused until the next UTC day, with the reason shown. Existing organizations are not affected.",
+		enforcedBy: "#8080",
+	},
 };
 
 /** Every ceiling's key, in table order. */
@@ -186,6 +202,7 @@ export const ABUSE_LIMIT_KEYS: readonly AbuseLimitKey[] = [
 	"free_daily_jobs",
 	"scans_per_org_daily",
 	"repository_size_mb",
+	"org_creates_per_account_daily",
 ];
 
 /**

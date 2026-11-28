@@ -124,6 +124,10 @@ allow:
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `cancel_job` tool, not a control a person clicks. It runs as the person under the token's plan scope, and cancelJob applies the same authorization the job page's Cancel does
 
+  - mutation: discardChooserOrganization
+    surface: apps/console/components/gifts/redeem/redeem-screen.tsx
+    reason: not a control a person clicks. The chooser calls it on its own, in the same submit, after a redemption into the organization that submit just created was refused; the server removes that organization only while it is under half an hour old, empty and solely the caller's (lib/gifts/discard-new-org.ts, #8080)
+
 controls:
   # ── organisation & project ─────────────────────────────────────────────────────────────────
   - id: org.delete
