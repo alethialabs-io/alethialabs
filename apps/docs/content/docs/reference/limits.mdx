@@ -1,6 +1,6 @@
 ---
 title: Limits
-description: The ceilings that bound sign-up, the Pro trial, free AI use, free provisioning jobs, and repository scans on Alethia, and what you see when you reach one.
+description: The ceilings that bound sign-up, the Pro trial, free AI use, free provisioning jobs, repository scans, and creating organizations on Alethia, and what you see when you reach one.
 ---
 
 import abuseLimits from '../../../generated/abuse-limits.json';
@@ -16,6 +16,7 @@ export const windowLabel = {
 export const scopeLabel = {
   network: 'Each network',
   person: 'Each person',
+  account: 'Each account',
   organization: 'Each organization',
   platform: 'All free organizations together',
 };
@@ -34,6 +35,7 @@ export const surfaceLabel = {
   ai: 'AI',
   jobs: 'Provisioning jobs',
   scans: 'Repository scans',
+  organizations: 'Organizations',
 };
 
 # Limits
@@ -75,7 +77,7 @@ page and the numbers in the product cannot differ.
 </table>
 
 A **network** is the client network address that Alethia's edge reports for a request. A
-**person** is one verified email address.
+**person** is one verified email address. An **account** is one signed-in Alethia account.
 
 Some surfaces in this table are still being released during Early Access. A ceiling applies from the
 moment its surface is available to your organization.
