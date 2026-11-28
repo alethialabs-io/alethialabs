@@ -124,9 +124,9 @@ export function giftReceivedEmail(args: Omit<GiftReceivedArgs, "to">, base: stri
 }
 
 /**
- * Sends a staff gift's link to the person it is for. Not wired yet: creating a gift
- * (app/api/internal/platform/gifts) takes no recipient address, so staff hand the link over
- * themselves until the admin screens collect one.
+ * Sends a staff gift's link to the person it is for, when staff named one on creating it
+ * (app/api/internal/platform/gifts, #8095). The code is in the email and nowhere else this writes:
+ * the send logs only its subject.
  */
 export async function sendGiftReceivedEmail(args: GiftReceivedArgs, base: string): Promise<void> {
 	await sendCreditNoticeEmail(args.to, giftReceivedEmail(args, base));
