@@ -85,6 +85,7 @@
 				"$TURBO_ROOT$/scripts/check-route-states.mjs",
 				"$TURBO_ROOT$/scripts/check-shared-surface.mjs",
 				"$TURBO_ROOT$/scripts/lib/console-routes.mjs",
+				"$TURBO_ROOT$/scripts/mcp-matrix/oauth.mjs",
 				"$TURBO_ROOT$/test/e2e/fixtures/addon_catalog.*.json",
 				"$TURBO_ROOT$/test/e2e/fixtures/chart_workloads.json",
 				"$TURBO_ROOT$/test/e2e/fixtures/config_snapshot_components.aws.json",
