@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { type CreditBillingRow, type CreditRequest, decideCredit, hasLivePlan, type RunningCredit } from "@/lib/gifts/decide";
+import { liveGiftPlan } from "@/lib/gifts/overlay";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-12-01T00:00:00.000Z");
@@ -182,5 +183,13 @@ describe("decideCredit — stacking (round 2)", () => {
 		const paid = row({ plan: "team", status: "active", stripeSubscriptionId: "sub_s", currentPeriodEnd: at(20) });
 		const running = run("guest_pass", at(9), "team");
 		expect(decideCredit(paid, PRO_30, NOW, running).mode).toBe("renewal_deferred");
+	});
+});
+
+describe("liveGiftPlan (lib/gifts/overlay.ts)", () => {
+	it("holds the gifted plan until its end, and nothing after", () => {
+		expect(liveGiftPlan({ giftPlan: "enterprise", giftPlanEndsAt: at(1) }, NOW)).toBe("enterprise");
+		expect(liveGiftPlan({ giftPlan: "enterprise", giftPlanEndsAt: NOW }, NOW)).toBeNull();
+		expect(liveGiftPlan({ giftPlan: null, giftPlanEndsAt: null }, NOW)).toBeNull();
 	});
 });

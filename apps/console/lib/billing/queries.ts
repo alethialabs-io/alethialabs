@@ -24,6 +24,7 @@ import {
 	planEntitlements,
 	resolvePlanEntitlements,
 } from "./plan";
+import { liveGiftPlan } from "@/lib/gifts/overlay";
 
 /**
  * Returns an org's billing record, or null if it has none (→ implicitly community).
@@ -64,18 +65,6 @@ export async function resolveOrgEntitlements(
 	// community rather than granting paid features past a term nothing else enforces.
 	if (isManualGrantExpired(billing)) return COMMUNITY_ENTITLEMENTS;
 	return resolvePlanEntitlements(billing.plan, entitlementStatus(billing));
-}
-
-/**
- * The plan a live gifted upgrade holds on the row at `now` (`gift_plan` while `gift_plan_ends_at` is
- * in the future), or null. Written only by lib/gifts/apply.ts.
- */
-export function liveGiftPlan(
-	billing: Pick<OrganizationBilling, "giftPlan" | "giftPlanEndsAt">,
-	now: Date = new Date(),
-): BillingPlan | null {
-	if (!billing.giftPlan || !billing.giftPlanEndsAt) return null;
-	return billing.giftPlanEndsAt.getTime() > now.getTime() ? billing.giftPlan : null;
 }
 
 /** Fields the Stripe webhook writes onto an org's billing record. */

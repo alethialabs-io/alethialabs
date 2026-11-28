@@ -13,7 +13,8 @@
 import { isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
 import { isManualGrantExpired } from "@/lib/billing/plan";
 import type { Entitlements } from "@/lib/authz/types";
-import { getOrgBilling, liveGiftPlan, resolveOrgEntitlements } from "@/lib/billing/queries";
+import { getOrgBilling, resolveOrgEntitlements } from "@/lib/billing/queries";
+import { liveGiftPlan } from "@/lib/gifts/overlay";
 
 /**
  * Whether `orgId` may invite members: true on a live subscription (active or a free
