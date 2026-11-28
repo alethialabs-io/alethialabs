@@ -102,13 +102,19 @@ export function topoOrder(names, depsOf) {
 /**
  * Maps a workspace `exports` object to the published one. `./src/x.ts(x)` becomes
  * `{ types: ./dist/x.d.ts, default: ./dist/x.js }`; other `./src/` files (CSS) move to `./dist/`;
- * wildcards keep their `*`. Keys in `omit` are dropped; anything else outside `src/` is an error.
+ * wildcards keep their `*`. Keys in `omit` are dropped. A target inside one of `staticDirs` (a
+ * directory shipped verbatim, such as @repo/assets' `static/`) is published unchanged. Anything else
+ * outside `src/` is an error.
  */
-export function transformExports(exportsMap, omit = []) {
+export function transformExports(exportsMap, omit = [], staticDirs = []) {
 	const out = {};
 	const errors = [];
 	for (const [key, target] of Object.entries(exportsMap ?? {})) {
 		if (omit.includes(key)) continue;
+		if (typeof target === "string" && staticDirs.some((d) => target === `./${d}` || target.startsWith(`./${d}/`))) {
+			out[key] = target;
+			continue;
+		}
 		if (typeof target !== "string" || !target.startsWith("./src/")) {
 			errors.push(`export "${key}" -> ${JSON.stringify(target)} is outside src/ and not listed in omitExports`);
 			continue;
@@ -226,7 +232,8 @@ export function stageAll({ root = ROOT, only } = {}) {
 		const dist = path.join(outRoot, "dist");
 		fs.mkdirSync(dist, { recursive: true });
 
-		const ex = transformExports(pkg.exports, conf.omitExports ?? []);
+		const staticDirs = conf.staticDirs ?? [];
+		const ex = transformExports(pkg.exports, conf.omitExports ?? [], staticDirs);
 		const opts = { scope: manifest.scope, published, versions };
 		const dep = transformDeps(pkg.dependencies, opts);
 		const peer = transformDeps(pkg.peerDependencies, opts);
@@ -238,8 +245,12 @@ export function stageAll({ root = ROOT, only } = {}) {
 		}
 
 		const deps = workspaceDeps(pkg).filter((d) => published.includes(d));
-		compile(short, pkgDir, dist, pathsFor(deps, (d) => pkgJson(d).exports ?? {}, STAGE));
-		copyTree(path.join(pkgDir, "src"), dist, (f) => !TS_SOURCE.test(f) && !TEST_FILE.test(f));
+		// A package of static files only (staticDirs, no src/) has nothing to compile.
+		if (fs.existsSync(path.join(pkgDir, "src"))) {
+			compile(short, pkgDir, dist, pathsFor(deps, (d) => pkgJson(d).exports ?? {}, STAGE));
+			copyTree(path.join(pkgDir, "src"), dist, (f) => !TS_SOURCE.test(f) && !TEST_FILE.test(f));
+		}
+		for (const d of staticDirs) copyTree(path.join(pkgDir, d), path.join(outRoot, d), (f) => !TEST_FILE.test(f));
 		if (conf.shipSource) copyTree(path.join(pkgDir, "src"), path.join(outRoot, "src"), (f) => !TEST_FILE.test(f));
 
 		for (const f of shippedTestFiles(outRoot)) problems.push(`@repo/${short}: ${f} is a test or story file and would ship to npm`);
@@ -264,7 +275,7 @@ export function stageAll({ root = ROOT, only } = {}) {
 			type: "module",
 			sideEffects: ["**/*.css"],
 			exports: ex.exports,
-			files: conf.shipSource ? ["dist", "src"] : ["dist"],
+			files: [...(conf.shipSource ? ["dist", "src"] : ["dist"]), ...staticDirs],
 			...(Object.keys(dep.deps).length ? { dependencies: dep.deps } : {}),
 			...(Object.keys(peer.deps).length ? { peerDependencies: peer.deps } : {}),
 			...(Object.keys(opt.deps).length ? { optionalDependencies: opt.deps } : {}),
@@ -299,6 +310,11 @@ function selfTest() {
 	expect(ex.exports["./t.css"] === "./dist/t.css", "css export not moved to dist");
 	expect(!("./c" in ex.exports), "omitted export was published");
 	expect(ex.errors.length === 1 && ex.errors[0].includes('"./x"'), "an export outside src/ was not refused");
+	const st = transformExports({ "./static": "./static", "./icons/*": "./static/icons/*", "./y": "./other/y" }, [], ["static"]);
+	expect(st.exports["./static"] === "./static", "a staticDirs export was not published unchanged");
+	expect(st.exports["./icons/*"] === "./static/icons/*", "a path inside a staticDirs directory was not published unchanged");
+	expect(st.errors.length === 1 && st.errors[0].includes('"./y"'), "an export outside src/ and staticDirs was not refused");
+	expect(transformExports({ "./s": "./staticky/a" }, [], ["static"]).errors.length === 1, "a sibling directory sharing the prefix passed as static");
 
 	const dp = transformDeps(
 		{ react: "^19", "@repo/ui": "workspace:*", "@repo/secret": "workspace:*" },

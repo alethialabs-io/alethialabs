@@ -1,6 +1,7 @@
 {
   "name": "@repo/assets",
   "version": "0.0.0",
+  "description": "Static assets shared by Alethia's apps: cloud provider icons and brand marks, copied into each app's public/ at build.",
   "private": true,
   "exports": {
     "./static": "./static"
