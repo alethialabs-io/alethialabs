@@ -10,9 +10,11 @@ import { describe, expect, it } from "vitest";
 import {
 	base64url,
 	buildAuthorizeUrl,
+	callbackPage,
 	codeChallengeS256,
 	createPkcePair,
 	createState,
+	escapeHtml,
 	loopbackRedirectUri,
 	readCallback,
 	stateMatches,
@@ -114,5 +116,46 @@ describe("reading the callback", () => {
 		const denied = read(`error=access_denied&state=the-state&${iss}`);
 		expect(denied.kind === "error" ? denied.message : null).toBe("access was not allowed in the browser");
 		expect(read(`state=the-state&${iss}`).kind).toBe("error");
+	});
+});
+
+describe("the callback page", () => {
+	it("says the sign-in finished and sends the reader back to the terminal", () => {
+		const page = callbackPage(true, "");
+		expect(page.startsWith("<!doctype html>")).toBe(true);
+		expect(page).toContain("<h1>You&#39;re signed in</h1>");
+		expect(page).toContain("Return to your terminal; the matrix is running. You can close this tab.");
+		expect(page).not.toContain("class=\"reason\"");
+	});
+
+	it("draws the [ Alethia · LABS ] lockup inline", () => {
+		const page = callbackPage(true, "");
+		expect(page).toContain('aria-label="Alethia Labs"');
+		expect(page).toContain('d="M11 6 H6.5 V26 H11"');
+		expect(page).toContain('d="M21 6 H25.5 V26 H21"');
+		expect(page).toMatch(/ah-mark__alethia[^>]*>Alethia</);
+		expect(page).toMatch(/ah-mark__labs[^>]*>LABS</);
+		expect(page).toContain("ah-mark__dot");
+	});
+
+	it("shows the error state with its reason escaped", () => {
+		const page = callbackPage(false, '<script>alert("x")</script> & more');
+		expect(page).toContain("<h1>Sign-in didn&#39;t finish</h1>");
+		expect(page).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; more");
+		expect(page).not.toContain("<script>");
+	});
+
+	it("is self-contained and themes for dark and light", () => {
+		for (const page of [callbackPage(true, ""), callbackPage(false, "denied")]) {
+			// Nothing is fetched: no URL, external stylesheet, script, font or image.
+			expect(page).not.toMatch(/https?:\/\//);
+			expect(page).not.toMatch(/<(script|link|img)\b/);
+			expect(page).toContain("@media (prefers-color-scheme: light)");
+			expect(page).toContain("color-scheme:dark light");
+		}
+	});
+
+	it("escapes every HTML-significant character", () => {
+		expect(escapeHtml(`<a href="x">'&'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
 	});
 });

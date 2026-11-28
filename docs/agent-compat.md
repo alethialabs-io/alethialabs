@@ -45,6 +45,19 @@ for a plan of a named project, and call `wait_for_job` when that returns an id. 
 `request_apply` is a valid result and is recorded as `refused`. A client that is not installed is
 skipped, and the note says so.
 
+Two clients need more than the server's URL:
+
+- **Codex CLI** 0.154 defers every MCP tool. No tool of the server is in the model's tool list, and
+  the model can reach one only from JavaScript inside Codex's `exec` tool. Told to use only that
+  server, the model often reported that the server had no tools, although `tools/list` had
+  succeeded on the wire. The script sets `features.code_mode.direct_only_tool_namespaces` to
+  `["mcp__alethia"]`, which puts the server's tools in the model's tool list.
+- **Gemini CLI** 0.71 reads the server from a workspace `.gemini/settings.json` in the run's
+  temporary directory. Its model needs its own credentials. Set `GEMINI_API_KEY` to run it. Without
+  credentials, Gemini CLI asks to open a browser sign-in. The script stops the run at that prompt
+  and records "model auth unavailable". It then runs `gemini mcp list`, which connects to the server
+  without the model. So the connect cell is still Gemini's own handshake, but no tools are listed.
+
 The cells come from the wire, not from the model's account of the run. Each client connects to a
 relay that the script starts on `127.0.0.1` under a random path. The relay forwards each request to
 `<console>/api/mcp` and reads the JSON-RPC: the revision that `initialize` agreed, the tools listed,
@@ -151,7 +164,8 @@ use CIMD, it gets a pre-registered client id.*
 
 The rule has been applied for the remote endpoint. Codex CLI 0.154 negotiated 2025-06-18 against
 production, and its model saw no Alethia tools. So the route now serves both eras (#7982), the
-change this section used to describe as the fallback.
+change this section used to describe as the fallback. The missing tools had a second cause, in the
+client: Codex defers MCP tools, so its model does not see them in its tool list (#8041, above).
 
 The tests above settle these points:
 
