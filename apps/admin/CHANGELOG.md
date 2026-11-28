@@ -1,5 +1,12 @@
 # admin
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [ead8cc6]
+  - @repo/platform@0.6.0
+
 ## 0.1.9
 
 ### Patch Changes
