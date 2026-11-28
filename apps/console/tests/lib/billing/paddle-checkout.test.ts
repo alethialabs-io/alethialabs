@@ -11,13 +11,18 @@ import { PaddleApiError, type PaddleClient, type PaddleRequest, parsePaddleData 
 import {
 	checkoutCustomData,
 	createCheckoutTransaction,
+	deferredPlanItem,
+	deferredPlanItems,
 	ensurePaddleCustomer,
+	MAX_TRIAL_DAYS,
+	type PaddleCatalogPrice,
 	PaddleCatalogError,
 	preparePaddleCustomer,
 	transactionItems,
+	trialDaysUntil,
 } from "@/lib/billing/paddle/checkout";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
-import { parseCustomData } from "@/lib/billing/paddle/events";
+import { catalogItemForLinePrice, DEFERRED_PRICE_MARKER, parseCustomData } from "@/lib/billing/paddle/events";
 import { startPaddlePurchase } from "@/lib/billing/paddle/provider";
 import { CATALOG, PRICE_AI_MAX, PRICE_TEAM } from "../../fixtures/paddle-events";
 
@@ -241,5 +246,121 @@ describe("startPaddlePurchase (the adapter's startPurchase)", () => {
 			),
 		).rejects.toBeInstanceOf(PaddleCatalogError);
 		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => {
+	const DAY = 86_400_000;
+	const NOW = new Date("2026-11-28T12:00:00.000Z");
+	const GIFT_END = new Date("2027-02-28T09:30:00.000Z");
+
+	/** The configured Pro price as Paddle answers `GET /prices/{id}`. */
+	function catalogPrice(over: Partial<PaddleCatalogPrice> = {}): PaddleCatalogPrice {
+		return {
+			id: PRICE_TEAM,
+			product_id: "pro_01team",
+			name: "Alethia Pro",
+			description: "Pro, per seat",
+			billing_cycle: { interval: "month", frequency: 1 },
+			trial_period: null,
+			tax_mode: "account_setting",
+			unit_price: { amount: "1800", currency_code: "USD" },
+			unit_price_overrides: [{ country_codes: ["DE", "BG"], unit_price: { amount: "1800", currency_code: "EUR" } }],
+			quantity: { minimum: 1, maximum: 100 },
+			status: "active",
+			...over,
+		};
+	}
+
+	it("rounds the trial UP to whole days, so the first charge is never before the gift's end", () => {
+		const days = trialDaysUntil(GIFT_END, NOW);
+		expect(days).toBe(92);
+		if (days === null) throw new Error("unreachable");
+		expect(NOW.getTime() + days * DAY).toBeGreaterThanOrEqual(GIFT_END.getTime());
+		expect(NOW.getTime() + (days - 1) * DAY).toBeLessThan(GIFT_END.getTime());
+		expect(trialDaysUntil(new Date(NOW.getTime() + 1), NOW)).toBe(1);
+	});
+
+	it("has nothing to defer to a past date, and refuses a date past Paddle's longest trial", () => {
+		expect(trialDaysUntil(NOW, NOW)).toBeNull();
+		expect(trialDaysUntil(new Date(NOW.getTime() - DAY), NOW)).toBeNull();
+		expect(trialDaysUntil(new Date(NOW.getTime() + MAX_TRIAL_DAYS * DAY), NOW)).toBe(MAX_TRIAL_DAYS);
+		expect(trialDaysUntil(new Date(NOW.getTime() + MAX_TRIAL_DAYS * DAY + 1), NOW)).toBeNull();
+	});
+
+	it("copies the catalog price's amounts, overrides, cycle and tax mode, adds the trial and the marker", () => {
+		const line = deferredPlanItem(catalogPrice(), 4, 92);
+		expect(line).toEqual({
+			quantity: 4,
+			price: {
+				name: "Alethia Pro",
+				description: expect.stringContaining(PRICE_TEAM),
+				product_id: "pro_01team",
+				unit_price: { amount: "1800", currency_code: "USD" },
+				unit_price_overrides: [{ country_codes: ["DE", "BG"], unit_price: { amount: "1800", currency_code: "EUR" } }],
+				billing_cycle: { interval: "month", frequency: 1 },
+				trial_period: { interval: "day", frequency: 92 },
+				tax_mode: "account_setting",
+				quantity: { minimum: 1, maximum: 100 },
+				custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_TEAM },
+			},
+		});
+		// What the webhook later reads back off the subscription line is Pro.
+		expect(catalogItemForLinePrice({ id: "pri_01new", custom_data: line.price.custom_data }, config())).toEqual({
+			slot: "plan",
+			plan: "team",
+		});
+	});
+
+	it("refuses a catalog price it cannot copy faithfully", () => {
+		expect(() => deferredPlanItem(catalogPrice({ billing_cycle: null }), 1, 5)).toThrow(PaddleCatalogError);
+		expect(() => deferredPlanItem(catalogPrice({ trial_period: { interval: "day", frequency: 7 } }), 1, 5)).toThrow(
+			PaddleCatalogError,
+		);
+		expect(() => deferredPlanItem(catalogPrice({ status: "archived" }), 1, 5)).toThrow(PaddleCatalogError);
+	});
+
+	it("reads the configured price from Paddle, and refuses before asking when the date cannot be deferred to", async () => {
+		const { client, calls } = fakeClient(() => ({ data: catalogPrice() }));
+		const items = await deferredPlanItems(client, config(), { seats: 2, firstChargeAt: GIFT_END, now: NOW });
+		expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /prices/${PRICE_TEAM}`]);
+		expect(items).toEqual([expect.objectContaining({ quantity: 2 })]);
+
+		const past = fakeClient(() => ({ data: catalogPrice() }));
+		await expect(deferredPlanItems(past.client, config(), { seats: 2, firstChargeAt: NOW, now: NOW })).rejects.toBeInstanceOf(
+			PaddleCatalogError,
+		);
+		expect(past.calls).toHaveLength(0);
+
+		const other = fakeClient(() => ({ data: catalogPrice({ id: "pri_other" }) }));
+		await expect(
+			deferredPlanItems(other.client, config(), { seats: 2, firstChargeAt: GIFT_END, now: NOW }),
+		).rejects.toBeInstanceOf(PaddleCatalogError);
+	});
+
+	it("startPaddlePurchase sells a plan with firstChargeAt on the trial copy, never the catalog price", async () => {
+		const { client, calls } = fakeClient((req) => {
+			if (req.method === "GET") return { data: catalogPrice() };
+			if (req.path === "/transactions") return { data: { id: "txn_01keep", status: "ready" } };
+			return { data: { id: "x" } };
+		});
+		const start = await startPaddlePurchase(
+			{
+				organizationId: ORG,
+				userId: USER,
+				item: { kind: "plan", plan: "team", seats: 4, firstChargeAt: GIFT_END },
+				commerceOrderId: ORDER,
+				returnUrl: "https://console.example.invalid/billing",
+			},
+			{ config, nowMs: () => NOW.getTime(), client: () => client },
+		);
+		expect(start).toMatchObject({ kind: "paddle_checkout", transactionId: "txn_01keep" });
+		const [txn] = bodiesTo(calls, "POST", "/transactions");
+		expect(txn).toMatchObject({
+			collection_mode: "automatic",
+			items: [{ quantity: 4, price: expect.objectContaining({ trial_period: { interval: "day", frequency: 92 } }) }],
+			custom_data: { organizationId: ORG, kind: "plan", plan: "team", commerceOrderId: ORDER },
+		});
+		expect(JSON.stringify(txn)).not.toContain(`"price_id"`);
 	});
 });

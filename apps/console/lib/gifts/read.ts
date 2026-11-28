@@ -7,7 +7,7 @@
 import { and, asc, desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
-import { planCredit } from "@/lib/db/schema";
+import { organizationBilling, planCredit } from "@/lib/db/schema";
 import type { GiftPlan, PlanCredit, PlanCreditMode, PlanCreditSource, ProviderDeferralState } from "@/lib/db/schema/plan-gifts";
 
 /** A credit as the receiving organization reads it. Where a gift or pass came from is not part of it. */
@@ -21,6 +21,13 @@ export interface OrgCreditView {
 	/** Whether the credit's time is running now, still to come (a deferral), or over. */
 	phase: "upcoming" | "running" | "ended";
 	providerDeferral: ProviderDeferralState;
+	/**
+	 * Whether a paid Pro subscription has taken over this credit's time (#8019, "Keep Pro"): the org's
+	 * row now carries a live plan subscription, first charged when the gifted time ends. A superseded
+	 * credit no longer holds the plan, so the card shows the subscription and offers no Keep Pro.
+	 * Only granted and extended credits can be superseded; a renewal deferral is on a paid org already.
+	 */
+	superseded: boolean;
 }
 
 /** The org's credit list filter. */
@@ -35,8 +42,8 @@ function phaseOf(row: Pick<PlanCredit, "startsAt" | "endsAt">, now: Date): OrgCr
 	return row.startsAt.getTime() > now.getTime() ? "upcoming" : "running";
 }
 
-/** A credit row as its organization reads it. */
-function toOrgView(row: PlanCredit, now: Date): OrgCreditView {
+/** A credit row as its organization reads it; `kept` says whether the org has since kept Pro. */
+function toOrgView(row: PlanCredit, now: Date, kept: boolean): OrgCreditView {
 	return {
 		id: row.id,
 		source: row.source,
@@ -46,7 +53,26 @@ function toOrgView(row: PlanCredit, now: Date): OrgCreditView {
 		endsAt: row.endsAt.toISOString(),
 		phase: phaseOf(row, now),
 		providerDeferral: row.providerDeferral,
+		superseded: kept && row.mode !== "renewal_deferred",
 	};
+}
+
+/**
+ * Whether the org's billing row carries a plan subscription in a live state — the same test the
+ * notice sweep uses to treat its gifted time as superseded (lib/gifts/notices.ts).
+ */
+async function hasLivePlanSubscription(orgId: string): Promise<boolean> {
+	const [row] = await getServiceDb()
+		.select({
+			status: organizationBilling.status,
+			stripe: organizationBilling.stripeSubscriptionId,
+			paddle: organizationBilling.paddleSubscriptionId,
+		})
+		.from(organizationBilling)
+		.where(eq(organizationBilling.organizationId, orgId))
+		.limit(1);
+	if (!row || (row.stripe === null && row.paddle === null)) return false;
+	return row.status === "active" || row.status === "trialing" || row.status === "past_due";
 }
 
 /** The organization's credits, newest first, keyset-paged on `createdAt`. */
@@ -64,9 +90,10 @@ export async function listOrgCredits(
 		.orderBy(desc(planCredit.createdAt))
 		.limit(input.limit + 1);
 	const page = rows.slice(0, input.limit);
+	const kept = page.length > 0 && (await hasLivePlanSubscription(orgId));
 	const last = page.at(-1);
 	return {
-		credits: page.map((r) => toOrgView(r, now)),
+		credits: page.map((r) => toOrgView(r, now, kept)),
 		nextBefore: rows.length > input.limit && last ? last.createdAt.toISOString() : null,
 	};
 }

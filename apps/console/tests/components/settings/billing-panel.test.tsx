@@ -18,7 +18,9 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
 import type { AiUsageSummary } from "@/lib/rpc/procedures/usage";
 
-const { cancelPlan, resumePlan, toast, fetchWorkspace } = vi.hoisted(() => ({
+const { cancelPlan, resumePlan, toast, fetchWorkspace, openUpgrade, search } = vi.hoisted(() => ({
+	openUpgrade: vi.fn(),
+	search: { params: new URLSearchParams() },
 	cancelPlan: vi.fn<(raw: object) => Promise<ActionResult<{ ok: true }>>>(),
 	resumePlan: vi.fn<(raw: object) => Promise<ActionResult<{ ok: true }>>>(),
 	toast: { success: vi.fn(), error: vi.fn() },
@@ -34,6 +36,8 @@ vi.mock("@/app/server/actions/billing", () => ({
 	removeCard: vi.fn(),
 	startAddCard: vi.fn(),
 	saveAiSpendLimits: vi.fn(),
+	// The Keep Pro dialog's live price (#8019): unavailable here, so it shows the catalog's.
+	getLivePlanPrices: vi.fn(() => Promise.reject(new Error("offline"))),
 }));
 // The plan card's lifecycle writes are the provider-neutral actions (Paddle L4); Stripe's path sits
 // behind them unchanged. The same spies stand in, so every assertion below reads as before.
@@ -46,7 +50,7 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
 	useParams: () => ({ org: "acme" }),
-	useSearchParams: () => new URLSearchParams(),
+	useSearchParams: () => search.params,
 }));
 // The guest-pass writes (#8004); its reads answer from the fake router (billing-rpc-fake.tsx).
 vi.mock("@/app/server/actions/gifts", () => ({ issueGuestPassCode: vi.fn(), revokeGuestPassCode: vi.fn() }));
@@ -56,7 +60,7 @@ vi.mock("@/lib/stores/use-workspace-store", () => ({
 	useWorkspaceStore: (select: (s: { fetchWorkspace: () => void }) => unknown) => select({ fetchWorkspace }),
 }));
 vi.mock("@/components/org/upgrade-sheet-provider", () => ({
-	useUpgradeSheet: () => ({ openUpgrade: vi.fn() }),
+	useUpgradeSheet: () => ({ openUpgrade }),
 }));
 vi.mock("@/components/org/create-org-sheet", () => ({ CreateOrgSheet: () => null }));
 vi.mock("@/components/billing/upgrade-ai-sheet", () => ({ UpgradeAiSheet: () => null }));
@@ -318,5 +322,88 @@ describe("BillingPanel", () => {
 		renderWithReads(<BillingPanel />);
 		const link = await screen.findByRole("link", { name: /self-managed licensing/i });
 		expect(link).toHaveAttribute("href", "/docs/editions/licensing");
+	});
+
+	it("Keep Pro on a gift-held plan opens the dialog with the first charge, then the upgrade sheet (#8019)", async () => {
+		openUpgrade.mockReset();
+		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 4, currentPeriodEnd: "2027-02-28T09:30:00.000Z" }));
+		reads.giftCredits.mockResolvedValue({
+			credits: [
+				{
+					id: "c1",
+					source: "gift",
+					plan: "team",
+					applied: "granted",
+					startsAt: "2026-11-28T09:30:00.000Z",
+					endsAt: "2027-02-28T09:30:00.000Z",
+					phase: "running",
+					providerDeferral: "not_needed",
+					superseded: false,
+				},
+			],
+			nextBefore: null,
+		});
+		renderWithReads(<BillingPanel />);
+		const keep = await screen.findByRole("button", { name: "Keep Pro" });
+		expect(keep).toBeEnabled();
+		fireEvent.click(keep);
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByText("Add a payment method now. You won't be charged until the gift ends.")).toBeInTheDocument();
+		expect(within(dialog).getByText(/on 28 Feb 2027$/)).toBeInTheDocument();
+		expect(within(dialog).getByText("Cancel any time before 28 Feb 2027 and nothing is charged.")).toBeInTheDocument();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Add payment and keep Pro" }));
+		expect(openUpgrade).toHaveBeenCalledTimes(1);
+	});
+
+	it("?keep=pro opens the Keep Pro dialog while a gift holds the plan (#8019)", async () => {
+		search.params = new URLSearchParams("keep=pro");
+		reads.summary.mockResolvedValue(summary({ provider: "paddle" }));
+		reads.giftCredits.mockResolvedValue({
+			credits: [
+				{
+					id: "c1",
+					source: "guest_pass",
+					plan: "team",
+					applied: "granted",
+					startsAt: "2026-11-28T09:30:00.000Z",
+					endsAt: "2026-12-12T09:30:00.000Z",
+					phase: "running",
+					providerDeferral: "not_needed",
+					superseded: false,
+				},
+			],
+			nextBefore: null,
+		});
+		try {
+			renderWithReads(<BillingPanel />);
+			const dialog = await screen.findByRole("dialog");
+			expect(within(dialog).getByText("Cancel any time before 12 Dec 2026 and nothing is charged.")).toBeInTheDocument();
+		} finally {
+			search.params = new URLSearchParams();
+		}
+	});
+
+	it("a gift a paid subscription superseded shows no Keep Pro (#8019)", async () => {
+		reads.summary.mockResolvedValue(summary({ provider: "paddle", state: "trialing", status: "trialing" }));
+		reads.giftCredits.mockResolvedValue({
+			credits: [
+				{
+					id: "c1",
+					source: "gift",
+					plan: "team",
+					applied: "granted",
+					startsAt: "2026-11-28T09:30:00.000Z",
+					endsAt: "2027-02-28T09:30:00.000Z",
+					phase: "running",
+					providerDeferral: "not_needed",
+					superseded: true,
+				},
+			],
+			nextBefore: null,
+		});
+		renderWithReads(<BillingPanel />);
+		await screen.findByText(/No saved cards|Payment/);
+		await waitFor(() => expect(reads.giftCredits).toHaveBeenCalled());
+		expect(screen.queryByRole("button", { name: "Keep Pro" })).toBeNull();
 	});
 });

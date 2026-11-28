@@ -14,7 +14,16 @@
 // it too, and an org id in it decides nothing on its own: lib/billing/events/apply.ts prefers the org
 // already holding the subscription, and otherwise needs a record of ours tying the org to the event. A custom_data that does not parse is
 // dropped (null), never an error. What a subscription IS (plan or AI tier) comes from its price ids
-// against the configured catalog, never from custom_data.
+// against the configured catalog, never from the subscription's or the transaction's custom_data.
+//
+// THE ONE PRICE THAT IS NOT A CATALOG ID: the deferred-start Pro line (#8019, ./checkout.ts
+// `deferredPlanItems`). Keeping Pro while a gift runs is sold on a non-catalog copy of the configured
+// Pro price with a trial that ends when the gift does, and a non-catalog price gets an id of its own.
+// It is recognised by the PRICE's custom_data naming the configured Pro price id
+// (`DEFERRED_PRICE_MARKER`). That is not the untrusted custom_data above: a browser can set a
+// checkout's custom_data, but nothing outside our API key or the Paddle dashboard can create a price
+// or write its custom_data — the same people who can already create or edit the catalog prices this
+// file trusts by id. Only the Pro plan is ever recognised this way.
 
 import { money } from "@repo/format";
 import { z } from "zod";
@@ -66,6 +75,12 @@ export const paddleEnvelopeSchema = z.looseObject({
 
 export type PaddleEnvelope = z.infer<typeof paddleEnvelopeSchema>;
 
+/** A line's price as the normalizer reads it: its id, and its custom_data when Paddle sends one. */
+const linePrice = z.looseObject({ id: z.string(), custom_data: z.unknown().optional() });
+
+/** A line's price, parsed. */
+export type LinePrice = z.infer<typeof linePrice>;
+
 const subscriptionSchema = z.looseObject({
 	id: z.string().startsWith("sub_"),
 	status: z.enum(["active", "canceled", "past_due", "paused", "trialing"]),
@@ -77,7 +92,7 @@ const subscriptionSchema = z.looseObject({
 	items: z.array(
 		z.looseObject({
 			quantity: z.number().int().nonnegative(),
-			price: z.looseObject({ id: z.string() }),
+			price: linePrice,
 		}),
 	),
 	custom_data: z.unknown().optional(),
@@ -97,7 +112,7 @@ const transactionSchema = z.looseObject({
 	billing_period: period.nullish(),
 	custom_data: z.unknown().optional(),
 	items: z
-		.array(z.looseObject({ price: z.looseObject({ id: z.string() }).nullish() }))
+		.array(z.looseObject({ price: linePrice.nullish() }))
 		.optional(),
 	details: z.looseObject({
 		totals: z.looseObject({ subtotal: minorAmount, tax: minorAmount, total: minorAmount }),
@@ -162,6 +177,30 @@ export function catalogItemForPrice(priceId: string, catalog: PaddleCatalog): Ca
 	return null;
 }
 
+/**
+ * The price custom_data key that names the configured price a deferred-start line copies (#8019). The
+ * value must equal the configured Pro price id for the line to count as Pro.
+ */
+export const DEFERRED_PRICE_MARKER = "alethiaCatalogPrice";
+
+/** The configured price a deferred-start price's custom_data names, or null when it names none. */
+function deferredBasePrice(customData: unknown): string | null {
+	const parsed = z.looseObject({ [DEFERRED_PRICE_MARKER]: z.string().min(1) }).safeParse(customData);
+	return parsed.success ? parsed.data[DEFERRED_PRICE_MARKER] : null;
+}
+
+/**
+ * What a subscription or transaction line's price buys: a configured price by id, or the
+ * deferred-start copy of the configured Pro price (see the header). Null for anything else.
+ */
+export function catalogItemForLinePrice(price: LinePrice, catalog: PaddleCatalog): CatalogItem | null {
+	const byId = catalogItemForPrice(price.id, catalog);
+	if (byId) return byId;
+	const base = deferredBasePrice(price.custom_data);
+	if (base !== null && base === catalog.prices.team) return { slot: "plan", plan: "team" };
+	return null;
+}
+
 /** Paddle's subscription status as a stored billing status. `paused` is not live and stores `none`. */
 export function paddleStatusToBillingStatus(status: z.infer<typeof subscriptionSchema>["status"]): BillingStatus {
 	switch (status) {
@@ -208,11 +247,11 @@ function normalizeSubscription(env: PaddleEnvelope, catalog: PaddleCatalog): Nor
 		organizationId: custom?.organizationId ?? null,
 	};
 	// The first item on a price we created decides the slot. A subscription is created from one of
-	// our server-built transactions, which carry exactly one catalog price.
+	// our server-built transactions, which carry exactly one catalog price (or its deferred-start copy).
 	let item: CatalogItem | null = null;
 	let quantity: number | null = null;
 	for (const line of sub.items) {
-		const found = catalogItemForPrice(line.price.id, catalog);
+		const found = catalogItemForLinePrice(line.price, catalog);
 		if (found) {
 			item = found;
 			quantity = line.quantity;
@@ -254,7 +293,7 @@ function purchasedItem(
 		return custom.credits ? { kind: "credit_pack", credits: custom.credits } : null;
 	}
 	for (const line of txn.items ?? []) {
-		const found = line.price ? catalogItemForPrice(line.price.id, catalog) : null;
+		const found = line.price ? catalogItemForLinePrice(line.price, catalog) : null;
 		if (found?.slot === "plan") return { kind: "plan", plan: found.plan };
 		if (found?.slot === "ai") return { kind: "ai_tier", tier: found.tier };
 	}
