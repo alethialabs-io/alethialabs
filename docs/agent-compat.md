@@ -18,7 +18,7 @@ There are two surfaces:
 - **The local stdio server.** `alethia mcp` (`apps/cli/internal/mcp/server.go`), newline-delimited
   JSON-RPC that runs as the person signed in to the CLI.
 
-## 1. The seven clients: not recorded yet
+## 1. The seven clients
 
 Spec §4.8 names seven clients. Each one runs the same sequence against a running environment:
 connect, OAuth with CIMD, list tools, a read call, `request_apply`, `wait_for_job`.
@@ -33,10 +33,37 @@ connect, OAuth with CIMD, list tools, a read call, `request_apply`, `wait_for_jo
 | Windsurf | | | | | | | |
 | Gemini CLI | | | | | | | |
 
-**Nobody has run any of these yet.** Each run needs the client itself, signed in to a real account,
-and a running environment with a URL. CI has neither. The spec plans scripted runs for Claude Code,
-Codex CLI and Gemini CLI, hand runs for the four GUI clients, and one sandbox slot for about two
-days. The decision rule below is due **2026-12-04**.
+<!-- mcp-matrix:begin -->
+No scripted run is recorded yet.
+<!-- mcp-matrix:end -->
+
+**Three rows are scripted.** `pnpm mcp:matrix` (`scripts/mcp-matrix.mjs`) runs Claude Code
+(`claude -p`), Codex CLI (`codex exec`) and Gemini CLI (`gemini -p`) against a console URL and
+rewrites those three rows, and the note above, with `--update-doc`. Each client's model gets the
+same fixed sequence: list the tools, call `list_resources` for the projects, call `request_apply`
+for a plan of a named project, and call `wait_for_job` when that returns an id. A refusal from
+`request_apply` is a valid result and is recorded as `refused`. A client that is not installed is
+skipped, and the note says so.
+
+The cells come from the wire, not from the model's account of the run. Each client connects to a
+relay that the script starts on `127.0.0.1` under a random path. The relay forwards each request to
+`<console>/api/mcp` and reads the JSON-RPC: the revision that `initialize` agreed, the tools listed,
+and each tool call's answer. The relay also adds the bearer token, so the clients never see it. That
+is why the script does **not** test the "OAuth (CIMD)" column.
+
+The token comes from `ALETHIA_MCP_TOKEN`. It is never printed or written to a file, and it is
+redacted from the JSON record. `/api/mcp` accepts only an OAuth access token issued for it (audience
+`<console>/api/mcp`). It does not accept a CLI service token. The full record of a run, with each
+client's version, exit code, wire log and last model message, goes to a JSON file outside the repo.
+`--from <record.json>` rewrites this section from that file later.
+
+```bash
+ALETHIA_MCP_TOKEN=… pnpm mcp:matrix --url https://<console origin> --project <name> --update-doc
+pnpm mcp:matrix --self-test   # the relay and the summary against a built-in fake server; no client runs
+```
+
+The four GUI clients need hand runs. Each run needs the client, signed in to a real account, and a
+running environment with a URL. CI has neither. The decision rule below is due **2026-12-04**.
 
 The setup pages under `apps/docs/content/docs/agents/` (Claude Code, Claude, Cursor, VS Code,
 Codex) say how to add the server to each client. No test checks those steps. Until a row above is
