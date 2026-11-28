@@ -24,9 +24,10 @@ import { type AiTier, billingAiTier } from "@/lib/billing/ai-plan";
 import { entitlementStatus, hasAiSubscription, hasPlanSubscription, isBillingActive } from "@/lib/billing/plan";
 import { getOrgBilling } from "@/lib/billing/queries";
 import { countBillableSeats } from "@/lib/billing/seats";
+import { isLiveSubscriptionStatus } from "@/lib/billing/subscription-status";
 import { getServiceDb } from "@/lib/db";
 import { organization, platformAudit, testOrganization } from "@/lib/db/schema";
-import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
+import type { BillingPlan } from "@/lib/db/schema/enums";
 import type { OrganizationBilling } from "@/lib/db/schema/organization-billing";
 import type { TestOrgUsagePreset } from "@/lib/db/schema/test-org";
 import { setOrgPlan } from "@/lib/platform/provision";
@@ -36,13 +37,10 @@ import { type PhantomUsage, phantomUsageFor, presetSeats } from "./presets";
 /** A refusal written for the staff member who asked: its message is safe to show them. */
 export class TestOrgRefusal extends Error {}
 
-/** The subscription states in which a provider subscription is still live (and may bill). */
-const LIVE_STATUSES: readonly BillingStatus[] = ["active", "trialing", "past_due"];
-
 /**
  * Which provider subscription on a billing row is live, or null when none is: the org plan's or the
- * standalone AI tier's, at Stripe or Paddle. A cancelled subscription whose id is still on the row
- * is not live.
+ * standalone AI tier's, at Stripe or Paddle, by the one live-status set (lib/billing/
+ * subscription-status.ts). A cancelled subscription whose id is still on the row is not live.
  */
 export function liveProviderSubscription(
 	row: Pick<
@@ -56,8 +54,8 @@ export function liveProviderSubscription(
 	> | null,
 ): "plan" | "ai" | null {
 	if (!row) return null;
-	if (hasPlanSubscription(row) && LIVE_STATUSES.includes(row.status)) return "plan";
-	if (hasAiSubscription(row) && LIVE_STATUSES.includes(row.aiSubscriptionStatus)) return "ai";
+	if (hasPlanSubscription(row) && isLiveSubscriptionStatus(row.status)) return "plan";
+	if (hasAiSubscription(row) && isLiveSubscriptionStatus(row.aiSubscriptionStatus)) return "ai";
 	return null;
 }
 
