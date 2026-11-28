@@ -235,7 +235,7 @@ input="$(cat)"
 # a worktree, or at a different repo entirely, and silently falling through to the fail-open stub
 # would disable the guard with no signal (it did exactly that the first time this was tested).
 lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)/scripts/lib/wt-lease.sh"
-[ -f "$lib" ] || lib="${CLAUDE_PROJECT_DIR:-$PWD}/scripts/lib/wt-lease.sh"
+[ -f "$lib" ] || lib="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}/scripts/lib/wt-lease.sh"
 # Fail OPEN if the helper is missing (a branch cut before this landed, a partial checkout). A guard
 # that breaks every tool call when a file is absent is worse than the hole it closes.
 if [ -f "$lib" ]; then

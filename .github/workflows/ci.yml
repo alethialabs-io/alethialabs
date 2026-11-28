@@ -3665,6 +3665,16 @@ jobs:
           bash .claude/hooks/guard-destroy.sh --mutation-test
           bash .claude/hooks/guard-merge.sh --mutation-test
           bash .claude/hooks/session-cleanup.sh --self-test
+      # The public harness must keep working with the private maintainer half (../harness, #7975)
+      # ABSENT, which is every fork and every CI run once the files move. The shim's resolution
+      # (in-tree, then ../harness, then "maintainer-only") and the Codex adapter's skip of an absent
+      # guard are both hermetic: scratch checkouts in a tmpdir, no network (#8054).
+      - name: Harness shim + Codex adapter tolerate an absent private half
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          bash scripts/harness.sh --self-test
+          bash scripts/codex-harness.sh absent-half-test
+          bash scripts/codex-harness.sh doctor
       - name: Hook scripts parse
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
