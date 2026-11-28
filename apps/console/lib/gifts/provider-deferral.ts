@@ -15,7 +15,16 @@
 // `pendingProviderDeferrals()` once the call exists.
 //
 // While it refuses, nothing is billed twice: an organization whose renewal could not be deferred
-// keeps paying exactly what it paid before, and its credit is still owed to it.
+// keeps paying exactly what it paid before, and its credit is still owed to it. And since #8018 no
+// such credit is recorded at all: `PROVIDER_DEFERRAL_AVAILABLE` is false, so a gift for a paid-Pro
+// org is refused unspent. Only credits recorded before then can be in the pending backlog.
+
+/**
+ * Whether `deferProviderRenewal` can act. While false, a gift for an org that pays for Pro is refused
+ * (`org_pays_for_pro`, lib/gifts/decide.ts) rather than recorded as a credit nobody can deliver
+ * (#8018). Set it to true in the same change that implements the call below.
+ */
+export const PROVIDER_DEFERRAL_AVAILABLE = false;
 
 /** What asking the provider for a deferral answered. */
 export type ProviderDeferralResult = { ok: true } | { ok: false; reason: "provider_deferral_unavailable" };

@@ -11,10 +11,13 @@
 //     `isManualGrantExpired` lapses on its own).
 //   · An org on Enterprise (a contract or a subscription) → a kind refusal; the code is not spent.
 //     Enterprise is activated by contract, a separate feature.
-//   · An org paying a Pro provider subscription → a credit, not a swap: the gift's term defers the
-//     next renewal. The renewal date is the provider's, so the deferral is recorded and asked of the
-//     provider (lib/gifts/provider-deferral.ts), which today refuses. Never billed twice: nothing
-//     here creates a charge, and a deferral only ever moves a renewal later.
+//   · An org paying a Pro provider subscription → REFUSED for now (`org_pays_for_pro`, #8018); the
+//     code is not spent. The designed outcome is a credit, not a swap: the gift's term defers the next
+//     renewal. But the renewal date is the provider's and the provider call does not exist
+//     (lib/gifts/provider-deferral.ts refuses), so a credit could only be recorded as owed, never
+//     delivered. The `renewal_deferred` decision is kept, behind `PROVIDER_DEFERRAL_AVAILABLE`, so
+//     turning it back on is one constant once the provider call lands. Never billed twice either way:
+//     nothing here creates a charge, and a deferral only ever moves a renewal later.
 //   · An org on Pro with no provider subscription (a trial, an Early Access grant, a running gift)
 //     → the term end is ours, and it moves out by the term. A second gift therefore queues: it starts
 //     when the running one ends.
@@ -27,6 +30,7 @@ import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import type { GiftPlan } from "@/lib/db/schema/plan-gifts";
 import { DAY_MS } from "./constants";
+import { PROVIDER_DEFERRAL_AVAILABLE } from "./provider-deferral";
 
 /** The billing-row columns a decision reads. */
 export interface CreditBillingRow {
@@ -55,7 +59,7 @@ export interface RunningCredit {
 }
 
 /** Why a decision refuses. Every refusal leaves the code unspent. */
-export type CreditRefusalReason = "org_on_enterprise" | "org_has_gift" | "open_ended_plan";
+export type CreditRefusalReason = "org_on_enterprise" | "org_pays_for_pro" | "org_has_gift" | "open_ended_plan";
 
 /** The one thing a redemption does. */
 export type CreditDecision =
@@ -80,12 +84,15 @@ function plusDays(at: Date, days: number): Date {
 /**
  * Decides what redeeming `credit` does to an org whose billing row is `row`, at `now`. `running` is
  * the org's running gift or pass time (apply.ts reads it under the row lock), or null.
+ * `providerDeferral` says whether a paid provider subscription's renewal can be deferred; while it
+ * cannot (the default, `PROVIDER_DEFERRAL_AVAILABLE`), a paid-Pro org is refused.
  */
 export function decideCredit(
 	row: CreditBillingRow | null,
 	credit: CreditRequest,
 	now: Date,
 	running: RunningCredit | null = null,
+	providerDeferral: boolean = PROVIDER_DEFERRAL_AVAILABLE,
 ): CreditDecision {
 	const grantFromNow = (replacesPass: boolean): CreditDecision => ({
 		mode: "granted",
@@ -99,6 +106,7 @@ export function decideCredit(
 	if (row.plan === "enterprise") return { mode: "refused", reason: "org_on_enterprise" };
 
 	if (hasPlanSubscription(row)) {
+		if (!providerDeferral) return { mode: "refused", reason: "org_pays_for_pro" };
 		const from = row.currentPeriodEnd && row.currentPeriodEnd.getTime() > now.getTime() ? row.currentPeriodEnd : now;
 		return {
 			mode: "renewal_deferred",
