@@ -7,8 +7,15 @@
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import type { GiftPlan } from "@/lib/db/schema/plan-gifts";
 
-/** How long an unredeemed code (a staff gift or a guest pass) stays redeemable, in days. */
+/**
+ * How long an unredeemed staff gift link stays redeemable by default, in days. Staff may set another
+ * expiry, up to `MAX_CODE_TTL_DAYS`. A guest-pass link instead expires at the end of the calendar
+ * month (UTC) it was issued in (lib/gifts/guest-passes.ts `passExpiry`).
+ */
 export const CODE_TTL_DAYS = 30;
+
+/** The furthest out staff may set a gift link's expiry, in days. */
+export const MAX_CODE_TTL_DAYS = 365;
 
 /** One month of a gift's term, in days. A 12-month gift is 360 days, never a calendar year. */
 export const GIFT_MONTH_DAYS = 30;
@@ -28,6 +35,9 @@ export const GUEST_PASS_PLAN: GiftPlan = "team";
 
 /** How long a guest pass's plan lasts, in days. */
 export const GUEST_PASS_DAYS = 14;
+
+/** Days before the end that the ending notices go out: gifts at 7 and 1, guest passes at 3 and 1. */
+export const ENDING_NOTICE_DAYS = { gift: [7, 1], guest_pass: [3, 1] } as const;
 
 /** How long after a credit ended its `credit_ended` notice may still be written. */
 export const CREDIT_ENDED_WINDOW_DAYS = 7;

@@ -152,14 +152,6 @@ export const organizationBilling = pgTable("organization_billing", {
 	// `trial_will_end` and `subscription.deleted` events drive its emails.
 	trialEndingNoticeFor: timestamp({ withTimezone: true }),
 	trialEndedNoticeFor: timestamp({ withTimezone: true }),
-	// ── Gifted upgrade (lib/gifts, #7984) ──────────────────────────────────────────
-	// A gift of a HIGHER plan than the one the org holds raises it for the gift's term without
-	// touching the plan columns above — those belong to the org's own plan (a provider's webhook
-	// maintains them for a subscription), so the org returns to it by itself when the term ends.
-	// Entitlements read the higher of the two while `gift_plan_ends_at` is in the future
-	// (lib/billing/queries.ts `resolveOrgEntitlements`). Written only by lib/gifts; NULL otherwise.
-	giftPlan: billingPlan(),
-	giftPlanEndsAt: timestamp({ withTimezone: true }),
 	createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -194,8 +186,6 @@ export const organizationBilling = pgTable("organization_billing", {
 	),
 	// A VAT number exists only where one was declared.
 	check("organization_billing_vat_id_only_when_given", sql`vat_id IS NULL OR vat_id_status = 'given'`),
-	// A gifted upgrade has both its plan and its end, or neither.
-	check("organization_billing_gift_plan_shape", sql`(gift_plan IS NULL) = (gift_plan_ends_at IS NULL)`),
 ]);
 
 export type OrganizationBilling = typeof organizationBilling.$inferSelect;

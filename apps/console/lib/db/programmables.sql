@@ -325,13 +325,11 @@ CREATE OR REPLACE FUNCTION public.org_effective_plan(p_org_id uuid)
 RETURNS public.billing_plan LANGUAGE plpgsql STABLE AS $$
 DECLARE v public.billing_plan;
 BEGIN
-  -- A gifted upgrade (gift_plan, lib/gifts #7984) holds its plan until gift_plan_ends_at, whatever the
-  -- org's own plan is doing. An off-provider grant (no plan subscription at any provider) past its
-  -- current_period_end is Hobby — the SQL form of isManualGrantExpired (lib/billing/plan.ts), so a
+  -- An off-provider grant (no plan subscription at any provider) past its current_period_end is Hobby
+  -- — the SQL form of isManualGrantExpired (lib/billing/plan.ts), so a
   -- lapsed gift, trial or Early Access grant stops claiming at its plan's cap the moment it lapses,
   -- not when a sweep next writes the row down.
   SELECT CASE
-           WHEN ob.gift_plan IS NOT NULL AND ob.gift_plan_ends_at > now() THEN ob.gift_plan
            WHEN ob.status IN ('active', 'trialing')
                 AND NOT (ob.stripe_subscription_id IS NULL AND ob.paddle_subscription_id IS NULL
                          AND ob.current_period_end IS NOT NULL AND ob.current_period_end < now())
@@ -388,10 +386,10 @@ CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT EXISTS (SELECT 1 FROM public.plan_credit c
                   WHERE c.organization_id = p_org_id
-                    AND c.mode IN ('granted', 'extended', 'queued') AND c.ends_at <= now())
+                    AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
      AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
                       WHERE c.organization_id = p_org_id
-                        AND c.mode IN ('granted', 'extended', 'queued') AND c.ends_at > now())
+                        AND c.mode IN ('granted', 'extended') AND c.ends_at > now())
      AND NOT EXISTS (SELECT 1 FROM public.organization_billing ob
                       WHERE ob.organization_id = p_org_id
                         AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))

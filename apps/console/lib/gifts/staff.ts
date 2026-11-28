@@ -17,13 +17,18 @@ import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
 import { planCreditEvent, planGift } from "@/lib/db/schema";
 import { GIFT_PLANS, GIFT_TERM_MONTHS, type GiftCodeStatus, type PlanGift } from "@/lib/db/schema/plan-gifts";
-import { CODE_TTL_DAYS, DAY_MS } from "./constants";
+import { CODE_TTL_DAYS, DAY_MS, MAX_CODE_TTL_DAYS } from "./constants";
 import { codeHash, generateCode, parseCode } from "./codes";
 
 /** The create request staff send. */
 export const createGiftInput = z.object({
-	plan: z.enum(GIFT_PLANS),
+	plan: z.enum(GIFT_PLANS).default("team"),
 	termMonths: z.union([z.literal(1), z.literal(3), z.literal(12)]),
+	/**
+	 * When the unredeemed link expires. Default `CODE_TTL_DAYS` after creation; staff may set another
+	 * instant, in the future and at most `MAX_CODE_TTL_DAYS` out.
+	 */
+	expiresAt: z.iso.datetime().optional(),
 	seats: z.number().int().positive().max(10_000).nullable().default(null),
 	note: z.string().trim().max(2000).nullable().default(null),
 });
@@ -95,7 +100,19 @@ export function toStaffView(row: PlanGift, now: Date): StaffGiftView {
 	};
 }
 
-/** Creates a gift and returns its code once. */
+/** Why a create was refused. */
+export type CreateGiftRefusal = "expiry_not_in_future" | "expiry_too_far";
+
+/** Checks a staff-chosen expiry: in the future, and at most `MAX_CODE_TTL_DAYS` out. */
+export function giftExpiryRefusal(expiresAt: string | undefined, now: Date): CreateGiftRefusal | null {
+	if (!expiresAt) return null;
+	const at = new Date(expiresAt).getTime();
+	if (at <= now.getTime()) return "expiry_not_in_future";
+	if (at > now.getTime() + MAX_CODE_TTL_DAYS * DAY_MS) return "expiry_too_far";
+	return null;
+}
+
+/** Creates a gift and returns its code once. The caller checks {@link giftExpiryRefusal} first. */
 export async function createGift(
 	staffEmail: string,
 	input: z.output<typeof createGiftInput>,
@@ -104,7 +121,7 @@ export async function createGift(
 	const code = generateCode("gift");
 	const parsed = parseCode(code);
 	if (!parsed) throw new Error("a generated gift code did not parse");
-	const expiresAt = new Date(now.getTime() + CODE_TTL_DAYS * DAY_MS);
+	const expiresAt = input.expiresAt ? new Date(input.expiresAt) : new Date(now.getTime() + CODE_TTL_DAYS * DAY_MS);
 	const row = await getServiceDb().transaction(async (tx) => {
 		const [gift] = await tx
 			.insert(planGift)

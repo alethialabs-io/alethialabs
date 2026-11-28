@@ -21,10 +21,8 @@ import {
 	entitlementStatus,
 	isBillingActive,
 	isManualGrantExpired,
-	planEntitlements,
 	resolvePlanEntitlements,
 } from "./plan";
-import { liveGiftPlan } from "@/lib/gifts/overlay";
 
 /**
  * Returns an org's billing record, or null if it has none (→ implicitly community).
@@ -57,10 +55,6 @@ export async function resolveOrgEntitlements(
 ): Promise<Entitlements> {
 	const billing = await getOrgBilling(orgId);
 	if (!billing) return COMMUNITY_ENTITLEMENTS;
-	// A gifted upgrade (lib/gifts, #7984) holds a higher plan for its term over the org's own plan,
-	// whatever that plan's state: the gift is the org's until its end.
-	const gifted = liveGiftPlan(billing);
-	if (gifted) return planEntitlements(gifted);
 	// An off-Stripe grant (Enterprise contract) lapses at its term end — fail closed to
 	// community rather than granting paid features past a term nothing else enforces.
 	if (isManualGrantExpired(billing)) return COMMUNITY_ENTITLEMENTS;

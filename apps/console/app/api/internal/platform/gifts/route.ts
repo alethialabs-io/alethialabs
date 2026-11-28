@@ -5,14 +5,15 @@
 // them, newest first, keyset-paged. Gate and authority: ./shared.ts. The logic is lib/gifts/staff.ts.
 
 import { NextResponse } from "next/server";
-import { createGift, createGiftInput, listGifts, listGiftsInput } from "@/lib/gifts/staff";
+import { createGift, createGiftInput, giftExpiryRefusal, listGifts, listGiftsInput } from "@/lib/gifts/staff";
 import { fresh, giftStaffCaller } from "./shared";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Creates a gift. Body: `{ plan: "team" | "enterprise", termMonths: 1 | 3 | 12, seats?: number | null,
- * note?: string | null }`. Answers 201 `{ gift, code }` — the code is never returned again.
+ * Creates a Pro gift. Body: `{ termMonths: 1 | 3 | 12, plan?: "team", seats?: number | null,
+ * note?: string | null, expiresAt?: ISO }` (expiry defaults to 30 days). Answers 201 `{ gift, code }` —
+ * the code is never returned again — or 400 `{ error }`.
  */
 export async function POST(req: Request): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
@@ -22,6 +23,8 @@ export async function POST(req: Request): Promise<NextResponse> {
 	if (!parsed.success) {
 		return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "invalid request body" }, { status: 400 });
 	}
+	const expiry = giftExpiryRefusal(parsed.data.expiresAt, new Date());
+	if (expiry) return NextResponse.json({ error: expiry }, { status: 400 });
 	return fresh(await createGift(caller.email, parsed.data), 201);
 }
 

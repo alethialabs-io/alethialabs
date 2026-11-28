@@ -6,6 +6,10 @@
 // organization — a signed-in person in a browser session, an owner or admin of the active
 // organization; this file decides whether the code may be spent there and spends it.
 //
+// KIND REFUSALS LEAVE THE CODE UNSPENT: an org on Enterprise (gifts and passes are Pro only), a pass
+// for an org whose gift is running, and every check below throw inside the transaction, so the code
+// is still redeemable — by another org, or later.
+//
 // ONE TRANSACTION. The code is read `FOR UPDATE`, every check is made, the plan time is applied
 // (lib/gifts/apply.ts, under the org's billing-row lock) and the code is marked redeemed — all or
 // nothing. Two people redeeming one code at once: the second blocks on the row lock and then finds it
@@ -64,6 +68,8 @@ export type RedeemRefusal =
 	| "person_already_redeemed"
 	| "email_unverified"
 	| "open_ended_plan"
+	| "org_on_enterprise"
+	| "org_has_gift"
 	| "billing_conflict";
 
 /** What a redemption answers. */

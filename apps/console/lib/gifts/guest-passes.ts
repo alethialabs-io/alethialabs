@@ -12,24 +12,23 @@
 //
 // WHO IS PAYING. A live plan backed by a provider subscription whose status is `active` (a Paddle
 // renewal inside its grace reads as active, lib/billing/plan.ts `entitlementStatus`), or an
-// off-provider Enterprise contract. A trial is not paying, nor is a gift: an Enterprise plan that a
-// gift or pass granted (a live `granted`/`extended` credit on the org) does not count, and an
-// upgrade overlay never does — the allowance reads the org's own plan columns only.
+// off-provider Enterprise contract. A trial is not paying, nor is a gift or an Early Access grant:
+// those are Pro with no provider subscription, which this never counts.
 //
 // THE SENDER SEES ONLY WHETHER A PASS WAS REDEEMED. The views below carry a state and dates, never
 // the redeeming organization, its people or its credit.
 
-import { and, desc, eq, gt, inArray, lt, ne } from "drizzle-orm";
+import { and, desc, eq, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { entitlementStatus, hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getAuthConfig } from "@/lib/config/auth";
 import { type Db, getServiceDb, type Tx } from "@/lib/db";
-import { guestPass, organizationBilling, planCredit, planCreditEvent } from "@/lib/db/schema";
+import { guestPass, organizationBilling, planCreditEvent } from "@/lib/db/schema";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import type { GiftCodeStatus } from "@/lib/db/schema/plan-gifts";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { CODE_TTL_DAYS, DAY_MS, GUEST_PASSES_PER_MONTH, PASS_ISSUES_PER_HOUR } from "./constants";
+import { GUEST_PASSES_PER_MONTH, PASS_ISSUES_PER_HOUR } from "./constants";
 import { codeHash, generateCode, parseCode } from "./codes";
 
 /** A pass as its sender reads it: whether it was redeemed, and when — nothing about who. */
@@ -78,6 +77,11 @@ export function allowanceMonth(at: Date): string {
 	return `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** When a pass issued at `at` expires: the end of that calendar month (UTC), i.e. the next month's start. */
+export function passExpiry(at: Date): Date {
+	return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
+}
+
 /** The billing-row columns the paying test reads. */
 interface PayingRow {
 	plan: BillingPlan;
@@ -89,19 +93,15 @@ interface PayingRow {
 	paddleSubscriptionId: string | null;
 }
 
-/**
- * Whether a billing row is a paying org's at `now` (see the header). `giftedPlan` says whether a live
- * granted or extended credit is what holds the row's plan.
- */
-export function isPayingRow(row: PayingRow | null, giftedPlan: boolean, now: Date): row is PayingRow {
+/** Whether a billing row is a paying org's at `now` (see the header). */
+export function isPayingRow(row: PayingRow | null, now: Date): row is PayingRow {
 	if (!row || row.plan === "community") return false;
 	if (hasPlanSubscription(row)) return entitlementStatus(row, now) === "active";
-	if (giftedPlan) return false;
 	return row.plan === "enterprise" && row.status === "active" && !isManualGrantExpired(row, now);
 }
 
-/** Reads the sender's billing row (locked on `tx` when `lock`) and whether a live gift holds its plan. */
-async function senderState(db: Db | Tx, orgId: string, now: Date, lock: boolean) {
+/** Reads the sender's billing row, locked on `tx` when `lock`. */
+async function senderRow(db: Db | Tx, orgId: string, lock: boolean): Promise<PayingRow | null> {
 	const query = db
 		.select({
 			plan: organizationBilling.plan,
@@ -115,18 +115,7 @@ async function senderState(db: Db | Tx, orgId: string, now: Date, lock: boolean)
 		.from(organizationBilling)
 		.where(eq(organizationBilling.organizationId, orgId));
 	const [row] = lock ? await query.for("update") : await query.limit(1);
-	const [gifted] = await db
-		.select({ id: planCredit.id })
-		.from(planCredit)
-		.where(
-			and(
-				eq(planCredit.organizationId, orgId),
-				inArray(planCredit.mode, ["granted", "extended"]),
-				gt(planCredit.endsAt, now),
-			),
-		)
-		.limit(1);
-	return { row: row ?? null, gifted: gifted !== undefined };
+	return row ?? null;
 }
 
 /** Passes issued (and not revoked) from `orgId`'s allowance for `month`. */
@@ -159,9 +148,9 @@ function toSenderView(row: typeof guestPass.$inferSelect, now: Date): SenderPass
 /** The sender's allowance for the current month. */
 export async function readGuestPassAllowance(orgId: string, now: Date = new Date()): Promise<GuestPassAllowance> {
 	const db = getServiceDb();
-	const { row, gifted } = await senderState(db, orgId, now, false);
+	const row = await senderRow(db, orgId, false);
 	const month = allowanceMonth(now);
-	const eligible = isPayingRow(row, gifted, now);
+	const eligible = isPayingRow(row, now);
 	const plan: BillingPlan = row?.plan ?? "community";
 	const allowance = eligible ? allowanceFor(plan) : 0;
 	const issued = await issuedThisMonth(db, orgId, month);
@@ -178,8 +167,8 @@ export async function issueGuestPass(input: { orgId: string; userId: string }, n
 	const hash = codeHash(parsed, getAuthConfig().secret);
 	const month = allowanceMonth(now);
 	return getServiceDb().transaction(async (tx): Promise<IssuePassResult> => {
-		const { row, gifted } = await senderState(tx, input.orgId, now, true);
-		if (!isPayingRow(row, gifted, now)) return { ok: false, reason: "not_paying" };
+		const row = await senderRow(tx, input.orgId, true);
+		if (!isPayingRow(row, now)) return { ok: false, reason: "not_paying" };
 		if ((await issuedThisMonth(tx, input.orgId, month)) >= allowanceFor(row.plan)) {
 			return { ok: false, reason: "allowance_used" };
 		}
@@ -190,7 +179,7 @@ export async function issueGuestPass(input: { orgId: string; userId: string }, n
 				senderOrgId: input.orgId,
 				issuedByUserId: input.userId,
 				allowanceMonth: month,
-				expiresAt: new Date(now.getTime() + CODE_TTL_DAYS * DAY_MS),
+				expiresAt: passExpiry(now),
 				createdAt: now,
 			})
 			.returning();

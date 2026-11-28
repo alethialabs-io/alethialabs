@@ -1,79 +1,79 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// When gifted plan time ends (#7984): the due notices, and the drop to Hobby.
+// When gifted Pro time ends (#7984): the due notices, and the drop to Hobby.
 //
 // NOTICES ARE OUTBOX ROWS, not emails: the templates are designed separately, so this writes a typed
-// `plan_credit_event` (`credit_ending_7d`, `credit_ending_1d`, `credit_ended`) carrying everything a
-// template will need, and a later sender delivers it and stamps `delivered_at`. Each row has a
-// `dedupe_key` naming the credit, the notice and the credit's end, inserted ON CONFLICT DO NOTHING —
-// so overlapping passes on several instances write each notice once, and a credit whose end moves
-// is owed fresh notices for its new end.
+// `plan_credit_event` (`credit_ending_7d` / `credit_ending_3d`, `credit_ending_1d`, `credit_ended`)
+// carrying everything a template will need, addressed to the org's owners and billing admins, and a
+// later sender delivers it and stamps `delivered_at`. Each row has a `dedupe_key` naming the credit,
+// the notice and the credit's end, inserted ON CONFLICT DO NOTHING — so overlapping passes on several
+// instances write each notice once, and a credit whose end moves is owed fresh notices for its new end.
 //
-// THE WINDOWS. `ending_7d` while the end is between 1 and 7 days out; `ending_1d` within the last
-// day; `ended` for up to `CREDIT_ENDED_WINDOW_DAYS` after the end (a first deploy does not announce
-// credits that ended weeks ago). A credit that another credit of the same LAYER continues — a second
-// gift redeemed on top, whose window reaches past this one's end — is owed no notice: its time does
-// not end there. The layers are the org's own plan (granted, extended), an upgrade overlay, and a
-// provider deferral; an overlay ending while the org's own plan runs on is still announced.
-// A deferral still pending at the provider is owed none either: its time was never applied.
+// THE WINDOWS (ruling of 2026-11-28). A gift is told 7 days and 1 day before its end, a guest pass
+// 3 days and 1 day before (`ENDING_NOTICE_DAYS`): the first notice while the end is between 1 day and
+// its lead out, the 1-day notice within the last day, and `ended` for up to `CREDIT_ENDED_WINDOW_DAYS`
+// after the end (a first deploy does not announce credits that ended weeks ago). A credit that another
+// credit of the same layer continues — a second gift queued behind it, whose window reaches past this
+// one's end — is owed no notice: the org's Pro does not end there. A deferral still pending at the
+// provider is owed none either: its time was never applied.
 //
 // THE DROP TO HOBBY. A granted or extended credit lives on the org's own plan columns, which
 // `isManualGrantExpired` already reads as Hobby once the end has passed. The sweep also WRITES the row
 // down (`community`, `canceled`), because the checkout reads the stored status and would otherwise
 // refuse a lapsed gift as a live contract. Guarded: only while the row has no plan subscription and
 // its end is still this credit's end, so a later grant, a renewal or a subscription is never undone.
-// An upgrade's overlay is cleared the same way. Nothing else is touched: no organization, member,
-// project or setting is deleted. What is over Hobby's limits becomes read-only (lib/gifts/read-only.ts).
-//
-// QUEUED CREDITS. A gift or pass of a different plan redeemed while another runs waits for it
-// (lib/gifts/decide.ts); the row's end already covers it, and this sweep switches the plan when it
-// starts — so the switch lands within an hour of the boundary, the org keeping the earlier plan
-// until then rather than falling to Hobby between the two.
+// Nothing else is touched: no organization, member, project or setting is deleted. Over Hobby's limits
+// the org is view-only for everyone but the owner (lib/gifts/read-only.ts), and its runners finish
+// what they are running but take nothing new beyond Hobby's concurrency (programmables.sql
+// `org_over_lapsed_cap`).
 //
 // No card is charged by any of this: an organization with no subscription has nothing to charge.
 //
 // Booted from the reconcile loop (lib/reconcile/loop.ts) every hour.
 
-import { and, eq, gt, gte, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { organizationBilling, planCredit, planCreditEvent } from "@/lib/db/schema";
-import type { PlanCredit, PlanCreditEventKind } from "@/lib/db/schema/plan-gifts";
+import type { PlanCredit, PlanCreditEventKind, PlanCreditSource } from "@/lib/db/schema/plan-gifts";
 import type { PlanCreditEventPayload, PlanCreditFallback, PlanCreditNoticeAudience } from "@/types/jsonb.types";
-import { CREDIT_ENDED_WINDOW_DAYS, DAY_MS } from "./constants";
+import { CREDIT_ENDED_WINDOW_DAYS, DAY_MS, ENDING_NOTICE_DAYS } from "./constants";
 
 /** Who every due notice is for (see `PlanCreditNoticeAudience`). */
 const NOTICE_AUDIENCE: PlanCreditNoticeAudience = "owners_and_billing_admins";
 
-/** The three notices. */
-export type CreditNotice = "ending_7d" | "ending_1d" | "ended";
+/** The three notices a credit is owed: the first lead (7 days for a gift, 3 for a pass), 1 day, ended. */
+export type CreditNotice = "ending_first" | "ending_1d" | "ended";
 
 /** At most this many credits per notice per pass; a backlog drains over passes. */
 const NOTICE_BATCH = 200;
 
 /** What a pass did — flat counts, for the reconcile heartbeat. */
 export type CreditNoticeSweepResult = {
-	ending7dWritten: number;
+	endingFirstWritten: number;
 	ending1dWritten: number;
 	endedWritten: number;
 	droppedToHobby: number;
-	overlaysCleared: number;
-	queuedStarted: number;
 };
 
 /** The result counter each notice adds to. */
 const WRITTEN_KEY = {
-	ending_7d: "ending7dWritten",
+	ending_first: "endingFirstWritten",
 	ending_1d: "ending1dWritten",
 	ended: "endedWritten",
 } as const satisfies Record<CreditNotice, keyof CreditNoticeSweepResult>;
 
-/** The `[from, to)` window of credit ends a notice is owed for at `now` (from exclusive, to inclusive). */
-export function noticeWindow(notice: CreditNotice, now: Date): { after: Date; upTo: Date } {
+/** The first notice's lead, in days, for a credit from `source`. */
+export function firstLeadDays(source: PlanCreditSource): 7 | 3 {
+	return ENDING_NOTICE_DAYS[source][0];
+}
+
+/** The window of credit ends (`after` exclusive, `upTo` inclusive) a notice is owed for at `now`. */
+export function noticeWindow(notice: CreditNotice, source: PlanCreditSource, now: Date): { after: Date; upTo: Date } {
 	const t = now.getTime();
 	switch (notice) {
-		case "ending_7d":
-			return { after: new Date(t + DAY_MS), upTo: new Date(t + 7 * DAY_MS) };
+		case "ending_first":
+			return { after: new Date(t + DAY_MS), upTo: new Date(t + firstLeadDays(source) * DAY_MS) };
 		case "ending_1d":
 			return { after: now, upTo: new Date(t + DAY_MS) };
 		case "ended":
@@ -81,14 +81,16 @@ export function noticeWindow(notice: CreditNotice, now: Date): { after: Date; up
 	}
 }
 
-/** The event kind a notice is written as. */
-function eventKind(notice: CreditNotice): PlanCreditEventKind {
-	return notice === "ending_7d" ? "credit_ending_7d" : notice === "ending_1d" ? "credit_ending_1d" : "credit_ended";
+/** The event kind a notice for `credit` is written as. */
+function eventKind(notice: CreditNotice, credit: Pick<PlanCredit, "source">): PlanCreditEventKind {
+	if (notice === "ended") return "credit_ended";
+	if (notice === "ending_1d") return "credit_ending_1d";
+	return firstLeadDays(credit.source) === 7 ? "credit_ending_7d" : "credit_ending_3d";
 }
 
 /** What the org falls back to when this credit ends. */
 export function fallbackOf(mode: PlanCredit["mode"]): PlanCreditFallback {
-	return mode === "granted" || mode === "extended" || mode === "queued" ? "hobby" : "own_plan";
+	return mode === "renewal_deferred" ? "own_plan" : "hobby";
 }
 
 /** The payload of a notice for `credit`. */
@@ -103,7 +105,7 @@ export function noticePayload(notice: CreditNotice, credit: PlanCredit): PlanCre
 		fallsTo: fallbackOf(credit.mode),
 	};
 	if (notice === "ended") return { kind: "credit_ended", ...common };
-	return { kind: "credit_ending", leadDays: notice === "ending_7d" ? 7 : 1, ...common };
+	return { kind: "credit_ending", leadDays: notice === "ending_1d" ? 1 : firstLeadDays(credit.source), ...common };
 }
 
 /** The once-per-end key of a notice. */
@@ -111,23 +113,24 @@ export function noticeKey(notice: CreditNotice, credit: Pick<PlanCredit, "id" | 
 	return `credit:${credit.id}:${notice}:${credit.endsAt.getTime()}`;
 }
 
-/** Credits owed `notice` at `now` (see the header for which). */
-async function dueCredits(notice: CreditNotice, now: Date): Promise<PlanCredit[]> {
-	const { after, upTo } = noticeWindow(notice, now);
-	const next = sql`exists (select 1 from plan_credit n where n.organization_id = ${planCredit.organizationId}
+/** Credits from `source` owed `notice` at `now` (see the header for which). */
+async function dueCredits(notice: CreditNotice, source: PlanCreditSource, now: Date): Promise<PlanCredit[]> {
+	const { after, upTo } = noticeWindow(notice, source, now);
+	const continued = sql`exists (select 1 from plan_credit n where n.organization_id = ${planCredit.organizationId}
 		and n.id <> ${planCredit.id} and n.starts_at <= ${planCredit.endsAt} and n.ends_at > ${planCredit.endsAt}
 		and n.provider_deferral <> 'pending'
-		and ((${planCredit.mode} in ('granted', 'extended', 'queued') and n.mode in ('granted', 'extended', 'queued'))
-			or (${planCredit.mode} in ('upgraded', 'renewal_deferred') and n.mode = ${planCredit.mode})))`;
+		and ((${planCredit.mode} in ('granted', 'extended') and n.mode in ('granted', 'extended'))
+			or (${planCredit.mode} = 'renewal_deferred' and n.mode = 'renewal_deferred')))`;
 	return getServiceDb()
 		.select()
 		.from(planCredit)
 		.where(
 			and(
+				eq(planCredit.source, source),
 				gt(planCredit.endsAt, after),
 				lte(planCredit.endsAt, upTo),
 				ne(planCredit.providerDeferral, "pending"),
-				sql`not ${next}`,
+				sql`not ${continued}`,
 			),
 		)
 		.limit(NOTICE_BATCH);
@@ -138,7 +141,7 @@ async function writeNotice(notice: CreditNotice, credit: PlanCredit): Promise<bo
 	const rows = await getServiceDb()
 		.insert(planCreditEvent)
 		.values({
-			kind: eventKind(notice),
+			kind: eventKind(notice, credit),
 			organizationId: credit.organizationId,
 			creditId: credit.id,
 			payload: noticePayload(notice, credit),
@@ -149,96 +152,35 @@ async function writeNotice(notice: CreditNotice, credit: PlanCredit): Promise<bo
 	return rows.length > 0;
 }
 
-/** Drops an ended granted/extended credit's org to Hobby, or clears an ended upgrade's overlay. */
-async function endCredit(credit: PlanCredit, now: Date): Promise<"dropped" | "cleared" | "none"> {
+/** Drops an ended granted/extended credit's org to Hobby. True when this pass wrote the row down. */
+async function dropToHobby(credit: PlanCredit, now: Date): Promise<boolean> {
+	if (credit.mode === "renewal_deferred") return false;
 	const ob = organizationBilling;
-	const endMatches = (col: typeof ob.currentPeriodEnd | typeof ob.giftPlanEndsAt) =>
-		sql`date_trunc('milliseconds', ${col}) = ${credit.endsAt.toISOString()}::timestamptz`;
-	if (credit.mode === "granted" || credit.mode === "extended" || credit.mode === "queued") {
-		const rows = await getServiceDb()
-			.update(ob)
-			.set({ plan: "community", status: "canceled", seats: null, updatedAt: now })
-			.where(
-				and(
-					eq(ob.organizationId, credit.organizationId),
-					isNull(ob.stripeSubscriptionId),
-					isNull(ob.paddleSubscriptionId),
-					lte(ob.currentPeriodEnd, now),
-					endMatches(ob.currentPeriodEnd),
-				),
-			)
-			.returning({ id: ob.id });
-		return rows.length > 0 ? "dropped" : "none";
-	}
-	if (credit.mode === "upgraded") {
-		const rows = await getServiceDb()
-			.update(ob)
-			.set({ giftPlan: null, giftPlanEndsAt: null, updatedAt: now })
-			.where(and(eq(ob.organizationId, credit.organizationId), lte(ob.giftPlanEndsAt, now), endMatches(ob.giftPlanEndsAt)))
-			.returning({ id: ob.id });
-		return rows.length > 0 ? "cleared" : "none";
-	}
-	return "none";
+	const rows = await getServiceDb()
+		.update(ob)
+		.set({ plan: "community", status: "canceled", seats: null, updatedAt: now })
+		.where(
+			and(
+				eq(ob.organizationId, credit.organizationId),
+				isNull(ob.stripeSubscriptionId),
+				isNull(ob.paddleSubscriptionId),
+				lte(ob.currentPeriodEnd, now),
+				sql`date_trunc('milliseconds', ${ob.currentPeriodEnd}) = ${credit.endsAt.toISOString()}::timestamptz`,
+			),
+		)
+		.returning({ id: ob.id });
+	return rows.length > 0;
 }
 
-/**
- * Switches the plan for every queued credit whose start has come (a gift or pass of a different plan
- * that waited for the running one to end). Guarded like the drop: no plan subscription, and the row's
- * end still covers this credit. Idempotent — a row already on the credit's plan from its start is not
- * written again. Returns how many rows it switched.
- */
-async function startQueuedCredits(now: Date): Promise<number> {
-	const ob = organizationBilling;
-	const due = await getServiceDb()
-		.select()
-		.from(planCredit)
-		.where(and(eq(planCredit.mode, "queued"), lte(planCredit.startsAt, now), gt(planCredit.endsAt, now)))
-		.limit(NOTICE_BATCH);
-	let started = 0;
-	for (const credit of due) {
-		const rows = await getServiceDb()
-			.update(ob)
-			.set({
-				plan: credit.plan,
-				status: "active",
-				seats: credit.seats,
-				currentPeriodStart: credit.startsAt,
-				updatedAt: now,
-			})
-			.where(
-				and(
-					eq(ob.organizationId, credit.organizationId),
-					isNull(ob.stripeSubscriptionId),
-					isNull(ob.paddleSubscriptionId),
-					gte(ob.currentPeriodEnd, credit.endsAt),
-					or(ne(ob.plan, credit.plan), sql`${ob.currentPeriodStart} is distinct from ${credit.startsAt.toISOString()}::timestamptz`),
-				),
-			)
-			.returning({ id: ob.id });
-		started += rows.length;
-	}
-	return started;
-}
-
-/** One pass: every queued credit that has started, every owed notice, and the end of every credit that ended. */
+/** One pass: every owed notice, for gifts and passes, and the drop of every credit that ended. */
 export async function runCreditNoticeSweep(now: Date = new Date()): Promise<CreditNoticeSweepResult> {
-	const result: CreditNoticeSweepResult = {
-		ending7dWritten: 0,
-		ending1dWritten: 0,
-		endedWritten: 0,
-		droppedToHobby: 0,
-		overlaysCleared: 0,
-		queuedStarted: 0,
-	};
-	result.queuedStarted = await startQueuedCredits(now);
-	for (const notice of ["ending_7d", "ending_1d", "ended"] as const) {
-		for (const credit of await dueCredits(notice, now)) {
-			if (notice === "ended") {
-				const ended = await endCredit(credit, now);
-				if (ended === "dropped") result.droppedToHobby += 1;
-				if (ended === "cleared") result.overlaysCleared += 1;
+	const result: CreditNoticeSweepResult = { endingFirstWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0 };
+	for (const source of ["gift", "guest_pass"] as const) {
+		for (const notice of ["ending_first", "ending_1d", "ended"] as const) {
+			for (const credit of await dueCredits(notice, source, now)) {
+				if (notice === "ended" && (await dropToHobby(credit, now))) result.droppedToHobby += 1;
+				if (await writeNotice(notice, credit)) result[WRITTEN_KEY[notice]] += 1;
 			}
-			if (await writeNotice(notice, credit)) result[WRITTEN_KEY[notice]] += 1;
 		}
 	}
 	return result;

@@ -30,7 +30,7 @@ vi.mock("@/lib/billing/trial/notices", () => ({
 	runTrialNoticeSweep: vi.fn(async () => ({ endingSent: 0, endedSent: 0, noRecipient: 0, claimLost: 0, failed: 0 })),
 }));
 vi.mock("@/lib/gifts/notices", () => ({
-	runCreditNoticeSweep: vi.fn(async () => ({ ending7dWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0, overlaysCleared: 0, queuedStarted: 0 })),
+	runCreditNoticeSweep: vi.fn(async () => ({ endingFirstWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0 })),
 }));
 vi.mock("@/lib/reconcile/converge", () => ({ convergeEnvStatuses: vi.fn(async () => ({ converged: 0, candidates: 0 })) }));
 vi.mock("@/lib/reconcile/reap", () => ({ reapExpiredEphemeralEnvs: vi.fn(async () => ({ reaped: 0, expired: 0 })) }));

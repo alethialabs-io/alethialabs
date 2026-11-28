@@ -12,8 +12,7 @@
 //                        of the person's normalised email, so deleting an account and signing up
 //                        again does not hand back a pass.
 //   plan_credit          one row per redemption: what the organization received, from when to when,
-//                        and how it was applied (a grant, an upgrade for the term, or a deferred
-//                        renewal).
+//                        and how it was applied (a grant, an extension, or a deferred renewal).
 //   plan_credit_event    the append-only record of every act (created, revoked, redeemed) and the
 //                        outbox the due notices are written to. A notice carries a `dedupe_key`, so
 //                        each one is written at most once per credit end.
@@ -31,8 +30,11 @@ import type { PlanCreditEventPayload } from "@/types/jsonb.types";
 import { user } from "./auth";
 import { organization } from "./organizations";
 
-/** The plans a staff gift can carry (Pro is the `team` plan id). */
-export const GIFT_PLANS = ["team", "enterprise"] as const;
+/**
+ * The plans a staff gift or a guest pass can carry: Pro only (the `team` plan id is the plan named
+ * "Pro"). Enterprise is activated by contract, a separate feature (ruling of 2026-11-28).
+ */
+export const GIFT_PLANS = ["team"] as const;
 
 /** One of `GIFT_PLANS`. */
 export type GiftPlan = (typeof GIFT_PLANS)[number];
@@ -60,20 +62,17 @@ export type PlanCreditSource = (typeof PLAN_CREDIT_SOURCES)[number];
 
 /**
  * How a credit was applied (lib/gifts/decide.ts):
- *   granted          the organization had no live plan; the plan was set on its billing row for the term.
- *   extended         it had a live plan with no provider subscription, of the same plan or higher; the
- *                    term end moved out by the term (its next renewal, for an invoiced contract).
- *   upgraded         the gift is a higher plan; the organization holds it for the term, then returns.
- *   renewal_deferred it pays a provider subscription of the same plan or higher; the renewal is to be
- *                    pushed out by the term at the provider (see `providerDeferral`).
- *   queued           a gift or pass of a DIFFERENT plan redeemed while another gift runs: it starts
- *                    when the running one ends, and the credit-notice sweep switches the plan then.
- *                    (One of the same plan simply extends the running one: `extended`.)
+ *   granted          the organization had no live plan; Pro was set on its billing row for the term.
+ *   extended         it already held Pro with no provider subscription (a running gift, a trial, an
+ *                    Early Access grant); the term end moved out by the term, so a second gift queues
+ *                    behind the first.
+ *   renewal_deferred it pays a Pro provider subscription; the renewal is to be pushed out by the term
+ *                    at the provider (see `providerDeferral`).
  */
-export const PLAN_CREDIT_MODES = ["granted", "extended", "upgraded", "renewal_deferred", "queued"] as const;
+export const PLAN_CREDIT_MODES = ["granted", "extended", "renewal_deferred"] as const;
 
-/** The modes that live on the org's own plan columns (the "own" layer), as opposed to an overlay. */
-export const OWN_LAYER_MODES = ["granted", "extended", "queued"] as const satisfies readonly PlanCreditMode[];
+/** The modes that hold the org's plan columns (as opposed to a deferral owed by a provider). */
+export const OWN_LAYER_MODES = ["granted", "extended"] as const satisfies readonly PlanCreditMode[];
 
 /** One of `PLAN_CREDIT_MODES`. */
 export type PlanCreditMode = (typeof PLAN_CREDIT_MODES)[number];
@@ -97,6 +96,7 @@ export const PLAN_CREDIT_EVENT_KINDS = [
 	"pass_revoked",
 	"pass_redeemed",
 	"credit_ending_7d",
+	"credit_ending_3d",
 	"credit_ending_1d",
 	"credit_ended",
 	"provider_deferral_pending",
@@ -122,7 +122,7 @@ export const planCredit = pgTable(
 		mode: text().$type<PlanCreditMode>().notNull(),
 		/** The term the credit is for, in days (a month is 30 days). */
 		termDays: integer().notNull(),
-		/** Seats a granted or queued plan carries onto the billing row. NULL for a flat grant. */
+		/** Seats a granted plan carries onto the billing row. NULL for a flat grant. */
 		seats: integer(),
 		/** When the credit's plan time began, and when it ends. For a deferral, the deferred window. */
 		startsAt: timestamp({ withTimezone: true }).notNull(),

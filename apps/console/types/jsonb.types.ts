@@ -1965,11 +1965,11 @@ export interface PaddleTransactionCustomData {
 
 // ── Gifted plan time (#7984) ──────────────────────────────────────────────────
 
-/** A plan a gift or pass carries: Pro (`team`) or Enterprise. Mirrors `GIFT_PLANS` (plan-gifts.ts). */
-export type PlanCreditPlan = "team" | "enterprise";
+/** The plan a gift or pass carries: Pro only (the `team` id). Mirrors `GIFT_PLANS` (plan-gifts.ts). */
+export type PlanCreditPlan = "team";
 
 /** How a credit was applied. Mirrors `PLAN_CREDIT_MODES` (lib/db/schema/plan-gifts.ts). */
-export type PlanCreditApplied = "granted" | "extended" | "upgraded" | "renewal_deferred" | "queued";
+export type PlanCreditApplied = "granted" | "extended" | "renewal_deferred";
 
 /** What a credit's organization falls back to when it ends. */
 export type PlanCreditFallback = "hobby" | "own_plan";
@@ -1996,7 +1996,8 @@ export type PlanCreditEventPayload =
 	| {
 			kind: "credit_ending";
 			audience: PlanCreditNoticeAudience;
-			leadDays: 7 | 1;
+			/** 7 or 1 for a gift, 3 or 1 for a guest pass. */
+			leadDays: 7 | 3 | 1;
 			creditId: string;
 			source: "gift" | "guest_pass";
 			plan: PlanCreditPlan;
