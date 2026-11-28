@@ -11,52 +11,54 @@ import {
 	isBillingActive,
 	isManualGrantExpired,
 	PAST_DUE_GRACE_MS,
-	planEntitlements,
-	resolvePlanEntitlements,
+	planQuotas,
+	planStanding,
+	resolvePlanQuotas,
 } from "@/lib/billing/plan";
 
-describe("planEntitlements", () => {
-	it("community is single-tenant with every paid feature off", () => {
-		const e = planEntitlements("community");
-		expect(e.organizations).toBe(false);
-		expect(e.teams).toBe(false);
-		expect(e.sso).toBe(false);
-		expect(e.quotas.maxConcurrentJobs).toBe(2);
-		expect(e.quotas.includedRunnerMinutes).toBe(200);
+// Which capability switches a plan turns on is the ee/ plan ladder's (#7974), tested in
+// ee/src/entitlements/entitlements.test.ts. Core keeps the baseline and the metered allowances.
+
+describe("COMMUNITY_ENTITLEMENTS", () => {
+	it("is single-tenant with every capability off", () => {
+		const switches = Object.entries(COMMUNITY_ENTITLEMENTS).filter(([k]) => k !== "quotas");
+		expect(switches.length).toBe(10);
+		expect(switches.filter(([, v]) => v !== false)).toEqual([]);
+		expect(COMMUNITY_ENTITLEMENTS.quotas).toEqual({
+			maxConcurrentJobs: 2,
+			priorityLevel: 0,
+			includedRunnerMinutes: 200,
+			activityRetentionDays: 7,
+		});
+	});
+});
+
+describe("planQuotas", () => {
+	it("community gets the baseline allowances", () => {
+		expect(planQuotas("community")).toEqual({
+			maxConcurrentJobs: 2,
+			priorityLevel: 0,
+			includedRunnerMinutes: 200,
+			activityRetentionDays: 7,
+		});
 	});
 
-	it("does not carry AI budgets — AI is a standalone product now", () => {
-		// AI was decoupled from the org plan (lib/billing/ai-plan.ts); no plan grants it.
-		expect("ai" in planEntitlements("community")).toBe(false);
-		expect("ai" in planEntitlements("team")).toBe(false);
-		expect("ai" in planEntitlements("enterprise")).toBe(false);
+	it("team raises concurrency, priority, included minutes and retention", () => {
+		expect(planQuotas("team")).toEqual({
+			maxConcurrentJobs: 8,
+			priorityLevel: 10,
+			includedRunnerMinutes: 500,
+			activityRetentionDays: 30,
+		});
 	});
 
-	it("team unlocks organizations + raises quotas", () => {
-		const e = planEntitlements("team");
-		expect(e.organizations).toBe(true);
-		expect(e.teams).toBe(false); // teams is enterprise-only
-		expect(e.quotas.maxConcurrentJobs).toBe(8);
-		expect(e.quotas.includedRunnerMinutes).toBe(500);
-	});
-
-	it("enterprise unlocks governance features + unlimited concurrency", () => {
-		const e = planEntitlements("enterprise");
-		expect(e.organizations).toBe(true);
-		expect(e.teams).toBe(true);
-		expect(e.customRoles).toBe(true);
-		expect(e.activityExport).toBe(true);
-		expect(e.sso).toBe(true);
-		expect(e.quotas.maxConcurrentJobs).toBeNull(); // unlimited
-		expect(e.quotas.includedRunnerMinutes).toBe(20_000);
-	});
-
-	it("entitlements grow monotonically up the ladder", () => {
-		const c = planEntitlements("community");
-		const t = planEntitlements("team");
-		expect(t.quotas.includedRunnerMinutes).toBeGreaterThan(
-			c.quotas.includedRunnerMinutes,
-		);
+	it("enterprise has unlimited concurrency", () => {
+		expect(planQuotas("enterprise")).toEqual({
+			maxConcurrentJobs: null,
+			priorityLevel: 30,
+			includedRunnerMinutes: 20_000,
+			activityRetentionDays: 365,
+		});
 	});
 });
 
@@ -73,26 +75,74 @@ describe("isBillingActive", () => {
 	});
 });
 
-describe("resolvePlanEntitlements", () => {
-	it("grants the plan's entitlements while the subscription is live", () => {
-		expect(resolvePlanEntitlements("team", "active")).toEqual(
-			planEntitlements("team"),
-		);
-		expect(resolvePlanEntitlements("enterprise", "trialing")).toEqual(
-			planEntitlements("enterprise"),
-		);
+describe("resolvePlanQuotas", () => {
+	it("meters against the plan's allowances while the subscription is live", () => {
+		expect(resolvePlanQuotas("team", "active").includedRunnerMinutes).toBe(500);
+		expect(resolvePlanQuotas("enterprise", "trialing").includedRunnerMinutes).toBe(20_000);
 	});
 
-	it("falls back to the community baseline when not live", () => {
-		expect(resolvePlanEntitlements("team", "canceled")).toEqual(
-			COMMUNITY_ENTITLEMENTS,
-		);
-		expect(resolvePlanEntitlements("enterprise", "past_due")).toEqual(
-			COMMUNITY_ENTITLEMENTS,
-		);
-		expect(resolvePlanEntitlements("team", "none")).toEqual(
-			COMMUNITY_ENTITLEMENTS,
-		);
+	it("falls back to the community allowances when not live", () => {
+		for (const [plan, status] of [
+			["team", "canceled"],
+			["enterprise", "past_due"],
+			["team", "none"],
+		] as const) {
+			expect(resolvePlanQuotas(plan, status).includedRunnerMinutes).toBe(200);
+		}
+	});
+});
+
+describe("planStanding", () => {
+	const now = new Date("2026-07-13T00:00:00Z");
+	const row = {
+		plan: "team" as const,
+		status: "active" as const,
+		billingProvider: null,
+		currentPeriodStart: null,
+		currentPeriodEnd: null,
+		stripeSubscriptionId: "sub_1",
+		paddleSubscriptionId: null,
+	};
+
+	it("no billing record is the community plan, not in force", () => {
+		expect(planStanding(null, now)).toEqual({ plan: "community", inForce: false });
+	});
+
+	it("a live subscription is in force", () => {
+		expect(planStanding(row, now)).toEqual({ plan: "team", inForce: true });
+		expect(planStanding({ ...row, status: "trialing" }, now)).toEqual({ plan: "team", inForce: true });
+	});
+
+	it("a subscription that is not live is not in force", () => {
+		expect(planStanding({ ...row, status: "canceled" }, now)).toEqual({ plan: "team", inForce: false });
+		expect(planStanding({ ...row, status: "past_due" }, now)).toEqual({ plan: "team", inForce: false });
+	});
+
+	it("a Paddle renewal that failed stays in force for the grace period, then drops", () => {
+		const paddle = {
+			...row,
+			status: "past_due" as const,
+			billingProvider: "paddle" as const,
+			stripeSubscriptionId: null,
+			paddleSubscriptionId: "sub_p",
+			currentPeriodStart: new Date(now.getTime() - 1000),
+		};
+		expect(planStanding(paddle, now).inForce).toBe(true);
+		expect(planStanding(paddle, new Date(now.getTime() + PAST_DUE_GRACE_MS)).inForce).toBe(false);
+	});
+
+	it("an off-provider grant past its term end is not in force, even while marked active", () => {
+		const grant = {
+			...row,
+			plan: "enterprise" as const,
+			stripeSubscriptionId: null,
+			currentPeriodEnd: new Date("2026-07-01T00:00:00Z"),
+		};
+		expect(planStanding(grant, now)).toEqual({ plan: "enterprise", inForce: false });
+		expect(planStanding({ ...grant, currentPeriodEnd: new Date("2026-08-01T00:00:00Z") }, now)).toEqual({
+			plan: "enterprise",
+			inForce: true,
+		});
 	});
 });
 

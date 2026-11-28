@@ -192,8 +192,8 @@ tier_separation:
         tests/integration/payment-hold-sweeper.test.ts,
         tests/integration/billing-sync.test.ts,
       ]
-    symbols: [getOrgBilling, getOrgByStripeCustomer, toValidDate, applySubscriptionToBilling, writeSubscriptionToBilling]
-    reason: Per-org billing reads against real Postgres, the guarded subscription write (#5514) the S9 re-link syncs through against real Postgres, its reporting form (ADR 0004 D6b, including two concurrent first writes) against real Postgres, plus the pure timestamptz coercion its unit suite proves.
+    symbols: [getOrgBilling, getOrgByStripeCustomer, getOrgPlanStanding, toValidDate, applySubscriptionToBilling, writeSubscriptionToBilling]
+    reason: Per-org billing reads (including the plan standing the ee/ plan ladder decides from) against real Postgres, the guarded subscription write (#5514) the S9 re-link syncs through against real Postgres, its reporting form (ADR 0004 D6b, including two concurrent first writes) against real Postgres, plus the pure timestamptz coercion its unit suite proves.
 
   # ── lib/fleet — the durable queue and pool tables ─────────────────────────────────────────
   - path: lib/fleet/queue.ts
@@ -364,10 +364,10 @@ baseline:
     reason: The metering error sink, the per-user credit sum and the usage-window reads are only ever named through a mock of this module (the error sink by the support route's threadless path in support-turn-routes.test.ts).
 
   - path: lib/billing/queries.ts
-    symbols: [resolveOrgEntitlements, upsertOrgBilling, applyAiSubscriptionToBilling, claimPlanWelcome]
+    symbols: [upsertOrgBilling, applyAiSubscriptionToBilling, claimPlanWelcome]
     issue: "#2649"
     state: mock-only
-    reason: Entitlement resolution, the off-Stripe upsert, the guarded AI subscription write (#5514) and the plan-welcome claim are only ever named through a mock of this module in the unit tier. The guarded AI write runs against real Postgres in tests/integration/billing-sync.test.ts, which this project does not measure.
+    reason: The off-Stripe upsert, the guarded AI subscription write (#5514) and the plan-welcome claim are only ever named through a mock of this module in the unit tier. The guarded AI write runs against real Postgres in tests/integration/billing-sync.test.ts, which this project does not measure.
 
   - path: lib/fleet/queue.ts
     symbols: [countLiveManagedInstances, setRunnerObserved, markRunnerDraining, recentReapDeadCount, disableFleetPool]

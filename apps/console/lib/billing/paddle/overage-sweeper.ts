@@ -55,7 +55,7 @@ import {
 	postPaddleUsageCharge,
 	subscriptionCurrency,
 } from "@/lib/billing/paddle/overage";
-import { entitlementStatus, resolvePlanEntitlements } from "@/lib/billing/plan";
+import { entitlementStatus, resolvePlanQuotas } from "@/lib/billing/plan";
 import { alertOperator, type OperatorAlert } from "@/lib/billing/operator-alert";
 import type { UsageChargeRequest } from "@/lib/billing/provider/types";
 import { getServiceDb } from "@/lib/db";
@@ -249,7 +249,7 @@ async function sweepCandidate(
 ): Promise<void> {
 	const end = c.cancelEffectiveAt && c.cancelEffectiveAt < c.currentPeriodEnd ? c.cancelEffectiveAt : c.currentPeriodEnd;
 	const to = now < end ? now : end;
-	const included = resolvePlanEntitlements(c.plan, entitlementStatus(c, now)).quotas.includedRunnerMinutes;
+	const included = resolvePlanQuotas(c.plan, entitlementStatus(c, now)).includedRunnerMinutes;
 	const used = await deps.store.usedMinutes(c.organizationId, c.currentPeriodStart, to);
 	// Priced in USD only to ask "is anything over?" — the real price waits for the subscription's currency.
 	if (measureOverage(used, included, "usd").overageMinutes <= 0) {

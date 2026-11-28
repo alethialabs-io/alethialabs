@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: vi.fn() }));
 vi.mock("@/lib/billing/plan", () => ({
-	resolvePlanEntitlements: vi.fn(),
+	resolvePlanQuotas: vi.fn(),
 	entitlementStatus: (row: { status: string }) => row.status,
 }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
@@ -17,14 +17,12 @@ vi.mock("@/lib/queries/runner-usage", () => ({ queryJobMinutesByOrg: vi.fn() }))
 
 import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { getOrgBilling } from "@/lib/billing/queries";
-import { resolvePlanEntitlements } from "@/lib/billing/plan";
+import { resolvePlanQuotas } from "@/lib/billing/plan";
 import { queryJobMinutesByOrg } from "@/lib/queries/runner-usage";
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(resolvePlanEntitlements).mockReturnValue({
-		quotas: { includedRunnerMinutes: 100 },
-	} as never);
+	vi.mocked(resolvePlanQuotas).mockReturnValue({ includedRunnerMinutes: 100 } as never);
 	vi.mocked(queryJobMinutesByOrg).mockResolvedValue([{ job_minutes: 0 }] as never);
 });
 
