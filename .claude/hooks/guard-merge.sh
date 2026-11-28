@@ -102,6 +102,9 @@ _self="${BASH_SOURCE[0]}"
 case "$_self" in */*) HOOK_DIR="${_self%/*}" ;; *) HOOK_DIR="." ;; esac
 # shellcheck source=lib/cmdline.sh
 . "$HOOK_DIR/lib/cmdline.sh"
+# App paths (release-please-config.json, .github/workflows/) resolve through ALETHIA_APP_DIR,
+# default $CLAUDE_PROJECT_DIR, so a copy of this hook kept OUTSIDE the app checkout (the private
+# ../harness, #7975) still reads the app's files. Unset, nothing changes (#8054).
 
 deny() {
 	echo "BLOCKED: $1" >&2
@@ -356,7 +359,7 @@ require_pinned_promotion() {
 # release-please-config.json: the manifest, each package's changelog-path and its extra-files
 # (relative to the package, or to the repo root when written with a leading `/`).
 release_allowlist() {
-	local cfg="${CLAUDE_PROJECT_DIR:-.}/release-please-config.json"
+	local cfg="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-.}}/release-please-config.json"
 	echo ".release-please-manifest.json"
 	jq -r '(.["changelog-path"] // "CHANGELOG.md") as $dcl
 		| .packages // {} | to_entries[]
@@ -405,7 +408,7 @@ require_release_cursor() {
 	comp="${head##*--components--}"
 	pkg="$(jq -r --arg c "$comp" '.packages // {} | to_entries[]
 		| select(.key != "." and (.value.component // (.key | split("/") | last)) == $c) | .key' \
-		"${CLAUDE_PROJECT_DIR:-.}/release-please-config.json" 2>/dev/null)"
+		"${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-.}}/release-please-config.json" 2>/dev/null)"
 	if [ -z "$pkg" ] || [ "$(printf '%s\n' "$pkg" | wc -l | tr -d ' ')" != 1 ]; then
 		# @mut release-cursor-pkg
 		deny "release PR #$pr: no single package in release-please-config.json has component \`$comp\`, so the commits it would release cannot be checked."
@@ -459,7 +462,7 @@ require_green() {
 
 	# Every release-gate leg the gate's own table names must have PASSED (skipping is not
 	# passing), and so must any extra `Release gate (…)` check the PR carries.
-	gate_yml="${CLAUDE_PROJECT_DIR:-.}/.github/workflows/release-gate.yml"
+	gate_yml="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-.}}/.github/workflows/release-gate.yml"
 	legs="$(grep -oE '\{[[:space:]]*project:[[:space:]]*"[^"]+"' "$gate_yml" 2>/dev/null | sed -E 's/.*"([^"]+)"/\1/')"
 	[ -n "$legs" ] || deny "could not read the release-gate legs from $gate_yml, so PR #$pr cannot be shown green."
 	# The ONE exemption: a run whose gate job's `if:` was false never expands its matrix, so it
@@ -739,7 +742,7 @@ STUB
 		local got rc path="${3:-$stub/bin:$PATH}"
 		printf '{"tool_name":"Bash","tool_input":{"command":%s}}' \
 			"$(printf '%s' "$2" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" |
-			env PATH="$path" CLAUDE_PROJECT_DIR="$stub/root" ALETHIA_ALLOW_PROMOTION= "$BASH" "$self" >/dev/null 2>"$stub/stderr"
+			env PATH="$path" CLAUDE_PROJECT_DIR="$stub/root" ALETHIA_APP_DIR= ALETHIA_ALLOW_PROMOTION= "$BASH" "$self" >/dev/null 2>"$stub/stderr"
 		rc=$?
 		case "$rc" in 0) got=allow ;; 2) got=block ;; *) got="crash(rc=$rc)" ;; esac
 		if [ "$got" = "$1" ]; then
@@ -929,7 +932,7 @@ STUB
 	# The real release-please-config.json must yield the CLI's changelog, or every release PR would
 	# fail closed.
 	if [ -f "$(dirname "$real")/../../release-please-config.json" ]; then
-		if CLAUDE_PROJECT_DIR="$(cd "$(dirname "$real")/../.." && pwd)" release_allowlist | grep -qx 'apps/cli/CHANGELOG.md'; then
+		if ALETHIA_APP_DIR= CLAUDE_PROJECT_DIR="$(cd "$(dirname "$real")/../.." && pwd)" release_allowlist | grep -qx 'apps/cli/CHANGELOG.md'; then
 			pass=$((pass + 1))
 		else
 			fail=$((fail + 1))
