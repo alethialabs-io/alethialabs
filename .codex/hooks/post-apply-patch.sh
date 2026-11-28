@@ -7,6 +7,7 @@ input="$(cat)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty')"
 [ -n "$cwd" ] || cwd="$PWD"
 command="$(printf '%s' "$input" | jq -r '.tool_input.command // empty')"
+guard_path="$(codex_guard_path check-migration-chain.sh)" || exit 0
 
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
@@ -15,7 +16,7 @@ while IFS= read -r path; do
 		*) absolute="$cwd/$path" ;;
 	esac
 	payload="$(jq -n --arg path "$absolute" '{tool_name:"Write",tool_input:{file_path:$path}}')"
-	if ! reason="$(printf '%s' "$payload" | bash "$CODEX_HOOK_ROOT/.claude/hooks/check-migration-chain.sh" 2>&1 >/dev/null)"; then
+	if ! reason="$(printf '%s' "$payload" | bash "$guard_path" 2>&1 >/dev/null)"; then
 		printf '%s\n' "$reason" >&2
 		exit 2
 	fi

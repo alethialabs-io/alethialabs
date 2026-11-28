@@ -10,12 +10,14 @@ command="$(printf '%s' "$input" | jq -r '.tool_input.command // empty')"
 
 paths="$(codex_patch_paths "$command")"
 [ -n "$paths" ] || exit 0
+# The worktree guard is maintainer harness; without it there is nothing to enforce here.
+guard_path="$(codex_guard_path guard-worktree.sh)" || exit 0
 
 while IFS= read -r path; do
 	[ -n "$path" ] || continue
 	payload="$(jq -n --arg cwd "$cwd" --arg path "$path" '{tool_name:"Write",cwd:$cwd,tool_input:{file_path:$path}}')"
 	set +e
-	reason="$(printf '%s' "$payload" | bash "$CODEX_HOOK_ROOT/.claude/hooks/guard-worktree.sh" 2>&1 >/dev/null)"
+	reason="$(printf '%s' "$payload" | bash "$guard_path" 2>&1 >/dev/null)"
 	rc=$?
 	set -e
 	if [ "$rc" -eq 2 ]; then
