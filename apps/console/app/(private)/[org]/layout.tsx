@@ -6,6 +6,8 @@ import { HydrationBoundary, type Query, dehydrate } from "@tanstack/react-query"
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { resolveOrgScope } from "@/app/server/actions/resolve";
+import { getPdp } from "@/lib/authz";
+import type { Actor } from "@/lib/authz/types";
 import { currentActor } from "@/lib/authz/guard";
 import { classifyOrgScopeFailure } from "@/lib/auth/org-scope-failure";
 import { getOwner } from "@/lib/auth/owner";
@@ -19,6 +21,9 @@ import { AppShell } from "@/components/shell/app-shell";
 import { shellEditionOf } from "@/components/shell/shell-edition";
 import { UpgradeSheetProvider } from "@/components/org/upgrade-sheet-provider";
 import { StaffTestOrgToolbar } from "@/components/test-org/staff-test-org-toolbar";
+import { GiftNoticeBar } from "@/components/gifts/banners/gift-notice-bar";
+import { deploymentMode } from "@/lib/billing/config";
+import { type GiftNotice, readGiftNotice } from "@/lib/gifts/banner";
 
 /**
  * Whether a cached query is one of the shell reads this layout prefetched, and settled. The server
@@ -38,6 +43,26 @@ function isShellRead(query: Query): boolean {
  */
 async function signInForThisAddress(): Promise<string> {
 	return signInHref((await headers()).get(ORG_PATH_HEADER));
+}
+
+/**
+ * The gift notice for the page's org (#8004): ending, ended or read-only, or none. Hosted only — a
+ * self-managed instance has no gifts. A notice that cannot be read is no notice: the banner is a
+ * courtesy, and the page must render without it.
+ */
+async function giftNoticeFor(actor: Actor): Promise<GiftNotice | null> {
+	if (deploymentMode() !== "hosted") return null;
+	try {
+		const billing = await getPdp().can(actor, "manage_billing", { type: "billing" });
+		return await readGiftNotice({
+			orgId: actor.orgId,
+			userId: actor.userId,
+			readOnly: actor.readOnly === "plan_lapsed",
+			canManageBilling: billing.allowed,
+		});
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -70,9 +95,12 @@ export default async function OrgLayout({
 	// community collapses to the user id. NOT `orgId` above, which is the real organization's id
 	// for every non-`~` slug, and which the turn resolver refuses in community.
 	let pageOrgId: string;
+	let notice: GiftNotice | null = null;
 	try {
 		({ orgId } = await resolveOrgScope(org));
-		({ orgId: pageOrgId } = await currentActor());
+		const actor = await currentActor();
+		pageOrgId = actor.orgId;
+		notice = await giftNoticeFor(actor);
 	} catch (e) {
 		// A lost session → sign-in, coming back here; an org this user is not in → the 404. Anything
 		// else is rethrown by the classifier, so it reaches the error boundary and is logged (#5001)
@@ -117,7 +145,12 @@ export default async function OrgLayout({
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isShellRead })}>
 			<UpgradeSheetProvider>
-				<AppShell edition={edition} selfRunners={selfRunners} pageOrgId={pageOrgId}>
+				<AppShell
+					edition={edition}
+					selfRunners={selfRunners}
+					pageOrgId={pageOrgId}
+					notice={notice ? <GiftNoticeBar notice={notice} orgSlug={org} /> : null}
+				>
 					{children}
 					{/* Platform staff on a flagged test organization only (#7985); nothing otherwise. */}
 					<StaffTestOrgToolbar orgId={orgId} />

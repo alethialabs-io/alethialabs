@@ -845,6 +845,27 @@ export const FIXTURES: Record<string, Fixture> = {
 		reason: "whether Pro is on sale anywhere is a property of the product, the same for every org",
 		input: undefined,
 	},
+	"gifts.credits": {
+		kind: "gated",
+		billingAdminInX: true,
+		reason: "manage_billing (U holds it in X only), and hosted billing",
+		input: undefined,
+		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
+	},
+	"gifts.passAllowance": {
+		kind: "gated",
+		billingAdminInX: true,
+		reason: "manage_billing (U holds it in X only), and hosted billing",
+		input: undefined,
+		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
+	},
+	"gifts.passes": {
+		kind: "gated",
+		billingAdminInX: true,
+		reason: "manage_billing (U holds it in X only), and hosted billing",
+		input: undefined,
+		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
+	},
 	"usage.org": {
 		kind: "org-scoped",
 		input: undefined,
