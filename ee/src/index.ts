@@ -19,6 +19,7 @@ import { organization } from "better-auth/plugins/organization";
 import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { Entitlements, ResolvedScope } from "@/lib/authz/types";
 import type { CoreContext, EnterpriseModule } from "@/lib/enterprise";
+import { activityExportPort } from "./activity-export";
 import { agentPolicy, type EntitlementResolver } from "./agent-policy";
 import { type PlanLadderInputs, planEntitlements, resolveOrgEntitlements } from "./entitlements";
 import { FgaTupleSync } from "./fga-tuple-sync";
@@ -554,6 +555,10 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
 
     // The single sign-on capability port: every operation decides the `sso` entitlement itself.
     sso: ssoPort(ssoDeps),
+
+    // The activity export capability port: every operation decides the `activityExport`
+    // entitlement itself, and reads the log only through the reader core hands it.
+    activityExport: activityExportPort({ resolveEntitlements }),
 
     // The enterprise agent-policy toggles the approval engine consults, gated by the same
     // entitlement resolver: an organization without `agentPolicy` is answered as core answers.

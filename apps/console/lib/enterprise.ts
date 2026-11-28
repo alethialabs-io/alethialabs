@@ -12,6 +12,8 @@ import { createRequire } from "node:module";
 import { requireFromWorkingDirectory } from "@/lib/enterprise-require";
 import {
   parseAlethiaEdition,
+  type ActivityExportPort,
+  type ActivityExportPortProvider,
   type EnterpriseEditionReporter,
   type EnterpriseEntrypoint,
   type EnterprisePackage,
@@ -219,9 +221,14 @@ export interface CoreContext {
  * validates. A module without the member reports nothing.
  *
  * It also extends the capability ports of `@alethia/enterprise-api`: `sso` is the single sign-on
- * administration port, whose every operation decides the `sso` entitlement inside the module.
+ * administration port, whose every operation decides the `sso` entitlement inside the module, and
+ * `activityExport` is the activity log export port, whose every operation decides the
+ * `activityExport` entitlement inside the module.
  */
-export interface EnterpriseModule extends EnterpriseEditionReporter, SsoPortProvider {
+export interface EnterpriseModule
+  extends EnterpriseEditionReporter,
+    SsoPortProvider,
+    ActivityExportPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
   /** OpenFGA dual-write writer. Community = absent → the seam's no-op. */
@@ -427,4 +434,13 @@ export function getEnterprise(): EnterpriseModule | null {
  */
 export function getSsoPort(): SsoPort | null {
   return getEnterprise()?.sso ?? null;
+}
+
+/**
+ * The activity log export port, or null when no enterprise module provides it (the community
+ * edition, or a module without the capability). Callers answer null with the same refusal they give
+ * an organization without the entitlement.
+ */
+export function getActivityExportPort(): ActivityExportPort | null {
+  return getEnterprise()?.activityExport ?? null;
 }
