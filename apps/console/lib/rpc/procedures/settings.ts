@@ -118,7 +118,8 @@ async function readProjectGeneral(
 		...row,
 		canManage: edit?.allowed === true,
 		canDelete: destroy?.allowed === true,
-		readOnly: actor.readOnly === "plan_lapsed",
+		// Present only when true, so an unaffected read is the shape it always was.
+		...(actor.readOnly === "plan_lapsed" ? { readOnly: true } : {}),
 	};
 }
 

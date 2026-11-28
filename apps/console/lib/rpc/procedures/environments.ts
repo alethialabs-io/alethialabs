@@ -619,7 +619,8 @@ export async function readEnvironmentsOverview(slug: string): Promise<Environmen
 		projectId,
 		canManage,
 		canPromote,
-		readOnly: actor.readOnly === "plan_lapsed",
+		// Present only when true, so an unaffected read is the shape it always was.
+		...(actor.readOnly === "plan_lapsed" ? { readOnly: true } : {}),
 		facts: Object.fromEntries(
 			environments.map((e): [string, EnvFacts] => [
 				e.id,
