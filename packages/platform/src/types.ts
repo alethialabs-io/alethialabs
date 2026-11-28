@@ -22,4 +22,10 @@ export interface PlatformAuditInput {
 	paddleCustomerId?: string | null;
 	/** The value it replaced, when the operator confirmed replacing one. */
 	replacedPaddleCustomerId?: string | null;
+	/** The test-organization flag an operator set or cleared (set_test_org / clear_test_org). */
+	isTestOrg?: boolean;
+	/** The AI tier a test-organization switch set (switch_test_org). */
+	aiTier?: string;
+	/** The usage preset a test-organization switch applied: fresh | near | over. */
+	usagePreset?: string;
 }

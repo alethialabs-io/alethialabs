@@ -1,7 +1,7 @@
 {
   "name": "@repo/platform",
   "version": "0.4.0",
-  "description": "Alethia platform records: enterprise contracts and the platform audit log, as Drizzle schema, enums and types.",
+  "description": "Alethia platform records: enterprise contracts and the platform audit log, as Drizzle schema, enums and types, and the audit discipline both apps write it with.",
   "private": true,
   "exports": {
     "./schema": "./src/schema.ts",
@@ -9,7 +9,8 @@
     "./types": "./src/types.ts",
     "./console-refs": "./src/console-refs.ts",
     "./paddle": "./src/paddle.ts",
-    "./access-jwt": "./src/access-jwt.ts"
+    "./access-jwt": "./src/access-jwt.ts",
+    "./audit": "./src/audit.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
