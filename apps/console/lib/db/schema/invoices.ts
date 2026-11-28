@@ -28,7 +28,7 @@ import { organization } from "./organizations";
  * means it is still owed (lib/billing/factura/issue.ts named why, and the operator was alerted); a
  * replay of the Stripe event retries it. `issued` means the document exists (the `factura` row);
  * `failed` means retries stopped and an operator must act. NULL on rows mirrored before the
- * фактура pipeline existed.
+ * фактура pipeline existed, and on every row of a self-managed instance, which issues no фактура.
  */
 export const FACTURA_STATUSES = ["pending", "issued", "failed"] as const;
 
