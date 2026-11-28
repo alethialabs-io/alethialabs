@@ -37,6 +37,8 @@ vi.mock("better-auth/adapters/drizzle", async () => {
 	const { memoryAdapter } = await import("better-auth/adapters/memory");
 	return { drizzleAdapter: vi.fn(() => memoryAdapter(h.db)) };
 });
+// tests/setup.ts stubs mcp() for every unit test; this one needs the real authorization server.
+vi.mock("@better-auth/mcp", async (importOriginal) => importOriginal<typeof import("@better-auth/mcp")>());
 // nextCookies reaches for next/headers, which has no request scope here; it only sets cookies.
 vi.mock("better-auth/next-js", () => ({ nextCookies: vi.fn(() => ({ id: "next-cookies" })) }));
 // Client ID Metadata Documents fetch over the network; the clients here are registered rows.
@@ -224,11 +226,15 @@ describe("the MCP consent policy (#8082)", () => {
 			cookie,
 			body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", skip_consent: true },
 		});
-		expect(res.ok).toBe(false);
+		// Refused by the endpoint's own validation, not missing: a 404 here would mean the provider
+		// is not mounted and the test proved nothing.
+		expect(res.status).toBe(400);
 		expect(h.db.oauthClient?.some((c) => c.skipConsent === true)).toBe(false);
 	});
 
 	it("does not serve the admin client endpoints, which can set skip_consent, over HTTP", async () => {
+		// The provider IS mounted (its discovery answers), so the 404s below are the admin endpoints'.
+		expect((await call("/.well-known/openid-configuration")).status).not.toBe(404);
 		for (const path of ["/admin/oauth2/create-client", "/admin/oauth2/update-client"]) {
 			const res = await call(path, { method: path.endsWith("create-client") ? "POST" : "PATCH", cookie, body: { redirect_uris: [REDIRECT], skip_consent: true } });
 			expect(res.status).toBe(404);
