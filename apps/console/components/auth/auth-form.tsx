@@ -17,7 +17,12 @@ import {
 } from "@/lib/auth/signup-guard/codes";
 import { requestEmailCode } from "@/app/server/actions/auth";
 import { track } from "@/lib/analytics/track";
-import { isOAuthResumeQuery, oauthResumeUrl } from "@/lib/auth/oauth-resume";
+import {
+	isOAuthResumeQuery,
+	oauthResumeExpired,
+	oauthResumeUrl,
+	signedOAuthQuery,
+} from "@/lib/auth/oauth-resume";
 import { safeNext } from "@/lib/auth/safe-next";
 import { useAuthPrefsStore, type AuthMethod } from "@/lib/stores/use-auth-prefs-store";
 import { arrayIncludes } from "@/lib/type-guards";
@@ -141,6 +146,12 @@ const SEND_FAILED_MESSAGE = "We couldn’t send the code — try again.";
 const OAUTH_RESUME_FAILED_MESSAGE =
 	"You’re signed in, but the connection didn’t continue. Start it again from your app.";
 
+/**
+ * Shown when the provider's signed sign-in link has expired (#8042): the server refuses every
+ * sign-in that carries it, so the only way on is a new link, which only the client can start.
+ */
+const CONNECTION_EXPIRED_MESSAGE = "This sign-in link has expired. Start the connection again from your app.";
+
 /** Shown when the auth server is rate-limiting this browser. */
 const RATE_LIMITED_MESSAGE = "Too many attempts — wait a minute, then try again.";
 
@@ -232,6 +243,8 @@ const AUTH_MESSAGES: Record<string, string> = {
 	no_provider: "Single sign-on isn’t set up for that organization.",
 	sso_unavailable: "Single sign-on is temporarily unavailable — try again shortly.",
 	sign_in_unavailable: "We couldn’t start single sign-on — try again shortly.",
+	// The SSO route's answer when the provider refused the connection's signed link (#8042).
+	connection_expired: CONNECTION_EXPIRED_MESSAGE,
 	// The sign-up controls (lib/auth/signup-guard). An OAuth sign-up they refuse comes back here
 	// as `?error=<code>`; the copy is the server's own, from the one shared module.
 	[SIGNUP_DISPOSABLE_EMAIL]: SIGNUP_REFUSAL_MESSAGES[SIGNUP_DISPOSABLE_EMAIL],
@@ -623,6 +636,13 @@ export function AuthForm({ mode }: AuthFormProps) {
 	// nothing here. Email OTP verifies over fetch, so the form follows the URL the verify answers.
 	const isOAuthResume = isOAuthResumeQuery(new URLSearchParams(searchParams.toString()));
 
+	/**
+	 * Whether this is an OAuth resume whose signed link has expired (#8042). Asked at each sign-in,
+	 * not once, because the link expires while the page is open.
+	 */
+	const resumeExpired = (): boolean =>
+		isOAuthResume && oauthResumeExpired(new URLSearchParams(searchParams.toString()));
+
 	// Where a successful auth lands. New accounts (signup) go to the onboarding
 	// wizard; the wizard itself is also gated server-side as a safety net. On an OAuth resume the
 	// server sends the browser to the client instead, so this is only where it lands if it does not.
@@ -635,6 +655,13 @@ export function AuthForm({ mode }: AuthFormProps) {
 	 * provider rolls the form back.
 	 */
 	const startOAuth = async (provider: AuthProvider) => {
+		// The server refuses a sign-in that carries an expired connection link (#8042).
+		if (resumeExpired()) {
+			setError(CONNECTION_EXPIRED_MESSAGE);
+			setIsLoading(false);
+			setLoadingProvider(null);
+			return;
+		}
 		// Native providers go through signIn.social; self-hosted GitLab +
 		// Bitbucket are wired via the genericOAuth plugin (signIn.oauth2). Both
 		// redirect the browser, so control only returns here on error.
@@ -717,6 +744,8 @@ export function AuthForm({ mode }: AuthFormProps) {
 	 * server's `message` is never shown.
 	 */
 	const sendCode = async (): Promise<string | null> => {
+		// The server would refuse the send for the expired signature it carries; say what to do.
+		if (resumeExpired()) return CONNECTION_EXPIRED_MESSAGE;
 		const type: "sign-in" = "sign-in";
 		const body = { email: emailForm.getValues("email").trim(), type };
 		// With the challenge on, the token rides in the header Better Auth's captcha plugin reads,
@@ -807,11 +836,14 @@ export function AuthForm({ mode }: AuthFormProps) {
 			// A refused NEW account (lib/auth/signup-guard) is not a wrong code: say why, from the
 			// shared copy. An expired or exhausted code points at Resend, because retyping it can
 			// never work; anything else is still "that code didn't work".
-			const failure: { message: string; clear: boolean } = isSignupRefusalCode(error.code)
-				? { message: SIGNUP_REFUSAL_MESSAGES[error.code], clear: true }
-				: error.status === 429
-					? { message: RATE_LIMITED_MESSAGE, clear: false }
-					: (lookup(VERIFY_FAILURES, error.code ?? "") ?? VERIFY_FAILED);
+			// An expired connection link is neither: no sign-in on this page can continue it.
+			const failure: { message: string; clear: boolean } = resumeExpired()
+				? { message: CONNECTION_EXPIRED_MESSAGE, clear: false }
+				: isSignupRefusalCode(error.code)
+					? { message: SIGNUP_REFUSAL_MESSAGES[error.code], clear: true }
+					: error.status === 429
+						? { message: RATE_LIMITED_MESSAGE, clear: false }
+						: (lookup(VERIFY_FAILURES, error.code ?? "") ?? VERIFY_FAILED);
 			setError(failure.message);
 			if (failure.clear) setCode("");
 			setIsLoading(false);
@@ -897,11 +929,25 @@ export function AuthForm({ mode }: AuthFormProps) {
 		setIsLoading(true);
 		setLoadingProvider("sso");
 		setError(null);
+		if (resumeExpired()) {
+			setError(CONNECTION_EXPIRED_MESSAGE);
+			setIsLoading(false);
+			setLoadingProvider(null);
+			return;
+		}
 		const slug = ssoSlugFrom(values.slug);
-		const query = next ? `?next=${encodeURIComponent(next)}` : "";
+		// On an OAuth resume, the provider's signed query goes to the route, which puts it in the
+		// sign-in body as the auth client does for email and social sign-in (#8042). Without it the
+		// SSO sign-in lands in the console and the connecting app never hears back.
+		const oauthQuery = isOAuthResume ? signedOAuthQuery(window.location.search) : null;
+		const params = [
+			next ? `next=${encodeURIComponent(next)}` : null,
+			oauthQuery ? `oauth_query=${encodeURIComponent(oauthQuery)}` : null,
+		].filter((p) => p !== null);
+		const search = params.length > 0 ? `?${params.join("&")}` : "";
 		// A full document load: `/sso/<slug>` is a route handler that redirects to the identity
 		// provider, which a client-side push cannot follow.
-		hardNavigate(`/sso/${encodeURIComponent(slug)}${query}`);
+		hardNavigate(`/sso/${encodeURIComponent(slug)}${search}`);
 	};
 
 	// `role="alert"`: on a failed verification the text swaps in place (and, for a dead
