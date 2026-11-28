@@ -1189,6 +1189,16 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 			"the `audit-interaction` leg promises is an API key, not a seeded card.",
 	],
 	[
+		"issued-guest-pass",
+		"the row is writable (one `guest_pass` at status issued, sent from the audit's enterprise/active org) and would " +
+			"still never render: every server action the guest-pass section reads through (`getGuestPassAllowance`, " +
+			"`listGuestPassCodes` in app/server/actions/gifts.ts) calls `requireHosted()`, which refuses unless " +
+			"`ALETHIA_DEPLOYMENT_MODE=hosted`, so the section renders its load-failed alert and no Cancel button. " +
+			"`release-gate.yml` must never set that mode — packages/email then refuses the OTP log fallback and nothing can " +
+			"sign in. ⚠ The registry's `confirmed` rests on the `ConfirmAction` the section renders, not on a run this gate " +
+			"performs (#8076).",
+	],
+	[
 		"missing-cluster",
 		"the control renders only on a cluster UNDER MANAGEMENT (a successful deploy's `last_deployed_at` and a non-DESTROYED " +
 			"`project_cluster` row) whose latest drift scan, taken after that deploy, reports its control-plane resource " +

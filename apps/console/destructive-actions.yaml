@@ -909,7 +909,10 @@ controls:
     # pass goes back into this month's allowance. `ConfirmAction` at `severity: confirm`, an alert
     # dialog: nothing is lost that cannot be given again.
     mutation: revokeGuestPassCode
-    control: { role: button, name: "Cancel" }
+    # NOT `"Cancel"`: the matcher is a word-bounded substring, so that name also resolved to the
+    # subscription's "Cancel plan" on this page, and the spec opened the plan's dialog and asked it
+    # for "Cancel pass" (#8076). The row's button is labelled "Cancel pass <n>" for exactly this.
+    control: { role: button, name: "Cancel pass <n>" }
     confirm: alert-dialog
     confirm_action: "Cancel pass"
     dialog_title: "Cancel this pass?"
