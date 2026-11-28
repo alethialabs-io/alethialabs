@@ -167,6 +167,7 @@
     "ai": "6.0.333",
     "@better-auth/cimd": "^1.7.25",
     "@better-auth/mcp": "^1.7.25",
+    "@better-auth/oauth-provider": "^1.7.27",
     "bcryptjs": "^3.0.2",
     "better-auth": "^1.7.25",
     "drizzle-orm": "^0.45.4",

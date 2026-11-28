@@ -3,6 +3,7 @@
 
 "use client";
 
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { emailOTPClient, organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { env } from "next-runtime-env";
@@ -22,11 +23,16 @@ import { orgAc, orgRoles } from "@/lib/authz/org-access-control";
  * the org-plugin role types match the PDP. The calls only resolve when the server
  * organization plugin is loaded (Enterprise) — the UI gates them behind the
  * `organizations` entitlement.
+ * `oauthProviderClient` resumes an MCP client's OAuth authorization after sign-in: on a login page
+ * the provider redirected to, it adds the provider's signed query to each sign-in request, and the
+ * server continues the authorization from it (lib/auth/oauth-resume.ts). On any other page it adds
+ * nothing.
  */
 export const authClient = createAuthClient({
 	baseURL: env("NEXT_PUBLIC_APP_URL") || undefined,
 	plugins: [
 		emailOTPClient(),
+		oauthProviderClient(),
 		organizationClient({ ac: orgAc, roles: orgRoles, teams: { enabled: true } }),
 	],
 });
