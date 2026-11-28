@@ -25,7 +25,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDate, formatMoney, scaleMoney } from "@repo/format";
 import {
 	cancelSubscriptionPlan,
@@ -33,6 +34,15 @@ import {
 	resumeSubscriptionPlan,
 } from "@/app/server/actions/checkout";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import {
+	GiftPlanBadges,
+	GiftPlanMeta,
+	GiftPlanPrice,
+	GIFT_CARD,
+	KeepProButton,
+	useGiftPlan,
+} from "@/components/gifts/billing/gift-plan";
+import { GuestPassesSection } from "@/components/gifts/billing/guest-passes-section";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
@@ -47,6 +57,7 @@ import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { DisabledReason } from "@repo/ui/disabled-reason";
+import { PageToolbar } from "@repo/ui/page-toolbar";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
@@ -184,6 +195,19 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	const [cancelOpen, setCancelOpen] = useState(false);
 	// Hobby → Pro upgrades open the shared in-place upgrade sheet (no inline plan dialog).
 	const { openUpgrade } = useUpgradeSheet();
+	// Gifted plan time (#8004): the gift or pass holding the plan, a queued gift, renewal credit.
+	const gift = useGiftPlan(summary.canManageBilling);
+	const holding = gift?.holding ?? null;
+	// `?keep=pro` — where the ended banner's and the ended email's "Restore Pro" land: open the
+	// upgrade sheet once, for a viewer who may change the plan, on an organization back on Hobby.
+	const searchParams = useSearchParams();
+	const keepOpened = useRef(false);
+	const wantsKeep = searchParams.get("keep") === "pro";
+	useEffect(() => {
+		if (!wantsKeep || keepOpened.current || !summary.canManageBilling || summary.plan !== "community") return;
+		keepOpened.current = true;
+		openUpgrade();
+	}, [wantsKeep, summary.canManageBilling, summary.plan, openUpgrade]);
 
 	// A plan change shows on this card, on the plan history, and in the usage page's plan readout;
 	// the shell's plan badge reads the workspace store, which is refreshed alongside.
@@ -248,6 +272,15 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 
 	return (
 		<div>
+			<PageToolbar
+				className="mb-6"
+				description="Plan, payment methods, transactions, and invoices."
+				actions={
+					<Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/redeem" />}>
+						Redeem a code
+					</Button>
+				}
+			/>
 			{/* current plan */}
 			<SettingsSection title="Current plan">
 				<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
@@ -257,7 +290,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 								<span className="font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
 									{meta.name}
 								</span>
-								{!isHobby && (
+								{holding ? (
+									<GiftPlanBadges holding={holding} />
+								) : !isHobby && (
 									<>
 										<StatusBadge
 											status={state}
@@ -272,6 +307,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 									</>
 								)}
 							</div>
+							{holding && gift ? (
+								<GiftPlanMeta state={gift} tagline={meta.tagline} />
+							) : (
 							<div className="flex flex-wrap items-center gap-2 text-ui-sm text-text-tertiary">
 								<span>{meta.tagline}</span>
 								{periodEnd && (
@@ -284,8 +322,11 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 									</>
 								)}
 							</div>
+							)}
 						</div>
-						{!isHobby && (
+						{holding ? (
+							<GiftPlanPrice holding={holding} />
+						) : !isHobby && (
 							<div className="flex flex-col items-end gap-[3px] text-right">
 								<div className="font-display text-display-xs font-semibold tracking-[-0.03em] text-text-primary">
 									{monthly === null ? (
@@ -311,6 +352,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 										<ClockText sizer="30 Sept 2026" text={() => formatDate(periodEnd ?? "")} />
 									</div>
 								)}
+								{gift?.creditMonths ? (
+									<div className="font-mono text-ui-2xs text-text-tertiary">{GIFT_CARD.creditNote(gift.creditMonths)}</div>
+								) : null}
 							</div>
 						)}
 					</div>
@@ -319,7 +363,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 
 					<div className="flex flex-wrap items-center justify-end gap-4 border-t border-border bg-surface-sunken px-6 py-[14px]">
 						<div className="flex gap-2.5">
-							{hasSub ? (
+							{holding ? (
+								<KeepProButton holding={holding} />
+							) : hasSub ? (
 								<DisabledReason reason={planReason}>
 									<Button
 										variant="ghost"
@@ -363,6 +409,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 
 			{summary.canManageBilling ? (
 				<>
+					{/* guest passes — the billing permission's, like everything below */}
+					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding ? null : openUpgrade} />
+
 					{/* saved cards — once a customer exists */}
 					{summary.canManage && (
 						<div id={PAYMENT_METHODS_ANCHOR} className="scroll-mt-4">

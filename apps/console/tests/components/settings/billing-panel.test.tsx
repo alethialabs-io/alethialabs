@@ -46,7 +46,11 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
 	useParams: () => ({ org: "acme" }),
+	useSearchParams: () => new URLSearchParams(),
 }));
+// The guest-pass writes (#8004); its reads answer from the fake router (billing-rpc-fake.tsx).
+vi.mock("@/app/server/actions/gifts", () => ({ issueGuestPassCode: vi.fn(), revokeGuestPassCode: vi.fn() }));
+vi.mock("@/app/server/actions/guest-pass-email", () => ({ emailGuestPass: vi.fn() }));
 vi.mock("@/lib/stores/use-workspace-store", () => ({
 	useActiveOrgSlug: () => "acme",
 	useWorkspaceStore: (select: (s: { fetchWorkspace: () => void }) => unknown) => select({ fetchWorkspace }),

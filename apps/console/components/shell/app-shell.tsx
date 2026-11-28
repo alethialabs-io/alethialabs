@@ -58,6 +58,12 @@ interface AppShellProps {
 	 * transport reads it at request time as the turn's `orgId`.
 	 */
 	pageOrgId?: string | null;
+	/**
+	 * A full-width notice under the topbar, above every page — the gift ending and ended banners and
+	 * the read-only strip (#8004, `components/gifts/banners/gift-notice-bar.tsx`). The `[org]` layout
+	 * decides it on the server; null when there is nothing to say.
+	 */
+	notice?: React.ReactNode;
 }
 
 /**
@@ -77,6 +83,7 @@ function ShellFrame({
 	children,
 	selfRunners = false,
 	pageOrgId = null,
+	notice = null,
 }: Omit<AppShellProps, "edition">) {
 	const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -140,6 +147,7 @@ function ShellFrame({
 			{/* Main column */}
 			<div className={cn("flex min-w-0 flex-1 flex-col", MAIN_COLUMN_VARS)}>
 				<Topbar onOpenSidebar={() => setMobileOpen(true)} />
+				{notice}
 				{/* The route hairline, pinned to the top edge of the content area: under the topbar, and
 				    under the breadcrumb strip below `md`. A zero-height box, so it takes no room; the
 				    Suspense is for its `useSearchParams`. */}
