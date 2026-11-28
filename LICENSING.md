@@ -10,7 +10,6 @@ not replace the licence texts.
 |---|---|---|
 | Default, including `apps/`, `infra/`, `deploy/`, `scripts/`, and most `packages/` | `AGPL-3.0-only` | Community core |
 | `ee/` | `LicenseRef-Alethia-Commercial` | Source-visible enterprise code; production use requires an executed commercial agreement |
-| `apps/legacy-cli/` | `GPL-3.0-only` | Legacy Python CLI |
 | `packages/enterprise-api/` | `Apache-2.0` | Edition-neutral registration protocol; contains no Enterprise implementation |
 | `packages/typescript-config/` | `MIT` | Permissive shared configuration |
 | Identified vendored files | Their original licence | The file-level notice and `THIRD_PARTY_NOTICES.md` control |
