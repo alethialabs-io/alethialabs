@@ -76,6 +76,7 @@
     "nra:build": "tsx scripts/nra-build.ts",
     "nra:protocol": "tsx scripts/nra-protocol.ts",
     "org:set-plan": "node scripts/set-org-plan.mjs",
+    "org:seed-test": "node scripts/seed-test-orgs.mjs",
     "audit:grant-scopes": "node scripts/audit-grant-scopes.mjs",
     "audit:credential-knobs": "tsx scripts/audit-credential-knobs.ts",
     "authz:grant-ungranted": "tsx scripts/grant-ungranted-members.ts",
