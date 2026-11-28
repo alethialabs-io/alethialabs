@@ -33,7 +33,14 @@ vi.mock("@/lib/gifts/notices", () => ({
 	runCreditNoticeSweep: vi.fn(async () => ({ endingFirstWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0 })),
 }));
 vi.mock("@/lib/enterprise-plan/sweep", () => ({
-	runEnterpriseSweep: vi.fn(async () => ({ contractsStarted: 0, contractsWaitingOnPro: 0, pilotsEnded: 0, pilotsReturned: 0 })),
+	runEnterpriseSweep: vi.fn(async () => ({
+		contractsStarted: 0,
+		contractsWaitingOnPro: 0,
+		pilotsEnded: 0,
+		pilotsReturned: 0,
+		contractEndNotices: 0,
+		contractsLapsed: 0,
+	})),
 }));
 vi.mock("@/lib/gifts/notice-sender", () => ({
 	runCreditNoticeSend: vi.fn(async () => ({
