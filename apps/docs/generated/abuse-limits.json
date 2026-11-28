@@ -85,6 +85,18 @@
 			"env": "ALETHIA_REPOSITORY_SIZE_MB",
 			"description": "The largest repository a scan will read.",
 			"whenReached": "The scan is refused with the repository's size and the ceiling stated."
+		},
+		{
+			"key": "org_creates_per_account_daily",
+			"surface": "organizations",
+			"default": 10,
+			"unit": "organizations",
+			"window": "utc-day",
+			"scope": "account",
+			"appliesTo": "all",
+			"env": "ALETHIA_ORG_CREATES_PER_ACCOUNT_DAILY",
+			"description": "Organizations one account can create in one day. The organization made for you when you sign up is not counted, and a create that fails gives its place back.",
+			"whenReached": "Creating another organization is refused until the next UTC day, with the reason shown. Existing organizations are not affected."
 		}
 	]
 }

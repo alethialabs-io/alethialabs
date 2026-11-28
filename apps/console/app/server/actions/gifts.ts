@@ -15,9 +15,16 @@
 //                         not redeem — spending a code is the person's own act.
 //   listPlanCredits       what the organization has received (billing readers).
 //   guest-pass actions    the sender's allowance, issuing, revoking and listing (billing managers).
+//   discardChooserOrganization
+//                         removes the organization the redeem chooser has just created, when the
+//                         redemption it was made for was refused — only while it is still empty and
+//                         the caller is its sole owner (lib/gifts/discard-new-org.ts, #8080).
 
 import { and, eq } from "drizzle-orm";
+import { headers } from "next/headers";
 import { z } from "zod";
+import { auth } from "@/lib/auth";
+import { recordActivity } from "@/lib/authz/activity";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { isInteractiveCredential } from "@/lib/authz/actor-credential";
 import { toPdpRole } from "@/lib/authz/org-access-control";
@@ -36,6 +43,7 @@ import {
 	revokePassInput,
 	type SenderPassView,
 } from "@/lib/gifts/guest-passes";
+import { type DiscardBlock, discardBlock, readOrgEmptiness } from "@/lib/gifts/discard-new-org";
 import { listCreditsInput, listOrgCredits, type OrgCreditView } from "@/lib/gifts/read";
 import { type RedeemResult, redeemCode } from "@/lib/gifts/redeem";
 
@@ -122,4 +130,56 @@ export async function listGuestPassCodes(
 	const actor = await authorizeRead("manage_billing", { type: "billing" });
 	requireHosted();
 	return listGuestPasses(actor.orgId, listPassesInput.parse(input ?? {}));
+}
+
+/** The discard request: the organization the chooser created. */
+const discardInput = z.object({ orgId: z.uuid() });
+
+/** What {@link discardChooserOrganization} did. */
+export type DiscardChooserOrgResult =
+	| { removed: true }
+	| {
+			removed: false;
+			reason: DiscardBlock | "not_signed_in_browser" | "invalid_input" | "not_active_org" | "delete_refused";
+	  };
+
+/**
+ * Deletes organization `orgId` through better-auth's `/organization/delete`, as the signed-in caller
+ * (their cookies forwarded), so the plugin's own ownership check and the ee/ organization hooks run.
+ * True when it answered with a success.
+ */
+async function deleteOrganizationAsCaller(orgId: string): Promise<boolean> {
+	const base = auth.options.baseURL;
+	if (typeof base !== "string") return false;
+	const forwarded = new Headers(await headers());
+	forwarded.set("content-type", "application/json");
+	forwarded.delete("content-length");
+	const res = await auth.handler(
+		new Request(new URL("/api/auth/organization/delete", base), {
+			method: "POST",
+			headers: forwarded,
+			body: JSON.stringify({ organizationId: orgId }),
+		}),
+	);
+	return res.ok;
+}
+
+/**
+ * Removes the organization the redeem chooser has just created, after the redemption it was created
+ * for was refused. Input: `{ orgId }`, which must be the active organization — the chooser makes the
+ * new organization active before redeeming. Removed only while it is still empty and the caller is
+ * its sole active owner (`discardBlock`); otherwise it is left alone and the reason is returned.
+ */
+export async function discardChooserOrganization(input: unknown): Promise<DiscardChooserOrgResult> {
+	const actor = await currentActor();
+	requireHosted();
+	if (!isInteractiveCredential(actor.credential)) return { removed: false, reason: "not_signed_in_browser" };
+	const parsed = discardInput.safeParse(input);
+	if (!parsed.success) return { removed: false, reason: "invalid_input" };
+	if (actor.orgId === actor.userId || parsed.data.orgId !== actor.orgId) return { removed: false, reason: "not_active_org" };
+	const block = discardBlock(await readOrgEmptiness(actor.orgId), actor.userId, new Date());
+	if (block !== null) return { removed: false, reason: block };
+	if (!(await deleteOrganizationAsCaller(actor.orgId))) return { removed: false, reason: "delete_refused" };
+	recordActivity(actor, "destroy", { type: "org", id: actor.orgId });
+	return { removed: true };
 }
