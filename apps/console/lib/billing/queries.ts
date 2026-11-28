@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Typed reads/writes for the per-org billing record. The billing table is a
-// tenancy-control concern (it decides entitlements), so it is queried via the
+// tenancy-control concern (entitlements are decided from it), so it is queried via the
 // service connection (bypasses RLS) and the org boundary is enforced by the caller
 // passing the resolved actor.orgId — never user input.
 
@@ -13,16 +13,9 @@ import {
 	type OrganizationBilling,
 	type OrganizationBillingInsert,
 } from "@/lib/db/schema";
-import type { Entitlements } from "@/lib/authz/types";
 import type { AiTier } from "@/lib/billing/ai-plan";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
-import {
-	COMMUNITY_ENTITLEMENTS,
-	entitlementStatus,
-	isBillingActive,
-	isManualGrantExpired,
-	resolvePlanEntitlements,
-} from "./plan";
+import { isBillingActive, type OrgPlanStanding, planStanding } from "./plan";
 
 /**
  * Returns an org's billing record, or null if it has none (→ implicitly community).
@@ -45,20 +38,12 @@ export async function getOrgBilling(
 }
 
 /**
- * Resolves an org's entitlements from its billing record: the plan's grant when the
- * subscription is live, the community baseline if there's no row or it's inactive.
- * This is the per-org resolution the ee/ entitlements seam delegates to (replacing
- * the global ALETHIA_LICENSE_ACTIVE env flag).
+ * An org's plan and whether it is in force, read from its billing record ({@link planStanding}).
+ * This is the billing fact the ee/ plan ladder decides entitlements from, injected into ee/ as
+ * `CoreContext.plans.standing`; core itself grants nothing from it. No row → community, not in force.
  */
-export async function resolveOrgEntitlements(
-	orgId: string,
-): Promise<Entitlements> {
-	const billing = await getOrgBilling(orgId);
-	if (!billing) return COMMUNITY_ENTITLEMENTS;
-	// An off-Stripe grant (Enterprise contract) lapses at its term end — fail closed to
-	// community rather than granting paid features past a term nothing else enforces.
-	if (isManualGrantExpired(billing)) return COMMUNITY_ENTITLEMENTS;
-	return resolvePlanEntitlements(billing.plan, entitlementStatus(billing));
+export async function getOrgPlanStanding(orgId: string): Promise<OrgPlanStanding> {
+	return planStanding(await getOrgBilling(orgId));
 }
 
 /** Fields the Stripe webhook writes onto an org's billing record. */

@@ -3,7 +3,7 @@
 
 // The usage presets a staff member applies to a test organization (#7985), as phantom counts.
 //
-// Pure: no I/O. Every limit is read from the place the gate reads it — the plan ladder
+// Pure: no I/O. Every limit is read from the place the gate reads it — the plan quotas
 // (lib/billing/plan.ts), the AI-tier ladder (lib/billing/ai-plan.ts) and the ceilings table
 // (lib/abuse/limits.ts) — so a preset computed here cannot disagree with the gate it is aimed at.
 //
@@ -23,7 +23,7 @@
 
 import { abuseLimit } from "@/lib/abuse/limits";
 import { type AiTier, aiTierSpec } from "@/lib/billing/ai-plan";
-import { planEntitlements } from "@/lib/billing/plan";
+import { planQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import type { TestOrgUsagePreset } from "@/lib/db/schema/test-org";
 
@@ -61,7 +61,7 @@ export function phantomUsageFor(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 ): PhantomUsage {
 	if (preset === "fresh") return { ...NO_PHANTOM_USAGE };
-	const { quotas } = planEntitlements(plan);
+	const quotas = planQuotas(plan);
 	const included = quotas.includedRunnerMinutes;
 	const maxJobs = quotas.maxConcurrentJobs;
 	const dailyCap = abuseLimit("free_daily_jobs", env);

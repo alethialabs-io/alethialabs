@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { abuseLimit } from "@/lib/abuse/limits";
 import { AI_TIERS, type AiTier } from "@/lib/billing/ai-plan";
-import { planEntitlements } from "@/lib/billing/plan";
+import { planQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { NO_PHANTOM_USAGE, phantomUsageFor, presetSeats } from "@/lib/test-org/presets";
 
@@ -19,7 +19,7 @@ const TIERS: AiTier[] = ["ai_free", "ai_plus", "ai_max"];
 const NO_ENV = {};
 
 describe.each(PLANS.flatMap((p) => TIERS.map((t) => [p, t] as const)))("%s with %s", (plan, tier) => {
-	const { quotas } = planEntitlements(plan);
+	const quotas = planQuotas(plan);
 	const ai = AI_TIERS[tier];
 	const dailyCap = abuseLimit("free_daily_jobs", NO_ENV);
 

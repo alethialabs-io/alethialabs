@@ -46,7 +46,8 @@ import { INSTANCE_TYPES } from "@/lib/authz/fga-hierarchy";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
 import type { TupleSync } from "@/lib/authz/tuple-sync";
 import type { Entitlements, Pdp, ResolvedScope } from "@/lib/authz/types";
-import { resolveOrgEntitlements } from "@/lib/billing/queries";
+import { COMMUNITY_ENTITLEMENTS, planQuotas } from "@/lib/billing/plan";
+import { getOrgPlanStanding } from "@/lib/billing/queries";
 import { getOpenFgaConfig, isOpenFgaEnabled } from "@/lib/config/openfga";
 import { getServiceDb } from "@/lib/db";
 import { sendInviteEmail } from "@/lib/email/notify-email";
@@ -167,12 +168,17 @@ export interface CoreContext {
    */
   recordActivity: typeof recordActivity;
   /**
-   * Resolves an org's entitlements from its billing record (plan + subscription
-   * status). Injected so the ee/ entitlement resolver decides per-org from billing
-   * without importing core runtime — the hosted path. (A signed license / dev flag
-   * can still short-circuit to an instance-wide grant.)
+   * What the ee/ plan ladder (ee/src/entitlements/) decides from. Core states the facts and the
+   * baseline; which capability switches a plan turns on is decided in ee/, never here.
    */
-  resolveOrgEntitlements: typeof resolveOrgEntitlements;
+  plans: {
+    /** The community baseline: every capability off. What an org with no plan in force holds. */
+    community: Entitlements;
+    /** A plan's metered allowances — the same table core's hosted metering reads. */
+    quotas: typeof planQuotas;
+    /** An org's plan and whether it is in force, from its billing record (the hosted path). */
+    standing: typeof getOrgPlanStanding;
+  };
   fga: {
     buildModel: typeof buildAuthorizationModel;
     expandGrant: typeof expandGrant;
@@ -231,7 +237,8 @@ export interface EnterpriseModule extends EnterpriseEditionReporter, SsoPortProv
   /**
    * Feature entitlements for an org, resolved per-org (async) when the scope is
    * built: a signed license / dev flag grants instance-wide (self-managed); else the
-   * org's billing record drives it (hosted). Community (no ee/) = all-off baseline.
+   * ee/ plan ladder decides from the org's billing record (hosted). This is the ONE
+   * entitlement decision the console reads; community (no ee/) = all-off baseline.
    */
   resolveEntitlements?: (orgId: string) => Promise<Entitlements>;
   /**
@@ -343,7 +350,11 @@ function loadEnterprise(): void {
       syncOrgSeats,
       emitAlertEvent: emitAlertEventSafe,
       recordActivity,
-      resolveOrgEntitlements,
+      plans: {
+        community: COMMUNITY_ENTITLEMENTS,
+        quotas: planQuotas,
+        standing: getOrgPlanStanding,
+      },
       fga: {
         buildModel: buildAuthorizationModel,
         expandGrant,

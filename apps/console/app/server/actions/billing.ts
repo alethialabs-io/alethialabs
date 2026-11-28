@@ -68,7 +68,7 @@ import { currencyFromRequest } from "@/lib/billing/currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
 import { startLocalTrial } from "@/lib/billing/trial/local";
 import { providerForOrg } from "@/lib/billing/provider/select";
-import { hasPlanSubscription, isManualGrantExpired, resolvePlanEntitlements } from "@/lib/billing/plan";
+import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { getOrgInvoice, listOrgInvoices } from "@/lib/billing/invoices";
 import { backupRankOf, setBackupOrder } from "@/lib/billing/payment-methods";

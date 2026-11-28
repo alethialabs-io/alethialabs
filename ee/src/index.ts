@@ -20,6 +20,7 @@ import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { Entitlements, ResolvedScope } from "@/lib/authz/types";
 import type { CoreContext, EnterpriseModule } from "@/lib/enterprise";
 import { agentPolicy, type EntitlementResolver } from "./agent-policy";
+import { type PlanLadderInputs, planEntitlements, resolveOrgEntitlements } from "./entitlements";
 import { FgaTupleSync } from "./fga-tuple-sync";
 import {
   graceEndsAt,
@@ -51,39 +52,21 @@ function buildFgaClient(core: CoreContext): OpenFgaClient | null {
   });
 }
 
-/** Every enterprise feature on — the grant for a licensed instance / a paid org. */
-const ALL_ENTITLEMENTS: Entitlements = {
-  organizations: true,
-  teams: true,
-  sso: true, // OIDC + SAML via @better-auth/sso
-  customRoles: true,
-  activityExport: true,
-  alerting: true,
-  advancedAlerting: true,
-  byoRunners: true,
-  managedPools: true,
-  agentPolicy: true, // the governance toggles of ./agent-policy
-  // A licensed instance gets the enterprise tier's quotas (mirrors the ladder in
-  // core's planEntitlements("enterprise"); inlined to keep this package type-only on core).
-  quotas: {
-    maxConcurrentJobs: null,
-    priorityLevel: 30,
-    includedRunnerMinutes: 20_000,
-    activityRetentionDays: 365,
-  },
-  // NOTE: AI is no longer a plan entitlement — it's a standalone metered product with its
-  // own tier ladder (console lib/billing/ai-plan.ts, resolved per-org via resolveAiTier).
-};
-
 /**
  * The entitlements the instance licence grants to every organization at `now`, or null when it
  * grants none. It grants only when the licence verified and its state at `now` is one that grants
  * (`active`, `expiring` or `grace`; see ./license `licenseState`). Every other state is null, so
- * the caller falls back to what the organization's own plan gives it.
+ * the caller falls back to what the organization's own plan gives it. A licence that names its
+ * entitlements grants exactly those; one that names none grants the enterprise plan's, from the
+ * one ladder in ./entitlements.
  */
-export function licensedEntitlements(instance: InstanceLicense, now: Date): Entitlements | null {
+export function licensedEntitlements(
+  instance: InstanceLicense,
+  now: Date,
+  plans: PlanLadderInputs,
+): Entitlements | null {
   if (instance.license === undefined || !licenseGrants(licenseState(instance, now, true))) return null;
-  return instance.license.entitlements ?? ALL_ENTITLEMENTS;
+  return instance.license.entitlements ?? planEntitlements("enterprise", plans);
 }
 
 /** The names of the capability switches that are on in a set of entitlements. Quotas are not switches. */
@@ -112,15 +95,17 @@ function isoInstant(seconds: number | null | undefined): string | null {
  * @param features the module registry to report
  * @param now the instant the licence's end is compared against
  * @param licenseInstalled whether the operator installed a licence at all
+ * @param plans what the plan ladder composes the licence's default grant from
  */
 export function editionReport(
   instance: InstanceLicense,
   features: readonly EnterpriseFeature[],
   now: Date,
   licenseInstalled: boolean,
+  plans: PlanLadderInputs,
 ): EnterpriseEditionReport {
   const state: LicenseState = licenseState(instance, now, licenseInstalled);
-  const granted = licensedEntitlements(instance, now);
+  const granted = licensedEntitlements(instance, now, plans);
   // The claims of a licence are named only when it was verified; an unverified one names nothing.
   const license = instance.verified ? instance.license : undefined;
   return {
@@ -208,10 +193,11 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
   // — an explicit entitlements claim in the licence narrows it, else the full set; otherwise the
   // org's plan + subscription status (from its billing record, via core) decides — so an
   // unsubscribed org falls back to the community baseline and the org-creation gate bites. The
-  // licence is a signed JWT verified offline (see ./license).
+  // licence is a signed JWT verified offline (see ./license). The plan half is the ladder in
+  // ./entitlements, reading the billing record through core's `plans.standing`.
   const resolveEntitlements = async (orgId: string): Promise<Entitlements> => {
-    const granted = licensedEntitlements(await resolveInstanceLicense(), new Date());
-    return granted ?? core.resolveOrgEntitlements(orgId);
+    const granted = licensedEntitlements(await resolveInstanceLicense(), new Date(), core.plans);
+    return granted ?? resolveOrgEntitlements(orgId, core.plans);
   };
 
   // Resolve + log the instance license once at boot (fire-and-forget — never blocks or crashes
@@ -581,6 +567,7 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
         ENTERPRISE_FEATURES,
         new Date(),
         (process.env.ALETHIA_LICENSE_KEY ?? "") !== "",
+        core.plans,
       ),
 
     // OpenFGA engine + dual-write, both only when OpenFGA is configured; otherwise
