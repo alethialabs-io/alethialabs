@@ -18,11 +18,11 @@ import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
-import { guestPassRedeemer, member, organization, organizationBilling, planCredit } from "@/lib/db/schema";
+import { member, organization, organizationBilling, planCredit } from "@/lib/db/schema";
 import { OWN_LAYER_MODES, type PlanCreditSource } from "@/lib/db/schema/plan-gifts";
-import { personKey } from "./codes";
+import { personKeys } from "./codes";
 import { type CreditBillingRow, type CreditRequest, decideCredit, hasLivePlan, type RunningCredit } from "./decide";
-import { anyOrgHasEverPaid, type RedeemRefusal } from "./redeem";
+import { anyOrgHasEverPaid, type RedeemRefusal, redeemerRecorded } from "./redeem";
 
 /** What an organization is on now, as its row in the chooser shows it. */
 export type ChoicePlan = "hobby" | "pro" | "pro_trial" | "pro_gift" | "pro_guest_pass" | "enterprise";
@@ -211,13 +211,8 @@ export async function passPersonRefusal(
 	if (orgIds.includes(senderOrgId)) return "own_org_pass";
 	if (!who.emailVerified) return "email_unverified";
 	if (await db.transaction((tx) => anyOrgHasEverPaid(tx, orgIds))) return "person_has_paid";
-	const key = personKey(who.email, getAuthConfig().secret);
-	if (key === null) return "email_unverified";
-	const [claimed] = await db
-		.select({ key: guestPassRedeemer.personKey })
-		.from(guestPassRedeemer)
-		.where(eq(guestPassRedeemer.personKey, key))
-		.limit(1);
-	return claimed ? "person_already_redeemed" : null;
+	const keys = personKeys(who.email, getAuthConfig().secret);
+	if (keys === null) return "email_unverified";
+	return (await db.transaction((tx) => redeemerRecorded(tx, keys.all))) ? "person_already_redeemed" : null;
 }
 
