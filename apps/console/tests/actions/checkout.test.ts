@@ -106,6 +106,7 @@ import {
 	startCheckout,
 } from "@/app/server/actions/checkout";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
+import { PaddleTrialUpgradeRefused } from "@/lib/billing/paddle/subscriptions";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -358,5 +359,33 @@ describe("portal and lifecycle", () => {
 			{ organizationId: ORG, subscriptionId: "sub_ai", slot: "ai" },
 			{ kind: "ai_tier", tier: "ai_max" },
 		);
+	});
+
+	it("refuses an upgrade on a subscription in trial with the date the gift ends", async () => {
+		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		adapter.changePlan.mockRejectedValueOnce(
+			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z")),
+		);
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } })).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends on 15 Dec 2026." },
+		});
+	});
+
+	it("still refuses without a date when Paddle reported no trial period", async () => {
+		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		adapter.changePlan.mockRejectedValueOnce(new PaddleTrialUpgradeRefused("sub_1", null));
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "team" } })).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends." },
+		});
+	});
+
+	it("does not turn any other adapter failure into a customer-facing refusal", async () => {
+		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		adapter.changePlan.mockRejectedValueOnce(new Error("Subscription sub_1 carries none of our catalog prices."));
+		const res = await changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } });
+		expect(res).toMatchObject({ ok: false });
+		expect(res).not.toMatchObject({ error: { kind: "conflict" } });
 	});
 });

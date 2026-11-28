@@ -22,6 +22,7 @@
 // its id rides in custom_data. A transaction that cannot be created marks that order `cancelled`.
 
 import { and, eq } from "drizzle-orm";
+import { formatDate } from "@repo/format";
 import { aiPlanUnitAmountCents, planUnitAmountCents } from "@repo/plan-catalog";
 import { z } from "zod";
 import {
@@ -38,6 +39,7 @@ import { resolveAiTier } from "@/lib/billing/ai-plan";
 import type { PaidAiTier } from "@/lib/billing/config";
 import { assertOrgPaidConversionAllowed, PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { getPaddleConfig } from "@/lib/billing/paddle/config";
+import { PaddleTrialUpgradeRefused } from "@/lib/billing/paddle/subscriptions";
 import {
 	attachPaddleTransaction,
 	cancelUnopenedOrder,
@@ -463,9 +465,22 @@ export async function resumeSubscriptionPlan(raw: z.input<typeof noInput>): Prom
 }
 
 /**
+ * The refusal for an upgrade or a seat increase on a Paddle subscription still in trial — a kept-Pro
+ * subscription is until the gift ends (lib/billing/paddle/subscriptions.ts). The date is the trial's
+ * end in UTC, the zone the gift's end is kept in.
+ */
+function trialUpgradeRefusalMessage(trialEndsAt: Date | null): string {
+	return trialEndsAt
+		? `You can upgrade or add seats after your gift ends on ${formatDate(trialEndsAt, "date", "UTC")}.`
+		: "You can upgrade or add seats after your gift ends.";
+}
+
+/**
  * Moves the org's plan or AI subscription to another plan or tier. A paid conversion, so gated like
  * a purchase. Paddle prorates an upgrade immediately and a downgrade at the next renewal
- * (lib/billing/paddle/subscriptions.ts); Stripe keeps its own `create_prorations` behaviour.
+ * (lib/billing/paddle/subscriptions.ts); Stripe keeps its own `create_prorations` behaviour. While a
+ * Paddle subscription is in trial, an upgrade or more seats is refused with the trial's end date, and
+ * a downgrade or fewer seats goes through unbilled.
  */
 export async function changeSubscriptionPlanTo(
 	raw: z.input<typeof changePlanInput>,
@@ -492,10 +507,17 @@ export async function changeSubscriptionPlanTo(
 						: { kind: "plan", plan: "enterprise" }
 					: { kind: "ai_tier", tier: input.item.tier };
 			await assertOrgPaidConversionAllowed(actor.userId, actor.orgId).catch(asRefusal);
-			await requireAdapter(routed).changePlan(
-				{ organizationId: actor.orgId, subscriptionId, slot: input.item.kind === "plan" ? "plan" : "ai" },
-				item,
-			);
+			await requireAdapter(routed)
+				.changePlan(
+					{ organizationId: actor.orgId, subscriptionId, slot: input.item.kind === "plan" ? "plan" : "ai" },
+					item,
+				)
+				.catch((err: unknown) => {
+					if (err instanceof PaddleTrialUpgradeRefused) {
+						throw new ActionRefusal("conflict", trialUpgradeRefusalMessage(err.trialEndsAt));
+					}
+					throw err;
+				});
 			return OK;
 		},
 	})(raw);
