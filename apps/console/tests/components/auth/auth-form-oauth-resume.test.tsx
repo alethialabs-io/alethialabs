@@ -5,8 +5,13 @@
 // follows the URL the server's after-sign-in hook answered. It used to navigate to
 // /api/auth/mcp/authorize, the old mcp() plugin's endpoint, which Better Auth 1.7 removed — so the
 // authorization never completed.
+//
+// #8042: SSO sign-in (`/sso/<slug>`) is a navigation, so the form hands the route the signed query
+// the auth client would have sent; and once the signed link has expired, the form says to start the
+// connection again from the app instead of a generic send error.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -36,17 +41,32 @@ vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.hardNavigat
 import { AuthForm } from "@/components/auth/auth-form";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 
+/** A signature expiry far in the future (2100-01-01), in seconds. */
+const LIVE_EXP = "4102444800";
+
 /** The provider's signed-out redirect to /login (placeholder values). */
 const SIGNED =
 	"response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&state=s" +
-	"&exp=1&ba_iat=1&ba_param=client_id&sig=abc&email=ada%40example.com";
+	`&exp=${LIVE_EXP}&ba_iat=1&ba_param=client_id&ba_param=exp&sig=abc&email=ada%40example.com`;
+
+/** Points the page at `search`, for both the router hook and the address bar. */
+function visit(search: string): void {
+	h.search = search;
+	window.history.replaceState(null, "", `/login?${search}`);
+}
+
+/** SIGNED with its expiry in the past. */
+function expired(): string {
+	const params = new URLSearchParams(SIGNED);
+	params.set("exp", "1");
+	return params.toString();
+}
 
 beforeEach(() => {
 	document.elementFromPoint = () => null;
 	localStorage.clear();
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
-	h.search = SIGNED;
-	window.history.replaceState(null, "", `/login?${SIGNED}`);
+	visit(SIGNED);
 	for (const fn of [h.push, h.emailOtp, h.social, h.sendVerificationOtp, h.requestEmailCode, h.hardNavigate]) {
 		fn.mockReset();
 	}
@@ -103,5 +123,63 @@ describe("social sign-in on an OAuth resume", () => {
 		await waitFor(() => expect(h.social).toHaveBeenCalled());
 		const [args] = h.social.mock.calls[0];
 		expect(JSON.stringify(args)).not.toContain("/mcp/authorize");
+	});
+});
+
+describe("SSO sign-in on an OAuth resume (#8042)", () => {
+	it("hands the route the provider's signed query, and only its signed parameters", async () => {
+		const user = userEvent.setup();
+		render(<AuthForm mode="login" />);
+		await user.click(screen.getByRole("button", { name: /continue with sso/i }));
+		await user.type(screen.getByLabelText("Organization"), "acme");
+		await user.click(screen.getByRole("button", { name: /^continue$/i }));
+		await waitFor(() => expect(h.hardNavigate).toHaveBeenCalledTimes(1));
+		const href = new URL(String(h.hardNavigate.mock.calls[0][0]), "https://c.test");
+		expect(href.pathname).toBe("/sso/acme");
+		const oauthQuery = new URLSearchParams(href.searchParams.get("oauth_query") ?? "");
+		expect(oauthQuery.get("sig")).toBe("abc");
+		expect(oauthQuery.get("client_id")).toBe("c1");
+		expect(oauthQuery.get("exp")).toBe(LIVE_EXP);
+		// Not named by `ba_param`, so not part of what was signed.
+		expect(oauthQuery.has("email")).toBe(false);
+		expect(oauthQuery.has("state")).toBe(false);
+	});
+
+	it("carries no oauth_query on an ordinary sign-in", async () => {
+		visit("");
+		const user = userEvent.setup();
+		render(<AuthForm mode="login" />);
+		await user.click(screen.getByRole("button", { name: /continue with sso/i }));
+		await user.type(screen.getByLabelText("Organization"), "acme");
+		await user.click(screen.getByRole("button", { name: /^continue$/i }));
+		await waitFor(() => expect(h.hardNavigate).toHaveBeenCalledWith("/sso/acme"));
+	});
+
+	it("says to start again from the app, and goes nowhere, once the link has expired", async () => {
+		visit(expired());
+		const user = userEvent.setup();
+		render(<AuthForm mode="login" />);
+		await user.click(screen.getByRole("button", { name: /continue with sso/i }));
+		await user.type(screen.getByLabelText("Organization"), "acme");
+		await user.click(screen.getByRole("button", { name: /^continue$/i }));
+		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/start the connection again from your app/i));
+		expect(h.hardNavigate).not.toHaveBeenCalled();
+	});
+
+	it("renders the route's connection_expired refusal as the same sentence", () => {
+		visit(`${SIGNED}&sso_error=connection_expired`);
+		render(<AuthForm mode="login" />);
+		expect(screen.getByText(/start the connection again from your app/i)).toBeTruthy();
+	});
+});
+
+describe("an expired signed link (#8042)", () => {
+	it("says to start again from the app instead of the generic send error, and sends nothing", async () => {
+		visit(expired());
+		render(<AuthForm mode="login" />);
+		fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
+		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/start the connection again from your app/i));
+		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn’t send the code/);
+		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
 });

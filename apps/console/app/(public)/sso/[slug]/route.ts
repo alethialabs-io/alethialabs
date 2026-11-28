@@ -7,17 +7,29 @@
 //
 // With several providers, `?provider=<providerId>` (or `?domain=`) selects one; otherwise the sole
 // provider is used. Errors redirect to /login rather than leaking whether an org/provider exists.
+//
+// Resuming a connection (#8042). When the sign-in page was reached by the OAuth provider's signed-out
+// authorize redirect (an MCP client connecting), the form passes the provider's signed query here as
+// `?oauth_query=`. It goes into the sign-in body exactly as `oauthProviderClient()` would put it on a
+// fetch: the provider's before-hook verifies the signature and its expiry and refuses the sign-in if
+// either fails, and on an OIDC callback its after-hook continues the authorization. The sign-in's
+// `callbackURL` is that authorize request too, for a SAML response, whose relay state does not carry
+// the hook's context (lib/auth/oauth-resume.ts `oauthAuthorizeContinuation`).
 
 import { and, eq } from "drizzle-orm";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { oauthAuthorizeContinuation } from "@/lib/auth/oauth-resume";
 import { safeNext } from "@/lib/auth/safe-next";
 import { getServiceDb } from "@/lib/db";
 import { organization, ssoProvider } from "@/lib/db/schema";
 
 /** better-auth's sign-in/sso response carries the IdP redirect target. */
 const signInResponse = z.object({ url: z.string().url() });
+
+/** The OAuth provider's refusal of a signed query it cannot verify (bad signature or expired). */
+const signatureRefusal = z.object({ error: z.literal("invalid_signature") });
 
 /** Fall back to the normal login page — never reveal whether the org/provider exists. */
 function toLogin(req: NextRequest, reason: string): NextResponse {
@@ -63,8 +75,12 @@ export async function GET(
 		: providers[0];
 	if (!chosen) return toLogin(req, "no_provider");
 
+	// The provider's signed query, when the sign-in is resuming a connection. Verified by the server.
+	const oauthQuery = req.nextUrl.searchParams.get("oauth_query") || null;
 	// The sign-in form passes its own `next` through; only a same-origin path is carried on.
-	const callbackURL = safeNext(req.nextUrl.searchParams.get("next")) ?? "/dashboard";
+	const callbackURL = oauthQuery
+		? oauthAuthorizeContinuation(oauthQuery)
+		: (safeNext(req.nextUrl.searchParams.get("next")) ?? "/dashboard");
 
 	// Dispatch through auth.handler: the sso() plugin is loaded via the ee/ seam, so `auth.api`
 	// can't statically type its endpoints and the open-core guard forbids importing @alethia/ee.
@@ -78,11 +94,18 @@ export async function GET(
 				body: JSON.stringify({
 					providerId: chosen.providerId,
 					callbackURL,
+					...(oauthQuery ? { oauth_query: oauthQuery } : {}),
 				}),
 			}),
 		);
-		if (!res.ok) return toLogin(req, "sso_unavailable");
-		const parsed = signInResponse.safeParse(await res.json());
+		const body: unknown = await res.json().catch(() => null);
+		if (!res.ok) {
+			// A refused signature (past its expiry, or altered) is not an SSO outage: the connection
+			// has to be started again from the client.
+			const refusedSignature = oauthQuery !== null && signatureRefusal.safeParse(body).success;
+			return toLogin(req, refusedSignature ? "connection_expired" : "sso_unavailable");
+		}
+		const parsed = signInResponse.safeParse(body);
 		if (!parsed.success) return toLogin(req, "sign_in_unavailable");
 		return NextResponse.redirect(parsed.data.url);
 	} catch {
