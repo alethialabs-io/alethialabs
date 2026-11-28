@@ -178,6 +178,8 @@ const SWEPT: Record<string, string> = {
 	// The US state pickers of the payer declaration and onboarding (#7324).
 	"components/billing/payer-declaration-form.tsx": "tests/billing/payer-declaration-form.test.tsx",
 	"components/auth/onboarding-form.tsx": "tests/components/onboarding-form-refusal.test.tsx",
+	// The staff test-organization switcher (#7985).
+	"components/test-org/test-org-toolbar.tsx": "tests/components/test-org/test-org-toolbar.test.tsx",
 };
 
 /**

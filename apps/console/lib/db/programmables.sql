@@ -368,13 +368,22 @@ RETURNS smallint LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- An org's in-flight jobs on the SHARED managed pool (the cap + fairness metric).
+--
+-- Plus a TEST organization's phantom in-flight count (#7985, lib/test-org/usage-offset.ts): staff
+-- apply a "near the limit" or "over the limit" preset to a test organization, and the claim queue
+-- must then hold its jobs exactly as it holds a real customer's at the cap. The phantom is ADDED to
+-- the measured count, so the cap comparison below is unchanged. `test_organization` has a row only
+-- for a flagged organization, so every other org adds 0. Read with the definer's rights: the only
+-- caller is claim_next_job (SECURITY DEFINER), and the app role holds no grant on the table.
 CREATE OR REPLACE FUNCTION public.org_managed_inflight(p_org_id uuid)
 RETURNS integer LANGUAGE sql STABLE AS $$
-  SELECT count(*)::int FROM public.jobs k
-  JOIN public.runners r ON r.id = k.runner_id
-  WHERE k.org_id = p_org_id
-    AND k.status IN ('CLAIMED', 'PROCESSING')
-    AND r.operator = 'managed';
+  SELECT (SELECT count(*)::int FROM public.jobs k
+          JOIN public.runners r ON r.id = k.runner_id
+          WHERE k.org_id = p_org_id
+            AND k.status IN ('CLAIMED', 'PROCESSING')
+            AND r.operator = 'managed')
+       + COALESCE((SELECT t.phantom_inflight_jobs FROM public.test_organization t
+                   WHERE t.organization_id = p_org_id), 0);
 $$;
 
 -- An org whose gifted plan ended and left it on Hobby (lib/gifts/read-only.ts, #7984): it held its
@@ -3602,6 +3611,19 @@ REVOKE UPDATE, DELETE, TRUNCATE ON public.platform_audit FROM PUBLIC;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.enterprise_contract, public.platform_audit FROM alethia_app';
+  END IF;
+END $$;
+
+-- ── Test organizations (#7985) ────────────────────────────────────────────────────────────────────
+-- SERVICE-ROLE ONLY, like the platform tables above: RLS on with NO app policy, and every grant
+-- revoked from the app role. A row is the staff-only test-organization flag plus the phantom usage
+-- the gates add (lib/db/schema/test-org.ts). Nothing a customer request runs as may read it — a
+-- member must not learn the flag from a query — or write it — a member who could insert a row could
+-- give their own org phantom counts, or, worse, flag it and reach the plan switcher's write path.
+ALTER TABLE public.test_organization ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.test_organization FROM alethia_app';
   END IF;
 END $$;
 

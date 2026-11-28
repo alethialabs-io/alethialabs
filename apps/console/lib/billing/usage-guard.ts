@@ -11,6 +11,7 @@ import { getOrgBilling } from "@/lib/billing/queries";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { getServiceDb } from "@/lib/db";
 import { queryJobMinutesByOrg } from "@/lib/queries/runner-usage";
+import { phantomUsage } from "@/lib/test-org/usage-offset";
 
 /** Thrown when an org is blocked from enqueueing by its usage policy. Mapped to a
  *  user-facing message at the action boundary. */
@@ -49,12 +50,12 @@ export async function assertUsageAllowed(orgId: string): Promise<void> {
 		billing?.currentPeriodEnd,
 		now,
 	);
-	const rows = await queryJobMinutesByOrg(getServiceDb(), {
-		from,
-		to: now,
-		orgId,
-	});
-	const used = rows[0]?.job_minutes ?? 0;
+	const [rows, phantom] = await Promise.all([
+		queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId }),
+		// A test organization's usage preset (#7985); zero for every real org.
+		phantomUsage(orgId),
+	]);
+	const used = (rows[0]?.job_minutes ?? 0) + phantom.runnerMinutes;
 	if (used < included) return;
 
 	throw isCommunity

@@ -1317,6 +1317,13 @@
       "when": 1795878870819,
       "tag": "0187_amused_lady_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1795882062605,
+      "tag": "0188_salty_puff_adder",
+      "breakpoints": true
     }
   ]
 }

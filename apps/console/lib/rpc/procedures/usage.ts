@@ -30,6 +30,7 @@ import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { entitlementStatus, resolvePlanEntitlements } from "@/lib/billing/plan";
 import { getOrgBilling } from "@/lib/billing/queries";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
+import { phantomUsage } from "@/lib/test-org/usage-offset";
 import { getServiceDb } from "@/lib/db";
 import { projects } from "@/lib/db/schema";
 import type { BillingPlan } from "@/lib/db/schema/enums";
@@ -143,11 +144,13 @@ export async function getOrgUsage(): Promise<UsageReport> {
 	);
 
 	const hasOrg = actor.orgId !== actor.userId;
-	const [rows, runningJobs] = await Promise.all([
+	const [rows, runningJobs, phantom] = await Promise.all([
 		queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId: actor.orgId }),
 		hasOrg ? queryRunningJobs(actor.orgId) : Promise.resolve(0),
+		// A test organization's usage preset (#7985): the meter shows what the gates count.
+		phantomUsage(actor.orgId),
 	]);
-	const used = rows[0]?.job_minutes ?? 0;
+	const used = (rows[0]?.job_minutes ?? 0) + phantom.runnerMinutes;
 
 	return {
 		...computeUsage(used, included),
@@ -155,7 +158,7 @@ export async function getOrgUsage(): Promise<UsageReport> {
 		periodEnd: periodEndFor(billing?.currentPeriodEnd, from, billing?.currentPeriodStart).toISOString(),
 		plan,
 		hardCap: billing?.usageHardCap ?? false,
-		runningJobs,
+		runningJobs: runningJobs + phantom.inflightJobs,
 		maxConcurrentJobs: quotas.maxConcurrentJobs,
 	};
 }
@@ -358,13 +361,17 @@ export async function getAiUsageSummary(): Promise<AiUsageSummary> {
 		};
 	}
 
-	const [sessionUsed, weeklyUsed, purchased, oldestInWindow] =
+	const [spentInSession, spentInWeek, purchased, oldestInWindow, phantom] =
 		await Promise.all([
 			sumCredits(actor.orgId, "included", sessionSince),
 			sumCredits(actor.orgId, "included", weekStart),
 			purchasedBalance(actor.orgId),
 			oldestUsageSince(actor.orgId, "included", sessionSince),
+			// A test organization's usage preset (#7985): the meters show what the guard counts.
+			phantomUsage(actor.orgId),
 		]);
+	const sessionUsed = spentInSession + phantom.aiSessionCredits;
+	const weeklyUsed = spentInWeek + phantom.aiWeeklyCredits;
 	return {
 		enabled: spec.enabled,
 		tier: plan.tier,
