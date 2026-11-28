@@ -46,7 +46,17 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
 	useParams: () => ({ org: "acme" }),
+	useSearchParams: () => new URLSearchParams(),
 }));
+// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance.
+vi.mock("@/app/server/actions/gifts", () => ({
+	listPlanCredits: vi.fn(async () => ({ credits: [], nextBefore: null })),
+	getGuestPassAllowance: vi.fn(async () => ({ eligible: false, plan: "community", month: "2026-11", allowance: 0, issued: 0, remaining: 0 })),
+	listGuestPassCodes: vi.fn(async () => ({ passes: [], nextBefore: null })),
+	issueGuestPassCode: vi.fn(),
+	revokeGuestPassCode: vi.fn(),
+}));
+vi.mock("@/app/server/actions/guest-pass-email", () => ({ emailGuestPass: vi.fn() }));
 vi.mock("@/lib/stores/use-workspace-store", () => ({
 	useActiveOrgSlug: () => "acme",
 	useWorkspaceStore: (select: (s: { fetchWorkspace: () => void }) => unknown) => select({ fetchWorkspace }),
