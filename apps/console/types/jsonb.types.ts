@@ -2016,3 +2016,38 @@ export type PlanCreditEventPayload =
 			fallsTo: PlanCreditFallback;
 	  }
 	| { kind: "provider_deferral_pending"; creditId: string; termDays: number; provider: "stripe" | "paddle" };
+
+// ── Enterprise requests (#8079) ───────────────────────────────────────────────
+
+/** A company-size band. Mirrors `ENTERPRISE_COMPANY_SIZES` (lib/db/schema/enterprise.ts). */
+export type EnterpriseCompanySizeBand = "1_10" | "11_50" | "51_200" | "201_1000" | "over_1000";
+
+/** Where staff have got to with a lead. Mirrors `ENTERPRISE_LEAD_STATUSES`. */
+export type EnterpriseLeadState = "new" | "pilot" | "contract_sent" | "closed";
+
+/** What a lead said, as an outbox row carries it so the sender reads no other table. */
+export interface EnterpriseLeadSnapshot {
+	leadId: string;
+	name: string;
+	company: string;
+	companySize: EnterpriseCompanySizeBand;
+	need: string;
+	requesterEmail: string;
+}
+
+/**
+ * `enterprise_event.payload` — one shape per event kind, discriminated by `kind` (the same value as
+ * the row's `kind` column). An outbox row names its `audience`: `sales_inbox` is resolved by the sender
+ * from its own configuration (the sales address is deployment config, not data); `requester` is
+ * `requesterEmail`, the account's verified address when the form was sent.
+ */
+export type EnterpriseEventPayload =
+	| { kind: "lead_created"; requesterUserId: string; companySize: EnterpriseCompanySizeBand }
+	| {
+			kind: "lead_updated";
+			/** Each field is present only when that act changed it. */
+			status?: { from: EnterpriseLeadState; to: EnterpriseLeadState };
+			ownerEmail?: { from: string | null; to: string | null };
+	  }
+	| ({ kind: "lead_received_notice"; audience: "sales_inbox" } & EnterpriseLeadSnapshot)
+	| ({ kind: "lead_copy_notice"; audience: "requester" } & EnterpriseLeadSnapshot);
