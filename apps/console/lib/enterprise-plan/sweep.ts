@@ -11,6 +11,8 @@
 //      end, so an extended pilot is told again for its new end). Seven days later, still unsigned, the
 //      org returns to the plan it had before the pilot (./plan.ts `restorePreviousPlan`, which writes
 //      nothing if the row no longer holds the pilot's own Enterprise), and the pilot is `ended`.
+//   3. CONTRACTS NEARING OR PAST THEIR END (#8083, ./contract-end.ts): the 60-, 30- and 7-day notices,
+//      the ended notice, and after 30 days of grace the move to Hobby.
 //
 // Every write happens under the activation's row lock (`FOR UPDATE SKIP LOCKED`), so overlapping passes
 // on several instances act on each activation once; every outbox row carries a dedupe key besides.
@@ -20,6 +22,7 @@ import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseActivation, enterpriseEvent } from "@/lib/db/schema";
 import type { EnterpriseActivation } from "@/lib/db/schema/enterprise";
 import type { EnterprisePreviousPlan } from "@/types/jsonb.types";
+import { contractEndHorizon, settleContractEnd } from "./contract-end";
 import { restorePreviousPlan } from "./plan";
 import { activationSnapshot, planEndOf } from "./records";
 import { startContractOnTx } from "./start";
@@ -33,12 +36,14 @@ export type EnterpriseSweepResult = {
 	contractsWaitingOnPro: number;
 	pilotsEnded: number;
 	pilotsReturned: number;
+	contractEndNotices: number;
+	contractsLapsed: number;
 };
 
 /**
  * The ids of every activation in `state` of `kind` whose `column` is at or before `upTo`, read in pages
- * by id. Every candidate is visited, so one that has nothing to do this pass never starves the ones
- * behind it. The set is Enterprise contracts and pilots: small.
+ * by id. Every candidate is visited, so one that has nothing to do this pass (a contract already told
+ * its 60-day notice) never starves the ones behind it. The set is Enterprise contracts and pilots: small.
  */
 async function dueIds(
 	kind: EnterpriseActivation["kind"],
@@ -141,7 +146,14 @@ async function settlePilot(tx: Tx, row: EnterpriseActivation, now: Date): Promis
 
 /** One pass of the activation sweep. */
 export async function runEnterpriseSweep(now: Date = new Date()): Promise<EnterpriseSweepResult> {
-	const result: EnterpriseSweepResult = { contractsStarted: 0, contractsWaitingOnPro: 0, pilotsEnded: 0, pilotsReturned: 0 };
+	const result: EnterpriseSweepResult = {
+		contractsStarted: 0,
+		contractsWaitingOnPro: 0,
+		pilotsEnded: 0,
+		pilotsReturned: 0,
+		contractEndNotices: 0,
+		contractsLapsed: 0,
+	};
 	for (const id of await dueIds("contract", "scheduled", enterpriseActivation.termStart, now)) {
 		const start = await withLockedActivation(id, (tx, row) => startContractOnTx(tx, row, now));
 		if (start?.started) result.contractsStarted += 1;
@@ -151,6 +163,11 @@ export async function runEnterpriseSweep(now: Date = new Date()): Promise<Enterp
 		const settled = await withLockedActivation(id, (tx, row) => settlePilot(tx, row, now));
 		if (settled?.ended) result.pilotsEnded += 1;
 		if (settled?.returned) result.pilotsReturned += 1;
+	}
+	for (const id of await dueIds("contract", "active", enterpriseActivation.termEnd, contractEndHorizon(now))) {
+		const step = await withLockedActivation(id, (tx, row) => settleContractEnd(tx, row, now));
+		if (step?.noticed) result.contractEndNotices += 1;
+		if (step?.lapsed) result.contractsLapsed += 1;
 	}
 	return result;
 }
