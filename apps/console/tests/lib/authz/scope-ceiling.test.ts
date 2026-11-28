@@ -37,7 +37,9 @@ import {
 	ceilingFrom,
 	filterToCeiling,
 	INSUFFICIENT_SCOPE,
+	isReadOnlyAction,
 	isUnrestricted,
+	PLAN_LAPSED_READ_ONLY,
 	PROJECT_NOT_PERMITTED,
 	requiredScopes,
 	UNRESTRICTED_CEILING,
@@ -339,5 +341,56 @@ describe("ceilingFrom — reading a limit from untrusted input", () => {
 		expect(isUnrestricted(UNRESTRICTED_CEILING)).toBe(true);
 		expect(isUnrestricted({ scopes: AGENT_SCOPES, projectIds: [PROJECT_A] })).toBe(false);
 		expect(isUnrestricted(READ_ONLY)).toBe(false);
+	});
+});
+
+describe("the gift-lapsed read-only mark (lib/gifts/read-only.ts)", () => {
+	const lapsed: ResolvedScope = { userId: "u-1", orgId: ORG, readOnly: "plan_lapsed" };
+
+	it("admits a read and refuses every other verb, with or without a ceiling", async () => {
+		expect(await ceilingDecision(lapsed, "view", { type: "project", id: PROJECT_A })).toEqual({ allowed: true });
+		expect(await ceilingDecision(lapsed, "edit", { type: "project", id: PROJECT_A })).toEqual({
+			allowed: false,
+			reason: PLAN_LAPSED_READ_ONLY,
+		});
+		expect(await ceilingDecision(lapsed, "manage_billing", { type: "billing" })).toEqual({
+			allowed: false,
+			reason: PLAN_LAPSED_READ_ONLY,
+		});
+		const withCeiling: ResolvedScope = { ...lapsed, ceiling: UNRESTRICTED_CEILING };
+		expect((await ceilingDecision(withCeiling, "deploy", { type: "project", id: PROJECT_A })).reason).toBe(
+			PLAN_LAPSED_READ_ONLY,
+		);
+	});
+
+	it("every registry action that needs more than `read` is refused", async () => {
+		const writes = PERMISSIONS.filter((p) => !isReadOnlyAction(p.action, p.resource));
+		expect(writes.length).toBeGreaterThan(0);
+		const admitted: string[] = [];
+		for (const p of writes) {
+			const d = await ceilingDecision(lapsed, p.action, { type: p.resource });
+			if (d.reason !== PLAN_LAPSED_READ_ONLY) admitted.push(p.key);
+		}
+		expect(admitted).toEqual([]);
+	});
+
+	it("narrows listAccessible to nothing for a write and leaves reads alone", async () => {
+		expect(await filterToCeiling(lapsed, "edit", "project", [PROJECT_A])).toEqual([]);
+		expect(await filterToCeiling(lapsed, "view", "project", [PROJECT_A, PROJECT_B])).toEqual([PROJECT_A, PROJECT_B]);
+	});
+
+	it("the wrapper refuses before the engine is asked, and records the refusal on enforce", async () => {
+		const inner: Pdp = {
+			can: vi.fn(async () => ({ allowed: true })),
+			enforce: vi.fn(async () => undefined),
+			bulkCheck: vi.fn(async (_a: ResolvedScope, checks: BulkCheck[]) => checks.map(() => ({ allowed: true }))),
+			listAccessible: vi.fn(async () => [PROJECT_A]),
+		};
+		const pdp = withScopeCeiling(inner);
+		expect((await pdp.can(lapsed, "edit", { type: "project", id: PROJECT_A })).allowed).toBe(false);
+		expect(inner.can).not.toHaveBeenCalled();
+		await expect(pdp.enforce(lapsed, "edit", { type: "project", id: PROJECT_A })).rejects.toBeInstanceOf(ForbiddenError);
+		expect(enforceDecision).toHaveBeenCalledTimes(1);
+		expect(inner.enforce).not.toHaveBeenCalled();
 	});
 });

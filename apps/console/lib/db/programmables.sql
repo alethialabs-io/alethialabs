@@ -325,8 +325,16 @@ CREATE OR REPLACE FUNCTION public.org_effective_plan(p_org_id uuid)
 RETURNS public.billing_plan LANGUAGE plpgsql STABLE AS $$
 DECLARE v public.billing_plan;
 BEGIN
-  SELECT CASE WHEN ob.status IN ('active', 'trialing') THEN ob.plan
-              ELSE 'community'::public.billing_plan END
+  -- An off-provider grant (no plan subscription at any provider) past its current_period_end is Hobby
+  -- — the SQL form of isManualGrantExpired (lib/billing/plan.ts), so a
+  -- lapsed gift, trial or Early Access grant stops claiming at its plan's cap the moment it lapses,
+  -- not when a sweep next writes the row down.
+  SELECT CASE
+           WHEN ob.status IN ('active', 'trialing')
+                AND NOT (ob.stripe_subscription_id IS NULL AND ob.paddle_subscription_id IS NULL
+                         AND ob.current_period_end IS NOT NULL AND ob.current_period_end < now())
+             THEN ob.plan
+           ELSE 'community'::public.billing_plan END
     INTO v FROM public.organization_billing ob WHERE ob.organization_id = p_org_id;
   RETURN COALESCE(v, 'community'::public.billing_plan);
 END;
@@ -367,6 +375,35 @@ RETURNS integer LANGUAGE sql STABLE AS $$
   WHERE k.org_id = p_org_id
     AND k.status IN ('CLAIMED', 'PROCESSING')
     AND r.operator = 'managed';
+$$;
+
+-- An org whose gifted plan ended and left it on Hobby (lib/gifts/read-only.ts, #7984): it held its
+-- plan through a gift or pass (an own-layer plan_credit that has ended, none still running), carries no
+-- plan subscription, and is on community now. Such an org's runners finish what they are running but
+-- take nothing new beyond Hobby's concurrency (org_over_lapsed_cap below) — the managed pool already
+-- applies the plan cap; this extends it to the org's OWN runners, which are otherwise uncapped.
+CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM public.plan_credit c
+                  WHERE c.organization_id = p_org_id
+                    AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
+     AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
+                      WHERE c.organization_id = p_org_id
+                        AND c.mode IN ('granted', 'extended') AND c.ends_at > now())
+     AND NOT EXISTS (SELECT 1 FROM public.organization_billing ob
+                      WHERE ob.organization_id = p_org_id
+                        AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))
+     AND public.org_effective_plan(p_org_id) = 'community'::public.billing_plan;
+$$;
+
+-- TRUE when a gift-lapsed org already runs Hobby's concurrency on ANY runner, so no further job of
+-- it may be claimed. Cheap for every other org: the plan_credit probe finds nothing and it is FALSE.
+CREATE OR REPLACE FUNCTION public.org_over_lapsed_cap(p_org_id uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.org_gift_lapsed(p_org_id)
+     AND (SELECT count(*) FROM public.jobs k
+           WHERE k.org_id = p_org_id AND k.status IN ('CLAIMED', 'PROCESSING'))
+         >= public.plan_max_concurrency('community'::public.billing_plan);
 $$;
 
 -- Derive provider (denormalized) + priority at insert. Named to fire AFTER
@@ -677,6 +714,8 @@ BEGIN
           AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
           -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
           AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
+          -- A gift-lapsed org takes nothing new beyond Hobby's concurrency (see org_over_lapsed_cap).
+          AND NOT public.org_over_lapsed_cap(j.org_id)
         ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
     ) RETURNING id INTO v_job_id;
 
@@ -758,7 +797,8 @@ BEGIN
                 END IF;
             END IF;
         ELSE
-            -- Self/dedicated runner: STRICTLY its own org's jobs; priority then oldest, uncapped.
+            -- Self/dedicated runner: STRICTLY its own org's jobs; priority then oldest, uncapped
+            -- (except a gift-lapsed org, held to Hobby's concurrency — org_over_lapsed_cap).
             -- The org_id predicate is the cross-tenant guard: without it a self runner
             -- registered with cloud_identity_id omitted and supported_providers unset makes the
             -- cloud_identity/provider filters vacuously true and would claim ANY org's QUEUED job,
@@ -782,7 +822,7 @@ BEGIN
                   AND (p_cloud_identity_id IS NULL OR j.cloud_identity_id = p_cloud_identity_id)
                   AND (v_providers IS NULL OR j.provider IS NULL OR j.provider = ANY(v_providers))
                   -- Never open a state file another job is actively writing (see state_object_busy).
-                  -- Self runners are UNCAPPED, so nothing else here bounds concurrency on one state.
+                  -- Self runners are uncapped per state object, so nothing else here bounds concurrency on one state.
                   AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
                   -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
                   AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
@@ -796,6 +836,9 @@ BEGIN
                            ELSE NOT public.live_runner_has_capabilities(j.required_capabilities, j.org_id,
                                       j.requires_self_runner, j.cloud_identity_id, j.provider)
                       END
+                  -- A gift-lapsed org's own runners take nothing new beyond Hobby's concurrency
+                  -- (see org_over_lapsed_cap); every other org's self runners stay uncapped.
+                  AND NOT public.org_over_lapsed_cap(j.org_id)
                 ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) RETURNING id INTO v_job_id;
         END IF;
@@ -2678,6 +2721,22 @@ ALTER TABLE public.payment_holds ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.payment_holds FROM alethia_app';
+  END IF;
+END $$;
+
+-- Gifted plan time (#7984): plan_gift, guest_pass, guest_pass_redeemer, plan_credit and
+-- plan_credit_event. SERVICE-ROLE ONLY — RLS enabled with NO app policy, the purchase_leases idiom
+-- above. They hold code hashes, staff's private notes and the once-per-person redeemer keys; an
+-- app-role read would let one tenant see another's gift or who redeemed a pass, and an app-role write
+-- could mint plan time. Only lib/gifts/ touches them, through getServiceDb().
+ALTER TABLE public.plan_gift ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guest_pass ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guest_pass_redeemer ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plan_credit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plan_credit_event ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.plan_gift, public.guest_pass, public.guest_pass_redeemer, public.plan_credit, public.plan_credit_event FROM alethia_app';
   END IF;
 END $$;
 

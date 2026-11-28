@@ -1310,6 +1310,13 @@
       "when": 1795709625651,
       "tag": "0186_naive_black_bolt",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1795878870819,
+      "tag": "0187_amused_lady_deathstrike",
+      "breakpoints": true
     }
   ]
 }

@@ -118,6 +118,13 @@ export interface Actor {
 	 * a security boundary; an actor without it is answered as before.
 	 */
 	onBehalfOfAgent?: boolean;
+	/**
+	 * Set when the actor's organization fell to Hobby at the end of a gifted plan and the actor is
+	 * over Hobby's one-person limit (lib/gifts/read-only.ts). It ONLY NARROWS: the PDP wrapper
+	 * (lib/authz/scope-ceiling.ts) refuses every action whose required scope is not `read`. Set by
+	 * `getActiveScope` alone.
+	 */
+	readOnly?: "plan_lapsed";
 }
 
 /**
