@@ -22,6 +22,7 @@ import type { CoreContext, EnterpriseModule } from "@/lib/enterprise";
 import { activityExportPort } from "./activity-export";
 import { agentPolicy, type EntitlementResolver } from "./agent-policy";
 import { type PlanLadderInputs, planEntitlements, resolveOrgEntitlements } from "./entitlements";
+import { customRolesPort } from "./custom-roles";
 import { FgaTupleSync } from "./fga-tuple-sync";
 import {
   graceEndsAt,
@@ -188,7 +189,8 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
   const tupleSync = fgaClient ? new FgaTupleSync(core, fgaClient) : undefined;
 
   // Per-org entitlement resolution, and the answer the entitlement gates in this file read (team
-  // creation, and every single sign-on administration operation through ./sso-ports; the
+  // creation, every single sign-on administration operation through ./sso-ports, and every custom
+  // role authoring operation through ./custom-roles; the
   // invitation gate asks core a billing question and is not one of them). An instance licence that grants (see licensedEntitlements) unlocks
   // its entitlements for every organization
   // — an explicit entitlements claim in the licence narrows it, else the full set; otherwise the
@@ -552,6 +554,10 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
 
     // Per-org entitlement resolution — the resolver the gates above read.
     resolveEntitlements,
+
+    // The custom roles capability port: creating, rewriting and deleting a custom role, each
+    // operation deciding the `customRoles` entitlement itself. Evaluating a role stays core's PDP.
+    customRoles: customRolesPort({ db: core.db, resolveEntitlements }),
 
     // The single sign-on capability port: every operation decides the `sso` entitlement itself.
     sso: ssoPort(ssoDeps),

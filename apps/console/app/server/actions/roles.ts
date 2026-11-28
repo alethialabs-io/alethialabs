@@ -5,8 +5,16 @@
 // WRITES ONLY (ADR 0005 D1/D4, #6129). The role reads (the catalog, the custom-role list) moved to
 // `lib/rpc/procedures/members.ts` and are served over GET; every export here is a `defineAction`
 // returning `ActionResult<T>`. The row types stay here: the procedures and the page shape with them.
+//
+// Authoring a custom role is the paid capability, so the writes are performed by the ee/ custom
+// roles port (`CustomRolesPort`, reached through `getCustomRolesPort` in lib/enterprise.ts), whose
+// every operation decides the `customRoles` entitlement inside the ee/ engine. What stays here is
+// core's: the `manage_members` PDP check, the permission registry the keys are filtered to, the
+// privilege ceiling (enforced here before the port is called, and handed to the port as well), the
+// tuple resync, and the alert and Activity records. Evaluating a role that
+// exists is the PDP's and is not touched by any of this.
 
-import { and, eq } from "drizzle-orm";
+import type { CustomRolesPort, CustomRolesPortContext, PortResult } from "@alethia/enterprise-api";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -19,8 +27,7 @@ import { type PermissionDef, PERMISSIONS } from "@/lib/authz/registry";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
 import type { Actor } from "@/lib/authz/types";
 import { ForbiddenError } from "@/lib/authz/types";
-import { getServiceDb } from "@/lib/db";
-import { role, rolePermission } from "@/lib/db/schema";
+import { getCustomRolesPort } from "@/lib/enterprise";
 import { log } from "@/lib/observability/log";
 
 export interface CustomRole {
@@ -51,33 +58,79 @@ export interface RolesBootstrap {
 	canManage: boolean;
 }
 
+/** Every registered permission key: the set a custom role's keys are filtered to. */
 const VALID_KEYS: ReadonlySet<string> = new Set(PERMISSIONS.map((p) => p.key));
 
-/** Keep only known, de-duplicated permission keys (no unsafe input reaches the DB). */
-function sanitize(keys: string[]): string[] {
-	return [...new Set(keys.filter((k) => VALID_KEYS.has(k)))];
-}
+/** The refusal an org without the `customRoles` entitlement is given, and the one with no port. */
+const CUSTOM_ROLES_UPSELL = "Custom roles require an Enterprise license.";
 
 /**
  * Gate for authoring custom roles. Enforces `member:manage_members` via the PDP FIRST — these are
  * `"use server"` actions imported by a client component, so without a PDP check any org member could
  * POST createRole/updateRole/deleteRole directly and rewrite (or destroy) the org's roles, including
  * self-granting every permission by rewriting a role's key set. THEN the Enterprise (customRoles)
- * entitlement. Uses `authorizeQuiet` (can(), not enforce()) because each mutation already records its
- * own governance Activity + alert event; enforce() would double-write. Mirrors grants.ts / the CLI
- * grants route. Both gates must pass; returns the resolved actor.
+ * entitlement, and the port that performs the write: with no ee/ loaded there is none, and the
+ * answer is the same `entitlement` refusal. The entitlement check here is defence in depth and
+ * answers the upsell early; the port decides it again inside ee/. Uses `authorizeQuiet` (can(), not
+ * enforce()) because each mutation already records its own governance Activity + alert event;
+ * enforce() would double-write. Mirrors grants.ts / the CLI grants route. Returns the resolved actor
+ * and the port.
  */
-async function requireCustomRoles(): Promise<Actor> {
+async function requireCustomRoles(): Promise<{ actor: Actor; port: CustomRolesPort }> {
 	const actor = await authorizeQuiet("manage_members", { type: "member" });
 	if (!getEntitlements(actor).customRoles) {
-		throw new ActionRefusal("entitlement", "Custom roles require an Enterprise license.", "customRoles");
+		throw new ActionRefusal("entitlement", CUSTOM_ROLES_UPSELL, "customRoles");
 	}
-	return actor;
+	const port = getCustomRolesPort();
+	if (!port) throw new ActionRefusal("entitlement", CUSTOM_ROLES_UPSELL, "customRoles");
+	return { actor, port };
+}
+
+/**
+ * What the port needs from core for one write by `actor`: the registry's keys, and the privilege
+ * ceiling — a role may never contain a permission its author doesn't hold, else an admin could
+ * author (or, via updateRole, rewrite) a role to include billing/owner and escalate. `reason` is the
+ * denial's reason, which differs between authoring and editing.
+ */
+function portContext(actor: Actor, reason: string): CustomRolesPortContext {
+	return {
+		knownPermissionKeys: VALID_KEYS,
+		assertWithinCeiling: async (keys) => {
+			if (!(await actorHoldsAllKeys(actor, keys))) {
+				throw new ForbiddenError("manage_members", { type: "member" }, reason);
+			}
+		},
+	};
+}
+
+/** Keep only known, de-duplicated permission keys: the registry's filter, applied in core. */
+function sanitize(keys: readonly string[]): string[] {
+	return [...new Set(keys.filter((k) => VALID_KEYS.has(k)))];
+}
+
+/**
+ * The privilege ceiling, enforced in core before the port is called: a safety invariant does not
+ * depend on the engine remembering to apply it. The port applies it again through
+ * {@link portContext} as defence in depth.
+ */
+async function enforceCeiling(actor: Actor, permissionKeys: readonly string[], reason: string): Promise<void> {
+	if (!(await actorHoldsAllKeys(actor, sanitize(permissionKeys)))) {
+		throw new ForbiddenError("manage_members", { type: "member" }, reason);
+	}
+}
+
+/** The value of a port result, or the port's refusal thrown as the action's. */
+function unwrap<T>(result: PortResult<T>): T {
+	if (result.ok) return result.value;
+	const { refusal } = result;
+	if (refusal.reason === "not-found") throw new ActionRefusal("not-found", refusal.message);
+	throw new ActionRefusal("entitlement", refusal.message, refusal.capability);
 }
 
 /**
  * A role's editable fields as they arrive over the wire. The shape is checked here; the permission
- * keys are then `sanitize`d against the registry, so an unknown key never reaches the database.
+ * keys are then filtered against the registry by the port, so an unknown key never reaches the
+ * database.
  */
 const roleFields = {
 	name: z.string().trim().min(1, "Name your role").max(120),
@@ -105,24 +158,14 @@ async function insertRole(
 	permissionKeys: string[],
 	description?: string,
 ): Promise<CustomRole> {
-	const actor = await requireCustomRoles();
-	const keys = sanitize(permissionKeys);
-	const desc = description?.trim() || null;
-	// Privilege ceiling: a role may never contain a permission its author doesn't hold, else an
-	// admin could author (or, via updateRole, rewrite) a role to include billing/owner and escalate.
-	if (!(await actorHoldsAllKeys(actor, keys))) {
-		throw new ForbiddenError("manage_members", { type: "member" }, "role_exceeds_author_privilege");
-	}
-	const db = getServiceDb();
-	const [created] = await db
-		.insert(role)
-		.values({ organization_id: actor.orgId, name, description: desc, is_builtin: false })
-		.returning({ id: role.id, name: role.name, description: role.description });
-	if (keys.length > 0) {
-		await db
-			.insert(rolePermission)
-			.values(keys.map((permission_key) => ({ role_id: created.id, permission_key })));
-	}
+	const { actor, port } = await requireCustomRoles();
+	await enforceCeiling(actor, permissionKeys, "role_exceeds_author_privilege");
+	const created = unwrap(
+		await port.create(
+			{ organizationId: actor.orgId, name, description, permissionKeys },
+			portContext(actor, "role_exceeds_author_privilege"),
+		),
+	);
 	emitAlertEventSafe(actor.orgId, "authz.role.create", {
 		title: `Role created: ${created.name}`,
 		severity: "info",
@@ -136,7 +179,7 @@ async function insertRole(
 		id: created.id,
 		name: created.name,
 		description: created.description,
-		permissionKeys: keys,
+		permissionKeys: created.permissionKeys,
 	};
 }
 
@@ -160,37 +203,18 @@ async function rewriteRole(
 	permissionKeys: string[],
 	description?: string,
 ): Promise<void> {
-	const actor = await requireCustomRoles();
-	const keys = sanitize(permissionKeys);
-	const desc = description?.trim() || null;
-	// Privilege ceiling: the new key set must be entirely within the editor's own permissions.
-	// This is the load-bearing half — a role is a MUTABLE bundle, so without it an admin could
+	const { actor, port } = await requireCustomRoles();
+	// The load-bearing half of the ceiling: a role is a MUTABLE bundle, so without it an admin could
 	// self-grant an empty role (ceiling passes vacuously) then rewrite it here to add billing/owner.
-	if (!(await actorHoldsAllKeys(actor, keys))) {
-		throw new ForbiddenError("manage_members", { type: "member" }, "role_exceeds_editor_privilege");
-	}
-	const db = getServiceDb();
-	// Only this org's non-built-in roles may be edited; another org's role reads as not found.
-	const [target] = await db
-		.select({ id: role.id })
-		.from(role)
-		.where(
-			and(
-				eq(role.id, id),
-				eq(role.organization_id, actor.orgId),
-				eq(role.is_builtin, false),
-			),
-		)
-		.limit(1);
-	if (!target) throw new ActionRefusal("not-found", "Role not found.");
-
-	await db.update(role).set({ name, description: desc }).where(eq(role.id, id));
-	await db.delete(rolePermission).where(eq(rolePermission.role_id, id));
-	if (keys.length > 0) {
-		await db
-			.insert(rolePermission)
-			.values(keys.map((permission_key) => ({ role_id: id, permission_key })));
-	}
+	// Checked in core before the role is looked up, as before; the port checks it again, then
+	// answers not-found for anything but one of this org's roles that is not built in.
+	await enforceCeiling(actor, permissionKeys, "role_exceeds_editor_privilege");
+	unwrap(
+		await port.update(
+			{ organizationId: actor.orgId, roleId: id, name, description, permissionKeys },
+			portContext(actor, "role_exceeds_editor_privilege"),
+		),
+	);
 	// Re-expand every grant on this role so its tuples reflect the new permissions.
 	void getTupleSync()
 		.resyncRole(id)
@@ -222,19 +246,10 @@ export async function deleteRole(
 
 /** The body of {@link deleteRole}, on validated input. */
 async function removeRole(id: string): Promise<void> {
-	const actor = await requireCustomRoles();
-	// Grants referencing the role cascade-delete (FK); their tuples reconcile on the
-	// next backfill. Only this org's non-built-in roles may be deleted.
-	const [gone] = await getServiceDb()
-		.delete(role)
-		.where(
-			and(
-				eq(role.id, id),
-				eq(role.organization_id, actor.orgId),
-				eq(role.is_builtin, false),
-			),
-		)
-		.returning({ name: role.name });
+	const { actor, port } = await requireCustomRoles();
+	// Grants referencing the role cascade-delete (FK); their tuples reconcile on the next backfill.
+	// The port deletes only this org's roles that are not built in.
+	const gone = unwrap(await port.delete({ organizationId: actor.orgId, roleId: id }));
 	emitAlertEventSafe(actor.orgId, "authz.role.delete", {
 		title: "Role deleted",
 		severity: "warning",
@@ -244,5 +259,5 @@ async function removeRole(id: string): Promise<void> {
 		resource_id: id,
 	});
 	// The row is gone, so its name is passed rather than looked up (#6735).
-	recordActivity(actor, "destroy", { type: "role", id }, { resourceName: gone?.name ?? null });
+	recordActivity(actor, "destroy", { type: "role", id }, { resourceName: gone.name });
 }
