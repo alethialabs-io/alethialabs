@@ -118,6 +118,7 @@ describe("the ending reminders", () => {
 		expectText(perSeat.body, "€18.00 per seat a month, if you keep it");
 		const unknown = await textOf(ending("gift", 7), { ...ORG, billingCountry: null });
 		expectAbsent(unknown.body, "if you keep it");
+		expect(unknown.subject).toBe("Your Alethia Pro gift ends in 7 days");
 	});
 });
 

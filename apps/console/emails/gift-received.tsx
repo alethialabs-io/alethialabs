@@ -85,8 +85,8 @@ GiftReceivedEmail.PreviewProps = {
 	termMonths: 3,
 	redeemByLabel: "28 Dec 2026",
 	code: "GIFT-7K3QD-M9XDA-P2WNR-8HTNV",
-	redeemUrl: "https://alethialabs.io/gift/GIFT-7K3QD-M9XDA-P2WNR-8HTNV",
-	redeemPageUrl: "https://alethialabs.io/redeem",
+	redeemUrl: "https://console.example.com/gift/GIFT-7K3QD-M9XDA-P2WNR-8HTNV",
+	redeemPageUrl: "https://console.example.com/redeem",
 	note: null,
 } satisfies GiftReceivedEmailProps;
 

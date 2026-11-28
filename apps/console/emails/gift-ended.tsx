@@ -63,7 +63,7 @@ GiftEndedEmail.PreviewProps = {
 	source: "gift",
 	orgName: "Acme Cloud",
 	endedLabel: "28 Feb 2027",
-	restoreUrl: "https://alethialabs.io/acme/~/settings/billing?keep=pro",
+	restoreUrl: "https://console.example.com/acme/~/settings/billing?keep=pro",
 } satisfies GiftEndedEmailProps;
 
 export default GiftEndedEmail;

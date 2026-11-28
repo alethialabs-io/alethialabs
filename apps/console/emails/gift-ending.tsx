@@ -90,7 +90,7 @@ GiftEndingEmail.PreviewProps = {
 	orgName: "Acme Cloud",
 	endsLabel: "28 Feb 2027",
 	thenLabel: "€72.00 a month, if you keep it",
-	keepUrl: "https://alethialabs.io/acme/~/settings/billing?keep=pro",
+	keepUrl: "https://console.example.com/acme/~/settings/billing?keep=pro",
 } satisfies GiftEndingEmailProps;
 
 export default GiftEndingEmail;
