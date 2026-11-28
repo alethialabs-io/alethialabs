@@ -1,6 +1,6 @@
 {
   "name": "@repo/platform",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Alethia platform records: enterprise contracts and the platform audit log, as Drizzle schema, enums and types, and the audit discipline both apps write it with.",
   "private": true,
   "exports": {
