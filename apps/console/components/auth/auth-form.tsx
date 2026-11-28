@@ -17,6 +17,7 @@ import {
 } from "@/lib/auth/signup-guard/codes";
 import { requestEmailCode } from "@/app/server/actions/auth";
 import { track } from "@/lib/analytics/track";
+import { isOAuthResumeQuery, oauthResumeUrl } from "@/lib/auth/oauth-resume";
 import { safeNext } from "@/lib/auth/safe-next";
 import { useAuthPrefsStore, type AuthMethod } from "@/lib/stores/use-auth-prefs-store";
 import { arrayIncludes } from "@/lib/type-guards";
@@ -135,6 +136,10 @@ function digitsOnly(pasted: string): string {
 
 /** Shown when the sign-in code email could not be sent (or the request failed outright). */
 const SEND_FAILED_MESSAGE = "We couldn’t send the code — try again.";
+
+/** Shown when sign-in succeeded but the server did not continue the OAuth authorization. */
+const OAUTH_RESUME_FAILED_MESSAGE =
+	"You’re signed in, but the connection didn’t continue. Start it again from your app.";
 
 /** Shown when the auth server is rate-limiting this browser. */
 const RATE_LIMITED_MESSAGE = "Too many attempts — wait a minute, then try again.";
@@ -611,23 +616,18 @@ export function AuthForm({ mode }: AuthFormProps) {
 	const armCooldown = (count: number) =>
 		setCooldown(RESEND_COOLDOWNS[Math.min(count, RESEND_COOLDOWNS.length - 1)]);
 
-	// OAuth-resume context: Better Auth's mcp() plugin redirects an unauthenticated
-	// /api/auth/mcp/authorize request here with the original authorize query appended
-	// (client_id, response_type, redirect_uri, …). After we sign the user in, the flow
-	// must return to the authorize endpoint to mint the code. Social login resumes
-	// automatically (the callback is a full-page nav the plugin's after-hook catches);
-	// email-OTP verifies over XHR, so we must navigate back ourselves.
-	const isOAuthResume =
-		searchParams.has("client_id") && searchParams.has("response_type");
-	const resumeUrl = `/api/auth/mcp/authorize?${searchParams.toString()}`;
+	// OAuth-resume context: the OAuth provider sent a signed-out authorize request here, signed
+	// (lib/auth/oauth-resume.ts). The plugin resumes it, not this form: the auth client adds the
+	// signed query to the sign-in request, and the server runs the authorization once the session
+	// cookie is set. Social sign-in resumes on the provider's callback, a navigation, so it needs
+	// nothing here. Email OTP verifies over fetch, so the form follows the URL the verify answers.
+	const isOAuthResume = isOAuthResumeQuery(new URLSearchParams(searchParams.toString()));
 
 	// Where a successful auth lands. New accounts (signup) go to the onboarding
-	// wizard; the wizard itself is also gated server-side as a safety net.
-	const successDestination = isOAuthResume
-		? resumeUrl
-		: mode === "signup"
-			? newAccountDestination(next)
-			: (next ?? "/dashboard");
+	// wizard; the wizard itself is also gated server-side as a safety net. On an OAuth resume the
+	// server sends the browser to the client instead, so this is only where it lands if it does not.
+	const successDestination =
+		mode === "signup" ? newAccountDestination(next) : (next ?? "/dashboard");
 
 	/**
 	 * The OAuth hand-off itself, for a form already marked as signing in with `provider` (by a
@@ -641,7 +641,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 		// First-time OAuth users land in onboarding (carrying `next`); existing users
 		// resume `next`/dashboard. Provider failures bounce back with ?error=oauth.
 		const callbackURL = successDestination;
-		const newUserCallbackURL = isOAuthResume ? resumeUrl : newAccountDestination(next);
+		const newUserCallbackURL = newAccountDestination(next);
 		const errorCallbackURL = `${mode === "signup" ? "/signup" : "/login"}?error=oauth`;
 		// 1.7 promoted the generic providers (gitlab, bitbucket) to first-class social
 		// providers and deleted `signIn.oauth2`, so the github/google split is gone —
@@ -773,8 +773,9 @@ export function AuthForm({ mode }: AuthFormProps) {
 			track("signup_email_requested", { mode });
 			setCode("");
 			setStep("code");
-			// Not on an OAuth resume: there the whole query string is the authorize request, handed
-			// back to the authorize endpoint verbatim, and must not carry this form's own keys.
+			// Not on an OAuth resume: there the query string is the provider's signed authorize
+			// request, which the auth client reads from the address bar on every sign-in call, so the
+			// form leaves it exactly as the provider wrote it.
 			if (!isOAuthResume) recordCodeStep(values.email.trim());
 			setResendCount(0);
 			armCooldown(0);
@@ -793,8 +794,9 @@ export function AuthForm({ mode }: AuthFormProps) {
 		// A call that throws (the connection dropped) is a failed verify like any other, with no
 		// code to branch on — it must not leave the form stuck on "Verifying…".
 		let error: { code?: string; status?: number } | null;
+		let data: unknown = null;
 		try {
-			({ error } = await authClient.signIn.emailOtp({
+			({ data, error } = await authClient.signIn.emailOtp({
 				email: emailForm.getValues("email").trim(),
 				otp: value,
 			}));
@@ -819,10 +821,17 @@ export function AuthForm({ mode }: AuthFormProps) {
 		track("login_succeeded", { method: "otp" });
 		// Verified, so this address is worth keeping — see the note on `lastEmail`.
 		remember("email", email);
-		// Resume the OAuth authorize flow with a full-page navigation (the user now
-		// has a session) so the redirect to the connector lands in the browser.
+		// On an OAuth resume the verify's answer is the server's next step (the client's redirect_uri
+		// with the code, or the consent page). Follow it; never fall through to the dashboard.
 		if (isOAuthResume) {
-			window.location.href = resumeUrl;
+			const resume = oauthResumeUrl(data);
+			if (resume !== null) {
+				hardNavigate(resume);
+				return;
+			}
+			setError(OAUTH_RESUME_FAILED_MESSAGE);
+			setIsLoading(false);
+			setLoadingProvider(null);
 			return;
 		}
 		router.push(successDestination);
