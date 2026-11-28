@@ -6,8 +6,10 @@ codex_hook_init
 input="$(cat)"
 
 for guard in guard-worktree.sh guard-compose.sh guard-runtime.sh guard-merge.sh guard-spend.sh guard-destroy.sh guard-secrets.sh; do
+	# Absent from this checkout AND from ../harness: a fork without the private half. Skip it.
+	guard_path="$(codex_guard_path "$guard")" || continue
 	set +e
-	reason="$(printf '%s' "$input" | bash "$CODEX_HOOK_ROOT/.claude/hooks/$guard" 2>&1 >/dev/null)"
+	reason="$(printf '%s' "$input" | bash "$guard_path" 2>&1 >/dev/null)"
 	rc=$?
 	set -e
 	if [ "$rc" -eq 2 ]; then

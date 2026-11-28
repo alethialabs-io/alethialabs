@@ -246,7 +246,9 @@ cred_paths() {
 # The shared repository's .git — the thing the safety refs live in.
 common_git_dir() {
 	COMMON_GIT=""
-	local root="${CLAUDE_PROJECT_DIR:-}"
+	# ALETHIA_APP_DIR (default $CLAUDE_PROJECT_DIR) names the app checkout for a copy of this hook
+	# kept outside it (#7975). Unset, the resolution is unchanged (#8054).
+	local root="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-}}"
 	[ -n "$root" ] && [ -d "$root/.git" ] && COMMON_GIT="$root/.git"
 }
 
@@ -2234,7 +2236,7 @@ JSON
 		local cwd="$1" cmd="$2" payload
 		shift 2
 		payload="$(jq -n --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
-		printf '%s' "$payload" | env HOME="$home" CLAUDE_PROJECT_DIR="$repo" PATH="$stub:$PATH" \
+		printf '%s' "$payload" | env HOME="$home" CLAUDE_PROJECT_DIR="$repo" ALETHIA_APP_DIR= PATH="$stub:$PATH" \
 			STUBLOG="$tmp/calls.log" ALETHIA_CREDS_PY="$stub/creds.py" STUB_KEYCHAIN= \
 			ALETHIA_DATABASE_URL= HCLOUD_CONTEXT= HCLOUD_TOKEN= "$@" bash "$self" >/dev/null 2>"$tmp/stderr"
 		RC=$?
