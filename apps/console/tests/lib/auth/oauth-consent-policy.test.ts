@@ -173,8 +173,12 @@ async function authorize(
 let cookie = "";
 
 beforeEach(async () => {
+	// The provider registers its protected resource (the MCP URL) once, on first use, and does not
+	// re-register it; the row is kept across tests so the resource every request names stays known.
+	const resources = h.db.oauthResource ?? [];
 	for (const key of Object.keys(h.db)) delete h.db[key];
 	for (const model of MODELS) h.db[model] = [];
+	h.db.oauthResource = resources;
 	h.db.user?.push({ id: "u-ana", email: EMAIL, name: "Ana", emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
 	cookie = await signIn();
 });
