@@ -6,8 +6,11 @@
 // feed's reads — the log page and the caller's permissions — moved to `lib/rpc/procedures/
 // activity.ts` and are served over GET. The CSV export stays an action: it is not a page read, and
 // an allowed `export_activity` is RECORDED in the log (it is not READ_ONLY), so it is a write to the
-// log as much as a read of it. It is a `defineAction` returning `ActionResult<string>`.
+// log as much as a read of it. It is a `defineAction` returning `ActionResult<string>`. Building the
+// export is the paid capability, so it is performed by the ee/ activity export port; the log, its
+// query, the permission check and this action stay core.
 
+import type { ActivityLogReader } from "@alethia/enterprise-api";
 import { desc, eq } from "drizzle-orm";
 import type { RangePresetId } from "@/lib/query/range-filter";
 import { z } from "zod";
@@ -18,6 +21,7 @@ import { getPdp } from "@/lib/authz";
 import { currentActor } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
 import { authzActivityLog, user } from "@/lib/db/schema";
+import { getActivityExportPort } from "@/lib/enterprise";
 import { type ActivityFacets, activitySelect } from "@/lib/queries/activity";
 import type { KeysetListPage } from "@/lib/queries/keyset";
 
@@ -77,33 +81,39 @@ export interface ActivityQuery {
 	search?: string;
 }
 
-// Export dumps a larger cap than the feed's page.
-const EXPORT_LIMIT = 10_000;
+/** The refusal an org without the `activityExport` entitlement is given, and the one with no port. */
+const EXPORT_UPSELL = "Activity export requires an Enterprise license.";
 
 /** The export takes no arguments; the org is the request's address. */
 const exportInput = z.object({});
 
 /**
- * Escapes a value as a CSV cell (always quoted, doubled inner quotes). A value a spreadsheet would
- * read as a formula (leading `=`, `+`, `-`, `@`, tab or CR) is prefixed with `'`: the export now
- * carries resource names (#6735), which are text a member typed, and opening the file must not
- * evaluate one.
+ * Reads up to `limit` entries of one org's Activity log, newest first: the log is core's, so its
+ * query stays here. The export port calls it only for the org it decided is entitled.
  */
-function csvCell(value: string | boolean | null): string {
-	const raw = value === null ? "" : String(value);
-	const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-	return `"${s.replace(/"/g, '""')}"`;
-}
+const readActivityEntries: ActivityLogReader = async ({ organizationId, limit }) => {
+	const rows = await getServiceDb()
+		.select(activitySelect())
+		.from(authzActivityLog)
+		.leftJoin(user, eq(authzActivityLog.actor_id, user.id))
+		.where(eq(authzActivityLog.org_id, organizationId))
+		.orderBy(desc(authzActivityLog.id))
+		.limit(limit);
+	return rows;
+};
 
 /**
- * Exports the addressed org's Activity log as CSV. Enforces the `activityExport` entitlement
- * server-side (not just in the UI) — community/unlicensed callers get an `entitlement` refusal —
- * AND the `activity:export_activity` permission (#3932), which the entitlement alone never checked
- * (a `forbidden` result).
+ * Exports the addressed org's Activity log as CSV. The export itself is performed by the activity
+ * export capability port (`ActivityExportPort`, reached through `getActivityExportPort` in
+ * lib/enterprise.ts), whose operation decides the `activityExport` entitlement inside the ee/
+ * engine. The entitlement check here is defence in depth and answers the upsell early; with no ee/
+ * loaded there is no port, and the export answers that same `entitlement` refusal. The
+ * `activity:export_activity` permission (#3932), which the entitlement alone never checked, is
+ * enforced here too (a `forbidden` result).
  *
- * The entitlement is checked FIRST so an unlicensed call is refused without touching the PDP: an
- * allowed `export_activity` is recorded in the Activity log (it is not READ_ONLY), and a row saying
- * "exported the activity log" must not be written for an export that was then refused.
+ * The entitlement and the port are checked FIRST so an unlicensed call is refused without touching
+ * the PDP: an allowed `export_activity` is recorded in the Activity log (it is not READ_ONLY), and a
+ * row saying "exported the activity log" must not be written for an export that was then refused.
  */
 export async function getActivityExportCsv(raw: z.input<typeof exportInput> = {}): Promise<ActionResult<string>> {
 	return defineAction({
@@ -111,31 +121,21 @@ export async function getActivityExportCsv(raw: z.input<typeof exportInput> = {}
 		run: async () => {
 			const actor = await currentActor();
 			if (!getEntitlements(actor).activityExport) {
-				throw new ActionRefusal("entitlement", "Activity export requires an Enterprise license.", "activityExport");
+				throw new ActionRefusal("entitlement", EXPORT_UPSELL, "activityExport");
 			}
+			const port = getActivityExportPort();
+			if (!port) throw new ActionRefusal("entitlement", EXPORT_UPSELL, "activityExport");
 			await getPdp().enforce(actor, "export_activity", { type: "activity" });
-			const rows = await getServiceDb()
-				.select(activitySelect())
-				.from(authzActivityLog)
-				.leftJoin(user, eq(authzActivityLog.actor_id, user.id))
-				.where(eq(authzActivityLog.org_id, actor.orgId))
-				.orderBy(desc(authzActivityLog.id))
-				.limit(EXPORT_LIMIT);
-
-			const header = ["time", "actor", "action", "resource_type", "resource_id", "decision", "reason", "resource_name"].join(",");
-			const lines = rows.map((r) =>
-				[
-					csvCell(r.ts.toISOString()),
-					csvCell(r.actorEmail ?? r.actorId),
-					csvCell(r.action),
-					csvCell(r.resourceType),
-					csvCell(r.resourceId),
-					csvCell(r.decision ? "allow" : "deny"),
-					csvCell(r.reason),
-					csvCell(r.resourceName),
-				].join(","),
-			);
-			return [header, ...lines].join("\n");
+			const result = await port.exportCsv({ organizationId: actor.orgId }, { readEntries: readActivityEntries });
+			if (!result.ok) {
+				const { refusal } = result;
+				throw new ActionRefusal(
+					refusal.reason === "not-found" ? "not-found" : "entitlement",
+					refusal.message,
+					refusal.capability,
+				);
+			}
+			return result.value;
 		},
 	})(raw);
 }
