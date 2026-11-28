@@ -9,6 +9,7 @@ import { RunnersSkeleton } from "@/components/runners/runners-skeleton";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { currentActor } from "@/lib/authz/guard";
+import { type PlanLapse, readPlanLapse } from "@/lib/gifts/lapse";
 import { deploymentMode } from "@/lib/billing/config";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -40,12 +41,17 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export default async function RunnersRoute({ searchParams }: { searchParams: SearchParams }) {
 	const actor = await currentActor();
 	const hosted = deploymentMode() === "hosted";
+	// Below the plan gate, an org whose gifted plan ended keeps its runners on view, read-only, with
+	// the owner's strip (#8089): they finish what they are running and take no new jobs. Any other
+	// org gets the upsell.
+	let lapse: PlanLapse | null = null;
 	if (hosted && !getEntitlements(actor).byoRunners) {
-		return <FeatureUpsell feature="byoRunners" />;
+		lapse = await readPlanLapse(actor);
+		if (lapse === null) return <FeatureUpsell feature="byoRunners" />;
 	}
 	return (
 		<Suspense fallback={<RunnersSkeleton hosted={hosted} />}>
-			<PrefetchedRunners searchParams={searchParams} hosted={hosted} />
+			<PrefetchedRunners searchParams={searchParams} hosted={hosted} lapse={lapse} />
 		</Suspense>
 	);
 }
@@ -63,7 +69,15 @@ export default async function RunnersRoute({ searchParams }: { searchParams: Sea
  * A read that fails is not dehydrated; its region renders its own error after a client retry. Only
  * `runners.*` is dehydrated here: the `[org]` layout hands over the shell's reads itself (R6 C-34).
  */
-async function PrefetchedRunners({ searchParams, hosted }: { searchParams: SearchParams; hosted: boolean }) {
+async function PrefetchedRunners({
+	searchParams,
+	hosted,
+	lapse,
+}: {
+	searchParams: SearchParams;
+	hosted: boolean;
+	lapse: PlanLapse | null;
+}) {
 	const filtered = runnersQueryFromUrl(paramReader(await searchParams));
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
@@ -77,7 +91,7 @@ async function PrefetchedRunners({ searchParams, hosted }: { searchParams: Searc
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isRunnersRead })}>
-			<RunnersClient hosted={hosted} />
+			<RunnersClient hosted={hosted} lapse={lapse} />
 		</HydrationBoundary>
 	);
 }
