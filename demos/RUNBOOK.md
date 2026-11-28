@@ -414,5 +414,3 @@ artifact, never on a green harness.
   separate demo on a fresh environment, not an add-on to this one.
 - **The old demo-readiness ledger is history, not a status page.** It tracked #294–#348 and now lives
   in the private company repo. Do not quote it.
-- **Keep `Formula/grape.rb` off the screen.** Stale cruft from the pre-rename era, with a
-  "Proprietary" license line in it.

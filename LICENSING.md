@@ -10,7 +10,6 @@ not replace the licence texts.
 |---|---|---|
 | Default, including `apps/`, `infra/`, `deploy/`, `scripts/`, and most `packages/` | `AGPL-3.0-only` | Community core |
 | `ee/` | `LicenseRef-Alethia-Commercial` | Source-visible enterprise code; production use requires an executed commercial agreement |
-| `apps/legacy-cli/` | `GPL-3.0-only` | Legacy Python CLI |
 | `packages/enterprise-api/` | `Apache-2.0` | Edition-neutral registration protocol; contains no Enterprise implementation |
 | `packages/typescript-config/` | `MIT` | Permissive shared configuration |
 | Identified vendored files | Their original licence | The file-level notice and `THIRD_PARTY_NOTICES.md` control |
@@ -18,6 +17,10 @@ not replace the licence texts.
 When a file carries its own SPDX identifier, that file-level identifier controls.
 The default AGPL licence applies only when no more specific repository exception
 or third-party notice applies.
+
+What may live in this repository at all — the product, its contributor tooling and `ee/`, but
+not the company's own finance, marketing, infrastructure or operations — is stated in
+`docs/public-surface.md` and enforced by `pnpm check:public-surface`.
 
 ### Repositories outside this monorepo
 

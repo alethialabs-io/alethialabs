@@ -5,12 +5,18 @@
 // (with the REQUIRED reason) is written BEFORE the act — so a mutation that crashes mid-flight is
 // still on record — and a `result` row (ok|error) after. Both rows go to platform_audit via the
 // service connection; the table's trigger makes them immutable even to that role.
+//
+// The discipline itself lives in @repo/platform/audit, shared with the console's own operator
+// routes; this file only supplies the staff app's service connection.
 
-import type { PlatformAuditInput } from "@repo/platform/types";
+import { withPlatformAudit as auditAct } from "@repo/platform/audit";
 import { platformAudit } from "@repo/platform/schema";
+import type { PlatformAuditInput } from "@repo/platform/types";
 import { getServiceDb } from "@/lib/db";
 
 /**
+ * Runs `run` between an attempt row and a result row in platform_audit.
+ *
  * @param actor   the operator's email (from assertPlatformAdmin).
  * @param action  a stable slug, e.g. "grant_enterprise" | "create_enterprise_org" | "revoke_contract".
  * @param orgId   the target org, or null for a create (the id is the result).
@@ -24,39 +30,10 @@ export async function withPlatformAudit<T>(
 	input: PlatformAuditInput,
 	run: () => Promise<T>,
 ): Promise<T> {
-	if (!reason?.trim()) throw new Error("A reason is required for operator actions.");
 	const db = getServiceDb();
-	await db.insert(platformAudit).values({
-		actorEmail: actor,
-		action,
-		targetOrgId: orgId,
-		input,
-		reason: reason.trim(),
-		phase: "attempt",
-	});
-	try {
-		const out = await run();
-		await db.insert(platformAudit).values({
-			actorEmail: actor,
-			action,
-			targetOrgId: orgId,
-			input,
-			reason: reason.trim(),
-			phase: "result",
-			outcome: "ok",
-		});
-		return out;
-	} catch (err) {
-		await db.insert(platformAudit).values({
-			actorEmail: actor,
-			action,
-			targetOrgId: orgId,
-			input,
-			reason: reason.trim(),
-			phase: "result",
-			outcome: "error",
-			detail: err instanceof Error ? err.message : String(err),
-		});
-		throw err;
-	}
+	return auditAct(
+		(row) => db.insert(platformAudit).values(row),
+		{ actor, action, orgId, reason, input },
+		run,
+	);
 }

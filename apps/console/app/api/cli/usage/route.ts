@@ -8,6 +8,7 @@ import { countBillableSeats } from "@/lib/billing/seats";
 import { sumCredits } from "@/lib/billing/ai-quota";
 import { getServiceDb } from "@/lib/db";
 import { queryJobMinutesByOrg } from "@/lib/queries/runner-usage";
+import { phantomUsage } from "@/lib/test-org/usage-offset";
 import { queryResourceCounts } from "@/lib/queries/usage-counts";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
 		const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 		const weekStart = new Date(Math.floor(Date.now() / WEEK_MS) * WEEK_MS);
 
-		const [seatsUsed, minuteRows, counts, creditsUsed] = await Promise.all([
+		const [seatsUsed, minuteRows, counts, creditsUsed, phantom] = await Promise.all([
 			hasOrg ? countBillableSeats(actor.orgId) : Promise.resolve(0),
 			queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId: actor.orgId }),
 			hasOrg
@@ -51,15 +52,17 @@ export async function GET(req: Request) {
 			hasOrg
 				? sumCredits(actor.orgId, "included", weekStart)
 				: Promise.resolve(0),
+			// A test organization's usage preset (#7985): the CLI shows what the gates count.
+			phantomUsage(actor.orgId),
 		]);
 
 		return cliJson(cliUsageResponse, {
 			usage: {
 				seats_used: seatsUsed,
 				seats_cap: billing?.seats ?? 0,
-				runner_minutes: Math.round(minuteRows[0]?.job_minutes ?? 0),
+				runner_minutes: Math.round((minuteRows[0]?.job_minutes ?? 0) + phantom.runnerMinutes),
 				projects: counts.projects,
-				ai_credits_used: Math.round(creditsUsed),
+				ai_credits_used: Math.round(creditsUsed + phantom.aiWeeklyCredits),
 				ai_credits_granted: aiSpec.weeklyCredits,
 			},
 		});

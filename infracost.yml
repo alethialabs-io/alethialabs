@@ -1,10 +1,6 @@
 version: 0.1
 
 projects:
-    # Platform infrastructure (enforced — this is what we deploy)
-    - path: infra/platform
-      name: infra-platform
-
     # Spec templates (cost visibility only — applied by nodes into user accounts)
     - path: infra/templates/project/aws
       name: spec-template-aws

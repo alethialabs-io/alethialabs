@@ -1,6 +1,7 @@
 {
   "name": "@repo/plan-catalog",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Alethia's plans and their display data, shared by the console's billing and the pricing page.",
   "private": true,
   "exports": {
     ".": "./src/index.ts"

@@ -32,6 +32,7 @@ import { isStripeConfigured } from "@/lib/billing/config";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { aiCreditGrant, aiUsageLedger } from "@/lib/db/schema";
 import { emitUsageHint } from "@/lib/realtime/usage-hint";
+import { phantomUsage, phantomUsageInTx } from "@/lib/test-org/usage-offset";
 
 /**
  * Credits a metered (settle) turn HOLDS while it is in flight (≈$0.10). Written to the ledger
@@ -291,8 +292,11 @@ export async function assertAiAllowed(
 			}
 			throw pausedError(pool.cause, pool.resetAt);
 		}
-		const orgSessionOk = sessionUsed + cost <= spec.sessionCredits;
-		const orgWeekOk = weekUsed + cost <= spec.weeklyCredits;
+		// A test organization's usage preset (#7985) adds to the ORG windows; zero for every real org.
+		const phantom = await phantomUsage(orgId);
+		const orgSessionOk =
+			sessionUsed + phantom.aiSessionCredits + cost <= spec.sessionCredits;
+		const orgWeekOk = weekUsed + phantom.aiWeeklyCredits + cost <= spec.weeklyCredits;
 		const userSessionOk =
 			!userId || userSessionUsed + cost <= spec.perUserSessionCredits;
 		const userWeekOk =
@@ -489,9 +493,12 @@ export async function reserveAiHold(
 		usedInWindow(sessionSince, true),
 		usedInWindow(weekStart, true),
 	]);
+	// A test organization's usage preset (#7985) adds to the ORG windows, read on `tx` inside a
+	// savepoint (a pooled read here is the deadlock described above). Zero for every real org.
+	const phantom = await phantomUsageInTx(tx, orgId);
 
-	const orgSessionOk = sUsed < spec.sessionCredits;
-	const orgWeekOk = wUsed < spec.weeklyCredits;
+	const orgSessionOk = sUsed + phantom.aiSessionCredits < spec.sessionCredits;
+	const orgWeekOk = wUsed + phantom.aiWeeklyCredits < spec.weeklyCredits;
 	const userSessionOk = uSUsed < spec.perUserSessionCredits;
 	const userWeekOk = uWUsed < spec.perUserWeeklyCredits;
 

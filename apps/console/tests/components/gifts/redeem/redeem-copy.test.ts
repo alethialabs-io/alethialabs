@@ -1,0 +1,133 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// @vitest-environment node
+
+// Every reason a redemption can be refused has a screen (#8003). `REDEEM_SCREEN_REASONS` is held to
+// the server's own union at compile time (redeem-copy.ts); this walks every entry, for a gift link and
+// a guest pass, and asserts each one reads as a screen: a heading, a sentence, and somewhere to go.
+
+import { describe, expect, it } from "vitest";
+import {
+	doneCopy,
+	outcomeSentence,
+	REDEEM_SCREEN_REASONS,
+	type RefusalContext,
+	refusalScreen,
+} from "@/components/gifts/redeem/redeem-copy";
+import { actionHref, refusalContextFor } from "@/components/gifts/redeem/redeem-model";
+import { readTypedCode } from "@/components/gifts/redeem/typed-code-form";
+
+const CODE = "GIFT-7K3QD-M9XDA-P2RWT-8HTNB";
+
+/** A context with everything a screen may name. */
+function ctx(kind: "gift" | "pass", over: Partial<RefusalContext> = {}): RefusalContext {
+	return {
+		kind,
+		expiresAt: "2026-12-28T10:00:00.000Z",
+		sender: kind === "pass" ? "Ana" : null,
+		org: { name: "Lumen", slug: "lumen" },
+		until: "2027-01-15T00:00:00.000Z",
+		canChooseAgain: true,
+		...over,
+	};
+}
+
+describe("refusal screens", () => {
+	it("lists eighteen reasons, each once", () => {
+		expect(new Set(REDEEM_SCREEN_REASONS).size).toBe(REDEEM_SCREEN_REASONS.length);
+		expect(REDEEM_SCREEN_REASONS).toHaveLength(18);
+	});
+
+	for (const kind of ["gift", "pass"] as const) {
+		for (const reason of REDEEM_SCREEN_REASONS) {
+			it(`${kind}: ${reason} has a screen`, () => {
+				for (const c of [ctx(kind), ctx(kind, { org: null, sender: null, expiresAt: null, until: null, canChooseAgain: false })]) {
+					const screen = refusalScreen(reason, c);
+					expect(screen.title.length).toBeGreaterThan(0);
+					expect(screen.body.length).toBeGreaterThan(0);
+					expect(screen.actions.length).toBeGreaterThan(0);
+					expect(new Set(screen.actions.map((a) => a.label)).size).toBe(screen.actions.length);
+					expect(screen.title).not.toMatch(/!/);
+					expect(screen.body).not.toMatch(/undefined|null/);
+					const hrefs = screen.actions.map((action) => ({ stays: action.to === "choose_again" || action.to === "retry", href: actionHref(action, kind, CODE) }));
+					expect(hrefs.filter((h) => h.stays).every((h) => h.href === null)).toBe(true);
+					expect(hrefs.filter((h) => !h.stays).every((h) => h.href !== null && /^(\/|mailto:)/.test(h.href))).toBe(true);
+				}
+			});
+		}
+	}
+
+	it("uses the design's words for the designed states", () => {
+		expect(refusalScreen("expired", ctx("gift")).title).toBe("This gift expired on 28 Dec 2026");
+		expect(refusalScreen("revoked", ctx("gift")).title).toBe("This gift was withdrawn");
+		expect(refusalScreen("revoked", ctx("pass")).body).toBe("Ana cancelled it before it was used. Ask them for a new one.");
+		expect(refusalScreen("person_has_paid", ctx("pass")).title).toBe("This pass is for someone new to Alethia");
+		expect(refusalScreen("person_already_redeemed", ctx("pass")).title).toBe("You've already used a guest pass");
+		const ent = refusalScreen("org_on_enterprise", ctx("gift"));
+		expect(ent.title).toBe("Lumen is on Enterprise");
+		expect(ent.contact).toBe(true);
+		expect(ent.body).toContain("It hasn't been used up");
+	});
+
+	it("tells the person their own redemption apart from someone else's", () => {
+		const mine = refusalScreen("already_redeemed", ctx("gift", { mine: { orgName: "Acme Cloud", orgSlug: "acme", endsAt: "2027-02-28T00:00:00.000Z" } }));
+		expect(mine.title).toBe("You already redeemed this gift");
+		expect(mine.body).toBe("Acme Cloud has Pro until 28 Feb 2027.");
+		expect(refusalScreen("already_redeemed", ctx("gift")).title).toBe("This gift has already been used");
+	});
+
+	it("offers to choose again only when there is another organization", () => {
+		const link = { kind: "gift" as const, code: CODE, termDays: 90, termMonths: 3, expiresAt: "2026-12-28T00:00:00.000Z", sender: null };
+		const a = { orgId: "a", name: "A", slug: "a", plan: "hobby" as const, outcome: { kind: "granted" as const, startsAt: "x", endsAt: "y", replacesPass: false } };
+		const b = { ...a, orgId: "b", name: "B" };
+		expect(refusalContextFor(link, [a], a).canChooseAgain).toBe(false);
+		expect(refusalContextFor(link, [a, b], a).canChooseAgain).toBe(true);
+	});
+});
+
+describe("outcome and done copy", () => {
+	it("says what redeeming does in each case", () => {
+		expect(outcomeSentence("gift", "Acme", { kind: "granted", endsAt: "2027-02-28T00:00:00.000Z", replacesPass: false })).toBe(
+			"Pro starts now and runs until 28 Feb 2027.",
+		);
+		expect(outcomeSentence("gift", "Kestrel", { kind: "granted", endsAt: "2027-02-28T00:00:00.000Z", replacesPass: true })).toBe(
+			"Replaces the guest pass from today. Pro runs until 28 Feb 2027.",
+		);
+		expect(
+			outcomeSentence("gift", "Orbit", { kind: "extended", startsAt: "2027-01-15T00:00:00.000Z", endsAt: "2027-04-15T00:00:00.000Z", after: "gift" }),
+		).toBe("Already on a gift until 15 Jan 2027. This one starts then and runs until 15 Apr 2027.");
+		expect(
+			outcomeSentence("gift", "Nimbus", { kind: "renewal_deferred", startsAt: "2026-12-12T00:00:00.000Z", endsAt: "2027-03-12T00:00:00.000Z" }),
+		).toBe("Stays on Pro. Your next renewal moves from 12 Dec 2026 to 12 Mar 2027.");
+		expect(outcomeSentence("gift", "Fjord", { kind: "blocked", reason: "not_owner_or_admin", until: null })).toBe(
+			"Your role in Fjord can't change billing. Ask an owner to redeem it.",
+		);
+		expect(outcomeSentence("pass", "Wren", { kind: "blocked", reason: "org_has_gift", until: "2027-01-15T00:00:00.000Z" })).toBe(
+			"Wren is on a gift until 15 Jan 2027, so a guest pass can't go here.",
+		);
+	});
+
+	it("names the result on the done screen", () => {
+		expect(doneCopy({ link: "gift", applied: "extended", org: "Orbit Labs", startsAt: "2027-01-15T00:00:00.000Z", endsAt: "2027-04-15T00:00:00.000Z" }).title).toBe(
+			"Orbit Labs's gift is queued",
+		);
+		expect(doneCopy({ link: "gift", applied: "renewal_deferred", org: "Nimbus", endsAt: "2027-03-12T00:00:00.000Z", termMonths: 3 }).lede).toBe(
+			"Three months of Pro, as credit. Nothing changes today, and you won't be charged until 12 Mar 2027.",
+		);
+		expect(doneCopy({ link: "pass", applied: "granted", org: "Side project", endsAt: "2026-12-12T00:00:00.000Z" }).eyebrow).toBe("Guest pass applied");
+	});
+});
+
+describe("readTypedCode", () => {
+	it("reads a code however it was typed", () => {
+		expect(readTypedCode("gift 7k3qd m9xda p2rwt 8htnb")).toEqual({ kind: "gift", code: CODE });
+		expect(readTypedCode("PASS7K3QDM9XDAP2RWT8HTNB")).toEqual({ kind: "pass", code: "PASS-7K3QD-M9XDA-P2RWT-8HTNB" });
+	});
+
+	it("refuses the wrong shape", () => {
+		expect(readTypedCode("K7Q2-M9XD")).toBeNull();
+		expect(readTypedCode("GIFT-7K3QD")).toBeNull();
+		expect(readTypedCode("")).toBeNull();
+	});
+});

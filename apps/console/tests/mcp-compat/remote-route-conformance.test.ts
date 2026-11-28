@@ -17,9 +17,9 @@
 // tests/lib/ai/mcp/*). A green run here therefore says "a client speaking revision X gets these
 // answers from this route"; it says NOTHING about OAuth discovery, CIMD, or any named client.
 //
-// The last block is the dual-era readiness check the spec's decision rule needs: the same server
-// factory under the SDK's `legacy: "stateless"` posture serves the 2025-era sequence. It does not
-// test the route (which rejects that era); it proves the one-option fallback would serve.
+// The route serves both generations (#7982): 2026-07-28 through the SDK's modern path, and the
+// 2025-era revisions 2025-11-25, 2025-06-18 and 2025-03-26 through its stateless fallback. The
+// 2024 revisions keep the modern-only refusal. Each era is driven through the route itself.
 
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -66,9 +66,9 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
-import { createMcpHandler, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
+import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
 import { resolveMcpActor } from "@/lib/ai/mcp/actor";
-import { buildMcpServer, MCP_SERVER_INSTRUCTIONS } from "@/lib/ai/mcp/server";
+import { MCP_SERVER_INSTRUCTIONS } from "@/lib/ai/mcp/server";
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
 import type { Actor } from "@/lib/authz/types";
 import { STAND_IN_ANSWERS } from "./stand-in-handlers";
@@ -82,6 +82,12 @@ const MODERN = "2026-07-28";
  * The SDK's list is checked against this one below, so a revision the SDK learns is noticed here.
  */
 const LEGACY_REVISIONS = ["2024-10-07", "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+
+/** The 2025-era revisions the route serves: the same three the local `alethia mcp` serves. */
+const SERVED_LEGACY_REVISIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
+
+/** The 2024 revisions the route still refuses. */
+const REFUSED_LEGACY_REVISIONS = LEGACY_REVISIONS.filter((version) => !SERVED_LEGACY_REVISIONS.includes(version));
 
 /** A token holding every agent scope; the route resolves to it unless a test says otherwise. */
 const FULL_ACTOR: Actor = {
@@ -170,8 +176,8 @@ describe("the tested revision list", () => {
 	});
 });
 
-describe("remote route — 2025-era revisions are refused with the revision that is served", () => {
-	it.each(LEGACY_REVISIONS)("initialize at %s is answered 400, -32022, naming 2026-07-28 as the only revision served", async (version) => {
+describe("remote route — the 2024 revisions are refused with the revision that is served", () => {
+	it.each(REFUSED_LEGACY_REVISIONS)("initialize at %s is answered 400, -32022, naming 2026-07-28", async (version) => {
 		resolveTo(FULL_ACTOR);
 		const { body, headers } = legacyInitialize(version);
 		const res = await postToRoute(body, headers);
@@ -182,23 +188,129 @@ describe("remote route — 2025-era revisions are refused with the revision that
 		expect(rpc.error?.data).toEqual({ supported: [MODERN], requested: version });
 	});
 
-	it("a 2025-era tools/list with no envelope is refused the same way, so skipping initialize does not get in", async () => {
+	it("initialize at a 2024 revision is refused without its header too: the body alone decides", async () => {
 		resolveTo(FULL_ACTOR);
-		const res = await postToRoute({ jsonrpc: "2.0", id: 7, method: "tools/list" }, { "mcp-protocol-version": "2025-06-18" });
+		const res = await postToRoute(legacyInitialize("2024-11-05").body, {});
 		expect(res.status).toBe(400);
 		expect(rpcResponse.parse(await res.json()).error?.code).toBe(-32022);
 	});
 
-	it("a 2025-era notification is acknowledged 202 and dropped", async () => {
+	it("initialize at a 2024 revision inside a batch is refused", async () => {
 		resolveTo(FULL_ACTOR);
-		const res = await postToRoute({ jsonrpc: "2.0", method: "notifications/initialized" }, {});
-		expect(res.status).toBe(202);
+		const res = await postToRoute([legacyInitialize("2024-10-07").body], {});
+		expect(res.status).toBe(400);
 	});
 
-	it("exports POST only: there is no GET (SSE) or DELETE (session) handler for a 2025 client to reach", async () => {
+	it("a tools/list naming a 2024 revision in its header is refused, so skipping initialize does not get in", async () => {
+		resolveTo(FULL_ACTOR);
+		const res = await postToRoute({ jsonrpc: "2.0", id: 7, method: "tools/list" }, { "mcp-protocol-version": "2024-11-05" });
+		expect(res.status).toBe(400);
+		expect(rpcResponse.parse(await res.json()).error?.code).toBe(-32022);
+	});
+
+	it("exports POST only: there is no GET (SSE) or DELETE (session) handler", async () => {
 		const route = await import("@/app/api/mcp/route");
 		expect(Object.keys(route).filter((key) => ["GET", "DELETE", "PUT", "PATCH"].includes(key))).toEqual([]);
 		expect(typeof route.POST).toBe("function");
+	});
+});
+
+describe("remote route — the 2025-era revisions are served, stateless", () => {
+	/**
+	 * The headers a client at `version` sends after `initialize`. 2025-03-26 has no
+	 * MCP-Protocol-Version header (2025-06-18 added it), so a server must assume that revision.
+	 */
+	function legacyHeaders(version: string): Record<string, string> {
+		return version === "2025-03-26" ? {} : { "mcp-protocol-version": version };
+	}
+
+	/** One 2025-era POST through the route, its body read as JSON or as the first SSE event. */
+	async function legacyExchange(version: string, body: unknown, url = MCP_URL) {
+		const res = await postToRoute(body, legacyHeaders(version), url);
+		return { status: res.status, rpc: rpcResponse.parse(parseSseOrJson(await res.text())) };
+	}
+
+	it.each(SERVED_LEGACY_REVISIONS)("initialize at %s agrees on that revision and carries the instructions", async (version) => {
+		resolveTo(FULL_ACTOR);
+		const res = await postToRoute(legacyInitialize(version).body, { "mcp-protocol-version": version });
+		expect(res.status).toBe(200);
+		const rpc = rpcResponse.parse(parseSseOrJson(await res.text()));
+		expect(rpc.id).toBe(1);
+		expect(rpc.result?.protocolVersion).toBe(version);
+		expect(rpc.result?.instructions).toBe(MCP_SERVER_INSTRUCTIONS);
+	});
+
+	it.each(SERVED_LEGACY_REVISIONS)("at %s: tools/list, a read call, request_apply and wait_for_job are served", async (version) => {
+		resolveTo(FULL_ACTOR);
+		const list = await legacyExchange(version, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+		expect(list.status).toBe(200);
+		const names = toolsListResult.parse(list.rpc.result).tools.map((tool) => tool.name);
+		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
+		expect(names).toHaveLength(19);
+
+		const read = await legacyExchange(version, {
+			jsonrpc: "2.0",
+			id: 3,
+			method: "tools/call",
+			params: { name: "validate_design", arguments: { design: {} } },
+		});
+		expect(callResult.parse(read.rpc.result).structuredContent).toEqual(STAND_IN_ANSWERS.validate_design);
+
+		const request = await legacyExchange(version, {
+			jsonrpc: "2.0",
+			id: 4,
+			method: "tools/call",
+			params: { name: "request_apply", arguments: { plan_job_id: "plan-1" } },
+		});
+		expect(callResult.parse(request.rpc.result).structuredContent).toEqual(STAND_IN_ANSWERS.request_apply);
+
+		const wait = await legacyExchange(version, {
+			jsonrpc: "2.0",
+			id: 5,
+			method: "tools/call",
+			params: { name: "wait_for_job", arguments: { approval_id: "appr-1" } },
+		});
+		expect(callResult.parse(wait.rpc.result).structuredContent).toEqual(STAND_IN_ANSWERS.wait_for_job);
+	});
+
+	it("a 2025-era tools/list under ?readonly lists the 12 tools that survive it", async () => {
+		resolveTo(FULL_ACTOR);
+		const { rpc } = await legacyExchange("2025-06-18", { jsonrpc: "2.0", id: 6, method: "tools/list" }, `${MCP_URL}?readonly`);
+		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
+		expect(names).toHaveLength(12);
+		expect(names).not.toContain("request_apply");
+	});
+
+	it("a 2025-era token without the apply scope is not listed request_apply", async () => {
+		resolveTo({ ...FULL_ACTOR, ceiling: { scopes: ["read"], projectIds: null } });
+		const { rpc } = await legacyExchange("2025-11-25", { jsonrpc: "2.0", id: 7, method: "tools/list" });
+		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
+		expect(names).not.toContain("request_apply");
+		expect(names).toContain("wait_for_job");
+	});
+
+	it("a 2025-era call whose arguments break the tool's input schema is refused, not run", async () => {
+		resolveTo(FULL_ACTOR);
+		const { rpc } = await legacyExchange("2025-06-18", {
+			jsonrpc: "2.0",
+			id: 8,
+			method: "tools/call",
+			params: { name: "request_apply", arguments: {} },
+		});
+		const refused = rpc.error !== undefined || callResult.parse(rpc.result).isError === true;
+		expect(refused).toBe(true);
+	});
+
+	it("a 2025-era notification is acknowledged 202", async () => {
+		resolveTo(FULL_ACTOR);
+		const res = await postToRoute({ jsonrpc: "2.0", method: "notifications/initialized" }, { "mcp-protocol-version": "2025-06-18" });
+		expect(res.status).toBe(202);
+	});
+
+	it("the 2025-era leg runs behind the same actor resolution: a refused actor gets no MCP answer", async () => {
+		vi.mocked(resolveMcpActor).mockResolvedValue({ ok: false, reason: "agent_access_disabled" });
+		const res = await postToRoute(legacyInitialize("2025-06-18").body, { "mcp-protocol-version": "2025-06-18" });
+		expect(res.status).toBe(403);
 	});
 });
 
@@ -279,41 +391,6 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 		const res = await postToRoute(body, { "mcp-method": "tools/list" });
 		expect(res.status).toBeGreaterThanOrEqual(400);
 		expect(rpcResponse.parse(await res.json()).error).toBeDefined();
-	});
-});
-
-describe("dual-era readiness — the same server under legacy: \"stateless\" (NOT the route's posture)", () => {
-	/** One 2025-era POST answered by a stateless-fallback handler over the real server. */
-	async function legacyPost(version: string, body: Record<string, unknown>) {
-		const handler = createMcpHandler(
-			() => buildMcpServer({ actor: FULL_ACTOR, query: { readonly: false, projectId: null, features: null }, appOrigin: "https://alethialabs.io" }),
-			{ legacy: "stateless" },
-		);
-		const res = await handler.fetch(
-			new Request(MCP_URL, {
-				method: "POST",
-				headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": version },
-				body: JSON.stringify(body),
-			}),
-		);
-		return { status: res.status, rpc: rpcResponse.parse(parseSseOrJson(await res.text())) };
-	}
-
-	it.each(["2025-03-26", "2025-06-18", "2025-11-25"])("serves initialize, tools/list and a read call at %s", async (version) => {
-		const init = await legacyPost(version, legacyInitialize(version).body);
-		expect(init.status).toBe(200);
-		expect(init.rpc.result?.protocolVersion).toBe(version);
-
-		const list = await legacyPost(version, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-		expect(toolsListResult.parse(list.rpc.result).tools).toHaveLength(19);
-
-		const call = await legacyPost(version, {
-			jsonrpc: "2.0",
-			id: 3,
-			method: "tools/call",
-			params: { name: "validate_design", arguments: { design: {} } },
-		});
-		expect(callResult.parse(call.rpc.result).structuredContent).toEqual(STAND_IN_ANSWERS.validate_design);
 	});
 });
 

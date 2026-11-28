@@ -4,6 +4,7 @@
 import { editionState, getEnterprise } from "@/lib/enterprise";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import type { ResolvedScope } from "@/lib/authz/types";
+import { isGiftLapsedReadOnly } from "@/lib/gifts/read-only";
 
 /**
  * Resolves a verified user's active tenancy scope — the seam between identity and
@@ -28,6 +29,18 @@ export async function getActiveScope(
 	const entitlements = enterprise?.resolveEntitlements
 		? await enterprise.resolveEntitlements(base.orgId)
 		: COMMUNITY_ENTITLEMENTS;
+	// A real organization whose per-org entitlements resolved to Hobby's may be one whose gifted plan
+	// ended, where everyone over Hobby's one-person limit is read-only (lib/gifts/read-only.ts). Asked
+	// only then: an org on a live plan, the personal scope, and a build with no per-org entitlement
+	// resolver (where no plan, gifted or paid, decides anything) pay nothing for it.
+	if (
+		enterprise?.resolveEntitlements &&
+		!entitlements.organizations &&
+		base.orgId !== userId &&
+		(await isGiftLapsedReadOnly(base.orgId, userId))
+	) {
+		return { ...base, entitlements, readOnly: "plan_lapsed" };
+	}
 	return { ...base, entitlements };
 }
 

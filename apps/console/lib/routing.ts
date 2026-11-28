@@ -48,6 +48,12 @@ const STATIC_RESERVED_SLUGS = [
 	"onboarding",
 	"signup",
 	"sso",
+	// The gift and guest-pass links and the typed-code page (#8003): `/gift/{code}`,
+	// `/pass/{code}`, `/redeem`. Their server actions read the tenant from the session, which only
+	// holds while the first segment is not taken for an org slug.
+	"gift",
+	"pass",
+	"redeem",
 	// Next metadata convention routes are static top-level paths too. Keep these reserved so
 	// an organization cannot be minted with a slug that shadows the metadata asset.
 	"icon",
