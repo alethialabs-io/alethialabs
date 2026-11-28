@@ -15,7 +15,7 @@ import { sendInviteEmail } from "@/lib/email/notify-email";
 import type { AiTier } from "@/lib/billing/ai-plan";
 import { hasAiSubscription, hasPlanSubscription } from "@/lib/billing/plan";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
-import { getServiceDb } from "@/lib/db";
+import { getServiceDb, type Tx } from "@/lib/db";
 import {
 	type EarlyAccessPlan,
 	invitation,
@@ -185,14 +185,16 @@ export interface SetOrgPlanInput {
  *
  * When `planAlsoSet` is false the grant's term end is written too — and refused if it would silently
  * move the term of a live off-Stripe plan grant on the same row; grant both together instead.
+ * Reads and writes on `tx` when given.
  */
 async function writeOffStripeAiTier(
 	orgId: string,
 	ai: { tier: AiTier; status: BillingStatus },
 	periodEnd: Date | null,
 	planAlsoSet: boolean,
+	tx?: Tx,
 ): Promise<void> {
-	const db = getServiceDb();
+	const db = tx ?? getServiceDb();
 	const [row] = await db
 		.select({
 			plan: organizationBilling.plan,
@@ -254,15 +256,19 @@ async function writeOffStripeAiTier(
  * it sends the plan-welcome email exactly once (claimPlanWelcome) — or, for a complimentary Early
  * Access grant, the complimentary-terms email instead. Used by the OFF-STRIPE onboarding path; the
  * Stripe path lets the webhook do this. No Stripe object is created here.
+ *
+ * With `tx`, every read and write runs on that transaction, so a caller can make the plan write part
+ * of a larger atomic act (clearing a test organization's flag resets it to Hobby in one transaction).
+ * The welcome emails still go out from here; a caller passing `tx` writes a state that sends none.
  */
-export async function setOrgPlan(input: SetOrgPlanInput): Promise<void> {
+export async function setOrgPlan(input: SetOrgPlanInput, tx?: Tx): Promise<void> {
 	if ((input.plan === undefined) !== (input.status === undefined)) {
 		throw new ProvisionError("A plan and its status are set together.");
 	}
 	if (input.plan === undefined && !input.ai) {
 		throw new ProvisionError("Nothing to set: give a plan, an AI tier, or both.");
 	}
-	const [org] = await getServiceDb()
+	const [org] = await (tx ?? getServiceDb())
 		.select({ id: organization.id })
 		.from(organization)
 		.where(eq(organization.id, input.orgId))
@@ -277,10 +283,10 @@ export async function setOrgPlan(input: SetOrgPlanInput): Promise<void> {
 			status: input.status,
 			seats: input.seats ?? null,
 			currentPeriodEnd: periodEnd,
-		});
+		}, tx);
 	}
 	if (input.ai) {
-		await writeOffStripeAiTier(input.orgId, input.ai, periodEnd, input.plan !== undefined);
+		await writeOffStripeAiTier(input.orgId, input.ai, periodEnd, input.plan !== undefined, tx);
 	}
 
 	const activated =

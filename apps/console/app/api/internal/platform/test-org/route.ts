@@ -4,7 +4,9 @@
 // Platform-internal: set or clear an organization's TEST-ORGANIZATION flag (#7985). This route is
 // the ONLY way the flag is written: the console switcher can switch a flagged organization, never
 // flag one. Setting is refused (409) while the organization has a live paid subscription at any
-// provider. Every set and clear is written to platform_audit with the verified staff email.
+// provider. Clearing first puts the organization back on Hobby with AI Free and no phantom usage, in
+// the same transaction (lib/test-org/operations.ts `setTestOrgFlag`). Every set and clear is
+// written to platform_audit with the verified staff email.
 // The gate is in ./shared.ts.
 
 import { NextResponse } from "next/server";

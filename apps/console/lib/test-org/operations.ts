@@ -106,15 +106,24 @@ export interface TestOrgActor {
 
 /**
  * Sets or clears the test-organization flag. Setting is refused while the organization has a live
- * paid subscription; setting an already-flagged organization changes nothing. Clearing deletes the
- * row, which also drops every phantom count; the plan stays where the last switch put it.
+ * paid subscription; setting an already-flagged organization changes nothing.
+ *
+ * CLEARING PUTS THE ORGANIZATION BACK ON HOBBY FIRST, so no open-ended free grant a switch wrote can
+ * outlive the flag: in ONE transaction it writes Hobby (`community`, status `none`) with AI Free
+ * through `setOrgPlan`, and deletes the row, which drops every phantom count (the `fresh` preset).
+ * Either both happen or neither does. The one exception is an organization that has since taken a
+ * live paid subscription: its billing row is that subscription's, maintained by the provider's
+ * webhook, so it is left alone and only the flag and the phantom counts go — a reset there would
+ * overwrite a paying customer's plan.
  */
 export async function setTestOrgFlag(
 	orgId: string,
 	flag: boolean,
 	actor: TestOrgActor,
 ): Promise<void> {
-	const input: PlatformAuditInput = { isTestOrg: flag };
+	const input: PlatformAuditInput = flag
+		? { isTestOrg: true }
+		: { isTestOrg: false, plan: "community", aiTier: "ai_free", usagePreset: "fresh" };
 	await withPlatformAudit(
 		writeAudit,
 		{ actor: actor.email, action: flag ? "set_test_org" : "clear_test_org", orgId, reason: actor.reason, input },
@@ -126,7 +135,22 @@ export async function setTestOrgFlag(
 				.limit(1);
 			if (!org) throw new TestOrgRefusal("Organization not found.");
 			if (!flag) {
-				await getServiceDb().delete(testOrganization).where(eq(testOrganization.organizationId, orgId));
+				await getServiceDb().transaction(async (tx) => {
+					if (!liveProviderSubscription(await getOrgBilling(orgId, tx))) {
+						await setOrgPlan(
+							{
+								orgId,
+								plan: "community",
+								status: "none",
+								seats: null,
+								periodEnd: null,
+								ai: { tier: "ai_free", status: "none" },
+							},
+							tx,
+						);
+					}
+					await tx.delete(testOrganization).where(eq(testOrganization.organizationId, orgId));
+				});
 				emitUsageHint(orgId);
 				return;
 			}

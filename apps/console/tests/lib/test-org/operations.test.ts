@@ -18,7 +18,9 @@ import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 const fake = vi.hoisted(() => ({
 	flagged: true,
 	orgExists: true,
-	writes: [] as Array<{ op: "insert" | "update" | "delete"; table: unknown; row?: unknown }>,
+	writes: [] as Array<{ op: "insert" | "update" | "delete"; table: unknown; row?: unknown; inTx?: boolean }>,
+	/** The transaction handle the last `transaction()` call passed its callback. */
+	tx: null as unknown,
 }));
 
 /** A select chain ending in `.limit()`, answering by table. */
@@ -41,29 +43,38 @@ function selectChain() {
 	return chain;
 }
 
-vi.mock("@/lib/db", () => ({
-	getServiceDb: () => ({
+/** A database handle; `inTx` marks the one a transaction callback receives. */
+function fakeDb(inTx: boolean): Record<string, unknown> {
+	const db: Record<string, unknown> = {
 		select: () => selectChain(),
 		insert: (table: unknown) => ({
 			values: (row: unknown) => {
-				fake.writes.push({ op: "insert", table, row });
+				fake.writes.push({ op: "insert", table, row, inTx });
 				return Object.assign(Promise.resolve(), { onConflictDoNothing: () => Promise.resolve() });
 			},
 		}),
 		update: (table: unknown) => ({
 			set: (row: unknown) => ({
 				where: async () => {
-					fake.writes.push({ op: "update", table, row });
+					fake.writes.push({ op: "update", table, row, inTx });
 				},
 			}),
 		}),
 		delete: (table: unknown) => ({
 			where: async () => {
-				fake.writes.push({ op: "delete", table });
+				fake.writes.push({ op: "delete", table, inTx });
 			},
 		}),
-	}),
-}));
+		transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
+			const tx = fakeDb(true);
+			fake.tx = tx;
+			return cb(tx);
+		},
+	};
+	return db;
+}
+
+vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb(false) }));
 
 const deps = vi.hoisted(() => ({
 	getOrgBilling: vi.fn(),
@@ -140,6 +151,7 @@ beforeEach(() => {
 	fake.flagged = true;
 	fake.orgExists = true;
 	fake.writes = [];
+	fake.tx = null;
 	deps.getOrgBilling.mockResolvedValue(billing());
 	deps.countBillableSeats.mockResolvedValue(3);
 	deps.setOrgPlan.mockResolvedValue(undefined);
@@ -178,7 +190,7 @@ describe("setTestOrgFlag", () => {
 		await setTestOrgFlag(ORG, true, ACTOR);
 		expect(auditTrail()).toEqual(["set_test_org:attempt", "set_test_org:result:ok"]);
 		expect(testRowWrites()).toEqual([
-			{ op: "insert", table: testOrganization, row: { organizationId: ORG, flaggedByEmail: ACTOR.email } },
+			{ op: "insert", table: testOrganization, row: { organizationId: ORG, flaggedByEmail: ACTOR.email }, inTx: false },
 		]);
 	});
 
@@ -189,10 +201,38 @@ describe("setTestOrgFlag", () => {
 		expect(testRowWrites()).toEqual([]);
 	});
 
-	it("clears the flag by deleting the row", async () => {
+	it("clearing puts the organization back on Hobby with AI Free, in the same transaction as the delete", async () => {
 		await setTestOrgFlag(ORG, false, ACTOR);
+		expect(fake.tx).not.toBeNull();
+		expect(deps.setOrgPlan).toHaveBeenCalledWith(
+			{
+				orgId: ORG,
+				plan: "community",
+				status: "none",
+				seats: null,
+				periodEnd: null,
+				ai: { tier: "ai_free", status: "none" },
+			},
+			fake.tx,
+		);
+		expect(deps.getOrgBilling).toHaveBeenCalledWith(ORG, fake.tx);
+		// The row goes on the same transaction, which also drops the phantom counts (fresh).
+		expect(testRowWrites()).toEqual([{ op: "delete", table: testOrganization, inTx: true }]);
 		expect(auditTrail()).toEqual(["clear_test_org:attempt", "clear_test_org:result:ok"]);
-		expect(testRowWrites()).toEqual([{ op: "delete", table: testOrganization }]);
+	});
+
+	it("keeps the flag when the reset to Hobby fails", async () => {
+		deps.setOrgPlan.mockRejectedValue(new Error("boom"));
+		await expect(setTestOrgFlag(ORG, false, ACTOR)).rejects.toThrow("boom");
+		expect(testRowWrites()).toEqual([]);
+		expect(auditTrail()).toEqual(["clear_test_org:attempt", "clear_test_org:result:error"]);
+	});
+
+	it("leaves a since-subscribed organization's plan to its provider, clearing only the flag", async () => {
+		deps.getOrgBilling.mockResolvedValue(billing({ plan: "team", status: "active", paddleSubscriptionId: "sub_p" }));
+		await setTestOrgFlag(ORG, false, ACTOR);
+		expect(deps.setOrgPlan).not.toHaveBeenCalled();
+		expect(testRowWrites()).toEqual([{ op: "delete", table: testOrganization, inTx: true }]);
 	});
 
 	it("refuses an organization that does not exist", async () => {
