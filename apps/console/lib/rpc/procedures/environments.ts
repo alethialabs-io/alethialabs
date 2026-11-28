@@ -158,6 +158,11 @@ export interface EnvironmentsOverview {
 	canManage: boolean;
 	/** Whether the viewer may promote, approve, reject or cancel (`project:deploy`). */
 	canPromote: boolean;
+	/**
+	 * Whether the viewer is read-only because the org's gifted plan ended (#8089), so a refusal above
+	 * says "Read-only on Hobby" rather than the role text (`manageReason`).
+	 */
+	readOnly?: boolean;
 	/** The facts the panels show (status, BYO admission) about EVERY environment of the project,
 	 *  whatever the filter bar selects, keyed by environment id. No names, stages or default: WHICH
 	 *  environments the page lists, and what they are called, come from the canonical
@@ -614,6 +619,7 @@ export async function readEnvironmentsOverview(slug: string): Promise<Environmen
 		projectId,
 		canManage,
 		canPromote,
+		readOnly: actor.readOnly === "plan_lapsed",
 		facts: Object.fromEntries(
 			environments.map((e): [string, EnvFacts] => [
 				e.id,

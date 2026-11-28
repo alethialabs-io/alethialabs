@@ -8,6 +8,8 @@
 import { lookup } from "@/lib/typed-object";
 import { Card } from "@repo/ui/card";
 import { ProviderIcon, PROVIDER_LABELS, type Provider } from "@repo/ui/provider-icon";
+import { Button } from "@repo/ui/button";
+import { DisabledReason } from "@repo/ui/disabled-reason";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
@@ -20,6 +22,8 @@ import {
 	runnerBusyKind,
 	type RunnerRow,
 } from "@/components/runners/runner-actions";
+import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
+import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
 import { formatMinutes, formatRelative } from "@repo/format";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { globalHref } from "@/lib/routing";
@@ -45,6 +49,18 @@ function displayStatus(runner: RunnerRow): string {
 }
 
 /**
+ * The status of a self-run runner in an org whose gifted plan ended (#8089, gift-design SPEC §4):
+ * it finishes the job it is running and takes no new one. `pending` while it has a job, `disabled`
+ * after. Managed runners are Alethia's and keep their own status.
+ */
+function readOnlyStatus(runner: RunnerRow): { status: string; label: string } | null {
+	if (runner.operator === "managed") return null;
+	return runner.active_job
+		? { status: "pending", label: NOTICE.runnerFinishing }
+		: { status: "disabled", label: NOTICE.runnerNoNewJobs };
+}
+
+/**
  * "3 minutes ago", read against the browser's clock only after hydration: the card renders on the
  * server now (#6123), and the server's clock is not the browser's (React #418).
  */
@@ -62,14 +78,21 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 	);
 }
 
-/** One runner: its status, facts, the job acting on it (if any) and its actions. */
+/**
+ * One runner: its status, facts, the job acting on it (if any) and its actions. `readOnly` is the
+ * org's lapsed gift (#8089): the status says the runner takes no new jobs, and every action is
+ * disabled with "Read-only on Hobby".
+ */
 export function RunnerCard({
 	runner,
 	initialAssignments,
+	readOnly = false,
 }: {
 	runner: RunnerRow;
 	initialAssignments?: AssignedValue[];
+	readOnly?: boolean;
 }) {
+	const lapsedStatus = readOnly ? readOnlyStatus(runner) : null;
 	const orgSlug = useActiveOrgSlug();
 	const isManaged = runner.operator === "managed";
 	const OperatorIcon = isManaged ? Cloud : Server;
@@ -96,7 +119,11 @@ export function RunnerCard({
 						)}
 					</div>
 					<div className="mt-1 flex min-w-0 items-center gap-1.5">
-						<StatusBadge status={displayStatus(runner)} className="text-ui-2xs" />
+						{lapsedStatus ? (
+							<StatusBadge status={lapsedStatus.status} label={lapsedStatus.label} className="text-ui-2xs" />
+						) : (
+							<StatusBadge status={displayStatus(runner)} className="text-ui-2xs" />
+						)}
 						{instanceId && (
 							<span className="truncate font-mono text-ui-2xs text-muted-foreground">· {instanceId}</span>
 						)}
@@ -167,11 +194,19 @@ export function RunnerCard({
 				<ClassificationControl
 					kind="runner"
 					id={runner.id}
-					canEdit
+					canEdit={!readOnly}
 					initialAssignments={initialAssignments}
 					compact
 				/>
-				<RunnerActions runner={runner} />
+				{readOnly ? (
+					<DisabledReason reason={MANAGE_READ_ONLY_REASON}>
+						<Button size="sm" variant="ghost">
+							Edit
+						</Button>
+					</DisabledReason>
+				) : (
+					<RunnerActions runner={runner} />
+				)}
 			</div>
 		</Card>
 	);

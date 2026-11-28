@@ -244,8 +244,9 @@ function EnvironmentsBody({
 	// Why the viewer cannot change environments (`project:edit`), or promote (`project:deploy`); null
 	// when they can. A control they cannot use is disabled with this, never hidden and never left
 	// enabled to fail.
-	const manageDenied = manageReason({ canManage: data.canManage });
-	const promoteDenied = manageReason({ canManage: data.canPromote });
+	// A read-only viewer of an org whose gifted plan ended is told so (#8089), not given the role text.
+	const manageDenied = manageReason({ canManage: data.canManage, readOnly: data.readOnly });
+	const promoteDenied = manageReason({ canManage: data.canPromote, readOnly: data.readOnly });
 
 	// Every read that shows an environment or a promotion: this page's, and the topbar switcher's.
 	const environmentReads = [orpc.environments.key(), orpc.workspace.environments.key()];
