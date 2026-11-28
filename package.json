@@ -106,6 +106,7 @@
     "spend:status": "bash .claude/hooks/guard-spend.sh --status",
     "backups:ls": "bash scripts/backups-ls.sh",
     "creds": "python3 scripts/creds.py",
+    "mcp:matrix": "node scripts/mcp-matrix.mjs",
     "wt": "bash scripts/worktree.sh",
     "wt:ls": "git worktree list",
     "wt:prune": "bash scripts/worktree.sh --prune",
