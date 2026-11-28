@@ -5,6 +5,7 @@ package provisioner
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,9 +27,11 @@ func imageService(name, image string) types.ProjectServiceConfig {
 func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 	tests := []struct {
 		name        string
+		appsPath    string
 		seedFiles   map[string]string
 		services    []types.ProjectServiceConfig
 		wantFiles   []string
+		wantAbsent  []string
 		wantCommits int
 	}{
 		{
@@ -49,6 +52,33 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
 			wantCommits: 1,
 		},
+		{
+			// #7977: ArgoCD syncs apps_path, so that is where the manifests must land.
+			name:        "an apps_path gets the manifests, not the root",
+			appsPath:    "deploy/apps",
+			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
+			wantFiles:   []string{"deploy/apps/web.yaml"},
+			wantAbsent:  []string{"web.yaml"},
+			wantCommits: 2,
+		},
+		{
+			// Root YAML is not what ArgoCD syncs when apps_path is set, so it does not make the
+			// repo bring-your-own; the empty synced subpath is scaffolded.
+			name:        "root YAML does not mark an apps_path repo as bring-your-own",
+			appsPath:    "deploy/apps",
+			seedFiles:   map[string]string{"ci.yaml": "on: push\n"},
+			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
+			wantFiles:   []string{"deploy/apps/web.yaml", "ci.yaml"},
+			wantCommits: 2,
+		},
+		{
+			name:        "manifests already under apps_path are left untouched",
+			appsPath:    "deploy/apps",
+			seedFiles:   map[string]string{"deploy/apps/deployment.yaml": "kind: Deployment\n"},
+			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
+			wantAbsent:  []string{"deploy/apps/web.yaml"},
+			wantCommits: 1,
+		},
 	}
 
 	for _, tc := range tests {
@@ -57,6 +87,7 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			vc := &types.ProjectConfig{ProjectName: "acme"}
 			vc.Repositories.AppsDestinationRepo = "file://" + bare
 			vc.Services = tc.services
+			vc.Repositories.AppsPath = tc.appsPath
 
 			var out, errb bytes.Buffer
 			warnings, keyless, err := generateAppManifests(t.Context(), vc, nil, "tok", nil, &out, &errb)
@@ -74,6 +105,11 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			for _, want := range tc.wantFiles {
 				if _, ok := files[want]; !ok {
 					t.Errorf("expected %s in the apps repo, got %v", want, keysOf(files))
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if _, ok := files[absent]; ok {
+					t.Errorf("did not expect %s in the apps repo, got %v", absent, keysOf(files))
 				}
 			}
 			if got := commitCount(t, bare); got != tc.wantCommits {
@@ -185,6 +221,34 @@ func TestCountSuffixes(t *testing.T) {
 		}
 		if got := jobCountSuffix(tc.n); got != tc.wantJobs {
 			t.Errorf("jobCountSuffix(%d) = %q, want %q", tc.n, got, tc.wantJobs)
+		}
+	}
+}
+
+// appsDir resolves apps_path inside the clone with the ArgoCD templates' own rule, and refuses
+// a value that could escape it rather than joining it (#7977).
+func TestAppsDir(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		in, want string
+		wantErr  bool
+	}{
+		{in: "", want: root},
+		{in: ".", want: root},
+		{in: " deploy/apps ", want: filepath.Join(root, "deploy", "apps")},
+		{in: "../outside", wantErr: true},
+		{in: "/etc", wantErr: true},
+		{in: "deploy//apps", wantErr: true},
+	} {
+		got, err := appsDir(root, tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("appsDir(%q) = %q, want an error", tc.in, got)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("appsDir(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
 		}
 	}
 }
