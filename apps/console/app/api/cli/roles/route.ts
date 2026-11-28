@@ -3,10 +3,8 @@
 
 import { typedKeys } from "@/lib/typed-object";
 import { and, eq, inArray } from "drizzle-orm";
-import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { authorizeCli } from "@/lib/authz/guard";
-import { getEntitlements } from "@/lib/authz/entitlements";
-import { recordActivity } from "@/lib/authz/activity";
+import { authorCustomRole } from "@/lib/authz/custom-role-authoring";
 import {
 	BUILTIN_ROLE_IDS,
 	type BuiltInRole,
@@ -16,6 +14,7 @@ import {
 } from "@/lib/authz/registry";
 import { getServiceDb } from "@/lib/db";
 import { role, rolePermission } from "@/lib/db/schema";
+import { authoringRefusalResponse } from "./authoring-refusal";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import {
@@ -24,14 +23,8 @@ import {
 } from "@/lib/validations/cli-contract";
 import { createRoleBody } from "@/lib/validations/cli-request-bodies";
 
-/** Every registered permission key — the allow-list custom roles are filtered to. */
+/** Every registered permission key — what the `"*"` built-in template expands to. */
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);
-const VALID_KEYS: ReadonlySet<string> = new Set(ALL_KEYS);
-
-/** Keep only known, de-duplicated permission keys (no unsafe input reaches the DB). */
-function sanitize(keys: string[]): string[] {
-	return [...new Set(keys.filter((k) => VALID_KEYS.has(k)))];
-}
 
 /** The built-in role templates as CLI wire shapes (`"*"` expands to every key). */
 function builtinRoleWires() {
@@ -94,63 +87,42 @@ export async function GET(req: Request) {
 	}
 }
 
-/** Creates a custom role with its permission keys (mirrors the createRole action).
- * Authoring custom roles is an Enterprise capability — gated on the customRoles
- * entitlement. Gated on `manage_members` of `member`. */
+/** Creates a custom role with its permission keys, through the same authoring path as the
+ * createRole action (lib/authz/custom-role-authoring.ts): the customRoles entitlement, the
+ * registry filter and privilege ceiling, the ee/ custom roles port, then the alert and Activity
+ * records. Gated on `manage_members` of `member`; refusals are answered by
+ * {@link authoringRefusalResponse}. */
 export async function POST(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
 
-	if (!getEntitlements(actor).customRoles) {
-		return NextResponse.json(
-			{ error: "Custom roles require an Enterprise license." },
-			{ status: 402 },
-		);
-	}
-
 	const parsed = createRoleBody.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
 	}
-	const keys = sanitize(parsed.data.permission_keys);
 
 	try {
-		const db = getServiceDb();
-		const [created] = await db
-			.insert(role)
-			.values({ organization_id: actor.orgId, name: parsed.data.name, is_builtin: false })
-			.returning({ id: role.id, name: role.name });
-		if (keys.length > 0) {
-			await db
-				.insert(rolePermission)
-				.values(keys.map((permission_key) => ({ role_id: created.id, permission_key })));
-		}
-
-		emitAlertEventSafe(actor.orgId, "authz.role.create", {
-			title: `Role created: ${created.name}`,
-			severity: "info",
-			actor_id: actor.userId,
-			action: "create",
-			resource_type: "role",
-			resource_id: created.id,
+		const created = await authorCustomRole(actor, {
+			name: parsed.data.name,
+			permissionKeys: parsed.data.permission_keys,
 		});
-		recordActivity(actor, "create", { type: "role", id: created.id });
-
 		return cliJson(
 			cliRoleResponse,
 			{
 				role: {
 					id: created.id,
 					name: created.name,
-					description: null,
+					description: created.description,
 					is_builtin: false,
-					permission_keys: keys,
+					permission_keys: created.permissionKeys,
 				},
 			},
 			{ status: 201 },
 		);
 	} catch (err: unknown) {
+		const refused = authoringRefusalResponse(err);
+		if (refused) return refused;
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
