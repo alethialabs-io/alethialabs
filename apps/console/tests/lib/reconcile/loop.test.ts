@@ -32,6 +32,17 @@ vi.mock("@/lib/billing/trial/notices", () => ({
 vi.mock("@/lib/gifts/notices", () => ({
 	runCreditNoticeSweep: vi.fn(async () => ({ endingFirstWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0 })),
 }));
+vi.mock("@/lib/gifts/notice-sender", () => ({
+	runCreditNoticeSend: vi.fn(async () => ({
+		sent: 0,
+		noOrg: 0,
+		noRecipients: 0,
+		notOwed: 0,
+		malformed: 0,
+		heldElsewhere: 0,
+		sendErrors: 0,
+	})),
+}));
 vi.mock("@/lib/reconcile/converge", () => ({ convergeEnvStatuses: vi.fn(async () => ({ converged: 0, candidates: 0 })) }));
 vi.mock("@/lib/reconcile/reap", () => ({ reapExpiredEphemeralEnvs: vi.fn(async () => ({ reaped: 0, expired: 0 })) }));
 vi.mock("@/lib/drift/dispatch", () => ({ sweepDriftSchedule: vi.fn(async () => ({ enqueued: 0 })) }));
@@ -66,6 +77,7 @@ import { paddleTransactionBackfillEnabled, runPaddleTransactionBackfill } from "
 import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
 import { paddleOverageSweepEnabled, runPaddleOverageSweep } from "@/lib/billing/paddle/overage-sweeper";
 import { runTrialNoticeSweep } from "@/lib/billing/trial/notices";
+import { runCreditNoticeSend } from "@/lib/gifts/notice-sender";
 import { runCreditNoticeSweep } from "@/lib/gifts/notices";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
@@ -219,6 +231,20 @@ describe("tick — the gifted-credit notice sweep", () => {
 	});
 });
 
+describe("tick — the gift notice sender", () => {
+	it("delivers the outbox under its own heartbeat, then waits ten minutes", async () => {
+		const t0 = new Date();
+		await tick(t0);
+		expect(runCreditNoticeSend).toHaveBeenCalledWith(t0);
+		expect(getHeartbeats().map((h) => h.task)).toContain("credit-notice-send");
+		vi.mocked(runCreditNoticeSend).mockClear();
+		await tick(new Date(t0.getTime() + 5 * 60_000));
+		expect(runCreditNoticeSend).not.toHaveBeenCalled();
+		await tick(new Date(t0.getTime() + 11 * 60_000));
+		expect(runCreditNoticeSend).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("tick — fan-out", () => {
 	it("runs every reconciler on a fresh (all-due) tick", async () => {
 		await tick(new Date());
@@ -236,9 +262,11 @@ describe("tick — fan-out", () => {
 		expect(releaseCancelledStateLocks).toHaveBeenCalledTimes(1);
 		expect(runTrialNoticeSweep).toHaveBeenCalledTimes(1);
 		expect(runCreditNoticeSweep).toHaveBeenCalledTimes(1);
+		expect(runCreditNoticeSend).toHaveBeenCalledTimes(1);
 		// Each ran under a heartbeat.
 		const tasks = getHeartbeats().map((h) => h.task).sort();
 		expect(tasks).toEqual([
+			"credit-notice-send",
 			"credit-notice-sweep",
 			"drift-schedule",
 			"elench-drafts-sweep",

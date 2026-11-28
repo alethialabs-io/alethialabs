@@ -16,6 +16,7 @@ import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
 import { paddleOverageSweepEnabled, runPaddleOverageSweep } from "@/lib/billing/paddle/overage-sweeper";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
 import { runTrialNoticeSweep } from "@/lib/billing/trial/notices";
+import { runCreditNoticeSend } from "@/lib/gifts/notice-sender";
 import { runCreditNoticeSweep } from "@/lib/gifts/notices";
 import { getServiceDb } from "@/lib/db";
 import { sweepDriftSchedule } from "@/lib/drift/dispatch";
@@ -92,6 +93,10 @@ const INTERVALS = {
 	// and the drop to Hobby. The windows are days wide, so an hourly pass lands each within the hour
 	// (lib/gifts/notices.ts).
 	"credit-notice-sweep": 60 * 60_000,
+	// 10m — the gift notice outbox the sweep above writes is delivered by email (lib/gifts/notice-sender.ts).
+	// It runs right after the sweep on the tick that writes a row, so a notice goes out on the pass that
+	// owes it; the shorter cadence only bounds how long a failed send waits for its retry.
+	"credit-notice-send": 10 * 60_000,
 	// 1m — a cancelled job whose runner died holds its state lock until this releases it, and the
 	// next job on that state object waits behind it: the wait is the drain window plus at most one
 	// gap between runs here (lib/reconcile/state-locks.ts).
@@ -219,6 +224,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// with no gifts or passes selects nothing.
 		if (isDue("credit-notice-sweep", INTERVALS["credit-notice-sweep"], now)) {
 			await runTask("credit-notice-sweep", () => runCreditNoticeSweep(now));
+		}
+		// …and deliver the notices that sweep wrote: each once, to the org's owners and billing admins.
+		if (isDue("credit-notice-send", INTERVALS["credit-notice-send"], now)) {
+			await runTask("credit-notice-send", () => runCreditNoticeSend(now));
 		}
 
 		// Bubble any reconciler currently in a FAILED STATE up to the loop heartbeat (runTask already
