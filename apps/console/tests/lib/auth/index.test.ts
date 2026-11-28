@@ -152,6 +152,15 @@ describe("base options", () => {
 		expect(paths).toContain("/oauth2/get-consents");
 	});
 
+	it("configures the MCP provider with no consent bypass of its own (#8082)", () => {
+		// No trusted-client list, no consent reference, no post-login or account-selection hooks: the
+		// only ways past the consent screen are a client marked skip_consent and a covering consent
+		// record (tests/lib/auth/oauth-consent-policy.test.ts). Adding an option here is a decision.
+		const p = findPlugin("mcp");
+		expect(Object.keys(p).sort()).toEqual(["consentPage", "id", "loginPage", "resource", "scopes"]);
+		expect(p.consentPage).toBe("/auth/oauth/consent");
+	});
+
 	it("ends the plugin chain with nextCookies (must be last to set cookies)", () => {
 		const last = opts.plugins[opts.plugins.length - 1];
 		expect(last.id).toBe("nextCookies");
