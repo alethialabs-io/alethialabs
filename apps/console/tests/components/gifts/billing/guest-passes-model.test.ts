@@ -86,6 +86,7 @@ describe("giftPlanState", () => {
 			endsAt: "2027-02-26T00:00:00.000Z",
 			phase: "running",
 			providerDeferral: "not_needed",
+			superseded: false,
 			...over,
 		};
 	}
@@ -97,6 +98,11 @@ describe("giftPlanState", () => {
 		);
 		expect(state.holding).toEqual({ source: "gift", endsAt: "2027-02-26T00:00:00.000Z", until: "2027-05-27T00:00:00.000Z" });
 		expect(state.queuedUntil).toBe("2027-05-27T00:00:00.000Z");
+	});
+
+	it("reads nothing as holding the plan once a paid subscription superseded it (Keep Pro, #8019)", () => {
+		const kept = giftPlanState([credit({ superseded: true })], NOW);
+		expect(kept).toEqual({ holding: null, queuedUntil: null, creditMonths: null });
 	});
 
 	it("reads renewal credit on a paying org, and nothing once it ended", () => {

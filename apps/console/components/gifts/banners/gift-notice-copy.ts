@@ -19,13 +19,6 @@ export const NOTICE = {
 	endsTomorrowBody: (org: string) => `${org} moves to Hobby and anything over Hobby's limits becomes read-only.`,
 	keepPro: "Keep Pro",
 	askOwner: "Ask an owner to keep Pro",
-	/**
-	 * Why "Keep Pro" cannot be pressed yet. Checkout refuses an organization whose Pro is held by a
-	 * gift (app/server/actions/checkout.ts), so keeping it before the end has no server path yet;
-	 * after the end, "Restore Pro" is the ordinary upgrade.
-	 */
-	keepUnavailable: (date: string) =>
-		`Adding a payment method before the gift ends isn't available yet. On ${date}, Restore Pro is one step from billing, and nothing is deleted in between.`,
 	endedTitle: (org: string) => `${org} is on Hobby now.`,
 	endedBody: "Nothing was deleted; some things are read-only.",
 	restorePro: "Restore Pro",

@@ -35,7 +35,7 @@
 // (lib/gifts/provider-deferral.ts). Unreachable while `PROVIDER_DEFERRAL_AVAILABLE` is false: the
 // decision refuses a paid-Pro org first, so no `renewal_deferred` credit is made.
 
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, or } from "drizzle-orm";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb, type Tx } from "@/lib/db";
 import {
@@ -110,7 +110,8 @@ class Refused extends Error {
 
 /**
  * Whether any of `orgIds` has ever had a PAID subscription: a mirrored invoice (one is recorded only
- * once money moved), a paid or completed Paddle transaction, or a plan or AI subscription on its row
+ * once money moved), a paid or completed Paddle transaction that moved money (a kept-Pro checkout's
+ * trial transaction completes at zero, #8019, and is not a payment), or a plan or AI subscription on its row
  * in a state that bills (`active` or `past_due` — a trial has not paid). A gift or an Early Access
  * grant is none of these, so neither counts as paid.
  */
@@ -123,7 +124,11 @@ export async function anyOrgHasEverPaid(tx: Tx, orgIds: readonly string[]): Prom
 		.select({ id: paddleTransaction.id })
 		.from(paddleTransaction)
 		.where(
-			and(inArray(paddleTransaction.organizationId, ids), inArray(paddleTransaction.status, ["paid", "completed"])),
+			and(
+				inArray(paddleTransaction.organizationId, ids),
+				inArray(paddleTransaction.status, ["paid", "completed"]),
+				gt(paddleTransaction.totalMinor, 0),
+			),
 		)
 		.limit(1);
 	if (txn) return true;

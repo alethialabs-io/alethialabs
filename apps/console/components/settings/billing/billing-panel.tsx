@@ -43,6 +43,7 @@ import {
 	useGiftPlan,
 } from "@/components/gifts/billing/gift-plan";
 import { GuestPassesSection } from "@/components/gifts/billing/guest-passes-section";
+import { KeepProDialog } from "@/components/gifts/billing/keep-pro-dialog";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
@@ -198,16 +199,31 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	// Gifted plan time (#8004): the gift or pass holding the plan, a queued gift, renewal credit.
 	const gift = useGiftPlan(summary.canManageBilling);
 	const holding = gift?.holding ?? null;
-	// `?keep=pro` — where the ended banner's and the ended email's "Restore Pro" land: open the
-	// upgrade sheet once, for a viewer who may change the plan, on an organization back on Hobby.
+	// Keep Pro (#8019): the dialog naming the first charge, then the upgrade sheet, whose checkout the
+	// server defers to the gift's end.
+	const [keepOpen, setKeepOpen] = useState(false);
+	// `?keep=pro` — where the banners' and the emails' "Keep Pro" and "Restore Pro" land: once, for a
+	// viewer who may change the plan, the Keep Pro dialog while a gift holds the plan, or the upgrade
+	// sheet on an organization back on Hobby. Waits for the gift state, which loads after the summary.
 	const searchParams = useSearchParams();
 	const keepOpened = useRef(false);
 	const wantsKeep = searchParams.get("keep") === "pro";
+	const giftLoaded = gift !== null;
+	// The dialog the URL asked for is open until it is closed once; derived, not set from an effect.
+	const [keepFromUrlClosed, setKeepFromUrlClosed] = useState(false);
+	const keepDialogOpen = keepOpen || (wantsKeep && !keepFromUrlClosed && summary.canManageBilling && holding !== null);
+	/** Opens or closes the Keep Pro dialog; closing it also ends the `?keep=pro` request. */
+	const setKeepDialogOpen = (open: boolean) => {
+		setKeepOpen(open);
+		if (!open) setKeepFromUrlClosed(true);
+	};
 	useEffect(() => {
-		if (!wantsKeep || keepOpened.current || !summary.canManageBilling || summary.plan !== "community") return;
-		keepOpened.current = true;
-		openUpgrade();
-	}, [wantsKeep, summary.canManageBilling, summary.plan, openUpgrade]);
+		if (!wantsKeep || keepOpened.current || !summary.canManageBilling || !giftLoaded) return;
+		if (holding === null && summary.plan === "community") {
+			keepOpened.current = true;
+			openUpgrade();
+		}
+	}, [wantsKeep, summary.canManageBilling, summary.plan, openUpgrade, giftLoaded, holding]);
 
 	// A plan change shows on this card, on the plan history, and in the usage page's plan readout;
 	// the shell's plan badge reads the workspace store, which is refreshed alongside.
@@ -364,7 +380,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					<div className="flex flex-wrap items-center justify-end gap-4 border-t border-border bg-surface-sunken px-6 py-[14px]">
 						<div className="flex gap-2.5">
 							{holding ? (
-								<KeepProButton holding={holding} />
+								<KeepProButton onKeep={() => setKeepOpen(true)} />
 							) : hasSub ? (
 								<DisabledReason reason={planReason}>
 									<Button
@@ -411,6 +427,16 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				<>
 					{/* guest passes — the billing permission's, like everything below */}
 					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding ? null : openUpgrade} />
+					{holding ? (
+						<KeepProDialog
+							open={keepDialogOpen}
+							onOpenChange={setKeepDialogOpen}
+							until={holding.until}
+							source={holding.source}
+							seats={seatCount}
+							onContinue={openUpgrade}
+						/>
+					) : null}
 
 					{/* saved cards — once a customer exists */}
 					{summary.canManage && (
