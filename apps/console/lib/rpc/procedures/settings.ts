@@ -71,6 +71,11 @@ export interface ProjectGeneral {
 	canManage: boolean;
 	/** Whether the viewer may delete the project (`project:destroy`). */
 	canDelete: boolean;
+	/**
+	 * Whether the viewer is read-only because the org's gifted plan ended (#8089), so a refusal says
+	 * "Read-only on Hobby" rather than the role text (`manageReason`).
+	 */
+	readOnly?: boolean;
 }
 
 /**
@@ -109,7 +114,13 @@ async function readProjectGeneral(
 		{ action: "edit", resource: project },
 		{ action: "destroy", resource: project },
 	]);
-	return { ...row, canManage: edit?.allowed === true, canDelete: destroy?.allowed === true };
+	return {
+		...row,
+		canManage: edit?.allowed === true,
+		canDelete: destroy?.allowed === true,
+		// Present only when true, so an unaffected read is the shape it always was.
+		...(actor.readOnly === "plan_lapsed" ? { readOnly: true } : {}),
+	};
 }
 
 /** The project's preview-generator config row (`project_preview_config`), as stored. */
