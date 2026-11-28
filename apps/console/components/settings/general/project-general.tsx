@@ -27,7 +27,7 @@ import { removeProject, renameProject } from "@/app/server/actions/project-setti
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { FormRootError } from "@/components/forms/form-root-error";
-import { manageReason, MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
+import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import {
   GeneralRefusal,
@@ -156,7 +156,7 @@ function ProjectGeneralForm({
 
   const busy = isSubmitting || rename.isPending;
   const editReason = manageReason(project);
-  const deleteReason = project.canDelete ? null : MANAGE_DENIED_REASON;
+  const deleteReason = manageReason({ canManage: project.canDelete, readOnly: project.readOnly });
   // The live-environment refusal is rendered IN the danger zone as well as toasted, so it is still
   // on the page after the confirmation is dismissed.
   const deleteRefusal =

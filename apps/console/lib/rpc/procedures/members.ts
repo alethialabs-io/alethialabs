@@ -14,6 +14,8 @@ import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
 import { toDisplayRole } from "@/lib/authz/org-access-control";
+import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
+import { type PlanLapse, readPlanLapse } from "@/lib/gifts/lapse";
 import {
 	BUILT_IN_ROLE_DESCRIPTIONS,
 	BUILT_IN_ROLES,
@@ -254,22 +256,26 @@ export async function readMembersPage(
  *   (`workspace.context`: the billing row's plan while its status is live, else community). On a
  *   hosted deployment `canInvite` is `plan !== "community"` by construction, so an org the badge
  *   shows as Pro or Enterprise is never told to upgrade (F049/F057);
- * - `inviteBlockedReason` — why inviting is closed, for `DisabledReason`; null when it is open.
+ * - `inviteBlockedReason` — why inviting is closed, for `DisabledReason`; null when it is open;
+ * - `lapse` — the org's gifted plan ended (#8089): the page shows the owner's strip and an Access
+ *   column, and inviting says "Read-only on Hobby". Null otherwise.
  */
 export interface MembersGate {
 	canManage: boolean;
 	canInvite: boolean;
 	plan: BillingPlan;
 	inviteBlockedReason: string | null;
+	lapse?: PlanLapse | null;
 }
 
 /** Resolves {@link MembersGate} for the addressed org. Any member reads it. */
 export async function readMembersGate(): Promise<MembersGate> {
 	const actor = await currentActor();
 	const personal = actor.orgId === actor.userId;
-	const [collaboration, billing] = await Promise.all([
+	const [collaboration, billing, lapse] = await Promise.all([
 		getCollaborationAccess(),
 		personal ? Promise.resolve(null) : getOrgBilling(actor.orgId),
+		readPlanLapse(actor),
 	]);
 	const plan: BillingPlan =
 		billing && isBillingActive(entitlementStatus(billing)) ? billing.plan : "community";
@@ -279,7 +285,10 @@ export async function readMembersGate(): Promise<MembersGate> {
 		plan,
 		inviteBlockedReason: collaboration.canInvite
 			? null
-			: inviteBlockedReason({ personal, plan, hosted: isStripeConfigured() }),
+			: lapse !== null
+				? MANAGE_READ_ONLY_REASON
+				: inviteBlockedReason({ personal, plan, hosted: isStripeConfigured() }),
+		lapse,
 	};
 }
 

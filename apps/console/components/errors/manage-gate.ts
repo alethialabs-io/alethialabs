@@ -13,15 +13,28 @@
 // `manageReason` is the one place the reason's words are decided, so two pages cannot say it
 // differently.
 
+import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+
 /** What a list or settings read carries about the viewer's write side. */
 export interface ManageRead {
 	/** Whether this viewer may change what the read returned. */
 	canManage: boolean;
+	/**
+	 * Whether a `canManage: false` is the lapse of the org's gifted plan (lib/gifts/lapse.ts), not the
+	 * viewer's role: the control then says {@link MANAGE_READ_ONLY_REASON}. Absent reads as false.
+	 */
+	readOnly?: boolean;
 }
 
 /** The reason on a control whose read has answered `canManage: false`. */
 export const MANAGE_DENIED_REASON =
 	"Your role in this organization doesn't allow this. Ask an owner or admin.";
+
+/**
+ * The reason on a control the org's lapsed gift disabled (gift-design SPEC §4): its role still allows
+ * it, but Hobby does not.
+ */
+export const MANAGE_READ_ONLY_REASON: string = NOTICE.readOnlyTitle;
 
 /** The reason on a control whose read has not answered yet. */
 export const MANAGE_PENDING_REASON = "Checking your access.";
@@ -31,7 +44,8 @@ export const MANAGE_PENDING_REASON = "Checking your access.";
  *
  * Three answers, because the read has three states: no answer yet is {@link MANAGE_PENDING_REASON}
  * (the control stays disabled until the server has said yes, so it is never enabled and then
- * refused), `canManage: false` is {@link MANAGE_DENIED_REASON}, and `canManage: true` is `null`.
+ * refused), `canManage: false` is {@link MANAGE_DENIED_REASON} — or {@link MANAGE_READ_ONLY_REASON}
+ * when the read says the refusal is the lapse of a gifted plan — and `canManage: true` is `null`.
  *
  * @example
  * <DisabledReason reason={manageReason(settings.data)}>
@@ -40,5 +54,6 @@ export const MANAGE_PENDING_REASON = "Checking your access.";
  */
 export function manageReason(read: ManageRead | null | undefined): string | null {
 	if (read === null || read === undefined) return MANAGE_PENDING_REASON;
-	return read.canManage ? null : MANAGE_DENIED_REASON;
+	if (read.canManage) return null;
+	return read.readOnly === true ? MANAGE_READ_ONLY_REASON : MANAGE_DENIED_REASON;
 }

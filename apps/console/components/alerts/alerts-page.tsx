@@ -39,6 +39,8 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import {
 	useAlertChannelsPageQuery,
 	useAlertPoliciesPageQuery,
@@ -59,7 +61,9 @@ export function AlertsPage() {
 	// same keys as each panel's unfiltered view, so these are not extra reads.
 	const policiesUniverse = useAlertPoliciesPageQuery({});
 	const channelsUniverse = useAlertChannelsPageQuery({});
-	const alerting = settings.data?.alerting ?? false;
+	// An org whose gifted plan ended is below the plan gate but keeps its hub on view (#8089).
+	const lapse = settings.data?.lapse ?? null;
+	const alerting = (settings.data?.alerting ?? false) || lapse !== null;
 	const setActive = useAlertsSection((s) => s.setActive);
 	const setSelectedPolicyId = useAlertsSection((s) => s.setSelectedPolicyId);
 	const setSelectedChannelId = useAlertsSection((s) => s.setSelectedChannelId);
@@ -148,6 +152,11 @@ export function AlertsPage() {
 			 * is why it stays a recorded decision in the shared-surface allowlist.
 			 */}
 			<h1 className="sr-only">Alerts</h1>
+
+			{/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
+			{lapse !== null && !lapse.viewerReadOnly ? (
+				<ReadOnlyStrip body={NOTICE.readOnlyAlerts} canRestore={lapse.canRestore} />
+			) : null}
 
 			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
 				<SectionHeading
