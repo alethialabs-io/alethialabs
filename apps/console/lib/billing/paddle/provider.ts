@@ -8,7 +8,13 @@
 
 import { AI_CREDIT_PACKS } from "@/lib/billing/ai-credits";
 import { createPaddleClient, type PaddleClient, paddleClient } from "@/lib/billing/paddle/api";
-import { createCheckoutTransaction, checkoutCustomData, preparePaddleCustomer, transactionItems } from "@/lib/billing/paddle/checkout";
+import {
+	createCheckoutTransaction,
+	checkoutCustomData,
+	deferredPlanItems,
+	preparePaddleCustomer,
+	transactionItems,
+} from "@/lib/billing/paddle/checkout";
 import { getPaddleConfig, isPaddleConfigured } from "@/lib/billing/paddle/config";
 import type { PaddleOrgRow } from "@/lib/billing/paddle/org-row";
 import {
@@ -71,8 +77,16 @@ export async function startPaddlePurchase(
 	const client = (deps.client ?? paddleClient)();
 	const { item } = req;
 	const pack = item.kind === "credit_pack" ? AI_CREDIT_PACKS.find((p) => p.credits === item.credits) : undefined;
-	// Priced first: a catalog gap refuses before any customer record is written.
-	const items = transactionItems(req.item, config, pack);
+	// Priced first: a catalog gap refuses before any customer record is written. A plan whose first
+	// charge is deferred (#8019, keep Pro while a gift runs) is a trial copy of the Pro price.
+	const items =
+		item.kind === "plan" && item.firstChargeAt
+			? await deferredPlanItems(client, config, {
+					seats: item.seats ?? 1,
+					firstChargeAt: item.firstChargeAt,
+					now: new Date(deps.nowMs()),
+				})
+			: transactionItems(req.item, config, pack);
 	const customer = await preparePaddleCustomer(client, req.buyer, (step, err) => {
 		log.warn(`[billing] paddle checkout continues without a pre-filled ${step}`, {
 			err,

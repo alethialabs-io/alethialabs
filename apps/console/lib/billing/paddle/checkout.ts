@@ -10,10 +10,21 @@
 // what the payer already declared to us. They are a convenience: Paddle, as merchant of record,
 // re-collects and validates what its tax engine needs. A record that cannot be created never blocks
 // the sale — the transaction is created without it and Paddle's checkout asks instead.
+//
+// A DEFERRED FIRST CHARGE (#8019, "keep Pro" while a gift or guest pass holds the org's Pro). Paddle has
+// no "start billing on date X" for a new subscription; what it has is a TRIAL on the price: the
+// checkout collects the payment method, charges nothing, and creates the subscription `trialing`,
+// first billed when the trial ends. A catalog price's trial is fixed, so the line is a NON-CATALOG
+// copy of the configured Pro price — read from Paddle at checkout time, so its amounts, currency
+// overrides, cycle and tax mode are the catalog's own — plus a trial of whole days that ends at or
+// just after the gift (`trialDaysUntil`, rounded UP: the first charge may land a few hours after the
+// gift's last moment, never before it, so the two never overlap). The copy carries
+// `DEFERRED_PRICE_MARKER` naming the catalog price, which is how ./events.ts recognises it as Pro.
 
 import { z } from "zod";
 import { PaddleApiError, type PaddleClient } from "@/lib/billing/paddle/api";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
+import { DEFERRED_PRICE_MARKER } from "@/lib/billing/paddle/events";
 import type { PurchaseBuyer, PurchaseCustomerRefs, PurchaseItem } from "@/lib/billing/provider/types";
 import type { PaddleTransactionCustomData } from "@/types/jsonb.types";
 
@@ -23,9 +34,42 @@ export interface CreditPackPrice {
 	amountCents: number;
 }
 
+/** Paddle's interval-and-frequency shape, for a billing cycle and a trial. */
+export interface PaddleInterval {
+	interval: "day" | "week" | "month" | "year";
+	frequency: number;
+}
+
+/** A unit price in Paddle's shape: the amount in minor units, as a string. */
+export interface PaddleUnitPrice {
+	amount: string;
+	currency_code: string;
+}
+
+/**
+ * The deferred-start Pro line: a non-catalog, recurring copy of the configured Pro price with a trial
+ * (see the header).
+ */
+export interface PaddleDeferredPlanItem {
+	quantity: number;
+	price: {
+		name: string;
+		description: string;
+		product_id: string;
+		unit_price: PaddleUnitPrice;
+		unit_price_overrides: { country_codes: string[]; unit_price: PaddleUnitPrice }[];
+		billing_cycle: PaddleInterval;
+		trial_period: PaddleInterval;
+		tax_mode: string;
+		quantity?: { minimum: number; maximum: number };
+		custom_data: { [DEFERRED_PRICE_MARKER]: string };
+	};
+}
+
 /** One transaction line: a catalog price, or a non-catalog price on one of our products. */
 export type PaddleTransactionItem =
 	| { price_id: string; quantity: number }
+	| PaddleDeferredPlanItem
 	| {
 			quantity: number;
 			price: {
@@ -88,6 +132,104 @@ export function transactionItems(
 			];
 		}
 	}
+}
+
+/** The longest trial Paddle accepts, in days (`trial_period.frequency` must be 999 or lower). */
+export const MAX_TRIAL_DAYS = 999;
+
+/** One day in milliseconds. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The trial, in whole days, that ends at or after `firstChargeAt` counted from `now` — rounded UP, so
+ * the first charge is never before `firstChargeAt` (see the header). Null when `firstChargeAt` is not
+ * in the future (nothing to defer) or is further out than Paddle allows.
+ */
+export function trialDaysUntil(firstChargeAt: Date, now: Date): number | null {
+	const ms = firstChargeAt.getTime() - now.getTime();
+	if (ms <= 0) return null;
+	const days = Math.ceil(ms / DAY_MS);
+	return days > MAX_TRIAL_DAYS ? null : days;
+}
+
+const intervalSchema = z.looseObject({
+	interval: z.enum(["day", "week", "month", "year"]),
+	frequency: z.number().int().positive(),
+});
+const unitPriceSchema = z.looseObject({ amount: z.string().regex(/^\d+$/), currency_code: z.string().length(3) });
+
+/** The part of Paddle's price entity the deferred-start line copies. */
+const catalogPriceSchema = z.looseObject({
+	id: z.string(),
+	product_id: z.string().min(1),
+	name: z.string().nullish(),
+	description: z.string().nullish(),
+	billing_cycle: intervalSchema.nullish(),
+	trial_period: intervalSchema.nullish(),
+	tax_mode: z.string().min(1),
+	unit_price: unitPriceSchema,
+	unit_price_overrides: z
+		.array(z.looseObject({ country_codes: z.array(z.string()), unit_price: unitPriceSchema }))
+		.nullish(),
+	quantity: z.looseObject({ minimum: z.number().int(), maximum: z.number().int() }).nullish(),
+	status: z.string().optional(),
+});
+
+/** Paddle's price entity, as the deferred-start line reads it. */
+export type PaddleCatalogPrice = z.infer<typeof catalogPriceSchema>;
+
+/**
+ * The deferred-start line built from the configured Pro price `catalog` (as Paddle answered it), for
+ * `seats` seats and a trial of `trialDays` days. Refuses a catalog price that is not a recurring,
+ * trial-less price — copying a trial onto one, or a cycle onto a one-time price, would sell something
+ * other than Pro.
+ */
+export function deferredPlanItem(catalog: PaddleCatalogPrice, seats: number, trialDays: number): PaddleDeferredPlanItem {
+	if (!catalog.billing_cycle) throw new PaddleCatalogError("The configured Pro price is not recurring.");
+	if (catalog.trial_period) throw new PaddleCatalogError("The configured Pro price already carries a trial.");
+	if (catalog.status !== undefined && catalog.status !== "active") {
+		throw new PaddleCatalogError("The configured Pro price is not active.");
+	}
+	const name = catalog.name?.trim() || "Alethia Pro";
+	return {
+		quantity: Math.max(1, seats),
+		price: {
+			name,
+			description: `${name} — first charge deferred until a gift ends (copy of ${catalog.id})`,
+			product_id: catalog.product_id,
+			unit_price: { amount: catalog.unit_price.amount, currency_code: catalog.unit_price.currency_code },
+			unit_price_overrides: (catalog.unit_price_overrides ?? []).map((o) => ({
+				country_codes: [...o.country_codes],
+				unit_price: { amount: o.unit_price.amount, currency_code: o.unit_price.currency_code },
+			})),
+			billing_cycle: { interval: catalog.billing_cycle.interval, frequency: catalog.billing_cycle.frequency },
+			trial_period: { interval: "day", frequency: trialDays },
+			tax_mode: catalog.tax_mode,
+			...(catalog.quantity ? { quantity: { minimum: catalog.quantity.minimum, maximum: catalog.quantity.maximum } } : {}),
+			custom_data: { [DEFERRED_PRICE_MARKER]: catalog.id },
+		},
+	};
+}
+
+/**
+ * Reads the configured Pro price from Paddle and builds the deferred-start line for `seats` seats,
+ * first charged at or just after `firstChargeAt` (see the header).
+ */
+export async function deferredPlanItems(
+	client: PaddleClient,
+	config: Pick<PaddleConfig, "prices">,
+	input: { seats: number; firstChargeAt: Date; now: Date },
+): Promise<PaddleTransactionItem[]> {
+	const priceId = config.prices.team;
+	if (!priceId) throw new PaddleCatalogError("No Paddle price is configured for the team plan.");
+	const trialDays = trialDaysUntil(input.firstChargeAt, input.now);
+	if (trialDays === null) throw new PaddleCatalogError("The first charge cannot be deferred to that date.");
+	const catalog = await client.request(
+		{ method: "GET", path: `/prices/${encodeURIComponent(priceId)}` },
+		catalogPriceSchema,
+	);
+	if (catalog.id !== priceId) throw new PaddleCatalogError("Paddle answered a different price than the configured one.");
+	return [deferredPlanItem(catalog, input.seats, trialDays)];
 }
 
 /**

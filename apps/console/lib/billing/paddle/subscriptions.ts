@@ -20,7 +20,7 @@ import { z } from "zod";
 import type { PaidAiTier, PaidPlan } from "@/lib/billing/config";
 import type { PaddleClient } from "@/lib/billing/paddle/api";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
-import { catalogItemForPrice } from "@/lib/billing/paddle/events";
+import { catalogItemForLinePrice, catalogItemForPrice } from "@/lib/billing/paddle/events";
 import type { LivePriceList, PurchaseItem } from "@/lib/billing/provider/types";
 
 /** The proration modes this adapter uses. */
@@ -33,7 +33,7 @@ const subscriptionSchema = z.looseObject({
 	items: z.array(
 		z.looseObject({
 			quantity: z.number().int(),
-			price: z.looseObject({ id: z.string() }),
+			price: z.looseObject({ id: z.string(), custom_data: z.unknown().optional() }),
 		}),
 	),
 	scheduled_change: z.looseObject({ action: z.string(), effective_at: z.string() }).nullable().optional(),
@@ -138,8 +138,9 @@ export async function changePaddleSubscriptionPlan(
 	config: Pick<PaddleConfig, "prices">,
 ): Promise<{ subscription: PaddleSubscription; proration: PaddleProrationMode }> {
 	const current = await getPaddleSubscription(client, subscriptionId);
-	const line = current.items.find((i) => catalogItemForPrice(i.price.id, config) !== null);
-	const known = line ? catalogItemForPrice(line.price.id, config) : null;
+	// A deferred-start Pro line (#8019) counts as Pro here too, so a kept-Pro org can change plan.
+	const line = current.items.find((i) => catalogItemForLinePrice(i.price, config) !== null);
+	const known = line ? catalogItemForLinePrice(line.price, config) : null;
 	if (!line || !known) throw new Error(`Subscription ${subscriptionId} carries none of our catalog prices.`);
 	const wantSlot = item.kind === "plan" ? "plan" : item.kind === "ai_tier" ? "ai" : null;
 	if (known.slot !== wantSlot) throw new Error(`Subscription ${subscriptionId} is not a ${item.kind} subscription.`);
