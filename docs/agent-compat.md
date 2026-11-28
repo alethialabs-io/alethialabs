@@ -55,17 +55,24 @@ Tests cited as **S** are in `apps/cli/internal/mcp/conformance_test.go`.
 | Revision | Remote endpoint `/api/mcp` | Local stdio `alethia mcp` |
 |---|---|---|
 | 2026-07-28 | **Served.** Proven by R, "2026-07-28, the sequence spec §4.8 names": `server/discover` advertises exactly `2026-07-28` and the instructions. `tools/list` lists 19 tools, or 12 under `?readonly`, and fewer for a narrower token. A read call, `request_apply` and `wait_for_job` return their structured results. Bad arguments are refused. | **Served without a handshake.** Proven by S, `TestConformance_TheModernRevisionServesTheSequenceWithoutAHandshake`: `server/discover`, then `tools/list`, then `tools/call`, each with the `_meta` envelope. |
-| 2025-11-25 | **Refused**, `400` and `-32022`, with `supported: ["2026-07-28"]`. Proven by R, "2025-era revisions are refused". | **Served.** Proven by S, `TestConformance_EachHandshakeRevisionServesTheSequence/2025-11-25`: `initialize` agrees on 2025-11-25, then `tools/list` and `tools/call`. |
-| 2025-06-18 | **Refused**, same answer. Proven by R. | **Served.** Proven by S, `…/2025-06-18`. |
-| 2025-03-26 | **Refused**, same answer. Proven by R. | **Served.** Proven by S, `…/2025-03-26`. |
-| 2024-11-05 | **Refused**, same answer. Proven by R. | **Not served.** `initialize` offers 2025-11-25, and under the 2025 lifecycle a client that cannot speak it disconnects. Proven by S, `TestConformance_A2024RevisionIsOfferedTheNewestHandshakeRevision`. |
+| 2025-11-25 | **Served, stateless.** Proven by R, "the 2025-era revisions are served, stateless": `initialize` agrees on 2025-11-25 and carries the instructions. Then `tools/list` lists 19 tools, a read call, `request_apply` and `wait_for_job` return their structured results, each as its own POST with no session. | **Served.** Proven by S, `TestConformance_EachHandshakeRevisionServesTheSequence/2025-11-25`: `initialize` agrees on 2025-11-25, then `tools/list` and `tools/call`. |
+| 2025-06-18 | **Served, stateless**, the same way. Proven by R. | **Served.** Proven by S, `…/2025-06-18`. |
+| 2025-03-26 | **Served, stateless**, the same way. After `initialize` the requests carry no `MCP-Protocol-Version` header, because that revision has none. Proven by R. | **Served.** Proven by S, `…/2025-03-26`. |
+| 2024-11-05 | **Refused**, `400` and `-32022`, with `supported: ["2026-07-28"]`. Proven by R, "the 2024 revisions are refused". | **Not served.** `initialize` offers 2025-11-25, and under the 2025 lifecycle a client that cannot speak it disconnects. Proven by S, `TestConformance_A2024RevisionIsOfferedTheNewestHandshakeRevision`. |
 | 2024-10-07 | **Refused**, same answer. Proven by R. | **Not served**, the same way. Proven by S. |
 
-The remote endpoint also has these properties, all proven by R:
+The remote endpoint serves the 2025-era revisions through the SDK's `legacy: "stateless"` fallback
+(#7982): every POST is answered by a fresh server, with no session. It also has these properties,
+all proven by R:
 
-- A 2025-era `tools/list` that skips `initialize` is refused too. Leaving out the handshake does
-  not get a client past the era check.
-- A 2025-era notification gets `202` and is dropped.
+- A 2024 revision is refused whether it is named in the `MCP-Protocol-Version` header or only in the
+  body of `initialize`, alone or in a batch. A `tools/list` that names a 2024 revision in its header
+  is refused too, so leaving out the handshake does not get a 2024 client in.
+- At a 2025 revision, `?readonly` lists 12 tools, a token without the `apply` scope is not listed
+  `request_apply`, and bad arguments are refused. These are the same answers as at 2026-07-28.
+- The 2025-era leg runs behind the same actor resolution. A request whose actor is refused gets the
+  route's refusal, not an MCP answer.
+- A 2025-era notification gets `202`.
 - The route exports `POST` only, so no `GET` (SSE) or `DELETE` (session) handler exists.
 - A modern envelope that names a revision the endpoint does not serve gets `-32022`, and so does
   one with no `MCP-Protocol-Version` header.
@@ -75,8 +82,8 @@ The remote endpoint also has these properties, all proven by R:
 
 **What the R tests stand in for.** OAuth, the actor and plan checks, and the tool handlers are
 replaced with stand-ins. Those parts have their own tests: `tests/app/api/mcp-route-audience.test.ts`
-and `tests/lib/ai/mcp/*`. The route module, the SDK handler with the route's own posture, and the
-real server with the declared tool contract are not stood in.
+and `tests/lib/ai/mcp/*`. The route module, the SDK handler with the route's own posture for each
+era, and the real server with the declared tool contract are not stood in.
 
 ## 3. Discovery: what a client reads before it connects
 
@@ -108,19 +115,19 @@ Spec §4.8: *if any of the seven cannot complete the sequence against the modern
 route accepts legacy revisions (dual-era) and the conformance suite covers both; if a client cannot
 use CIMD, it gets a pre-registered client id.*
 
+The rule has been applied for the remote endpoint. Codex CLI 0.154 negotiated 2025-06-18 against
+production, and its model saw no Alethia tools. So the route now serves both eras (#7982), the
+change this section used to describe as the fallback.
+
 The tests above settle these points:
 
-- **The remote endpoint is modern-only.** A client that speaks no revision newer than 2025-11-25
-  cannot use it (§2).
-- **The stdio server accepts both eras.** Such a client can use `alethia mcp` instead (§2).
-- **The fallback works on the same server.** R's block "dual-era readiness" builds the same server
-  under the SDK's `legacy: "stateless"` posture and serves `initialize`, `tools/list` and a read
-  call at 2025-03-26, 2025-06-18 and 2025-11-25. The route itself still uses `"reject"`. Switching
-  means changing `{ legacy: "reject" }` to `"stateless"` in the route and moving R's legacy
-  expectations from *refused* to *served*.
+- **Both surfaces serve both eras.** The remote endpoint and `alethia mcp` serve 2026-07-28 and the
+  2025-era revisions 2025-11-25, 2025-06-18 and 2025-03-26 (§2). Neither serves a 2024 revision.
+- **The 2025-era leg has the same checks.** OAuth, the scopes, the actor and the plan check run
+  before the route decides which era it serves.
 
-The tests do **not** settle this point: which of the seven clients speak 2026-07-28, and which
-use CIMD. Only the §1 runs can answer it, so the rule cannot be applied until those runs exist.
+The tests do **not** settle this point: which of the seven clients complete the sequence, and which
+use CIMD. Only the §1 runs can answer it.
 
 ## 5. Known gaps in the stdio server
 

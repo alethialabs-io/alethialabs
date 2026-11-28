@@ -4,9 +4,9 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 // The SDK directly, not mcp-handler. mcp-handler v2 is a thin wrapper that hardcodes
 // `legacy: "stateless"` and exposes no way to override it, so routing through it would
-// make the strict posture below unreachable. better-auth's own MCP docs and demo call the
-// SDK the same way.
-import { createMcpHandler } from "@modelcontextprotocol/server";
+// make the per-request choice below (stateless for 2025, reject for 2024) unreachable.
+// better-auth's own MCP docs and demo call the SDK the same way.
+import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody } from "@modelcontextprotocol/server";
 import { type McpActorRefusal, resolveMcpActor } from "@/lib/ai/mcp/actor";
 import { buildMcpServer } from "@/lib/ai/mcp/server";
 import { parseSurfaceQuery } from "@/lib/ai/mcp/surface";
@@ -34,10 +34,60 @@ export const runtime = "nodejs";
  * `cancel_job`. An apply or a destroy is queued only after a person approved it in the console, and
  * only for the plan that was approved (lib/ai/mcp/handlers.ts).
  *
- * `legacy: "reject"` is the point of calling the SDK directly. The default, "stateless", still
- * SERVES 2025-era POSTs (it only answers GET/DELETE with 405); "reject" is what actually closes
- * the old protocol generation. POST-only below is complementary, not redundant.
+ * BOTH PROTOCOL GENERATIONS ARE SERVED (#7982). 2026-07-28 (the per-request `_meta` envelope) is
+ * served by the SDK's modern path. The 2025-era revisions 2025-11-25, 2025-06-18 and 2025-03-26 are
+ * served by the SDK's `legacy: "stateless"` fallback: each POST is answered by a fresh server over a
+ * session-less Streamable HTTP transport, so `initialize` agrees on the client's revision and every
+ * later POST (tools/list, tools/call) is served on its own. Clients in use today speak 2025
+ * revisions (Codex CLI 0.154 negotiated 2025-06-18), and the local `alethia mcp` serves the same
+ * three. Both legs run behind the same token, actor, scope and plan checks below: the posture
+ * is chosen only after `withActorFromToken` has resolved who is asking and checked the plan.
+ *
+ * The 2024 revisions keep the modern-only answer (`400`, `-32022`). The stateless fallback would
+ * agree on them too, because the SDK still lists them, so `refusesLegacyRevision` sends a request
+ * naming one to a `legacy: "reject"` handler instead. POST-only below is complementary: the
+ * fallback answers a GET or DELETE with 405, but no such handler is exported at all.
  */
+
+/**
+ * The 2024 revisions this endpoint refuses. The SDK's own list still names them, so without this
+ * the stateless fallback would serve them. Written out, not derived, because it is a decision.
+ */
+const REFUSED_LEGACY_REVISIONS: ReadonlySet<string> = new Set(["2024-11-05", "2024-10-07"]);
+
+/** The revision an `initialize` message in a parsed JSON-RPC body asks for, if there is one. */
+function initializeRevisionOf(message: unknown): string | undefined {
+	if (typeof message !== "object" || message === null || !("method" in message) || message.method !== "initialize") {
+		return undefined;
+	}
+	if (!("params" in message) || typeof message.params !== "object" || message.params === null) return undefined;
+	const { params } = message;
+	return "protocolVersion" in params && typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
+}
+
+/**
+ * Whether this request names one of the {@link REFUSED_LEGACY_REVISIONS}: in its
+ * `MCP-Protocol-Version` header, or as the revision an `initialize` in its body (or batch) asks for.
+ * Reads a clone under the SDK's own body-size bound, so the request stays readable for the handler.
+ * A body it cannot read or parse names nothing; the handler then gives the SDK's own answer.
+ */
+async function refusesLegacyRevision(req: Request): Promise<boolean> {
+	const header = req.headers.get("mcp-protocol-version");
+	if (header !== null && REFUSED_LEGACY_REVISIONS.has(header)) return true;
+	let parsed: unknown;
+	try {
+		const read = await readRequestBody(req.clone(), DEFAULT_MAX_REQUEST_BODY_SIZE);
+		if (read.tooLarge) return false;
+		parsed = JSON.parse(read.text);
+	} catch {
+		return false;
+	}
+	const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+	return messages.some((message) => {
+		const revision = initializeRevisionOf(message);
+		return revision !== undefined && REFUSED_LEGACY_REVISIONS.has(revision);
+	});
+}
 
 /** A JSON error response with `status`. */
 function jsonError(status: number, error: string, headers: Record<string, string> = {}): Response {
@@ -142,10 +192,9 @@ const withActorFromToken: Parameters<typeof requireMcpAuth>[1] = async (req, acc
 
 	const appOrigin = appOriginOf(resource);
 	// One server per request: what it lists depends on this request's token and URL.
-	const handler = createMcpHandler(
-		() => buildMcpServer({ actor, query: surface.query, appOrigin }),
-		{ legacy: "reject" },
-	);
+	// The 2025 revisions are served stateless; a 2024 revision gets the modern-only refusal.
+	const legacy = (await refusesLegacyRevision(req)) ? "reject" : "stateless";
+	const handler = createMcpHandler(() => buildMcpServer({ actor, query: surface.query, appOrigin }), { legacy });
 	// Bind the token-derived actor for the whole request so currentActor()/
 	// requireOwner() inside the tools resolve to it instead of a (absent) session.
 	return runWithActor(actor, () => handler.fetch(req));
@@ -184,6 +233,6 @@ const handler =
 		? notConfigured
 		: requireMcpAuth(auth, withActorFromToken, { resource: mcpResourceUrl });
 
-// POST only. 1.7's upgrade guide requires dropping the MCP-route GET and DELETE exports
-// (the SSE/session transports they served are the `legacy` mode now rejected above).
+// POST only. 1.7's upgrade guide requires dropping the MCP-route GET and DELETE exports. The
+// 2025-era serving above is stateless, so it needs no GET (SSE stream) or DELETE (session end).
 export { handler as POST };
