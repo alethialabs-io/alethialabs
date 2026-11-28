@@ -29,7 +29,6 @@ idp-installer/__pycache__
 **/test-results
 **/playwright-report
 .vercel
-apps/legacy-cli/venv
 
 # Nested env files + build artifacts (root-level patterns above don't catch these).
 # Critical: prevents apps/*/.env*.local secrets from being baked into image layers.

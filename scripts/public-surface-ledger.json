@@ -690,7 +690,5 @@
 		"scripts/creds.py",
 		"scripts/creds/profiles.json"
 	],
-	"dead": [
-		"Formula/grape.rb"
-	]
+	"dead": []
 }
