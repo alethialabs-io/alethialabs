@@ -97,8 +97,17 @@ export function defaultChoice(choices: readonly ChoiceView[]): ChoiceView | unde
 	return choices.find((c) => c.outcome.kind !== "blocked");
 }
 
-/** The context a refusal screen reads, for a refusal answered after choosing `choice`. */
-export function refusalContextFor(link: LinkSummary, choices: readonly ChoiceView[], choice: ChoiceView | undefined): RefusalContext {
+/**
+ * The context a refusal screen reads, for a refusal answered after choosing `choice`. The chooser
+ * always offers "Create a new organization" (#8020), so going back to it is always somewhere to go
+ * unless `canCreate` is false.
+ */
+export function refusalContextFor(
+	link: LinkSummary,
+	choices: readonly ChoiceView[],
+	choice: ChoiceView | undefined,
+	canCreate = true,
+): RefusalContext {
 	const choosable = choices.filter((c) => c.outcome.kind !== "blocked" && c.orgId !== choice?.orgId);
 	return {
 		kind: link.kind,
@@ -106,7 +115,7 @@ export function refusalContextFor(link: LinkSummary, choices: readonly ChoiceVie
 		sender: firstName(link.sender?.name ?? null),
 		org: choice ? { name: choice.name, slug: choice.slug } : null,
 		until: choice?.outcome.kind === "blocked" ? choice.outcome.until : null,
-		canChooseAgain: choosable.length > 0,
+		canChooseAgain: choosable.length > 0 || canCreate,
 	};
 }
 
@@ -135,4 +144,42 @@ export function doneInputFor(link: LinkSummary, choice: ChoiceView, result: Extr
 				termMonths: link.termMonths ?? Math.max(1, Math.round(link.termDays / 30)),
 			};
 	}
+}
+
+/** The chooser's value for its "Create a new organization" row (#8020). Organization ids are uuids. */
+export const NEW_ORG = "new";
+
+/** A day in milliseconds. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The chooser row for an organization the person just created from it (#8020): a Hobby org they own,
+ * where the code applies from now for its term — what `decideCredit` decides for an org with no plan.
+ */
+export function newOrgChoice(org: { id: string; name: string; slug: string | null }, link: LinkSummary, now: Date): ChoiceView {
+	return {
+		orgId: org.id,
+		name: org.name,
+		slug: org.slug,
+		plan: "hobby",
+		outcome: {
+			kind: "granted",
+			startsAt: now.toISOString(),
+			endsAt: new Date(now.getTime() + link.termDays * DAY_MS).toISOString(),
+			replacesPass: false,
+		},
+	};
+}
+
+/** Why creating an organization from the chooser failed, as the form shows it. */
+export type CreateOrgFailure = "slug_reserved" | "slug_taken" | "failed";
+
+/**
+ * Reads an organization-create error the way the create-a-team sheet does: the reserved-slug hook's
+ * own code first (its sentence mentions "slug"), then a unique-slug collision, else a failure.
+ */
+export function createOrgFailure(error: { code?: string; message?: string } | null, reservedCode: string): CreateOrgFailure {
+	if (error?.code === reservedCode) return "slug_reserved";
+	if (/slug|unique|exist|taken/i.test(error?.message ?? "")) return "slug_taken";
+	return "failed";
 }
