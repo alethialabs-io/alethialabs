@@ -15,6 +15,8 @@ import {
   type EnterpriseEditionReporter,
   type EnterpriseEntrypoint,
   type EnterprisePackage,
+  type SsoPort,
+  type SsoPortProvider,
 } from "@alethia/enterprise-api";
 import type { BetterAuthOptions } from "better-auth";
 import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
@@ -209,8 +211,11 @@ export interface CoreContext {
  * the optional `instanceEdition()` member: its report of the instance licence, the capabilities
  * that licence grants and its own modules, which `lib/edition/instance-edition.ts` reads and
  * validates. A module without the member reports nothing.
+ *
+ * It also extends the capability ports of `@alethia/enterprise-api`: `sso` is the single sign-on
+ * administration port, whose every operation decides the `sso` entitlement inside the module.
  */
-export interface EnterpriseModule extends EnterpriseEditionReporter {
+export interface EnterpriseModule extends EnterpriseEditionReporter, SsoPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
   /** OpenFGA dual-write writer. Community = absent → the seam's no-op. */
@@ -402,4 +407,13 @@ export function getEnterprise(): EnterpriseModule | null {
   // A failed load is rethrown on EVERY call, never degraded to community after the first (R2).
   if (state?.kind === "failed") throw state.error;
   return registered;
+}
+
+/**
+ * The single sign-on administration port, or null when no enterprise module provides it (the
+ * community edition, or a module without the capability). Callers answer null with the same
+ * refusal they give an organization without the entitlement.
+ */
+export function getSsoPort(): SsoPort | null {
+  return getEnterprise()?.sso ?? null;
 }
