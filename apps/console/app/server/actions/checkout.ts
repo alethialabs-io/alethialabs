@@ -61,6 +61,7 @@ import { countBillableSeats } from "@/lib/billing/seats";
 import { isLiveSubscriptionStatus } from "@/lib/billing/subscription-status";
 import { isLocalTrialRow } from "@/lib/billing/trial/local";
 import { getServiceDb } from "@/lib/db";
+import { giftHeldProEnd } from "@/lib/gifts/keep-pro";
 import { type OrganizationBilling, organizationBilling, user } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 
@@ -134,7 +135,8 @@ interface ResolvedPurchase {
 
 /**
  * Turns the requested item into what is sold, refusing what this org may not buy now: a plan beside
- * a live one (a local card-less trial is the exception — the checkout converts it), an AI tier beside
+ * a live one (a local card-less trial is the exception — the checkout converts it — and so is Pro held
+ * by a gift or guest pass, bought with its first charge deferred to the gift's end), an AI tier beside
  * a live AI subscription, a credit pack without a paid AI tier.
  */
 async function resolvePurchase(
@@ -144,6 +146,20 @@ async function resolvePurchase(
 ): Promise<ResolvedPurchase> {
 	switch (requested.kind) {
 		case "plan": {
+			// Keep Pro (#8019): Pro held by a gift or guest pass is not a contract. It may buy Pro now,
+			// first charged when the gifted time ends — so the two never overlap. Asked before the local-
+			// trial rule, so a gift queued behind a trial is not charged away at checkout either.
+			const firstChargeAt = await giftHeldProEnd(orgId, row);
+			if (firstChargeAt) {
+				const seats = Math.max(1, await countBillableSeats(orgId));
+				return {
+					item: { kind: "plan", plan: "team", seats, firstChargeAt },
+					productId: "team",
+					amountMinor: planUnitAmountCents("team", "usd") * seats,
+					periodDays: 30,
+					renewsAutomatically: true,
+				};
+			}
 			if (row && !isLocalTrialRow(row)) {
 				const hasSub = row.stripeSubscriptionId != null || row.paddleSubscriptionId != null;
 				if (hasSub && isLiveSubscriptionStatus(row.status)) throw new ActionRefusal("conflict", ALREADY_HAS_PLAN);

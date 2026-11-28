@@ -16,11 +16,19 @@
 
 import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dbFacturaStore, requestFactura } from "@/lib/billing/factura/issue";
 import { getServiceDb } from "@/lib/db";
 import { FACTURA_SERIES_BG, factura, facturaSeries } from "@/lib/db/schema";
 import { describeIfDb } from "./db";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`), so this file runs as it.
+beforeAll(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterAll(() => {
+	vi.unstubAllEnvs();
+});
 
 describeIfDb("фактура issuer: gap-free numbers under concurrency", () => {
 	const ORG = randomUUID();

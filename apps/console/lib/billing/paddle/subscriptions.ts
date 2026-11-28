@@ -12,7 +12,11 @@
 //   · a DOWNGRADE (a lower plan or tier, or fewer seats) is `prorated_next_billing_period` — the item
 //     changes now, and the prorated credit is carried onto the next renewal instead of being refunded.
 //     Paddle has no "change the items at period end" for a subscription; deferring the BILLING is
-//     the closest it offers, and it never sends money back mid-period for a change the customer chose.
+//     the closest it offers, and it never sends money back mid-period for a change the customer chose;
+//   · a subscription still in TRIAL (`trialing` — a kept-Pro subscription is until the gift ends,
+//     #8034) is `do_not_bill`, whatever the direction. Paddle accepts no other mode while a
+//     subscription is in trial (developer.paddle.com/build/subscriptions/update-trials): the items
+//     change now and nothing is charged, and the first charge after the trial is at the new items.
 
 import { type Money, money } from "@repo/format";
 import type { SupportedCurrency } from "@repo/plan-catalog";
@@ -20,11 +24,14 @@ import { z } from "zod";
 import type { PaidAiTier, PaidPlan } from "@/lib/billing/config";
 import type { PaddleClient } from "@/lib/billing/paddle/api";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
-import { catalogItemForPrice } from "@/lib/billing/paddle/events";
+import { catalogItemForLinePrice, catalogItemForPrice } from "@/lib/billing/paddle/events";
 import type { LivePriceList, PurchaseItem } from "@/lib/billing/provider/types";
 
 /** The proration modes this adapter uses. */
-export type PaddleProrationMode = "prorated_immediately" | "prorated_next_billing_period";
+export type PaddleProrationMode = "prorated_immediately" | "prorated_next_billing_period" | "do_not_bill";
+
+/** Paddle's status for a subscription in its trial period. */
+const TRIALING = "trialing";
 
 /** The part of a Paddle subscription the management calls read back. */
 const subscriptionSchema = z.looseObject({
@@ -33,7 +40,7 @@ const subscriptionSchema = z.looseObject({
 	items: z.array(
 		z.looseObject({
 			quantity: z.number().int(),
-			price: z.looseObject({ id: z.string() }),
+			price: z.looseObject({ id: z.string(), custom_data: z.unknown().optional() }),
 		}),
 	),
 	scheduled_change: z.looseObject({ action: z.string(), effective_at: z.string() }).nullable().optional(),
@@ -88,10 +95,16 @@ const TIER_RANK: { readonly [T in PaidAiTier]: number } = { ai_plus: 1, ai_max: 
 export type ProrationSide = { rank: number; quantity: number };
 
 /**
- * The proration mode for a change from `current` to `next` (see the header): a higher rank, or the
- * same rank with more seats, is an upgrade and is billed now; anything else is billed at renewal.
+ * The proration mode for a change from `current` to `next` (see the header): a subscription in trial
+ * is never billed for the change; otherwise a higher rank, or the same rank with more seats, is an
+ * upgrade and is billed now, and anything else is billed at renewal.
  */
-export function prorationModeFor(current: ProrationSide, next: ProrationSide): PaddleProrationMode {
+export function prorationModeFor(
+	current: ProrationSide,
+	next: ProrationSide,
+	status?: string,
+): PaddleProrationMode {
+	if (status === TRIALING) return "do_not_bill";
 	if (next.rank > current.rank) return "prorated_immediately";
 	if (next.rank === current.rank && next.quantity > current.quantity) return "prorated_immediately";
 	return "prorated_next_billing_period";
@@ -127,7 +140,8 @@ function priceIdOf(item: PurchaseItem, config: Pick<PaddleConfig, "prices">): st
 }
 
 /**
- * Moves a subscription to `item`, proration per {@link prorationModeFor}. The current line is read
+ * Moves a subscription to `item`, proration per {@link prorationModeFor} (the status read back from
+ * Paddle decides the trial case). The current line is read
  * from Paddle (not from our row) and must be one of OUR catalog prices in the same slot — a plan is
  * never swapped onto an AI subscription or the reverse.
  */
@@ -138,8 +152,9 @@ export async function changePaddleSubscriptionPlan(
 	config: Pick<PaddleConfig, "prices">,
 ): Promise<{ subscription: PaddleSubscription; proration: PaddleProrationMode }> {
 	const current = await getPaddleSubscription(client, subscriptionId);
-	const line = current.items.find((i) => catalogItemForPrice(i.price.id, config) !== null);
-	const known = line ? catalogItemForPrice(line.price.id, config) : null;
+	// A deferred-start Pro line (#8019) counts as Pro here too, so a kept-Pro org can change plan.
+	const line = current.items.find((i) => catalogItemForLinePrice(i.price, config) !== null);
+	const known = line ? catalogItemForLinePrice(line.price, config) : null;
 	if (!line || !known) throw new Error(`Subscription ${subscriptionId} carries none of our catalog prices.`);
 	const wantSlot = item.kind === "plan" ? "plan" : item.kind === "ai_tier" ? "ai" : null;
 	if (known.slot !== wantSlot) throw new Error(`Subscription ${subscriptionId} is not a ${item.kind} subscription.`);
@@ -148,7 +163,7 @@ export async function changePaddleSubscriptionPlan(
 			? { rank: PLAN_RANK[known.plan], quantity: line.quantity }
 			: { rank: TIER_RANK[known.tier], quantity: line.quantity };
 	const next = sideOfItem(item);
-	const proration = prorationModeFor(currentSide, next);
+	const proration = prorationModeFor(currentSide, next, current.status);
 	const subscription = await client.request(
 		{
 			method: "PATCH",

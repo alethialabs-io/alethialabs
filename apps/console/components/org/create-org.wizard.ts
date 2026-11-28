@@ -43,8 +43,12 @@ export interface CreateOrgValues {
 	slug: string;
 }
 
-/** The submit contract: the team's name and the slug its draft will be submitted as. */
-const createOrgSchema = z.object({
+/**
+ * The submit contract: the team's name and the slug its draft will be submitted as. Exported for the
+ * gift and guest-pass chooser's "Create a new organization" row (#8020), which creates an org the
+ * same way and must refuse exactly what this sheet refuses.
+ */
+export const createOrgSchema = z.object({
 	name: z.string().trim().min(2, "Give your team a name."),
 	slug: z
 		.string()

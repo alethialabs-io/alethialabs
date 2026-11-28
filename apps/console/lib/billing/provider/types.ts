@@ -36,7 +36,17 @@ export type SubscriptionSlot = "plan" | "ai";
 
 /** Something a customer can buy self-serve. */
 export type PurchaseItem =
-	| { kind: "plan"; plan: PaidPlan; seats?: number }
+	| {
+			kind: "plan";
+			plan: PaidPlan;
+			seats?: number;
+			/**
+			 * When the first charge falls, for Pro bought while a gift or guest pass holds the org's Pro
+			 * (#8019): the gift's end. The provider collects the payment method now and charges nothing
+			 * before this. Absent for an ordinary purchase, which is charged at checkout.
+			 */
+			firstChargeAt?: Date;
+	  }
 	| { kind: "ai_tier"; tier: PaidAiTier }
 	| { kind: "credit_pack"; credits: number };
 

@@ -6,14 +6,24 @@
 // provider list — moved to `lib/rpc/procedures/sso.ts` and are served over GET.
 //
 // Every mutation is a `defineAction` returning `ActionResult<T>`, gated on `member:manage_members`
-// PLUS the Enterprise `sso` entitlement — enforced HERE (not in the ee/ better-auth guard, whose body
-// matcher only sees an `organizationId` on /sso/register; update/delete/verify carry a `providerId`,
-// so a matcher-based guard there would fail closed and 403 every legitimate admin). The mutations
-// delegate to @better-auth/sso's own endpoints (which additionally enforce org-admin), so provider
-// CRUD is never hand-rolled. The provider id addresses a row of the ADDRESSED org only
-// (`ownedProvider`): another org's id is answered exactly as an unknown one is.
+// here, and performed through the single sign-on capability port (`SsoPort`, reached through
+// `getSsoPort` in lib/enterprise.ts). Each port operation decides the Enterprise `sso` entitlement
+// inside the ee/ engine; the entitlement check in `requireSsoAdmin` is defence in depth and answers
+// the upsell early. With no ee/ loaded there is no port, and every mutation answers that same
+// refusal. The endpoint-backed operations reach @better-auth/sso's own endpoints through
+// `callAuth` (which additionally enforce org-admin), so provider CRUD is never hand-rolled. The
+// provider id addresses a row of the ADDRESSED org only (`ownedProvider`): another org's id is
+// answered exactly as an unknown one is.
 
-import { X509Certificate } from "node:crypto";
+import type {
+	PortResult,
+	SsoConfigFields,
+	SsoConnectionCheck,
+	SsoConnectionTestResult,
+	SsoDomainVerificationToken,
+	SsoPort,
+	SsoPortContext,
+} from "@alethia/enterprise-api";
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -27,8 +37,9 @@ import { authorizeQuiet } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
+import { getSsoPort } from "@/lib/enterprise";
 import { safeFetch } from "@/lib/net/ssrf-guard";
-import { parseSsoConfig, samlCertPem, ssoProviderType } from "@/lib/rpc/procedures/sso";
+import { ssoProviderType } from "@/lib/rpc/procedures/sso";
 
 /** OIDC or SAML — `unknown` when neither config is present (a broken/partial row). */
 export type SsoProviderType = "oidc" | "saml" | "unknown";
@@ -71,30 +82,49 @@ export interface SsoBootstrap {
 	origin: string;
 }
 
-interface SamlCfg {
-	entryPoint?: string;
-	cert?: string;
-}
+/** The refusal an organization without single sign-on is given, and the one with no port at all. */
+const SSO_UPSELL = "Single Sign-On requires an Enterprise plan.";
 
-/** The mint-token response from /sso/request-domain-verification. */
-const domainTokenResponse = z.object({ domainVerificationToken: z.string() });
-
-/** The OIDC discovery document — only the fields the connection test asserts on. */
-const discoveryDoc = z.object({
-	issuer: z.string().optional(),
-	authorization_endpoint: z.string().optional(),
-	token_endpoint: z.string().optional(),
-	jwks_uri: z.string().optional(),
-});
-
-/** Mutations: PDP `manage_members` + the Enterprise `sso` entitlement. Both must pass. */
-async function requireSsoAdmin(): Promise<Actor> {
+/**
+ * Mutations: PDP `manage_members`, the scope's `sso` entitlement, and an installed port. The port's
+ * own operation then decides the entitlement again, inside ee/.
+ */
+async function requireSsoAdmin(): Promise<{ actor: Actor; port: SsoPort }> {
 	const actor = await authorizeQuiet("manage_members", { type: "member" });
 	if (!getEntitlements(actor).sso) {
-		throw new ActionRefusal("entitlement", "Single Sign-On requires an Enterprise plan.", "sso");
+		throw new ActionRefusal("entitlement", SSO_UPSELL, "sso");
 	}
-	return actor;
+	const port = getSsoPort();
+	if (!port) throw new ActionRefusal("entitlement", SSO_UPSELL, "sso");
+	return { actor, port };
 }
+
+/** The value of a port operation, or its refusal thrown as the matching `ActionRefusal`. */
+function portValue<T>(result: PortResult<T>): T {
+	if (result.ok) return result.value;
+	const { refusal } = result;
+	if (refusal.reason === "not-found") throw new ActionRefusal("not-found", refusal.message);
+	throw new ActionRefusal("entitlement", refusal.message, refusal.capability);
+}
+
+/**
+ * What every port operation is given: the transport to the SSO plugin's endpoints, as the calling
+ * user, and the SSRF-hardened fetch for tenant-supplied URLs.
+ */
+const portContext: SsoPortContext = {
+	transport: async (path: string, body: SsoConfigFields): Promise<unknown> => {
+		const res = await callAuth(path, body);
+		const text = await res.text();
+		if (!text) return null;
+		try {
+			const parsed: unknown = JSON.parse(text);
+			return parsed;
+		} catch {
+			return null;
+		}
+	},
+	fetch: (url, init) => safeFetch(url, init),
+};
 
 /**
  * Dispatches a better-auth endpoint through `auth.handler`, forwarding the caller's cookies.
@@ -197,28 +227,28 @@ export async function updateSsoProvider(raw: SsoUpdateInput): Promise<ActionResu
 	return defineAction({
 		input: updateInput,
 		run: async ({ input }) => {
-			const actor = await requireSsoAdmin();
+			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 
 			const type = ssoProviderType(row.oidcConfig, row.samlConfig);
-			const body: Record<string, unknown> = { providerId: row.providerId };
-			if (input.domain) body.domain = input.domain;
-			if (input.issuer) body.issuer = input.issuer;
+			const edit: Parameters<SsoPort["update"]>[0] = { providerId: row.providerId };
+			if (input.domain) edit.domain = input.domain;
+			if (input.issuer) edit.issuer = input.issuer;
 			if (type === "oidc") {
-				const oidcConfig: Record<string, unknown> = {};
+				const oidcConfig: { [field: string]: unknown } = {};
 				if (input.clientId) oidcConfig.clientId = input.clientId;
 				if (input.clientSecret) oidcConfig.clientSecret = input.clientSecret;
 				if (input.mapping) oidcConfig.mapping = input.mapping;
-				if (Object.keys(oidcConfig).length > 0) body.oidcConfig = oidcConfig;
+				if (Object.keys(oidcConfig).length > 0) edit.oidcConfig = oidcConfig;
 			} else if (type === "saml") {
-				const samlConfig: Record<string, unknown> = {};
+				const samlConfig: { [field: string]: unknown } = {};
 				if (input.entryPoint) samlConfig.entryPoint = input.entryPoint;
 				if (input.cert) samlConfig.cert = input.cert;
 				if (input.mapping) samlConfig.mapping = input.mapping;
-				if (Object.keys(samlConfig).length > 0) body.samlConfig = samlConfig;
+				if (Object.keys(samlConfig).length > 0) edit.samlConfig = samlConfig;
 			}
 
-			await callAuth("/sso/update-provider", body);
+			portValue(await port.update(edit, portContext));
 
 			emitAlertEventSafe(actor.orgId, "authz.sso.edit", {
 				title: `SSO provider updated: ${row.providerId}`,
@@ -241,10 +271,10 @@ export async function deleteSsoProvider(
 	return defineAction({
 		input: providerIdInput,
 		run: async ({ input }) => {
-			const actor = await requireSsoAdmin();
+			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 
-			await callAuth("/sso/delete-provider", { providerId: row.providerId });
+			portValue(await port.delete({ providerId: row.providerId }, portContext));
 
 			emitAlertEventSafe(actor.orgId, "authz.sso.delete", {
 				title: `SSO provider removed: ${row.providerId}`,
@@ -261,10 +291,7 @@ export async function deleteSsoProvider(
 }
 
 /** The TXT record an admin publishes to prove control of a provider's domain. */
-export interface SsoDomainToken {
-	record: string;
-	token: string;
-}
+export type SsoDomainToken = SsoDomainVerificationToken;
 
 /** Mints (or re-mints) the DNS TXT token proving control of the provider's domain. */
 export async function requestSsoDomainVerification(
@@ -273,15 +300,10 @@ export async function requestSsoDomainVerification(
 	return defineAction({
 		input: providerIdInput,
 		run: async ({ input }) => {
-			const actor = await requireSsoAdmin();
+			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 
-			const res = await callAuth("/sso/request-domain-verification", { providerId: row.providerId });
-			const parsed = domainTokenResponse.safeParse(await res.json());
-			if (!parsed.success) throw new Error("Could not mint a verification token.");
-
-			// The plugin's record name is `_<tokenPrefix>-<providerId>` (RFC 8552 underscore-prefixed).
-			return { record: `_alethia-sso-${row.providerId}`, token: parsed.data.domainVerificationToken };
+			return portValue(await port.requestDomainVerification({ providerId: row.providerId }, portContext));
 		},
 	})(raw);
 }
@@ -293,10 +315,10 @@ export async function verifySsoDomain(
 	return defineAction({
 		input: providerIdInput,
 		run: async ({ input }) => {
-			const actor = await requireSsoAdmin();
+			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 
-			await callAuth("/sso/verify-domain", { providerId: row.providerId });
+			portValue(await port.verifyDomain({ providerId: row.providerId }, portContext));
 
 			emitAlertEventSafe(actor.orgId, "authz.sso.domain_verified", {
 				title: `SSO domain verified: ${row.domain}`,
@@ -312,23 +334,17 @@ export async function verifySsoDomain(
 	})(raw);
 }
 
-export interface SsoTestCheck {
-	id: string;
-	label: string;
-	ok: boolean;
-	detail: string;
-}
-export interface SsoTestResult {
-	ok: boolean;
-	checks: SsoTestCheck[];
-}
+/** One check of a connection test. */
+export type SsoTestCheck = SsoConnectionCheck;
+/** A connection test's result: whether every check passed, and each check. */
+export type SsoTestResult = SsoConnectionTestResult;
 
 /**
- * A REAL connection preflight.
+ * A REAL connection preflight, performed by the port inside ee/.
  *  - OIDC: fetch the issuer's discovery document and assert the endpoints + issuer match.
  *  - SAML: parse the signing certificate and assert it isn't expired, and the entryPoint is https.
  *
- * The OIDC fetch targets a TENANT-SUPPLIED url, so it goes through `safeFetch` (the repo's
+ * The OIDC fetch targets a TENANT-SUPPLIED url, so the port is handed `safeFetch` (the repo's
  * hardened SSRF sink: https-only, DNS-resolve-then-pin against rebinding, private/loopback/
  * link-local/metadata-IP rejection, per-hop redirect re-validation).
  */
@@ -336,87 +352,9 @@ export async function testSsoProvider(raw: z.input<typeof providerIdInput>): Pro
 	return defineAction({
 		input: providerIdInput,
 		run: async ({ input }) => {
-			const actor = await requireSsoAdmin();
+			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
-			return runConnectionTest(row);
+			return portValue(await port.test({ providerId: row.providerId }, portContext));
 		},
 	})(raw);
-}
-
-/** The checks {@link testSsoProvider} reports, for one owned provider row. */
-async function runConnectionTest(row: {
-	issuer: string;
-	oidcConfig: string | null;
-	samlConfig: string | null;
-}): Promise<SsoTestResult> {
-	const type = ssoProviderType(row.oidcConfig, row.samlConfig);
-	const checks: SsoTestCheck[] = [];
-
-	if (type === "oidc") {
-		const url = `${row.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`;
-		try {
-			const res = await safeFetch(url, { headers: { accept: "application/json" } });
-			checks.push({
-				id: "discovery",
-				label: "Discovery document",
-				ok: res.ok,
-				detail: res.ok ? `HTTP ${res.status}` : `HTTP ${res.status} from ${url}`,
-			});
-			if (res.ok) {
-				const parsed = discoveryDoc.safeParse(await res.json());
-				const doc = parsed.success ? parsed.data : {};
-				for (const [key, label] of [
-					["authorization_endpoint", "Authorization endpoint"],
-					["token_endpoint", "Token endpoint"],
-					["jwks_uri", "JWKS URI"],
-				] as const) {
-					const value = doc[key];
-					checks.push({ id: key, label, ok: Boolean(value), detail: value ?? "missing from the discovery document" });
-				}
-				const matches = doc.issuer?.replace(/\/$/, "") === row.issuer.replace(/\/$/, "");
-				checks.push({
-					id: "issuer",
-					label: "Issuer matches",
-					ok: matches,
-					detail: matches ? row.issuer : `document says "${doc.issuer ?? "—"}", provider says "${row.issuer}"`,
-				});
-			}
-		} catch (err) {
-			checks.push({
-				id: "discovery",
-				label: "Discovery document",
-				ok: false,
-				detail: err instanceof Error ? err.message : "request failed",
-			});
-		}
-	} else if (type === "saml") {
-		const saml = parseSsoConfig<SamlCfg>(row.samlConfig);
-		try {
-			const cert = new X509Certificate(samlCertPem(saml?.cert ?? ""));
-			const notAfter = new Date(cert.validTo);
-			const valid = notAfter.getTime() > Date.now();
-			checks.push({
-				id: "cert",
-				label: "Signing certificate",
-				ok: valid,
-				detail: valid
-					? `valid until ${notAfter.toISOString().slice(0, 10)}`
-					: `EXPIRED on ${notAfter.toISOString().slice(0, 10)}`,
-			});
-		} catch {
-			checks.push({ id: "cert", label: "Signing certificate", ok: false, detail: "could not be parsed" });
-		}
-		const entry = saml?.entryPoint ?? "";
-		const https = entry.startsWith("https://");
-		checks.push({ id: "entrypoint", label: "IdP sign-on URL", ok: https, detail: https ? entry : "must be an https:// URL" });
-	} else {
-		checks.push({
-			id: "config",
-			label: "Provider configuration",
-			ok: false,
-			detail: "neither an OIDC nor a SAML config is stored — re-register this provider",
-		});
-	}
-
-	return { ok: checks.every((c) => c.ok), checks };
 }

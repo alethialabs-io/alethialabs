@@ -16,7 +16,11 @@
 // after the end (a first deploy does not announce credits that ended weeks ago). A credit that another
 // credit of the same layer continues — a second gift queued behind it, whose window reaches past this
 // one's end — is owed no notice: the org's Pro does not end there. A deferral still pending at the
-// provider is owed none either: its time was never applied.
+// provider is owed none either: its time was never applied. And a granted or extended credit of an
+// org that has since KEPT PRO (#8019) is owed none: a Pro subscription now holds the org's plan, first
+// charged when the gift ends, so "Pro ends" would be false — the subscription supersedes the credit.
+// That is read from the billing row (a plan subscription in a live state), so a kept-Pro org whose
+// subscription is cancelled before the gift ends is owed its notices again.
 //
 // THE DROP TO HOBBY. A granted or extended credit lives on the org's own plan columns, which
 // `isManualGrantExpired` already reads as Hobby once the end has passed. The sweep also WRITES the row
@@ -121,6 +125,11 @@ async function dueCredits(notice: CreditNotice, source: PlanCreditSource, now: D
 		and n.provider_deferral <> 'pending'
 		and ((${planCredit.mode} in ('granted', 'extended') and n.mode in ('granted', 'extended'))
 			or (${planCredit.mode} = 'renewal_deferred' and n.mode = 'renewal_deferred')))`;
+	// Kept Pro (#8019): a live plan subscription on the org's row supersedes its own-layer credits.
+	const superseded = sql`${planCredit.mode} in ('granted', 'extended') and exists (select 1 from organization_billing b
+		where b.organization_id = ${planCredit.organizationId}
+		and (b.stripe_subscription_id is not null or b.paddle_subscription_id is not null)
+		and b.status in ('active', 'trialing', 'past_due'))`;
 	return getServiceDb()
 		.select()
 		.from(planCredit)
@@ -131,6 +140,7 @@ async function dueCredits(notice: CreditNotice, source: PlanCreditSource, now: D
 				lte(planCredit.endsAt, upTo),
 				ne(planCredit.providerDeferral, "pending"),
 				sql`not ${continued}`,
+				sql`not (${superseded})`,
 			),
 		)
 		.limit(NOTICE_BATCH);

@@ -1,12 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The plan → entitlements ladder: the single source of truth for "what paying
-// unlocks" (project 14-gtm-pricing). It is a PURE function with no I/O and no ee/
-// import, so it is safe to live in core and be called from both the community
-// fallback and the ee/ per-org resolution. The COMMERCIAL decision — which plan an
-// org is actually on, and whether its subscription is active — lives in ee/
-// (it reads the billing record / signed license); this only maps a known plan to flags.
+// What core knows about a plan, and nothing that decides what a plan unlocks.
+//
+// WHICH capability switches a plan turns on (the plan ladder) is an entitlement decision, so it
+// lives in ee/ (ee/src/entitlements/, per docs/legal/OPEN_CORE_FEATURE_PLACEMENT.md, decision 4),
+// and the console reaches it only through the enterprise seam (`getEnterprise()?.resolveEntitlements`).
+// Core keeps three things here:
+//   - the community baseline, which is what every organization holds when no enterprise module is
+//     loaded, and what the ee/ resolver answers for an organization with no plan in force;
+//   - each plan's metered allowances (`planQuotas`), which core's own hosted metering reads (the
+//     usage guard, the usage meter, the overage sweep) and which ee/ composes into its grant;
+//   - the billing-record lifecycle (is the subscription live, has a manual grant lapsed), which
+//     is a fact about the billing row, read by core's billing code as much as by ee/.
 
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
@@ -32,51 +38,33 @@ export const COMMUNITY_ENTITLEMENTS: Entitlements = {
 	},
 };
 
+/** A plan's metered allowances: the quota half of {@link Entitlements}. */
+export type PlanQuotas = Entitlements["quotas"];
+
 /**
- * The granular ladder (each tier is additive over the one below it):
- *  - community  → all off (single-tenant: own projects only)
- *  - team       → organizations (invite + collaborate) + alerting (policies/channels)
- *  - enterprise → + teams + custom roles + activity export + advanced (PDP) alerting + SSO/SAML
- *                 + the agent-policy toggles
- *
- * Adjusting what a tier grants is a one-line edit here.
+ * The metered allowances a plan includes while it is in force: concurrency, queue priority, the
+ * included managed-runner minutes and the activity retention. Read by core's hosted metering and
+ * composed by the ee/ plan ladder into the entitlements it grants; it decides no capability switch.
+ * Any plan this does not name gets the community baseline's allowances.
  */
-export function planEntitlements(plan: BillingPlan): Entitlements {
+export function planQuotas(plan: BillingPlan): PlanQuotas {
 	switch (plan) {
 		case "team":
 			return {
-				...COMMUNITY_ENTITLEMENTS,
-				organizations: true,
-				alerting: true,
-				byoRunners: true,
-				quotas: {
-					maxConcurrentJobs: 8,
-					priorityLevel: 10,
-					includedRunnerMinutes: 500,
-					activityRetentionDays: 30,
-				},
+				maxConcurrentJobs: 8,
+				priorityLevel: 10,
+				includedRunnerMinutes: 500,
+				activityRetentionDays: 30,
 			};
 		case "enterprise":
 			return {
-				organizations: true,
-				teams: true,
-				customRoles: true,
-				activityExport: true,
-				alerting: true,
-				advancedAlerting: true,
-				sso: true,
-				byoRunners: true,
-				managedPools: true,
-				agentPolicy: true,
-				quotas: {
-					maxConcurrentJobs: null,
-					priorityLevel: 30,
-					includedRunnerMinutes: 20_000,
-					activityRetentionDays: 365,
-				},
+				maxConcurrentJobs: null,
+				priorityLevel: 30,
+				includedRunnerMinutes: 20_000,
+				activityRetentionDays: 365,
 			};
 		default:
-			return COMMUNITY_ENTITLEMENTS;
+			return COMMUNITY_ENTITLEMENTS.quotas;
 	}
 }
 
@@ -166,15 +154,35 @@ export function isManualGrantExpired(
 }
 
 /**
- * Resolves a billing record (plan + status) to entitlements: the plan's grant when
- * the subscription is live, the community baseline otherwise. The one place that
- * ties "active subscription" to "unlocked features".
+ * The allowances a billing record's plan meters against: the plan's while its subscription is live,
+ * the community baseline's otherwise. The same in-force rule the ee/ ladder applies to the switches.
  */
-export function resolvePlanEntitlements(
-	plan: BillingPlan,
-	status: BillingStatus,
-): Entitlements {
-	return isBillingActive(status)
-		? planEntitlements(plan)
-		: COMMUNITY_ENTITLEMENTS;
+export function resolvePlanQuotas(plan: BillingPlan, status: BillingStatus): PlanQuotas {
+	return isBillingActive(status) ? planQuotas(plan) : COMMUNITY_ENTITLEMENTS.quotas;
+}
+
+/**
+ * An organization's plan as its billing record states it, and whether that plan is in force: a
+ * live subscription (after the Paddle past-due grace, {@link entitlementStatus}) on a grant that
+ * has not lapsed ({@link isManualGrantExpired}). It is a fact about the billing row, not a grant:
+ * what an in-force plan unlocks is the ee/ ladder's decision.
+ */
+export interface OrgPlanStanding {
+	plan: BillingPlan;
+	inForce: boolean;
+}
+
+/** The billing-row columns {@link planStanding} reads. */
+export type StandingFields = GraceFields &
+	PlanSubscriptionIds & { plan: BillingPlan; currentPeriodEnd: Date | null };
+
+/**
+ * A billing record's {@link OrgPlanStanding} at `now`. No record is the community plan, not in
+ * force. An off-provider grant past its term end is not in force (fail closed), and neither is a
+ * subscription that is not live.
+ */
+export function planStanding(row: StandingFields | null, now: Date = new Date()): OrgPlanStanding {
+	if (!row) return { plan: "community", inForce: false };
+	if (isManualGrantExpired(row, now)) return { plan: row.plan, inForce: false };
+	return { plan: row.plan, inForce: isBillingActive(entitlementStatus(row, now)) };
 }

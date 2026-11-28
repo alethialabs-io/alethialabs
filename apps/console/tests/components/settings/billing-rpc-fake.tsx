@@ -41,6 +41,7 @@ export const reads = {
 	projectResources: read(),
 	projectAi: read(),
 	projectOverTime: read(),
+	giftCredits: read(),
 };
 
 /** Puts every read back to "never answers" (the pending state). */
@@ -49,6 +50,8 @@ export function resetReads(): void {
 		fn.mockReset();
 		fn.mockImplementation(() => new Promise(() => {}));
 	}
+	// An organization with no gifts unless a test says otherwise (#8004).
+	reads.giftCredits.mockImplementation(async () => ({ credits: [], nextBefore: null }));
 }
 
 /** The fake transport: the router's shape, each procedure answering from `reads`. */
@@ -60,6 +63,12 @@ const fakeClient = {
 		transactions: (input: unknown) => reads.transactions(input),
 		planHistory: (input: unknown) => reads.planHistory(input),
 		liveAiPrices: (input: unknown) => reads.liveAiPrices(input),
+	},
+	// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance.
+	gifts: {
+		credits: (input: unknown) => reads.giftCredits(input),
+		passAllowance: async () => ({ eligible: false, plan: "community", month: "2026-11", allowance: 0, issued: 0, remaining: 0 }),
+		passes: async () => ({ passes: [], nextBefore: null }),
 	},
 	usage: {
 		org: (input: unknown) => reads.org(input),

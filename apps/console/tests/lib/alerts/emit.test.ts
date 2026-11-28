@@ -10,13 +10,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/alerts/rule-cache", () => ({ getEnabledRules: vi.fn() }));
-vi.mock("@/lib/billing/queries", () => ({ resolveOrgEntitlements: vi.fn() }));
+const resolveEntitlements = vi.fn();
+const getEnterprise = vi.fn();
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => getEnterprise() }));
+vi.mock("@/lib/billing/queries", () => ({ getOrgPlanStanding: vi.fn() }));
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 
 import { emitActionEvent, emitAlertEvent, emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getEnabledRules } from "@/lib/alerts/rule-cache";
-import { resolveOrgEntitlements } from "@/lib/billing/queries";
+import { getOrgPlanStanding } from "@/lib/billing/queries";
 import { dispatchDeliveries } from "@/lib/alerts/dispatch";
 import { getServiceDb } from "@/lib/db";
 
@@ -55,7 +58,8 @@ const rule = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(resolveOrgEntitlements).mockResolvedValue({ advancedAlerting: true } as never);
+	getEnterprise.mockReturnValue({ resolveEntitlements });
+	resolveEntitlements.mockResolvedValue({ advancedAlerting: true });
 });
 
 describe("emitAlertEvent — matching", () => {
@@ -84,7 +88,7 @@ describe("emitAlertEvent — matching", () => {
 describe("emitAlertEvent — authz.* open-core gate", () => {
 	it("suppresses PDP-sourced events without the advancedAlerting entitlement", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
-		vi.mocked(resolveOrgEntitlements).mockResolvedValue({ advancedAlerting: false } as never);
+		resolveEntitlements.mockResolvedValue({ advancedAlerting: false });
 		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(0);
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
@@ -94,6 +98,26 @@ describe("emitAlertEvent — authz.* open-core gate", () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
 		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(1);
+	});
+
+	// #8025: a licensed self-managed instance has no billing record. The seam's resolver answers from
+	// the licence; the billing record must not be what decides.
+	it("allows PDP events on a licensed instance whose billing record would refuse", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
+		resolveEntitlements.mockResolvedValue({ advancedAlerting: true });
+		vi.mocked(getOrgPlanStanding).mockResolvedValue({ plan: "community", inForce: false });
+		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(1);
+		expect(resolveEntitlements).toHaveBeenCalledWith("org-1");
+		expect(getOrgPlanStanding).not.toHaveBeenCalled();
+	});
+
+	it("suppresses PDP events in a community build (no ee/ loaded)", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
+		getEnterprise.mockReturnValue(null);
+		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(0);
+		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 });
 

@@ -7,7 +7,7 @@
 // and the manual credit note. The database is an in-memory store with one counter for both sources;
 // tests/integration/factura-manual.test.ts runs the real one.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
@@ -31,6 +31,15 @@ import {
 import { GROUND_EU_REVERSE_CHARGE, GROUND_OUTSIDE_SCOPE } from "@/lib/billing/factura/vat-treatment";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import { paidInvoice, USD_RATE } from "./fixtures";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
+// that instance unless it says otherwise.
+beforeEach(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 /** A row as the database would hold it. */
 function rowOf(id: string, insert: FacturaInsert): Factura {
@@ -387,6 +396,37 @@ describe("one series for both sources", () => {
 			"0000000004",
 		]);
 		expect(db.rows.map((r) => r.source)).toEqual(["stripe", "manual", "stripe", "manual"]);
+	});
+});
+
+describe("only Alethia's hosted instance is the supplier", () => {
+	it("refuses a manual фактура and its dry run on a self-managed instance, taking no number", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		const { db, manual } = memoryDb();
+		expect(await proposeManualFactura(paddleInput(), deps(manual))).toMatchObject({ ok: false, reason: "not_supplier" });
+		const out = await issueManualFactura(paddleInput(), deps(manual));
+		expect(out).toMatchObject({ ok: false, reason: "not_supplier" });
+		if (!out.ok) expect(out.detail).toContain("only Alethia's hosted instance issues фактури");
+		expect(db.last).toBe(0);
+		expect(db.rows).toHaveLength(0);
+	});
+
+	it("refuses a manual credit note on a self-managed instance, taking no number", async () => {
+		const m = memoryDb();
+		const issued = await issueManualFactura(paddleInput(), deps(m.manual));
+		expect(issued.ok).toBe(true);
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		const input = manualCreditNoteInputSchema.parse({
+			key: "paddle-market:2026-12:cn-self",
+			originalNumber: "0000000001",
+			amount: "1.00",
+			reason: "Корекция / Correction",
+			chargeableDate: "2027-01-02",
+		});
+		expect(await proposeManualCreditNote(input, deps(m.manual))).toMatchObject({ ok: false, reason: "not_supplier" });
+		expect(await issueManualCreditNote(input, deps(m.manual))).toMatchObject({ ok: false, reason: "not_supplier" });
+		expect(m.db.last).toBe(1);
+		expect(m.db.rows).toHaveLength(1);
 	});
 });
 

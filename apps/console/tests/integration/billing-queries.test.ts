@@ -11,15 +11,17 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { getServiceDb } from "@/lib/db";
 import { organization, organizationBilling } from "@/lib/db/schema";
-import { getOrgBilling, getOrgByStripeCustomer } from "@/lib/billing/queries";
+import { getOrgBilling, getOrgByStripeCustomer, getOrgPlanStanding } from "@/lib/billing/queries";
 import { describeIfDb } from "./db";
 
-// Three orgs: A has a live Team subscription, B has a canceled Enterprise row,
-// C exists but has NO billing row (→ getOrgBilling must return null).
+// Four orgs: A has a live Team subscription, B has a canceled Enterprise row,
+// C exists but has NO billing row (→ getOrgBilling must return null), and D has an off-provider
+// Enterprise grant marked active whose term ended (→ its plan is not in force).
 const ORG_A = randomUUID();
 const ORG_B = randomUUID();
 const ORG_C = randomUUID();
-const ORG_IDS = [ORG_A, ORG_B, ORG_C];
+const ORG_D = randomUUID();
+const ORG_IDS = [ORG_A, ORG_B, ORG_C, ORG_D];
 
 const STRIPE_CUSTOMER_A = `cus_test_${ORG_A.slice(0, 8)}`;
 const STRIPE_SUB_A = `sub_test_${ORG_A.slice(0, 8)}`;
@@ -33,6 +35,7 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 			{ id: ORG_A, name: `it-bill-a-${ORG_A.slice(0, 6)}` },
 			{ id: ORG_B, name: `it-bill-b-${ORG_B.slice(0, 6)}` },
 			{ id: ORG_C, name: `it-bill-c-${ORG_C.slice(0, 6)}` },
+			{ id: ORG_D, name: `it-bill-d-${ORG_D.slice(0, 6)}` },
 		]);
 		await db.insert(organizationBilling).values([
 			{
@@ -50,6 +53,12 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 				status: "canceled",
 			},
 			// ORG_C deliberately has no billing row.
+			{
+				organizationId: ORG_D,
+				plan: "enterprise",
+				status: "active",
+				currentPeriodEnd: new Date("2020-01-01T00:00:00Z"),
+			},
 		]);
 	});
 
@@ -109,5 +118,16 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 
 	it("getOrgByStripeCustomer returns null for an unknown customer id", async () => {
 		expect(await getOrgByStripeCustomer(`cus_nope_${randomUUID()}`)).toBeNull();
+	});
+
+	// #7974: the billing fact the ee/ plan ladder decides from.
+	it("getOrgPlanStanding: a live subscription is in force", async () => {
+		expect(await getOrgPlanStanding(ORG_A)).toEqual({ plan: "team", inForce: true });
+	});
+
+	it("getOrgPlanStanding: a canceled plan, a lapsed grant and no row are not in force", async () => {
+		expect(await getOrgPlanStanding(ORG_B)).toEqual({ plan: "enterprise", inForce: false });
+		expect(await getOrgPlanStanding(ORG_D)).toEqual({ plan: "enterprise", inForce: false });
+		expect(await getOrgPlanStanding(ORG_C)).toEqual({ plan: "community", inForce: false });
 	});
 });

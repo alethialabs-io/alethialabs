@@ -196,10 +196,10 @@ are deterministic. Model: `tests/lib/billing/usage.test.ts`, `tests/filters/rang
 
 ```ts
 import { describe, expect, it } from "vitest";
-import { resolvePlanEntitlements } from "@/lib/billing/plan";
+import { resolvePlanQuotas } from "@/lib/billing/plan";
 
-it("falls back to community when the subscription isn't live", () => {
-  expect(resolvePlanEntitlements("team", "canceled").organizations).toBe(false);
+it("falls back to the community allowances when the subscription isn't live", () => {
+  expect(resolvePlanQuotas("team", "canceled").includedRunnerMinutes).toBe(200);
 });
 ```
 

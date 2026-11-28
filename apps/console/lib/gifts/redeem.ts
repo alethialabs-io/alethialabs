@@ -6,7 +6,8 @@
 // organization — a signed-in person in a browser session, an owner or admin of the active
 // organization; this file decides whether the code may be spent there and spends it.
 //
-// KIND REFUSALS LEAVE THE CODE UNSPENT: an org on Enterprise (gifts and passes are Pro only), a pass
+// KIND REFUSALS LEAVE THE CODE UNSPENT: an org on Enterprise (gifts and passes are Pro only), an org
+// that already pays for Pro (until the provider can defer its renewal, #8018), a pass
 // for an org whose gift is running, and every check below throw inside the transaction, so the code
 // is still redeemable — by another org, or later.
 //
@@ -31,9 +32,10 @@
 //       – only by a person whose email is verified, since the email is what makes them one person.
 //
 // After the transaction, a credit that needs a provider-side deferral asks for it
-// (lib/gifts/provider-deferral.ts); today that refuses, and the pending state is recorded.
+// (lib/gifts/provider-deferral.ts). Unreachable while `PROVIDER_DEFERRAL_AVAILABLE` is false: the
+// decision refuses a paid-Pro org first, so no `renewal_deferred` credit is made.
 
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, or } from "drizzle-orm";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb, type Tx } from "@/lib/db";
 import {
@@ -69,6 +71,7 @@ export type RedeemRefusal =
 	| "email_unverified"
 	| "open_ended_plan"
 	| "org_on_enterprise"
+	| "org_pays_for_pro"
 	| "org_has_gift"
 	| "billing_conflict";
 
@@ -107,7 +110,8 @@ class Refused extends Error {
 
 /**
  * Whether any of `orgIds` has ever had a PAID subscription: a mirrored invoice (one is recorded only
- * once money moved), a paid or completed Paddle transaction, or a plan or AI subscription on its row
+ * once money moved), a paid or completed Paddle transaction that moved money (a kept-Pro checkout's
+ * trial transaction completes at zero, #8019, and is not a payment), or a plan or AI subscription on its row
  * in a state that bills (`active` or `past_due` — a trial has not paid). A gift or an Early Access
  * grant is none of these, so neither counts as paid.
  */
@@ -120,7 +124,11 @@ export async function anyOrgHasEverPaid(tx: Tx, orgIds: readonly string[]): Prom
 		.select({ id: paddleTransaction.id })
 		.from(paddleTransaction)
 		.where(
-			and(inArray(paddleTransaction.organizationId, ids), inArray(paddleTransaction.status, ["paid", "completed"])),
+			and(
+				inArray(paddleTransaction.organizationId, ids),
+				inArray(paddleTransaction.status, ["paid", "completed"]),
+				gt(paddleTransaction.totalMinor, 0),
+			),
 		)
 		.limit(1);
 	if (txn) return true;

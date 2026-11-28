@@ -25,16 +25,18 @@ connect, OAuth with CIMD, list tools, a read call, `request_apply`, `wait_for_jo
 
 | Client | Version | Connect | OAuth (CIMD) | List tools | Read call | `request_apply` | `wait_for_job` |
 |---|---|---|---|---|---|---|---|
-| Claude Code | | | | | | | |
+| Claude Code | 2.1.332 (Claude Code) (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2026-07-28 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
 | claude.ai / Claude Desktop | | | | | | | |
 | Cursor | | | | | | | |
 | VS Code Copilot | | | | | | | |
-| Codex CLI | | | | | | | |
+| Codex CLI | codex-cli 0.154.0 (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2025-06-18 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
 | Windsurf | | | | | | | |
-| Gemini CLI | | | | | | | |
+| Gemini CLI | 0.71.1 (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2025-11-25 | not tested: the script's relay sends a bearer | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | n/a: request_apply was not called |
 
 <!-- mcp-matrix:begin -->
-No scripted run is recorded yet.
+The Claude Code, Codex CLI, Gemini CLI rows above came from `pnpm mcp:matrix` against `https://alethialabs.io/api/mcp` on 2026-11-28 (UTC), not from a hand run.
+Each cell is what the server answered on the wire, read by the script's relay, not the model's
+account of it. The JSON record of the run is kept outside the repo.
 <!-- mcp-matrix:end -->
 
 **Three rows are scripted.** `pnpm mcp:matrix` (`scripts/mcp-matrix.mjs`) runs Claude Code
@@ -44,6 +46,19 @@ same fixed sequence: list the tools, call `list_resources` for the projects, cal
 for a plan of a named project, and call `wait_for_job` when that returns an id. A refusal from
 `request_apply` is a valid result and is recorded as `refused`. A client that is not installed is
 skipped, and the note says so.
+
+Two clients need more than the server's URL:
+
+- **Codex CLI** 0.154 defers every MCP tool. No tool of the server is in the model's tool list, and
+  the model can reach one only from JavaScript inside Codex's `exec` tool. Told to use only that
+  server, the model often reported that the server had no tools, although `tools/list` had
+  succeeded on the wire. The script sets `features.code_mode.direct_only_tool_namespaces` to
+  `["mcp__alethia"]`, which puts the server's tools in the model's tool list.
+- **Gemini CLI** 0.71 reads the server from a workspace `.gemini/settings.json` in the run's
+  temporary directory. Its model needs its own credentials. Set `GEMINI_API_KEY` to run it. Without
+  credentials, Gemini CLI asks to open a browser sign-in. The script stops the run at that prompt
+  and records "model auth unavailable". It then runs `gemini mcp list`, which connects to the server
+  without the model. So the connect cell is still Gemini's own handshake, but no tools are listed.
 
 The cells come from the wire, not from the model's account of the run. Each client connects to a
 relay that the script starts on `127.0.0.1` under a random path. The relay forwards each request to
@@ -151,7 +166,8 @@ use CIMD, it gets a pre-registered client id.*
 
 The rule has been applied for the remote endpoint. Codex CLI 0.154 negotiated 2025-06-18 against
 production, and its model saw no Alethia tools. So the route now serves both eras (#7982), the
-change this section used to describe as the fallback.
+change this section used to describe as the fallback. The missing tools had a second cause, in the
+client: Codex defers MCP tools, so its model does not see them in its tool list (#8041, above).
 
 The tests above settle these points:
 
