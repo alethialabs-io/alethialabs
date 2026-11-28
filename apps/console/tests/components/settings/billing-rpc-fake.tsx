@@ -61,6 +61,12 @@ const fakeClient = {
 		planHistory: (input: unknown) => reads.planHistory(input),
 		liveAiPrices: (input: unknown) => reads.liveAiPrices(input),
 	},
+	// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance.
+	gifts: {
+		credits: async () => ({ credits: [], nextBefore: null }),
+		passAllowance: async () => ({ eligible: false, plan: "community", month: "2026-11", allowance: 0, issued: 0, remaining: 0 }),
+		passes: async () => ({ passes: [], nextBefore: null }),
+	},
 	usage: {
 		org: (input: unknown) => reads.org(input),
 		resources: (input: unknown) => reads.resources(input),

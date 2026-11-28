@@ -14,6 +14,7 @@ import { clustersRouter } from "@/lib/rpc/procedures/clusters";
 import { connectorsRouter } from "@/lib/rpc/procedures/connectors";
 import { environmentsRouter } from "@/lib/rpc/procedures/environments";
 import { evidenceRouter } from "@/lib/rpc/procedures/evidence";
+import { giftsRouter } from "@/lib/rpc/procedures/gifts";
 import { jobsRouter } from "@/lib/rpc/procedures/jobs";
 import { membersRouter } from "@/lib/rpc/procedures/members";
 import { overviewRouter } from "@/lib/rpc/procedures/overview";
@@ -41,6 +42,7 @@ export const router = {
 	connectors: connectorsRouter,
 	environments: environmentsRouter,
 	evidence: evidenceRouter,
+	gifts: giftsRouter,
 	jobs: jobsRouter,
 	members: membersRouter,
 	overview: overviewRouter,
