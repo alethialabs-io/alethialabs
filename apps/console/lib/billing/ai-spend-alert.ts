@@ -5,6 +5,7 @@ import "server-only";
 import { aiTierSpec, resolveAiPlan } from "@/lib/billing/ai-plan";
 import { sumCredits } from "@/lib/billing/ai-quota";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { phantomUsage } from "@/lib/test-org/usage-offset";
 
 // AI spend-threshold alerting — the smallest useful version of deliverable 3's spend alerts.
 // Called fire-and-forget from the metering chokepoint (recordAiUsage) after an included AI
@@ -53,7 +54,13 @@ export async function checkAiSpendThreshold(orgId: string): Promise<void> {
 
 	const now = Date.now();
 	const weekStart = weekBucketStart(now);
-	const used = await sumCredits(orgId, "included", weekStart);
+	// A test organization's usage preset (#7985) counts toward the alert exactly as it counts toward
+	// the guard, so the alert a real customer would get at 80% fires for the preset too.
+	const [spent, phantom] = await Promise.all([
+		sumCredits(orgId, "included", weekStart),
+		phantomUsage(orgId),
+	]);
+	const used = spent + phantom.aiWeeklyCredits;
 	const pct = used / spec.weeklyCredits;
 
 	// The highest threshold this spend has crossed (thresholds are ascending).

@@ -18,6 +18,7 @@ import { serverOrpc } from "@/lib/rpc/server";
 import { AppShell } from "@/components/shell/app-shell";
 import { shellEditionOf } from "@/components/shell/shell-edition";
 import { UpgradeSheetProvider } from "@/components/org/upgrade-sheet-provider";
+import { StaffTestOrgToolbar } from "@/components/test-org/staff-test-org-toolbar";
 
 /**
  * Whether a cached query is one of the shell reads this layout prefetched, and settled. The server
@@ -118,6 +119,8 @@ export default async function OrgLayout({
 			<UpgradeSheetProvider>
 				<AppShell edition={edition} selfRunners={selfRunners} pageOrgId={pageOrgId}>
 					{children}
+					{/* Platform staff on a flagged test organization only (#7985); nothing otherwise. */}
+					<StaffTestOrgToolbar orgId={orgId} />
 				</AppShell>
 			</UpgradeSheetProvider>
 		</HydrationBoundary>

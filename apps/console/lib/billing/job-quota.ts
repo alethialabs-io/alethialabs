@@ -37,6 +37,7 @@ import { getOrgBilling } from "@/lib/billing/queries";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { getServiceDb } from "@/lib/db";
 import { jobs, type ProvisionJobType } from "@/lib/db/schema";
+import { phantomUsage } from "@/lib/test-org/usage-offset";
 
 /** Job types a user may enqueue without them counting toward the daily quota (#5313). */
 export const QUOTA_EXEMPT_JOB_TYPES: readonly ProvisionJobType[] = ["MINT_KUBECONFIG"];
@@ -93,6 +94,8 @@ export async function assertJobQuotaAllowed(orgId: string): Promise<void> {
 		return;
 	}
 
+	// A test organization's usage preset (#7985) adds to the count; zero for every real org.
+	used += (await phantomUsage(orgId)).dailyJobs;
 	if (used < cap) return;
 
 	throw new UsageLimitError(

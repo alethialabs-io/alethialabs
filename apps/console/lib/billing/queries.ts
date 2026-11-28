@@ -99,7 +99,7 @@ export function toValidDate(v: unknown): Date | null {
  * row naming another live one (#5514). Entitlements then resolve from the new plan + status on
  * the next request (no cache to invalidate — getActiveScope reads it fresh).
  */
-export async function upsertOrgBilling(input: BillingUpsert): Promise<void> {
+export async function upsertOrgBilling(input: BillingUpsert, tx?: Tx): Promise<void> {
 	const now = new Date();
 	const values: OrganizationBillingInsert = {
 		organizationId: input.organizationId,
@@ -114,7 +114,7 @@ export async function upsertOrgBilling(input: BillingUpsert): Promise<void> {
 		currentPeriodEnd: toValidDate(input.currentPeriodEnd),
 		updatedAt: now,
 	};
-	await getServiceDb()
+	await (tx ?? getServiceDb())
 		.insert(organizationBilling)
 		.values(values)
 		.onConflictDoUpdate({
