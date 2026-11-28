@@ -6,8 +6,10 @@
 // The one-time codes (lib/gifts/codes.ts): shape, the typed-back normaliser, the keyed hash, and the
 // once-per-person key.
 
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { codeHash, generateCode, parseCode, personKey } from "@/lib/gifts/codes";
+import { normaliseTrialEmail } from "@/lib/billing/trial/ceilings";
+import { codeHash, generateCode, normalisePersonEmail, parseCode, personKey, personKeys } from "@/lib/gifts/codes";
 
 const SECRET = "test-secret-at-least-32-characters-long";
 
@@ -62,5 +64,56 @@ describe("personKey", () => {
 	it("is null for something that is not an address", () => {
 		expect(personKey("not-an-address", SECRET)).toBeNull();
 		expect(personKey(null, SECRET)).toBeNull();
+	});
+
+	it("is one key for every spelling Gmail delivers to one mailbox (#8084)", () => {
+		const key = personKey("ana.bell@gmail.com", SECRET);
+		for (const spelling of ["anabell@gmail.com", "A.N.A.Bell@Gmail.com", "ana.bell+promo@googlemail.com", "anabell@googlemail.com"]) {
+			expect(personKey(spelling, SECRET)).toBe(key);
+		}
+		expect(personKey("ana.bel@gmail.com", SECRET)).not.toBe(key);
+	});
+
+	it("keeps dots for every other domain", () => {
+		expect(personKey("ana.bell@example.com", SECRET)).not.toBe(personKey("anabell@example.com", SECRET));
+		// A domain that merely ends in gmail.com is not Gmail.
+		expect(personKey("ana.bell@notgmail.com", SECRET)).not.toBe(personKey("anabell@notgmail.com", SECRET));
+	});
+});
+
+describe("normalisePersonEmail", () => {
+	it("is the trial normalisation, plus Gmail's dots and domain", () => {
+		expect(normalisePersonEmail(" Ana.Bell+x@GoogleMail.com ")).toBe("anabell@gmail.com");
+		expect(normalisePersonEmail("ana.bell@example.com")).toBe("ana.bell@example.com");
+		expect(normalisePersonEmail("ana.bell@example.com")).toBe(normaliseTrialEmail("ana.bell@example.com"));
+	});
+
+	it("is null for a Gmail local part of dots only, and for what is not an address", () => {
+		expect(normalisePersonEmail("...@gmail.com")).toBeNull();
+		expect(normalisePersonEmail("not-an-address")).toBeNull();
+		expect(normalisePersonEmail(undefined)).toBeNull();
+	});
+});
+
+describe("personKeys", () => {
+	it("is only the current key when the older normalisation gives the same address", () => {
+		expect(personKeys("ana@example.com", SECRET)).toEqual({
+			current: personKey("ana@example.com", SECRET),
+			all: [personKey("ana@example.com", SECRET)],
+		});
+		expect(personKeys("anabell@gmail.com", SECRET)?.all).toHaveLength(1);
+	});
+
+	it("adds the key a redemption before #8084 was recorded under, for a Gmail spelling that changed", () => {
+		const keys = personKeys("Ana.Bell@googlemail.com", SECRET);
+		expect(keys?.current).toBe(personKey("anabell@gmail.com", SECRET));
+		// The pre-#8084 key: the old normaliser (lower-cased, +suffix dropped), same purpose prefix.
+		const legacy = createHmac("sha256", SECRET).update("guest-pass-person|ana.bell@googlemail.com").digest("hex").slice(0, 32);
+		expect(keys?.all).toEqual([keys?.current, legacy]);
+	});
+
+	it("is null exactly when personKey is", () => {
+		expect(personKeys("not-an-address", SECRET)).toBeNull();
+		expect(personKeys("...@gmail.com", SECRET)).toBeNull();
 	});
 });
