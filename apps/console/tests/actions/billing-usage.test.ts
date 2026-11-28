@@ -3,7 +3,7 @@
 
 // Mocked-boundary tests for the Usage server actions: we stub the data layer (DB queries, the
 // AI-credit ledger, billing record, actor) and assert the action's ORCHESTRATION + BRANCHING —
-// the plan/entitlement math (resolvePlanEntitlements) and the usage math (computeUsage) run for
+// the plan allowance math (resolvePlanQuotas) and the usage math (computeUsage) run for
 // real. The real SQL is covered separately by the integration suite. `ai-quota` and
 // `usage-counts` import `server-only` (throws under Vitest); mocking them cuts that import.
 

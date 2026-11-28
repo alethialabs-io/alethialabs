@@ -14,7 +14,7 @@ import type { SignedReceipt } from "@/types/jsonb.types";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/alerts/rule-cache", () => ({ getEnabledRules: vi.fn() }));
-vi.mock("@/lib/billing/queries", () => ({ resolveOrgEntitlements: vi.fn() }));
+vi.mock("@/lib/billing/queries", () => ({ getOrgPlanStanding: vi.fn() }));
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/enterprise", () => ({ getEnterprise: vi.fn() }));

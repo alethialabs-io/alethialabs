@@ -3,10 +3,9 @@
 
 // #7016 — the team-creation gate reads the entitlements it is handed.
 //
-// `canOrgCreateTeams(orgId)` answers from the organization's billing record: that is the hosted
-// path, and its answer is the same as before the resolver became a parameter.
 // `canOrgCreateTeams(orgId, resolve)` answers from `resolve`, which the enterprise module supplies:
-// the instance licence when one grants, the billing record otherwise. The four cells below are
+// the instance licence when one grants, the organization's plan otherwise. Since #7974 there is no
+// default resolver: what a plan unlocks is decided in ee/, so core has none of its own. The four cells below are
 // hosted with a plan, hosted without, self-managed under a licence with no billing record, and
 // self-managed with no licence.
 //
@@ -19,17 +18,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Entitlements } from "@/lib/authz/types";
 
-/** What the mocked billing module answers in the case under test. */
+/** What the plan half of the stand-in resolver answers in the case under test. */
 const billing = vi.hoisted(() => ({
-	resolveOrgEntitlements: vi.fn<(orgId: string) => Promise<unknown>>(),
-	getOrgBilling: vi.fn<(orgId: string) => Promise<unknown>>(),
+	planEntitlements: vi.fn<(orgId: string) => Promise<unknown>>(),
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/billing/queries", () => ({
-	resolveOrgEntitlements: billing.resolveOrgEntitlements,
-	getOrgBilling: billing.getOrgBilling,
-}));
+vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: vi.fn() }));
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: () => true }));
 
 import { canOrgCreateTeams } from "@/lib/billing/collaboration";
@@ -76,12 +71,12 @@ const TEAM_PLAN: Entitlements = { ...NO_PLAN, organizations: true, alerting: tru
 
 /**
  * A resolver with the enterprise module's shape: what the instance licence grants when it grants,
- * and the organization's billing record otherwise.
+ * and the organization's plan otherwise.
  */
 function licenseAwareResolver(licensed: Entitlements | null) {
 	return async (orgId: string): Promise<Entitlements> => {
 		if (licensed !== null) return licensed;
-		const fromBilling: unknown = await billing.resolveOrgEntitlements(orgId);
+		const fromBilling: unknown = await billing.planEntitlements(orgId);
 		return isEntitlements(fromBilling) ? fromBilling : NO_PLAN;
 	};
 }
@@ -92,60 +87,36 @@ function isEntitlements(value: unknown): value is Entitlements {
 }
 
 beforeEach(() => {
-	billing.resolveOrgEntitlements.mockReset();
-	billing.getOrgBilling.mockReset();
-});
-
-describe("canOrgCreateTeams — from the billing record (the default)", () => {
-	it("allows an organization whose plan carries teams", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
-		expect(await canOrgCreateTeams(ORG)).toBe(true);
-		expect(billing.resolveOrgEntitlements).toHaveBeenCalledWith(ORG);
-	});
-
-	it("refuses an organization with no billing record", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
-		expect(await canOrgCreateTeams(ORG)).toBe(false);
-	});
-
-	it("refuses an organization on a paid plan that does not carry teams", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(TEAM_PLAN);
-		expect(await canOrgCreateTeams(ORG)).toBe(false);
-	});
-
-	it("does not answer when the billing record cannot be read", async () => {
-		billing.resolveOrgEntitlements.mockRejectedValue(new Error("billing read failed"));
-		await expect(canOrgCreateTeams(ORG)).rejects.toThrow("billing read failed");
-	});
+	billing.planEntitlements.mockReset();
 });
 
 describe("canOrgCreateTeams — from the resolver the enterprise module passes", () => {
 	it("hosted, plan carries teams: allowed, from the billing record", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+		billing.planEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
 		expect(await canOrgCreateTeams(ORG, licenseAwareResolver(null))).toBe(true);
-		expect(billing.resolveOrgEntitlements).toHaveBeenCalledTimes(1);
+		expect(billing.planEntitlements).toHaveBeenCalledTimes(1);
 	});
 
 	it("hosted, no plan: refused", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		billing.planEntitlements.mockResolvedValue(NO_PLAN);
 		expect(await canOrgCreateTeams(ORG, licenseAwareResolver(null))).toBe(false);
 	});
 
 	it("self-managed, licensed, no billing record: allowed, and the billing record is not read", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		billing.planEntitlements.mockResolvedValue(NO_PLAN);
 		expect(await canOrgCreateTeams(ORG, licenseAwareResolver(ENTERPRISE_PLAN))).toBe(true);
-		expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(billing.planEntitlements).not.toHaveBeenCalled();
 	});
 
 	it("self-managed, unlicensed, no billing record: refused", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		billing.planEntitlements.mockResolvedValue(NO_PLAN);
 		expect(await canOrgCreateTeams(ORG, licenseAwareResolver(null))).toBe(false);
 	});
 
 	it("a licence that does not name teams: refused, whatever the billing record says", async () => {
-		billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+		billing.planEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
 		expect(await canOrgCreateTeams(ORG, licenseAwareResolver(TEAM_PLAN))).toBe(false);
-		expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(billing.planEntitlements).not.toHaveBeenCalled();
 	});
 
 	it("asks the resolver for the organization it was given", async () => {

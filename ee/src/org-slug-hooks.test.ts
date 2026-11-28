@@ -189,7 +189,7 @@ function stubCore(
     syncOrgSeats: vi.fn(async () => undefined),
     emitAlertEvent: vi.fn(),
     recordActivity: vi.fn(),
-    resolveOrgEntitlements: vi.fn(),
+    plans: { community: {}, quotas: vi.fn(), standing: vi.fn() },
     newOrgSetup,
     isOrgMember,
     roleChangeOwnerRefusal,
