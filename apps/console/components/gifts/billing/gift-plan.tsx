@@ -4,7 +4,7 @@
 
 // The plan card while a gift or guest pass holds the plan (#8004, gift-design SPEC §2.4): the GIFT or
 // GUEST PASS badge and its end date, "No charge", a gift queued behind it, and the renewal credit a
-// paying organization received. Read from `listPlanCredits`, which only billing readers may call; a
+// paying organization received. Read from `gifts.credits` (lib/rpc/procedures/gifts.ts), which only billing readers may call; a
 // member without the billing permission sees the ordinary card.
 //
 // "KEEP PRO" IS DISABLED, WITH ITS REASON. The design's sheet adds a payment method now and charges at
@@ -13,13 +13,12 @@
 // After the end the organization is on Hobby and "Restore Pro" is the ordinary upgrade.
 
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "next/navigation";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { StatusBadge } from "@repo/ui/status-badge";
-import { listPlanCredits } from "@/app/server/actions/gifts";
 import type { OrgCreditView } from "@/lib/gifts/read";
 import { NOTICE, noticeDay } from "@/components/gifts/banners/gift-notice-copy";
+import { orpc } from "@/lib/rpc/client";
 
 /** What the plan card shows about gifted time. */
 export interface GiftPlanState {
@@ -51,12 +50,7 @@ export function giftPlanState(credits: readonly OrgCreditView[], now: Date = new
 
 /** The organization's gift state, for a viewer who may read billing (`enabled`). */
 export function useGiftPlan(enabled: boolean): GiftPlanState | null {
-	const params = useParams<{ org: string }>();
-	const credits = useQuery({
-		queryKey: ["gifts", params.org, "plan-credits"],
-		queryFn: () => listPlanCredits({ limit: 20 }),
-		enabled,
-	});
+	const credits = useQuery(orpc.gifts.credits.queryOptions({ input: { limit: 20 }, enabled }));
 	if (!enabled || !credits.data) return null;
 	return giftPlanState(credits.data.credits);
 }

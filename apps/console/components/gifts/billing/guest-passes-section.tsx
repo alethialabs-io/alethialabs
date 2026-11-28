@@ -16,7 +16,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -33,17 +32,13 @@ import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
-import { getGuestPassAllowance, issueGuestPassCode, listGuestPassCodes, revokeGuestPassCode } from "@/app/server/actions/gifts";
+import { issueGuestPassCode, revokeGuestPassCode } from "@/app/server/actions/gifts";
 import { emailGuestPass } from "@/app/server/actions/guest-pass-email";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
 import { SettingsSection } from "@/components/settings/settings-ui";
+import { orpc } from "@/lib/rpc/client";
 import { PASSES, passDay, passRows, type PassRow, refusalSentence } from "./guest-passes-model";
-
-/** The query keys this section reads, per organization. */
-function keys(org: string) {
-	return { allowance: ["gifts", org, "guest-pass-allowance"], passes: ["gifts", org, "guest-passes"] } as const;
-}
 
 /** The StatusBadge for a row. */
 function RowStatus({ row }: { row: PassRow }) {
@@ -64,11 +59,9 @@ function RowStatus({ row }: { row: PassRow }) {
  * because checkout cannot start a subscription under one (see gift-plan.tsx).
  */
 export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; onUpgrade: (() => void) | null }) {
-	const params = useParams<{ org: string }>();
-	const k = keys(params.org);
 	const queryClient = useQueryClient();
-	const allowance = useQuery({ queryKey: k.allowance, queryFn: () => getGuestPassAllowance() });
-	const passes = useQuery({ queryKey: k.passes, queryFn: () => listGuestPassCodes({ limit: 50 }) });
+	const allowance = useQuery(orpc.gifts.passAllowance.queryOptions());
+	const passes = useQuery(orpc.gifts.passes.queryOptions({ input: { limit: 50 } }));
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const [manualLink, setManualLink] = useState<{ url: string; until: string } | null>(null);
 	const [emailing, setEmailing] = useState(false);
@@ -76,7 +69,11 @@ export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; o
 	const [issuingRow, setIssuingRow] = useState<string | null>(null);
 
 	/** Re-reads the allowance and the list after a pass was given or cancelled. */
-	const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: k.allowance }), queryClient.invalidateQueries({ queryKey: k.passes })]);
+	const refresh = () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: orpc.gifts.passAllowance.key() }),
+			queryClient.invalidateQueries({ queryKey: orpc.gifts.passes.key() }),
+		]);
 
 	const issue = useMutation({
 		mutationFn: () => issueGuestPassCode(),
