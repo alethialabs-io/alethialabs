@@ -35,10 +35,15 @@ function fakeClient(respond: (req: PaddleRequest) => unknown): { client: PaddleC
 }
 
 /** A Paddle subscription entity carrying one line. */
-function sub(priceId: string, quantity = 1, scheduled: { action: string; effective_at: string } | null = null) {
+function sub(
+	priceId: string,
+	quantity = 1,
+	scheduled: { action: string; effective_at: string } | null = null,
+	status = "active",
+) {
 	return {
 		id: "sub_01",
-		status: "active",
+		status,
 		items: [{ quantity, price: { id: priceId } }],
 		scheduled_change: scheduled,
 		current_billing_period: { starts_at: "2026-11-01T00:00:00Z", ends_at: "2026-12-01T00:00:00Z" },
@@ -55,6 +60,19 @@ describe("prorationModeFor", () => {
 		expect(prorationModeFor({ rank: 1, quantity: 5 }, { rank: 1, quantity: 2 })).toBe("prorated_next_billing_period");
 		// A higher plan with fewer seats is still an upgrade: the rank decides first.
 		expect(prorationModeFor({ rank: 1, quantity: 9 }, { rank: 2, quantity: 1 })).toBe("prorated_immediately");
+	});
+
+	it("never bills a change on a subscription in trial, in either direction", () => {
+		expect(prorationModeFor({ rank: 1, quantity: 1 }, { rank: 2, quantity: 1 }, "trialing")).toBe("do_not_bill");
+		expect(prorationModeFor({ rank: 2, quantity: 1 }, { rank: 1, quantity: 1 }, "trialing")).toBe("do_not_bill");
+		expect(prorationModeFor({ rank: 1, quantity: 2 }, { rank: 1, quantity: 5 }, "trialing")).toBe("do_not_bill");
+	});
+
+	it("keeps the upgrade and downgrade rule for every status that is not a trial", () => {
+		for (const status of ["active", "past_due", "paused", undefined]) {
+			expect(prorationModeFor({ rank: 1, quantity: 1 }, { rank: 2, quantity: 1 }, status)).toBe("prorated_immediately");
+			expect(prorationModeFor({ rank: 2, quantity: 1 }, { rank: 1, quantity: 1 }, status)).toBe("prorated_next_billing_period");
+		}
 	});
 });
 
@@ -80,6 +98,28 @@ describe("changePaddleSubscriptionPlan", () => {
 		expect(seats.calls.at(-1)?.body).toEqual({
 			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
 			proration_billing_mode: "prorated_next_billing_period",
+		});
+	});
+
+	it("sends do_not_bill for an upgrade and a downgrade while the subscription is trialing (#8034's kept Pro)", async () => {
+		const up = fakeClient((req) =>
+			req.method === "GET" ? sub(PRICE_TEAM, 1, null, "trialing") : sub(PRICE_ENTERPRISE, 1, null, "trialing"),
+		);
+		const upgraded = await changePaddleSubscriptionPlan(up.client, "sub_01", { kind: "plan", plan: "enterprise" }, config);
+		expect(upgraded.proration).toBe("do_not_bill");
+		expect(up.calls.at(-1)).toEqual({
+			method: "PATCH",
+			path: "/subscriptions/sub_01",
+			body: { items: [{ price_id: PRICE_ENTERPRISE, quantity: 1 }], proration_billing_mode: "do_not_bill" },
+		});
+		const down = fakeClient((req) =>
+			req.method === "GET" ? sub(PRICE_TEAM, 5, null, "trialing") : sub(PRICE_TEAM, 2, null, "trialing"),
+		);
+		const fewer = await changePaddleSubscriptionPlan(down.client, "sub_01", { kind: "plan", plan: "team", seats: 2 }, config);
+		expect(fewer.proration).toBe("do_not_bill");
+		expect(down.calls.at(-1)?.body).toEqual({
+			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
+			proration_billing_mode: "do_not_bill",
 		});
 	});
 
