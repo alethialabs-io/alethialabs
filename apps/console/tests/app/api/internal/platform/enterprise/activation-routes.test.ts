@@ -135,7 +135,7 @@ describe("POST /order-forms", () => {
 	/** An upload of `bytes`. */
 	function uploadOf(bytes: Uint8Array): Request {
 		const form = new FormData();
-		form.set("file", new Blob([bytes]), "form.pdf");
+		form.set("file", new Blob([new Uint8Array(bytes)]), "form.pdf");
 		return new Request("http://localhost/api/internal/platform/enterprise/order-forms", {
 			method: "POST",
 			headers: { authorization: "Bearer s3cret" },
