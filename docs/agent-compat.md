@@ -51,15 +51,22 @@ relay that the script starts on `127.0.0.1` under a random path. The relay forwa
 and each tool call's answer. The relay also adds the bearer token, so the clients never see it. That
 is why the script does **not** test the "OAuth (CIMD)" column.
 
-The token comes from `ALETHIA_MCP_TOKEN`. It is never printed or written to a file, and it is
-redacted from the JSON record. `/api/mcp` accepts only an OAuth access token issued for it (audience
+The token comes from one of two places. With `--login`, the script signs in to the console as its
+own OAuth client, "Alethia MCP matrix". The console publishes that client's Client ID Metadata
+Document at `<console>/api/oauth/clients/mcp-matrix.json`. The script opens your browser at the
+consent screen, asks for the `read`, `plan` and `apply` scopes, and waits for you to click Allow. It
+uses authorization code with PKCE (S256) and a listener on `127.0.0.1`, and keeps the access token in
+memory for that one run. `--login` needs an https console. Without `--login`, the token comes from
+`ALETHIA_MCP_TOKEN`. Either way it is never printed or written to a file, and it is redacted from the
+JSON record. `/api/mcp` accepts only an OAuth access token issued for it (audience
 `<console>/api/mcp`). It does not accept a CLI service token. The full record of a run, with each
 client's version, exit code, wire log and last model message, goes to a JSON file outside the repo.
 `--from <record.json>` rewrites this section from that file later.
 
 ```bash
+pnpm mcp:matrix --login --url https://<console origin> --project <name> --update-doc
 ALETHIA_MCP_TOKEN=… pnpm mcp:matrix --url https://<console origin> --project <name> --update-doc
-pnpm mcp:matrix --self-test   # the relay and the summary against a built-in fake server; no client runs
+pnpm mcp:matrix --self-test   # the relay, the summary and --login against built-in fakes; no client runs
 ```
 
 The four GUI clients need hand runs. Each run needs the client, signed in to a real account, and a

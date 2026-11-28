@@ -17,29 +17,38 @@
 // revision, the tool count and each step's outcome are what the server actually answered. The
 // model's last message is kept only as context.
 //
-// THE TOKEN. The relay adds `Authorization: Bearer <token>` to every forwarded request, reading the
-// token from an environment variable (ALETHIA_MCP_TOKEN by default). The clients never see it:
-// their config names the relay, which has no token in it. The token is never printed, never
-// written to a file, and is replaced by `[redacted]` in anything the script records. What bearer
-// the route accepts: `/api/mcp` verifies an OAuth access token issued for that resource
+// THE TOKEN. The relay adds `Authorization: Bearer <token>` to every forwarded request. The clients
+// never see it: their config names the relay, which has no token in it. The token is never printed,
+// never written to a file, and is replaced by `[redacted]` in anything the script records. What
+// bearer the route accepts: `/api/mcp` verifies an OAuth access token issued for that resource
 // (`requireMcpAuth`, audience `<console>/api/mcp`). It does NOT accept a CLI service token
-// (`lib/cli/service-token.ts` is read by the CLI routes only), so the token here is an MCP OAuth
-// access token, for example one a client obtained when it connected. Because the relay
-// authenticates, the "OAuth (CIMD)" column is NOT tested by this script.
+// (`lib/cli/service-token.ts` is read by the CLI routes only). There are two ways to supply one:
+//   --login   the script signs in as its own OAuth client, "Alethia MCP matrix", whose Client ID
+//             Metadata Document the console publishes (scripts/mcp-matrix/oauth.mjs, #7995). It
+//             opens the browser, you click Allow, and the token stays in this process's memory.
+//   otherwise an environment variable (ALETHIA_MCP_TOKEN by default) holding an MCP OAuth access
+//             token, for example one a client obtained when it connected.
+// Either way the relay authenticates, so the "OAuth (CIMD)" column of the CLIENTS is NOT tested by
+// this script: `--login` exercises the console's CIMD flow, not Claude Code's, Codex's or Gemini's.
 //
 // WHAT IT WRITES. A JSON record (to --out, default a file in the OS temp directory), and with
 // --update-doc the three scripted rows of the §1 table in docs/agent-compat.md plus the note
 // between its `mcp-matrix` markers. Nothing else in the repo.
 //
 // Usage:
+//   pnpm mcp:matrix --login --url https://<console origin> --project <name> [options]
 //   ALETHIA_MCP_TOKEN=… pnpm mcp:matrix --url https://<console origin> --project <name> [options]
-//   pnpm mcp:matrix --self-test     # relay and summary against a built-in fake server; no client, no model
+//   pnpm mcp:matrix --self-test     # relay, summary and --login against built-in fakes; no client, no model
 //
 // Options:
 //   --url <origin>         Console origin, or the full `/api/mcp` URL. http only for localhost.
 //   --project <name>       The project whose plan `request_apply` is asked for.
 //   --plan-job <id>        Use this plan job instead of letting the model find the newest plan.
 //   --clients <list>       Comma-separated subset of claude,codex,gemini (default: all three).
+//   --login                Sign in through the browser as the matrix's own OAuth client (scopes
+//                          read plan apply) instead of reading a token from the environment.
+//                          Needs an https console.
+//   --login-timeout <s>    How long --login waits for the browser (default 300).
 //   --token-env <NAME>     The environment variable holding the bearer (default ALETHIA_MCP_TOKEN).
 //   --timeout <seconds>    Per-client limit (default 300).
 //   --out <file>           Where the JSON record goes.
@@ -55,6 +64,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { codeChallengeS256, DEFAULT_LOGIN_TIMEOUT_S, LoginError, login, MATRIX_CLIENT_PATH, MATRIX_REDIRECT_URI, MATRIX_SCOPES } from "./mcp-matrix/oauth.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOC_PATH = join(REPO_ROOT, "docs/agent-compat.md");
@@ -77,6 +87,8 @@ function parseArgs(argv) {
 		planJob: null,
 		clients: CLIENT_IDS,
 		tokenEnv: "ALETHIA_MCP_TOKEN",
+		login: false,
+		loginTimeoutS: DEFAULT_LOGIN_TIMEOUT_S,
 		timeoutS: 300,
 		out: null,
 		updateDoc: false,
@@ -104,6 +116,14 @@ function parseArgs(argv) {
 				break;
 			}
 			case "--token-env": opts.tokenEnv = takes(i); i++; break;
+			case "--login": opts.login = true; break;
+			case "--login-timeout": {
+				const n = Number(takes(i));
+				i++;
+				if (!Number.isInteger(n) || n < 10) die("--login-timeout must be a whole number of seconds, at least 10");
+				opts.loginTimeoutS = n;
+				break;
+			}
 			case "--timeout": {
 				const n = Number(takes(i));
 				i++;
@@ -728,6 +748,123 @@ async function startFakeUpstream(token) {
 }
 
 /**
+ * A fake console for `--login`: the protected-resource and authorization-server documents, the
+ * matrix client's metadata document, an authorize endpoint that redirects at once (as a person
+ * clicking Allow would), and a token endpoint that checks the PKCE verifier. `behaviour.authorize`
+ * picks what the authorize endpoint answers; `seen` records what each endpoint was sent.
+ */
+async function startFakeAuthServer(accessToken) {
+	const behaviour = { authorize: "allow" };
+	const seen = { authorize: null, token: null };
+	const codes = new Map();
+	let base = "";
+	const server = createServer(async (req, res) => {
+		const url = new URL(req.url ?? "/", base);
+		const json = (status, body) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+		const issuer = `${base}/api/auth`;
+		if (url.pathname === "/.well-known/oauth-protected-resource/api/mcp") return json(200, { resource: `${base}/api/mcp`, authorization_servers: [issuer] });
+		if (url.pathname === "/.well-known/oauth-authorization-server/api/auth") {
+			return json(200, {
+				issuer,
+				authorization_endpoint: `${issuer}/oauth2/authorize`,
+				token_endpoint: `${issuer}/oauth2/token`,
+				code_challenge_methods_supported: ["S256"],
+				client_id_metadata_document_supported: true,
+				authorization_response_iss_parameter_supported: true,
+			});
+		}
+		if (url.pathname === MATRIX_CLIENT_PATH) {
+			return json(200, { client_id: `${base}${MATRIX_CLIENT_PATH}`, client_name: "Alethia MCP matrix", redirect_uris: [MATRIX_REDIRECT_URI], token_endpoint_auth_method: "none" });
+		}
+		if (url.pathname === "/api/auth/oauth2/authorize") {
+			const q = url.searchParams;
+			seen.authorize = Object.fromEntries(q);
+			const redirect = new URL(q.get("redirect_uri") ?? "");
+			const back = (params) => {
+				for (const [k, v] of Object.entries(params)) redirect.searchParams.set(k, v);
+				res.writeHead(302, { location: redirect.toString() }).end();
+			};
+			if (behaviour.authorize === "deny") return back({ error: "access_denied", state: q.get("state"), iss: issuer });
+			if (behaviour.authorize === "wrong-iss") return back({ code: "c-wrong-iss", state: q.get("state"), iss: "https://attacker.invalid" });
+			if (behaviour.authorize === "wrong-state") return back({ code: "c-wrong-state", state: "not-the-state", iss: issuer });
+			const code = randomBytes(8).toString("hex");
+			codes.set(code, { challenge: q.get("code_challenge"), redirectUri: q.get("redirect_uri") });
+			return back({ code, state: q.get("state"), iss: issuer });
+		}
+		if (url.pathname === "/api/auth/oauth2/token" && req.method === "POST") {
+			const chunks = [];
+			for await (const chunk of req) chunks.push(chunk);
+			const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+			seen.token = Object.fromEntries(form);
+			const issued = codes.get(form.get("code") ?? "");
+			codes.delete(form.get("code") ?? "");
+			if (!issued || issued.redirectUri !== form.get("redirect_uri") || codeChallengeS256(form.get("code_verifier") ?? "") !== issued.challenge) {
+				return json(400, { error: "invalid_grant", error_description: "code, redirect_uri or code_verifier does not match" });
+			}
+			return json(200, { access_token: accessToken, token_type: "Bearer", expires_in: 3600, scope: form.get("scope") ?? "read plan" });
+		}
+		return json(404, { error: "not_found" });
+	});
+	await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+	const address = server.address();
+	base = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
+	return { resource: `${base}/api/mcp`, base, behaviour, seen, close: () => new Promise((ok) => { server.closeAllConnections?.(); server.close(() => ok()); }) };
+}
+
+/** A stand-in for the browser: requests the authorize URL and follows its redirect to the listener. */
+function fakeBrowser(url) {
+	fetch(url, { redirect: "follow" }).catch(() => {});
+	return Promise.resolve(true);
+}
+
+/** Runs `--login` against the fake console and records every mismatch into `expect`. */
+async function selfTestLogin(token, expect) {
+	const as = await startFakeAuthServer(token);
+	try {
+		const logs = [];
+		const log = (line) => logs.push(line);
+		let got = { accessToken: null };
+		try {
+			got = await login({ resource: as.resource, openBrowser: fakeBrowser, log, timeoutMs: 5000 });
+		} catch (error) {
+			expect(false, `--login against the fake console succeeds (got ${error instanceof Error ? error.message : String(error)})`);
+		}
+		const a = as.seen.authorize ?? {};
+		expect(got.accessToken === token, "--login returns the access token the token endpoint issued");
+		expect(a.client_id === `${as.base}${MATRIX_CLIENT_PATH}`, `the authorize request names the matrix client (got ${a.client_id})`);
+		expect(/^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(a.redirect_uri ?? ""), `the redirect URI is 127.0.0.1 with the listener's port (got ${a.redirect_uri})`);
+		expect(a.code_challenge_method === "S256" && /^[A-Za-z0-9_-]{43}$/.test(a.code_challenge ?? ""), "the authorize request carries an S256 challenge");
+		expect(a.scope === MATRIX_SCOPES.join(" "), `the authorize request asks for ${MATRIX_SCOPES.join(" ")} (got ${a.scope})`);
+		expect(a.resource === as.resource && as.seen.token?.resource === as.resource, "authorize and token requests both name the /api/mcp resource");
+		expect(typeof a.state === "string" && a.state.length >= 43, "the authorize request carries a 256-bit state");
+		expect(as.seen.token?.redirect_uri === a.redirect_uri, "the token request repeats the redirect URI");
+		expect(!logs.some((line) => line.includes(token)), "no progress line carries the token");
+
+		/** The LoginError message of a login that should fail, or a marker when it succeeded. */
+		const failure = async (mode, timeoutMs = 5000) => {
+			as.behaviour.authorize = mode;
+			try {
+				await login({ resource: as.resource, openBrowser: fakeBrowser, timeoutMs });
+				return "(succeeded)";
+			} catch (error) {
+				return error instanceof LoginError ? error.message : `(not a LoginError: ${String(error)})`;
+			}
+		};
+		const denied = await failure("deny");
+		expect(denied.startsWith("access was not allowed"), `a denial is reported as such (got ${denied})`);
+		const wrongIss = await failure("wrong-iss");
+		expect(wrongIss.includes("issuer"), `a callback from another issuer is refused (got ${wrongIss})`);
+		const wrongState = await failure("wrong-state", 800);
+		expect(wrongState.startsWith("no answer from the browser"), `a callback with another state is ignored, and the login times out (got ${wrongState})`);
+		as.behaviour.authorize = "allow";
+		const noBrowser = await login({ resource: as.resource, openBrowser: () => Promise.resolve(false), timeoutMs: 300 }).then(() => "(succeeded)", (e) => e.message);
+		expect(noBrowser.startsWith("no answer from the browser"), `with no browser the login times out cleanly (got ${noBrowser})`);
+	} finally {
+		await as.close();
+	}
+}
+
+/**
  * Drives the relay with raw JSON-RPC against the fake server and checks the summary, then checks
  * that a wrong token is reported as a failed connect. Exits non-zero on the first mismatch.
  */
@@ -772,6 +909,8 @@ async function selfTest() {
 		const sse = parseSseMessages('event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{}}\n\n');
 		expect(sse.length === 1 && sse[0].id === 1, "an SSE body's data event is parsed");
 		expect(redactorFor("s3cret")("a s3cret b s3cret") === "a [redacted] b [redacted]", "redaction replaces every occurrence");
+
+		await selfTestLogin(token, expect);
 	} finally {
 		await fake.close();
 	}
@@ -779,7 +918,26 @@ async function selfTest() {
 		for (const f of failures) process.stderr.write(`✗ ${f}\n`);
 		process.exit(1);
 	}
-	process.stdout.write("✓ mcp-matrix self-test: relay, summary and redaction behave.\n");
+	process.stdout.write("✓ mcp-matrix self-test: relay, summary, redaction and --login behave.\n");
+}
+
+// ── --login ───────────────────────────────────────────────────────────────────────────────────────
+
+/** Signs in as the matrix client and returns the access token; exits 2 with the reason on failure. */
+async function loginOrDie(upstream, timeoutS) {
+	if (new URL(upstream).protocol !== "https:") die("--login needs an https console: a Client ID Metadata Document's URL must be https");
+	try {
+		const { accessToken } = await login({
+			resource: upstream,
+			timeoutMs: timeoutS * 1000,
+			log: (line) => process.stderr.write(`mcp-matrix: ${line}\n`),
+		});
+		return accessToken;
+	} catch (error) {
+		// A LoginError's message is written to be printed; anything else is reported by its kind only,
+		// because an unexpected error is not known to be free of a secret.
+		die(`--login failed: ${error instanceof LoginError ? error.message : `unexpected ${error instanceof Error ? error.name : typeof error}`}`);
+	}
 }
 
 // ── main ──────────────────────────────────────────────────────────────────────────────────────────
@@ -803,6 +961,7 @@ async function main() {
 	let token;
 	let upstream;
 	if (opts.fakeUpstream) {
+		if (opts.login) die("--login is refused with --fake-upstream: the fake server has no authorization server");
 		token = randomBytes(24).toString("hex");
 		fake = await startFakeUpstream(token);
 		upstream = fake.url;
@@ -810,9 +969,13 @@ async function main() {
 	} else {
 		if (!opts.url) die("--url is required (the console origin)");
 		if (!opts.project && !opts.planJob) die("--project <name> (or --plan-job <id>) is required");
-		token = process.env[opts.tokenEnv] ?? "";
-		if (token.length === 0) die(`${opts.tokenEnv} is not set: it must hold a bearer token /api/mcp accepts (an MCP OAuth access token)`);
 		upstream = endpointOf(opts.url);
+		if (opts.login) {
+			token = await loginOrDie(upstream, opts.loginTimeoutS);
+		} else {
+			token = process.env[opts.tokenEnv] ?? "";
+			if (token.length === 0) die(`${opts.tokenEnv} is not set: it must hold a bearer token /api/mcp accepts (an MCP OAuth access token), or pass --login`);
+		}
 	}
 	const redact = redactorFor(token);
 	const result = {
@@ -821,7 +984,7 @@ async function main() {
 		endpoint: fake ? FAKE_ENDPOINT : upstream,
 		project: opts.project,
 		plan_job: opts.planJob,
-		auth: "a bearer added by the script's relay; the client's own OAuth (CIMD) is not exercised",
+		auth: `${opts.login ? "an access token --login obtained as the Alethia MCP matrix client" : fake ? "a bearer the script generated for its fake server" : `a bearer from ${opts.tokenEnv}`}, added by the script's relay; each client's own OAuth (CIMD) is not exercised`,
 		clients: [],
 	};
 	try {
