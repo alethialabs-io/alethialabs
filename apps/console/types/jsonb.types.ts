@@ -1969,10 +1969,17 @@ export interface PaddleTransactionCustomData {
 export type PlanCreditPlan = "team" | "enterprise";
 
 /** How a credit was applied. Mirrors `PLAN_CREDIT_MODES` (lib/db/schema/plan-gifts.ts). */
-export type PlanCreditApplied = "granted" | "extended" | "upgraded" | "renewal_deferred";
+export type PlanCreditApplied = "granted" | "extended" | "upgraded" | "renewal_deferred" | "queued";
 
 /** What a credit's organization falls back to when it ends. */
 export type PlanCreditFallback = "hobby" | "own_plan";
+
+/**
+ * Who a due notice is for. Resolved by the sender at delivery from the org's CURRENT membership, so a
+ * person who left between the write and the send is not told: the org's owners and every member who
+ * holds the billing permission (ruling of 2026-11-28).
+ */
+export type PlanCreditNoticeAudience = "owners_and_billing_admins";
 
 /**
  * `plan_credit_event.payload` — one shape per event kind, discriminated by `kind` (the same value as
@@ -1988,6 +1995,7 @@ export type PlanCreditEventPayload =
 	| { kind: "pass_redeemed"; creditId: string; applied: PlanCreditApplied }
 	| {
 			kind: "credit_ending";
+			audience: PlanCreditNoticeAudience;
 			leadDays: 7 | 1;
 			creditId: string;
 			source: "gift" | "guest_pass";
@@ -1998,6 +2006,7 @@ export type PlanCreditEventPayload =
 	  }
 	| {
 			kind: "credit_ended";
+			audience: PlanCreditNoticeAudience;
 			creditId: string;
 			source: "gift" | "guest_pass";
 			plan: PlanCreditPlan;

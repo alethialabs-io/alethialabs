@@ -17,10 +17,11 @@
 //     even parsed, so guessing is bounded on top of the 100-bit code space;
 //   · a staff gift is not redeemable by the staff member who created it (by verified email);
 //   · a guest pass:
-//       – only into an organization that has NEVER paid: no invoice, no paid Paddle transaction, no
-//         plan or AI subscription on its row;
+//       – only by a person NEW to paying: no organization they belong to (the target included) has
+//         ever had a paid subscription — gifts and Early Access grants do not count as paid
+//         (`anyOrgHasEverPaid`);
 //       – never into the sending organization, nor by anyone who is a member of it;
-//       – once per person, by a durable record keyed on a keyed hash of the normalised email
+//       – once per person, EVER, by a durable record keyed on a keyed hash of the normalised email
 //         (`guest_pass_redeemer`) — not a cookie, and not the account id, so a new account with the
 //         same address is the same person;
 //       – only by a person whose email is verified, since the email is what makes them one person.
@@ -59,7 +60,7 @@ export type RedeemRefusal =
 	| "revoked"
 	| "self_gift"
 	| "own_org_pass"
-	| "org_has_paid"
+	| "person_has_paid"
 	| "person_already_redeemed"
 	| "email_unverified"
 	| "open_ended_plan"
@@ -98,34 +99,52 @@ class Refused extends Error {
 	}
 }
 
-/** Whether `orgId` has ever paid: an invoice, a paid Paddle transaction, or a subscription on its row. */
-export async function orgHasEverPaid(tx: Tx, orgId: string): Promise<boolean> {
-	const [inv] = await tx.select({ id: invoice.id }).from(invoice).where(eq(invoice.organizationId, orgId)).limit(1);
+/**
+ * Whether any of `orgIds` has ever had a PAID subscription: a mirrored invoice (one is recorded only
+ * once money moved), a paid or completed Paddle transaction, or a plan or AI subscription on its row
+ * in a state that bills (`active` or `past_due` — a trial has not paid). A gift or an Early Access
+ * grant is none of these, so neither counts as paid.
+ */
+export async function anyOrgHasEverPaid(tx: Tx, orgIds: readonly string[]): Promise<boolean> {
+	if (orgIds.length === 0) return false;
+	const ids = [...orgIds];
+	const [inv] = await tx.select({ id: invoice.id }).from(invoice).where(inArray(invoice.organizationId, ids)).limit(1);
 	if (inv) return true;
 	const [txn] = await tx
 		.select({ id: paddleTransaction.id })
 		.from(paddleTransaction)
 		.where(
-			and(eq(paddleTransaction.organizationId, orgId), inArray(paddleTransaction.status, ["paid", "completed"])),
+			and(inArray(paddleTransaction.organizationId, ids), inArray(paddleTransaction.status, ["paid", "completed"])),
 		)
 		.limit(1);
 	if (txn) return true;
+	const ob = organizationBilling;
 	const [sub] = await tx
-		.select({ id: organizationBilling.id })
-		.from(organizationBilling)
+		.select({ id: ob.id })
+		.from(ob)
 		.where(
 			and(
-				eq(organizationBilling.organizationId, orgId),
+				inArray(ob.organizationId, ids),
 				or(
-					isNotNull(organizationBilling.stripeSubscriptionId),
-					isNotNull(organizationBilling.paddleSubscriptionId),
-					isNotNull(organizationBilling.aiStripeSubscriptionId),
-					isNotNull(organizationBilling.aiPaddleSubscriptionId),
+					and(
+						or(isNotNull(ob.stripeSubscriptionId), isNotNull(ob.paddleSubscriptionId)),
+						inArray(ob.status, ["active", "past_due"]),
+					),
+					and(
+						or(isNotNull(ob.aiStripeSubscriptionId), isNotNull(ob.aiPaddleSubscriptionId)),
+						inArray(ob.aiSubscriptionStatus, ["active", "past_due"]),
+					),
 				),
 			),
 		)
 		.limit(1);
 	return sub !== undefined;
+}
+
+/** Every organization `userId` belongs to (any role, any status). */
+async function orgsOf(tx: Tx, userId: string): Promise<string[]> {
+	const rows = await tx.select({ orgId: member.organizationId }).from(member).where(eq(member.userId, userId));
+	return rows.map((r) => r.orgId);
 }
 
 /** Whether `userId` is a member (any role, any status) of `orgId`. */
@@ -160,8 +179,7 @@ async function redeemGiftOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): P
 	const applied = await apply(tx, {
 		orgId: who.orgId,
 		userId: who.userId,
-		source: "gift",
-		credit: { plan: gift.plan, termDays: gift.termMonths * GIFT_MONTH_DAYS, seats: gift.seats },
+		credit: { plan: gift.plan, termDays: gift.termMonths * GIFT_MONTH_DAYS, seats: gift.seats, source: "gift" },
 		now,
 	});
 	const marked = await tx
@@ -191,7 +209,10 @@ async function redeemPassOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): P
 		throw new Refused("own_org_pass");
 	}
 	if (!who.emailVerified) throw new Refused("email_unverified");
-	if (await orgHasEverPaid(tx, who.orgId)) throw new Refused("org_has_paid");
+	// New for a pass means NO organization of this person has ever had a paid subscription.
+	const orgIds = new Set(await orgsOf(tx, who.userId));
+	orgIds.add(who.orgId);
+	if (await anyOrgHasEverPaid(tx, [...orgIds])) throw new Refused("person_has_paid");
 
 	const key = personKey(who.email, getAuthConfig().secret);
 	if (key === null) throw new Refused("email_unverified");
@@ -205,8 +226,7 @@ async function redeemPassOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): P
 	const applied = await apply(tx, {
 		orgId: who.orgId,
 		userId: who.userId,
-		source: "guest_pass",
-		credit: { plan: GUEST_PASS_PLAN, termDays: GUEST_PASS_DAYS, seats: null },
+		credit: { plan: GUEST_PASS_PLAN, termDays: GUEST_PASS_DAYS, seats: null, source: "guest_pass" },
 		now,
 	});
 	const marked = await tx

@@ -12,11 +12,11 @@
 // UPDATE re-checks that in its WHERE, so a webhook that attached a subscription a moment earlier wins
 // and the redemption fails rather than writing a free plan over a paid one.
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { organizationBilling, planCredit, planCreditEvent } from "@/lib/db/schema";
-import type { PlanCreditSource, ProviderDeferralState } from "@/lib/db/schema/plan-gifts";
-import { type CreditDecision, type CreditRequest, decideCredit } from "./decide";
+import { OWN_LAYER_MODES, type ProviderDeferralState } from "@/lib/db/schema/plan-gifts";
+import { type CreditDecision, type CreditRequest, decideCredit, type RunningCredit } from "./decide";
 
 /** A redemption the decision refused; carried out of the transaction so it rolls back. */
 export class CreditRefusal extends Error {
@@ -58,6 +58,47 @@ async function lockBillingRow(tx: Tx, orgId: string) {
 	return row;
 }
 
+/**
+ * The org's running own-layer credit time at `now` (read on the caller's transaction, after the
+ * billing-row lock, so it cannot move under the decision), or null when no gift or pass holds its plan.
+ */
+async function runningCredit(tx: Tx, orgId: string, now: Date): Promise<RunningCredit | null> {
+	const own = and(eq(planCredit.organizationId, orgId), inArray(planCredit.mode, OWN_LAYER_MODES));
+	const [tail] = await tx
+		.select({ endsAt: planCredit.endsAt, plan: planCredit.plan })
+		.from(planCredit)
+		.where(and(own, gt(planCredit.endsAt, now)))
+		.orderBy(desc(planCredit.endsAt))
+		.limit(1);
+	if (!tail) return null;
+	const [current] = await tx
+		.select({ source: planCredit.source })
+		.from(planCredit)
+		.where(and(own, lte(planCredit.startsAt, now), gt(planCredit.endsAt, now)))
+		.orderBy(desc(planCredit.startsAt))
+		.limit(1);
+	if (!current) return null;
+	return { source: current.source, endsAt: tail.endsAt, tailPlan: tail.plan };
+}
+
+/**
+ * Ends every running or queued guest-pass credit of the org at `now`, because a gift replaced it. A
+ * queued pass that has not started is cut to just after its own start (`ends_at > starts_at` holds).
+ */
+async function endPassCredits(tx: Tx, orgId: string, now: Date): Promise<void> {
+	await tx
+		.update(planCredit)
+		.set({ endsAt: sql`greatest(${now.toISOString()}::timestamptz, ${planCredit.startsAt} + interval '1 millisecond')` })
+		.where(
+			and(
+				eq(planCredit.organizationId, orgId),
+				eq(planCredit.source, "guest_pass"),
+				inArray(planCredit.mode, OWN_LAYER_MODES),
+				gt(planCredit.endsAt, now),
+			),
+		);
+}
+
 /** The WHERE every local write shares: this org, and still no plan subscription at any provider. */
 function noPlanSubscription(orgId: string) {
 	return and(
@@ -95,6 +136,15 @@ async function writeBilling(
 				.where(noPlanSubscription(orgId))
 				.returning({ id: ob.id });
 			break;
+		case "queued":
+			// The org keeps its running plan; its end moves to the queued credit's end, and the
+			// credit-notice sweep switches the plan when the queued credit starts.
+			written = await tx
+				.update(ob)
+				.set({ currentPeriodEnd: decision.endsAt, updatedAt: now })
+				.where(noPlanSubscription(orgId))
+				.returning({ id: ob.id });
+			break;
 		case "extended":
 			written = await tx
 				.update(ob)
@@ -124,7 +174,7 @@ async function writeBilling(
 						.where(
 							and(
 								eq(planCredit.organizationId, orgId),
-								inArray(planCredit.mode, ["granted", "extended"]),
+								inArray(planCredit.mode, OWN_LAYER_MODES),
 								sql`date_trunc('milliseconds', ${planCredit.endsAt}) = ${previousEnd.toISOString()}::timestamptz`,
 							),
 						);
@@ -158,22 +208,25 @@ function needsProviderDeferral(decision: AppliedCredit["decision"]): boolean {
  */
 export async function applyCreditOnTx(
 	tx: Tx,
-	input: { orgId: string; userId: string; source: PlanCreditSource; credit: CreditRequest; now: Date },
+	input: { orgId: string; userId: string; credit: CreditRequest; now: Date },
 ): Promise<AppliedCredit> {
 	const row = await lockBillingRow(tx, input.orgId);
-	const decision = decideCredit(row, input.credit, input.now);
+	const running = await runningCredit(tx, input.orgId, input.now);
+	const decision = decideCredit(row, input.credit, input.now, running);
 	if (decision.mode === "refused") throw new CreditRefusal(decision.reason);
 	await writeBilling(tx, input.orgId, decision, row.currentPeriodEnd, input.now);
+	if (decision.mode === "granted" && decision.replacesPass) await endPassCredits(tx, input.orgId, input.now);
 
 	const providerDeferral: ProviderDeferralState = needsProviderDeferral(decision) ? "pending" : "not_needed";
 	const [credit] = await tx
 		.insert(planCredit)
 		.values({
 			organizationId: input.orgId,
-			source: input.source,
+			source: input.credit.source,
 			plan: decision.plan,
 			mode: decision.mode,
 			termDays: input.credit.termDays,
+			seats: decision.mode === "granted" || decision.mode === "queued" ? decision.seats : null,
 			startsAt: decision.startsAt,
 			endsAt: decision.endsAt,
 			providerDeferral,

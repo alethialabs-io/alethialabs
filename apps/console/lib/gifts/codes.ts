@@ -67,15 +67,12 @@ export function generateCode(kind: CodeKind): string {
  * Null for anything that is not a known prefix followed by exactly a code body.
  */
 export function parseCode(input: string): ParsedCode | null {
-	const compact = input
-		.toUpperCase()
-		.replace(/[\s-]/g, "")
-		.replace(/O/g, "0")
-		.replace(/[IL]/g, "1");
+	const compact = input.toUpperCase().replace(/[\s-]/g, "");
 	for (const kind of ["gift", "pass"] as const) {
 		const prefix = CODE_PREFIXES[kind];
 		if (!compact.startsWith(prefix)) continue;
-		const body = compact.slice(prefix.length);
+		// Look-alikes are mapped in the BODY only: the prefix itself spells "GIFT".
+		const body = compact.slice(prefix.length).replace(/O/g, "0").replace(/[IL]/g, "1");
 		if (body.length !== BODY_CHARS) return null;
 		for (const ch of body) if (!ALPHABET.includes(ch)) return null;
 		return { kind, body };

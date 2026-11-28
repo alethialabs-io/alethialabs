@@ -22,6 +22,14 @@
 //     is still there when it returns, and it is not billed for a period it spent on the gift.
 //   · Never billed twice: nothing here creates a charge, and a deferral only ever moves a renewal
 //     later.
+//
+// STACKING (round 2, 2026-11-28). While a gift or pass holds the org's own plan (a running credit of
+// the own layer, and no plan subscription):
+//   · a GIFT redeemed while a GUEST PASS runs replaces the pass from today — `granted` from now, with
+//     `replacesPass`, and apply.ts ends the running pass credit at that instant;
+//   · anything else queues: it starts when the running time ends. When it and everything queued
+//     before it are the org's current plan, that is just the term moved out (`extended`); otherwise
+//     it is `queued`, and the credit-notice sweep switches the plan when the queued credit starts.
 
 import { entitlementStatus, hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
@@ -48,6 +56,17 @@ export interface CreditRequest {
 	termDays: number;
 	/** Seats a granted plan carries; ignored when the org keeps its own plan. */
 	seats: number | null;
+	/** Where it comes from: a staff gift replaces a running guest pass, a pass never replaces anything. */
+	source: "gift" | "guest_pass";
+}
+
+/** The org's running own-layer credit time: what holds its plan now, and when the last of it ends. */
+export interface RunningCredit {
+	/** The source of the credit running NOW. */
+	source: "gift" | "guest_pass";
+	/** The end of the last own-layer credit (a queue's tail), and the plan that tail holds. */
+	endsAt: Date;
+	tailPlan: GiftPlan;
 }
 
 /** How the org's own plan is deferred under an upgrade. */
@@ -58,7 +77,8 @@ export type UnderlyingDeferral =
 
 /** The one thing a redemption does. */
 export type CreditDecision =
-	| { mode: "granted"; plan: GiftPlan; seats: number | null; startsAt: Date; endsAt: Date }
+	| { mode: "granted"; plan: GiftPlan; seats: number | null; startsAt: Date; endsAt: Date; replacesPass: boolean }
+	| { mode: "queued"; plan: GiftPlan; seats: number | null; startsAt: Date; endsAt: Date }
 	| { mode: "extended"; plan: GiftPlan; startsAt: Date; endsAt: Date }
 	| { mode: "upgraded"; plan: GiftPlan; startsAt: Date; endsAt: Date; underlying: UnderlyingDeferral }
 	| { mode: "renewal_deferred"; plan: GiftPlan; provider: "stripe" | "paddle"; startsAt: Date; endsAt: Date }
@@ -88,19 +108,39 @@ function liveOverlay(row: CreditBillingRow, now: Date): { plan: BillingPlan; end
 	return row.giftPlanEndsAt.getTime() > now.getTime() ? { plan: row.giftPlan, endsAt: row.giftPlanEndsAt } : null;
 }
 
-/** Decides what redeeming `credit` does to an org whose billing row is `row`, at `now`. */
-export function decideCredit(row: CreditBillingRow | null, credit: CreditRequest, now: Date): CreditDecision {
-	if (!hasLivePlan(row, now)) {
-		return {
-			mode: "granted",
-			plan: credit.plan,
-			seats: credit.seats,
-			startsAt: now,
-			endsAt: plusDays(now, credit.termDays),
-		};
-	}
+/**
+ * Decides what redeeming `credit` does to an org whose billing row is `row`, at `now`. `running` is
+ * the org's running own-layer credit time (lib/gifts/apply.ts reads it under the row lock), or null.
+ */
+export function decideCredit(
+	row: CreditBillingRow | null,
+	credit: CreditRequest,
+	now: Date,
+	running: RunningCredit | null = null,
+): CreditDecision {
+	const grantFromNow = (replacesPass: boolean): CreditDecision => ({
+		mode: "granted",
+		plan: credit.plan,
+		seats: credit.seats,
+		startsAt: now,
+		endsAt: plusDays(now, credit.termDays),
+		replacesPass,
+	});
+	if (!hasLivePlan(row, now)) return grantFromNow(false);
 
 	const subscribed = hasPlanSubscription(row);
+
+	// A gift or pass holds the plan: replace a running pass with a gift, queue everything else.
+	if (!subscribed && running && running.endsAt.getTime() > now.getTime()) {
+		if (credit.source === "gift" && running.source === "guest_pass") return grantFromNow(true);
+		const startsAt = running.endsAt;
+		const endsAt = plusDays(startsAt, credit.termDays);
+		// A pure same-plan chain only moves the end; anything else is switched to when it starts.
+		if (credit.plan === row.plan && running.tailPlan === row.plan) {
+			return { mode: "extended", plan: credit.plan, startsAt, endsAt };
+		}
+		return { mode: "queued", plan: credit.plan, seats: credit.seats, startsAt, endsAt };
+	}
 
 	if (planRank(credit.plan) <= planRank(row.plan)) {
 		if (subscribed) {

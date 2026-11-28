@@ -29,10 +29,16 @@ export async function getActiveScope(
 	const entitlements = enterprise?.resolveEntitlements
 		? await enterprise.resolveEntitlements(base.orgId)
 		: COMMUNITY_ENTITLEMENTS;
-	// A real organization on Hobby's entitlements may be one whose gifted plan ended, where everyone
-	// over Hobby's one-person limit is read-only (lib/gifts/read-only.ts). Asked only then, so an org
-	// on a live plan, and the personal scope, pay nothing for it.
-	if (!entitlements.organizations && base.orgId !== userId && (await isGiftLapsedReadOnly(base.orgId, userId))) {
+	// A real organization whose per-org entitlements resolved to Hobby's may be one whose gifted plan
+	// ended, where everyone over Hobby's one-person limit is read-only (lib/gifts/read-only.ts). Asked
+	// only then: an org on a live plan, the personal scope, and a build with no per-org entitlement
+	// resolver (where no plan, gifted or paid, decides anything) pay nothing for it.
+	if (
+		enterprise?.resolveEntitlements &&
+		!entitlements.organizations &&
+		base.orgId !== userId &&
+		(await isGiftLapsedReadOnly(base.orgId, userId))
+	) {
 		return { ...base, entitlements, readOnly: "plan_lapsed" };
 	}
 	return { ...base, entitlements };

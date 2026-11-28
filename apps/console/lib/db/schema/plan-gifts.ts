@@ -66,8 +66,14 @@ export type PlanCreditSource = (typeof PLAN_CREDIT_SOURCES)[number];
  *   upgraded         the gift is a higher plan; the organization holds it for the term, then returns.
  *   renewal_deferred it pays a provider subscription of the same plan or higher; the renewal is to be
  *                    pushed out by the term at the provider (see `providerDeferral`).
+ *   queued           a gift or pass of a DIFFERENT plan redeemed while another gift runs: it starts
+ *                    when the running one ends, and the credit-notice sweep switches the plan then.
+ *                    (One of the same plan simply extends the running one: `extended`.)
  */
-export const PLAN_CREDIT_MODES = ["granted", "extended", "upgraded", "renewal_deferred"] as const;
+export const PLAN_CREDIT_MODES = ["granted", "extended", "upgraded", "renewal_deferred", "queued"] as const;
+
+/** The modes that live on the org's own plan columns (the "own" layer), as opposed to an overlay. */
+export const OWN_LAYER_MODES = ["granted", "extended", "queued"] as const satisfies readonly PlanCreditMode[];
 
 /** One of `PLAN_CREDIT_MODES`. */
 export type PlanCreditMode = (typeof PLAN_CREDIT_MODES)[number];
@@ -116,6 +122,8 @@ export const planCredit = pgTable(
 		mode: text().$type<PlanCreditMode>().notNull(),
 		/** The term the credit is for, in days (a month is 30 days). */
 		termDays: integer().notNull(),
+		/** Seats a granted or queued plan carries onto the billing row. NULL for a flat grant. */
+		seats: integer(),
 		/** When the credit's plan time began, and when it ends. For a deferral, the deferred window. */
 		startsAt: timestamp({ withTimezone: true }).notNull(),
 		endsAt: timestamp({ withTimezone: true }).notNull(),
@@ -135,6 +143,7 @@ export const planCredit = pgTable(
 			sql.raw(`provider_deferral IN (${sqlList(PROVIDER_DEFERRAL_STATES)})`),
 		),
 		check("plan_credit_term_positive", sql`term_days > 0`),
+		check("plan_credit_seats_positive", sql`seats IS NULL OR seats > 0`),
 		check("plan_credit_window", sql`ends_at > starts_at`),
 	],
 );

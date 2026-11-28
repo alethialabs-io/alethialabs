@@ -26,6 +26,7 @@ import { and, eq, gt, inArray, isNotNull, lte, or } from "drizzle-orm";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import { getServiceDb } from "@/lib/db";
 import { member, organizationBilling, planCredit } from "@/lib/db/schema";
+import { OWN_LAYER_MODES } from "@/lib/db/schema/plan-gifts";
 
 /**
  * Whether `userId` is read-only in `orgId` because its gifted plan ended. Call only for an org whose
@@ -40,7 +41,7 @@ export async function isGiftLapsedReadOnly(orgId: string, userId: string, now: D
 		.limit(1);
 	// Not a member: the PDP refuses them anyway. The owner is within Hobby's limit.
 	if (!membership || toPdpRole(membership.role) === "owner") return false;
-	const ownLayer = inArray(planCredit.mode, ["granted", "extended"]);
+	const ownLayer = inArray(planCredit.mode, OWN_LAYER_MODES);
 	const [ended] = await db
 		.select({ id: planCredit.id })
 		.from(planCredit)

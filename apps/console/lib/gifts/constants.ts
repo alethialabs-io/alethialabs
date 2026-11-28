@@ -14,12 +14,9 @@ export const CODE_TTL_DAYS = 30;
 export const GIFT_MONTH_DAYS = 30;
 
 /**
- * Guest passes a PAYING organization receives per calendar month (UTC), by its own plan. Unused
- * passes do not roll over: the allowance is counted against passes issued in the current month only.
- *
- * Pro is the `team` plan id. The ruling of 2026-11-28 names "Pro: 3, Team: 10"; the plan ladder has
- * Hobby, Pro and Enterprise and no separate Team plan, so the 10 is held by Enterprise until a Team
- * plan exists. A plan absent here receives none.
+ * Guest passes a PAYING organization receives per calendar month (UTC), by its own plan: 3 on Pro
+ * (the `team` plan id — the plan named "Pro"), 10 on Enterprise (ruling of 2026-11-28). Unused passes
+ * do not roll over: the allowance counts passes issued in the current month only. Hobby gets none.
  */
 export const GUEST_PASSES_PER_MONTH: Readonly<Partial<Record<BillingPlan, number>>> = {
 	team: 3,
@@ -31,9 +28,6 @@ export const GUEST_PASS_PLAN: GiftPlan = "team";
 
 /** How long a guest pass's plan lasts, in days. */
 export const GUEST_PASS_DAYS = 14;
-
-/** The due notices before a credit ends, in days before its end. */
-export const CREDIT_NOTICE_LEAD_DAYS = [7, 1] as const;
 
 /** How long after a credit ended its `credit_ended` notice may still be written. */
 export const CREDIT_ENDED_WINDOW_DAYS = 7;
@@ -61,9 +55,4 @@ export function planRank(plan: BillingPlan): number {
 			return unhandled;
 		}
 	}
-}
-
-/** The higher of two plans. */
-export function higherPlan(a: BillingPlan, b: BillingPlan): BillingPlan {
-	return planRank(a) >= planRank(b) ? a : b;
 }
