@@ -13,9 +13,54 @@
 // TXT record not visible yet). A 500, and a 5xx with no `code`, is the server failing: an
 // `unexpected` result whose text never reaches the browser.
 
+import type { SsoPort } from "@alethia/enterprise-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const handler = vi.fn<(req: Request) => Promise<Response>>();
+
+/** A string member of an unknown value, or "". */
+function stringField(value: unknown, field: string): string {
+	if (typeof value !== "object" || value === null) return "";
+	const member: unknown = Reflect.get(value, field);
+	return typeof member === "string" ? member : "";
+}
+
+/**
+ * A stand-in for the ee/ port that is entitled: each endpoint-backed operation sends its request
+ * through the transport the action hands it, which is where `callAuth` runs. The real port and its
+ * gates are ee/src/ports.test.ts; this suite is about how the action reads the endpoint's answer.
+ */
+const forwardingPort: SsoPort = {
+	register: async (input, ctx) => {
+		await ctx.transport("/sso/register", { ...input });
+		return { ok: true, value: { registered: true } };
+	},
+	update: async (input, ctx) => {
+		await ctx.transport("/sso/update-provider", { ...input });
+		return { ok: true, value: { updated: true } };
+	},
+	delete: async (input, ctx) => {
+		await ctx.transport("/sso/delete-provider", { providerId: input.providerId });
+		return { ok: true, value: { deleted: true } };
+	},
+	requestDomainVerification: async (input, ctx) => {
+		const answer = await ctx.transport("/sso/request-domain-verification", { providerId: input.providerId });
+		return {
+			ok: true,
+			value: { record: `_alethia-sso-${input.providerId}`, token: stringField(answer, "domainVerificationToken") },
+		};
+	},
+	verifyDomain: async (input, ctx) => {
+		await ctx.transport("/sso/verify-domain", { providerId: input.providerId });
+		return { ok: true, value: { verified: true } };
+	},
+	test: async () => ({ ok: true, value: { ok: true, checks: [] } }),
+};
+
+const enterprise = vi.hoisted(() => {
+	const state: { port: SsoPort | null } = { port: null };
+	return state;
+});
 
 vi.mock("@/lib/authz/guard", () => ({
 	authorizeQuiet: vi.fn(async () => ({ orgId: "org-1", userId: "user-1" })),
@@ -26,6 +71,7 @@ vi.mock("@/lib/authz", () => ({
 	getPdp: () => ({ can: vi.fn().mockResolvedValue({ allowed: true }) }),
 }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/enterprise", () => ({ getSsoPort: () => enterprise.port }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
@@ -76,6 +122,7 @@ const NOT_VERIFIED = "Unable to verify domain ownership for acme.com. Try again 
 
 beforeEach(() => {
 	handler.mockReset();
+	enterprise.port = forwardingPort;
 });
 
 describe("SSO mutations — a plugin refusal is a value", () => {
@@ -150,5 +197,33 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 			ok: true,
 			data: { record: "_alethia-sso-okta", token: "tok-1" },
 		});
+	});
+});
+
+describe("SSO mutations — the port decides", () => {
+	const UPSELL = "Single Sign-On requires an Enterprise plan.";
+
+	it("answers the upsell, and calls no endpoint, when no enterprise module provides the port", async () => {
+		enterprise.port = null;
+		await expect(deleteSsoProvider({ id: ID })).resolves.toEqual({
+			ok: false,
+			error: expect.objectContaining({ kind: "entitlement", message: UPSELL }),
+		});
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it("answers the port's own refusal as the upsell, and calls no endpoint", async () => {
+		enterprise.port = {
+			...forwardingPort,
+			verifyDomain: async () => ({
+				ok: false,
+				refusal: { reason: "not-entitled", capability: "sso", message: UPSELL },
+			}),
+		};
+		await expect(verifySsoDomain({ id: ID })).resolves.toEqual({
+			ok: false,
+			error: expect.objectContaining({ kind: "entitlement", message: UPSELL }),
+		});
+		expect(handler).not.toHaveBeenCalled();
 	});
 });

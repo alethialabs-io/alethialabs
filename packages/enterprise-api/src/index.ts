@@ -236,3 +236,179 @@ export function parseEnterpriseEditionReport(
   }
   return { license, capabilities, features };
 }
+
+// ── Capability ports ─────────────────────────────────────────────────────────────────────────
+//
+// A capability port is the typed seam between a Community surface and the extension package that
+// performs a paid capability. The surface calls the port; the extension implements it. Every
+// operation of a port decides, inside the extension, whether the target organization is entitled
+// to the capability, so the decision does not depend on the caller remembering to ask.
+//
+// - An ABSENT port means the capability is not installed.
+// - A port that answers a {@link PortRefusal} means the capability is installed and this request
+//   may not use it.
+//
+// This module declares the shapes only. It holds no implementation of any capability.
+
+/**
+ * Why a port operation did not run.
+ *
+ * - `not-entitled`: the target organization does not hold the capability's entitlement.
+ * - `not-found`: the operation names a record the port could not find, so it has no organization
+ *   to decide for.
+ */
+export type PortRefusalReason = "not-entitled" | "not-found";
+
+/** A port operation's refusal, with a sentence that is safe to show the user as it is. */
+export interface PortRefusal {
+  reason: PortRefusalReason;
+  /** The entitlement the operation requires, for example `sso`. */
+  capability: string;
+  message: string;
+}
+
+/** What a port operation answers: its value, or the refusal that stopped it before it ran. */
+export type PortResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; refusal: PortRefusal };
+
+// ── The single sign-on port ──────────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link SsoPort}, as data. An implementation and its tests enumerate this list,
+ * so an operation added to the port without a gate, or without a test case, is visible.
+ */
+export const SSO_PORT_OPERATIONS = [
+  "register",
+  "update",
+  "delete",
+  "requestDomainVerification",
+  "verifyDomain",
+  "test",
+] as const satisfies readonly (keyof SsoPort)[];
+
+/** One operation name of {@link SsoPort}. */
+export type SsoPortOperation = (typeof SSO_PORT_OPERATIONS)[number];
+
+/** A field map sent to the authentication server as part of a provider's configuration. */
+export interface SsoConfigFields {
+  readonly [field: string]: unknown;
+}
+
+/**
+ * Sends one request, as the calling user, to an endpoint of the authentication server that holds
+ * identity-provider records, and answers the parsed JSON body of a success (null for an empty
+ * one). A refusal or failure from the endpoint is the transport's to raise, and the port lets it
+ * propagate unchanged.
+ */
+export type SsoAuthTransport = (
+  path: string,
+  body: SsoConfigFields,
+) => Promise<unknown>;
+
+/** The part of an HTTP response the connection test reads. */
+export interface SsoFetchResponse {
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+}
+
+/**
+ * Fetches a URL the tenant supplied (an identity provider's discovery document). The caller
+ * provides a fetch that is hardened against requests to private addresses.
+ */
+export type SsoFetch = (
+  url: string,
+  init: { headers: Record<string, string> },
+) => Promise<SsoFetchResponse>;
+
+/** What the caller gives every {@link SsoPort} operation. */
+export interface SsoPortContext {
+  transport: SsoAuthTransport;
+  fetch: SsoFetch;
+}
+
+/** An identity provider named by its provider id (not its row id). */
+export interface SsoProviderRef {
+  providerId: string;
+}
+
+/** A new identity provider for an organization. */
+export interface SsoRegisterInput {
+  organizationId: string;
+  providerId: string;
+  issuer: string;
+  domain: string;
+  oidcConfig?: SsoConfigFields;
+  samlConfig?: SsoConfigFields;
+}
+
+/** An edit of an identity provider: the fields to merge into what is stored. */
+export interface SsoUpdateInput extends SsoProviderRef {
+  domain?: string;
+  issuer?: string;
+  oidcConfig?: SsoConfigFields;
+  samlConfig?: SsoConfigFields;
+}
+
+/** The DNS TXT record an administrator publishes to prove control of a provider's domain. */
+export interface SsoDomainVerificationToken {
+  /** The record's name. */
+  record: string;
+  /** The record's value. */
+  token: string;
+}
+
+/** One check of a connection test. */
+export interface SsoConnectionCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** The result of a connection test: whether every check passed, and each check. */
+export interface SsoConnectionTestResult {
+  ok: boolean;
+  checks: SsoConnectionCheck[];
+}
+
+/**
+ * Single sign-on administration. Each operation resolves the organization it acts for (named in the
+ * input for `register`, else the organization that owns the provider) and refuses unless that
+ * organization holds the `sso` entitlement.
+ */
+export interface SsoPort {
+  register(
+    input: SsoRegisterInput,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<{ registered: true }>>;
+  update(
+    input: SsoUpdateInput,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<{ updated: true }>>;
+  delete(
+    input: SsoProviderRef,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<{ deleted: true }>>;
+  requestDomainVerification(
+    input: SsoProviderRef,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<SsoDomainVerificationToken>>;
+  verifyDomain(
+    input: SsoProviderRef,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<{ verified: true }>>;
+  test(
+    input: SsoProviderRef,
+    ctx: SsoPortContext,
+  ): Promise<PortResult<SsoConnectionTestResult>>;
+}
+
+/**
+ * The optional member a registered extension module carries to provide single sign-on
+ * administration. A module without it does not provide the capability.
+ */
+export interface SsoPortProvider {
+  sso?: SsoPort;
+}

@@ -14,7 +14,7 @@ import type {
 } from "@alethia/enterprise-api";
 import { sso } from "@better-auth/sso";
 import { OpenFgaClient } from "@openfga/sdk";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins/organization";
 import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { Entitlements, ResolvedScope } from "@/lib/authz/types";
@@ -33,6 +33,7 @@ import { newOrgSetupHooks } from "./new-org-setup-hooks";
 import { orgSlugHooks } from "./org-slug-hooks";
 import { resolveActiveScope } from "./scope";
 import { ssoProviderCapPlugin } from "./sso-provider-cap";
+import { SSO_DOMAIN_TOKEN_PREFIX, ssoEntitlementGuardPlugin, ssoPort } from "./sso-ports";
 import {
   type EnterpriseAuthPlugin,
   SSO_PROVISIONED_ROLE,
@@ -135,15 +136,6 @@ export function editionReport(
   };
 }
 
-/** Reads a string `organizationId` off an unknown request body, else null. */
-function bodyOrgId(body: unknown): string | null {
-  if (typeof body === "object" && body !== null && "organizationId" in body) {
-    const value = body.organizationId;
-    return typeof value === "string" ? value : null;
-  }
-  return null;
-}
-
 /**
  * One enterprise module's registration entry: what it adds to the instance when `register(core)`
  * runs: Better Auth plugins (endpoints and before/after hooks), appended after `organization()` and
@@ -209,9 +201,9 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
   const setupHooks = newOrgSetupHooks(core.newOrgSetup);
   const tupleSync = fgaClient ? new FgaTupleSync(core, fgaClient) : undefined;
 
-  // Per-org entitlement resolution, and the answer both entitlement gates in this file read (team
-  // creation and single sign-on registration; the invitation gate asks core a billing question
-  // and is not one of them). An instance licence that grants (see licensedEntitlements) unlocks
+  // Per-org entitlement resolution, and the answer the entitlement gates in this file read (team
+  // creation, and every single sign-on administration operation through ./sso-ports; the
+  // invitation gate asks core a billing question and is not one of them). An instance licence that grants (see licensedEntitlements) unlocks
   // its entitlements for every organization
   // — an explicit entitlements claim in the licence narrows it, else the full set; otherwise the
   // org's plan + subscription status (from its billing record, via core) decides — so an
@@ -241,6 +233,46 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
         `[license] instance not licensed — ${instance.reason}; using per-org billing`,
       );
     }
+  });
+
+  // Single sign-on administration: the port the console calls, and the guard in front of the SSO
+  // plugin's own endpoints. Both decide from the same resolver (./sso-ports).
+  const ssoDeps = { db: core.db, resolveEntitlements };
+
+  // Enterprise SSO (OIDC + SAML): Alethia as the Service Provider consuming the customer's IdP
+  // (Okta / Entra ID / AWS IAM Identity Center / …). Built here so the entitlement guard below can
+  // derive the paths it covers from the endpoints this plugin mounts.
+  const ssoPlugin = sso({
+    organizationProvisioning: {
+      // better-auth's org role (owner/admin/member) — least-privileged "member",
+      // which core's `toPdpRole` maps to Alethia's viewer bundle. The SSO plugin
+      // writes the member row itself, outside the `organizationHooks` below; the
+      // grant, the seat reconciliation and the activity record for that row are
+      // ./sso-provisioning's, which grants this role and no other.
+      defaultRole: SSO_PROVISIONED_ROLE,
+    },
+    saml: {
+      // Every SAML response must answer an AuthnRequest this instance issued and
+      // still remembers: a response that names no request, an unknown one or an
+      // expired one is refused. That also refuses IdP-initiated sign-in — a person
+      // starts from Alethia's sign-in page, not from the IdP's app launcher. Both
+      // values are the installed plugin's defaults, stated so that the behaviour
+      // is this file's decision rather than a dependency's.
+      enableInResponseToValidation: true,
+      allowIdpInitiated: false,
+      // A response, or a provider configuration, that uses a deprecated algorithm
+      // (SHA-1 signatures or digests, RSA 1.5 key transport, 3DES) is refused
+      // rather than accepted with a warning.
+      algorithms: { onDeprecated: "reject" },
+    },
+    // Prove the customer controls the domain before we trust the IdP for it.
+    // This gates TWO things in @better-auth/sso: (1) sign-in through a provider
+    // whose domain isn't verified is rejected, and (2) JIT account-linking by
+    // email domain ("isTrustedProvider") — without it, registering a provider for
+    // a domain you don't own would let you link into existing accounts on it.
+    // The token is a DNS TXT record at `_alethia-sso-<providerId>`; the plugin
+    // stores it in the core `verification` table (no schema change needed).
+    domainVerification: { enabled: true, tokenPrefix: SSO_DOMAIN_TOKEN_PREFIX },
   });
 
   return {
@@ -496,70 +528,21 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
         },
       }),
 
-      // Enterprise SSO (OIDC + SAML): Alethia as the Service Provider consuming
-      // the customer's IdP (Okta / Entra ID / AWS IAM Identity Center / …).
-      // Loaded after organization() so per-org providers (ssoProvider.organizationId)
-      // resolve. A person signing in through their organization's IdP for the first
-      // time is added to that organization as a least-privileged member, and the
-      // `sso-provisioning` entry of ENTERPRISE_FEATURES — mounted after this plugin —
-      // gives that member their grant (./sso-provisioning).
-      sso({
-        organizationProvisioning: {
-          // better-auth's org role (owner/admin/member) — least-privileged "member",
-          // which core's `toPdpRole` maps to Alethia's viewer bundle. The SSO plugin
-          // writes the member row itself, outside the `organizationHooks` above; the
-          // grant, the seat reconciliation and the activity record for that row are
-          // ./sso-provisioning's, which grants this role and no other.
-          defaultRole: SSO_PROVISIONED_ROLE,
-        },
-        saml: {
-          // Every SAML response must answer an AuthnRequest this instance issued and
-          // still remembers: a response that names no request, an unknown one or an
-          // expired one is refused. That also refuses IdP-initiated sign-in — a person
-          // starts from Alethia's sign-in page, not from the IdP's app launcher. Both
-          // values are the installed plugin's defaults, stated so that the behaviour
-          // is this file's decision rather than a dependency's.
-          enableInResponseToValidation: true,
-          allowIdpInitiated: false,
-          // A response, or a provider configuration, that uses a deprecated algorithm
-          // (SHA-1 signatures or digests, RSA 1.5 key transport, 3DES) is refused
-          // rather than accepted with a warning.
-          algorithms: { onDeprecated: "reject" },
-        },
-        // Prove the customer controls the domain before we trust the IdP for it.
-        // This gates TWO things in @better-auth/sso: (1) sign-in through a provider
-        // whose domain isn't verified is rejected, and (2) JIT account-linking by
-        // email domain ("isTrustedProvider") — without it, registering a provider for
-        // a domain you don't own would let you link into existing accounts on it.
-        // The token is a DNS TXT record at `_alethia-sso-<providerId>`; the plugin
-        // stores it in the core `verification` table (no schema change needed).
-        domainVerification: { enabled: true, tokenPrefix: "alethia-sso" },
-      }),
+      // Enterprise SSO (OIDC + SAML), built above. Loaded after organization() so per-org
+      // providers (ssoProvider.organizationId) resolve. A person signing in through their
+      // organization's IdP for the first time is added to that organization as a least-privileged
+      // member, and the `sso-provisioning` entry of ENTERPRISE_FEATURES — mounted after this
+      // plugin — gives that member their grant (./sso-provisioning).
+      ssoPlugin,
 
-      // Entitlement gate for SSO registration. The @better-auth/sso plugin enforces
-      // org membership/admin but NOT the entitlement, so this refuses /sso/register
-      // unless the target org holds `sso` (the UI shows the upsell instead). Decided
-      // from the same entitlements the organization's scope carries: the instance
-      // licence when it grants, else the organization's plan.
-      {
-        id: "alethia-sso-entitlement-guard",
-        hooks: {
-          before: [
-            {
-              matcher: (context: { path?: string }) =>
-                context.path === "/sso/register",
-              handler: createAuthMiddleware(async (ctx) => {
-                const orgId = bodyOrgId(ctx.body);
-                if (!orgId || (await resolveEntitlements(orgId)).sso !== true) {
-                  throw new APIError("FORBIDDEN", {
-                    message: "Single Sign-On requires an Enterprise plan.",
-                  });
-                }
-              }),
-            },
-          ],
-        },
-      },
+      // The entitlement gate for single sign-on administration. The @better-auth/sso plugin
+      // enforces org membership and admin, not the entitlement, so this refuses every
+      // administration endpoint the plugin mounts (register, update, delete, and both domain
+      // verification steps, as derived by ./sso-ports `ssoAdministrationPaths`) unless the
+      // organization the request acts for holds `sso`. The UI shows the upsell instead. Decided
+      // from the same entitlements the organization's scope carries: the instance licence when it
+      // grants, else the organization's plan.
+      ssoEntitlementGuardPlugin(ssoPlugin.endpoints, ssoDeps),
 
       // The per-organization cap on identity providers (LST-9): the bound the console's
       // unpaged SSO list is recorded against. After sso(), so its after-hook sees the row.
@@ -582,6 +565,9 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
 
     // Per-org entitlement resolution — the resolver the gates above read.
     resolveEntitlements,
+
+    // The single sign-on capability port: every operation decides the `sso` entitlement itself.
+    sso: ssoPort(ssoDeps),
 
     // The enterprise agent-policy toggles the approval engine consults, gated by the same
     // entitlement resolver: an organization without `agentPolicy` is answered as core answers.
