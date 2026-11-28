@@ -17,6 +17,7 @@
 // unsubscribed org gets the community baseline and the gate bites. Read/accept/leave
 // flows stay open so a user invited into someone else's PAID org can still participate.
 
+import { runLimitedOrgCreate } from "@/lib/abuse/org-create-limit";
 import { auth } from "@/lib/auth";
 import { findOwnerScope } from "@/lib/auth/owner";
 import { trustedIpFailure } from "@/lib/auth/trusted-ip";
@@ -224,8 +225,18 @@ export async function POST(req: Request): Promise<Response> {
 	}
 	// An organization create that fails gives back the paid-setup claim it took (#5445), so a retry is
 	// not refused as "already being set up" by a request that is no longer running.
+	// It is also counted against the per-account daily ceiling on creates (#8080), and refused with a
+	// 429 once that is reached. Without a session there is nothing to count; better-auth answers its own
+	// 401. A session that could not be READ fails closed, as for the guarded actions above.
 	if (new URL(req.url).pathname.endsWith("/organization/create")) {
-		return runOrgCreate(() => handlers.POST(req));
+		let creator: { userId: string } | null;
+		try {
+			creator = await findOwnerScope();
+		} catch (error) {
+			log.error("[auth] session lookup failed before an organization create", { err: error });
+			return sessionLookupFailed();
+		}
+		return runLimitedOrgCreate(creator?.userId ?? null, () => runOrgCreate(() => handlers.POST(req)));
 	}
 	return handlers.POST(req);
 }
