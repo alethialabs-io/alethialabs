@@ -29,20 +29,20 @@ import { createAccessControl } from "better-auth/plugins/access";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { orgAc, orgRoles } from "@/lib/authz/org-access-control";
 import type { Entitlements } from "@/lib/authz/types";
+import { COMMUNITY_ENTITLEMENTS, type OrgPlanStanding, planQuotas } from "@/lib/billing/plan";
 import type { CoreContext } from "@/lib/enterprise";
 import { reservedOrgSlugRefusal } from "@/lib/routing";
 import { orgSlugShapeRefusal } from "@repo/org-slug";
 
-/** The organization's billing record, as core's billing read answers it in the case under test. */
+/** The organization's plan standing, as core's billing read answers it in the case under test. */
 const billing = vi.hoisted(() => ({
-  resolveOrgEntitlements: vi.fn<(orgId: string) => Promise<unknown>>(),
+  standing: vi.fn<(orgId: string) => Promise<OrgPlanStanding>>(),
 }));
 
-// core's billing module reaches the database; only its entitlement read is needed, and each case
-// states what it answers. `canOrgCreateTeams` itself is NOT mocked.
+// core's billing module reaches the database; the plan ladder reads it only through the injected
+// `plans.standing`, and each case states what that answers. `canOrgCreateTeams` itself is NOT mocked.
 vi.mock("@/lib/billing/queries", () => ({
   getOrgBilling: vi.fn(),
-  resolveOrgEntitlements: billing.resolveOrgEntitlements,
 }));
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: () => false }));
 
@@ -100,9 +100,25 @@ const NO_PLAN: Entitlements = {
   },
 };
 
-/** The enterprise plan's switches: what a hosted organization on that plan has. */
+/** What the plan ladder composes from: core's real baseline and allowances (pure helpers). */
+const PLANS = { community: COMMUNITY_ENTITLEMENTS, quotas: planQuotas };
+
+/** The standing of an organization with no billing record. */
+const NO_STANDING: OrgPlanStanding = { plan: "community", inForce: false };
+/** The standing of an organization on a live enterprise subscription. */
+const ENTERPRISE_STANDING: OrgPlanStanding = { plan: "enterprise", inForce: true };
+/** The standing of an organization on a live team subscription. */
+const TEAM_STANDING: OrgPlanStanding = { plan: "team", inForce: true };
+
+/** The enterprise plan's grant: what a hosted organization on that plan has. */
 const ENTERPRISE_PLAN: Entitlements = {
   ...NO_PLAN,
+  quotas: {
+    maxConcurrentJobs: null,
+    priorityLevel: 30,
+    includedRunnerMinutes: 20_000,
+    activityRetentionDays: 365,
+  },
   organizations: true,
   teams: true,
   sso: true,
@@ -113,14 +129,6 @@ const ENTERPRISE_PLAN: Entitlements = {
   byoRunners: true,
   managedPools: true,
   agentPolicy: true,
-};
-
-/** The team plan's switches: a paid hosted plan that carries neither teams nor single sign-on. */
-const TEAM_PLAN: Entitlements = {
-  ...NO_PLAN,
-  organizations: true,
-  alerting: true,
-  byoRunners: true,
 };
 
 const keys = generateLicenseKeypair();
@@ -145,8 +153,8 @@ beforeEach(() => {
   delete process.env.ALETHIA_LICENSE_KEY;
   delete process.env.ALETHIA_LICENSE_PUBLIC_KEY;
   __resetLicenseCache();
-  billing.resolveOrgEntitlements.mockReset();
-  billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+  billing.standing.mockReset();
+  billing.standing.mockResolvedValue(NO_STANDING);
   vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -182,40 +190,42 @@ function isClaimObject(value: unknown): value is Entitlements {
 
 describe("licensedEntitlements — when the instance licence grants", () => {
   it("grants every switch for a verified licence with no end", () => {
-    const granted = licensedEntitlements(verified(null), NOW);
+    const granted = licensedEntitlements(verified(null), NOW, PLANS);
     expect(granted).toMatchObject({ teams: true, sso: true, organizations: true });
+    // A licence that names no entitlements grants the enterprise plan's, from the one ladder.
+    expect(granted).toEqual(ENTERPRISE_PLAN);
   });
 
   it("grants for a verified licence whose end has not passed", () => {
-    expect(licensedEntitlements(verified(NOW_SECONDS + 1), NOW)).not.toBeNull();
+    expect(licensedEntitlements(verified(NOW_SECONDS + 1), NOW, PLANS)).not.toBeNull();
   });
 
   it("grants nothing at the instant the licence ends, and nothing after", () => {
-    expect(licensedEntitlements(verified(NOW_SECONDS), NOW)).toBeNull();
-    expect(licensedEntitlements(verified(NOW_SECONDS - 86_400), NOW)).toBeNull();
+    expect(licensedEntitlements(verified(NOW_SECONDS), NOW, PLANS)).toBeNull();
+    expect(licensedEntitlements(verified(NOW_SECONDS - 86_400), NOW, PLANS)).toBeNull();
   });
 
   it("grants nothing when the end is not a number that can be compared", () => {
-    expect(licensedEntitlements(verified(Number.NaN), NOW)).toBeNull();
+    expect(licensedEntitlements(verified(Number.NaN), NOW, PLANS)).toBeNull();
   });
 
   it("grants nothing for a licence that was not verified", () => {
-    expect(licensedEntitlements({ verified: false, reason: "no licence" }, NOW)).toBeNull();
+    expect(licensedEntitlements({ verified: false, reason: "no licence" }, NOW, PLANS)).toBeNull();
   });
 
   it("grants nothing when the state says verified and carries no licence", () => {
-    expect(licensedEntitlements({ verified: true }, NOW)).toBeNull();
+    expect(licensedEntitlements({ verified: true }, NOW, PLANS)).toBeNull();
   });
 
   it("grants exactly the entitlements a licence names, when it names them", () => {
     const narrowed: Entitlements = { ...NO_PLAN, teams: true };
-    expect(licensedEntitlements(verified(null, narrowed), NOW)).toEqual(narrowed);
+    expect(licensedEntitlements(verified(null, narrowed), NOW, PLANS)).toEqual(narrowed);
   });
 });
 
 describe("editionReport — what the build reports", () => {
   it("reports `none`, no capabilities and the whole registry when no licence is installed", () => {
-    const report = editionReport({ verified: false, reason: "none" }, ENTERPRISE_FEATURES, NOW, false);
+    const report = editionReport({ verified: false, reason: "none" }, ENTERPRISE_FEATURES, NOW, false, PLANS);
     expect(report).toEqual({
       license: { state: "none", subject: null, tier: null, expiresAt: null, graceEndsAt: null },
       capabilities: [],
@@ -224,7 +234,7 @@ describe("editionReport — what the build reports", () => {
   });
 
   it("reports `invalid` and no capabilities for an installed licence that was not verified", () => {
-    const report = editionReport({ verified: false, reason: "bad" }, ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport({ verified: false, reason: "bad" }, ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.license).toEqual({
       state: "invalid",
       subject: null,
@@ -236,7 +246,7 @@ describe("editionReport — what the build reports", () => {
   });
 
   it("reports `active`, the licence's claims and all ten capabilities for a licence with no end", () => {
-    const report = editionReport(verified(null), ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport(verified(null), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.license).toEqual({
       state: "active",
       subject: "acme-corp",
@@ -254,6 +264,7 @@ describe("editionReport — what the build reports", () => {
       ENTERPRISE_FEATURES,
       NOW,
       true,
+      PLANS,
     );
     expect(report.license.state).toBe("active");
     expect(report.license.expiresAt).toBe("2027-01-30T00:00:00.000Z");
@@ -261,7 +272,7 @@ describe("editionReport — what the build reports", () => {
   });
 
   it("reports `expiring` with every capability when 30 days or fewer are left", () => {
-    const report = editionReport(verified(NOW_SECONDS + 86_400), ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport(verified(NOW_SECONDS + 86_400), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.license.state).toBe("expiring");
     expect([...report.capabilities].sort()).toEqual(ALL_CAPABILITIES);
   });
@@ -272,6 +283,7 @@ describe("editionReport — what the build reports", () => {
       ENTERPRISE_FEATURES,
       NOW,
       true,
+      PLANS,
     );
     expect(report.license).toEqual({
       state: "grace",
@@ -284,7 +296,7 @@ describe("editionReport — what the build reports", () => {
   });
 
   it("reports `expired` and no capabilities once a verified licence's end has passed", () => {
-    const report = editionReport(verified(NOW_SECONDS - 1), ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport(verified(NOW_SECONDS - 1), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.license.state).toBe("expired");
     expect(report.license.expiresAt).toBe("2026-11-30T23:59:59.000Z");
     expect(report.capabilities).toEqual([]);
@@ -292,14 +304,14 @@ describe("editionReport — what the build reports", () => {
 
   it("reports only the capabilities a narrowed licence names, and never a quota as one", () => {
     const narrowed: Entitlements = { ...NO_PLAN, teams: true, sso: true };
-    const report = editionReport(verified(null, narrowed), ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport(verified(null, narrowed), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect([...report.capabilities].sort()).toEqual(["sso", "teams"]);
   });
 
   it("does not report a switch whose claim is not the boolean true", () => {
     const odd: unknown = { teams: "yes", sso: 1, organizations: true };
     if (!isClaimObject(odd)) throw new Error("the fixture is not an object");
-    const report = editionReport(verified(null, odd), ENTERPRISE_FEATURES, NOW, true);
+    const report = editionReport(verified(null, odd), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.capabilities).toEqual(["organizations"]);
   });
 
@@ -314,7 +326,7 @@ describe("editionReport — what the build reports", () => {
     const rejected: number[] = [];
     states.forEach((state, index) => {
       for (const installed of [true, false]) {
-        const report = editionReport(state, ENTERPRISE_FEATURES, NOW, installed);
+        const report = editionReport(state, ENTERPRISE_FEATURES, NOW, installed, PLANS);
         const parsed = parseEnterpriseEditionReport(JSON.parse(JSON.stringify(report)));
         if (parsed === null || JSON.stringify(parsed) !== JSON.stringify(report)) rejected.push(index);
       }
@@ -323,7 +335,7 @@ describe("editionReport — what the build reports", () => {
   });
 
   it("names every registry entry once, and marks a module built only when it mounts something", () => {
-    const report = editionReport({ verified: false }, ENTERPRISE_FEATURES, NOW, false);
+    const report = editionReport({ verified: false }, ENTERPRISE_FEATURES, NOW, false, PLANS);
     expect(report.features.map((feature) => feature.id)).toEqual(FEATURES.map((f) => f.id));
     const mismatched = ENTERPRISE_FEATURES.filter(
       (feature) =>
@@ -374,7 +386,7 @@ function stubCore(withTeamPermission = false): CoreContext {
     syncOrgSeats: vi.fn(async () => undefined),
     emitAlertEvent: vi.fn(),
     recordActivity: vi.fn(),
-    resolveOrgEntitlements: billing.resolveOrgEntitlements,
+    plans: { ...PLANS, standing: billing.standing },
     newOrgSetup: {
       stampMetadata: vi.fn(async () => null),
       recordCreated: vi.fn(async () => undefined),
@@ -393,14 +405,14 @@ function stubCore(withTeamPermission = false): CoreContext {
 
 describe("register(core) — the report and the resolver of the registered module", () => {
   it("reports `none` and resolves from the billing record when no licence is installed", async () => {
-    billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+    billing.standing.mockResolvedValue(ENTERPRISE_STANDING);
     const mod = register(stubCore());
     const report = await mod.instanceEdition?.();
     expect(report?.license.state).toBe("none");
     expect(report?.capabilities).toEqual([]);
     expect(report?.features).toEqual(FEATURES);
     expect(await mod.resolveEntitlements?.("org_1")).toEqual(ENTERPRISE_PLAN);
-    expect(billing.resolveOrgEntitlements).toHaveBeenCalledWith("org_1");
+    expect(billing.standing).toHaveBeenCalledWith("org_1");
   });
 
   it("reports `active` with ten capabilities and resolves without a billing record under a signed licence", async () => {
@@ -417,7 +429,7 @@ describe("register(core) — the report and the resolver of the registered modul
     expect([...(report?.capabilities ?? [])].sort()).toEqual(ALL_CAPABILITIES);
     const entitlements = await mod.resolveEntitlements?.("org_1");
     expect(entitlements).toMatchObject({ teams: true, sso: true });
-    expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+    expect(billing.standing).not.toHaveBeenCalled();
   });
 
   it("reports `invalid` and resolves from the billing record for a licence signed by another key", async () => {
@@ -452,7 +464,7 @@ describe("register(core) — the report and the resolver of the registered modul
     vi.setSystemTime(start + 2 * 86_400_000);
     expect((await mod.instanceEdition?.())?.license.state).toBe("grace");
     expect(await mod.resolveEntitlements?.("org_1")).toMatchObject({ teams: true, sso: true });
-    expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+    expect(billing.standing).not.toHaveBeenCalled();
 
     // Thirty-two days on: the end and the grace period have both passed.
     vi.setSystemTime(start + 32 * 86_400_000);
@@ -460,7 +472,7 @@ describe("register(core) — the report and the resolver of the registered modul
     expect(report?.license.state).toBe("expired");
     expect(report?.capabilities).toEqual([]);
     expect(await mod.resolveEntitlements?.("org_1")).toEqual(NO_PLAN);
-    expect(billing.resolveOrgEntitlements).toHaveBeenCalledTimes(1);
+    expect(billing.standing).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -592,7 +604,7 @@ const UNLICENSED: [string, () => Promise<void>][] = [
 
 describe("register(core) — creating a team and registering single sign-on, per edition", () => {
   it("hosted, organization on the enterprise plan: both are allowed", async () => {
-    billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+    billing.standing.mockResolvedValue(ENTERPRISE_STANDING);
     const { db, post, orgId } = await mount();
 
     const team = await outcome(await post("/organization/create-team", { name: "Platform", organizationId: orgId }));
@@ -601,14 +613,14 @@ describe("register(core) — creating a team and registering single sign-on, per
     expect(team).toEqual({ status: 200, message: null });
     expect(sso).toEqual({ status: 200, message: null });
     expect(db.team.map((row) => row.name)).toEqual(["Platform"]);
-    expect(billing.resolveOrgEntitlements).toHaveBeenCalledWith(orgId);
+    expect(billing.standing).toHaveBeenCalledWith(orgId);
   });
 
   it.each([
-    ["with no plan", NO_PLAN],
-    ["on a paid plan that carries neither", TEAM_PLAN],
+    ["with no plan", NO_STANDING],
+    ["on a paid plan that carries neither", TEAM_STANDING],
   ])("hosted, organization %s: both are refused", async (_label, plan) => {
-    billing.resolveOrgEntitlements.mockResolvedValue(plan);
+    billing.standing.mockResolvedValue(plan);
     const { db, post, orgId } = await mount();
 
     const team = await outcome(await post("/organization/create-team", { name: "Platform", organizationId: orgId }));
@@ -622,7 +634,7 @@ describe("register(core) — creating a team and registering single sign-on, per
   it("self-managed, licensed, no billing record: both are allowed, and the billing record is not what allowed them", async () => {
     await installLicense({ expiresInDays: 30 });
     // No billing record exists on this instance: the billing read answers the all-off baseline.
-    billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+    billing.standing.mockResolvedValue(NO_STANDING);
     const { db, post, orgId } = await mount();
 
     const team = await outcome(await post("/organization/create-team", { name: "Platform", organizationId: orgId }));
@@ -631,12 +643,12 @@ describe("register(core) — creating a team and registering single sign-on, per
     expect(team).toEqual({ status: 200, message: null });
     expect(sso).toEqual({ status: 200, message: null });
     expect(db.team.map((row) => row.name)).toEqual(["Platform"]);
-    expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+    expect(billing.standing).not.toHaveBeenCalled();
   });
 
   it.each(UNLICENSED)("self-managed, unlicensed (%s), no billing record: both are refused", async (_label, install) => {
     await install();
-    billing.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+    billing.standing.mockResolvedValue(NO_STANDING);
     const { db, post, orgId } = await mount();
 
     const team = await outcome(await post("/organization/create-team", { name: "Platform", organizationId: orgId }));
@@ -671,7 +683,7 @@ describe("register(core) — creating a team and registering single sign-on, per
 
   it("refuses both when the entitlements cannot be read", async () => {
     const { db, post, orgId } = await mount();
-    billing.resolveOrgEntitlements.mockRejectedValue(new Error("billing read failed"));
+    billing.standing.mockRejectedValue(new Error("billing read failed"));
 
     const team = await post("/organization/create-team", { name: "Platform", organizationId: orgId });
     const sso = await post("/sso/register", { organizationId: orgId });
@@ -709,7 +721,7 @@ describe("register(core) — the agent policy follows the licence", () => {
     expect(got.secondPerson).toBe(true);
     expect(got.selfApproval).toBe(SELF_APPROVAL);
     expect(got.otherClient).toContain('"cursor"');
-    expect(billing.resolveOrgEntitlements).not.toHaveBeenCalled();
+    expect(billing.standing).not.toHaveBeenCalled();
   });
 
   it("answers as core with no licence and no plan", async () => {
@@ -729,14 +741,14 @@ describe("register(core) — the agent policy follows the licence", () => {
   });
 
   it("applies the toggles for an organization on the enterprise plan, unlicensed (hosted)", async () => {
-    billing.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+    billing.standing.mockResolvedValue(ENTERPRISE_STANDING);
     const got = await answers(register(stubCore()));
     expect(got.secondPerson).toBe(true);
     expect(got.selfApproval).toBe(SELF_APPROVAL);
   });
 
   it("answers as core for an organization on the team plan", async () => {
-    billing.resolveOrgEntitlements.mockResolvedValue(TEAM_PLAN);
+    billing.standing.mockResolvedValue(TEAM_STANDING);
     expect(await answers(register(stubCore()))).toEqual({ secondPerson: false, selfApproval: null, otherClient: null });
   });
 });

@@ -64,7 +64,7 @@ import { getAiUsageSummary, getCollaborationAccess, getOrgUsage } from "@/app/se
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
-import { resolvePlanEntitlements } from "@/lib/billing/plan";
+import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { getOrgBilling } from "@/lib/billing/queries";
 import type { OrganizationBilling } from "@/lib/db/schema";
 import { money } from "@repo/format";
@@ -202,7 +202,7 @@ describe("overview.alerts", () => {
 	});
 
 	it("reads the newest few deliveries, behind view_alerts", async () => {
-		vi.mocked(getEntitlements).mockReturnValue(resolvePlanEntitlements("team", "active"));
+		vi.mocked(getEntitlements).mockReturnValue({ ...COMMUNITY_ENTITLEMENTS, organizations: true, alerting: true });
 		h.deliveryRows = [
 			{
 				id: "d1",
@@ -231,7 +231,7 @@ describe("overview.alerts", () => {
 	});
 
 	it("carries the plan gate as data, with no rows and no ledger read", async () => {
-		vi.mocked(getEntitlements).mockReturnValue(resolvePlanEntitlements("community", "none"));
+		vi.mocked(getEntitlements).mockReturnValue(COMMUNITY_ENTITLEMENTS);
 		h.deliveryRows = [{ id: "never-read" }];
 		await expect(readOverviewAlerts()).resolves.toEqual({ alerting: false, deliveries: [] });
 		expect(h.limits).toEqual([]);

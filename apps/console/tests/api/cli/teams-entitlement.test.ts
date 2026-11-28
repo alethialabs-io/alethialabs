@@ -34,7 +34,7 @@ const h = vi.hoisted(() => {
 		insertValues: vi.fn(),
 		deleteWhere: vi.fn(async () => undefined),
 		enterprise,
-		resolveOrgEntitlements: vi.fn<(orgId: string) => Promise<unknown>>(),
+		planEntitlements: vi.fn<(orgId: string) => Promise<unknown>>(),
 	};
 });
 
@@ -47,10 +47,7 @@ vi.mock("@/lib/authz/guard", () => ({
 	ensureCliOrgAccess: async () => null,
 }));
 vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => h.enterprise.current }));
-vi.mock("@/lib/billing/queries", () => ({
-	resolveOrgEntitlements: h.resolveOrgEntitlements,
-	getOrgBilling: vi.fn(),
-}));
+vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: vi.fn() }));
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: () => true }));
 vi.mock("@/lib/db", () => ({
 	getServiceDb: () => ({
@@ -98,7 +95,7 @@ const ENTERPRISE_PLAN: Entitlements = { ...NO_PLAN, organizations: true, teams: 
 function registerEnterprise(licensed: Entitlements | null): void {
 	h.enterprise.current = {
 		resolveEntitlements: async (orgId: string) =>
-			licensed ?? (await h.resolveOrgEntitlements(orgId)),
+			licensed ?? (await h.planEntitlements(orgId)),
 	};
 }
 
@@ -131,7 +128,7 @@ beforeEach(() => {
 	h.limit.mockReset();
 	h.insertValues.mockReset();
 	h.deleteWhere.mockClear();
-	h.resolveOrgEntitlements.mockReset();
+	h.planEntitlements.mockReset();
 	h.enterprise.current = null;
 });
 
@@ -140,16 +137,16 @@ describe("POST /api/cli/orgs/:id/teams — the teams entitlement, through the li
 
 	it("hosted, plan carries teams: created", async () => {
 		registerEnterprise(null);
-		h.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+		h.planEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
 		const res = await create();
 		expect(res.status).toBe(201);
-		expect(h.resolveOrgEntitlements).toHaveBeenCalledWith("org-1");
+		expect(h.planEntitlements).toHaveBeenCalledWith("org-1");
 		expect(h.insertValues).toHaveBeenCalledWith({ name: "Platform", organizationId: "org-1" });
 	});
 
 	it("hosted, no plan: refused with the console's reason, nothing written", async () => {
 		registerEnterprise(null);
-		h.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		h.planEntitlements.mockResolvedValue(NO_PLAN);
 		const res = await create();
 		expect(res.status).toBe(403);
 		expect(await res.json()).toEqual({ error: "Teams require an Enterprise plan." });
@@ -158,25 +155,25 @@ describe("POST /api/cli/orgs/:id/teams — the teams entitlement, through the li
 
 	it("self-managed, licensed, no billing record: created, and the billing record is not read", async () => {
 		registerEnterprise(ENTERPRISE_PLAN);
-		h.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		h.planEntitlements.mockResolvedValue(NO_PLAN);
 		const res = await create();
 		expect(res.status).toBe(201);
-		expect(h.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(h.planEntitlements).not.toHaveBeenCalled();
 	});
 
 	it("self-managed, unlicensed, no billing record: refused", async () => {
 		registerEnterprise(null);
-		h.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		h.planEntitlements.mockResolvedValue(NO_PLAN);
 		const res = await create();
 		expect(res.status).toBe(403);
 		expect(h.insertValues).not.toHaveBeenCalled();
 	});
 
 	it("no enterprise module: refused from the community baseline, the billing record unread", async () => {
-		h.resolveOrgEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
+		h.planEntitlements.mockResolvedValue(ENTERPRISE_PLAN);
 		const res = await create();
 		expect(res.status).toBe(403);
-		expect(h.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(h.planEntitlements).not.toHaveBeenCalled();
 		expect(h.insertValues).not.toHaveBeenCalled();
 	});
 });
@@ -214,7 +211,7 @@ describe("POST /api/cli/orgs/:id/teams — who may create a team", () => {
 		expect(await res.json()).toEqual({
 			error: "Only an organization owner or admin can create teams.",
 		});
-		expect(h.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(h.planEntitlements).not.toHaveBeenCalled();
 	});
 });
 
@@ -239,10 +236,10 @@ describe("DELETE /api/cli/orgs/:id/teams/:teamId — who may delete a team", () 
 
 	it("is not gated on the plan: an admin deletes a team in an organization without one", async () => {
 		registerEnterprise(null);
-		h.resolveOrgEntitlements.mockResolvedValue(NO_PLAN);
+		h.planEntitlements.mockResolvedValue(NO_PLAN);
 		callerRole("admin");
 		h.limit.mockResolvedValueOnce([{ id: "team-1" }]);
 		expect((await remove()).status).toBe(200);
-		expect(h.resolveOrgEntitlements).not.toHaveBeenCalled();
+		expect(h.planEntitlements).not.toHaveBeenCalled();
 	});
 });

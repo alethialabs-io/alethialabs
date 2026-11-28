@@ -4,8 +4,8 @@
 // Per-organization billing record — the source of truth for an org's paid plan and
 // subscription state. Kept SEPARATE from better-auth's `organization` table (which
 // must stay matching the plugin's expected shape) because billing is a commercial
-// concern: the entitlement seam (lib/authz/entitlements.ts) resolves an org's plan
-// from here → planEntitlements() decides which enterprise features are unlocked.
+// concern: core reads an org's plan standing from here (lib/billing/queries.ts
+// getOrgPlanStanding) and the ee/ plan ladder decides which features it unlocks.
 //
 // One row per org (org_id unique). An org with NO row is implicitly `community`
 // (all enterprise features off) — so the community/self-host build, which never

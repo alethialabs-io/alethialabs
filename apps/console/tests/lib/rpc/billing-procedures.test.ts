@@ -32,7 +32,7 @@ vi.mock("@/lib/billing/config", () => ({
 }));
 vi.mock("@/lib/billing/pricing", () => ({ getAllAiPrices, getPlanPrice: vi.fn() }));
 // A PARTIAL mock: with the enterprise module built (CI), `loadEnterprise` reads other exports of
-// this module (`resolveOrgEntitlements`) on the auth path, so only the billing-row read is stubbed.
+// this module (`getOrgPlanStanding`) on the auth path, so only the billing-row read is stubbed.
 vi.mock("@/lib/billing/queries", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/billing/queries")>()),
 	getOrgBilling,
