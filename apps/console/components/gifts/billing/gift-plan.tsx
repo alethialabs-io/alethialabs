@@ -7,14 +7,14 @@
 // paying organization received. Read from `gifts.credits` (lib/rpc/procedures/gifts.ts), which only billing readers may call; a
 // member without the billing permission sees the ordinary card.
 //
-// "KEEP PRO" IS DISABLED, WITH ITS REASON. The design's sheet adds a payment method now and charges at
-// the gift's end, but checkout refuses an organization whose Pro is held by a gift
-// (app/server/actions/checkout.ts, the contract-plan refusal), so there is no server path for it yet.
-// After the end the organization is on Hobby and "Restore Pro" is the ordinary upgrade.
+// "KEEP PRO" (#8019) opens the Keep Pro dialog (./keep-pro-dialog.tsx): a payment method now, the
+// first charge at the gift's end. Checkout sells Pro to a gift-held org with its first charge deferred
+// (app/server/actions/checkout.ts, lib/gifts/keep-pro.ts). Once the subscription exists the credits
+// read as superseded and this card shows the subscription instead. After the end the organization is
+// on Hobby and "Restore Pro" is the ordinary upgrade.
 
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
 import { StatusBadge } from "@repo/ui/status-badge";
 import type { OrgCreditView } from "@/lib/gifts/read";
 import { NOTICE, noticeDay } from "@/components/gifts/banners/gift-notice-copy";
@@ -32,7 +32,8 @@ export interface GiftPlanState {
 
 /** The card's gift state, from the organization's credits at `now`. */
 export function giftPlanState(credits: readonly OrgCreditView[], now: Date = new Date()): GiftPlanState {
-	const own = credits.filter((c) => c.applied === "granted" || c.applied === "extended");
+	// A credit a paid subscription superseded (Keep Pro, #8019) no longer holds the plan.
+	const own = credits.filter((c) => (c.applied === "granted" || c.applied === "extended") && !c.superseded);
 	const running = own
 		.filter((c) => c.phase === "running")
 		.sort((a, b) => b.startsAt.localeCompare(a.startsAt))[0];
@@ -113,13 +114,11 @@ export function GiftPlanPrice({ holding }: { holding: NonNullable<GiftPlanState[
 	);
 }
 
-/** "Keep Pro", disabled with the reason it cannot be pressed yet (see the header). */
-export function KeepProButton({ holding }: { holding: NonNullable<GiftPlanState["holding"]> }) {
+/** "Keep Pro": opens the Keep Pro dialog (see the header). */
+export function KeepProButton({ onKeep }: { onKeep: () => void }) {
 	return (
-		<DisabledReason reason={NOTICE.keepUnavailable(noticeDay(holding.until))}>
-			<Button size="sm" disabled>
-				{NOTICE.keepPro}
-			</Button>
-		</DisabledReason>
+		<Button size="sm" onClick={onKeep}>
+			{NOTICE.keepPro}
+		</Button>
 	);
 }
