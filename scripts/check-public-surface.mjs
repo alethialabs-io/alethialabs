@@ -24,6 +24,14 @@
 // There is deliberately no flag that ADDS entries. Growing the ledger is a hand edit in a
 // reviewed diff, which is the point.
 //
+// FROZEN classes. A class is frozen (`frozen: true`) from the moment its files are COPIED to their
+// destination repo, and until the copy here is deleted. While frozen, a PR may delete those files
+// but may not add, modify or rename into them: every change goes to the destination, so the two
+// copies cannot diverge. Measured reason: the staff app was copied to alethialabs-io/web on 11-26
+// and then kept changing here, and for two days production ran the copy without six of those
+// changes, two of them security fixes. The freeze reads the PR's changed files from the API, because
+// the CI guards job is a shallow checkout; outside a PR (no PR_NUMBER) it measures nothing and says so.
+//
 // WHAT IS DELIBERATELY NOT COVERED, so nobody reads this as more than it is:
 //   · git HISTORY. Moving a file does not remove it from public history, and the history is not
 //     rewritten (founder decision 2026-11-28).
@@ -34,7 +42,7 @@
 //   · Paths no class names. The classes are a hand-written domain taken from the 11-28 audit. A
 //     new kind of company content needs a new class here, and only a person can notice that.
 //
-// Usage:  node scripts/check-public-surface.mjs [--prune] [--self-test]
+// Usage:  node scripts/check-public-surface.mjs [--prune] [--frozen] [--self-test]
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,6 +61,8 @@ export const CLASSES = [
 		why: "The staff admin app operates the hosted service; it lives in the private web repo.",
 		goes: "alethialabs-io/web (admin split, #7944)",
 		prefixes: ["apps/admin/"],
+		// Not frozen: #7944 deletes it, and a deletion is always allowed.
+		frozen: false,
 	},
 	{
 		id: "marketing",
@@ -164,6 +174,67 @@ export function compare(tracked, ledger, classes = CLASSES) {
 	return { fresh, stale };
 }
 
+/**
+ * The changes a PR makes to frozen classes that are not deletions. `changes` is the PR's file list as
+ * the files API answers it: `{ status, filename, previous_filename? }`. A rename OUT of a frozen class
+ * reads as a deletion there; a rename INTO one is an addition.
+ */
+export function frozenViolations(changes, classes = CLASSES) {
+	const frozen = classes.filter((c) => c.frozen);
+	const out = [];
+	for (const ch of changes) {
+		if (ch.status === "removed") continue;
+		const id = classOf(ch.filename, frozen);
+		if (id) out.push({ id, file: ch.filename, status: ch.status });
+	}
+	return out;
+}
+
+/** The files a PR changes, with their status, from the files API; refuses a list the API may have cut off. */
+function prChanges(pr) {
+	const repo = process.env.GITHUB_REPOSITORY || "alethialabs-io/alethialabs";
+	const out = execFileSync(
+		"gh",
+		["api", "--paginate", `repos/${repo}/pulls/${pr}/files`, "--jq", ".[] | [.status, .filename] | @tsv"],
+		{ encoding: "utf8", maxBuffer: 1 << 28 },
+	);
+	const changes = out
+		.split("\n")
+		.filter(Boolean)
+		.map((l) => {
+			const [status, filename] = l.split("\t");
+			return { status, filename };
+		});
+	// The files endpoint stops at 3000 entries (the same ceiling scripts/lib/pr-changed-files.mjs
+	// refuses on). A list that may be cut off could hide the one frozen file, so it fails.
+	if (changes.length >= 3000) throw new Error(`PR #${pr} lists ${changes.length} files, at the API's ceiling: the freeze cannot prove it saw them all`);
+	return changes;
+}
+
+/** Runs the freeze for the PR named by PR_NUMBER; answers the exit code. */
+function runFreeze(out = console) {
+	const frozen = CLASSES.filter((c) => c.frozen).map((c) => c.id);
+	if (!frozen.length) {
+		out.log("✓ frozen classes: none frozen");
+		return 0;
+	}
+	const pr = process.env.PR_NUMBER;
+	if (!pr) {
+		out.log(`frozen classes (${frozen.join(", ")}): not a pull request, so no diff to measure`);
+		return 0;
+	}
+	const bad = frozenViolations(prChanges(pr));
+	if (!bad.length) {
+		out.log(`✓ frozen classes (${frozen.join(", ")}): PR #${pr} changes none of their files except by deleting them`);
+		return 0;
+	}
+	for (const { id, file, status } of bad) {
+		const c = CLASSES.find((k) => k.id === id);
+		out.error(`✗ ${file} (${status}): ${id} is FROZEN here because it now lives in ${c.goes}. Make the change there; this repo's copy only gets deleted.`);
+	}
+	return 1;
+}
+
 /** The tracked files of the repository at `cwd`. */
 function trackedFiles(cwd) {
 	return execFileSync("git", ["ls-files", "-z"], { cwd, encoding: "utf8", maxBuffer: 1 << 28 })
@@ -213,6 +284,12 @@ function selfTest() {
 	const dir = mkdtempSync(path.join(tmpdir(), "public-surface-"));
 	const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
 	const quiet = { log() {}, error() {} };
+	const expectFz = (name, got, want) => {
+		if (got !== want) {
+			console.error(`self-test FAILED: ${name}: ${got} violations, wanted ${want}`);
+			process.exit(1);
+		}
+	};
 	const write = (f, s = "x\n") => {
 		execFileSync("mkdir", ["-p", path.dirname(path.join(dir, f))]);
 		writeFileSync(path.join(dir, f), s);
@@ -251,11 +328,20 @@ function selfTest() {
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
-	console.log("self-test passed: 7 cases");
+	const fz = [{ id: "m", prefixes: ["apps/marketing/"], frozen: true }, { id: "b", prefixes: ["apps/blog/"], frozen: false }];
+	const fv = (changes) => frozenViolations(changes, fz).length;
+	expectFz("a modified frozen file fails", fv([{ status: "modified", filename: "apps/marketing/a.tsx" }]), 1);
+	expectFz("an added frozen file fails", fv([{ status: "added", filename: "apps/marketing/b.tsx" }]), 1);
+	expectFz("a rename into a frozen class fails", fv([{ status: "renamed", filename: "apps/marketing/c.tsx" }]), 1);
+	expectFz("a deleted frozen file passes", fv([{ status: "removed", filename: "apps/marketing/a.tsx" }]), 0);
+	expectFz("an unfrozen class is not held", fv([{ status: "modified", filename: "apps/blog/p.mdx" }]), 0);
+	expectFz("a product file is not held", fv([{ status: "modified", filename: "apps/console/x.ts" }]), 0);
+	console.log("self-test passed: 13 cases");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
 	const args = new Set(process.argv.slice(2));
 	if (args.has("--self-test")) selfTest();
+	else if (args.has("--frozen")) process.exit(runFreeze());
 	else process.exit(run(process.cwd(), { prune: args.has("--prune") }));
 }

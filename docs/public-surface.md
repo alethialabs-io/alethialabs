@@ -34,6 +34,12 @@ The exact path prefixes for each class are in `CLASSES` in `scripts/check-public
 - **A ledger entry whose file is gone also fails.** A change that moves a directory out runs `node scripts/check-public-surface.mjs --prune` in the same diff, so the ledger only shrinks.
 - **Nothing adds entries automatically.** Growing the ledger is a reviewed hand edit.
 
+## Frozen classes
+
+When a class is copied to its destination repo, it is marked `frozen: true` in `CLASSES`, in the same PR that starts the copy. From then on a PR may delete its files here, but may not add, modify or rename into them, so every change goes to the destination. The admin split skipped this step. The two copies diverged for two days, and production ran the copy without six later changes, two of them security fixes.
+
+Before production switches to the destination, diff the destination against this repo's tree at the commit it was copied from.
+
 ## What the check does not see
 
 - **Git history.** Moving a file does not remove it from public history, and the history is not rewritten.
