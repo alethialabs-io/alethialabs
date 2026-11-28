@@ -1,5 +1,14 @@
 # marketing
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [4797c47]
+  - @repo/assets@0.1.0
+  - @repo/cloud-catalog@0.1.0
+  - @repo/plan-catalog@0.1.0
+
 ## 0.1.7
 
 ### Patch Changes
