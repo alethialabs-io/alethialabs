@@ -18,7 +18,7 @@
 
 import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { getServiceDb } from "@/lib/db";
+import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseEvent, enterpriseLead, user } from "@/lib/db/schema";
 import {
 	ENTERPRISE_COMPANY_SIZES,
@@ -265,37 +265,48 @@ export function leadChanges(
 }
 
 /**
- * Sets a lead's owner and/or status, as `staffEmail`, recording what changed.
+ * Sets a lead's owner and/or status on `tx`, as `staffEmail`, recording what changed. The lead is read
+ * `FOR UPDATE`. Used by {@link updateLead} and, in the same transaction as the activation it creates,
+ * by the activation flow (lib/enterprise-plan/activations.ts).
  */
+export async function applyLeadUpdateOnTx(
+	tx: Tx,
+	staffEmail: string,
+	leadId: string,
+	input: z.output<typeof updateLeadInput>,
+	now: Date,
+): Promise<UpdateLeadResult> {
+	const [current] = await tx.select().from(enterpriseLead).where(eq(enterpriseLead.id, leadId)).for("update");
+	if (!current) return { ok: false, reason: "not_found" };
+	const change = leadChanges(current, input);
+	if (!change) return { ok: true, lead: toStaffLeadView(current) };
+	const [row] = await tx
+		.update(enterpriseLead)
+		.set({
+			...(change.status ? { status: change.status.to } : {}),
+			...(change.ownerEmail ? { ownerEmail: change.ownerEmail.to } : {}),
+			updatedAt: now,
+		})
+		.where(eq(enterpriseLead.id, leadId))
+		.returning();
+	if (!row) return { ok: false, reason: "not_found" };
+	await tx.insert(enterpriseEvent).values({
+		kind: "lead_updated",
+		leadId,
+		organizationId: row.sourceOrgId,
+		actorEmail: staffEmail,
+		payload: change,
+		createdAt: now,
+	});
+	return { ok: true, lead: toStaffLeadView(row) };
+}
+
+/** Sets a lead's owner and/or status, as `staffEmail`, recording what changed. */
 export async function updateLead(
 	staffEmail: string,
 	leadId: string,
 	input: z.output<typeof updateLeadInput>,
 	now: Date = new Date(),
 ): Promise<UpdateLeadResult> {
-	return getServiceDb().transaction(async (tx) => {
-		const [current] = await tx.select().from(enterpriseLead).where(eq(enterpriseLead.id, leadId)).for("update");
-		if (!current) return { ok: false, reason: "not_found" };
-		const change = leadChanges(current, input);
-		if (!change) return { ok: true, lead: toStaffLeadView(current) };
-		const [row] = await tx
-			.update(enterpriseLead)
-			.set({
-				...(change.status ? { status: change.status.to } : {}),
-				...(change.ownerEmail ? { ownerEmail: change.ownerEmail.to } : {}),
-				updatedAt: now,
-			})
-			.where(eq(enterpriseLead.id, leadId))
-			.returning();
-		if (!row) return { ok: false, reason: "not_found" };
-		await tx.insert(enterpriseEvent).values({
-			kind: "lead_updated",
-			leadId,
-			organizationId: row.sourceOrgId,
-			actorEmail: staffEmail,
-			payload: change,
-			createdAt: now,
-		});
-		return { ok: true, lead: toStaffLeadView(row) };
-	});
+	return getServiceDb().transaction((tx) => applyLeadUpdateOnTx(tx, staffEmail, leadId, input, now));
 }
