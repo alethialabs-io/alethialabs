@@ -24,6 +24,7 @@ import { and, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import { upsertOrgBilling } from "@/lib/billing/queries";
 import type { Tx } from "@/lib/db";
 import { organizationBilling, paddleTransaction } from "@/lib/db/schema";
+import { isLiveSubscriptionStatus } from "@/lib/billing/subscription-status";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import type { EnterprisePreviousPlan, EnterpriseProHandover } from "@/types/jsonb.types";
 import { DAY_MS, ENTERPRISE_PLAN } from "./constants";
@@ -38,9 +39,6 @@ export interface ActivationBillingRow {
 	stripeSubscriptionId: string | null;
 	paddleSubscriptionId: string | null;
 }
-
-/** The statuses in which a provider subscription still holds the row. */
-const LIVE_SUBSCRIPTION: ReadonlySet<BillingStatus> = new Set(["active", "trialing", "past_due"]);
 
 /** Reads the org's billing row under `FOR UPDATE`; null when it has none. */
 export async function lockBillingRow(tx: Tx, orgId: string): Promise<ActivationBillingRow | null> {
@@ -65,7 +63,7 @@ export async function lockBillingRow(tx: Tx, orgId: string): Promise<ActivationB
 export function livePlanSubscription(
 	row: ActivationBillingRow | null,
 ): { provider: "stripe" | "paddle"; subscriptionId: string } | null {
-	if (!row || !LIVE_SUBSCRIPTION.has(row.status)) return null;
+	if (!row || !isLiveSubscriptionStatus(row.status)) return null;
 	if (row.paddleSubscriptionId) return { provider: "paddle", subscriptionId: row.paddleSubscriptionId };
 	if (row.stripeSubscriptionId) return { provider: "stripe", subscriptionId: row.stripeSubscriptionId };
 	return null;
