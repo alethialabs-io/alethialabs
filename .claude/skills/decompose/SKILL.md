@@ -4,7 +4,7 @@ description: Turn a maintainer-authored feature/wave spec into a well-formed Git
 license: MIT
 metadata:
   author: alethia
-  source: alethialabs-io/skills (mirror the source-of-truth per .claude/skills/README.md)
+  source: alethia (original — edited in this repo, which is the source of truth; see .claude/skills/README.md)
   version: "1.0.0"
 ---
 
@@ -205,9 +205,9 @@ issue fast → downstream unblocks → instances `scripts/claim-work.sh` and go.
 
 ## Alethia notes
 
-- **Provenance:** skills are mirrored from `alethialabs-io/skills` (see `.claude/skills/README.md`) —
-  land durable edits there and `bash scripts/sync-skills.sh` back, so every worktree/instance loads the
-  same version.
+- **Provenance:** this repo is the source of truth for its skills (see `.claude/skills/README.md`);
+  land durable edits here. The `alethialabs-io/skills` mirror is generated from this directory, and
+  this skill is not among the ones it publishes.
 - **This operationalizes** the "wayfind / never start coding without a plan" working-discipline rule and
   the `.claude/COORDINATION.md` bootstrap — the board **is** the wayfinder; this skill fills it.
 - **The invariant is load-bearing.** A single shared `scope:` glob between two claimable units is how the

@@ -12,6 +12,25 @@ codex_hook_init() {
 	export CLAUDE_CODE_SESSION_ID="${CODEX_SESSION_ID:-${CODEX_THREAD_ID:-}}"
 }
 
+# Print the path of a Claude guard: this checkout's .claude/hooks/<name> while the file is still
+# in-tree, else the private harness copy at $ALETHIA_HARNESS_DIR/hooks/<name> (default: beside the
+# main checkout, ../harness). Returns 1 when neither exists — the private half is not installed,
+# and the caller SKIPS that guard rather than failing closed on every command (#8054). A guard
+# that exists and then errors still fails closed in the callers.
+codex_guard_path() {
+	local name="$1" harness
+	if [ -f "$CODEX_HOOK_ROOT/.claude/hooks/$name" ]; then
+		printf '%s' "$CODEX_HOOK_ROOT/.claude/hooks/$name"
+		return 0
+	fi
+	harness="${ALETHIA_HARNESS_DIR:-$CODEX_MAIN_CHECKOUT/../harness}"
+	if [ -f "$harness/hooks/$name" ]; then
+		printf '%s' "$harness/hooks/$name"
+		return 0
+	fi
+	return 1
+}
+
 # Emit a Codex-native PreToolUse denial while preserving the detailed guard reason.
 codex_deny() {
 	local reason="$1"
