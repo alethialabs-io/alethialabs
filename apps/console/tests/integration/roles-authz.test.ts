@@ -12,6 +12,13 @@
 //
 // The actor is injected via the real actor-context seam (runWithActor), the same seam the MCP route
 // uses, so the actions run unchanged under the test identity. Unique ids per run; cleaned up.
+//
+// The writes are performed by the ee/ custom roles port (#8027), which decides the `customRoles`
+// entitlement itself, from the org's billing record. So the org is seeded on an active Enterprise
+// plan, and the suite runs in both editions CI gives it: in the enterprise edition the real port
+// writes; in the community edition there is no port, and every action a `manage_members` holder
+// takes answers the upsell with the role unchanged. The PDP's denials come first, so they read the
+// same in both.
 
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -32,10 +39,12 @@ import {
 	grants,
 	member,
 	organization,
+	organizationBilling,
 	role,
 	rolePermission,
 	user,
 } from "@/lib/db/schema";
+import { editionState } from "@/lib/enterprise";
 import { describeIfDb, purgeAuthzActivityLog } from "./db";
 
 // Stable per-run fixture ids (unique → never collide with other rows / parallel runs).
@@ -68,6 +77,26 @@ const ENTITLEMENTS: Entitlements = {
 /** Builds an injected actor bound to the test org with the Enterprise entitlement. */
 function actorFor(userId: string): Actor {
 	return { credential: "session", userId, orgId: ORG, entitlements: ENTITLEMENTS };
+}
+
+/** Whether this run loaded the enterprise edition, whose port performs the writes. */
+function authoringInstalled(): boolean {
+	return editionState().kind === "enterprise";
+}
+
+/**
+ * What a `manage_members` holder's write within its ceiling answers: done where the port is
+ * loaded, the upsell where it is not.
+ */
+function allowedOutcome() {
+	return authoringInstalled() ? { ok: true } : { ok: false, error: { kind: "entitlement", feature: "customRoles" } };
+}
+
+/** What a write over the author's ceiling answers: forbidden where the port runs, else the upsell. */
+function overCeilingOutcome() {
+	return authoringInstalled()
+		? { ok: false, error: { kind: "forbidden" } }
+		: { ok: false, error: { kind: "entitlement", feature: "customRoles" } };
 }
 
 /** Seeds one org-wide role grant (principal → built-in role, resource_id NULL = org-wide). */
@@ -115,6 +144,8 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 			{ id: ADMIN, email: `it-roles-admin-${ADMIN}@example.test` },
 		]);
 		await db.insert(organization).values({ id: ORG, name: `roles-${ORG.slice(0, 8)}` });
+		// The port decides `customRoles` from the org's own plan, not from the injected actor.
+		await db.insert(organizationBilling).values({ organizationId: ORG, plan: "enterprise", status: "active" });
 		// Both PDPs grant nothing in a non-personal org to an actor who is not an ACTIVE member of
 		// it (#5472), so every actor here is a member, as they are in production.
 		await db.insert(member).values([
@@ -155,6 +186,7 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(role).where(eq(role.organization_id, ORG));
 		await purgeAuthzActivityLog(eq(authzActivityLog.org_id, ORG));
+		await db.delete(organizationBilling).where(eq(organizationBilling.organizationId, ORG));
 		await db.delete(organization).where(eq(organization.id, ORG));
 		await db.delete(user).where(inArray(user.id, [OWNER, OPERATOR, ADMIN]));
 	});
@@ -167,27 +199,47 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 	it("DENIES an admin rewriting a role to add a permission it lacks (billing) — the escalation exploit", async () => {
 		expect(await runWithActor(actorFor(ADMIN), () =>
 				updateRole({ id: customRoleId, name: "Escalate", permissionKeys: ["org:view", "billing:manage_billing"] }),
-			)).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+			)).toMatchObject(overCeilingOutcome());
 		// The role's keys are UNCHANGED — no billing leaked in.
 		expect(await permKeysOf(customRoleId)).toEqual(["org:view", "project:view"]);
 	});
 
 	it("DENIES an admin CREATING a role with a permission it lacks (billing)", async () => {
-		expect(await runWithActor(actorFor(ADMIN), () => createRole({ name: "Escalate", permissionKeys: ["billing:manage_billing"] }))).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		expect(await runWithActor(actorFor(ADMIN), () => createRole({ name: "Escalate", permissionKeys: ["billing:manage_billing"] }))).toMatchObject(overCeilingOutcome());
+		const rows = await getServiceDb()
+			.select({ id: role.id })
+			.from(role)
+			.where(and(eq(role.organization_id, ORG), eq(role.is_builtin, false)));
+		expect(rows).toHaveLength(1);
 	});
 
 	it("ALLOWS an admin to rewrite a role within its own ceiling (no billing)", async () => {
-		await runWithActor(actorFor(ADMIN), () =>
+		expect(await runWithActor(actorFor(ADMIN), () =>
 			updateRole({ id: customRoleId, name: "Auditor+", permissionKeys: ["project:view", "runner:view"] }),
+		)).toMatchObject(allowedOutcome());
+		expect(await permKeysOf(customRoleId)).toEqual(
+			authoringInstalled() ? ["project:view", "runner:view"] : ["org:view", "project:view"],
 		);
-		expect(await permKeysOf(customRoleId)).toEqual(["project:view", "runner:view"]);
 	});
 
 	it("ALLOWS an owner to rewrite a role to include billing (holds * → within ceiling)", async () => {
-		await runWithActor(actorFor(OWNER), () =>
+		expect(await runWithActor(actorFor(OWNER), () =>
 			updateRole({ id: customRoleId, name: "OwnerEdit", permissionKeys: ["billing:manage_billing"] }),
+		)).toMatchObject(allowedOutcome());
+		expect(await permKeysOf(customRoleId)).toEqual(
+			authoringInstalled() ? ["billing:manage_billing"] : ["org:view", "project:view"],
 		);
-		expect(await permKeysOf(customRoleId)).toEqual(["billing:manage_billing"]);
+	});
+
+	it("ALLOWS an owner to create a role, stored in the org with its known keys", async () => {
+		const result = await runWithActor(actorFor(OWNER), () =>
+			createRole({ name: "Readers", description: "  reads  ", permissionKeys: ["org:view", "org:view", "bogus:nope"] }),
+		);
+		expect(result).toMatchObject(allowedOutcome());
+		if (!result.ok) return;
+		expect(result.data).toMatchObject({ name: "Readers", description: "reads", permissionKeys: ["org:view"] });
+		expect(await permKeysOf(result.data.id)).toEqual(["org:view"]);
+		expect(await roleExists(result.data.id)).toBe(true);
 	});
 
 	it("DENIES an operator rewriting a role's permission set — throws, keys UNCHANGED", async () => {
@@ -216,14 +268,36 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 	});
 
 	it("ALLOWS an owner to rewrite a role's permissions", async () => {
-		await runWithActor(actorFor(OWNER), () =>
+		expect(await runWithActor(actorFor(OWNER), () =>
 			updateRole({ id: customRoleId, name: "Renamed", permissionKeys: ["runner:view"] }),
+		)).toMatchObject(allowedOutcome());
+		expect(await permKeysOf(customRoleId)).toEqual(
+			authoringInstalled() ? ["runner:view"] : ["org:view", "project:view"],
 		);
-		expect(await permKeysOf(customRoleId)).toEqual(["runner:view"]);
 	});
 
 	it("ALLOWS an owner to delete a role", async () => {
-		await runWithActor(actorFor(OWNER), () => deleteRole({ id: customRoleId }));
-		expect(await roleExists(customRoleId)).toBe(false);
+		expect(await runWithActor(actorFor(OWNER), () => deleteRole({ id: customRoleId }))).toMatchObject(allowedOutcome());
+		expect(await roleExists(customRoleId)).toBe(!authoringInstalled());
+	});
+
+	it("answers not-found for a role of another org, and leaves it alone", async () => {
+		const elsewhere = randomUUID();
+		await getServiceDb()
+			.insert(role)
+			.values({ id: elsewhere, organization_id: randomUUID(), name: "Not this org's", is_builtin: false });
+		try {
+			const result = await runWithActor(actorFor(OWNER), () =>
+				updateRole({ id: elsewhere, name: "Taken", permissionKeys: ["org:view"] }),
+			);
+			expect(result).toMatchObject(
+				authoringInstalled() ? { ok: false, error: { kind: "not-found" } } : allowedOutcome(),
+			);
+			await runWithActor(actorFor(OWNER), () => deleteRole({ id: elsewhere }));
+			const rows = await getServiceDb().select({ name: role.name }).from(role).where(eq(role.id, elsewhere));
+			expect(rows).toEqual([{ name: "Not this org's" }]);
+		} finally {
+			await getServiceDb().delete(role).where(eq(role.id, elsewhere));
+		}
 	});
 });

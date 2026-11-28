@@ -15,6 +15,7 @@ import {
   type EnterpriseEditionReporter,
   type EnterpriseEntrypoint,
   type EnterprisePackage,
+  type CustomRolesPort,
   type SsoPort,
   type SsoPortProvider,
 } from "@alethia/enterprise-api";
@@ -247,6 +248,13 @@ export interface EnterpriseModule extends EnterpriseEditionReporter, SsoPortProv
    * (absent) = core's answers: the click is the approval, any client, self-approval allowed.
    */
   agentPolicy?: EnterpriseAgentPolicy;
+  /**
+   * The custom roles port: creating, rewriting and deleting an organization's custom roles, each
+   * operation deciding the `customRoles` entitlement inside the module. Community (absent) = no
+   * custom role can be authored. Evaluating a role is not part of it: the PDP reads every role,
+   * custom or built in, in every edition.
+   */
+  customRoles?: CustomRolesPort;
 }
 
 /** `@alethia/ee`'s entry point: receives core capabilities, returns its module. */
@@ -418,6 +426,15 @@ export function getEnterprise(): EnterpriseModule | null {
   // A failed load is rethrown on EVERY call, never degraded to community after the first (R2).
   if (state?.kind === "failed") throw state.error;
   return registered;
+}
+
+/**
+ * The custom roles port, or null when no enterprise module provides it (the community edition, or a
+ * module without the capability). Callers answer null with the same refusal they give an
+ * organization without the entitlement.
+ */
+export function getCustomRolesPort(): CustomRolesPort | null {
+  return getEnterprise()?.customRoles ?? null;
 }
 
 /**
