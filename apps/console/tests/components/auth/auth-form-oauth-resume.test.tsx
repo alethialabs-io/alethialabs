@@ -93,6 +93,11 @@ describe("email-OTP sign-in on an OAuth resume", () => {
 describe("social sign-in on an OAuth resume", () => {
 	it("hands no /mcp/authorize URL to the provider; the server resumes on the callback", async () => {
 		h.social.mockResolvedValue({ data: { url: "https://github.com/login/oauth/authorize?x=1", redirect: true }, error: null });
+		// No prefilled address, so the form opens on the provider tiles.
+		const params = new URLSearchParams(SIGNED);
+		params.delete("email");
+		h.search = params.toString();
+		window.history.replaceState(null, "", `/login?${h.search}`);
 		render(<AuthForm mode="login" />);
 		fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
 		await waitFor(() => expect(h.social).toHaveBeenCalled());
