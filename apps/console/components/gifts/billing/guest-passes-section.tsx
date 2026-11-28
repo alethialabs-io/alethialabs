@@ -183,7 +183,13 @@ export function GuestPassesSection({ pastDue, onUpgrade }: { pastDue: boolean; o
 				const passId = r.passId;
 				return (
 					<DisabledReason reason={paused}>
-						<Button size="sm" variant="ghost" disabled={paused !== null} onClick={() => setCancelling(passId)}>
+						<Button
+							size="sm"
+							variant="ghost"
+							aria-label={PASSES.cancelRowLabel(r.n)}
+							disabled={paused !== null}
+							onClick={() => setCancelling(passId)}
+						>
 							{PASSES.cancel}
 						</Button>
 					</DisabledReason>

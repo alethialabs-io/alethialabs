@@ -95,6 +95,11 @@ export const PASSES = {
 	copyLink: "Copy link",
 	emailIt: "Email it",
 	cancel: "Cancel",
+	/**
+	 * The row's Cancel button's accessible name: the visible "Cancel" plus the pass it cancels, so a
+	 * screen reader on a table of passes hears which one, and it cannot be read as the plan's "Cancel plan".
+	 */
+	cancelRowLabel: (n: number) => `Cancel pass ${n}`,
 	copied: (until: string) => `Link copied. It works for one new person until ${until}.`,
 	manualTitle: "Copy this guest pass link",
 	manualBody: (until: string) =>
