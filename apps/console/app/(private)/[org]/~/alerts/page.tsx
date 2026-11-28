@@ -14,6 +14,7 @@ import { RegionRefusal } from "@/components/errors/region-refusal";
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { currentActor } from "@/lib/authz/guard";
+import { readPlanLapse } from "@/lib/gifts/lapse";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
@@ -51,7 +52,9 @@ export default async function AlertsRoute({ searchParams }: { searchParams: Sear
 			</div>
 		);
 	}
-	if (!getEntitlements(actor).alerting) {
+	// Below the plan gate, an org whose gifted plan ended keeps its hub on view, read-only, with the
+	// owner's strip (#8089); any other org gets the upsell.
+	if (!getEntitlements(actor).alerting && (await readPlanLapse(actor)) === null) {
 		return <FeatureUpsell feature="alerting" />;
 	}
 	return (
