@@ -12,6 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
 vi.mock("@/lib/billing/config", () => ({ deploymentMode: vi.fn(() => "hosted") }));
+vi.mock("@/lib/auth/owner", () => ({ getOwner: vi.fn(async () => null) }));
+vi.mock("@/lib/db", () => ({ getServiceDb: () => ({}) }));
 vi.mock("@/lib/enterprise-plan/leads", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/enterprise-plan/leads")>();
 	return { ...real, createLead: vi.fn(async () => ({ ok: true, leadId: "l", replyTo: "jordan@halden.eu" })) };

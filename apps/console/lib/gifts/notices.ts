@@ -20,7 +20,8 @@
 // org that has since KEPT PRO (#8019) is owed none: a Pro subscription now holds the org's plan, first
 // charged when the gift ends, so "Pro ends" would be false — the subscription supersedes the credit.
 // That is read from the billing row (a plan subscription in a live state), so a kept-Pro org whose
-// subscription is cancelled before the gift ends is owed its notices again.
+// subscription is cancelled before the gift ends is owed its notices again. An org that has moved to
+// Enterprise over its gift (an activation, #8081) is owed none either: "Pro ends" would be false there.
 //
 // THE DROP TO HOBBY. A granted or extended credit lives on the org's own plan columns, which
 // `isManualGrantExpired` already reads as Hobby once the end has passed. The sweep also WRITES the row
@@ -125,10 +126,11 @@ async function dueCredits(notice: CreditNotice, source: PlanCreditSource, now: D
 		and n.provider_deferral <> 'pending'
 		and ((${planCredit.mode} in ('granted', 'extended') and n.mode in ('granted', 'extended'))
 			or (${planCredit.mode} = 'renewal_deferred' and n.mode = 'renewal_deferred')))`;
-	// Kept Pro (#8019): a live plan subscription on the org's row supersedes its own-layer credits.
+	// Kept Pro (#8019): a live plan subscription on the org's row supersedes its own-layer credits. So
+	// does Enterprise written over them (an activation, #8081): the row's plan is no longer the gift's.
 	const superseded = sql`${planCredit.mode} in ('granted', 'extended') and exists (select 1 from organization_billing b
 		where b.organization_id = ${planCredit.organizationId}
-		and (b.stripe_subscription_id is not null or b.paddle_subscription_id is not null)
+		and ((b.stripe_subscription_id is not null or b.paddle_subscription_id is not null) or b.plan = 'enterprise')
 		and b.status in ('active', 'trialing', 'past_due'))`;
 	return getServiceDb()
 		.select()
