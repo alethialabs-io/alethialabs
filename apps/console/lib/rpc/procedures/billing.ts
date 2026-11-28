@@ -22,6 +22,7 @@ import { getStripe } from "@/lib/billing/stripe";
 import { readSubscription } from "@/lib/billing/subscription-cache";
 import { mapStatus } from "@/lib/billing/sync";
 import { getServiceDb } from "@/lib/db";
+import { giftHistoryEntries, giftHoldsPlan, readCreditFacts } from "@/lib/gifts/plan-history";
 import { type Invoice, member, type OrganizationBilling, organization, type PaddleTransaction } from "@/lib/db/schema";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
@@ -529,7 +530,9 @@ export interface PlanHistoryEntry {
 /**
  * A best-effort plan-history timeline for the active org. We don't keep a billing
  * event log yet, so this is derived honestly from what we know: when the org was
- * created, and the plan it's on now. (A real ledger is future work.)
+ * created, each gift or guest pass it redeemed (lib/gifts/plan-history.ts, #8095), and
+ * the plan it's on now. (A real ledger is future work.) Newest first; the newest row is
+ * the current one.
  */
 export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 	const actor = await authorizeRead("manage_billing", { type: "billing" });
@@ -544,32 +547,39 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 		.limit(1);
 	if (!org) return [];
 
-	const billing = await getOrgBilling(actor.orgId);
-	const entries: PlanHistoryEntry[] = [
+	const [billing, credits] = await Promise.all([getOrgBilling(actor.orgId), readCreditFacts(actor.orgId)]);
+	const now = new Date();
+	const billingFact = billing
+		? {
+				subscribed: Boolean(billing.stripeSubscriptionId || billing.paddleSubscriptionId),
+				welcomedAt: billing.welcomedAt ?? null,
+			}
+		: null;
+	const entries: Omit<PlanHistoryEntry, "current">[] = [
 		{
 			when: org.createdAt.toISOString(),
 			title: "Organization created",
 			detail: `${org.name} started on the Hobby plan.`,
-			current: false,
 		},
+		...giftHistoryEntries(credits, billingFact, now),
 	];
 	const isLive =
 		billing && (billing.status === "active" || billing.status === "trialing");
-	if (isLive && billing.plan !== "community") {
+	// A plan held by a gift is the gift's row; "On the Pro plan" would say it twice.
+	if (isLive && billing.plan !== "community" && !giftHoldsPlan(credits, billingFact, now)) {
 		const meta = planMeta(billing.plan);
 		const since =
-			billing.currentPeriodEnd?.toISOString() ?? new Date().toISOString();
+			billing.currentPeriodEnd?.toISOString() ?? now.toISOString();
 		entries.push({
 			when: since,
 			title: `On the ${meta.name} plan`,
 			detail: meta.tagline,
-			current: true,
 		});
-	} else {
-		// No live paid plan → the "created" entry is the current state.
-		entries[0].current = true;
 	}
-	return entries.reverse(); // newest first
+	// Newest first, and the newest is where the org stands now.
+	return entries
+		.sort((a, b) => Date.parse(b.when) - Date.parse(a.when))
+		.map((e, i) => ({ ...e, current: i === 0 }));
 }
 
 // ── Live AI prices ────────────────────────────────────────────────────────────────────────────────
