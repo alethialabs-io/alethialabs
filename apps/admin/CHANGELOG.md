@@ -1,5 +1,12 @@
 # admin
 
+## 0.1.9
+
+### Patch Changes
+
+- Updated dependencies [6c27ec7]
+  - @repo/platform@0.5.0
+
 ## 0.1.8
 
 ### Patch Changes
