@@ -62,6 +62,13 @@ function expired(): string {
 	return params.toString();
 }
 
+/** `search` without the prefilled address, so the form opens on the sign-in options (SSO among them). */
+function withoutEmail(search: string): string {
+	const params = new URLSearchParams(search);
+	params.delete("email");
+	return params.toString();
+}
+
 beforeEach(() => {
 	document.elementFromPoint = () => null;
 	localStorage.clear();
@@ -128,6 +135,7 @@ describe("social sign-in on an OAuth resume", () => {
 
 describe("SSO sign-in on an OAuth resume (#8042)", () => {
 	it("hands the route the provider's signed query, and only its signed parameters", async () => {
+		visit(withoutEmail(SIGNED));
 		const user = userEvent.setup();
 		render(<AuthForm mode="login" />);
 		await user.click(screen.getByRole("button", { name: /continue with sso/i }));
@@ -141,7 +149,7 @@ describe("SSO sign-in on an OAuth resume (#8042)", () => {
 		expect(oauthQuery.get("client_id")).toBe("c1");
 		expect(oauthQuery.get("exp")).toBe(LIVE_EXP);
 		// Not named by `ba_param`, so not part of what was signed.
-		expect(oauthQuery.has("email")).toBe(false);
+		expect(oauthQuery.has("response_type")).toBe(false);
 		expect(oauthQuery.has("state")).toBe(false);
 	});
 
@@ -156,7 +164,7 @@ describe("SSO sign-in on an OAuth resume (#8042)", () => {
 	});
 
 	it("says to start again from the app, and goes nowhere, once the link has expired", async () => {
-		visit(expired());
+		visit(withoutEmail(expired()));
 		const user = userEvent.setup();
 		render(<AuthForm mode="login" />);
 		await user.click(screen.getByRole("button", { name: /continue with sso/i }));
