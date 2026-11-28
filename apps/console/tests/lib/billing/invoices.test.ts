@@ -104,6 +104,22 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	it("on not_supplier (a self-managed instance): mirrors the payment with no фактура status, alerts nobody", async () => {
+		vi.mocked(requestFactura).mockResolvedValueOnce({ ok: false, reason: "not_supplier", detail: "the detail" });
+		await mirrorPaidInvoice(paidInvoice(), "org_1");
+		const row = insertValues.mock.calls[0][0];
+		// NULL, not 'pending': the sweeper retries only pending rows, so nothing retries or pages hourly.
+		expect(row.facturaStatus).toBeNull();
+		expect(row.number).toBeNull();
+		expect(row.pdfKey).toBeNull();
+		expect(row.hostedInvoiceUrl).toBeNull();
+		expect(row.status).toBe("paid");
+		expect(row.amountTotal).toBe(2900);
+		expect(conflictSet.mock.calls[0][0]).not.toHaveProperty("facturaStatus");
+		expect(alertOperator).not.toHaveBeenCalled();
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	const FAILURES: FacturaFailure[] = [
 		"no_invoice_id",
 		"recipient_incomplete",

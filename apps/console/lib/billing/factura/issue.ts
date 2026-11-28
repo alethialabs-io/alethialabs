@@ -27,6 +27,7 @@
 import { createHash } from "node:crypto";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { deploymentMode } from "@/lib/billing/config";
 import { ecbEurRate, type EurRate, type EurRateLookup } from "@/lib/billing/ecb-rate";
 import { getServiceDb } from "@/lib/db";
 import {
@@ -109,6 +110,15 @@ export interface IssueDeps {
 class LostRace extends Error {}
 
 /**
+ * Whether this instance issues фактури at all. Only Alethia's own hosted instance is the supplier
+ * (LEGAL_ENTITY: its ЕИК and its one numbered series); a self-managed instance billing through its
+ * own Stripe account is not, so it never takes a number or writes a фактура.
+ */
+export function issuesFacturi(): boolean {
+	return deploymentMode() === "hosted";
+}
+
+/**
  * In one transaction: takes the next number of the one series, builds the row from it and inserts
  * it. Returns the row, or null when another issuer already inserted the document with the same
  * idempotency key — the Stripe document key for `stripe`, the operator key for `manual` (manual.ts)
@@ -119,6 +129,9 @@ export async function issueInSeries(
 	build: (number: string) => FacturaInsert,
 	keyedBy: "stripe" | "manual",
 ): Promise<Factura | null> {
+	// Every source (Stripe, sweeper, credit note, manual) takes its number here, so this is the
+	// backstop: off Alethia's hosted instance no number is taken, whatever the caller checked.
+	if (!issuesFacturi()) throw new Error("only Alethia's hosted instance issues фактури");
 	const target =
 		keyedBy === "manual"
 			? [factura.manualKey]
@@ -335,6 +348,9 @@ export async function requestFactura(
 	orgId: string,
 	deps: Partial<IssueDeps> = {},
 ): Promise<FacturaOutcome> {
+	if (!issuesFacturi()) {
+		return fail("not_supplier", "this instance is not Alethia's hosted instance, so it issues no фактура");
+	}
 	const invoiceId = inv.id;
 	if (!invoiceId) return fail("no_invoice_id", "the Stripe invoice has no id");
 	const all: IssueDeps = { ...defaultDeps, ...deps };
