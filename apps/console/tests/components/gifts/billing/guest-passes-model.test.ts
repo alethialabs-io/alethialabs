@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { giftPlanState } from "@/components/gifts/billing/gift-plan";
-import { nextMonthStart, passRows, refusalSentence } from "@/components/gifts/billing/guest-passes-model";
+import { nextMonthStart, PASSES, passRows, refusalSentence } from "@/components/gifts/billing/guest-passes-model";
 import type { GuestPassAllowance, SenderPassView } from "@/lib/gifts/guest-passes";
 import type { OrgCreditView } from "@/lib/gifts/read";
 
@@ -70,6 +70,14 @@ describe("copy", () => {
 		for (const r of ["not_paying", "allowance_used", "rate_limited", "send_failed", "invalid_input", "not_found", "already_redeemed", "already_revoked", "expired"] as const) {
 			expect(refusalSentence(r).length).toBeGreaterThan(0);
 		}
+	});
+
+	it("names the pass a row's Cancel cancels, starting with the word on the button (#8076)", () => {
+		// The destructive-action audit finds this button as "Cancel pass <n>"; a bare "Cancel" also
+		// matched the billing page's "Cancel plan". Starting with the visible word keeps label-in-name.
+		expect(PASSES.cancelRowLabel(2)).toBe("Cancel pass 2");
+		expect(PASSES.cancelRowLabel(2).startsWith(PASSES.cancel)).toBe(true);
+		expect(PASSES.cancelRowLabel(2)).not.toMatch(/Cancel plan/i);
 	});
 });
 
