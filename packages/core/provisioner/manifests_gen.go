@@ -112,7 +112,19 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		return warnings, keyless, fmt.Errorf("clone apps repo: %w", err)
 	}
 
-	if hasManifests(dir) {
+	// The manifests go where ArgoCD syncs: the repo root, or apps_path inside it (#7977). Before this
+	// the generator wrote and checked the root only, so an environment with an apps_path got
+	// manifests nothing deployed, and a BYO repo whose root held unrelated YAML was skipped while
+	// its synced subpath stayed empty.
+	target, err := appsDir(dir, vc.Repositories.AppsPath)
+	if err != nil {
+		return warnings, keyless, fmt.Errorf("apps_path is not a usable repo subpath: %w", err)
+	}
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return warnings, keyless, fmt.Errorf("create apps_path in the apps repo: %w", err)
+	}
+
+	if hasManifests(target) {
 		fmt.Fprintf(stdout, "Apps repo already contains manifests — leaving it untouched (bring-your-own).\n")
 		// BYO owns the manifests; our render — its warnings AND its keyless decisions — doesn't apply.
 		// Dropping the decisions here is deliberate: we rendered a keyless pod that will never be
@@ -120,7 +132,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		return nil, nil, nil
 	}
 
-	written, err := manifests.WriteManifests(dir, apps)
+	written, err := manifests.WriteManifests(target, apps)
 	if err != nil {
 		return warnings, keyless, err
 	}
@@ -129,7 +141,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 	// ClusterSecretStore) materializes the k8s Secret the workload's secretKeyRef reads. The Secret
 	// name matches BindingSecretName(s.Name, target) — exactly the secretKeyRef.name the renderer
 	// emitted for this service (per-service, so no two ExternalSecrets fight over one Secret).
-	esSkips, esCount, err := writeBindingExternalSecrets(dir, vc, strOutputs, keylessOn, secretStores, stdout)
+	esSkips, esCount, err := writeBindingExternalSecrets(target, vc, strOutputs, keylessOn, secretStores, stdout)
 	if err != nil {
 		return warnings, keyless, err
 	}
@@ -138,7 +150,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 	// PreSync Job that creates/scopes the app's DB role as admin (+ its admin ExternalSecret on
 	// AWS/GCP). Without it a keyless app has an identity but no role to log in as. A Job that can't be
 	// rendered (a missing admin output) is REPORTED, not fatal — consistent with the binding lane.
-	jobSkips, jobCount, err := writeBootstrapJobs(dir, vc, mopts, stdout)
+	jobSkips, jobCount, err := writeBootstrapJobs(target, vc, mopts, stdout)
 	if err != nil {
 		return warnings, keyless, err
 	}
@@ -147,7 +159,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 	// and the flag is on, write the standalone pull-token refresher (KSA + placeholder Secret +
 	// least-priv Role/RoleBinding + Deployment) so the <slug>-pull secret the app pods reference stays
 	// fresh — minted keylessly in-cluster. Off (or no keyless registry) → nothing rendered.
-	refSkips, err := writeRegistryRefresher(dir, vc, strOutputs, stdout)
+	refSkips, err := writeRegistryRefresher(target, vc, strOutputs, stdout)
 	if err != nil {
 		return warnings, keyless, err
 	}
@@ -161,6 +173,21 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 	fmt.Fprintf(stdout, "Scaffolded %d app manifest(s)%s%s into the GitOps repo: %s\n",
 		len(written), esCountSuffix(esCount), jobCountSuffix(jobCount), strings.Join(written, ", "))
 	return warnings, keyless, nil
+}
+
+// appsDir is the directory in the cloned apps repo that ArgoCD syncs, and so the one generated
+// manifests belong in: the root when apps_path is empty or ".", otherwise apps_path under it. The
+// path is validated with the same rule the ArgoCD templates apply (argocd.ValidateAppsPath), so a
+// value that could escape the clone ("../x", an absolute path) is refused, never joined.
+func appsDir(repoRoot, appsPath string) (string, error) {
+	p := strings.TrimSpace(appsPath)
+	if err := argocd.ValidateAppsPath(p); err != nil {
+		return "", err
+	}
+	if p == "" || p == "." {
+		return repoRoot, nil
+	}
+	return filepath.Join(repoRoot, filepath.FromSlash(p)), nil
 }
 
 // appNamespace is the namespace both the generated Deployments (via App.normalize's default) and
