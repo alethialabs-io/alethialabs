@@ -183,7 +183,9 @@ fi
 # Two sessions starting together would otherwise run two prunes over one worktree list.
 # `mkdir` is the arbiter — the same primitive wt-lease.sh uses, for the same reason. A
 # lock older than 30 minutes is a crashed run, not a live one; nothing here takes that long.
-ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
+# ALETHIA_APP_DIR (default $CLAUDE_PROJECT_DIR) names the app checkout for a copy of this hook
+# kept outside it (#7975). Unset, nothing changes (#8054).
+ROOT="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 GIT_COMMON="$(TO 3 git -C "$ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
 [ -n "$GIT_COMMON" ] && GIT_COMMON="$(cd "$GIT_COMMON" 2>/dev/null && pwd || printf '%s' "$GIT_COMMON")"
 MAIN_CHECKOUT="$(cleanup_main_checkout_from_common_dir "$GIT_COMMON" "$ROOT")"
