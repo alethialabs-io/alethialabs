@@ -25,6 +25,7 @@
 //
 //   node scripts/ci/workflow-health.mjs --input runs.json
 //   node scripts/ci/workflow-health.mjs --self-test
+//   node scripts/ci/workflow-health.mjs --check-declarations   (from the repo root)
 
 /** A workflow is UNHEALTHY when every one of its last `window` runs failed. */
 export const WINDOW = 3;
@@ -70,13 +71,22 @@ export function classify(conclusions) {
  * of its own fix. So a declaration that matches NO job in any observed run is `misdeclared`, which
  * reports at the top of the report rather than quietly passing.
  *
- * @param {{substantiveJob?: string, substantive?: string[], conclusions: string[]}} w
- *   `substantive[i]` is "ran" | "skipped" | "absent", aligned with `conclusions[i]`.
+ * A PULL_REQUEST SKIP IS NOT EVIDENCE; A PULL_REQUEST RUN IS (#6244). e2e-ai-nightly's PR runs skip
+ * its scheduled substantive job by design (#7840), so that skip must not read as vacuity. The
+ * collector used to enforce this by answering `absent` for EVERY pull_request run without looking —
+ * and release-gate decides ONLY on pull_request runs (promotions), so its `legs` job, which ran in
+ * every one of them, was reported `misdeclared`. The rule lives here now, where the self-test
+ * reaches it: on a pull_request run, `skipped` is discounted to `absent`, and `ran` stays `ran`.
+ *
+ * @param {{substantiveJob?: string, substantive?: string[], events?: string[], conclusions: string[]}} w
+ *   `substantive[i]` is "ran" | "skipped" | "absent", and `events[i]` the run's trigger, both
+ *   aligned with `conclusions[i]`. `events` may be missing (an older collector): no discount.
  * @returns {"vacuous"|"misdeclared"|null} null when the question does not apply.
  */
 export function substantiveVerdict(w) {
 	if (!w.substantiveJob) return null;
-	const states = w.substantive ?? [];
+	const events = w.events ?? [];
+	const states = (w.substantive ?? []).map((s, i) => (s === "skipped" && events[i] === "pull_request" ? "absent" : s));
 	if (states.length === 0) return null;
 	// Never seen, in any run we looked at: the marker names a job that does not exist under that
 	// name. Reported, never inferred away — the alternative is a check that silently stopped asking.
@@ -125,6 +135,41 @@ export function assess(workflows) {
 	};
 }
 
+/**
+ * Every job name a workflow file declares, read from the `name:` lines at job depth (4 spaces under
+ * `jobs:`). Step names (`- name:`) sit deeper and workflow/input names shallower, so neither is read.
+ * A name with a `${{ }}` expression is returned as written; it can never equal a literal declaration,
+ * which is the stated boundary: declare a job whose display name is a literal.
+ * @param {string} text the workflow YAML
+ * @returns {{declared: string|null, jobNames: string[]}}
+ */
+export function readDeclaration(text) {
+	const unq = (v) => v.trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1");
+	const decl = text.match(/^[ \t]*WORKFLOW_HEALTH_SUBSTANTIVE_JOB:[ \t]*(.+)$/m);
+	const jobsAt = text.search(/^jobs:[ \t]*$/m);
+	const body = jobsAt === -1 ? "" : text.slice(jobsAt);
+	const jobNames = [...body.matchAll(/^ {4}name:[ \t]*(.+)$/gm)].map((m) => unq(m[1]));
+	return { declared: decl ? unq(decl[1]) : null, jobNames };
+}
+
+/**
+ * The PR-time half of `misdeclared` (#6244). The daily report can only notice a renamed job AFTER
+ * the rename has shipped and a day of runs has gone unexamined; this refuses the rename in the PR
+ * that makes it. Returns one message per workflow whose declaration names no job in its own file.
+ * @param {{file: string, text: string}[]} files
+ * @returns {string[]}
+ */
+export function declarationDrift(files) {
+	const out = [];
+	for (const { file, text } of files) {
+		const { declared, jobNames } = readDeclaration(text);
+		if (declared !== null && !jobNames.includes(declared)) {
+			out.push(`${file}: WORKFLOW_HEALTH_SUBSTANTIVE_JOB is "${declared}", but no job in the file has that name: [${jobNames.join(" | ")}]`);
+		}
+	}
+	return out;
+}
+
 /** Render the human report. Markdown, because it lands in an issue and a step summary. */
 export function render({ rows, unhealthy, flaky, vacuous = [], misdeclared = [] }) {
 	const out = [];
@@ -132,8 +177,9 @@ export function render({ rows, unhealthy, flaky, vacuous = [], misdeclared = [] 
 	if (misdeclared.length > 0) {
 		out.push(
 			`**${misdeclared.length} workflow(s) declare a substantive job that no observed run contains.** ` +
-				"The job was probably renamed and `WORKFLOW_HEALTH_SUBSTANTIVE_JOB` was not — until it is fixed, " +
-				"those workflows are not being checked for vacuity at all.",
+				"Either the job was renamed and `WORKFLOW_HEALTH_SUBSTANTIVE_JOB` was not (`--check-declarations` " +
+				"in ci.yml refuses that at PR time), or the collector is not seeing a job that does run — until it " +
+				"is fixed, those workflows are not being checked for vacuity at all.",
 			"",
 			"| workflow | declared job |",
 			"|---|---|",
@@ -262,6 +308,28 @@ function selfTest() {
 	ok("a red workflow stays unhealthy even if its substantive job skipped",
 		assess([{ name: "x", conclusions: ["failure", "failure", "failure"], substantiveJob: SUB, substantive: ["skipped", "skipped", "skipped"] }]).rows[0].state === "unhealthy");
 
+	// ── #6244: release-gate decides only on pull_request runs, and its `legs` job ran in each ──
+	const LEGS = "Which legs run, and whether the gate runs at all";
+	const PR3 = ["pull_request", "pull_request", "pull_request"];
+	ok("a substantive job that RAN on pull_request runs is not misdeclared (#6244)",
+		substantiveVerdict({ substantiveJob: LEGS, conclusions: G3, events: PR3, substantive: ["ran", "ran", "ran"] }) === null);
+	ok("...and assess calls release-gate's real shape healthy",
+		assess([{ name: "release-gate", conclusions: G3, events: PR3, substantiveJob: LEGS, substantive: ["ran", "ran", "ran"] }]).rows[0].state === "healthy");
+	// #7840's intent, kept: e2e-ai-nightly's PR runs skip the scheduled job by design.
+	ok("a pull_request SKIP is not vacuity evidence",
+		substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: PR3, substantive: ["skipped", "skipped", "skipped"] }) === "misdeclared"
+		&& substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: ["pull_request", "schedule", "schedule"], substantive: ["skipped", "skipped", "skipped"] }) === "vacuous");
+	ok("...while the same skips on scheduled runs still are",
+		substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: ["schedule", "schedule", "schedule"], substantive: ["skipped", "skipped", "skipped"] }) === "vacuous");
+
+	// The PR-time drift check.
+	const wf = (decl, job) => `name: x\non:\n  workflow_dispatch:\n    inputs:\n      a:\n        description: y\nenv:\n  WORKFLOW_HEALTH_SUBSTANTIVE_JOB: "${decl}"\njobs:\n  one:\n    name: ${job}\n    steps:\n      - name: ${decl}\n        run: true\n`;
+	ok("a declaration naming a real job is not drift", declarationDrift([{ file: "a.yml", text: wf("Do it", "Do it") }]).length === 0);
+	ok("a renamed job is drift — and a STEP of the old name does not hide it",
+		declarationDrift([{ file: "a.yml", text: wf("Do it", "Do it now") }]).length === 1);
+	ok("an undeclared workflow is never drift", declarationDrift([{ file: "b.yml", text: "jobs:\n  one:\n    name: z\n" }]).length === 0);
+	ok("a quoted job name still matches", declarationDrift([{ file: "a.yml", text: wf("Q", '"Q"') }]).length === 0);
+
 	if (fails > 0) { console.error(`\nworkflow-health self-test: ${fails} failure(s)`); process.exit(1); }
 	console.log("\nself-test: all passed");
 }
@@ -269,10 +337,22 @@ function selfTest() {
 // ── entry ─────────────────────────────────────────────────────────────────────────────────────
 if (process.argv.includes("--self-test")) {
 	selfTest();
+} else if (process.argv.includes("--check-declarations")) {
+	// Reads the TREE, not a fixture: every workflow under .github/workflows. Exit 1 on drift.
+	const { readdirSync, readFileSync } = await import("node:fs");
+	const dir = ".github/workflows";
+	const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => ({ file: `${dir}/${f}`, text: readFileSync(`${dir}/${f}`, "utf8") }));
+	const declaring = files.filter((f) => readDeclaration(f.text).declared !== null).length;
+	// Zero declarations means the matcher went blind, not that the tree is clean: two exist today.
+	if (declaring === 0) { console.error("check-declarations: no workflow declares WORKFLOW_HEALTH_SUBSTANTIVE_JOB — the reader is blind, not clean"); process.exit(1); }
+	const drift = declarationDrift(files);
+	for (const d of drift) console.error(`FAIL - ${d}`);
+	if (drift.length > 0) process.exit(1);
+	console.log(`check-declarations: ${declaring} declaration(s), each names a job in its own file`);
 } else {
 	const i = process.argv.indexOf("--input");
 	if (i === -1 || !process.argv[i + 1]) {
-		console.error("usage: workflow-health.mjs --input <runs.json> | --self-test");
+		console.error("usage: workflow-health.mjs --input <runs.json> | --self-test | --check-declarations");
 		process.exit(2);
 	}
 	const { readFileSync } = await import("node:fs");
