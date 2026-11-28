@@ -2035,11 +2035,83 @@ export interface EnterpriseLeadSnapshot {
 	requesterEmail: string;
 }
 
+/** An activation's kind. Mirrors `ENTERPRISE_ACTIVATION_KINDS` (lib/db/schema/enterprise.ts). */
+export type EnterpriseActivationType = "contract" | "pilot";
+
+/**
+ * What the admin contact gave at step 2 of a contract activation. `vat` records what the EU VIES
+ * register answered when a VAT number was given for an EU country: `valid` carries VIES's consultation
+ * number, `unavailable` means the register could not be asked (the activation is not refused for it),
+ * and `not_applicable` means no VAT number, or a country outside the EU.
+ */
+export interface EnterpriseBillingDetails {
+	contactName: string;
+	email: string;
+	legalEntity: string;
+	/** ISO 3166-1 alpha-2. */
+	country: string;
+	/** The canonical `PREFIX+number` form for an EU number; as given otherwise; null when none. */
+	vatNumber: string | null;
+	vat: { status: "valid"; requestIdentifier: string | null; checkedAt: string }
+		| { status: "unavailable"; checkedAt: string }
+		| { status: "not_applicable" };
+	poNumber: string | null;
+}
+
+/**
+ * The plan columns of an org's billing row before a pilot started (`hadRow: false`: it had none).
+ * Mirrors `billingPlan` / `billingStatus` (lib/db/schema/enums.ts).
+ */
+export interface EnterprisePreviousPlan {
+	hadRow: boolean;
+	plan: "community" | "team" | "enterprise";
+	status: "none" | "trialing" | "active" | "past_due" | "canceled";
+	seats: number | null;
+	currentPeriodEnd: string | null;
+}
+
+/**
+ * The org's paid Pro subscription that ends when a contract starts (ruling of 2026-11-28: Pro ends on
+ * the start date and its unused time is credited on the first Enterprise invoice). `waiting` from
+ * activation until the start; `due` once the start has come and the subscription still has to be ended
+ * at the provider (the sales inbox is told, with the credit); `settled` once the org's row no longer
+ * holds it live and Enterprise is on. The credit is the unused share of the last paid Pro period, from
+ * the start to that period's end, in that period's currency; `amountMinor` is null when no paid period
+ * covering the start is mirrored (a Stripe subscription, or a mirror gap) — the days are still recorded.
+ */
+export interface EnterpriseProHandover {
+	provider: "stripe" | "paddle";
+	subscriptionId: string;
+	state: "waiting" | "due" | "settled";
+	credit: {
+		days: number;
+		periodStart: string | null;
+		periodEnd: string | null;
+		amountMinor: number | null;
+		currency: string | null;
+	} | null;
+}
+
+/** What an activation outbox row carries, so the sender reads no other table. */
+export interface EnterpriseActivationSnapshot {
+	activationId: string;
+	activationKind: EnterpriseActivationType;
+	contactEmail: string;
+	contactName: string | null;
+	salesOwnerEmail: string;
+	organizationId: string | null;
+	seats: number;
+	termStart: string | null;
+	termEnd: string | null;
+	orderFormReference: string | null;
+}
+
 /**
  * `enterprise_event.payload` — one shape per event kind, discriminated by `kind` (the same value as
  * the row's `kind` column). An outbox row names its `audience`: `sales_inbox` is resolved by the sender
  * from its own configuration (the sales address is deployment config, not data); `requester` is
- * `requesterEmail`, the account's verified address when the form was sent.
+ * `requesterEmail`, the account's verified address when the form was sent; `admin_contact` is the
+ * activation's `contactEmail`, with the sales owner in Cc where the notice says so.
  */
 export type EnterpriseEventPayload =
 	| { kind: "lead_created"; requesterUserId: string; companySize: EnterpriseCompanySizeBand }
@@ -2050,4 +2122,30 @@ export type EnterpriseEventPayload =
 			ownerEmail?: { from: string | null; to: string | null };
 	  }
 	| ({ kind: "lead_received_notice"; audience: "sales_inbox" } & EnterpriseLeadSnapshot)
-	| ({ kind: "lead_copy_notice"; audience: "requester" } & EnterpriseLeadSnapshot);
+	| ({ kind: "lead_copy_notice"; audience: "requester" } & EnterpriseLeadSnapshot)
+	| ({ kind: "activation_created" } & EnterpriseActivationSnapshot)
+	| { kind: "activation_resent"; linkGeneration: number; linkExpiresAt: string }
+	| { kind: "activation_revoked" }
+	| { kind: "activation_org_bound"; organizationId: string; boundBy: "staff" | "contact"; userId: string | null }
+	| { kind: "activation_order_form_acknowledged"; userId: string; orderFormSha256: string }
+	| { kind: "activation_activated"; userId: string; startsAt: string; scheduled: boolean; contractId: string | null }
+	| { kind: "activation_started"; startsAt: string; endsAt: string; planEndsAt: string }
+	| { kind: "pilot_extended"; byDays: number; termEnd: string }
+	| { kind: "pilot_converted"; contractActivationId: string }
+	| { kind: "pilot_ended"; termEnd: string; graceEnd: string }
+	| { kind: "pilot_returned"; restored: EnterprisePreviousPlan["plan"] }
+	| ({
+			kind: "activation_link_notice";
+			audience: "admin_contact";
+			/** The link is rebuilt by the sender from the id and this (lib/enterprise-plan/link.ts); it is never stored. */
+			linkGeneration: number;
+			linkExpiresAt: string;
+	  } & EnterpriseActivationSnapshot)
+	| ({ kind: "activation_started_notice"; audience: "admin_contact"; planEndsAt: string } & EnterpriseActivationSnapshot)
+	| ({ kind: "pro_handover_notice"; audience: "sales_inbox"; handover: EnterpriseProHandover } & EnterpriseActivationSnapshot)
+	| ({ kind: "pilot_ended_notice"; audience: "admin_contact"; graceEnd: string } & EnterpriseActivationSnapshot)
+	| ({ kind: "pilot_returned_notice"; audience: "admin_contact"; restored: EnterprisePreviousPlan["plan"] } & EnterpriseActivationSnapshot)
+	| ({ kind: "contract_ending_notice"; audience: "admin_contact"; ccSalesOwner: true; leadDays: 60 | 30 | 7; graceEnd: string } & EnterpriseActivationSnapshot)
+	| ({ kind: "contract_ended_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
+	| ({ kind: "contract_lapsed_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
+	| { kind: "contract_lapsed"; droppedToHobby: boolean };

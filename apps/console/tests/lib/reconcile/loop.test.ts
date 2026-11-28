@@ -32,6 +32,9 @@ vi.mock("@/lib/billing/trial/notices", () => ({
 vi.mock("@/lib/gifts/notices", () => ({
 	runCreditNoticeSweep: vi.fn(async () => ({ endingFirstWritten: 0, ending1dWritten: 0, endedWritten: 0, droppedToHobby: 0 })),
 }));
+vi.mock("@/lib/enterprise-plan/sweep", () => ({
+	runEnterpriseSweep: vi.fn(async () => ({ contractsStarted: 0, contractsWaitingOnPro: 0, pilotsEnded: 0, pilotsReturned: 0 })),
+}));
 vi.mock("@/lib/gifts/notice-sender", () => ({
 	runCreditNoticeSend: vi.fn(async () => ({
 		sent: 0,
@@ -78,6 +81,7 @@ import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
 import { paddleOverageSweepEnabled, runPaddleOverageSweep } from "@/lib/billing/paddle/overage-sweeper";
 import { runTrialNoticeSweep } from "@/lib/billing/trial/notices";
 import { runCreditNoticeSend } from "@/lib/gifts/notice-sender";
+import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { runCreditNoticeSweep } from "@/lib/gifts/notices";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
@@ -263,6 +267,7 @@ describe("tick — fan-out", () => {
 		expect(runTrialNoticeSweep).toHaveBeenCalledTimes(1);
 		expect(runCreditNoticeSweep).toHaveBeenCalledTimes(1);
 		expect(runCreditNoticeSend).toHaveBeenCalledTimes(1);
+		expect(runEnterpriseSweep).toHaveBeenCalledTimes(1);
 		// Each ran under a heartbeat.
 		const tasks = getHeartbeats().map((h) => h.task).sort();
 		expect(tasks).toEqual([
@@ -270,6 +275,7 @@ describe("tick — fan-out", () => {
 			"credit-notice-sweep",
 			"drift-schedule",
 			"elench-drafts-sweep",
+			"enterprise-sweep",
 			"env-convergence",
 			"ephemeral-reaper",
 			"gc-authz-activity",

@@ -1331,6 +1331,13 @@
       "when": 1795901466005,
       "tag": "0189_parched_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1795903631115,
+      "tag": "0190_perfect_christian_walker",
+      "breakpoints": true
     }
   ]
 }
