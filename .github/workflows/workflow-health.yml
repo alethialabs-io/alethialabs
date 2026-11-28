@@ -84,6 +84,7 @@ jobs:
                      -q '[.[] | select(.conclusion != null)]' 2>/dev/null || echo '[]')"
             [ -z "$runs" ] && runs='[]'
             c="$(printf '%s' "$runs" | jq -c '[.[].conclusion]')"
+            ev="$(printf '%s' "$runs" | jq -c '[.[].event]')"
 
             # A workflow may declare which job carries its meaning (#2506). A RUN conclusion cannot
             # see a job that never ran: e2e-ai-nightly gates its only substantive job on a secret,
@@ -97,12 +98,15 @@ jobs:
             if [ -n "$sub" ]; then
               subj="$(printf '%s' "$sub" | jq -Rc .)"
               states="$(
-                printf '%s' "$runs" | jq -r '.[] | "\(.databaseId) \(.event)"' | while read -r id event; do
+                printf '%s' "$runs" | jq -r '.[].databaseId' | while read -r id; do
                   [ -n "$id" ] || continue
-                  # A PR run of a workflow that ALSO runs on a schedule (e2e-ai-nightly's PR jobs,
-                  # #7840) skips the scheduled substantive job by design. That skip is not evidence
-                  # the job stopped running, so it is `absent`, not `skipped`.
-                  if [ "$event" = "pull_request" ]; then echo absent; continue; fi
+                  # NO EVENT RULE HERE (#6244). This used to answer `absent` for EVERY pull_request
+                  # run without looking, so e2e-ai-nightly's by-design PR skip (#7840) would not read
+                  # as vacuity. But release-gate decides ONLY on pull_request runs (promotions), so
+                  # its `legs` job was "absent" from every run it actually ran in, and the report
+                  # called it `misdeclared` — a check that had silently stopped asking. The event
+                  # now travels as data (`events` below) and workflow-health.mjs, which has a
+                  # --self-test, discounts only a pull_request SKIP. A pull_request RUN still counts.
                   st="$(gh run view "$id" --json jobs 2>/dev/null \
                         | jq -r --arg n "$sub" '[.jobs[] | select(.name == $n) | .conclusion] | .[0] // "absent"' \
                         2>/dev/null || echo absent)"
@@ -122,8 +126,8 @@ jobs:
 
             [ "$first" -eq 0 ] && echo "," >> runs.json
             first=0
-            printf '{"name":"%s","conclusions":%s,"substantiveJob":%s,"substantive":%s}' \
-              "${wf%.yml}" "$c" "$subj" "$states" >> runs.json
+            printf '{"name":"%s","conclusions":%s,"events":%s,"substantiveJob":%s,"substantive":%s}' \
+              "${wf%.yml}" "$c" "$ev" "$subj" "$states" >> runs.json
           done
           echo "]" >> runs.json
 
