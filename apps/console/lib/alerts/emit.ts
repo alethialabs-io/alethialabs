@@ -10,7 +10,6 @@
 // notification failure can never fail a deploy or an authz decision.
 
 import { and, eq, gt, ne } from "drizzle-orm";
-import { resolveOrgEntitlements } from "@/lib/billing/queries";
 import { getServiceDb } from "@/lib/db";
 import {
 	alertDeliveries,
@@ -57,10 +56,16 @@ export async function emitAlertEvent(
 	);
 	if (matched.length === 0) return 0;
 
-	// Open-core gate: PDP-sourced (authz.*) events require enterprise (advancedAlerting).
+	// Open-core gate: PDP-sourced (authz.*) events require enterprise (advancedAlerting), read
+	// through the enterprise seam (#8025): ee/ answers from the instance licence when one grants and
+	// from the org's billing record otherwise, so a licensed self-managed instance (no billing row)
+	// is not refused. Reading the billing record directly, as this did, dropped those alerts. No
+	// ee/ loaded = the community baseline, which has no advancedAlerting. Imported at call time
+	// because lib/enterprise.ts itself imports this module.
 	if (isSecurityKey(eventKey)) {
-		const entitlements = await resolveOrgEntitlements(orgId);
-		if (!entitlements.advancedAlerting) return 0;
+		const { getEnterprise } = await import("@/lib/enterprise");
+		const resolve = getEnterprise()?.resolveEntitlements;
+		if (!resolve || !(await resolve(orgId)).advancedAlerting) return 0;
 	}
 
 	const db = getServiceDb();
