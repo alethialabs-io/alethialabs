@@ -2749,15 +2749,18 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- Enterprise requests (#8079): enterprise_lead and enterprise_event. SERVICE-ROLE ONLY, the same idiom
--- as the gift tables above. A lead names a person, their address and their company, and who at Alethia owns it;
--- an app-role read would let one tenant read another's request. Only lib/enterprise-plan/ touches them,
--- through getServiceDb().
+-- Enterprise requests (#8079) and activations (#8081): enterprise_lead, enterprise_activation and
+-- enterprise_event. SERVICE-ROLE ONLY, the same idiom as the gift tables above. A lead names a person,
+-- their address and their company, and who at Alethia owns it; an activation carries an org's billing
+-- details, VAT number and order form; an app-role read would let one tenant read another's, and an
+-- app-role write could put Enterprise on an org. Only lib/enterprise-plan/ touches them, through
+-- getServiceDb().
 ALTER TABLE public.enterprise_lead ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.enterprise_activation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.enterprise_event ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
-    EXECUTE 'REVOKE ALL ON public.enterprise_lead, public.enterprise_event FROM alethia_app';
+    EXECUTE 'REVOKE ALL ON public.enterprise_lead, public.enterprise_activation, public.enterprise_event FROM alethia_app';
   END IF;
 END $$;
 

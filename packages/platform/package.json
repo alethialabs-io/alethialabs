@@ -10,7 +10,8 @@
     "./console-refs": "./src/console-refs.ts",
     "./paddle": "./src/paddle.ts",
     "./access-jwt": "./src/access-jwt.ts",
-    "./audit": "./src/audit.ts"
+    "./audit": "./src/audit.ts",
+    "./contract": "./src/contract.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

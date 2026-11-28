@@ -14,6 +14,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { orgSlugShapeRefusal } from "@repo/org-slug";
+import { enterpriseContractRow } from "@repo/platform/contract";
 import { enterpriseContract } from "@repo/platform/schema";
 import { assertPlatformAdmin } from "@/lib/auth/staff";
 import { getServiceDb } from "@/lib/db";
@@ -114,22 +115,23 @@ async function applyEnterprise(
 		stripeSubscriptionId = res.subscriptionId;
 	}
 
-	await db.insert(enterpriseContract).values({
-		organizationId: orgId,
-		plan: "enterprise",
-		seats: f.seats,
-		termStart: start,
-		termEnd: end,
-		collectionMethod: f.collectionMethod,
-		amountCents: f.amountCents,
-		currency: f.currency,
-		contractRef: f.contractRef ?? null,
-		invoiceRef: f.invoiceRef ?? null,
-		notes: f.notes ?? null,
-		stripeCustomerId,
-		stripeSubscriptionId,
-		createdByEmail: actor,
-	});
+	await db.insert(enterpriseContract).values(
+		enterpriseContractRow({
+			organizationId: orgId,
+			seats: f.seats,
+			termStart: start,
+			termEnd: end,
+			collectionMethod: f.collectionMethod,
+			amountCents: f.amountCents,
+			currency: f.currency,
+			contractRef: f.contractRef ?? null,
+			invoiceRef: f.invoiceRef ?? null,
+			notes: f.notes ?? null,
+			stripeCustomerId,
+			stripeSubscriptionId,
+			createdByEmail: actor,
+		}),
+	);
 
 	return { invoiceUrl };
 }

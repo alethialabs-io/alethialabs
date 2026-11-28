@@ -20,6 +20,7 @@ import { runCreditNoticeSend } from "@/lib/gifts/notice-sender";
 import { runCreditNoticeSweep } from "@/lib/gifts/notices";
 import { getServiceDb } from "@/lib/db";
 import { sweepDriftSchedule } from "@/lib/drift/dispatch";
+import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
@@ -97,6 +98,10 @@ const INTERVALS = {
 	// It runs right after the sweep on the tick that writes a row, so a notice goes out on the pass that
 	// owes it; the shorter cadence only bounds how long a failed send waits for its retry.
 	"credit-notice-send": 10 * 60_000,
+	// 1h — Enterprise activations (#8081): a contract starts on its start date, a pilot is told it ended
+	// and returns its org to its previous plan after 7 days of grace. Dates are days apart, so an hourly
+	// pass lands each within the hour (lib/enterprise-plan/sweep.ts).
+	"enterprise-sweep": 60 * 60_000,
 	// 1m — a cancelled job whose runner died holds its state lock until this releases it, and the
 	// next job on that state object waits behind it: the wait is the drain window plus at most one
 	// gap between runs here (lib/reconcile/state-locks.ts).
@@ -228,6 +233,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// …and deliver the notices that sweep wrote: each once, to the org's owners and billing admins.
 		if (isDue("credit-notice-send", INTERVALS["credit-notice-send"], now)) {
 			await runTask("credit-notice-send", () => runCreditNoticeSend(now));
+		}
+		// Enterprise activations: start contracts on their start date, end pilots that ran out.
+		if (isDue("enterprise-sweep", INTERVALS["enterprise-sweep"], now)) {
+			await runTask("enterprise-sweep", () => runEnterpriseSweep(now));
 		}
 
 		// Bubble any reconciler currently in a FAILED STATE up to the loop heartbeat (runTask already

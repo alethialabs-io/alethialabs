@@ -3,8 +3,10 @@
 
 // The platform-operator schema — the Enterprise contract record and the append-only audit of every
 // operator mutation. Owned by this package and shared with the staff app (apps/admin), which holds
-// ALL the operator logic; the console re-exports this only so its single drizzle-kit migrator
-// creates the tables (see apps/console/lib/db/schema/platform.ts). The console never reads them.
+// the operator logic; the console re-exports this so its single drizzle-kit migrator
+// creates the tables (see apps/console/lib/db/schema/platform.ts). The console also writes to them:
+// its test-organization operations record `platform_audit` rows, and a contract activation (#8081)
+// records its `enterprise_contract` row (src/contract.ts builds that row for both writers).
 //
 // Deliberately self-contained: no imports from the console (no `organization` FK, no billing enums),
 // mirroring @repo/support. `plan`/`currency` are text, validated in the operator app.
@@ -27,8 +29,9 @@ export { platformCollectionMethod } from "./enums";
 
 /**
  * The Enterprise contract an operator recorded for an org: what was agreed, for how long, how it's
- * paid, and the external refs. Drives the org-detail contract history and (via `term_end`) the
- * off-Stripe lapse the console already enforces in `isManualGrantExpired`.
+ * paid, and the external refs. Drives the org-detail contract history. Written by the staff app's
+ * grant (Flow A/B), which also puts `term_end` on the org's billing row for `isManualGrantExpired`, and
+ * by a console contract activation, whose billing row carries `term_end` plus its grace instead.
  *
  * NO foreign key to `organization` — this package can't import the console's tables, and a business
  * /forensic record shouldn't be cascade-deleted with the org it describes (same rationale as
