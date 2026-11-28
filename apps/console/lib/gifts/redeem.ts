@@ -28,7 +28,8 @@
 //       – never into the sending organization, nor by anyone who is a member of it;
 //       – once per person, EVER, by a durable record keyed on a keyed hash of the normalised email
 //         (`guest_pass_redeemer`) — not a cookie, and not the account id, so a new account with the
-//         same address is the same person;
+//         same address is the same person. A record under the key's older shape counts too
+//         (lib/gifts/codes.ts `personKeys`, #8084);
 //       – only by a person whose email is verified, since the email is what makes them one person.
 //
 // After the transaction, a credit that needs a provider-side deferral asks for it
@@ -53,7 +54,7 @@ import type { GiftPlan, PlanCreditMode, ProviderDeferralState } from "@/lib/db/s
 import { checkRateLimit } from "@/lib/rate-limit";
 import { log } from "@/lib/observability/log";
 import { type AppliedCredit, applyCreditOnTx, CreditRefusal, deferralProvider, recordPendingDeferral } from "./apply";
-import { codeHash, parseCode, personKey } from "./codes";
+import { codeHash, parseCode, personKeys } from "./codes";
 import { GIFT_MONTH_DAYS, GUEST_PASS_DAYS, GUEST_PASS_PLAN, REDEEM_ATTEMPTS_PER_HOUR } from "./constants";
 import { deferProviderRenewal } from "./provider-deferral";
 
@@ -212,6 +213,20 @@ async function redeemGiftOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): P
 	return applied;
 }
 
+/**
+ * True when a guest-pass redemption is already recorded under any of `keys` — one person's keys from
+ * `personKeys`. The insert's own conflict check covers the current key; this covers the older one.
+ */
+export async function redeemerRecorded(tx: Tx, keys: readonly string[]): Promise<boolean> {
+	if (keys.length === 0) return false;
+	const [row] = await tx
+		.select({ key: guestPassRedeemer.personKey })
+		.from(guestPassRedeemer)
+		.where(inArray(guestPassRedeemer.personKey, [...keys]))
+		.limit(1);
+	return row !== undefined;
+}
+
 /** Redeems a guest pass on `tx`. */
 async function redeemPassOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): Promise<AppliedCredit> {
 	const [pass] = await tx.select().from(guestPass).where(eq(guestPass.codeHash, hash)).for("update");
@@ -228,11 +243,12 @@ async function redeemPassOnTx(tx: Tx, hash: string, who: Redeemer, now: Date): P
 	orgIds.add(who.orgId);
 	if (await anyOrgHasEverPaid(tx, [...orgIds])) throw new Refused("person_has_paid");
 
-	const key = personKey(who.email, getAuthConfig().secret);
-	if (key === null) throw new Refused("email_unverified");
+	const keys = personKeys(who.email, getAuthConfig().secret);
+	if (keys === null) throw new Refused("email_unverified");
+	if (await redeemerRecorded(tx, keys.all)) throw new Refused("person_already_redeemed");
 	const claimed = await tx
 		.insert(guestPassRedeemer)
-		.values({ personKey: key, passId: pass.id, redeemedAt: now })
+		.values({ personKey: keys.current, passId: pass.id, redeemedAt: now })
 		.onConflictDoNothing()
 		.returning({ personKey: guestPassRedeemer.personKey });
 	if (claimed.length === 0) throw new Refused("person_already_redeemed");
