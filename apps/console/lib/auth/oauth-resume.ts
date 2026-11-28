@@ -50,3 +50,61 @@ export function oauthResumeUrl(data: unknown): string | null {
 	}
 	return DANGEROUS_SCHEMES.includes(protocol) ? null : url;
 }
+
+/**
+ * The provider's signed query out of a login page's `search`, as `oauthProviderClient()` sends it in
+ * `oauth_query`: the parameters the signature names (`ba_param`), plus `ba_param` and `sig`. Null
+ * when the page carries no signature. The SSO entry (`/sso/<slug>`) is a navigation, not an auth
+ * client call, so the form hands this to the route itself (#8042), which puts it in the sign-in body.
+ * The server verifies it there; nothing here is trusted.
+ */
+export function signedOAuthQuery(search: string): string | null {
+	const params = new URLSearchParams(search);
+	if (!params.has("sig")) return null;
+	const named = new Set(params.getAll("ba_param"));
+	if (named.size === 0) return null;
+	const signed = new URLSearchParams();
+	for (const [key, value] of params.entries()) {
+		if (key === "sig" || key === "ba_param" || named.has(key)) signed.append(key, value);
+	}
+	return signed.toString();
+}
+
+/**
+ * Whether the provider's signed sign-in link has expired: its `exp` (seconds since the epoch) is in
+ * the past. The server refuses every sign-in that carries an expired signature, so once this is
+ * true no sign-in on the page can continue the connection, and the person has to start it again
+ * from their app (#8042). A missing or unreadable `exp` is not called expired; the server decides.
+ */
+export function oauthResumeExpired(params: URLSearchParams, now: Date = new Date()): boolean {
+	const raw = params.get("exp");
+	if (raw === null || raw === "") return false;
+	const exp = Number(raw);
+	if (!Number.isFinite(exp)) return false;
+	return exp * 1000 < now.getTime();
+}
+
+/** The signature's own parameters, which the authorize endpoint must not see again. */
+const SIGNATURE_PARAMS = ["sig", "exp", "ba_iat", "ba_pl", "ba_param"];
+
+/**
+ * The authorize request a signed `oauth_query` stands for, as a same-origin path to land on after
+ * sign-in: `/api/auth/oauth2/authorize` with the client's own parameters, the signature's removed,
+ * and `prompt=login` dropped (the person has just signed in, so asking again would loop).
+ *
+ * The SSO route uses it as the sign-in's `callbackURL` (#8042). An OIDC provider's callback is
+ * resumed by the plugin's after-sign-in hook before that URL is reached; a SAML response's relay
+ * state does not carry the plugin's context, so there the browser lands here and the authorize
+ * endpoint continues with the new session. Build it only from a query the server has verified.
+ */
+export function oauthAuthorizeContinuation(oauthQuery: string): string {
+	const params = new URLSearchParams(oauthQuery);
+	for (const name of SIGNATURE_PARAMS) params.delete(name);
+	const prompt = params.get("prompt");
+	if (prompt !== null) {
+		const kept = prompt.split(" ").filter((p) => p !== "" && p !== "login");
+		if (kept.length > 0) params.set("prompt", kept.join(" "));
+		else params.delete("prompt");
+	}
+	return `/api/auth/oauth2/authorize?${params.toString()}`;
+}
