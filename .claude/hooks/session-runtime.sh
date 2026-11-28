@@ -35,7 +35,9 @@ fi
 #
 # The hook payload carries the session's cwd, so take the branch from that and leave
 # MAIN_CHECKOUT (computed below) to answer everything about the box.
-ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
+# ALETHIA_APP_DIR (default $CLAUDE_PROJECT_DIR) names the app checkout for a copy of this hook
+# kept outside it (#7975). Unset, nothing changes (#8054).
+ROOT="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 _payload="$(cat 2>/dev/null || true)"
 SESSION_CWD="$ROOT"
 if command -v jq >/dev/null 2>&1 && [ -n "$_payload" ]; then
