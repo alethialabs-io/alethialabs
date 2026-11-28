@@ -1,6 +1,7 @@
 {
   "name": "@repo/cloud-catalog",
   "version": "0.0.0",
+  "description": "The clouds, regions and instance shapes Alethia offers, as typed data.",
   "private": true,
   "exports": {
     ".": "./src/index.ts"

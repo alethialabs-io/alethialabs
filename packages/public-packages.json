@@ -1,12 +1,15 @@
 {
-  "$comment": "The workspace packages published to npm as @alethialabs/<name> (docs/contributing/releasing-packages.md). Inside the monorepo they keep their @repo/* names; scripts/release/stage-public-packages.mjs renames them only in the staged copy that is published. A published package may depend only on other published packages. `shipSource` also ships src/ for packages whose source a consumer's Tailwind must scan. `omitExports` are workspace-only entry points that are deliberately not published.",
+  "$comment": "The workspace packages published to npm as @alethialabs/<name> (docs/contributing/releasing-packages.md). Inside the monorepo they keep their @repo/* names; scripts/release/stage-public-packages.mjs renames them only in the staged copy that is published. A published package may depend only on other published packages. `shipSource` also ships src/ for packages whose source a consumer's Tailwind must scan. `omitExports` are workspace-only entry points that are deliberately not published. `staticDirs` are directories shipped verbatim, for a package of static files such as assets' `static/`.",
   "scope": "@alethialabs",
   "packages": {
+    "assets": { "staticDirs": ["static"] },
     "brand": { "shipSource": true },
+    "cloud-catalog": {},
     "email": {},
     "format": { "omitExports": ["./conformance"] },
     "legal": {},
     "org-slug": {},
+    "plan-catalog": {},
     "platform": {},
     "privacy": { "shipSource": true },
     "support": {},
