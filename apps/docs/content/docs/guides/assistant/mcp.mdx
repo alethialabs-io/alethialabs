@@ -19,7 +19,7 @@ destroy. How MCP and the [CLI](/agents/cli) fit together is in [Alethia for agen
 | Requirement | Detail |
 | --- | --- |
 | Transport | Remote MCP over Streamable HTTP: `POST` requests to `/api/mcp`. No `GET`, `DELETE` or SSE transport. |
-| Protocol | The current generation. Requests in the 2025 format are refused. |
+| Protocol | The current revision, 2026-07-28, and the 2025 revisions 2025-11-25, 2025-06-18 and 2025-03-26. The 2024 revisions are refused. |
 | Sign-in | OAuth 2.1. The client finds the authorization server from the `401` answer, and you sign in in the browser. |
 | Client registration | A Client ID Metadata Document: the client's ID is the HTTPS URL of a document it publishes. Anonymous dynamic registration is refused. |
 
