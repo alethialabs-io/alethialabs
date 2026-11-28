@@ -272,7 +272,95 @@ export type PortResult<T> =
   | { ok: true; value: T }
   | { ok: false; refusal: PortRefusal };
 
-// ── The single sign-on port ──────────────────────────────────────────────────────────────────
+// ── The custom roles port ────────────────────────────────────────────────────────────────────
+//
+// Authoring an organization's custom roles: creating, rewriting and deleting them. That is the
+// paid capability. Evaluating a role — what a grant of an existing custom role confers — is not
+// part of this port: the permission registry, the built-in roles, the policy decision point and
+// the role tables are the Community application's, and a role that exists keeps working whatever
+// the organization's plan.
+
+/**
+ * Every operation of {@link CustomRolesPort}, as data. An implementation and its tests enumerate
+ * this list, so an operation added to the port without a gate, or without a test case, is visible.
+ */
+export const CUSTOM_ROLES_PORT_OPERATIONS = [
+  "create",
+  "update",
+  "delete",
+] as const satisfies readonly (keyof CustomRolesPort)[];
+
+/** One operation name of {@link CustomRolesPort}. */
+export type CustomRolesPortOperation =
+  (typeof CUSTOM_ROLES_PORT_OPERATIONS)[number];
+
+/** What the caller gives every {@link CustomRolesPort} operation that writes permission keys. */
+export interface CustomRolesPortContext {
+  /**
+   * Every permission key the application's registry defines. A key outside this set is dropped
+   * before anything is stored, so it never reaches the database.
+   */
+  knownPermissionKeys: ReadonlySet<string>;
+  /**
+   * The privilege ceiling: resolves when the acting user may confer every key in `keys`, and
+   * throws when it may not. The port calls it after the entitlement decision and before any write,
+   * and lets what it throws propagate unchanged.
+   */
+  assertWithinCeiling(keys: readonly string[]): Promise<void>;
+}
+
+/** A new custom role for an organization. */
+export interface CustomRoleCreateInput {
+  organizationId: string;
+  name: string;
+  /** Trimmed by the port; empty or absent is stored as no description. */
+  description?: string;
+  /** As the caller received them; the port keeps only known keys, without duplicates. */
+  permissionKeys: readonly string[];
+}
+
+/** A rewrite of one of an organization's custom roles: its name, description and whole key set. */
+export interface CustomRoleUpdateInput extends CustomRoleCreateInput {
+  roleId: string;
+}
+
+/** One of an organization's custom roles, named by its id. */
+export interface CustomRoleRef {
+  organizationId: string;
+  roleId: string;
+}
+
+/** A custom role as stored. */
+export interface StoredCustomRole {
+  id: string;
+  name: string;
+  description: string | null;
+  permissionKeys: string[];
+}
+
+/**
+ * Custom role administration. Each operation acts for the organization its input names, refuses
+ * unless that organization holds the `customRoles` entitlement, and touches only that
+ * organization's roles that are not built in.
+ */
+export interface CustomRolesPort {
+  create(
+    input: CustomRoleCreateInput,
+    ctx: CustomRolesPortContext,
+  ): Promise<PortResult<StoredCustomRole>>;
+  /** Refuses with `not-found` when the organization has no such custom role. */
+  update(
+    input: CustomRoleUpdateInput,
+    ctx: CustomRolesPortContext,
+  ): Promise<PortResult<StoredCustomRole>>;
+  /**
+   * Deletes the role. Answers its name, or null when the organization had no such custom role,
+   * in which case nothing was deleted.
+   */
+  delete(input: CustomRoleRef): Promise<PortResult<{ name: string | null }>>;
+}
+
+// ── The single sign-on port──────────────────────────────────────────────────────────────────
 
 /**
  * Every operation of {@link SsoPort}, as data. An implementation and its tests enumerate this list,
