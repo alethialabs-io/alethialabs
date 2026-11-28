@@ -391,14 +391,23 @@ $$;
 -- plan subscription, and is on community now. Such an org's runners finish what they are running but
 -- take nothing new beyond Hobby's concurrency (org_over_lapsed_cap below) — the managed pool already
 -- applies the plan cap; this extends it to the org's OWN runners, which are otherwise uncapped.
+--
+-- An Enterprise contract whose grace ran out (lib/enterprise-plan/contract-end.ts, #8083) lapses its org
+-- the same way: a contract activation that has ended, with no activation scheduled or running for it.
 CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT EXISTS (SELECT 1 FROM public.plan_credit c
-                  WHERE c.organization_id = p_org_id
-                    AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
-     AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
-                      WHERE c.organization_id = p_org_id
-                        AND c.mode IN ('granted', 'extended') AND c.ends_at > now())
+  SELECT (
+       (EXISTS (SELECT 1 FROM public.plan_credit c
+                 WHERE c.organization_id = p_org_id
+                   AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
+        AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
+                         WHERE c.organization_id = p_org_id
+                           AND c.mode IN ('granted', 'extended') AND c.ends_at > now()))
+    OR (EXISTS (SELECT 1 FROM public.enterprise_activation e
+                 WHERE e.organization_id = p_org_id AND e.kind = 'contract' AND e.state = 'ended')
+        AND NOT EXISTS (SELECT 1 FROM public.enterprise_activation e
+                         WHERE e.organization_id = p_org_id AND e.state IN ('scheduled', 'active')))
+     )
      AND NOT EXISTS (SELECT 1 FROM public.organization_billing ob
                       WHERE ob.organization_id = p_org_id
                         AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))
