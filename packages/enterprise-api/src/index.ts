@@ -412,3 +412,76 @@ export interface SsoPort {
 export interface SsoPortProvider {
   sso?: SsoPort;
 }
+
+// ── The activity export port ─────────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link ActivityExportPort}, as data. An implementation and its tests
+ * enumerate this list, so an operation added to the port without a gate, or without a test case,
+ * is visible.
+ */
+export const ACTIVITY_EXPORT_PORT_OPERATIONS = [
+  "exportCsv",
+] as const satisfies readonly (keyof ActivityExportPort)[];
+
+/** One operation name of {@link ActivityExportPort}. */
+export type ActivityExportPortOperation =
+  (typeof ACTIVITY_EXPORT_PORT_OPERATIONS)[number];
+
+/** One entry of an organization's activity log, as the export reads it. */
+export interface ActivityExportEntry {
+  /** When the event was recorded. */
+  ts: Date;
+  /** The user who acted. */
+  actorId: string;
+  /** That user's email address, or null when the user no longer exists. */
+  actorEmail: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  /** Whether the action was allowed. */
+  decision: boolean;
+  reason: string | null;
+  /** The resource's display name as recorded with the event, or null. */
+  resourceName: string | null;
+}
+
+/**
+ * Reads up to `limit` entries of one organization's activity log, newest first. The activity log
+ * belongs to the caller: the port reads it only through this function, and only for the
+ * organization it has decided is entitled.
+ */
+export type ActivityLogReader = (query: {
+  organizationId: string;
+  limit: number;
+}) => Promise<readonly ActivityExportEntry[]>;
+
+/** What the caller gives every {@link ActivityExportPort} operation. */
+export interface ActivityExportPortContext {
+  readEntries: ActivityLogReader;
+}
+
+/** The organization whose activity log is exported. */
+export interface ActivityExportInput {
+  organizationId: string;
+}
+
+/**
+ * Activity log export. Each operation refuses unless the organization it names holds the
+ * `activityExport` entitlement, and reads nothing when it refuses.
+ */
+export interface ActivityExportPort {
+  /** The organization's activity log as a CSV document: a header row, then one row per entry. */
+  exportCsv(
+    input: ActivityExportInput,
+    ctx: ActivityExportPortContext,
+  ): Promise<PortResult<string>>;
+}
+
+/**
+ * The optional member a registered extension module carries to provide activity log export. A
+ * module without it does not provide the capability.
+ */
+export interface ActivityExportPortProvider {
+  activityExport?: ActivityExportPort;
+}
