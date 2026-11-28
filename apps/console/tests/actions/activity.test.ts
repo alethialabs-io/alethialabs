@@ -5,14 +5,27 @@
 // moved to lib/rpc/procedures/activity.ts in #6129) and the CSV export action: stub currentActor +
 // entitlements + a thenable drizzle chain, and spy the drizzle operators (kept otherwise real) so we
 // can assert the keyset `limit+1` pagination math and that each filter adds the expected WHERE
-// condition. The export is a `defineAction`: its refusals are results, not throws.
+// condition. The export is a `defineAction`: its refusals are results, not throws. The export is
+// performed by the ee/ activity export port; here a stand-in port forwards to the reader the action
+// hands it, and the real port and its gate are ee/src/ports.test.ts.
 
+import type { ActivityExportPort } from "@alethia/enterprise-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const enterprise = vi.hoisted(() => {
+	const state: { port: ActivityExportPort | null } = { port: null };
+	return state;
+});
 
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(), currentActor: vi.fn() }));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+// Only the port is replaced; the rest of the loader stays real, as it was before the port existed.
+vi.mock("@/lib/enterprise", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/enterprise")>()),
+	getActivityExportPort: () => enterprise.port,
+}));
 
 // Keep drizzle real, but spy the operators the action builds its WHERE from.
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -113,8 +126,22 @@ function mockPdp(denied: readonly Action[] = []) {
 	return pdp;
 }
 
+/**
+ * A stand-in for the entitled ee/ port: it reads the log through the action's reader with `limit`
+ * and answers one line per entry, so a case can see what the reader returned.
+ */
+function forwardingPort(limit = 10_000): ActivityExportPort {
+	return {
+		exportCsv: async (input, ctx) => {
+			const entries = await ctx.readEntries({ organizationId: input.organizationId, limit });
+			return { ok: true, value: ["header", ...entries.map((e) => `${e.action},${e.decision ? "allow" : "deny"}`)].join("\n") };
+		},
+	};
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
+	enterprise.port = forwardingPort();
 	vi.mocked(currentActor).mockResolvedValue({ orgId: "org-1" } as never);
 	vi.mocked(authorize).mockResolvedValue({ orgId: "org-1" } as never);
 	mockPdp();
@@ -246,16 +273,58 @@ describe("getActivityExportCsv", () => {
 		expect(db).not.toHaveBeenCalled();
 	});
 
-	it("emits a CSV with a header and one row per entry", async () => {
+	it("hands the port core's reader for the addressed org, and answers the port's document", async () => {
 		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
-		mockDb([dbRow({ id: 1, action: "deploy", decision: false, reason: "nope" })]);
+		enterprise.port = forwardingPort(25);
+		const calls = mockDb([dbRow({ id: 1, action: "deploy", decision: false, reason: "nope" })]);
 		const result = await getActivityExportCsv();
 		if (!result.ok) throw new Error("the export was refused");
-		const lines = result.data.split("\n");
-		expect(lines[0]).toContain("time,actor,action");
-		expect(lines).toHaveLength(2);
-		expect(lines[1]).toContain('"deploy"');
-		expect(lines[1]).toContain('"deny"');
+		expect(result.data.split("\n")).toEqual(["header", "deploy,deny"]);
+		expect(calls.limit).toBe(25);
+		expect(vi.mocked(eq)).toHaveBeenCalledWith(expect.anything(), "org-1");
+	});
+
+	it("answers the upsell, before asking the PDP, when no enterprise module provides the port", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		enterprise.port = null;
+		const pdp = mockPdp();
+		const db = vi.fn();
+		vi.mocked(getServiceDb).mockImplementation(db);
+		await expect(getActivityExportCsv()).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "entitlement", feature: "activityExport", message: "Activity export requires an Enterprise license." },
+		});
+		expect(pdp.enforce).not.toHaveBeenCalled();
+		expect(db).not.toHaveBeenCalled();
+	});
+
+	it("answers the port's own refusal, and reads nothing", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		const message = "Activity export requires an Enterprise license.";
+		enterprise.port = {
+			exportCsv: async () => ({ ok: false, refusal: { reason: "not-entitled", capability: "activityExport", message } }),
+		};
+		const db = vi.fn();
+		vi.mocked(getServiceDb).mockImplementation(db);
+		await expect(getActivityExportCsv()).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "entitlement", feature: "activityExport", message },
+		});
+		expect(db).not.toHaveBeenCalled();
+	});
+
+	it("answers a port's not-found refusal as not-found", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		enterprise.port = {
+			exportCsv: async () => ({
+				ok: false,
+				refusal: { reason: "not-found", capability: "activityExport", message: "Organization not found" },
+			}),
+		};
+		await expect(getActivityExportCsv()).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "not-found", message: "Organization not found" },
+		});
 	});
 });
 

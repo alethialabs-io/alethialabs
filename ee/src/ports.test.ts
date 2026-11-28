@@ -3,15 +3,20 @@
 
 // G7 (docs/legal/OPEN_CORE_FEATURE_PLACEMENT.md): every operation of a capability port refuses
 // when its organization lacks the entitlement and proceeds when it holds it. Today that is the
-// single sign-on port (./sso-ports) and the Better Auth guard in front of the SSO plugin's
-// administration endpoints.
+// single sign-on port (./sso-ports), the Better Auth guard in front of the SSO plugin's
+// administration endpoints, and the activity export port (./activity-export).
 //
-// The table is typed over `SsoPortOperation`, so an operation added to `SsoPort` does not compile
-// until it has a case here. The cases are also checked against the port the module BUILDS, so an
+// Each port's table is typed over its operation names (`SsoPortOperation`,
+// `ActivityExportPortOperation`), so an operation added to a port does not compile until it has a
+// case here. The cases are also checked against the port the module BUILDS, so an
 // operation the implementation grows without the interface is caught at run time. The guard's
 // paths are taken from the `sso()` plugin as mounted, not from a list in this file.
 
 import {
+  ACTIVITY_EXPORT_PORT_OPERATIONS,
+  type ActivityExportEntry,
+  type ActivityExportPortContext,
+  type ActivityExportPortOperation,
   type PortResult,
   SSO_PORT_OPERATIONS,
   type SsoPortContext,
@@ -22,6 +27,16 @@ import { APIError } from "better-auth/api";
 import type { SQL } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import type { Entitlements } from "@/lib/authz/types";
+import {
+  ACTIVITY_EXPORT_CAPABILITY,
+  ACTIVITY_EXPORT_COLUMNS,
+  ACTIVITY_EXPORT_LIMIT,
+  ACTIVITY_EXPORT_NOT_ENTITLED_MESSAGE,
+  type ActivityExportPortDeps,
+  activityCsv,
+  activityExportPort,
+  csvCell,
+} from "./activity-export";
 import {
   SSO_DOMAIN_TOKEN_PREFIX,
   SSO_ENTITLEMENT_GUARD_PLUGIN_ID,
@@ -395,5 +410,130 @@ describe("the connection test", () => {
     expect(certificatePem("AB CD\nEF")).toBe("-----BEGIN CERTIFICATE-----\nABCDEF\n-----END CERTIFICATE-----");
     const pem = "-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----";
     expect(certificatePem(pem)).toBe(pem);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// The activity export port.
+
+/** One activity log entry, with `over` applied. */
+function entry(over: Partial<ActivityExportEntry> = {}): ActivityExportEntry {
+  return {
+    ts: new Date("2026-06-20T10:00:00.000Z"),
+    actorId: "u-1",
+    actorEmail: "boris@example.test",
+    action: "deploy",
+    resourceType: "project",
+    resourceId: "p-1",
+    decision: true,
+    reason: null,
+    resourceName: "web",
+    ...over,
+  };
+}
+
+/** The port's dependencies. `entitled` lists the organizations that hold `activityExport`. */
+function exportDeps(entitled: string[]): ActivityExportPortDeps {
+  return {
+    resolveEntitlements: async (orgId: string): Promise<Entitlements> => ({
+      ...NO_PLAN,
+      activityExport: entitled.includes(orgId),
+    }),
+  };
+}
+
+/** A context whose reader answers `entries`. */
+function exportContext(entries: ActivityExportEntry[] = [entry()]) {
+  const readEntries = vi.fn(async (_query: { organizationId: string; limit: number }) => entries);
+  const ctx: ActivityExportPortContext = { readEntries };
+  return { ctx, readEntries };
+}
+
+/** How one operation is called, for the organization `orgId`. */
+type ExportCall = (
+  port: ReturnType<typeof activityExportPort>,
+  ctx: ActivityExportPortContext,
+  orgId: string,
+) => Promise<PortResult<unknown>>;
+
+/** One case per port operation. Typed over every operation: a missing one does not compile. */
+const EXPORT_CASES: { readonly [K in ActivityExportPortOperation]: ExportCall } = {
+  exportCsv: (port, ctx, orgId) => port.exportCsv({ organizationId: orgId }, ctx),
+};
+
+describe("the activity export port's operations", () => {
+  it("are exactly the operations the protocol lists, and the table covers each", () => {
+    const built = Object.keys(activityExportPort(exportDeps([]))).sort();
+    expect(built).toEqual([...ACTIVITY_EXPORT_PORT_OPERATIONS].sort());
+    expect(Object.keys(EXPORT_CASES).sort()).toEqual(built);
+  });
+
+  it.each([...ACTIVITY_EXPORT_PORT_OPERATIONS])(
+    "%s refuses when the organization lacks `activityExport`, and reads nothing",
+    async (operation) => {
+      const { ctx, readEntries } = exportContext();
+      const result = await EXPORT_CASES[operation](activityExportPort(exportDeps([OTHER_ORG])), ctx, ORG);
+      expect(result).toEqual({
+        ok: false,
+        refusal: {
+          reason: "not-entitled",
+          capability: ACTIVITY_EXPORT_CAPABILITY,
+          message: ACTIVITY_EXPORT_NOT_ENTITLED_MESSAGE,
+        },
+      });
+      expect(readEntries).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([...ACTIVITY_EXPORT_PORT_OPERATIONS])(
+    "%s proceeds when the organization holds `activityExport`, reading that organization's log",
+    async (operation) => {
+      const { ctx, readEntries } = exportContext();
+      const result = await EXPORT_CASES[operation](activityExportPort(exportDeps([ORG])), ctx, ORG);
+      expect(result.ok).toBe(true);
+      expect(readEntries).toHaveBeenCalledTimes(1);
+      expect(readEntries).toHaveBeenCalledWith({ organizationId: ORG, limit: ACTIVITY_EXPORT_LIMIT });
+    },
+  );
+
+  it.each([...ACTIVITY_EXPORT_PORT_OPERATIONS])("%s refuses a request that names no organization", async (operation) => {
+    const { ctx, readEntries } = exportContext();
+    const result = await EXPORT_CASES[operation](activityExportPort(exportDeps([""])), ctx, "");
+    expect(result).toMatchObject({ ok: false, refusal: { reason: "not-entitled" } });
+    expect(readEntries).not.toHaveBeenCalled();
+  });
+
+  it("answers the CSV document of the entries the reader returned", async () => {
+    const { ctx } = exportContext([entry({ action: "deploy", decision: false, reason: "nope" })]);
+    const result = await activityExportPort(exportDeps([ORG])).exportCsv({ organizationId: ORG }, ctx);
+    if (!result.ok) throw new Error("the export was refused");
+    const lines = result.value.split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("time,actor,action,resource_type,resource_id,decision,reason,resource_name");
+    expect(lines[1]).toBe(
+      '"2026-06-20T10:00:00.000Z","boris@example.test","deploy","project","p-1","deny","nope","web"',
+    );
+  });
+});
+
+describe("the activity export CSV", () => {
+  it("is the header alone for an empty log", () => {
+    expect(activityCsv([])).toBe(ACTIVITY_EXPORT_COLUMNS.join(","));
+  });
+
+  it("names a deleted user by id, writes an allow, and leaves absent fields empty", () => {
+    const [, line] = activityCsv([
+      entry({ actorEmail: null, decision: true, resourceId: null, resourceName: null }),
+    ]).split("\n");
+    expect(line).toBe('"2026-06-20T10:00:00.000Z","u-1","deploy","project","","allow","",""');
+  });
+
+  it("doubles inner quotes and defuses a value a spreadsheet would read as a formula", () => {
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+    for (const lead of ["=", "+", "-", "@", "\t", "\r"]) {
+      expect(csvCell(`${lead}SUM(A1)`)).toBe(`"'${lead}SUM(A1)"`);
+    }
+    expect(csvCell(null)).toBe('""');
+    expect(csvCell(true)).toBe('"true"');
   });
 });
