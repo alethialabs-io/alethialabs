@@ -305,6 +305,20 @@
 			"ownerNote": "Outside the LEG wave: no unit in board-proposal.md section 3 names this file in its scope."
 		},
 		{
+			"id": "open-core-feature-placement",
+			"title": "Decision: which layer of an enterprise feature lives in ee/",
+			"kind": "internal-record",
+			"route": null,
+			"source": "docs/legal/OPEN_CORE_FEATURE_PLACEMENT.md",
+			"status": "current",
+			"sealed": false,
+			"version": null,
+			"displayedDate": null,
+			"contentHash": null,
+			"owner": null,
+			"ownerNote": "Outside the LEG wave: decided 2026-11-28 by the founder; implemented by #7973, #7974 and #8026-#8028."
+		},
+		{
 			"id": "ownership-activation-checklist",
 			"title": "Activating company ownership",
 			"kind": "internal-record",
