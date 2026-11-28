@@ -1,0 +1,11 @@
+{
+	"kind": "bounded",
+	"decided": "#8004, the gift and guest-pass screens signed off by the maintainer on 2026-11-28: the guest-pass list is the count, and does not page",
+	"decision": "Settings → Billing → Guest passes lists this month's passes, one row per pass: the passes already given from the month's allowance, then one row for each still to give. It is the count — there is no pill and no total — so it must show every row, and it reads the allowance and the passes in one `getGuestPassAllowance` and one `listGuestPassCodes` call and does not page.",
+	"bound": "The monthly allowance, `GUEST_PASSES_PER_MONTH` in `apps/console/lib/gifts/constants.ts` (3 on Pro, 10 on Enterprise), enforced on the only write, `issueGuestPass` in `apps/console/lib/gifts/guest-passes.ts`: it locks the sender's billing row and refuses once the month's passes not cancelled reach the allowance, so a month never holds more than 10 rows. Last month's passes are not rows.",
+	"findings": {
+		"apps/console/components/gifts/billing/guest-passes-section.tsx": {
+			"client-table": 1
+		}
+	}
+}

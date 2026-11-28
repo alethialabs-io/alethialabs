@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 56 controls — 56 confirmed
+#   census: 57 controls — 57 confirmed
 
 version: 1
 
@@ -901,6 +901,23 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: cancels the QA org's real subscription
+
+  - id: billing.guest-pass.cancel
+    route: /[org]/~/settings/billing
+    surface: apps/console/components/gifts/billing/guest-passes-section.tsx
+    # Cancelling a guest pass that was given but not redeemed (#8004): the link stops working and the
+    # pass goes back into this month's allowance. `ConfirmAction` at `severity: confirm`, an alert
+    # dialog: nothing is lost that cannot be given again.
+    mutation: revokeGuestPassCode
+    control: { role: button, name: "Cancel" }
+    confirm: alert-dialog
+    confirm_action: "Cancel pass"
+    dialog_title: "Cancel this pass?"
+    fixture: issued-guest-pass
+    persona: team
+    status: confirmed
+    prod-qa: skip
+    reason: cancels a pass the QA org gave from its real allowance
 
   - id: billing.withdrawal
     route: /[org]/~/settings/billing
