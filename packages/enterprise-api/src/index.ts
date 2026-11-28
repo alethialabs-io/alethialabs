@@ -573,3 +573,121 @@ export interface ActivityExportPort {
 export interface ActivityExportPortProvider {
   activityExport?: ActivityExportPort;
 }
+
+// ── The advanced alerting port ───────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link AdvancedAlertingPort}, as data. An implementation and its tests
+ * enumerate this list, so an operation added to the port without a gate, or without a test case,
+ * is visible.
+ */
+export const ADVANCED_ALERTING_PORT_OPERATIONS = [
+  "securityEvent",
+  "decision",
+] as const satisfies readonly (keyof AdvancedAlertingPort)[];
+
+/** One operation name of {@link AdvancedAlertingPort}. */
+export type AdvancedAlertingPortOperation =
+  (typeof ADVANCED_ALERTING_PORT_OPERATIONS)[number];
+
+/** How severe an alert is, lowest first. */
+export type AlertSeverityName = "info" | "warning" | "critical";
+
+/**
+ * The fields of one alert event, as the caller's alert pipeline stores and matches them. Every
+ * field except the title is optional.
+ */
+export interface AlertEventFields {
+  title: string;
+  summary?: string;
+  severity?: AlertSeverityName;
+  actor_id?: string;
+  action?: string;
+  resource_type?: string;
+  resource_id?: string;
+  reason?: string;
+  job_id?: string;
+  job_type?: string;
+  project_id?: string;
+  connector_slug?: string;
+  link?: string;
+}
+
+/** One security alert for one organization: its event key and its fields. */
+export interface SecurityAlert {
+  organizationId: string;
+  /** A security event key, `authz.` followed by the event's segments. */
+  eventKey: string;
+  fields: AlertEventFields;
+}
+
+/**
+ * What the caller's alert catalog says about event keys. The catalog belongs to the caller: the
+ * port names and labels events only through these functions.
+ */
+export interface AlertCatalog {
+  /** The event key of an authorization decision on `resourceType` for `action`. */
+  decisionKey(resourceType: string, action: string, allowed: boolean): string;
+  /** Whether `eventKey` is a security event key. */
+  isSecurityKey(eventKey: string): boolean;
+  /** The human label of `eventKey`. */
+  label(eventKey: string): string;
+}
+
+/**
+ * What the caller gives every {@link AdvancedAlertingPort} operation. The alert pipeline (rules,
+ * channels, throttling, dispatch) belongs to the caller; the port reaches it only through
+ * `matches` and `deliver`.
+ */
+export interface AdvancedAlertingPortContext {
+  catalog: AlertCatalog;
+  /**
+   * Whether an enabled rule of the alert's organization would deliver it. Reads only; asked before
+   * the entitlement, so an organization with no rule for the event costs no entitlement read.
+   */
+  matches(alert: SecurityAlert): Promise<boolean>;
+  /** Delivers the alert through the caller's pipeline, and answers how many deliveries it created. */
+  deliver(alert: SecurityAlert): Promise<number>;
+}
+
+/** An authorization decision the policy decision point made, to be raised as a security alert. */
+export interface AuthorizationDecisionInput {
+  organizationId: string;
+  /** The user who asked. */
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string;
+  allowed: boolean;
+}
+
+/** What an operation that delivered answers: how many deliveries it created. */
+export interface SecurityAlertOutcome {
+  deliveries: number;
+}
+
+/**
+ * Security-event alerting. Each operation builds or checks the alert, and when an enabled rule of
+ * the organization would deliver it, refuses unless that organization holds the
+ * `advancedAlerting` entitlement. It delivers nothing when it refuses.
+ */
+export interface AdvancedAlertingPort {
+  /** Raises a security event a surface of the caller produced, for example a grant change. */
+  securityEvent(
+    input: SecurityAlert,
+    ctx: AdvancedAlertingPortContext,
+  ): Promise<PortResult<SecurityAlertOutcome>>;
+  /** Builds the security alert of an authorization decision and raises it. */
+  decision(
+    input: AuthorizationDecisionInput,
+    ctx: AdvancedAlertingPortContext,
+  ): Promise<PortResult<SecurityAlertOutcome>>;
+}
+
+/**
+ * The optional member a registered extension module carries to provide security-event alerting.
+ * A module without it does not provide the capability.
+ */
+export interface AdvancedAlertingPortProvider {
+  advancedAlerting?: AdvancedAlertingPort;
+}
