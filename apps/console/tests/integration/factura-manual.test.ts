@@ -14,12 +14,20 @@
 
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dbFacturaStore, issueInSeries } from "@/lib/billing/factura/issue";
 import { getServiceDb } from "@/lib/db";
 import { FACTURA_SERIES_BG, type FacturaInsert, factura, facturaSeries } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { describeIfDb } from "./db";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`), so this file runs as it.
+beforeAll(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterAll(() => {
+	vi.unstubAllEnvs();
+});
 
 describeIfDb("фактура series: the manual source", () => {
 	const ORG = randomUUID();

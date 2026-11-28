@@ -10,7 +10,7 @@
 // or past the фактура's total.
 
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
@@ -33,6 +33,15 @@ import { alertOperator } from "@/lib/billing/operator-alert";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { USD_RATE, paidInvoice } from "./fixtures";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
+// that instance unless it says otherwise.
+beforeEach(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 /** фактура 0000000001 for the fixture invoice in `currency`. */
 function originalSnapshot(currency: "eur" | "usd"): FacturaSnapshot {
@@ -298,6 +307,17 @@ describe("issueCreditNotesForCharge", () => {
 			["0000000002", "re_early"],
 			["0000000003", "re_late"],
 		]);
+	});
+
+	it("does nothing on a self-managed instance: no credit note, no number, no page", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		vi.mocked(alertOperator).mockClear();
+		const store = memoryStore();
+		const outcomes = await issueCreditNotesForCharge({ id: "ch_1", payment_intent: "pi_1" }, stripeWith([refund()]), deps(store));
+		expect(outcomes).toEqual([]);
+		expect(store.rows).toHaveLength(1);
+		expect(store.last).toBe(1);
+		expect(alertOperator).not.toHaveBeenCalled();
 	});
 
 	it("alerts the operator for a refund with no фактура, without failing the event", async () => {

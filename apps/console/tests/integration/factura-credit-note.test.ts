@@ -25,6 +25,14 @@ import { getServiceDb } from "@/lib/db";
 import { FACTURA_SERIES_BG, factura, facturaSeries } from "@/lib/db/schema";
 import { describeIfDb } from "./db";
 
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`), so this file runs as it.
+beforeAll(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterAll(() => {
+	vi.unstubAllEnvs();
+});
+
 describeIfDb("credit notes: one per refund, in the фактура series", () => {
 	const ORG = randomUUID();
 	const RUN = randomUUID().slice(0, 8);

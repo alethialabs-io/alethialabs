@@ -5,7 +5,7 @@
 // row; one that still fails pages the operator only from day 3 of the Art. 113(4) window, once per
 // claim; a Stripe read that throws is a failure, not a crash; a PDF-less credit note is rendered.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
@@ -24,6 +24,15 @@ import {
 } from "@/lib/billing/factura/sweeper";
 import type { Factura } from "@/lib/db/schema";
 import { paidInvoice } from "./fixtures";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
+// that instance unless it says otherwise.
+beforeEach(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 const NOW = new Date(Date.UTC(2027, 0, 20, 12, 0, 0));
 const DAY = 24 * 60 * 60 * 1000;
@@ -112,6 +121,23 @@ const ISSUED: FacturaOutcome = {
 const NO_RATE: FacturaOutcome = { ok: false, reason: "no_rate", detail: "no ECB rate" };
 
 describe("runFacturaSweep", () => {
+	it("does nothing on a self-managed instance: no Stripe read, no issue, no page, no PDF", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		const s = store([pending("old", 4)], [pdfLessNote()]);
+		const st = stripe();
+		const request = vi.fn(async () => ISSUED);
+		const document = vi.fn(async () => ISSUED);
+		const alert = vi.fn(async () => true);
+		const report = await runFacturaSweep(NOW, { store: s, stripe: st, request, document, alert });
+		expect(report).toEqual({ retried: 0, issued: 0, alerted: 0, pdfsRendered: 0, failures: 0 });
+		expect(st.invoices.retrieve).not.toHaveBeenCalled();
+		expect(request).not.toHaveBeenCalled();
+		expect(document).not.toHaveBeenCalled();
+		expect(alert).not.toHaveBeenCalled();
+		expect(s.marked.size).toBe(0);
+		expect(s.claims).toEqual([]);
+	});
+
 	it("writes a фактура that now issues onto its mirror row, and pages nobody", async () => {
 		const s = store([pending("a", 4)]);
 		const alert = vi.fn(async () => true);

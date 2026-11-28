@@ -8,7 +8,7 @@
 // in-memory store here; tests/integration/factura-issue.test.ts runs the real one.
 
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
@@ -18,11 +18,23 @@ import {
 	type FacturaStore,
 	type IssueDeps,
 	issuedFacturaFor,
+	issueInSeries,
 	requestFactura,
 	sofiaDay,
 } from "@/lib/billing/factura/issue";
+import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
+import { getServiceDb } from "@/lib/db";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import { PAID_AT, USD_RATE, paidInvoice } from "./fixtures";
+
+// Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
+// that instance unless it says otherwise.
+beforeEach(() => {
+	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
 
 /** An in-memory store with a gap-free counter, recording every number it hands out. */
 function memoryStore(): FacturaStore & { rows: Factura[]; last: number } {
@@ -230,6 +242,49 @@ describe("requestFactura", () => {
 		const d = deps();
 		const [a, b] = await Promise.all([requestFactura(paidInvoice(), ORG, d), requestFactura(paidInvoice(), ORG, d)]);
 		expect(a).toEqual(b);
+		expect(d.store.last).toBe(1);
+	});
+});
+
+describe("only Alethia's hosted instance is the supplier", () => {
+	it.each([["self-managed"], [""]])("issues nothing and takes no number when the mode is %j", async (mode) => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", mode);
+		const d = deps();
+		const out = await requestFactura(paidInvoice({ id: `in_${mode || "unset"}`, currency: "usd" }), ORG, d);
+		expect(out).toMatchObject({ ok: false, reason: "not_supplier" });
+		expect(d.store.last).toBe(0);
+		expect(d.store.rows).toHaveLength(0);
+		expect(d.rateLookup).not.toHaveBeenCalled();
+		expect(d.pdfStorage.objects.size).toBe(0);
+	});
+
+	it("issueInSeries refuses before it opens a transaction, so no number is taken", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		vi.mocked(getServiceDb).mockClear();
+		const build = vi.fn((number: string): FacturaInsert => ({
+			organizationId: ORG,
+			number,
+			kind: "invoice",
+			issueDate: "2027-01-16",
+			chargeableDate: "2027-01-15",
+			snapshot: buildFacturaSnapshot(paidInvoice(), {
+				number,
+				issueDate: "2027-01-16",
+				chargeableDate: "2027-01-15",
+				noVatGround: "чл. 113, ал. 9 ЗДДС",
+				eurRate: null,
+			}),
+		}));
+		await expect(issueInSeries(build, "stripe")).rejects.toThrow("only Alethia's hosted instance issues фактури");
+		await expect(issueInSeries(build, "manual")).rejects.toThrow("only Alethia's hosted instance issues фактури");
+		expect(getServiceDb).not.toHaveBeenCalled();
+		expect(build).not.toHaveBeenCalled();
+	});
+
+	it("issues as before on the hosted instance", async () => {
+		const d = deps();
+		const out = await requestFactura(paidInvoice({ id: "in_hosted" }), ORG, d);
+		expect(out).toMatchObject({ ok: true, factura: { number: "0000000001" } });
 		expect(d.store.last).toBe(1);
 	});
 });
