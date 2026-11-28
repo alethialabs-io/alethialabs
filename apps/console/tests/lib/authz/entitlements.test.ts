@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import type { Actor, Entitlements } from "@/lib/authz/types";
-import { COMMUNITY_ENTITLEMENTS, planEntitlements } from "@/lib/billing/plan";
+import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 
 /** A minimal actor carrying only the field the accessor reads. */
 function actor(entitlements?: Entitlements): Actor {
@@ -13,7 +13,7 @@ function actor(entitlements?: Entitlements): Actor {
 
 describe("getEntitlements", () => {
 	it("returns the actor's resolved entitlements when present", () => {
-		const team = planEntitlements("team");
+		const team: Entitlements = { ...COMMUNITY_ENTITLEMENTS, organizations: true };
 		expect(getEntitlements(actor(team))).toBe(team);
 	});
 
