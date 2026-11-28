@@ -12,10 +12,16 @@
 // makes every check again inside one transaction. A refusal there leaves the code unspent and comes
 // back as a reason, which `refusalScreen` turns into its screen; a call that never answers changes
 // nothing and keeps the form.
+//
+// CREATING AN ORGANIZATION HERE (#8020). The chooser's last row creates a Hobby organization for the
+// code. It is created exactly as the create-a-team sheet creates its trial org: the same submit schema
+// (`createOrgSchema`), the same availability read, and Better Auth's `/organization/create`, whose
+// server hooks (ee/) refuse a reserved or malformed slug and make the creator its owner. Then the new
+// org is made active and redeemed for like any other row. Once created it is kept as a row, so a retry
+// or a refusal never creates a second one.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, LogIn, TriangleAlert } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -23,16 +29,23 @@ import { z } from "zod";
 import { PLAN_CATALOG } from "@repo/plan-catalog";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
+import { Input } from "@repo/ui/input";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
+import { isOrgSlugAvailable } from "@/app/server/actions/billing";
 import { redeemPlanCode } from "@/app/server/actions/gifts";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { ConsentHeading } from "@/components/auth/consent/consent-heading";
+import { createOrgSchema } from "@/components/org/create-org.wizard";
+import { SLUG_TAKEN } from "@/components/org/pending-paid-setup";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import type { RedeemResult } from "@/lib/gifts/redeem";
 import { authClient } from "@/lib/auth/client";
+import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE } from "@/lib/routing";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
+import { slugifyDraft, slugifyOrEmpty } from "@/lib/utils/slugify";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
 import {
 	CHOOSE,
@@ -54,10 +67,13 @@ import {
 	actionHref,
 	authHref,
 	type ChoiceView,
+	createOrgFailure,
 	defaultChoice,
 	doneInputFor,
 	type LinkSummary,
 	linkPath,
+	NEW_ORG,
+	newOrgChoice,
 	orgBilling,
 	orgHome,
 	orgMembers,
@@ -164,8 +180,11 @@ type Phase =
 	| { kind: "refused"; reason: RedeemScreenReason; choice: ChoiceView | undefined };
 
 /** Steps 2 and 3: choose, confirm, and what happened. */
-function ChooseFlow({ link, email, choices }: { link: LinkSummary; email: string; choices: ChoiceView[] }) {
+function ChooseFlow({ link, email, choices: listed }: { link: LinkSummary; email: string; choices: ChoiceView[] }) {
 	const [phase, setPhase] = useState<Phase>({ kind: "form" });
+	// An organization created from the chooser stays one of its rows, so it is never created twice.
+	const [created, setCreated] = useState<ChoiceView | null>(null);
+	const choices = created ? [...listed, created] : listed;
 	if (phase.kind === "done") return <Done link={link} choice={phase.choice} result={phase.result} />;
 	if (phase.kind === "refused") {
 		return (
@@ -182,13 +201,25 @@ function ChooseFlow({ link, email, choices }: { link: LinkSummary; email: string
 			link={link}
 			email={email}
 			choices={choices}
+			onCreated={setCreated}
 			onDone={(choice, result) => setPhase({ kind: "done", choice, result })}
 			onRefused={(reason, choice) => setPhase({ kind: "refused", reason, choice })}
 		/>
 	);
 }
 
-const chooseSchema = z.object({ orgId: z.string().min(1) });
+/**
+ * The chooser's form: an organization, or `NEW_ORG` with the new organization's name and slug, held
+ * to the create-a-team sheet's own schema.
+ */
+const chooseSchema = z
+	.object({ orgId: z.string().min(1), name: z.string(), slug: z.string() })
+	.superRefine((values, ctx) => {
+		if (values.orgId !== NEW_ORG) return;
+		const parsed = createOrgSchema.safeParse({ name: values.name, slug: values.slug });
+		if (parsed.success) return;
+		for (const issue of parsed.error.issues) ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
+	});
 
 type ChooseValues = z.infer<typeof chooseSchema>;
 
@@ -196,29 +227,58 @@ interface ChooserProps {
 	link: LinkSummary;
 	email: string;
 	choices: ChoiceView[];
+	/** An organization was created from the chooser's last row. */
+	onCreated: (choice: ChoiceView) => void;
 	onDone: (choice: ChoiceView, result: Extract<RedeemResult, { ok: true }>) => void;
 	onRefused: (reason: RedeemScreenReason, choice: ChoiceView | undefined) => void;
 }
 
 /** "Where should Pro go?": the person's organizations, with what redeeming does in each. */
-function Chooser({ link, email, choices, onDone, onRefused }: ChooserProps) {
+function Chooser({ link, email, choices, onCreated, onDone, onRefused }: ChooserProps) {
 	const gift = link.kind === "gift";
 	const form = useForm<ChooseValues>({
 		resolver: zodResolver(chooseSchema),
-		defaultValues: { orgId: defaultChoice(choices)?.orgId ?? "" },
+		defaultValues: { orgId: defaultChoice(choices)?.orgId ?? NEW_ORG, name: "", slug: "" },
 	});
 	const orgId = useWatch({ control: form.control, name: "orgId" });
+	const newName = useWatch({ control: form.control, name: "name" });
 	const [failed, setFailed] = useState(false);
 	const [switching, setSwitching] = useState(false);
+	// Until the slug is typed into, it follows the name.
+	const [slugEdited, setSlugEdited] = useState(false);
 	const submitting = form.formState.isSubmitting;
+	const creating = orgId === NEW_ORG;
 	const chosen = choices.find((c) => c.orgId === orgId);
 
-	/** Makes the chosen org the active one and redeems the code for it. */
+	/**
+	 * Creates the new organization the way the create-a-team sheet does (see the header). Null when
+	 * the slug is refused, with the reason on the slug field; throws on anything else.
+	 */
+	const createOrg = async (values: ChooseValues): Promise<ChoiceView | null> => {
+		const parsed = createOrgSchema.parse({ name: values.name, slug: values.slug });
+		if (!(await isOrgSlugAvailable(parsed.slug))) {
+			form.setError("slug", { message: SLUG_TAKEN });
+			return null;
+		}
+		const { data: org, error } = await authClient.organization.create({ name: parsed.name, slug: parsed.slug });
+		if (error || !org) {
+			const failure = createOrgFailure(error, ORG_SLUG_RESERVED_CODE);
+			if (failure === "failed") throw new Error(error?.message ?? "Couldn't create the organization");
+			form.setError("slug", { message: failure === "slug_reserved" ? ORG_SLUG_RESERVED_MESSAGE : SLUG_TAKEN });
+			return null;
+		}
+		const choice = newOrgChoice({ id: org.id, name: org.name, slug: org.slug ?? parsed.slug }, link, new Date());
+		onCreated(choice);
+		form.setValue("orgId", choice.orgId);
+		return choice;
+	};
+
+	/** Makes the chosen org (creating it first, for the last row) the active one and redeems the code for it. */
 	const submit = form.handleSubmit(async (values) => {
-		const choice = choices.find((c) => c.orgId === values.orgId);
-		if (!choice || choice.outcome.kind === "blocked") return;
 		setFailed(false);
 		try {
+			const choice = values.orgId === NEW_ORG ? await createOrg(values) : choices.find((c) => c.orgId === values.orgId);
+			if (!choice || choice.outcome.kind === "blocked") return;
 			await setActiveOrganization(choice.orgId);
 			const result = await redeemPlanCode({ code: link.code });
 			if (result.ok) onDone(choice, result);
@@ -255,94 +315,152 @@ function Chooser({ link, email, choices, onDone, onRefused }: ChooserProps) {
 		</div>
 	);
 
-	if (choices.length === 0) {
-		return (
-			<div className="space-y-6">
-				<ConsentHeading eyebrow={eyebrowFor(link.kind)} title={CHOOSE.title}>
-					{CHOOSE.noOrgsLede}
-				</ConsentHeading>
-				{account}
-				<Button size="lg" className="h-12 w-full" nativeButton={false} render={<Link href="/dashboard" />}>
-					{CHOOSE.goToAlethia}
-				</Button>
-			</div>
-		);
-	}
-
-	const label = chosen ? (gift ? CHOOSE.applyGift(chosen.name) : CHOOSE.applyPass(chosen.name)) : CHOOSE.title;
-	const note =
-		gift && chosen?.outcome.kind === "renewal_deferred"
+	const label = creating
+		? CHOOSE.createApply(newName.trim() || CHOOSE.createFallbackName)
+		: chosen
+			? gift
+				? CHOOSE.applyGift(chosen.name)
+				: CHOOSE.applyPass(chosen.name)
+			: CHOOSE.title;
+	const lede = choices.length === 0 ? CHOOSE.noOrgsLede : gift ? CHOOSE.giftLede : CHOOSE.passLede;
+	const note = creating
+		? CHOOSE.createNote
+		: gift && chosen?.outcome.kind === "renewal_deferred"
 			? CHOOSE.creditNote(day(chosen.outcome.endsAt))
 			: gift
 				? CHOOSE.giftNote
 				: CHOOSE.passNote;
 
 	return (
-		<form noValidate onSubmit={(e) => void submit(e)} className="space-y-5" aria-labelledby="redeem-choose-title">
-			<ConsentHeading eyebrow={eyebrowFor(link.kind)} title={CHOOSE.title} id="redeem-choose-title">
-				{gift ? CHOOSE.giftLede : CHOOSE.passLede}
-			</ConsentHeading>
-			{account}
-			{failed ? (
-				<Alert role="alert" className="border-foreground">
-					<TriangleAlert aria-hidden />
-					<AlertTitle>{CHOOSE.failedTitle(link.kind)}</AlertTitle>
-					<AlertDescription>{CHOOSE.failedBody}</AlertDescription>
-				</Alert>
-			) : null}
-			<fieldset className="space-y-1.5" disabled={submitting}>
-				<legend className="mb-1.5 text-ui-sm font-medium text-text-primary">{CHOOSE.legend}</legend>
-				<div role="radiogroup" aria-label={CHOOSE.legend} className="overflow-hidden rounded-lg border border-border">
-					{choices.map((c) => {
-						const blocked = c.outcome.kind === "blocked";
-						const outcomeId = `redeem-outcome-${c.orgId}`;
-						return (
-							<label
-								key={c.orgId}
-								className={cn(
-									"flex items-start gap-2.5 border-b border-border px-3 py-2.5 last:border-b-0",
-									blocked ? "cursor-not-allowed" : "cursor-pointer",
-								)}
-							>
-								<input
-									type="radio"
-									value={c.orgId}
-									checked={c.orgId === orgId}
-									disabled={blocked}
-									aria-describedby={outcomeId}
-									onChange={() => form.setValue("orgId", c.orgId)}
-									className="mt-1 size-3.5 accent-[var(--ink)]"
-								/>
-								<span className="min-w-0 flex-1">
-									<span className="flex min-w-0 flex-wrap items-center gap-1.5">
-										<span className={cn("truncate text-ui-md font-medium", blocked ? "text-text-tertiary" : "text-text-primary")}>
-											{c.name}
+		<Form {...form}>
+			<form noValidate onSubmit={(e) => void submit(e)} className="space-y-5" aria-labelledby="redeem-choose-title">
+				<ConsentHeading eyebrow={eyebrowFor(link.kind)} title={CHOOSE.title} id="redeem-choose-title">
+					{lede}
+				</ConsentHeading>
+				{account}
+				{failed ? (
+					<Alert role="alert" className="border-foreground">
+						<TriangleAlert aria-hidden />
+						<AlertTitle>{CHOOSE.failedTitle(link.kind)}</AlertTitle>
+						<AlertDescription>{CHOOSE.failedBody}</AlertDescription>
+					</Alert>
+				) : null}
+				<fieldset className="space-y-1.5" disabled={submitting}>
+					<legend className="mb-1.5 text-ui-sm font-medium text-text-primary">{CHOOSE.legend}</legend>
+					<div role="radiogroup" aria-label={CHOOSE.legend} className="overflow-hidden rounded-lg border border-border">
+						{choices.map((c) => {
+							const blocked = c.outcome.kind === "blocked";
+							const outcomeId = `redeem-outcome-${c.orgId}`;
+							return (
+								<label
+									key={c.orgId}
+									className={cn(
+										"flex items-start gap-2.5 border-b border-border px-3 py-2.5 last:border-b-0",
+										blocked ? "cursor-not-allowed" : "cursor-pointer",
+									)}
+								>
+									<input
+										type="radio"
+										value={c.orgId}
+										checked={c.orgId === orgId}
+										disabled={blocked}
+										aria-describedby={outcomeId}
+										onChange={() => form.setValue("orgId", c.orgId)}
+										className="mt-1 size-3.5 accent-[var(--ink)]"
+									/>
+									<span className="min-w-0 flex-1">
+										<span className="flex min-w-0 flex-wrap items-center gap-1.5">
+											<span className={cn("truncate text-ui-md font-medium", blocked ? "text-text-tertiary" : "text-text-primary")}>
+												{c.name}
+											</span>
+											{c.slug ? <span className="shrink-0 font-mono text-ui-sm text-text-tertiary">{c.slug}</span> : null}
+											<StatusBadge status={c.plan} tier={PLAN_TIER[c.plan]} label={PLAN_LABEL[c.plan]} />
 										</span>
-										{c.slug ? <span className="shrink-0 font-mono text-ui-sm text-text-tertiary">{c.slug}</span> : null}
-										<StatusBadge status={c.plan} tier={PLAN_TIER[c.plan]} label={PLAN_LABEL[c.plan]} />
+										<span id={outcomeId} className="block text-ui-sm text-text-tertiary">
+											{outcomeSentence(link.kind, c.name, c.outcome)}
+										</span>
 									</span>
-									<span id={outcomeId} className="block text-ui-sm text-text-tertiary">
-										{outcomeSentence(link.kind, c.name, c.outcome)}
-									</span>
+								</label>
+							);
+						})}
+						<label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5">
+							<input
+								type="radio"
+								value={NEW_ORG}
+								checked={creating}
+								aria-describedby="redeem-outcome-new"
+								onChange={() => form.setValue("orgId", NEW_ORG)}
+								className="mt-1 size-3.5 accent-[var(--ink)]"
+							/>
+							<span className="min-w-0 flex-1">
+								<span className="block text-ui-md font-medium text-text-primary">{CHOOSE.createRow}</span>
+								<span id="redeem-outcome-new" className="block text-ui-sm text-text-tertiary">
+									{CHOOSE.createNote}
 								</span>
-							</label>
-						);
-					})}
+							</span>
+						</label>
+					</div>
+					{creating ? (
+						<div className="space-y-3 pt-2">
+							<FormField
+								control={form.control}
+								name="name"
+								render={({ field }) => (
+									<FormItem>
+										<FormLabel>{CHOOSE.createName}</FormLabel>
+										<FormControl>
+											<Input
+												{...field}
+												autoComplete="organization"
+												onChange={(e) => {
+													field.onChange(e.target.value);
+													if (!slugEdited) form.setValue("slug", slugifyOrEmpty(e.target.value));
+												}}
+											/>
+										</FormControl>
+										<FormMessage />
+									</FormItem>
+								)}
+							/>
+							<FormField
+								control={form.control}
+								name="slug"
+								render={({ field }) => (
+									<FormItem>
+										<FormLabel>{CHOOSE.createSlug}</FormLabel>
+										<FormControl>
+											<Input
+												{...field}
+												className="font-mono"
+												autoComplete="off"
+												spellCheck={false}
+												onChange={(e) => {
+													setSlugEdited(true);
+													field.onChange(slugifyDraft(e.target.value));
+												}}
+											/>
+										</FormControl>
+										<FormMessage />
+									</FormItem>
+								)}
+							/>
+						</div>
+					) : null}
+				</fieldset>
+				<div className="space-y-2">
+					<Button
+						type="submit"
+						size="lg"
+						className="h-12 w-full"
+						disabled={(!creating && (!chosen || chosen.outcome.kind === "blocked")) || submitting}
+						pending={submitting}
+					>
+						{submitting ? CHOOSE.applying : failed ? CHOOSE.tryAgain : label}
+					</Button>
+					<p className="text-ui-sm text-text-tertiary">{note}</p>
 				</div>
-			</fieldset>
-			<div className="space-y-2">
-				<Button
-					type="submit"
-					size="lg"
-					className="h-12 w-full"
-					disabled={!chosen || chosen.outcome.kind === "blocked" || submitting}
-					pending={submitting}
-				>
-					{submitting ? CHOOSE.applying : failed ? CHOOSE.tryAgain : label}
-				</Button>
-				<p className="text-ui-sm text-text-tertiary">{note}</p>
-			</div>
-		</form>
+			</form>
+		</Form>
 	);
 }
 

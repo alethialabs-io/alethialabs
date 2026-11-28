@@ -9,13 +9,14 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	CHOOSE,
 	doneCopy,
 	outcomeSentence,
 	REDEEM_SCREEN_REASONS,
 	type RefusalContext,
 	refusalScreen,
 } from "@/components/gifts/redeem/redeem-copy";
-import { actionHref, refusalContextFor } from "@/components/gifts/redeem/redeem-model";
+import { actionHref, createOrgFailure, newOrgChoice, refusalContextFor } from "@/components/gifts/redeem/redeem-model";
 import { readTypedCode } from "@/components/gifts/redeem/typed-code-form";
 
 const CODE = "GIFT-7K3QD-M9XDA-P2RWT-8HTNB";
@@ -77,12 +78,14 @@ describe("refusal screens", () => {
 		expect(refusalScreen("already_redeemed", ctx("gift")).title).toBe("This gift has already been used");
 	});
 
-	it("offers to choose again only when there is another organization", () => {
+	it("offers to choose again when there is another organization, or a new one to create (#8020)", () => {
 		const link = { kind: "gift" as const, code: CODE, termDays: 90, termMonths: 3, expiresAt: "2026-12-28T00:00:00.000Z", sender: null };
 		const a = { orgId: "a", name: "A", slug: "a", plan: "hobby" as const, outcome: { kind: "granted" as const, startsAt: "x", endsAt: "y", replacesPass: false } };
 		const b = { ...a, orgId: "b", name: "B" };
-		expect(refusalContextFor(link, [a], a).canChooseAgain).toBe(false);
-		expect(refusalContextFor(link, [a, b], a).canChooseAgain).toBe(true);
+		expect(refusalContextFor(link, [a], a, false).canChooseAgain).toBe(false);
+		expect(refusalContextFor(link, [a, b], a, false).canChooseAgain).toBe(true);
+		// The chooser's "Create a new organization" row is always somewhere to go back to.
+		expect(refusalContextFor(link, [a], a).canChooseAgain).toBe(true);
 	});
 });
 
@@ -129,5 +132,34 @@ describe("readTypedCode", () => {
 		expect(readTypedCode("K7Q2-M9XD")).toBeNull();
 		expect(readTypedCode("GIFT-7K3QD")).toBeNull();
 		expect(readTypedCode("")).toBeNull();
+	});
+});
+
+describe("creating an organization from the chooser (#8020)", () => {
+	const link = { kind: "gift" as const, code: CODE, termDays: 90, termMonths: 3, expiresAt: "2026-12-28T00:00:00.000Z", sender: null };
+
+	it("is a Hobby row the code applies to from now, for its term", () => {
+		const now = new Date("2026-11-28T00:00:00.000Z");
+		expect(newOrgChoice({ id: "org-1", name: "Kestrel", slug: "kestrel" }, link, now)).toEqual({
+			orgId: "org-1",
+			name: "Kestrel",
+			slug: "kestrel",
+			plan: "hobby",
+			outcome: { kind: "granted", startsAt: now.toISOString(), endsAt: "2027-02-26T00:00:00.000Z", replacesPass: false },
+		});
+	});
+
+	it("reads a create error as the create-a-team sheet does: reserved, taken, else a failure", () => {
+		expect(createOrgFailure({ code: "ORG_SLUG_RESERVED", message: "That slug is reserved" }, "ORG_SLUG_RESERVED")).toBe("slug_reserved");
+		expect(createOrgFailure({ message: "Organization already exists" }, "ORG_SLUG_RESERVED")).toBe("slug_taken");
+		expect(createOrgFailure({ message: "Internal error" }, "ORG_SLUG_RESERVED")).toBe("failed");
+		expect(createOrgFailure(null, "ORG_SLUG_RESERVED")).toBe("failed");
+	});
+
+	it("uses the design's words for the row", () => {
+		expect(CHOOSE.createRow).toBe("Create a new organization");
+		expect(CHOOSE.createNote).toBe("You'll be its owner. Pro starts as soon as you create it.");
+		expect(CHOOSE.createApply("Kestrel")).toBe("Create Kestrel with Pro");
+		expect(CHOOSE.noOrgsLede).toBe("You aren't in an organization yet. Create one for Pro — Hobby stays your personal workspace.");
 	});
 });
