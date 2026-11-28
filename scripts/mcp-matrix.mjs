@@ -10,6 +10,9 @@
 // client's model is given the same fixed sequence: list the tools, call `list_resources` for the
 // projects, call `request_apply` for a plan of the named project, and call `wait_for_job` when
 // that returns an id. A client that is not installed is skipped and the record says so.
+// Gemini CLI's model needs its own credentials: set GEMINI_API_KEY. Without them the run stops at
+// Gemini's browser sign-in prompt, records "model auth unavailable", and keeps only the handshake
+// that `gemini mcp list` makes.
 //
 // WHERE THE RESULT COMES FROM. Not from the model's account of what it did. Every client connects
 // to a recording relay on 127.0.0.1, under a random path, and the relay forwards each request to
@@ -59,7 +62,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -458,34 +461,54 @@ function promptFor(project, planJob) {
 	].join("\n");
 }
 
-/** Runs `bin args` in `cwd` with `env`, capturing output, killed after `timeoutS`. Never rejects. */
-function run(bin, args, { cwd, env, timeoutS }) {
+/**
+ * Runs `bin args` in `cwd` with `env`, capturing output, killed after `timeoutS`. Never rejects.
+ * Each `stopOn` entry is a `{ pattern, reason }`: the first time the output matches a pattern the
+ * child is stopped at once and the result's `stopped` carries that reason. It is how a client that
+ * would wait forever at an interactive prompt (a browser sign-in, say) ends cleanly.
+ */
+function run(bin, args, { cwd, env, timeoutS, stopOn = [] }) {
 	return new Promise((done) => {
 		const started = Date.now();
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
+		let stopped = null;
 		let child;
 		try {
 			child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
 		} catch (error) {
-			done({ missing: true, code: null, stdout, stderr: String(error), timedOut, ms: 0 });
+			done({ missing: true, code: null, stdout, stderr: String(error), timedOut, stopped, ms: 0 });
 			return;
 		}
-		const timer = setTimeout(() => {
-			timedOut = true;
+		/** Stops the child: SIGTERM, then SIGKILL if it is still there 5s later. */
+		const stop = () => {
 			child.kill("SIGTERM");
 			setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+		};
+		const timer = setTimeout(() => {
+			timedOut = true;
+			stop();
 		}, timeoutS * 1000);
-		child.stdout.on("data", (d) => { if (stdout.length < MAX_RECORDED_BODY) stdout += d; });
-		child.stderr.on("data", (d) => { if (stderr.length < MAX_RECORDED_BODY) stderr += d; });
+		/** Stops the child on the first `stopOn` pattern the output so far matches. */
+		const watch = () => {
+			if (stopped !== null) return;
+			const hit = stopOn.find(({ pattern }) => pattern.test(stdout) || pattern.test(stderr));
+			if (hit) {
+				stopped = hit.reason;
+				clearTimeout(timer);
+				stop();
+			}
+		};
+		child.stdout.on("data", (d) => { if (stdout.length < MAX_RECORDED_BODY) stdout += d; watch(); });
+		child.stderr.on("data", (d) => { if (stderr.length < MAX_RECORDED_BODY) stderr += d; watch(); });
 		child.on("error", (error) => {
 			clearTimeout(timer);
-			done({ missing: error.code === "ENOENT", code: null, stdout, stderr: String(error.message), timedOut, ms: Date.now() - started });
+			done({ missing: error.code === "ENOENT", code: null, stdout, stderr: String(error.message), timedOut, stopped, ms: Date.now() - started });
 		});
 		child.on("close", (code) => {
 			clearTimeout(timer);
-			done({ missing: false, code, stdout, stderr, timedOut, ms: Date.now() - started });
+			done({ missing: false, code, stdout, stderr, timedOut, stopped, ms: Date.now() - started });
 		});
 	});
 }
@@ -498,6 +521,27 @@ function childEnv(tokenEnv, extra = {}) {
 	delete env.CLAUDECODE;
 	delete env.CLAUDE_CODE_ENTRYPOINT;
 	return env;
+}
+
+/** What Gemini CLI prints when it has no model credentials and wants a browser sign-in. */
+const GEMINI_AUTH_PROMPT = /Opening authentication page in your browser|Do you want to continue\? \[Y\/n\]/;
+/** The record's reason for a Gemini run stopped at that prompt. */
+const GEMINI_AUTH_UNAVAILABLE = "model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model";
+
+/**
+ * The workspace `.gemini/settings.json` of a Gemini run: the relay as the one MCP server, allowed
+ * by name. When `env` carries GEMINI_API_KEY the auth type is set to use it, because an auth type in
+ * the person's own settings (oauth-personal, say) otherwise wins over the variable.
+ */
+function geminiWorkspaceSettings(relayUrl, env) {
+	const settings = {
+		mcpServers: { [SERVER_NAME]: { httpUrl: relayUrl, trust: true } },
+		mcp: { allowed: [SERVER_NAME] },
+	};
+	if (typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.length > 0) {
+		settings.security = { auth: { selectedType: "gemini-api-key" } };
+	}
+	return settings;
 }
 
 /**
@@ -551,6 +595,14 @@ const CLIENTS = {
 					"-s", "read-only",
 					"-c", `mcp_servers.${SERVER_NAME}.url=${JSON.stringify(relayUrl)}`,
 					"-c", `mcp_servers.${SERVER_NAME}.default_tools_approval_mode="approve"`,
+					// Codex 0.154 DEFERS every MCP tool: none is in the model's tool list, and the
+					// only way to reach one is JavaScript inside its `exec` tool (`ALL_TOOLS`,
+					// `tools.mcp__<server>__<tool>`). Told to use only this server and to run no
+					// commands, the model then often answers that the server has no tools, after a
+					// tools/list that succeeded on the wire (1 run in 2 against the fake server,
+					// 2026-11-28). Naming the server's namespace here puts its tools in the model's
+					// tool list directly, as functions in the `mcp__alethia` namespace.
+					"-c", `features.code_mode.direct_only_tool_namespaces=${JSON.stringify([`mcp__${SERVER_NAME}`])}`,
 					"-c", 'approval_policy="never"',
 					"-o", join(dir, "last-message.txt"),
 					prompt,
@@ -570,16 +622,27 @@ const CLIENTS = {
 		bin: "gemini",
 		versionArgs: ["--version"],
 		prepare(dir, relayUrl, prompt) {
-			// A system settings file adds the one server without touching ~/.gemini, and
-			// --allowed-mcp-server-names keeps any server the person configured out of the run.
-			const settings = join(dir, "system-settings.json");
-			writeFileSync(settings, JSON.stringify({ mcpServers: { [SERVER_NAME]: { httpUrl: relayUrl, trust: true } } }));
+			// The one server goes in a WORKSPACE settings file, `<run dir>/.gemini/settings.json`,
+			// which leaves ~/.gemini untouched. Not a system settings file: since 0.71 Gemini CLI
+			// skips one whose directory is not owned by root, and a temp directory never is.
+			// Workspace settings load only in a trusted folder; the run's directory is a fresh empty
+			// temp dir, so trusting it (--skip-trust) trusts nothing else. `mcp.allowed` and
+			// --allowed-mcp-server-names keep any server the person configured out of the run, the
+			// `gemini mcp list` probe included.
+			mkdirSync(join(dir, ".gemini"));
+			writeFileSync(join(dir, ".gemini", "settings.json"), JSON.stringify(geminiWorkspaceSettings(relayUrl, process.env)));
 			return {
-				// The run's directory is a fresh empty temp dir, so trusting it trusts nothing else.
 				args: ["-p", prompt, "--output-format", "json", "--allowed-mcp-server-names", SERVER_NAME, "--skip-trust"],
-				env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings, GEMINI_CLI_TRUST_WORKSPACE: "true" },
+				env: { GEMINI_CLI_TRUST_WORKSPACE: "true" },
 			};
 		},
+		// Without model credentials Gemini CLI asks on stdin to open a browser sign-in and waits for
+		// ever; it connects to no MCP server before that. The run is stopped at the prompt.
+		stopOn: [{ pattern: GEMINI_AUTH_PROMPT, reason: GEMINI_AUTH_UNAVAILABLE }],
+		// What still shows the client's own handshake when the model cannot run: `gemini mcp list`
+		// connects to each configured server (initialize, then ping) without signing in. It does not
+		// list tools, so tools/list stays not called.
+		probeArgs: ["mcp", "list"],
 		finalText(out) {
 			try {
 				const parsed = JSON.parse(out.stdout);
@@ -606,16 +669,27 @@ async function runClient(id, { upstream, token, opts, redact }) {
 	try {
 		const { args, env } = client.prepare(dir, relay.url, promptFor(opts.project, opts.planJob));
 		process.stderr.write(`mcp-matrix: running ${ROW_LABELS[id]} (${versionText})…\n`);
-		const out = await run(client.bin, args, { cwd: dir, env: childEnv(opts.tokenEnv, env), timeoutS: opts.timeoutS });
+		const out = await run(client.bin, args, { cwd: dir, env: childEnv(opts.tokenEnv, env), timeoutS: opts.timeoutS, stopOn: client.stopOn ?? [] });
+		if (out.stopped !== null) {
+			process.stderr.write(`mcp-matrix: stopped ${ROW_LABELS[id]}: ${out.stopped}\n`);
+			// The model never ran. The client's own connection probe, through the same relay, still
+			// shows its handshake.
+			if (client.probeArgs) await run(client.bin, client.probeArgs, { cwd: dir, env: childEnv(opts.tokenEnv, env), timeoutS: 60 });
+		}
 		const summary = summarize(relay.exchanges);
-		if (summary.steps.connect.outcome === "not_called" && (out.code !== 0 || out.timedOut)) {
+		if (out.stopped !== null) {
+			// Every step the model would have taken carries the reason it could not.
+			for (const step of Object.values(summary.steps)) {
+				if (step.outcome === "not_called") step.detail = out.stopped;
+			}
+		} else if (summary.steps.connect.outcome === "not_called" && (out.code !== 0 || out.timedOut)) {
 			summary.steps.connect.detail = out.timedOut
 				? `the client timed out after ${opts.timeoutS}s without reaching the server`
 				: `the client exited ${out.code} before reaching the server (stderr_tail in the record)`;
 		}
 		// A step the model never reached because the client itself failed says so, rather than
 		// reading as the model's choice.
-		if (out.code !== 0 || out.timedOut) {
+		if ((out.code !== 0 || out.timedOut) && out.stopped === null) {
 			for (const step of Object.values(summary.steps)) {
 				if (step.outcome === "not_called" && step.detail === null) {
 					step.detail = out.timedOut ? "the client timed out" : `the client exited ${out.code} (stderr_tail in the record)`;
@@ -628,6 +702,7 @@ async function runClient(id, { upstream, token, opts, redact }) {
 			version: versionText,
 			exit_code: out.code,
 			timed_out: out.timedOut,
+			stopped: out.stopped,
 			duration_ms: out.ms,
 			...summary,
 			model_reply: redact(client.finalText(out, dir))?.slice(0, 2000) ?? null,
@@ -910,6 +985,22 @@ async function selfTest() {
 		expect(sse.length === 1 && sse[0].id === 1, "an SSE body's data event is parsed");
 		expect(redactorFor("s3cret")("a s3cret b s3cret") === "a [redacted] b [redacted]", "redaction replaces every occurrence");
 
+		// A client that waits at Gemini's sign-in prompt is stopped at once, with the reason.
+		const promptChild = await run(process.execPath, ["-e", 'process.stdout.write("Opening authentication page in your browser. Do you want to continue? [Y/n]: "); setInterval(() => {}, 1000);'], { cwd: tmpdir(), env: process.env, timeoutS: 20, stopOn: CLIENTS.gemini.stopOn });
+		expect(promptChild.stopped === GEMINI_AUTH_UNAVAILABLE && !promptChild.timedOut && promptChild.ms < 10000, `a child at the sign-in prompt is stopped, not timed out (got stopped ${promptChild.stopped}, ${promptChild.ms}ms)`);
+		const quietChild = await run(process.execPath, ["-e", 'process.stdout.write("ok")'], { cwd: tmpdir(), env: process.env, timeoutS: 20, stopOn: CLIENTS.gemini.stopOn });
+		expect(quietChild.stopped === null && quietChild.code === 0, "a child that prints no prompt runs to its end");
+
+		// Gemini's workspace settings: the relay alone, allowed by name; the API key's auth type only with a key.
+		const noKey = geminiWorkspaceSettings("http://127.0.0.1:1/x/mcp", {});
+		const withKey = geminiWorkspaceSettings("http://127.0.0.1:1/x/mcp", { GEMINI_API_KEY: "k" });
+		expect(Object.keys(noKey.mcpServers).join() === SERVER_NAME && noKey.mcp?.allowed?.join() === SERVER_NAME && noKey.security === undefined, "Gemini settings name only the relay, and no auth type without a key");
+		expect(withKey.security?.auth?.selectedType === "gemini-api-key" && !JSON.stringify(withKey).includes('"k"'), "with GEMINI_API_KEY the settings select the API key auth type and never hold the key");
+
+		// Codex is told to put the server's tools in the model's own tool list (#8041).
+		const codexArgs = CLIENTS.codex.prepare(tmpdir(), "http://127.0.0.1:1/x/mcp", "p").args;
+		expect(codexArgs.includes(`features.code_mode.direct_only_tool_namespaces=["mcp__${SERVER_NAME}"]`), "Codex runs with the server's namespace direct, not deferred behind exec");
+
 		await selfTestLogin(token, expect);
 	} finally {
 		await fake.close();
@@ -1011,7 +1102,7 @@ async function main() {
 		process.stdout.write(
 			`${record.label} ${record.version}: revision ${record.protocol.negotiated ?? record.protocol.requested ?? "none"}, ${record.tool_count} tools; ` +
 				`connect ${s.connect.outcome}, list ${s.list_tools.outcome}, read ${s.read_call.outcome}, request_apply ${s.request_apply.outcome}, wait_for_job ${s.wait_for_job.outcome}` +
-				`${record.timed_out ? " (timed out)" : ""}\n`,
+				`${record.timed_out ? " (timed out)" : ""}${record.stopped ? ` (stopped: ${record.stopped})` : ""}\n`,
 		);
 	}
 	process.stdout.write(`record: ${outPath}\n`);
