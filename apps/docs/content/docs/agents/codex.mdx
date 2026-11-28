@@ -38,10 +38,25 @@ codex mcp login alethia
 
 Your browser opens the Alethia sign-in page. Sign in, and approve access if the page asks.
 
+### Show the tools to the model
+
+Codex 0.154 and later hold MCP tools back from the model by default. The model can still reach them,
+but only from code it writes, so it often reports that it has no Alethia tools. To list the Alethia
+tools to the model directly, add this to `~/.codex/config.toml`:
+
+```toml
+[features.code_mode]
+direct_only_tool_namespaces = ["mcp__alethia"]
+```
+
+The namespace is `mcp__` followed by the server name. If you named the server something other than
+`alethia`, use that name instead. Older Codex versions don't need this setting.
+
 ### Check the tools
 
-Start Codex and run `/mcp` to list the Alethia tools. The [tool reference](/agents/tools) describes
-each one.
+Start Codex and run `/mcp` to list the Alethia tools. Then ask Codex to list your Alethia projects.
+If it answers that it has no Alethia tools, check the previous step. The
+[tool reference](/agents/tools) describes each tool.
 
 </Steps>
 
