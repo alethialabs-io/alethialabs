@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
 	MANAGE_DENIED_REASON,
 	MANAGE_PENDING_REASON,
+	MANAGE_READ_ONLY_REASON,
 	manageReason,
 } from "@/components/errors/manage-gate";
 
@@ -32,6 +33,14 @@ describe("manageReason", () => {
 	it("reads only canManage off a wider read", () => {
 		const read = { canManage: false, rows: [1, 2, 3], plan: "pro" };
 		expect(manageReason(read)).toBe(MANAGE_DENIED_REASON);
+	});
+
+	it("says Read-only on Hobby when the read answers that the refusal is a lapsed gift (#8089)", () => {
+		expect(MANAGE_READ_ONLY_REASON).toBe("Read-only on Hobby");
+		expect(manageReason({ canManage: false, readOnly: true })).toBe("Read-only on Hobby");
+		// A read that allows the control is live whatever else it says.
+		expect(manageReason({ canManage: true, readOnly: true })).toBeNull();
+		expect(manageReason({ canManage: false, readOnly: false })).toBe(MANAGE_DENIED_REASON);
 	});
 
 	it("the two reasons are different sentences", () => {

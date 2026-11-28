@@ -31,4 +31,14 @@ export const NOTICE = {
 	dismiss: "Dismiss",
 	readOnlyTitle: "Read-only on Hobby",
 	readOnlyMember: (org: string) => `You can view ${org}, but changes are paused until an owner restores Pro.`,
+	// The owner's per-page strips (#8089, prototype e-ro-runners, e-ro-owner, e-ro-members).
+	readOnlyRunners:
+		"Your own runners are part of Pro. They finish the jobs already running and take no new ones. Settings are kept and come back when you restore Pro.",
+	readOnlyAlerts: "Alert policies are part of Pro. Your settings are kept and come back when you restore Pro.",
+	readOnlyMembers: (org: string) =>
+		`Hobby is for one person. Members other than you can view ${org} but can't change anything until you restore Pro.`,
+	runnerFinishing: "Finishing 1 job",
+	runnerNoNewJobs: "No new jobs",
+	accessFull: "Full access",
+	accessViewOnly: "View only",
 } as const;
