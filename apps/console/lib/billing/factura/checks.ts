@@ -20,7 +20,10 @@ export const NO_VAT_GROUND_UNREGISTERED = "чл. 113, ал. 9 ЗДДС";
 const LEGAL_INVOICE_NUMBER = /^[0-9]{10}$/;
 
 /**
- * Why no compliant фактура exists for an invoice. Every one of them leaves the invoice pending.
+ * Why no compliant фактура exists for an invoice. Every one of them but `not_supplier` leaves the
+ * invoice pending.
+ *  - `not_supplier`: this is not Alethia's hosted instance, which alone issues фактури; none is owed
+ *    here, so the invoice is mirrored with no фактура status and nothing retries or alerts.
  *  - `no_invoice_id`: the Stripe invoice has no id to key the фактура on.
  *  - `recipient_incomplete`: the recipient's name, address or identification number is missing.
  *  - `no_ground_ruling`: no ground is ruled for this supplier's VAT status (only "unregistered" is).
@@ -32,6 +35,7 @@ const LEGAL_INVOICE_NUMBER = /^[0-9]{10}$/;
  *  - `pdf_integrity`: the stored PDF does not match the SHA-256 recorded when it was issued.
  */
 export type FacturaFailure =
+	| "not_supplier"
 	| "no_invoice_id"
 	| "recipient_incomplete"
 	| "no_ground_ruling"

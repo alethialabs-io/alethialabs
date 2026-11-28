@@ -46,6 +46,7 @@ import {
 	type FacturaPdfStorage,
 	type FacturaStore,
 	type IssuedFactura,
+	issuesFacturi,
 	sofiaDay,
 } from "./issue";
 
@@ -271,6 +272,8 @@ async function settle(
 	deps: Partial<CreditNoteDeps>,
 ): Promise<CreditNoteOutcome[]> {
 	const outcomes: CreditNoteOutcome[] = [];
+	// Only Alethia's hosted instance issues фактури, so elsewhere there is none to credit and nothing to alert.
+	if (!issuesFacturi()) return outcomes;
 	// Oldest refund first, so credit-note numbers follow the order the refunds happened in.
 	for (const refund of [...refunds].sort((a, b) => a.created - b.created)) {
 		const outcome = await requestCreditNote(stripeInvoiceId, refund, deps);

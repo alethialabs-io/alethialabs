@@ -78,7 +78,10 @@ export async function mirrorPaidInvoice(
 	if (!inv.id) return;
 	const paidAt = toDate(inv.status_transitions?.paid_at) ?? new Date();
 	const outcome = await requestFactura(inv, orgId);
-	if (!outcome.ok) await alertFacturaPending(inv, orgId, outcome, paidAt);
+	// A self-managed instance is not the supplier, so no фактура is owed: the row is mirrored with no
+	// фактура status (NULL), which neither the sweeper retries nor anything alerts on.
+	const notSupplier = !outcome.ok && outcome.reason === "not_supplier";
+	if (!outcome.ok && !notSupplier) await alertFacturaPending(inv, orgId, outcome, paidAt);
 	const factura = outcome.ok ? outcome.factura : null;
 	// The document fields come ONLY from a compliant фактура. Stripe's hosted page is kept beside it
 	// as the payment receipt, never on its own: the PDF route redirects to it when there is no stored
@@ -107,7 +110,7 @@ export async function mirrorPaidInvoice(
 		description: inv.lines?.data[0]?.description ?? inv.description ?? null,
 		pdfKey: document?.pdfKey ?? null,
 		hostedInvoiceUrl: document?.hostedInvoiceUrl ?? null,
-		facturaStatus: document ? "issued" : "pending",
+		facturaStatus: document ? "issued" : notSupplier ? null : "pending",
 		paidAt,
 		updatedAt: new Date(),
 	};
