@@ -1962,3 +1962,47 @@ export interface PaddleTransactionCustomData {
 	/** For a `credit_pack`: how many AI credits it buys (one of `AI_CREDIT_PACKS`). */
 	credits?: number;
 }
+
+// ── Gifted plan time (#7984) ──────────────────────────────────────────────────
+
+/** A plan a gift or pass carries: Pro (`team`) or Enterprise. Mirrors `GIFT_PLANS` (plan-gifts.ts). */
+export type PlanCreditPlan = "team" | "enterprise";
+
+/** How a credit was applied. Mirrors `PLAN_CREDIT_MODES` (lib/db/schema/plan-gifts.ts). */
+export type PlanCreditApplied = "granted" | "extended" | "upgraded" | "renewal_deferred";
+
+/** What a credit's organization falls back to when it ends. */
+export type PlanCreditFallback = "hobby" | "own_plan";
+
+/**
+ * `plan_credit_event.payload` — one shape per event kind, discriminated by `kind` (the same value as
+ * the row's `kind` column). The due notices (`credit_ending`, `credit_ended`) carry everything a
+ * template needs, so the sender reads no other table. A pass event never names who redeemed it.
+ */
+export type PlanCreditEventPayload =
+	| { kind: "gift_created"; plan: PlanCreditPlan; termMonths: number; seats: number | null; expiresAt: string }
+	| { kind: "gift_revoked" }
+	| { kind: "gift_redeemed"; userId: string; creditId: string; applied: PlanCreditApplied }
+	| { kind: "pass_issued"; userId: string; allowanceMonth: string; expiresAt: string }
+	| { kind: "pass_revoked"; userId: string }
+	| { kind: "pass_redeemed"; creditId: string; applied: PlanCreditApplied }
+	| {
+			kind: "credit_ending";
+			leadDays: 7 | 1;
+			creditId: string;
+			source: "gift" | "guest_pass";
+			plan: PlanCreditPlan;
+			applied: PlanCreditApplied;
+			endsAt: string;
+			fallsTo: PlanCreditFallback;
+	  }
+	| {
+			kind: "credit_ended";
+			creditId: string;
+			source: "gift" | "guest_pass";
+			plan: PlanCreditPlan;
+			applied: PlanCreditApplied;
+			endsAt: string;
+			fallsTo: PlanCreditFallback;
+	  }
+	| { kind: "provider_deferral_pending"; creditId: string; termDays: number; provider: "stripe" | "paddle" };

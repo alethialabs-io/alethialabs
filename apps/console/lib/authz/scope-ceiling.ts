@@ -31,6 +31,18 @@ export const INSUFFICIENT_SCOPE = "insufficient_scope";
 /** The reason a decision carries when the reference is outside the credential's project list. */
 export const PROJECT_NOT_PERMITTED = "project_not_permitted";
 
+/**
+ * The reason a decision carries when the actor is read-only because its organization's gifted plan
+ * ended (lib/gifts/read-only.ts). Kept beside the ceiling's reasons because it is enforced here.
+ */
+export const PLAN_LAPSED_READ_ONLY = "plan_lapsed_read_only";
+
+/** Whether `action` on a `resource` of this type needs nothing beyond the `read` scope. */
+export function isReadOnlyAction(action: Action, resource: Resource): boolean {
+	const needed = requiredScopes(action, resource);
+	return needed.length === 1 && needed[0] === "read";
+}
+
 /** The ceiling of a credential with every scope over every project: it narrows nothing. */
 export const UNRESTRICTED_CEILING: ScopeCeiling = { scopes: AGENT_SCOPES, projectIds: null };
 
@@ -141,7 +153,9 @@ async function jobProjects(
 
 /**
  * The ceiling's answer for one reference: allowed, or refused with {@link INSUFFICIENT_SCOPE} or
- * {@link PROJECT_NOT_PERMITTED}. An actor with no ceiling is always allowed here; the PDP decides.
+ * {@link PROJECT_NOT_PERMITTED} — or {@link PLAN_LAPSED_READ_ONLY} for a read-only actor asking for
+ * anything beyond a read, ceiling or not. An actor with no ceiling and no read-only mark is always
+ * allowed here; the PDP decides.
  *
  * Under a project list, a reference is admitted only when the projects it touches are provably on
  * the list:
@@ -159,6 +173,7 @@ export async function ceilingDecision(
 	action: Action,
 	resource: ResourceRef,
 ): Promise<Decision> {
+	if (actor.readOnly && !isReadOnlyAction(action, resource.type)) return refused(PLAN_LAPSED_READ_ONLY);
 	const ceiling = actor.ceiling;
 	if (!ceiling) return { allowed: true };
 	const needed = requiredScopes(action, resource.type);
@@ -194,6 +209,7 @@ export async function filterToCeiling(
 	resourceType: Resource,
 	ids: string[],
 ): Promise<string[]> {
+	if (actor.readOnly && !isReadOnlyAction(action, resourceType)) return [];
 	const ceiling = actor.ceiling;
 	if (!ceiling) return ids;
 	const needed = requiredScopes(action, resourceType);

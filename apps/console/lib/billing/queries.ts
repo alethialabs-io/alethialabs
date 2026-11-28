@@ -21,6 +21,7 @@ import {
 	entitlementStatus,
 	isBillingActive,
 	isManualGrantExpired,
+	planEntitlements,
 	resolvePlanEntitlements,
 } from "./plan";
 
@@ -55,10 +56,26 @@ export async function resolveOrgEntitlements(
 ): Promise<Entitlements> {
 	const billing = await getOrgBilling(orgId);
 	if (!billing) return COMMUNITY_ENTITLEMENTS;
+	// A gifted upgrade (lib/gifts, #7984) holds a higher plan for its term over the org's own plan,
+	// whatever that plan's state: the gift is the org's until its end.
+	const gifted = liveGiftPlan(billing);
+	if (gifted) return planEntitlements(gifted);
 	// An off-Stripe grant (Enterprise contract) lapses at its term end — fail closed to
 	// community rather than granting paid features past a term nothing else enforces.
 	if (isManualGrantExpired(billing)) return COMMUNITY_ENTITLEMENTS;
 	return resolvePlanEntitlements(billing.plan, entitlementStatus(billing));
+}
+
+/**
+ * The plan a live gifted upgrade holds on the row at `now` (`gift_plan` while `gift_plan_ends_at` is
+ * in the future), or null. Written only by lib/gifts/apply.ts.
+ */
+export function liveGiftPlan(
+	billing: Pick<OrganizationBilling, "giftPlan" | "giftPlanEndsAt">,
+	now: Date = new Date(),
+): BillingPlan | null {
+	if (!billing.giftPlan || !billing.giftPlanEndsAt) return null;
+	return billing.giftPlanEndsAt.getTime() > now.getTime() ? billing.giftPlan : null;
 }
 
 /** Fields the Stripe webhook writes onto an org's billing record. */

@@ -13,7 +13,7 @@
 import { isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
 import { isManualGrantExpired } from "@/lib/billing/plan";
 import type { Entitlements } from "@/lib/authz/types";
-import { getOrgBilling, resolveOrgEntitlements } from "@/lib/billing/queries";
+import { getOrgBilling, liveGiftPlan, resolveOrgEntitlements } from "@/lib/billing/queries";
 
 /**
  * Whether `orgId` may invite members: true on a live subscription (active or a free
@@ -25,6 +25,8 @@ export async function canOrgInvite(orgId: string): Promise<boolean> {
 	if (!isStripeConfigured() && !isBillingConfigured()) return true;
 	const billing = await getOrgBilling(orgId);
 	if (!billing) return false;
+	// A gifted upgrade is a live plan for its term (lib/gifts, #7984).
+	if (liveGiftPlan(billing)) return true;
 	// A local trial or contract grant past its term no longer counts (`isManualGrantExpired`).
 	if (isManualGrantExpired(billing)) return false;
 	return billing.status === "active" || billing.status === "trialing";

@@ -2681,6 +2681,22 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Gifted plan time (#7984): plan_gift, guest_pass, guest_pass_redeemer, plan_credit and
+-- plan_credit_event. SERVICE-ROLE ONLY — RLS enabled with NO app policy, the purchase_leases idiom
+-- above. They hold code hashes, staff's private notes and the once-per-person redeemer keys; an
+-- app-role read would let one tenant see another's gift or who redeemed a pass, and an app-role write
+-- could mint plan time. Only lib/gifts/ touches them, through getServiceDb().
+ALTER TABLE public.plan_gift ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guest_pass ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guest_pass_redeemer ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plan_credit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plan_credit_event ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.plan_gift, public.guest_pass, public.guest_pass_redeemer, public.plan_credit, public.plan_credit_event FROM alethia_app';
+  END IF;
+END $$;
+
 -- cli_logins: service-role only — RLS enabled with no app policy denies the app role.
 ALTER TABLE public.cli_logins ENABLE ROW LEVEL SECURITY;
 
