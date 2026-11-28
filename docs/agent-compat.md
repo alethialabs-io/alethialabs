@@ -25,16 +25,18 @@ connect, OAuth with CIMD, list tools, a read call, `request_apply`, `wait_for_jo
 
 | Client | Version | Connect | OAuth (CIMD) | List tools | Read call | `request_apply` | `wait_for_job` |
 |---|---|---|---|---|---|---|---|
-| Claude Code | | | | | | | |
+| Claude Code | 2.1.332 (Claude Code) (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2026-07-28 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
 | claude.ai / Claude Desktop | | | | | | | |
 | Cursor | | | | | | | |
 | VS Code Copilot | | | | | | | |
-| Codex CLI | | | | | | | |
+| Codex CLI | codex-cli 0.154.0 (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2025-06-18 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
 | Windsurf | | | | | | | |
-| Gemini CLI | | | | | | | |
+| Gemini CLI | 0.71.1 (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2025-11-25 | not tested: the script's relay sends a bearer | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | not called: model auth unavailable (Gemini CLI asked for a browser sign-in, which a scripted run cannot answer); set GEMINI_API_KEY to run its model | n/a: request_apply was not called |
 
 <!-- mcp-matrix:begin -->
-No scripted run is recorded yet.
+The Claude Code, Codex CLI, Gemini CLI rows above came from `pnpm mcp:matrix` against `https://alethialabs.io/api/mcp` on 2026-11-28 (UTC), not from a hand run.
+Each cell is what the server answered on the wire, read by the script's relay, not the model's
+account of it. The JSON record of the run is kept outside the repo.
 <!-- mcp-matrix:end -->
 
 **Three rows are scripted.** `pnpm mcp:matrix` (`scripts/mcp-matrix.mjs`) runs Claude Code
