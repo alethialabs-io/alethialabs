@@ -1,5 +1,12 @@
 # console
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies [f2c5ec5]
+  - @repo/org-slug@0.1.2
+
 ## 0.1.12
 
 ### Patch Changes
