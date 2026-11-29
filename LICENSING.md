@@ -11,6 +11,7 @@ not replace the licence texts.
 | Default, including `apps/`, `infra/`, `deploy/`, `scripts/`, and most `packages/` | `AGPL-3.0-only` | Community core |
 | `ee/` | `LicenseRef-Alethia-Commercial` | Source-visible enterprise code; production use requires an executed commercial agreement |
 | `packages/enterprise-api/` | `Apache-2.0` | Edition-neutral registration protocol; contains no Enterprise implementation |
+| `packages/billing-api/` | `Apache-2.0` | Invoice document port between Community and an optional hosted package; contains no issuing logic |
 | `packages/typescript-config/` | `MIT` | Permissive shared configuration |
 | Identified vendored files | Their original licence | The file-level notice and `THIRD_PARTY_NOTICES.md` control |
 

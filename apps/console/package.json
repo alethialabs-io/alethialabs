@@ -96,6 +96,7 @@
     "export:hetzner-data-services": "tsx scripts/export-hetzner-data-services.mts"
   },
   "dependencies": {
+    "@alethia/billing-api": "workspace:*",
     "@alethia/enterprise-api": "workspace:*",
     "@ai-sdk/anthropic": "3.0.143",
     "@ai-sdk/openai": "3.0.144",
