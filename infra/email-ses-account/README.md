@@ -25,6 +25,7 @@ hand. This stack adds everything else the app needs to send through it.
 | `sns.tf`, `kms.tf` | `alethia-ses-events`, with an HTTPS subscription to `https://alethialabs.io/api/webhooks/ses`. `alethia-ses-alarms`, with one email subscription per address. Both are encrypted with one customer-managed KMS key. |
 | `cloudwatch.tf` | The bounce-rate (0.05) and complaint-rate (0.001) alarms, as `infra/email-ses`, and `alethia-ses-events-delivery-failed`: any `NumberOfNotificationsFailed` on the events topic in an hour (an undelivered bounce never reaches the app's suppression list). All three notify `alethia-ses-alarms`. There is no per-set reject / rendering-failure alarm: the sets publish events to SNS only, and a per-set CloudWatch metric would need a CloudWatch event destination on each set. |
 | `account.tf` | Account VDM, as `infra/email-ses`, and the account suppression list (BOUNCE + COMPLAINT). The suppression list is already set; this records it. |
+| `mail-from.tf` | The custom MAIL FROM `bounce.alethialabs.io` on the identity (its MAIL FROM attributes only; the identity stays read), so SPF aligns as well as DKIM. `tofu output mail_from_dns_records` prints the MX and TXT records to publish first. Step 10. |
 | `sender.tf` | `alethia-ses-sender`: an IAM user that may only `ses:SendEmail` / `ses:SendRawEmail` as the identity and through the two configuration sets. **Its access key is not created here.** |
 | `checks.tf` / `checks.tftest.hcl` | Invariants, and a credential-free test that the committed posture plans as claimed and that each refusal fires. CI runs it in `.github/workflows/infra-email-ses-account.yml`. |
 
@@ -235,8 +236,9 @@ send bounce@simulator.amazonses.com alethia-general      # the bounce simulator
 ```
 
 - **In the inbox:** open the message's original headers. `Authentication-Results` must show
-  `dkim=pass header.d=alethialabs.io` and `dmarc=pass`. SPF is checked against `amazonses.com`, which
-  is the default MAIL FROM, so DMARC passes on DKIM alignment.
+  `dkim=pass header.d=alethialabs.io` and `dmarc=pass`. Before step 10, SPF is checked against
+  `amazonses.com`, the default MAIL FROM, so DMARC passes on DKIM alignment only. After step 10 it also
+  shows `spf=pass smtp.mailfrom=bounce.alethialabs.io`.
 - **The bounce:** the simulator's bounce is published to `alethia-ses-events` and posted to the
   webhook. Within a few minutes, `NumberOfNotificationsDelivered` for the topic goes up, and
   `NumberOfNotificationsFailed` does not:
@@ -336,6 +338,85 @@ To return to SES after either, set `EMAIL_PROVIDER=ses` (or remove the key) and 
   overwrites the two key values in the vault. Redeploy, check that a sign-in code arrives, then
   deactivate and delete the old key.
 
+### 10. Custom MAIL FROM and the DMARC ramp
+
+With the default MAIL FROM, the envelope sender is on `amazonses.com`. SPF then passes for
+`amazonses.com`, not for `alethialabs.io`, so DMARC passes on DKIM alignment only. `mail-from.tf`
+moves the envelope sender to `bounce.alethialabs.io`. That is a subdomain of the From domain, so
+under DMARC's default relaxed alignment SPF aligns too. With two aligned results, one message whose
+DKIM signature breaks no longer fails DMARC, and that is what makes `p=reject` safe.
+
+**a. Publish the two records at Cloudflare, first.** DNS for `alethialabs.io` is managed by hand
+(`infra/email-ses/RETIRE.md`). Print the values from the stack, so they are SES's for this region:
+
+```bash
+cd infra/email-ses-account
+AWS_PROFILE=alethia-sso tofu init -backend-config=backend.hcl
+AWS_PROFILE=alethia-sso tofu plan -out=tfplan   # adds aws_sesv2_email_identity_mail_from_attributes.domain only
+tofu show -json tfplan | jq '.planned_values.outputs.mail_from_dns_records.value'
+```
+
+| Type | Name | Content | Proxy |
+|---|---|---|---|
+| MX | `bounce` | `feedback-smtp.eu-central-1.amazonses.com`, priority 10 | DNS only |
+| TXT | `bounce` | `v=spf1 include:amazonses.com ~all` | DNS only |
+
+Both records go on the `bounce` subdomain only. The apex MX records belong to Cloudflare Email
+Routing and are not changed. Check that they resolve:
+
+```bash
+dig +short MX bounce.alethialabs.io    # 10 feedback-smtp.eu-central-1.amazonses.com.
+dig +short TXT bounce.alethialabs.io   # "v=spf1 include:amazonses.com ~all"
+```
+
+**b. Apply the plan.** Read it first. It must add the one resource and change nothing else.
+
+```bash
+AWS_PROFILE=alethia-sso tofu apply tfplan
+```
+
+Applying before the records exist does not break sending. `behavior_on_mx_failure =
+"USE_DEFAULT_VALUE"` means that until SES finds the MX record, and whenever it later cannot, it sends
+with the default `amazonses.com` MAIL FROM, which is what it does today. SES checks the record
+itself, and can take up to 72 hours. Ask it:
+
+```bash
+AWS_PROFILE=alethia-email-admin aws sesv2 get-email-identity --email-identity alethialabs.io \
+  --region eu-central-1 --query MailFromAttributes
+# "MailFromDomainStatus": "SUCCESS" once SES has found the MX record
+```
+
+Then repeat the inbox check from step 6. The headers must show
+`spf=pass smtp.mailfrom=bounce.alethialabs.io`, `dkim=pass header.d=alethialabs.io` and `dmarc=pass`.
+
+**Rollback:** `tofu destroy -target=aws_sesv2_email_identity_mail_from_attributes.domain` (plan it
+first) returns the identity to the default MAIL FROM, with DKIM untouched. The records can stay. A
+`FAILED` status does not need a rollback, because SES is already sending with the default MAIL FROM.
+Fix the MX record and wait for SES to check it again.
+
+**c. The DMARC ramp.** The `_dmarc.alethialabs.io` TXT record is at Cloudflare. Today it is
+`v=DMARC1; p=none; rua=mailto:dmarc@alethialabs.io; fo=1`. The aggregate reports reach `dmarc@`,
+which Email Routing forwards. Move one stage at a time, and only after the condition holds:
+
+| Stage | `_dmarc` TXT | Move on when |
+|---|---|---|
+| 1, today | `v=DMARC1; p=none; rua=mailto:dmarc@alethialabs.io; fo=1` | `MailFromDomainStatus` is `SUCCESS`, and the reports for the next **two weeks** show every source sending as `alethialabs.io` passing DMARC. The only legitimate source is SES in `eu-central-1`. |
+| 2 | `v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc@alethialabs.io; fo=1` | Two more weeks of reports with no legitimate source failing. |
+| 3 | `v=DMARC1; p=reject; rua=mailto:dmarc@alethialabs.io; fo=1` | The end state. |
+
+A source in the reports that fails and is ours is a sender that does not go through SES: a new
+SaaS tool sending as `alethialabs.io`, or a mail client using another SMTP server. Hold the stage
+and move that sender onto SES (or give it its own DKIM) before going on. A source that fails and is
+not ours is spoofing, and stopping it is the point of stage 3.
+
+The policy has no `sp=` tag, so subdomains inherit `p`. `bounce.alethialabs.io` is only an envelope
+domain and sends no mail with a From address on it, so it is unaffected. Cloudflare Email Routing
+forwards mail that other domains send to our aliases. A strict policy on `alethialabs.io` does not
+change how that forwarded mail is judged.
+
+**Rollback at any stage:** set the record back to the previous stage. That is one DNS edit, and it
+takes effect within the record's TTL.
+
 ## Not done here
 
 - **Retiring `infra/email-ses`'s hosted resources.** Its CI is validate-only since 2026-11-15, so
@@ -343,9 +424,6 @@ To return to SES after either, set `EMAIL_PROVIDER=ses` (or remove the key) and 
   the platform account, the `alethia-ses-deployer` role and the inactive `alethia-ses-sender` keys
   there are the maintainer's to delete by hand: `infra/email-ses/RETIRE.md`. The stack itself stays
   as the self-hosters' reference.
-- **A custom MAIL FROM** (`bounce.alethialabs.io`) would align SPF as well as DKIM. It needs an MX
-  record and an SPF TXT record at Cloudflare first, then an
-  `aws_sesv2_email_identity_mail_from_attributes` resource here. DMARC already passes on DKIM.
 - **Keyless sending** through the console's OIDC issuer, once `@repo/email` accepts an injected
   credential provider and marketing and admin have a way to use it. See "Sending credentials".
 - **An organization SCP** on `alethia-email`, for example a region lock, can only be attached from

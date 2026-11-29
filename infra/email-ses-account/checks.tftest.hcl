@@ -169,6 +169,18 @@ run "committed_posture_plans_the_email_account" {
     condition     = aws_sesv2_account_vdm_attributes.this.vdm_enabled == "ENABLED" && toset(aws_sesv2_account_suppression_attributes.this.suppressed_reasons) == toset(["BOUNCE", "COMPLAINT"])
     error_message = "VDM must be on and the account suppression list must cover bounces and complaints."
   }
+  assert {
+    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.email_identity == "alethialabs.io" && aws_sesv2_email_identity_mail_from_attributes.domain.mail_from_domain == "bounce.alethialabs.io"
+    error_message = "the custom MAIL FROM must be bounce.alethialabs.io on the alethialabs.io identity."
+  }
+  assert {
+    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.behavior_on_mx_failure == "USE_DEFAULT_VALUE"
+    error_message = "a missing MAIL FROM MX record must fall back to the default MAIL FROM; REJECT_MESSAGE would refuse every send, sign-in codes included."
+  }
+  assert {
+    condition     = output.mail_from_dns_records.mx.content == "feedback-smtp.eu-central-1.amazonses.com" && output.mail_from_dns_records.mx.priority == 10 && output.mail_from_dns_records.spf.content == "v=spf1 include:amazonses.com ~all" && output.mail_from_dns_records.mx.name == "bounce.alethialabs.io" && output.mail_from_dns_records.spf.name == "bounce.alethialabs.io"
+    error_message = "the published MAIL FROM records must be SES's MX for eu-central-1 and the amazonses.com SPF include, both on bounce.alethialabs.io."
+  }
 }
 
 run "webhook_null_plans_no_https_subscription" {
