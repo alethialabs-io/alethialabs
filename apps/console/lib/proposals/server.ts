@@ -1,0 +1,398 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The proposal server (GIT-A1, spec git-app-pr-loop.md §4.1): stores what a repository scan
+// suggests, so that reading it again never calls a model, and implements the read, place and decide
+// calls of the contract (lib/proposals/contract.ts).
+//
+// ONE INFERENCE PER SCAN SET, ACROSS EVERY REPLICA. The first read of a finished set of scans takes
+// an advisory lock on (org, person, the sorted job ids), infers each repository once, checks the
+// model's evidence against the digest, and writes the result to `design_proposals`. Every later read
+// — on this process, after a restart, on another replica — finds that row and answers from it. The
+// per-process `Map` this replaces (#6131) answered only on the process that filled it. The lock is
+// held across the model calls on purpose: a second reader waits for the first answer instead of
+// paying for its own.
+//
+// A decision is recorded on the proposal row (decision R-1): the canvas overlay (GIT-A3) applies an
+// accepted change to its draft. Nothing here writes a component table.
+
+import "server-only";
+import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
+import { ForbiddenError } from "@/lib/authz/types";
+import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
+import { DEFAULT_REGION } from "@/lib/cloud-providers";
+import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
+import { withActorScope } from "@/lib/db";
+import type { DesignProposal } from "@/lib/db/schema";
+import { jobVisibleTo } from "@/lib/jobs/visibility";
+import { getRegionPrices } from "@/lib/pricing/region-prices";
+import { digestFiles, locateSignal, verifyEvidence } from "@/lib/scanner/evidence";
+import { inferStack } from "@/lib/scanner/infer";
+import type { ScanProposal } from "@/lib/scanner/schema";
+import { mergeScansToFormData } from "@/lib/scanner/to-project";
+import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
+import {
+	type DecideProposalChangeInput,
+	decideProposalChangeSchema,
+	isPlacementProvider,
+	type PlaceProposalInput,
+	placeProposalSchema,
+	type ProposalChangeResult,
+	type ProposalChangeset,
+	type ProposalEvidence,
+	type ProposalPlacement,
+	type ProposalView,
+} from "./contract";
+import { dockerfilePath, materialiseChangeset } from "./materialise";
+import { editedPayloadProblem } from "./payload";
+import {
+	findOpenProjectProposal,
+	findProposal,
+	findScanProposal,
+	insertProposal,
+	loadScanJobs,
+	lockProposalKey,
+	type ScanJobRow,
+	updateProposal,
+} from "./repository";
+
+/** The sentence a proposal carries when one of its scans ended without a digest. */
+const SCAN_FAILED =
+	"A repository scan did not finish, so there is nothing to propose from it. Retry the scan, or continue without it.";
+
+/** A job status after which no digest will be written. */
+function isTerminalWithoutDigest(status: string): boolean {
+	return status === "FAILED" || status === "CANCELLED";
+}
+
+/** The reader's view of a stored proposal. */
+function viewOf(row: DesignProposal, pendingScans = 0): ProposalView {
+	if (row.status === "failed") {
+		return { state: "failed", proposal_id: row.id, origin: row.origin, failure: row.failure ?? SCAN_FAILED };
+	}
+	if ((row.status === "ready" || row.status === "closed") && row.changeset) {
+		return { state: "ready", proposal_id: row.id, origin: row.origin, changeset: row.changeset };
+	}
+	return { state: "scanning", proposal_id: row.id, origin: row.origin, pending_scans: pendingScans };
+}
+
+/**
+ * The placement a proposal starts with: the reader's first verified cloud account on a cloud this
+ * deployment offers and a proposal can be placed on, in its cloud's default region. Any of the five
+ * clouds — a Hetzner account yields a Hetzner changeset — and null when there is none.
+ */
+async function defaultPlacement(): Promise<ProposalPlacement | null> {
+	for (const identity of await getVerifiedCloudIdentities()) {
+		if (isCloudOffered(identity.provider) && isPlacementProvider(identity.provider)) {
+			return { identity_id: identity.id, provider: identity.provider, region: DEFAULT_REGION[identity.provider] };
+		}
+	}
+	return null;
+}
+
+/** The live price table for a placement: AWS's, when it can be read; otherwise null (fallback rates). */
+async function pricesFor(placement: ProposalPlacement | null) {
+	if (placement?.provider !== "aws") return null;
+	return getRegionPrices(placement.region).catch(() => null);
+}
+
+/** The cloud an unplaced changeset's payloads are shaped for: the first one offered that can be placed on. */
+function shapeProvider() {
+	return offeredClouds().find(isPlacementProvider) ?? "aws";
+}
+
+/**
+ * The evidence the server can stand behind for one scanned repository: each need's claims checked
+ * against the digest, and each promoted service's Dockerfile with the line of its `FROM`.
+ */
+function evidenceFor(repoUrl: string, inference: DesignProposalInference, files: ReadonlyMap<string, string>): ProposalEvidence[] {
+	const out = inference.stack.needs.flatMap((need) => verifyEvidence(repoUrl, files, need.evidence ?? []));
+	for (const service of inference.services) {
+		if (!service.hasDockerfile) continue;
+		const path = dockerfilePath(service.path);
+		const content = files.get(path);
+		const from = content?.split("\n").find((l) => /^\s*FROM\s/i.test(l))?.trim();
+		if (content === undefined || from === undefined) continue;
+		const line = locateSignal(content, from);
+		if (line !== null) out.push({ repo_url: repoUrl, path, line, signal: from, verified: true });
+	}
+	return out;
+}
+
+/** Whether `actor` may read a stored proposal: its author while unattached, a project viewer once attached. */
+async function mayRead(row: DesignProposal, userId: string): Promise<boolean> {
+	if (row.project_id === null) return row.created_by === userId;
+	try {
+		await authorizeRead("view", { type: "project", id: row.project_id });
+		return true;
+	} catch (e) {
+		if (e instanceof ForbiddenError) return false;
+		throw e;
+	}
+}
+
+/** A scan proposal as stored, with the scan jobs it was read against (in sorted id order). */
+interface ScanProposalState {
+	row: DesignProposal;
+	jobs: ScanJobRow[];
+}
+
+/**
+ * The proposal for a set of repository scans, made on the first read and stored. Null when any job
+ * is not an ANALYZE_REPO job the reader may see. Until every scan has written its digest the
+ * proposal is `scanning`; a scan that ended without one makes it `failed`. Once all are in, each
+ * repository is inferred ONCE (and metered), the evidence is checked, and the changeset is
+ * materialised for the reader's first usable cloud account — all of them merged into one changeset.
+ */
+async function scanProposalState(jobIds: readonly string[]): Promise<ScanProposalState | null> {
+	const ids = [...new Set(jobIds)].sort();
+	if (ids.length === 0) return null;
+	const actor = await authorize("view", { type: "job" });
+	const visible = await jobVisibleTo(actor);
+
+	return withActorScope(actor, async (tx): Promise<ScanProposalState | null> => {
+		await lockProposalKey(tx, `proposal:${actor.orgId}:${actor.userId}:${ids.join(",")}`);
+		const scanJobs = await loadScanJobs(tx, ids, visible);
+		if (scanJobs.length !== ids.length) return null;
+		const ordered = ids.flatMap((id) => scanJobs.filter((j) => j.id === id));
+
+		const sources: DesignProposalSource[] = ordered.map((j) => ({
+			repo_url: typeof j.config_snapshot?.repo_url === "string" ? j.config_snapshot.repo_url : "",
+			ref: typeof j.config_snapshot?.ref === "string" ? j.config_snapshot.ref : null,
+			sha: null,
+			scan_path: "",
+			installation_repo_id: null,
+			scan_job_id: j.id,
+		}));
+		const row =
+			(await findScanProposal(tx, actor, ids)) ??
+			(await insertProposal(tx, {
+				org_id: actor.orgId,
+				origin: "scan",
+				status: "scanning",
+				scan_job_ids: ids,
+				sources,
+				created_by: actor.userId,
+			}));
+		if (row.status !== "scanning") return { row, jobs: ordered };
+
+		const pending = ordered.filter((j) => !j.execution_metadata?.repo_digest);
+		if (pending.some((j) => isTerminalWithoutDigest(j.status))) {
+			return { row: await updateProposal(tx, row.id, { status: "failed", failure: SCAN_FAILED }), jobs: ordered };
+		}
+		if (pending.length > 0) return { row, jobs: ordered };
+
+		const inferences: DesignProposalInference[] = [];
+		const evidence: ProposalEvidence[] = [];
+		const usage: { model: string | null; input: number; output: number; cached: number } = {
+			model: null,
+			input: 0,
+			output: 0,
+			cached: 0,
+		};
+		for (const [i, job] of ordered.entries()) {
+			const digest = job.execution_metadata?.repo_digest;
+			if (!digest) continue;
+			const repoUrl = sources[i]?.repo_url ?? digest.repo_url;
+			const inferred = await inferStack(digest);
+			void recordAiUsage({
+				orgId: actor.orgId,
+				userId: actor.userId,
+				kind: "scan",
+				// The scan's credits were charged when it was queued; this row carries cost-of-serve only.
+				credits: 0,
+				source: "included",
+				refId: job.id,
+				model: inferred.model,
+				inputTokens: inferred.inputTokens,
+				outputTokens: inferred.outputTokens,
+				cachedInputTokens: inferred.cachedInputTokens,
+			}).catch(meteringFailed(actor.orgId));
+			usage.model = inferred.model;
+			usage.input += inferred.inputTokens ?? 0;
+			usage.output += inferred.outputTokens ?? 0;
+			usage.cached += inferred.cachedInputTokens ?? 0;
+			const inference: DesignProposalInference = {
+				repo_url: repoUrl,
+				scan_path: "",
+				stack: inferred.stack,
+				services: digest.services ?? [],
+			};
+			inferences.push(inference);
+			evidence.push(...evidenceFor(repoUrl, inference, digestFiles(digest)));
+		}
+
+		const placement = await defaultPlacement();
+		const changeset = materialiseChangeset({
+			proposalId: row.id,
+			revision: row.revision + 1,
+			baseDesignRevision: null,
+			inferences,
+			sources,
+			evidence,
+			placement,
+			shapeProvider: shapeProvider(),
+			prices: await pricesFor(placement),
+		});
+		const ready = await updateProposal(tx, row.id, {
+			status: "ready",
+			sources,
+			inferred_stacks: inferences,
+			evidence,
+			changeset,
+			revision: changeset.revision,
+			model: usage.model,
+			input_tokens: usage.input,
+			output_tokens: usage.output,
+			cached_input_tokens: usage.cached,
+		});
+		return { row: ready, jobs: ordered };
+	});
+}
+
+/** The scans of a state that have not written a digest yet. */
+function pendingJobs(state: ScanProposalState): ScanJobRow[] {
+	return state.jobs.filter((j) => !j.execution_metadata?.repo_digest);
+}
+
+/** {@link scanProposalState} as the contract's {@link ProposalView}, or null when a scan is not the reader's. */
+export async function proposeFromScans(jobIds: readonly string[]): Promise<ProposalView | null> {
+	const state = await scanProposalState(jobIds);
+	return state ? viewOf(state.row, pendingJobs(state).length) : null;
+}
+
+/**
+ * The create flow's scan answer as it stood before proposals were stored (#6131), read from the
+ * stored proposal: the states the Configure screen renders today. The project form is rebuilt from
+ * the stored inferences for the reader's current first usable cloud account, so connecting an
+ * account after the scan is seen on the next read, and no read calls a model twice.
+ */
+export type LegacyScanProposalResult =
+	| { status: "NOT_FOUND" }
+	| { status: "PENDING"; jobStatus: string }
+	| { status: "NEEDS_SETUP"; needsIdentity: boolean }
+	| { status: "READY"; proposal: ScanProposal };
+
+/** See {@link LegacyScanProposalResult}. One job is the single-repository read; several are merged. */
+export async function readLegacyScanProposal(jobIds: readonly string[]): Promise<LegacyScanProposalResult> {
+	const state = await scanProposalState(jobIds);
+	if (!state) return { status: "NOT_FOUND" };
+	const waiting = pendingJobs(state)[0];
+	if (waiting) return { status: "PENDING", jobStatus: waiting.status };
+	const [first] = state.row.inferred_stacks;
+	if (state.row.status !== "ready" || !first) return { status: "PENDING", jobStatus: state.jobs[0]?.status ?? "QUEUED" };
+	const placement = await defaultPlacement();
+	if (!placement) return { status: "NEEDS_SETUP", needsIdentity: true };
+	const proposedProject = mergeScansToFormData(
+		state.row.inferred_stacks.map((inf) => ({
+			stack: inf.stack,
+			repoUrl: inf.repo_url,
+			ref: state.row.sources.find((s) => s.repo_url === inf.repo_url)?.ref ?? undefined,
+			services: inf.services,
+		})),
+		{ identityId: placement.identity_id, provider: placement.provider },
+	);
+	return {
+		status: "READY",
+		// The first repository's stack heads the display; the merged project carries them all.
+		proposal: { stack: first.stack, proposedProject, provider: placement.provider, identityId: placement.identity_id },
+	};
+}
+
+/** Reads one proposal by id (contract `ReadProposal`). Never scans and never calls a model. */
+export async function readProposal(proposalId: string): Promise<ProposalView | null> {
+	const actor = await currentActor();
+	const row = await withActorScope(actor, (tx) => findProposal(tx, proposalId));
+	if (!row || !(await mayRead(row, actor.userId))) return null;
+	return viewOf(row);
+}
+
+/** Reads the proposal open on a project (contract `ReadProjectProposal`). */
+export async function readProjectProposal(projectId: string): Promise<ProposalView | null> {
+	const actor = await currentActor();
+	const row = await withActorScope(actor, (tx) => findOpenProjectProposal(tx, projectId));
+	if (!row || !(await mayRead(row, actor.userId))) return null;
+	return viewOf(row);
+}
+
+/**
+ * Loads a proposal for a write, under the advisory lock its writers share, and checks the three
+ * things every write checks: it exists for the reader, it has a changeset, and the caller was
+ * looking at its current revision. Returns the row and its changeset, or the refusal.
+ */
+type Loaded = { ok: true; row: DesignProposal; changeset: ProposalChangeset } | { ok: false; reason: "not_found" | "not_ready" | "stale_revision" };
+
+/** Applies {@link Loaded}'s three checks to a row. */
+async function checkWritable(row: DesignProposal | null, userId: string, revision: number): Promise<Loaded> {
+	if (!row || !(await mayRead(row, userId))) return { ok: false, reason: "not_found" };
+	if (row.status !== "ready" || !row.changeset) return { ok: false, reason: "not_ready" };
+	if (row.revision !== revision) return { ok: false, reason: "stale_revision" };
+	return { ok: true, row, changeset: row.changeset };
+}
+
+/**
+ * Materialises a proposal for another placement (contract `PlaceProposal`). The cloud account must
+ * be one of the reader's verified accounts on an offered cloud. Decisions carry over by key; the
+ * changes are priced again; nothing is scanned or inferred.
+ */
+export async function placeProposal(raw: PlaceProposalInput): Promise<ProposalChangeResult> {
+	const input = placeProposalSchema.parse(raw);
+	const actor = await currentActor();
+	const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === input.identity_id);
+	return withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+		const loaded = await checkWritable(await findProposal(tx, input.proposal_id), actor.userId, input.revision);
+		if (!loaded.ok) return loaded;
+		if (!identity || !isCloudOffered(identity.provider) || !isPlacementProvider(identity.provider)) {
+			return { ok: false, reason: "unusable_identity" };
+		}
+		const placement: ProposalPlacement = { identity_id: identity.id, provider: identity.provider, region: input.region };
+		const changeset = materialiseChangeset({
+			proposalId: loaded.row.id,
+			revision: loaded.row.revision + 1,
+			baseDesignRevision: loaded.changeset.base_design_revision,
+			inferences: loaded.row.inferred_stacks,
+			sources: loaded.row.sources,
+			evidence: loaded.row.evidence,
+			placement,
+			shapeProvider: placement.provider,
+			prices: await pricesFor(placement),
+			previous: loaded.changeset.changes,
+		});
+		await updateProposal(tx, loaded.row.id, { changeset, revision: changeset.revision });
+		return { ok: true, changeset };
+	});
+}
+
+/**
+ * Records one decision on one change (contract `DecideProposalChange`) and returns the changeset at
+ * its new revision. An edited payload must be a valid configuration for the change's component and
+ * keep its name (the name is part of the key). Nothing is staged here: the canvas applies accepted
+ * changes to its draft (decision R-1).
+ */
+export async function decideProposalChange(raw: DecideProposalChangeInput): Promise<ProposalChangeResult> {
+	const input = decideProposalChangeSchema.parse(raw);
+	const actor = await currentActor();
+	return withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+		const loaded = await checkWritable(await findProposal(tx, input.proposal_id), actor.userId, input.revision);
+		if (!loaded.ok) return loaded;
+		const target = loaded.changeset.changes.find((c) => c.key === input.key);
+		if (!target) return { ok: false, reason: "unknown_change" };
+		if (input.decision === "edited" && editedPayloadProblem(target, input.payload) !== null) {
+			return { ok: false, reason: "invalid_payload" };
+		}
+		const changeset: ProposalChangeset = {
+			...loaded.changeset,
+			revision: loaded.row.revision + 1,
+			changes: loaded.changeset.changes.map((c) =>
+				c.key !== input.key
+					? c
+					: { ...c, decision: input.decision, ...(input.decision === "edited" ? { payload: input.payload } : {}) },
+			),
+		};
+		await updateProposal(tx, loaded.row.id, { changeset, revision: changeset.revision });
+		return { ok: true, changeset };
+	});
+}

@@ -10,8 +10,10 @@ import {
 	DEFAULT_REGION,
 	type CloudProviderSlug,
 } from "@/lib/cloud-providers";
+import { offeredClouds } from "@/lib/cloud-providers/availability";
 import { type CostItem, computeCostItems } from "@/lib/cost/compute-cost-items";
 import { clusterCostMeta } from "@/lib/cost/project-cost";
+import { isPlacementProvider } from "@/lib/proposals/contract";
 import type { InferredStack } from "./schema";
 
 export interface ProviderCost {
@@ -21,7 +23,14 @@ export interface ProviderCost {
 	items: CostItem[];
 }
 
-const PROVIDERS: CloudProviderSlug[] = ["aws", "gcp", "azure", "alibaba"];
+/**
+ * The clouds a comparison prices: the ones this deployment offers (lib/cloud-providers/availability.ts)
+ * that a proposal can be placed on. A hand-written list here once priced Alibaba, which is hidden,
+ * and left out Hetzner, which is offered.
+ */
+export function comparedProviders(): CloudProviderSlug[] {
+	return offeredClouds().filter(isPlacementProvider);
+}
 
 /** A provider-default cost input for the inferred stack (counts → resources). */
 function costInputForProvider(stack: InferredStack, provider: CloudProviderSlug) {
@@ -48,15 +57,15 @@ function costInputForProvider(stack: InferredStack, provider: CloudProviderSlug)
 }
 
 /**
- * Estimate the inferred stack's monthly cost on each cloud (cluster + nat + dbs +
- * caches + nosql + secrets), priced with live region prices where available (AWS) and
- * the cost model's fallback rates otherwise. Ranked cheapest-first.
+ * Estimate the inferred stack's monthly cost on each offered cloud ({@link comparedProviders}:
+ * cluster + nat + dbs + caches + nosql + secrets), priced with live region prices where available
+ * (AWS) and the cost model's fallback rates otherwise. Ranked cheapest-first.
  */
 export async function compareProviders(
 	stack: InferredStack,
 ): Promise<ProviderCost[]> {
 	const results = await Promise.all(
-		PROVIDERS.map(async (provider) => {
+		comparedProviders().map(async (provider) => {
 			const region = DEFAULT_REGION[provider];
 			const prices = await getRegionPrices(region).catch(() => null);
 			// A hypothetical stack placed wholly on `provider`: the cluster and the project share it.
