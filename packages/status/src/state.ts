@@ -2,73 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The shape the page and its consumers see, and the two decisions that keep the Worker inside
- * Cloudflare's free tier without going stale.
+ * The two decisions that keep the Worker inside Cloudflare's free tier without going stale, and the
+ * incident and uptime arithmetic. The payload's shape lives in @repo/status-contract.
  *
  * Everything here is PURE. D1 and KV access lives in `worker.ts`; this file is the part worth
  * testing, so it is the part with no I/O in it.
  */
 
-import type { Health, OverallState } from "./probes";
-
-/** Bumped only on a breaking change to the payload. Consumers pin it. */
-export const SUMMARY_VERSION = 1;
-
-/** One component as the page and /api/summary.json report it. */
-export interface ComponentSummary {
-	id: string;
-	name: string;
-	description: string;
-	health: Health;
-	/** Why it is not up. Null when it is. */
-	reason: string | null;
-	/** Last response time in ms. Null when the fetch never completed. */
-	ms: number | null;
-	/** Fraction of successful checks over the retained window, or null if no history yet. */
-	uptime90d: number | null;
-	/** Oldest day first. Drives the uptime bar. */
-	history: DayRollup[];
-}
-
-/** One component's checks on one UTC day. */
-export interface DayRollup {
-	day: string;
-	total: number;
-	up: number;
-}
-
-/** One incident, open or resolved. */
-export interface IncidentSummary {
-	id: number;
-	component: string;
-	componentName: string;
-	startedAt: string;
-	resolvedAt: string | null;
-	worst: Health;
-	reason: string | null;
-}
-
-/** The whole public payload. */
-export interface Summary {
-	version: number;
-	generatedAt: string;
-	state: OverallState;
-	components: ComponentSummary[];
-	incidents: IncidentSummary[];
-}
+import { FORCED_REFRESH_MS, type DayRollup, type Health, type Summary } from "@repo/status-contract";
 
 // ── KV write gating ─────────────────────────────────────────────────────────
 
-/**
- * Cloudflare's free plan allows **1000 KV writes per day**. A snapshot written every 60s is 1440 —
- * over the limit, so the page would stop updating partway through each day. Writing only when
- * something CHANGED (plus a periodic refresh so `generatedAt` cannot look frozen) lands around
- * 150/day.
- *
- * D1 takes the per-minute history instead: its free allowance is 100k row writes a day, which seven
- * components a minute (~20k) sits comfortably inside.
- */
-export const FORCED_REFRESH_MS = 10 * 60 * 1000;
+// The write budget and the refresh interval that keeps `generatedAt` honest are part of the public
+// contract (`FORCED_REFRESH_MS` in @repo/status-contract), because the console's post-deploy smoke
+// judges the snapshot's age by the same number. D1 takes the per-minute history instead: its free
+// allowance is 100k row writes a day, which seven components a minute (~20k) sits comfortably inside.
 
 /**
  * What "changed" means: the health, the reason, and which incidents are open.

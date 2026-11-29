@@ -9,6 +9,7 @@ This repository is **Alethia, the product**. A person who clones it should find 
 | What | Where |
 |---|---|
 | The product | `apps/console`, `apps/cli`, `apps/runner`, `apps/docs`, `packages/*` (except the company packages below), `infra/templates`, `infra/connector`, helm charts, `deploy/selfhost` |
+| The product's health contract | `packages/status-contract`, published as `@alethialabs/status-contract`: the probes, monitored hosts and summary payload that the status page and the console's `/api/health` share. It stays here when the status page itself (`packages/status/`, the `marketing` class) moves out |
 | The commercial tier | `ee/`, under `LicenseRef-Alethia-Commercial`. Enterprise features live in `ee/`; the core keeps only the interface and the loader (`check:open-core`) |
 | Contributor tooling | CI, lint and test configuration; `AGENTS.md`; the agent skills and guards a contributor uses |
 | Worked examples | `examples/` (add-on values), read by the console's tests |

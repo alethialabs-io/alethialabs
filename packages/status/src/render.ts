@@ -25,8 +25,7 @@
  */
 
 import { FAVICON_SVG, LOCKUP_CSS, LOCKUP_HTML } from "./brand.generated";
-import type { Health } from "./probes";
-import type { Summary } from "./state";
+import type { Health, Summary } from "@repo/status-contract";
 
 /** Served at /favicon.svg. Re-exported so `worker.ts` needs no second import. */
 export { FAVICON_SVG };

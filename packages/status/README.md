@@ -16,7 +16,7 @@ control-plane box is the case this page _reports_, not the case that takes it do
 
 ## What it measures
 
-`src/probes.ts` is the single source of truth: five endpoints, seven components.
+`@repo/status-contract` (`packages/status-contract/src/probes.ts`) is the single source of truth: five endpoints, seven components. It is a separate, published package because the console's tests compile the `/api/health` route against the same assertions.
 
 | Component     | Endpoint                         | How failure is detected                                             |
 | ------------- | -------------------------------- | ------------------------------------------------------------------- |
@@ -76,7 +76,7 @@ ones, so one blip (a deploy, a container restart) never becomes an incident.
 ## Local development
 
 ```sh
-pnpm -C packages/status run test         # probes, state machine, schema, a real cycle on node:sqlite, render
+pnpm -C packages/status run test         # state machine, schema, a real cycle on node:sqlite, render
 pnpm -C packages/status run check-types  # Worker types for src, Node types for the tests
 pnpm -C packages/status run build        # dist/worker.js — the bundle the apply uploads
 pnpm -C packages/status run gen:brand    # src/brand.generated.ts — the logo + favicon, from packages/brand
