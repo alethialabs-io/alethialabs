@@ -23,7 +23,7 @@ import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { AddRunnerButton } from "@/components/runners/add-runner-button";
 import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
-import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { NOTICE, noticeDay } from "@/components/gifts/banners/gift-notice-copy";
 import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import type { PlanLapse } from "@/lib/gifts/lapse";
 import { RegionError } from "@repo/ui/region-error";
@@ -61,8 +61,17 @@ import { useMemo } from "react";
  * (`page.tsx` renders the upsell otherwise). `hosted` decides whether the Pools column exists: the
  * managed fleet is never shown to a hosted tenant. `lapse` is set when the org is below the plan gate
  * because its gifted plan ended (#8089): the runners stay on view, read-only, under the owner's strip.
+ * `windDownEnd` is when the org's own runners stop taking new deploys, while that is still ahead (#8143).
  */
-export function RunnersClient({ hosted, lapse = null }: { hosted: boolean; lapse?: PlanLapse | null }) {
+export function RunnersClient({
+	hosted,
+	lapse = null,
+	windDownEnd = null,
+}: {
+	hosted: boolean;
+	lapse?: PlanLapse | null;
+	windDownEnd?: string | null;
+}) {
 	const readOnly = lapse !== null;
 	const addReason = readOnly ? MANAGE_READ_ONLY_REASON : null;
 	// The console filter standard (#578), now end to end: zustand store → URL sync → debounced
@@ -141,7 +150,10 @@ export function RunnersClient({ hosted, lapse = null }: { hosted: boolean; lapse
 			<div className="min-w-0 space-y-4" aria-busy={busy}>
 				{/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
 				{lapse !== null && !lapse.viewerReadOnly ? (
-					<ReadOnlyStrip body={NOTICE.readOnlyRunners} canRestore={lapse.canRestore} />
+					<ReadOnlyStrip
+						body={windDownEnd ? NOTICE.readOnlyRunnersWindDown(noticeDay(windDownEnd)) : NOTICE.readOnlyRunners}
+						canRestore={lapse.canRestore}
+					/>
 				) : null}
 				{/* The section heading comes from the shared primitive, with no count: the list
 				    standard carries no list sizes (#7484); totals live only in the facet options. */}
