@@ -61,8 +61,10 @@ export const CLASSES = [
 		why: "The staff admin app operates the hosted service; it lives in the private web repo.",
 		goes: "alethialabs-io/web (admin split, #7944)",
 		prefixes: ["apps/admin/"],
-		// Not frozen: #7944 deletes it, and a deletion is always allowed.
-		frozen: false,
+		// FROZEN 2026-11-28: the staff app runs from alethialabs-io/web, and this copy changed under
+		// three dev PRs (#7952, #7990, #8108) after web had copied it. A change belongs in web; this
+		// copy may only be deleted, which #7944 does.
+		frozen: true,
 	},
 	{
 		id: "marketing",
