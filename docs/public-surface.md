@@ -40,6 +40,28 @@ When a class is copied to its destination repo, it is marked `frozen: true` in `
 
 Before production switches to the destination, diff the destination against this repo's tree at the commit it was copied from.
 
+### Frozen now
+
+| Class | Copied to | At `dev` commit | Also held, not yet copied |
+|---|---|---|---|
+| `marketing` | `alethialabs-io/web` (#7969 step 3) | `cfc74bc6c09395ef4177c0edaccb753148b23d3c` | `packages/status/`, `infra/status/`, `.github/workflows/infra-status.yml`, `.claude/skills/alethia-design/` (they move in step 7) |
+
+The freeze applies to a whole class. It also holds the prefixes that have not moved yet, and until they move, a change to one of them has nowhere to go. Wait for the move, or split the class.
+
+### The versioning bot's exemption
+
+On every release, the package-versioning bot (changesets) edits every workspace app, frozen or not. It bumps the `version` in `package.json`, rewrites workspace dependency ranges and prepends to `CHANGELOG.md`. Those edits reach the freeze in the merge queue's batch PR. On 11-29 they dequeued #8120, the PR that froze `apps/admin`. So, in a frozen class:
+
+- A `CHANGELOG.md` is always allowed.
+- A **modified** `package.json` is allowed only when its two versions, parsed as JSON, differ in nothing but:
+  - the string value of `version`;
+  - the string values of keys that already exist in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`.
+
+  The check reads both versions from the contents API, at the PR's merge base and at its head. A file it cannot read or parse fails.
+- Everything else is still a violation: adding or removing a dependency, changing a script or any other field, and adding or renaming a `package.json`.
+
+The exemption tests what the change looks like, not who made it. A person who bumps a frozen app's version passes as well. That edit changes nothing the destination's copy runs, and the destination's copy is the only thing the freeze protects.
+
 ## What the check does not see
 
 - **Git history.** Moving a file does not remove it from public history, and the history is not rewritten.
