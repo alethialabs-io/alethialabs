@@ -13,14 +13,14 @@
 // six pgEnums that shout on the wire missed every arm of the switch. The CLI now reads this file
 // and decides nothing.
 //
-// PROVENANCE IS EMITTED, and that is the point of the file rather than a decoration. 28 of the
-// 33 words are a drizzle enum value; 5 are in NO pgEnum and carry the declared origin
+// PROVENANCE IS EMITTED, and that is the point of the file rather than a decoration. 30 of the
+// 33 words are a drizzle enum value; 3 are in NO pgEnum and carry the declared origin
 // instead. The generator refuses to emit a word that can say neither, because a vocabulary with
 // no single owner drifts by OMISSION — a word nobody can account for looks exactly like one
 // everybody agreed on.
 //
-// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 28 values
-// across 11 status-bearing enums that this vocabulary has no word for. Every one of them resolves
+// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 37 values
+// across 15 status-bearing enums that this vocabulary has no word for. Every one of them resolves
 // to StatusTierIdle — "present but not doing anything" — on BOTH surfaces, which for an approved
 // promotion or a blocked one is wrong in the same way on both. Fixing that is a vocabulary
 // decision, not a rendering one, and it does not belong to the generator.
@@ -125,7 +125,7 @@ type StatusWord struct {
 // tier, so a reordering there is a diff somebody has to look at here.
 var StatusVocabulary = []StatusWord{
 	{Status: "active", Tier: StatusTierActive, Provenance: StatusFromEnum,
-		Sources: []string{"billing_status.active", "commerce_order_state.active", "component_status.ACTIVE", "connector_status.active", "project_status.ACTIVE", "signing_key_status.active"},
+		Sources: []string{"billing_status.active", "commerce_order_state.active", "component_status.ACTIVE", "connector_status.active", "git_installation_status.active", "project_status.ACTIVE", "signing_key_status.active"},
 		Note:    ""},
 	{Status: "online", Tier: StatusTierActive, Provenance: StatusFromEnum,
 		Sources: []string{"runner_status.ONLINE"},
@@ -134,22 +134,22 @@ var StatusVocabulary = []StatusWord{
 		Sources: []string{"provision_job_status.SUCCESS"},
 		Note:    "One word had three renderings inside one product: ○ in `jobs list`, bold text via formatJobStatus in `job wait`, and a filled active dot in the console. It is ● everywhere now, and formatJobStatus is deleted."},
 	{Status: "succeeded", Tier: StatusTierActive, Provenance: StatusFromEnum,
-		Sources: []string{"promotion_status.SUCCEEDED"},
+		Sources: []string{"git_pr_plan_status.succeeded", "promotion_status.SUCCEEDED"},
 		Note:    ""},
 	{Status: "approved", Tier: StatusTierActive, Provenance: StatusFromEnum,
 		Sources: []string{"apply_approval_status.approved", "approval_status.approved", "promotion_status.APPROVED"},
 		Note:    "promotion_status.APPROVED and approval_status.approved. Read as ACTIVE rather than pending: on an approval slot the word is terminal and positive — that person decided, and decided yes — and on a promotion it means the gates are satisfied. `pending` would be defensible for the promotion (it is a cleared waypoint, the deploy has not run) and is plainly wrong for the slot; one word gets one tier, so it takes the reading that is never wrong. It drew ○, the idle glyph, until #4117."},
 	{Status: "ready", Tier: StatusTierActive, Provenance: StatusFromEnum,
-		Sources: []string{"kubeconfig_mint_status.ready"},
+		Sources: []string{"design_proposal_status.ready", "kubeconfig_mint_status.ready"},
 		Note:    ""},
 	{Status: "connected", Tier: StatusTierActive, Provenance: StatusFromEnum,
 		Sources: []string{"cloud_identity_status.connected"},
 		Note:    ""},
-	{Status: "running", Tier: StatusTierActive, Provenance: StatusFromWire,
-		Sources: []string{"the agent panes' local phase union (components/agent/approval-card.tsx) and the ordinary Kubernetes word for a workload that is up; no column holds it"},
+	{Status: "running", Tier: StatusTierActive, Provenance: StatusFromEnum,
+		Sources: []string{"git_pr_plan_status.running"},
 		Note:    ""},
 	{Status: "queued", Tier: StatusTierPending, Provenance: StatusFromEnum,
-		Sources: []string{"project_status.QUEUED", "provision_job_status.QUEUED"},
+		Sources: []string{"git_pr_plan_status.queued", "project_status.QUEUED", "provision_job_status.QUEUED"},
 		Note:    ""},
 	{Status: "pending", Tier: StatusTierPending, Provenance: StatusFromEnum,
 		Sources: []string{"alert_delivery_status.pending", "apply_approval_status.pending", "approval_status.pending", "cloud_identity_status.pending", "component_status.PENDING", "kubeconfig_mint_status.pending"},
@@ -200,7 +200,7 @@ var StatusVocabulary = []StatusWord{
 		Sources: []string{"billing_status.canceled"},
 		Note:    ""},
 	{Status: "failed", Tier: StatusTierFailed, Provenance: StatusFromEnum,
-		Sources: []string{"alert_delivery_status.failed", "cloud_identity_status.failed", "component_status.FAILED", "connector_health_status.failed", "kubeconfig_mint_status.failed", "project_status.FAILED", "promotion_status.FAILED", "provision_job_status.FAILED"},
+		Sources: []string{"alert_delivery_status.failed", "cloud_identity_status.failed", "component_status.FAILED", "connector_health_status.failed", "design_proposal_status.failed", "git_pr_plan_status.failed", "git_webhook_outcome.failed", "kubeconfig_mint_status.failed", "project_status.FAILED", "promotion_status.FAILED", "provision_job_status.FAILED"},
 		Note:    ""},
 	{Status: "error", Tier: StatusTierFailed, Provenance: StatusFromEnum,
 		Sources: []string{"stripe_webhook_event_status.error"},
@@ -220,8 +220,8 @@ var StatusVocabulary = []StatusWord{
 	{Status: "destroyed", Tier: StatusTierDisabled, Provenance: StatusFromEnum,
 		Sources: []string{"audit_action.DESTROYED", "component_status.DESTROYED", "project_status.DESTROYED"},
 		Note:    "Go drew — , the same glyph OrDash/StrOrDash/StampOrDash return for 'we do not know', so a destroyed cluster and an unfillable cell were the same cell. It is now the disabled tier's ◌ and the em dash means one thing again. It was briefly the middot, which collided with ui.SymbolBullet inside a picker label — one ambiguity traded for another — so the tier moved again rather than the separator, which is the older and wider convention."},
-	{Status: "skipped", Tier: StatusTierDisabled, Provenance: StatusFromWire,
-		Sources: []string{"a promotion gate's result (lib/promotions/gates.ts, typed in types/jsonb.types.ts as pass | fail | pending | skipped) — a JSONB field, so no enum constrains it"},
+	{Status: "skipped", Tier: StatusTierDisabled, Provenance: StatusFromEnum,
+		Sources: []string{"git_pr_plan_status.skipped"},
 		Note:    ""},
 }
 
@@ -287,7 +287,7 @@ type StatusGap struct {
 	Value string
 }
 
-// StatusVocabularyGaps is every such value, derived rather than declared: of the 79 pgEnums in the
+// StatusVocabularyGaps is every such value, derived rather than declared: of the 89 pgEnums in the
 // schema, an enum counts as status-bearing when at least one of ITS OWN values is a vocabulary
 // word. The rule needs no maintenance and cannot quietly stop covering an enum, and it is
 // deliberately a little over-inclusive — audit_action is here only because DESTROYED is both a
@@ -321,6 +321,15 @@ var StatusVocabularyGaps = []StatusGap{
 	{Enum: "commerce_order_state", Value: "refunded"},
 	{Enum: "connector_health_status", Value: "healthy"},
 	{Enum: "connector_status", Value: "coming_soon"},
+	{Enum: "design_proposal_status", Value: "scanning"},
+	{Enum: "design_proposal_status", Value: "closed"},
+	{Enum: "git_installation_status", Value: "pending_owner"},
+	{Enum: "git_installation_status", Value: "suspended"},
+	{Enum: "git_installation_status", Value: "removed"},
+	{Enum: "git_pr_plan_status", Value: "superseded"},
+	{Enum: "git_webhook_outcome", Value: "received"},
+	{Enum: "git_webhook_outcome", Value: "processed"},
+	{Enum: "git_webhook_outcome", Value: "ignored"},
 	{Enum: "kubeconfig_mint_status", Value: "expired"},
 	{Enum: "signing_key_status", Value: "pending_verification"},
 	{Enum: "signing_key_status", Value: "invalid"},

@@ -3,6 +3,8 @@
 
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
+	check,
 	index,
 	numeric,
 	pgTable,
@@ -13,6 +15,8 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import type { WebhookCaConsumer } from "@/lib/addons/webhook-ca-consumers";
+import { projectManagementMode } from "./enums";
+import { gitInstallationRepos } from "./git-app";
 import { cloudIdentities } from "./identities";
 
 // Project — a declarative infrastructure config a user writes; the top-level **Project** under
@@ -50,10 +54,35 @@ export const projects = pgTable(
 			.$type<WebhookCaConsumer[]>()
 			.default([])
 			.notNull(),
+		// Who writes this project's component tables (git wave spec §4.3). `ui` is today's
+		// behaviour. `git` makes `design_path` on `design_branch` of `design_repo_id` the truth, with
+		// the sync after a push as the only writer, and records the commit it last synced. The repo,
+		// branch and path are set while a ui → git switch is proposed and the mode flips only when
+		// that pull request merges and its first sync plans no change, so they may be set under `ui`;
+		// under `git` they must be (the CHECK below). Loop configuration lives here, never in the
+		// pull request head.
+		management_mode: projectManagementMode().default("ui").notNull(),
+		design_repo_id: uuid().references((): AnyPgColumn => gitInstallationRepos.id, {
+			onDelete: "set null",
+		}),
+		design_branch: text(),
+		design_path: text(),
+		last_synced_sha: text(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
 	(t) => [
+		// A git-managed project names the file that is its truth. Removing the repository row (it is
+		// set null on delete) is therefore refused while the project is git-managed: it has to be
+		// switched back to `ui` first, which is the owner action the spec describes.
+		check(
+			"projects_git_mode_names_its_file",
+			sql`${t.management_mode} <> 'git' OR (${t.design_repo_id} IS NOT NULL AND ${t.design_branch} IS NOT NULL AND ${t.design_path} IS NOT NULL)`,
+		),
+		check(
+			"projects_last_synced_sha_commit",
+			sql`${t.last_synced_sha} IS NULL OR ${t.last_synced_sha} ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'`,
+		),
 		unique("projects_org_id_slug_key").on(t.org_id, t.slug),
 		// #3145. `project_name` carried NO uniqueness, and duplicates were the DESIGNED
 		// behaviour of two write paths: create de-duplicated the SLUG and inserted the name

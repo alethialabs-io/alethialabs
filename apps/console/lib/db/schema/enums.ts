@@ -238,6 +238,15 @@ export const provisionJobType = pgEnum("provision_job_type", [
 	// Declared ahead of its executor. Until the runner unit lands, the dispatcher REFUSES it by
 	// name (apps/runner/internal/agent/runner.go), and nothing enqueues it.
 	"MINT_KUBECONFIG",
+	// The design file job (git wave, spec git-app-pr-loop.md §4.4, seam GIT-S1): one runner job in three
+	// modes — `render` (write `alethia.yaml` from the saved design), `plan` (compare a file at a commit
+	// with the design) and `sync` (the one writer of a git-managed project's component tables). It
+	// runs packages/core/designfile, the implementation the CLI runs, so there is one export
+	// allow-list and it is what keeps the committed file secret-free.
+	//
+	// Declared ahead of its executor (GIT-G4). Until that lands the runner REFUSES it by name
+	// (apps/runner/internal/agent/runner.go), its claim grants nothing, and nothing enqueues it.
+	"DESIGN_FILE",
 ]);
 
 /**
@@ -726,3 +735,96 @@ export const applyApprovalStatus = pgEnum("apply_approval_status", [
 	"consumed",
 ]);
 
+
+// ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ───────────────────────────────────
+
+/**
+ * Who writes a project's component tables (spec §4.3). `ui` is today's behaviour: the canvas, the
+ * CLI and the agent stage and apply. `git` makes `alethia.yaml` in one installation repository the
+ * truth, and the sync that follows a push to the design branch the only writer.
+ */
+export const projectManagementMode = pgEnum("project_management_mode", ["ui", "git"]);
+
+/**
+ * What produced a design proposal. `PROPOSAL_ORIGINS` in lib/proposals/contract.ts, held equal by
+ * tests/db/git-app-enums.test.ts.
+ */
+export const designProposalOrigin = pgEnum("design_proposal_origin", ["scan", "rescan", "agent"]);
+
+/**
+ * Where a design proposal is. `scanning`, `failed` and `ready` are the three states a reader is
+ * shown (`ProposalView` in lib/proposals/contract.ts). `closed` is a proposal no longer open on its
+ * project: set aside, replaced by a later scan, or decided to the end. A closed proposal is kept.
+ */
+export const designProposalStatus = pgEnum("design_proposal_status", [
+	"scanning",
+	"failed",
+	"ready",
+	"closed",
+]);
+
+/** The kind of GitHub account an App is installed on, in GitHub's words lower-cased. */
+export const gitAccountType = pgEnum("git_account_type", ["user", "organization"]);
+
+/**
+ * Whether an installation covers every repository of its account or a chosen list — GitHub's
+ * `repository_selection`.
+ */
+export const gitRepositorySelection = pgEnum("git_repository_selection", ["all", "selected"]);
+
+/**
+ * The life of an App installation as the console holds it. `pending_owner` is an install that is
+ * only a REQUEST, waiting for an organization owner to approve it on GitHub (spec §4.5).
+ * `suspended` and `removed` follow GitHub's `installation` events. The token minter (GIT-G1) is to
+ * refuse every status but `active`; nothing in this file enforces that.
+ */
+export const gitInstallationStatus = pgEnum("git_installation_status", [
+	"pending_owner",
+	"active",
+	"suspended",
+	"removed",
+]);
+
+/** A pull request's state on the host. `merged` is a closed pull request whose head was merged. */
+export const gitPullRequestState = pgEnum("git_pull_request_state", ["open", "closed", "merged"]);
+
+/**
+ * Who opened a pull request the loop follows (spec §4.4). `proposal` adds the first `alethia.yaml`
+ * (ui → git); `change` carries a canvas or agent edit (`alethia/change-<id>`); `external` is one a
+ * person opened that touches the design file.
+ */
+export const gitPullRequestKind = pgEnum("git_pull_request_kind", ["proposal", "change", "external"]);
+
+/**
+ * One environment's plan of one pull request head. `queued` and `running` are in flight;
+ * `succeeded` and `failed` are the plan's answer; `skipped` is a head that is never planned (a fork
+ * head, a project no longer managed in git) and concludes the check `neutral`; `superseded` is a
+ * plan of a head the pull request has moved past.
+ */
+export const gitPrPlanStatus = pgEnum("git_pr_plan_status", [
+	"queued",
+	"running",
+	"succeeded",
+	"failed",
+	"skipped",
+	"superseded",
+]);
+
+/**
+ * What became of one webhook delivery. `received` is claimed and not yet handled; `processed` ran
+ * its handler; `ignored` was verified and needed nothing (an event for no bound installation, an
+ * action the loop does not follow); `failed` raised in its handler and may be swept again.
+ */
+export const gitWebhookOutcome = pgEnum("git_webhook_outcome", [
+	"received",
+	"processed",
+	"ignored",
+	"failed",
+]);
+
+export type ProjectManagementMode = (typeof projectManagementMode.enumValues)[number];
+export type DesignProposalStatus = (typeof designProposalStatus.enumValues)[number];
+export type GitInstallationStatus = (typeof gitInstallationStatus.enumValues)[number];
+export type GitPullRequestKind = (typeof gitPullRequestKind.enumValues)[number];
+export type GitPrPlanStatus = (typeof gitPrPlanStatus.enumValues)[number];
+export type GitWebhookOutcome = (typeof gitWebhookOutcome.enumValues)[number];
