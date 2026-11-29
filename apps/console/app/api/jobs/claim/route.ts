@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { asRecord } from "@/lib/records";
-import { deploymentMode } from "@/lib/billing/config";
 import { getServiceDb } from "@/lib/db";
-import { isGiftLapsedOrg } from "@/lib/gifts/read-only";
 import {
 	connectorCredentials,
 	connectors,
@@ -85,27 +83,10 @@ export async function POST(req: Request) {
 		const [runner] = await db
 			.select({
 				cloud_identity_id: runners.cloud_identity_id,
-				org_id: runners.org_id,
-				user_id: runners.user_id,
-				operator: runners.operator,
 			})
 			.from(runners)
 			.where(eq(runners.id, runnerId))
 			.limit(1);
-
-		// An organization's own runners are part of Pro. When its gifted plan ended with nothing after
-		// it (lib/gifts/read-only.ts), they finish the jobs already running and take no new ones
-		// (#8089, gift-design SPEC §4): no claim is made, so a queued job waits for Pro to be restored
-		// and nothing already claimed is touched. Hosted only; a personal workspace has no gift.
-		if (
-			runner?.operator === "self" &&
-			runner.org_id !== null &&
-			runner.org_id !== runner.user_id &&
-			deploymentMode() === "hosted" &&
-			(await isGiftLapsedOrg(runner.org_id))
-		) {
-			return NextResponse.json({ job: null });
-		}
 
 		// The capabilities this runner advertised (lib/runners/snapshot-capabilities.ts). They go INTO
 		// the claim, which stamps them on runners.capabilities and leaves a job needing one this runner
@@ -135,6 +116,16 @@ export async function POST(req: Request) {
 			.where(eq(jobs.id, claimedId))
 			.limit(1);
 		if (!job) {
+			return NextResponse.json({ job: null });
+		}
+
+		// claim_next_job FAILED this job instead of claiming it: an organization whose gift or Enterprise
+		// contract ended, past its own runners' wind-down, queued a job only this runner could run, and
+		// that job type is not one a lapsed organization may always run (programmables.sql,
+		// lapsed_claim_verdict). The row already carries the reason the console shows; finish the
+		// failure as a runner-reported one is finished, and hand the runner no job.
+		if (job.status === "FAILED") {
+			await recordJobFailed(db, job.id, job, job.error_message, claimLog(job.id));
 			return NextResponse.json({ job: null });
 		}
 
