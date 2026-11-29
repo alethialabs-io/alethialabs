@@ -28,7 +28,7 @@
 // the runner checks both again.
 
 import { createHash } from "node:crypto";
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type PlanStaleReason, planStaleReason } from "@/lib/canvas/component-status";
 import type { Tx } from "@/lib/db";
@@ -41,6 +41,22 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** The job types whose queueing after a plan makes that plan no longer the one to apply. */
 const RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
+
+/**
+ * Rows of `jobs` created after PLAN job `planJobId`, compared in the database.
+ *
+ * NOT `gt(jobs.created_at, plan.created_at)` with the plan's time read back into JavaScript. Postgres
+ * keeps `created_at` to the microsecond and a JavaScript `Date` keeps the millisecond, so the value
+ * read back is up to 999µs EARLIER than the row's own: the plan itself, and anything queued in the
+ * same millisecond before it, then read as created after it. binding.ts's "newer plan" check found the
+ * plan newer than itself and refused every approval request with `newer_plan` (found by the tier-1
+ * agent eval, tests/agent-evals, #6865); {@link resolveReviewedPlan} read a run queued earlier in the
+ * plan's own millisecond as queued after it and refused the deploy (#8134). Both files compare through
+ * this one function.
+ */
+export function createdAfterPlan(planJobId: string): SQL {
+	return gt(jobs.created_at, sql`(select p.created_at from jobs p where p.id = ${planJobId})`);
+}
 
 /**
  * The hash of a config snapshot that `jobs.configuration_hash` holds: SHA-256 over the canonical JSON
@@ -163,7 +179,6 @@ export async function resolveReviewedPlan(tx: Tx, target: ReviewedPlanTarget): P
 			plan_sha256: jobs.plan_sha256,
 			execution_metadata: jobs.execution_metadata,
 			destroy_plan: jobs.destroy_plan,
-			created_at: jobs.created_at,
 		})
 		.from(jobs)
 		.where(
@@ -194,7 +209,7 @@ export async function resolveReviewedPlan(tx: Tx, target: ReviewedPlanTarget): P
 			and(
 				eq(jobs.environment_id, target.environmentId),
 				inArray(jobs.job_type, [...RUN_JOB_TYPES]),
-				gt(jobs.created_at, plan.created_at),
+				createdAfterPlan(plan.id),
 			),
 		)
 		.limit(1);

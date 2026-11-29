@@ -7,6 +7,8 @@
 // reads `resolveReviewedPlan` makes (the plan, then "anything queued since"). The same rule against
 // real Postgres, through the actions, is tests/integration/plan-binding.test.ts.
 
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import {
 	configurationHashOf,
@@ -66,6 +68,7 @@ function planRow(overrides: Record<string, unknown> = {}) {
 function txAnswering(plan: unknown[], laterRun: unknown[] = []) {
 	const answers = [plan, laterRun];
 	let selects = 0;
+	const wheres: SQL[] = [];
 	const chain: Record<string, unknown> = {};
 	Object.assign(chain, {
 		select: () => {
@@ -73,12 +76,15 @@ function txAnswering(plan: unknown[], laterRun: unknown[] = []) {
 			return chain;
 		},
 		from: () => chain,
-		where: () => chain,
+		where: (condition: SQL) => {
+			wheres.push(condition);
+			return chain;
+		},
 		limit: () => Promise.resolve(answers.shift() ?? []),
 	});
 	// The stub implements only the two reads the function makes; it stands in for the full Tx.
 	const tx = chain as never as Tx;
-	return { tx, selects: () => selects };
+	return { tx, selects: () => selects, wheres: () => wheres };
 }
 
 /** Resolves against the stub with the standard target. */
@@ -146,6 +152,20 @@ describe("resolveReviewedPlan", () => {
 	it("returns the plan id and its digest for a current, succeeded plan with a digest", async () => {
 		const { tx } = txAnswering([planRow()]);
 		await expect(resolveWith(tx)).resolves.toEqual({ planJobId: PLAN, planSha256: DIGEST });
+	});
+
+	it("asks for runs queued after the plan inside the database, never against a JavaScript copy of its time", async () => {
+		// Postgres keeps created_at to the microsecond and a Date to the millisecond, so comparing with
+		// the plan's time read back reads a run queued earlier in the plan's own millisecond as later
+		// (#8134). The stub answers no rows either way; what is checked is the query the read sends.
+		const { tx, wheres } = txAnswering([planRow()]);
+		await resolveWith(tx);
+		const laterRunRead = wheres()[1];
+		expect(laterRunRead).toBeDefined();
+		const { sql: text, params } = new PgDialect().sqlToQuery(laterRunRead);
+		expect(text).toMatch(/"created_at" > \(select p\.created_at from jobs p where p\.id = \$\d+\)/);
+		expect(params).toContain(PLAN);
+		expect(params.some((p) => p instanceof Date || (typeof p === "string" && p.startsWith("2026-11-23")))).toBe(false);
 	});
 
 	it("takes the digest from the receipt for a plan that succeeded before the column was stamped", async () => {
