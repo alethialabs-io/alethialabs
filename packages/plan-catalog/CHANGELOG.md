@@ -1,5 +1,13 @@
 # @repo/plan-catalog
 
+## 0.1.1
+
+### Patch Changes
+
+- ee66a06: Each package ships a README.
+- Updated dependencies [ee66a06]
+  - @repo/cloud-catalog@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes
