@@ -9,9 +9,10 @@
 //
 // The four callers (#7972, design PR 2) read only this: the Stripe webhook's invoice mirror
 // (lib/billing/invoices.ts) and refund paths (lib/billing/webhook-handler.ts), the receipt email
-// (lib/email/billing-email.ts) and the reconcile loop's sweep (lib/reconcile/loop.ts). On Alethia's
-// hosted instance the in-tree фактура module registers itself (lib/billing/factura/register.ts),
-// and each of those callers imports that module so the registration reaches its own bundle chunk.
+// (lib/email/billing-email.ts) and the reconcile loop's sweep (lib/reconcile/loop.ts). The in-tree
+// фактура module registers a port (lib/billing/factura/register.ts) that answers through the фактура
+// issuer on Alethia's hosted instance and through the default below everywhere else, deciding on each
+// call. Each of those callers imports that module so the registration reaches its own bundle chunk.
 
 import {
 	type InvoiceDocumentPort,
