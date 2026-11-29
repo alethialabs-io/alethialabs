@@ -17,7 +17,7 @@
 // Read by the queue gate (gate.ts) when an approval is consumed, by request.ts when one is created and
 // by decide.ts / read.ts when one is shown or decided, so all four agree on "still current".
 
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { planDigestOf } from "./plan-binding";
@@ -79,8 +79,23 @@ export async function appliedState(
 	return { deployJobId: row.id, planJobId: row.plan_job_id, planSha256: row.plan_sha256, createdAt: row.created_at };
 }
 
-/** True when a build, deploy or destroy of the environment was queued after `since`, `excludeJobId` aside. */
-async function runQueuedSince(db: Executor, environmentId: string, since: Date, excludeJobId?: string): Promise<boolean> {
+/**
+ * Rows of `jobs` created after PLAN job `planJobId`, compared in the database.
+ *
+ * NOT `gt(jobs.created_at, plan.created_at)` with the plan's time read back into JavaScript. Postgres
+ * keeps `created_at` to the microsecond and a JavaScript `Date` keeps the millisecond, so the value
+ * read back is up to 999µs EARLIER than the row's own: the plan itself, and anything queued in the
+ * same millisecond before it, then read as created after it. The "newer plan" check below found the
+ * plan newer than itself and refused every approval request with `newer_plan` (found by the tier-1
+ * agent eval, tests/agent-evals, #6865). The fakes in tests/lib/approvals ignore the where clause, so
+ * no unit test could see it.
+ */
+function createdAfterPlan(planJobId: string) {
+	return gt(jobs.created_at, sql`(select p.created_at from jobs p where p.id = ${planJobId})`);
+}
+
+/** True when a build, deploy or destroy of the environment was queued after plan `planJobId`, `excludeJobId` aside. */
+async function runQueuedSince(db: Executor, environmentId: string, planJobId: string, excludeJobId?: string): Promise<boolean> {
 	const [later] = await db
 		.select({ id: jobs.id })
 		.from(jobs)
@@ -88,7 +103,7 @@ async function runQueuedSince(db: Executor, environmentId: string, since: Date, 
 			and(
 				eq(jobs.environment_id, environmentId),
 				inArray(jobs.job_type, [...RUN_JOB_TYPES]),
-				gt(jobs.created_at, since),
+				createdAfterPlan(planJobId),
 				...(excludeJobId ? [ne(jobs.id, excludeJobId)] : []),
 			),
 		)
@@ -112,7 +127,6 @@ export async function bindingStaleReason(
 	const [plan] = await db
 		.select({
 			status: jobs.status,
-			created_at: jobs.created_at,
 			plan_sha256: jobs.plan_sha256,
 			execution_metadata: jobs.execution_metadata,
 			destroy_plan: jobs.destroy_plan,
@@ -134,7 +148,7 @@ export async function bindingStaleReason(
 	) {
 		return "plan_changed";
 	}
-	if (await runQueuedSince(db, approval.environment_id, plan.created_at, excludeJobId)) return "run_since_plan";
+	if (await runQueuedSince(db, approval.environment_id, approval.plan_job_id, excludeJobId)) return "run_since_plan";
 	const [newer] = await db
 		.select({ id: jobs.id })
 		.from(jobs)
@@ -144,7 +158,8 @@ export async function bindingStaleReason(
 				eq(jobs.job_type, "PLAN"),
 				eq(jobs.destroy_plan, destroyPlan),
 				eq(jobs.status, "SUCCESS"),
-				gt(jobs.created_at, plan.created_at),
+				ne(jobs.id, approval.plan_job_id),
+				createdAfterPlan(approval.plan_job_id),
 			),
 		)
 		.limit(1);
@@ -158,7 +173,7 @@ export async function bindingStaleReason(
  */
 export async function currentDestroyPlan(db: Executor, environmentId: string): Promise<{ planJobId: string } | null> {
 	const [plan] = await db
-		.select({ id: jobs.id, created_at: jobs.created_at })
+		.select({ id: jobs.id })
 		.from(jobs)
 		.where(
 			and(
@@ -171,6 +186,6 @@ export async function currentDestroyPlan(db: Executor, environmentId: string): P
 		.orderBy(desc(jobs.created_at))
 		.limit(1);
 	if (!plan) return null;
-	if (await runQueuedSince(db, environmentId, plan.created_at)) return null;
+	if (await runQueuedSince(db, environmentId, plan.id)) return null;
 	return { planJobId: plan.id };
 }

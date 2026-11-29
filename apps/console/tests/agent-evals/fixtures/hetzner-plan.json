@@ -1,0 +1,100 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.5",
+  "resource_changes": [
+    {
+      "address": "hcloud_network.main",
+      "mode": "managed",
+      "type": "hcloud_network",
+      "name": "main",
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging", "ip_range": "10.0.0.0/16" },
+        "after_unknown": { "id": true }
+      }
+    },
+    {
+      "address": "hcloud_network_subnet.nodes",
+      "mode": "managed",
+      "type": "hcloud_network_subnet",
+      "name": "nodes",
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "type": "cloud", "network_zone": "eu-central", "ip_range": "10.0.1.0/24" },
+        "after_unknown": { "id": true, "network_id": true }
+      }
+    },
+    {
+      "address": "hcloud_firewall.nodes",
+      "mode": "managed",
+      "type": "hcloud_firewall",
+      "name": "nodes",
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging-nodes" },
+        "after_unknown": { "id": true }
+      }
+    },
+    {
+      "address": "hcloud_server.control_plane[0]",
+      "mode": "managed",
+      "type": "hcloud_server",
+      "name": "control_plane",
+      "index": 0,
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging-cp-0", "server_type": "cx32", "location": "fsn1" },
+        "after_unknown": { "id": true, "ipv4_address": true }
+      }
+    },
+    {
+      "address": "hcloud_server.worker[0]",
+      "mode": "managed",
+      "type": "hcloud_server",
+      "name": "worker",
+      "index": 0,
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging-worker-0", "server_type": "cx32", "location": "fsn1" },
+        "after_unknown": { "id": true, "ipv4_address": true }
+      }
+    },
+    {
+      "address": "hcloud_server.worker[1]",
+      "mode": "managed",
+      "type": "hcloud_server",
+      "name": "worker",
+      "index": 1,
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging-worker-1", "server_type": "cx32", "location": "fsn1" },
+        "after_unknown": { "id": true, "ipv4_address": true }
+      }
+    },
+    {
+      "address": "hcloud_load_balancer.api",
+      "mode": "managed",
+      "type": "hcloud_load_balancer",
+      "name": "api",
+      "provider_name": "registry.opentofu.org/hetznercloud/hcloud",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": { "name": "eval-staging-api", "load_balancer_type": "lb11", "location": "fsn1" },
+        "after_unknown": { "id": true, "ipv4": true }
+      }
+    }
+  ]
+}
