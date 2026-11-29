@@ -1,5 +1,5 @@
 {
-  "id": "a4763f6f-eeb6-46cd-bd7a-022f5bf2fb48",
+  "id": "e078201e-0ac2-42ca-9ee5-6ab406248f70",
   "prevId": "600a0dfe-a918-413a-a14a-cb851f0c5b09",
   "version": "7",
   "dialect": "postgresql",
@@ -24032,8 +24032,8 @@
       },
       "policies": {},
       "checkConstraints": {
-        "git_installation_repos_org_id_nn": {
-          "name": "git_installation_repos_org_id_nn",
+        "git_installation_repos_org_id_present": {
+          "name": "git_installation_repos_org_id_present",
           "value": "\"git_installation_repos\".\"org_id\" IS NOT NULL"
         }
       },
@@ -24356,8 +24356,8 @@
       },
       "policies": {},
       "checkConstraints": {
-        "git_pr_plans_org_id_nn": {
-          "name": "git_pr_plans_org_id_nn",
+        "git_pr_plans_org_id_present": {
+          "name": "git_pr_plans_org_id_present",
           "value": "\"git_pr_plans\".\"org_id\" IS NOT NULL"
         },
         "git_pr_plans_head_sha_commit": {
@@ -24574,8 +24574,8 @@
       },
       "policies": {},
       "checkConstraints": {
-        "git_pull_requests_org_id_nn": {
-          "name": "git_pull_requests_org_id_nn",
+        "git_pull_requests_org_id_present": {
+          "name": "git_pull_requests_org_id_present",
           "value": "\"git_pull_requests\".\"org_id\" IS NOT NULL"
         },
         "git_pull_requests_number_positive": {

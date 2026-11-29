@@ -2089,7 +2089,7 @@ CREATE TRIGGER apply_approvals_bind_target
 -- installation, pull request → repo, plan → pull request). As for the project component family
 -- (derive_component_org_id above), the copy is the DATABASE's, not the app's: the trigger OVERWRITES
 -- org_id from the parent on every insert and on every update that names the parent or org_id, and
--- raises when the parent yields none. The `<table>_org_id_nn` CHECKs make NULL unstorable on any path
+-- raises when the parent yields none. The `<table>_org_id_present` CHECKs make NULL unstorable on any path
 -- that skips the trigger. Definer rights for the reason derive_component_org_id states: the value is
 -- the parent's real org, never the subset of the parent table the caller's RLS shows, and it lands
 -- only on the caller's own row, which the owner_all policy below then checks.

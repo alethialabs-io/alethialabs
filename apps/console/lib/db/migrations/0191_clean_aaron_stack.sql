@@ -62,7 +62,7 @@ CREATE TABLE "git_installation_repos" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "git_installation_repos_installation_repo_key" UNIQUE("git_installation_id","provider_repo_id"),
-	CONSTRAINT "git_installation_repos_org_id_nn" CHECK ("git_installation_repos"."org_id" IS NOT NULL)
+	CONSTRAINT "git_installation_repos_org_id_present" CHECK ("git_installation_repos"."org_id" IS NOT NULL)
 );
 --> statement-breakpoint
 CREATE TABLE "git_installations" (
@@ -95,7 +95,7 @@ CREATE TABLE "git_pr_plans" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "git_pr_plans_pull_request_env_head_key" UNIQUE("pull_request_id","environment_id","head_sha"),
-	CONSTRAINT "git_pr_plans_org_id_nn" CHECK ("git_pr_plans"."org_id" IS NOT NULL),
+	CONSTRAINT "git_pr_plans_org_id_present" CHECK ("git_pr_plans"."org_id" IS NOT NULL),
 	CONSTRAINT "git_pr_plans_head_sha_commit" CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
 	CONSTRAINT "git_pr_plans_plan_sha256_hex" CHECK ("git_pr_plans"."plan_sha256" IS NULL OR "git_pr_plans"."plan_sha256" ~ '^[0-9a-f]{64}$')
 );
@@ -122,7 +122,7 @@ CREATE TABLE "git_pull_requests" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "git_pull_requests_repo_number_key" UNIQUE("repo_id","number"),
-	CONSTRAINT "git_pull_requests_org_id_nn" CHECK ("git_pull_requests"."org_id" IS NOT NULL),
+	CONSTRAINT "git_pull_requests_org_id_present" CHECK ("git_pull_requests"."org_id" IS NOT NULL),
 	CONSTRAINT "git_pull_requests_number_positive" CHECK ("git_pull_requests"."number" > 0),
 	CONSTRAINT "git_pull_requests_head_sha_commit" CHECK (head_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
 	CONSTRAINT "git_pull_requests_merge_commit_sha_commit" CHECK (merge_commit_sha IS NULL OR merge_commit_sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),

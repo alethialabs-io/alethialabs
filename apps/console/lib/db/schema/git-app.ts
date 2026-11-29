@@ -59,12 +59,14 @@ const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
  * (`derive_org_id_from_parent()` in programmables.sql overwrites it from the parent on every insert
  * and every move between parents), so the app never writes it. It is nullable in the drizzle type
  * for the reason `tenantOrg` in project-components.ts gives — that keeps it optional in
- * `$inferInsert` — and the `<table>_org_id_nn` CHECK is what makes NULL unstorable.
+ * `$inferInsert` — and the `<table>_org_id_present` CHECK is what makes NULL unstorable. (Not
+ * `_org_id_nn`: that suffix names the project component family, and
+ * tests/integration/component-org-id.test.ts reads it as membership.)
  */
 const derivedOrg = () => uuid();
 /** The storage-level "every row has a tenant" guarantee for one child table (see `derivedOrg`). */
 const derivedOrgRequired = (table: string, orgId: AnyPgColumn) =>
-	check(`${table}_org_id_nn`, sql`${orgId} IS NOT NULL`);
+	check(`${table}_org_id_present`, sql`${orgId} IS NOT NULL`);
 
 /**
  * A git commit id: 40 hex characters (SHA-1) or 64 (SHA-256 object format), lower-case as GitHub
