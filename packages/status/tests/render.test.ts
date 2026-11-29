@@ -2,10 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { COMPONENTS, rollUp, type Health } from "../src/probes";
+import {
+	COMPONENTS,
+	rollUp,
+	type ComponentSummary,
+	type DayRollup,
+	type Health,
+	type IncidentSummary,
+	type Summary,
+} from "@repo/status-contract";
 import { LOCKUP_CSS, LOCKUP_HTML } from "../src/brand.generated";
 import { renderPage } from "../src/render";
-import { uptimeFraction, type ComponentSummary, type DayRollup, type IncidentSummary, type Summary } from "../src/state";
+import { uptimeFraction } from "../src/state";
 
 /**
  * The CSS is a template literal, so a single backtick anywhere in it ends the string and the rest of

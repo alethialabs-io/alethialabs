@@ -12,6 +12,7 @@
     "plan-catalog": {},
     "platform": {},
     "privacy": { "shipSource": true },
+    "status-contract": {},
     "support": {},
     "ui": { "shipSource": true }
   }

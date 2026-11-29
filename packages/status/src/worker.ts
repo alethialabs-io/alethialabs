@@ -23,20 +23,23 @@
  */
 
 import type { D1Database, D1PreparedStatement, ExecutionContext, KVNamespace, Row, ScheduledController } from "./bindings";
-import { COMPONENTS, ENDPOINTS, rollUp, type EndpointResult, type Health, type ProbeEnv, type Verdict } from "./probes";
-import { FAVICON_SVG, SITE, renderPage } from "./render";
-import { SCHEMA_STATEMENTS } from "./schema";
 import {
+	COMPONENTS,
+	ENDPOINTS,
+	rollUp,
 	SUMMARY_VERSION,
-	decideIncident,
-	shouldWriteSnapshot,
-	snapshotHash,
-	uptimeFraction,
 	type ComponentSummary,
 	type DayRollup,
+	type EndpointResult,
+	type Health,
 	type IncidentSummary,
+	type ProbeEnv,
 	type Summary,
-} from "./state";
+	type Verdict,
+} from "@repo/status-contract";
+import { FAVICON_SVG, SITE, renderPage } from "./render";
+import { SCHEMA_STATEMENTS } from "./schema";
+import { decideIncident, shouldWriteSnapshot, snapshotHash, uptimeFraction } from "./state";
 
 /** The Worker's bindings: D1 history, the KV snapshot, and the probe secret. */
 export interface Env extends ProbeEnv {
@@ -119,7 +122,7 @@ function health(row: Row, key: string): Health {
 /**
  * One fetch per endpoint. A thrown fetch becomes `status: 0` rather than propagating: one unreachable
  * host must not abort the other probes and leave the page frozen on stale data. Redirects are never
- * followed — see `ENDPOINTS` in probes.ts.
+ * followed — see `ENDPOINTS` in @repo/status-contract (packages/status-contract/src/probes.ts).
  */
 async function probe(env: Env): Promise<Record<string, EndpointResult>> {
 	const entries = await Promise.all(

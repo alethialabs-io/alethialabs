@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { COMPONENTS } from "../src/probes";
+import { COMPONENTS } from "@repo/status-contract";
 import { parseSnapshot, runCycle, SNAPSHOT_KEY, type Env } from "../src/worker";
 import { FakeD1, FakeKV } from "./helpers/fake-bindings";
 
@@ -49,7 +49,7 @@ function stubFetch(overrides: Record<string, number | { status: number; body: st
 					: new Response(answer.body, { status: answer.status });
 			}
 			if (url.endsWith("/api/health")) return new Response(consoleBody("healthy"), { status: 200 });
-			// The Installer row reads the body (probes.ts assertInstaller), so it gets a real script.
+			// The Installer row reads the body (@repo/status-contract assertInstaller), so it gets a real script.
 			if (url.includes("get.alethialabs.io")) return new Response(INSTALL_SH, { status: 200 });
 			return new Response("<html></html>", { status: 200 });
 		}),

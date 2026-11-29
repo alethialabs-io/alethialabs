@@ -7,7 +7,7 @@ output "status_url" {
 }
 
 output "summary_api_url" {
-  description = "The versioned public JSON (packages/status/src/state.ts SUMMARY_VERSION)."
+  description = "The versioned public JSON (packages/status-contract/src/summary.ts SUMMARY_VERSION)."
   value       = "${local.status_url}/api/summary.json"
 }
 

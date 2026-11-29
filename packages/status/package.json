@@ -9,6 +9,9 @@
     "build": "esbuild src/worker.ts --bundle --format=esm --target=es2022 --outfile=dist/worker.js",
     "gen:brand": "esbuild scripts/gen-brand.ts --bundle --platform=node --format=cjs --log-level=warning --outfile=dist/gen-brand.cjs && node dist/gen-brand.cjs"
   },
+  "dependencies": {
+    "@repo/status-contract": "workspace:*"
+  },
   "devDependencies": {
     "@repo/brand": "workspace:*",
     "@repo/eslint-config": "workspace:*",
