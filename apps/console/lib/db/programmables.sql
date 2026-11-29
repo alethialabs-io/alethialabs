@@ -2082,6 +2082,165 @@ CREATE TRIGGER apply_approvals_bind_target
   BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id, plan_job_id, consumed_job_id ON public.apply_approvals
   FOR EACH ROW EXECUTE FUNCTION public.apply_approvals_bind_target();
 
+-- ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ────────────────────────────────────
+--
+-- CHILD ROWS TAKE THEIR ORG FROM THEIR PARENT. git_installation_repos, git_pull_requests and
+-- git_pr_plans each carry `org_id`, a copy of the org of the installation they hang from (repo →
+-- installation, pull request → repo, plan → pull request). As for the project component family
+-- (derive_component_org_id above), the copy is the DATABASE's, not the app's: the trigger OVERWRITES
+-- org_id from the parent on every insert and on every update that names the parent or org_id, and
+-- raises when the parent yields none. The `<table>_org_id_nn` CHECKs make NULL unstorable on any path
+-- that skips the trigger. Definer rights for the reason derive_component_org_id states: the value is
+-- the parent's real org, never the subset of the parent table the caller's RLS shows, and it lands
+-- only on the caller's own row, which the owner_all policy below then checks.
+--
+-- TG_ARGV[0] is the parent table, TG_ARGV[1] the child's foreign-key column. The parent's own org
+-- is fixed: git_installations refuses an org_id change below (one installation binds to one org,
+-- spec §4.6), so there is nothing to propagate down.
+CREATE OR REPLACE FUNCTION public.derive_org_id_from_parent()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+DECLARE parent_id uuid;
+BEGIN
+  parent_id := (to_jsonb(NEW) ->> TG_ARGV[1])::uuid;
+  EXECUTE format('SELECT org_id FROM public.%I WHERE id = $1', TG_ARGV[0])
+    INTO NEW.org_id USING parent_id;
+  IF NEW.org_id IS NULL THEN
+    RAISE EXCEPTION 'cannot derive %.org_id: % % does not exist or has no org',
+      TG_TABLE_NAME, TG_ARGV[0], parent_id
+      USING ERRCODE = 'not_null_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS git_installation_repos_derive_org_id ON public.git_installation_repos;
+CREATE TRIGGER git_installation_repos_derive_org_id
+  BEFORE INSERT OR UPDATE OF git_installation_id, org_id ON public.git_installation_repos
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('git_installations', 'git_installation_id');
+
+DROP TRIGGER IF EXISTS git_pull_requests_derive_org_id ON public.git_pull_requests;
+CREATE TRIGGER git_pull_requests_derive_org_id
+  BEFORE INSERT OR UPDATE OF repo_id, org_id ON public.git_pull_requests
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('git_installation_repos', 'repo_id');
+
+DROP TRIGGER IF EXISTS git_pr_plans_derive_org_id ON public.git_pr_plans;
+CREATE TRIGGER git_pr_plans_derive_org_id
+  BEFORE INSERT OR UPDATE OF pull_request_id, org_id ON public.git_pr_plans
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('git_pull_requests', 'pull_request_id');
+
+-- One installation binds to one org, for good (spec §4.6). Moving an installation to another org
+-- would carry every repository, pull request and plan under it along, and would let whoever holds
+-- the new org read the old one's pull request history. Binding to another org is a new
+-- installation; this refuses the move.
+CREATE OR REPLACE FUNCTION public.git_installations_org_is_fixed()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.org_id IS DISTINCT FROM OLD.org_id THEN
+    RAISE EXCEPTION 'git_installations: installation % is bound to org % and cannot move', OLD.id, OLD.org_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS git_installations_org_is_fixed ON public.git_installations;
+CREATE TRIGGER git_installations_org_is_fixed
+  BEFORE UPDATE OF org_id ON public.git_installations
+  FOR EACH ROW EXECUTE FUNCTION public.git_installations_org_is_fixed();
+
+-- A pull request's plan must plan an environment of the pull request's own org, and its PLAN job
+-- (once set) must be a job of that environment. The derivation above makes org_id the pull
+-- request's; nothing in it ties environment_id or plan_job_id to that org, so a loop that resolved
+-- an environment wrongly could record another org's environment, or another environment's plan
+-- digest, as what a merge is checked against. The comparison is against the PULL REQUEST's org read
+-- here, not NEW.org_id, so it does not depend on the order the two BEFORE triggers fire in. Invoker
+-- rights, as apply_approvals_bind_target: under the app role a row the caller cannot see is refused.
+CREATE OR REPLACE FUNCTION public.git_pr_plans_bind_target()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1
+                   FROM public.git_pull_requests pr
+                   JOIN public.project_environments e ON e.id = NEW.environment_id
+                   JOIN public.projects p ON p.id = e.project_id
+                  WHERE pr.id = NEW.pull_request_id AND p.org_id = pr.org_id) THEN
+    RAISE EXCEPTION 'git_pr_plans: environment % is not in the org of pull request %', NEW.environment_id, NEW.pull_request_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.plan_job_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.jobs j
+                 WHERE j.id = NEW.plan_job_id AND j.environment_id = NEW.environment_id
+                   AND j.job_type = 'PLAN'::public.provision_job_type) THEN
+    RAISE EXCEPTION 'git_pr_plans: job % is not a plan of environment %', NEW.plan_job_id, NEW.environment_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS git_pr_plans_bind_target ON public.git_pr_plans;
+CREATE TRIGGER git_pr_plans_bind_target
+  BEFORE INSERT OR UPDATE OF pull_request_id, environment_id, plan_job_id ON public.git_pr_plans
+  FOR EACH ROW EXECUTE FUNCTION public.git_pr_plans_bind_target();
+
+-- A proposal attached to a project must be in that project's org. RLS checks org_id against the
+-- caller's GUC; nothing there ties project_id to it, so a create flow that resolved the project
+-- wrongly could attach a proposal in the caller's org to another org's project, and the canvas of
+-- that project would draw it. Invoker rights, as above.
+CREATE OR REPLACE FUNCTION public.design_proposals_bind_project()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.projects p
+                 WHERE p.id = NEW.project_id AND p.org_id = NEW.org_id) THEN
+    RAISE EXCEPTION 'design_proposals: project % is not in org %', NEW.project_id, NEW.org_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS design_proposals_bind_project ON public.design_proposals;
+CREATE TRIGGER design_proposals_bind_project
+  BEFORE INSERT OR UPDATE OF org_id, project_id ON public.design_proposals
+  FOR EACH ROW EXECUTE FUNCTION public.design_proposals_bind_project();
+
+-- ORG-BOUNDED, the projects/jobs arm: proposals, installations and everything under them belong to
+-- an ORGANIZATION, and are visible in the org they belong to and in the caller's personal org,
+-- exactly like jobs. Community: both arms name the same tenant. NULL GUCs deny. ENABLE first —
+-- without it the policy is inert. Not FORCEd, as no table here is.
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOR tbl IN SELECT unnest(ARRAY['design_proposals', 'git_installations', 'git_installation_repos',
+                                 'git_pull_requests', 'git_pr_plans']) LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS owner_all ON public.%I', tbl);
+    EXECUTE format(
+      'CREATE POLICY owner_all ON public.%I FOR ALL
+         USING (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)
+         WITH CHECK (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)', tbl);
+  END LOOP;
+END $$;
+
+-- SERVICE ROLE ONLY. git_webhook_deliveries is written by the webhook route before any user is
+-- known, and git_app_registrations holds an App's private key, webhook secret and client secret
+-- (encrypted). RLS enabled with no app policy denies the app role every row; for the registrations
+-- the grant is revoked as well, so no app-role query can name the table at all, as for the
+-- enterprise tables further down. The top-of-file GRANT re-runs on every migrate, so the REVOKE must stay
+-- below it.
+ALTER TABLE public.git_webhook_deliveries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.git_app_registrations ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.git_app_registrations FROM alethia_app';
+  END IF;
+END $$;
+
 -- Credential tables (scope-aware): a `personal` row is visible only to its author
 -- (user_id = current_owner); an `org` row is visible to the whole org
 -- (org_id = current_org). This is the coarse blast wall — the fine-grained role

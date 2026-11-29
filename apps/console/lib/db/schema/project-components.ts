@@ -77,6 +77,7 @@ import {
 	serviceWorkloadType,
 	topicSubscriptionProtocol,
 } from "./enums";
+import { gitInstallationRepos } from "./git-app";
 import { cloudIdentities } from "./identities";
 import { projectEnvironments } from "./project-environments";
 import { projectFabrics } from "./project-fabrics";
@@ -453,11 +454,22 @@ export const projectSourceRepos = pgTable(
 		// Optional per-repo git credential (project_git_credentials.id) for a private repo;
 		// NULL = public / inherit. Soft reference (matches provider_identity_id's pattern).
 		git_credential_id: uuid(),
+		// The GitHub App repository this source is reached through (git wave §4.8), so a scan or a
+		// re-scan on push reads it with an installation token; NULL = reached without the App.
+		installation_repo_id: uuid().references((): AnyPgColumn => gitInstallationRepos.id, {
+			onDelete: "set null",
+		}),
+		// The commit the last scan read; a push whose head equals it needs no re-scan.
+		last_scanned_sha: text(),
 		created_at: ts(),
 		updated_at: ts(),
 	},
 	(t) => [
 		tenantOrgRequired("project_source_repos", t.org_id),
+		check(
+			"project_source_repos_last_scanned_sha_commit",
+			sql`${t.last_scanned_sha} IS NULL OR ${t.last_scanned_sha} ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'`,
+		),
 		unique(
 			"project_source_repos_project_env_repo_path_key",
 		).on(t.project_id, t.environment_id, t.repo_url, t.scan_path),
