@@ -323,7 +323,7 @@ Three corollaries settle the edge cases:
 
 - **G1, existing: no core import of `@alethia/ee`.**
   - What it does: `scripts/check-open-core-boundary.mjs:56-86` scans all tracked files except
-    `.md`/`.mdx`. `apps/console/scripts/check-ee-boundary.mjs:13` scans only
+    `.md`/`.mdx`. `apps/console/scripts/lib/ee-boundary.mjs:14` (run by `check-ee-boundary.mjs`) scans only
     `app`/`lib`/`components`/`hooks`.
   - Blind to: logic **copied** out of `ee/`, and untracked files (`OPEN_CORE_BOUNDARY_DECISION.md:51-57`).
 - **G2, new: a placement ledger.** Proposed file:
