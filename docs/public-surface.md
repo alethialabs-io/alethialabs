@@ -19,7 +19,8 @@ This repository is **Alethia, the product**. A person who clones it should find 
 | Class | Why | Where it goes |
 |---|---|---|
 | `staff-app` | The staff admin app operates the hosted service | `alethialabs-io/web` |
-| `marketing` | Marketing site, blog, status page and brand assets describe the company | `alethialabs-io/web` |
+| `marketing-site` | The marketing site, blog and the site's own assets describe the company | `alethialabs-io/web` (copied at `cfc74bc6`, frozen) |
+| `marketing` | The status page and the brand skill describe the company | `alethialabs-io/web` (#7969 step 7) |
 | `company-finance` | Alethia Labs' own invoicing, VAT filing and legal facts | A private package behind a console billing interface |
 | `company-estate-infra` | Infrastructure for the company's own accounts, mail, backups and books | A private ops repo |
 | `hosted-prod-deploy` | The deploy of the hosted service | To be designed: the box runs compose from this checkout today |
@@ -42,11 +43,11 @@ Before production switches to the destination, diff the destination against this
 
 ### Frozen now
 
-| Class | Copied to | At `dev` commit | Also held, not yet copied |
-|---|---|---|---|
-| `marketing` | `alethialabs-io/web` (#7969 step 3) | `cfc74bc6c09395ef4177c0edaccb753148b23d3c` | `packages/status/`, `infra/status/`, `.github/workflows/infra-status.yml`, `.claude/skills/alethia-design/` (they move in step 7) |
+| Class | Copied to | At `dev` commit |
+|---|---|---|
+| `marketing-site` (`apps/marketing/`, `apps/blog/`, `packages/assets/static/mkt-assets/`) | `alethialabs-io/web` (#7969 step 3) | `cfc74bc6c09395ef4177c0edaccb753148b23d3c` |
 
-The freeze applies to a whole class. It also holds the prefixes that have not moved yet, and until they move, a change to one of them has nowhere to go. Wait for the move, or split the class.
+The freeze applies to a whole class, so a class holds only what has been copied. The status page and the brand skill (`packages/status/`, `infra/status/`, `.github/workflows/infra-status.yml`, `.claude/skills/alethia-design/`) are in the separate, unfrozen `marketing` class until step 7 copies them and freezes that class in the same PR.
 
 ### The versioning bot's exemption
 

@@ -81,24 +81,27 @@ export const CLASSES = [
 		frozen: false,
 	},
 	{
-		id: "marketing",
-		why: "The marketing site, blog, status page and brand assets describe the company, not the product.",
-		goes: "alethialabs-io/web (#7969)",
-		// Frozen: apps/marketing, apps/blog and mkt-assets were copied to alethialabs-io/web at dev
-		// cfc74bc6c09395ef4177c0edaccb753148b23d3c (#7969 step 3). The freeze is per class, so it also
-		// holds the prefixes NOT yet copied: packages/status, infra/status, its workflow and the
-		// alethia-design skill, which move in step 7. Until then a change to one of those has no
-		// destination either; it waits, or this class is split.
+		id: "marketing-site",
+		why: "The marketing site, blog and the site's own assets describe the company, not the product.",
+		goes: "alethialabs-io/web (copied at cfc74bc6, #7969)",
+		prefixes: ["apps/marketing/", "apps/blog/", "packages/assets/static/mkt-assets/"],
+		// Frozen: these were copied to alethialabs-io/web at dev
+		// cfc74bc6c09395ef4177c0edaccb753148b23d3c (#7969 step 3), so every change goes there now.
 		frozen: true,
+	},
+	{
+		id: "marketing",
+		why: "The status page and the brand skill describe the company, not the product.",
+		goes: "alethialabs-io/web (#7969 step 7)",
 		prefixes: [
-			"apps/marketing/",
-			"apps/blog/",
 			"packages/status/",
-			"packages/assets/static/mkt-assets/",
 			"infra/status/",
 			".github/workflows/infra-status.yml",
 			".claude/skills/alethia-design/",
 		],
+		// Not frozen yet: nothing here has been copied, so a change has nowhere else to go. Step 7
+		// copies it and freezes it in the same PR.
+		frozen: false,
 	},
 	{
 		id: "company-finance",
@@ -418,7 +421,7 @@ function selfTest() {
 		git("init", "-q");
 		write("apps/console/page.tsx");
 		write("apps/marketing/page.tsx");
-		write(LEDGER, `${JSON.stringify({ marketing: ["apps/marketing/page.tsx"] })}\n`);
+		write(LEDGER, `${JSON.stringify({ "marketing-site": ["apps/marketing/page.tsx"] })}\n`);
 		git("add", "-A");
 		expect("a ledgered file passes", run(dir, { out: quiet }), 0);
 
@@ -437,7 +440,7 @@ function selfTest() {
 		expect("--prune clears it", run(dir, { prune: true, out: quiet }), 0);
 		expect("and it stays clear", run(dir, { out: quiet }), 0);
 		const pruned = readLedger(path.join(dir, LEDGER));
-		expect("--prune removed exactly that entry", pruned.marketing.length, 0);
+		expect("--prune removed exactly that entry", pruned["marketing-site"].length, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
