@@ -1,5 +1,11 @@
 # @repo/cloud-catalog
 
+## 0.1.1
+
+### Patch Changes
+
+- ee66a06: Each package ships a README.
+
 ## 0.1.0
 
 ### Minor Changes
