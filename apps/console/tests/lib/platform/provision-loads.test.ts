@@ -5,7 +5,8 @@
 // lib/platform/provision loads under PLAIN tsx (#7413), the way operator scripts run it.
 //
 // Since INV-1 the import graph runs provision → lib/email/billing-email → lib/billing/factura/issue →
-// the фактура PDF renderer. @react-pdf/renderer does not load under plain Node resolution (its textkit
+// the фактура PDF renderer (since #7972 through lib/billing/factura/register, which billing-email imports
+// to register the invoice document port). @react-pdf/renderer does not load under plain Node resolution (its textkit
 // asks @react-pdf/hyphenate for a subpath that package does not export), so a static import anywhere
 // on that path made `provisionOrg` uncallable from any script. vitest and Next.js both resolve that
 // subpath, which is why this test cannot simply `import` the module: it would pass with the defect

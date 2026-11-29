@@ -3,30 +3,32 @@
 
 // The mirror + typed reads for locally-owned invoices. Stripe remains the payment rail,
 // but every invoice for which money actually moved is mirrored into our `invoice` table
-// by the Stripe webhook (mirrorPaidInvoice). The stored document + number are the Bulgarian
-// фактура the console issues itself (lib/billing/factura/issue.ts, #7368), kept in object storage
-// so the billing UI owns the document and never hits the Stripe API at page load. Idempotent on
+// by the Stripe webhook (mirrorPaidInvoice). The stored document + number come from the invoice
+// document port (lib/billing/invoice-documents.ts, #7972). On Alethia's hosted instance that is the
+// Bulgarian фактура (lib/billing/factura/register.ts, #7368), kept in object storage so the billing
+// UI owns the document and never hits the Stripe API at page load. Idempotent on
 // stripe_invoice_id, so a replay converges to one row.
 //
-// There is no fallback to Stripe's PDF, number or hosted page. A Stripe invoice does not satisfy
-// Art. 114(1) of the VAT Act (docs/legal/TAX_MARKET_PRECONDITIONS.md §2.4), so filing it as "the
-// invoice" would present a non-compliant document as one. When no compliant фактура exists — the
-// recipient's details are incomplete, no EUR rate could be had, the store or the PDF failed — the
-// row is written PENDING (factura_status 'pending'; number, pdfKey and hostedInvoiceUrl null, so
-// neither the list nor the PDF route has a document to show) and the operator is alerted, because
-// Art. 113(4) gives five days.
+// Where the port issues documents, there is no fallback to Stripe's PDF, number or hosted page. A
+// Stripe invoice does not satisfy Art. 114(1) of the VAT Act (docs/legal/TAX_MARKET_PRECONDITIONS.md
+// §2.4), so filing it as "the invoice" would present a non-compliant document as one. When no
+// document exists — the recipient's details are incomplete, no EUR rate could be had, the store or
+// the PDF failed — the row is written PENDING (factura_status 'pending'; number, pdfKey and
+// hostedInvoiceUrl null, so neither the list nor the PDF route has a document to show) and the
+// operator is alerted with the deadline the port reports (Art. 113(4) gives five days).
 
 import type Stripe from "stripe";
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { type IssueOutcome, NOT_ISSUED_HERE } from "@alethia/billing-api";
+// Registers the hosted фактура implementation of the port on Alethia's hosted instance (see that file
+// for why each caller imports it).
+import "@/lib/billing/factura/register";
+import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { alertOperator } from "@/lib/billing/operator-alert";
-import { type FacturaOutcome, requestFactura } from "@/lib/billing/factura/issue";
 import { type InvoiceDisplayStatus, isLocalInvoiceStatus } from "@/lib/billing/invoice-status";
 import { getServiceDb } from "@/lib/db";
 import { type Invoice, invoice } from "@/lib/db/schema";
 import type { InvoiceStatus } from "@/lib/db/schema/enums";
-
-/** Art. 113(4): the фактура is due within this many days of the chargeable event. */
-const FACTURA_DEADLINE_DAYS = 5;
 
 /** The Stripe customer id off an invoice (string ref or expanded object), or null. */
 function customerIdOf(inv: Stripe.Invoice): string | null {
@@ -42,16 +44,16 @@ function toDate(epochSeconds: number | null | undefined): Date | null {
 
 /**
  * Tells the operator that a paid invoice has no compliant фактура yet, with the reason, the date
- * Art. 113(4) runs out, and the remedy. The subject is the Stripe customer (the alert rules know no
- * invoice subject), and the summary names the invoice so two of one customer's stay distinguishable.
+ * Art. 113(4) runs out (the port's `dueBy`), and the remedy. The subject is the Stripe customer (the
+ * alert rules know no invoice subject), and the summary names the invoice so two of one customer's
+ * stay distinguishable.
  */
 async function alertFacturaPending(
 	inv: Stripe.Invoice,
 	orgId: string,
-	failure: Extract<FacturaOutcome, { ok: false }>,
-	paidAt: Date,
+	failure: Extract<IssueOutcome, { ok: false }>,
 ): Promise<void> {
-	const due = new Date(paidAt.getTime() + FACTURA_DEADLINE_DAYS * 24 * 60 * 60 * 1000);
+	const deadline = failure.dueBy ? ` Art. 113(4) ЗДДС deadline: ${failure.dueBy.toISOString().slice(0, 10)}.` : "";
 	await alertOperator({
 		title: "A paid invoice has no Bulgarian фактура",
 		subject: { type: "stripe_customer", id: customerIdOf(inv) ?? inv.id ?? orgId },
@@ -59,13 +61,13 @@ async function alertFacturaPending(
 			`Stripe invoice ${inv.id} (organization ${orgId}) was paid but no compliant фактура was ` +
 			`issued: ${failure.reason} — ${failure.detail}. The invoice is recorded as pending and no ` +
 			`document is shown to the customer. Fix the cause, then replay its invoice.paid event ` +
-			`(break-glass replay_webhook). Art. 113(4) ЗДДС deadline: ${due.toISOString().slice(0, 10)}.`,
+			`(break-glass replay_webhook).${deadline}`,
 	});
 }
 
 /**
- * Mirrors a paid Stripe invoice into the local table for `orgId`, with the фактура as its number
- * and document (issued on the first delivery, found again on a replay). Idempotent on
+ * Mirrors a paid Stripe invoice into the local table for `orgId`, with the port's document as its
+ * number and document (issued on the first delivery, found again on a replay). Idempotent on
  * stripe_invoice_id — a replayed webhook (or a later status change) upserts the one row. Only ever called once payment has actually succeeded, so the local
  * table never holds never-paid draft/void artifacts. With no compliant фактура the row is written
  * pending (no number, no document) and the operator is alerted; a replay that then succeeds fills
@@ -77,12 +79,20 @@ export async function mirrorPaidInvoice(
 ): Promise<void> {
 	if (!inv.id) return;
 	const paidAt = toDate(inv.status_transitions?.paid_at) ?? new Date();
-	const outcome = await requestFactura(inv, orgId);
-	// A self-managed instance is not the supplier, so no фактура is owed: the row is mirrored with no
-	// фактура status (NULL), which neither the sweeper retries nor anything alerts on.
-	const notSupplier = !outcome.ok && outcome.reason === "not_supplier";
-	if (!outcome.ok && !notSupplier) await alertFacturaPending(inv, orgId, outcome, paidAt);
-	const factura = outcome.ok ? outcome.factura : null;
+	const outcome = await getInvoiceDocuments().issueForPaidInvoice({
+		provider: "stripe",
+		providerInvoiceId: inv.id,
+		organizationId: orgId,
+		paidAt,
+		currency: inv.currency,
+		totalMinor: inv.total,
+		raw: inv,
+	});
+	// An instance that issues no documents (the community default) owes none: the row is mirrored
+	// with no фактура status (NULL), which neither the sweeper retries nor anything alerts on.
+	const notSupplier = !outcome.ok && outcome.reason === NOT_ISSUED_HERE;
+	if (!outcome.ok && !notSupplier) await alertFacturaPending(inv, orgId, outcome);
+	const factura = outcome.ok ? outcome.document : null;
 	// The document fields come ONLY from a compliant фактура. Stripe's hosted page is kept beside it
 	// as the payment receipt, never on its own: the PDF route redirects to it when there is no stored
 	// PDF, which would serve Stripe's document as the invoice.

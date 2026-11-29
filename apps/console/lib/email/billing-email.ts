@@ -9,13 +9,17 @@
 // issued, and otherwise says the invoice follows: Stripe's PDF is never sent as the invoice
 // (EA-7b, #7338).
 
+import type { InvoiceDocument } from "@alethia/billing-api";
 import type Stripe from "stripe";
 import { formatDate, formatMoney } from "@repo/format";
 import { planMeta } from "@repo/plan-catalog";
 import { getEmailConfig } from "@repo/email/config";
 import type { EmailAttachment } from "@repo/email/send";
 import { and, asc, eq } from "drizzle-orm";
-import { issuedFacturaFor } from "@/lib/billing/factura/issue";
+// Registers the hosted фактура implementation of the invoice document port on Alethia's hosted
+// instance (lib/billing/factura/register.ts says why each caller imports it).
+import "@/lib/billing/factura/register";
+import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { getStripe } from "@/lib/billing/stripe";
 import { planFromSubscription, planItem } from "@/lib/billing/sync";
 import type { BillingPlan } from "@/lib/db/schema/enums";
@@ -178,30 +182,31 @@ interface ReceiptInvoice {
  * `Invoice-<n>.pdf` it would be the document the customer files as the invoice.
  *
  * The receipt never ISSUES one. The webhook mirrors the invoice first (`mirrorPaidInvoice`, which
- * issues the фактура through lib/billing/factura/issue.ts), and the receipt attaches what that
- * issued. When nothing was issued (the recipient's details are incomplete, no EUR rate, a store
- * failure), the receipt goes out WITHOUT an attachment and says the invoice follows; the invoice
- * row stays pending and the operator alert the mirror raised drives the retry.
+ * issues the document through the invoice document port, lib/billing/invoice-documents.ts), and the
+ * receipt attaches what that issued. When nothing was issued (the recipient's details are
+ * incomplete, no EUR rate, a store failure, or an instance that issues no documents), the receipt
+ * goes out WITHOUT an attachment and says the invoice follows; the invoice row stays pending and the
+ * operator alert the mirror raised drives the retry.
  *
  * The number is the фактура's too, never `invoice.number`: Stripe's number printed next to
  * "Invoice" makes the same false claim as the PDF.
  */
 async function receiptInvoice(invoice: Stripe.Invoice): Promise<ReceiptInvoice> {
-	let factura: Awaited<ReturnType<typeof issuedFacturaFor>> = null;
+	let document: (InvoiceDocument & { pdf: Uint8Array }) | null = null;
 	try {
-		factura = invoice.id ? await issuedFacturaFor(invoice.id) : null;
+		document = invoice.id ? await getInvoiceDocuments().issuedFor(invoice.id) : null;
 	} catch {
 		// Best-effort: a failure here must never block the receipt itself.
-		factura = null;
+		document = null;
 	}
-	if (!factura) return { attachment: null, number: undefined };
+	if (!document) return { attachment: null, number: undefined };
 	return {
 		attachment: {
-			filename: `Invoice-${factura.number}.pdf`,
-			content: factura.pdf,
+			filename: document.fileName,
+			content: document.pdf,
 			contentType: "application/pdf",
 		},
-		number: factura.number,
+		number: document.number,
 	};
 }
 
