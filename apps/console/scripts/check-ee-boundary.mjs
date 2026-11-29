@@ -1,22 +1,33 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Open-core boundary guard (project 12): the AGPL core must NEVER import the
-// commercial `@alethia/ee` package. The community build must be complete and
-// buildable with `ee/` absent. The ONLY permitted touchpoint is the allowlisted
-// loader (lib/enterprise.ts), which does a single tolerant dynamic load and routes
-// everything else through the seams. Without this lint the boundary silently rots.
+// Open-core boundary guard (project 12, #8063): the AGPL core must NEVER import an optional
+// package it does not ship. Each one has exactly ONE allowlisted loader, which does a single
+// tolerant dynamic load and routes everything else through seams: `@alethia/ee` through
+// lib/enterprise.ts, the private hosted package `@alethia/hosted` through lib/hosted.ts. A loader
+// is allowlisted for ITS package only. Without this lint the boundary silently rots.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOTS = ["app", "lib", "components", "hooks"];
-const ALLOWLIST = new Set(["lib/enterprise.ts"]);
 
-// The enterprise package specifier as a QUOTED module string — i.e. an actual
-// static import / dynamic import / require / re-export. Matching the quotes (rather
-// than the bare name) avoids false positives on prose mentions in comments/docs.
-const EE_IMPORT = /['"]@alethia\/ee['"]/;
+// Each optional package, as a QUOTED module string — an actual static import / dynamic import /
+// require / re-export, or the variable a loader assigns the specifier to. Matching the quotes
+// (rather than the bare name) avoids false positives on prose mentions in comments/docs. The
+// closing quote is part of the match, so `@alethia/enterprise-api` is not `@alethia/ee`, and a
+// sub-path such as `@alethia/hosted/x` is matched like the package itself.
+//
+// The names are assembled rather than written as quoted strings: this file reasons ABOUT the
+// packages and imports neither, and the repository-wide guard (scripts/check-open-core-boundary.mjs)
+// rightly refuses a quoted package name outside the loaders.
+const PACKAGES = [
+	{ name: ["@alethia", "ee"].join("/"), loader: "lib/enterprise.ts" },
+	{ name: ["@alethia", "hosted"].join("/"), loader: "lib/hosted.ts" },
+].map((pkg) => ({
+	...pkg,
+	pattern: new RegExp(`['"]${pkg.name.replace("/", "\\/")}(?:/[^'"]*)?['"]`),
+}));
 
 function walk(dir, out) {
 	for (const entry of readdirSync(dir)) {
@@ -37,24 +48,27 @@ for (const root of ROOTS) {
 
 const violations = [];
 for (const file of files) {
-	const rel = relative(".", file);
-	if (ALLOWLIST.has(rel)) continue;
+	const rel = relative(".", file).replaceAll("\\", "/");
 	const lines = readFileSync(file, "utf8").split("\n");
-	lines.forEach((line, i) => {
-		if (EE_IMPORT.test(line)) {
-			violations.push(`${rel}:${i + 1}: ${line.trim()}`);
-		}
-	});
+	for (const pkg of PACKAGES) {
+		if (rel === pkg.loader) continue;
+		lines.forEach((line, i) => {
+			if (pkg.pattern.test(line)) {
+				violations.push(`${rel}:${i + 1}: names ${pkg.name} (only ${pkg.loader} may): ${line.trim()}`);
+			}
+		});
+	}
 }
 
 if (violations.length > 0) {
 	console.error(
-		`Open-core boundary violation — core must not import @alethia/ee (allowlist: lib/enterprise.ts):`,
+		"Open-core boundary violation — core must not import an optional package outside its loader " +
+			`(${PACKAGES.map((p) => `${p.name} → ${p.loader}`).join(", ")}):`,
 	);
 	for (const v of violations) console.error(`  ${v}`);
 	process.exit(1);
 }
 
 console.log(
-	"OK — no core → @alethia/ee imports outside the allowlisted loader.",
+	"OK — no core → @alethia/ee or @alethia/hosted imports outside their allowlisted loaders.",
 );
