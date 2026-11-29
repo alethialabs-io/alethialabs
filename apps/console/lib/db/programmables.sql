@@ -397,7 +397,10 @@ $$;
 -- THE RULE (ruling of 2026-11-28: "runners finish the jobs already running but take no new ones beyond
 -- the limits"; "nothing is deleted"), decided here and only here, inside claim_next_job:
 --   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable,
---     on the org's own runners and on the managed pool, whatever the cap. A gift ending must never leave
+--     on the org's own runners and on the managed pool, whatever the plan cap. Teardown and state
+--     repair (lapse_teardown_job_type) never wait at all; the read-only ones are held only to their own
+--     cap (lapse_readonly_concurrency, 4 in flight across every runner, #8153), so a lapsed org cannot
+--     run more of them at once on the shared pool than that. A gift ending must never leave
 --     a customer paying their cloud for resources they can no longer remove, or unable to plan, check
 --     drift or repair a stuck state on them.
 --   · Every other job type follows Hobby's limits. Hobby's concurrency is 2 jobs at a time across the
@@ -421,6 +424,19 @@ CREATE OR REPLACE FUNCTION public.lapse_exempt_job_type(jt public.provision_job_
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
   SELECT jt IN ('DESTROY', 'DESTROY_RUNNER', 'STATE_SURGERY', 'PLAN', 'DETECT_DRIFT', 'AUDIT',
                 'PROBE_CLUSTER', 'MINT_KUBECONFIG', 'IAC_SCAN');
+$$;
+
+-- The exempt job types that never wait, not even for the read-only cap below: teardown and state repair.
+CREATE OR REPLACE FUNCTION public.lapse_teardown_job_type(jt public.provision_job_type)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT jt IN ('DESTROY', 'DESTROY_RUNNER', 'STATE_SURGERY');
+$$;
+
+-- How many of a lapsed org's exempt read-only jobs (exempt, not teardown) may be in flight at once,
+-- across every runner (#8153). The one place this number lives.
+CREATE OR REPLACE FUNCTION public.lapse_readonly_concurrency()
+RETURNS integer LANGUAGE sql IMMUTABLE AS $$
+  SELECT 4;
 $$;
 
 -- How long after the lapse the org's own runners keep taking other jobs at Hobby's concurrency.
@@ -481,18 +497,29 @@ RETURNS integer LANGUAGE sql STABLE AS $$
 $$;
 
 -- What a runner of `p_operator` may do with a QUEUED job of `p_type` in `p_org_id`, under the rule above:
---   'admit'  — claim it (every org that is not lapsed, and every exempt job type);
---   'wait'   — leave it QUEUED: the lapsed org already runs Hobby's concurrency;
+--   'admit'  — claim it (every org that is not lapsed, and teardown always);
+--   'wait'   — leave it QUEUED: the lapsed org already runs Hobby's concurrency, or, for an exempt
+--              read-only job, lapse_readonly_concurrency of them;
 --   'refuse' — the org's own runner, past the wind-down: never claim it to run.
--- Exempt types are decided before any lookup, so they cost nothing.
+-- Teardown is decided before any lookup, so it costs nothing and never waits.
 CREATE OR REPLACE FUNCTION public.lapsed_claim_verdict(
     p_org_id uuid, p_type public.provision_job_type, p_operator public.runner_operator
 ) RETURNS text LANGUAGE plpgsql STABLE AS $$
 DECLARE v_since timestamptz;
 BEGIN
-  IF p_org_id IS NULL OR public.lapse_exempt_job_type(p_type) THEN RETURN 'admit'; END IF;
+  IF p_org_id IS NULL OR public.lapse_teardown_job_type(p_type) THEN RETURN 'admit'; END IF;
   v_since := public.org_lapsed_since(p_org_id);
   IF v_since IS NULL THEN RETURN 'admit'; END IF;
+  IF public.lapse_exempt_job_type(p_type) THEN
+    -- Read-only: never refused and never behind Hobby's cap, but held to its own.
+    IF (SELECT count(*) FROM public.jobs k
+         WHERE k.org_id = p_org_id AND k.status IN ('CLAIMED', 'PROCESSING')
+           AND public.lapse_exempt_job_type(k.job_type) AND NOT public.lapse_teardown_job_type(k.job_type))
+       >= public.lapse_readonly_concurrency() THEN
+      RETURN 'wait';
+    END IF;
+    RETURN 'admit';
+  END IF;
   IF p_operator = 'self' AND now() >= v_since + public.lapse_wind_down() THEN RETURN 'refuse'; END IF;
   IF public.org_inflight(p_org_id) >= public.plan_max_concurrency('community'::public.billing_plan) THEN
     RETURN 'wait';
@@ -761,7 +788,8 @@ REVOKE ALL ON FUNCTION public.live_runner_has_capabilities(TEXT[], UUID, BOOLEAN
 
 -- Whether the managed pool's plan cap admits one more job of `p_type` for `p_org_id`: the plan has no
 -- cap, the org's managed in-flight count is under it, or the job is one a lapsed org may always claim
--- (lapse_exempt_job_type — teardown and read-only work never waits behind the cap for such an org).
+-- (lapse_exempt_job_type — teardown and read-only work never waits behind the plan cap for such an org;
+-- the read-only jobs are held to their own cap in lapsed_claim_verdict instead).
 CREATE OR REPLACE FUNCTION public.managed_cap_admits(p_org_id uuid, p_type public.provision_job_type)
 RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT public.plan_max_concurrency(public.org_effective_plan(p_org_id)) IS NULL
@@ -966,14 +994,14 @@ BEGIN
 
     IF v_job_id IS NULL THEN RETURN; END IF;
 
-    -- Admission. A capped claim — the managed pool's, or any non-exempt job of a lapsed org — is
+    -- Admission. A capped claim — the managed pool's, or any job of a lapsed org but teardown — is
     -- serialized per org (claim_admission_lock) and RE-DECIDED while holding the lock: the pick's
     -- counts were read before it, when a concurrent claimer's uncommitted CLAIMED row was invisible
     -- under READ COMMITTED. Once a same-org claimer commits and releases, this statement's fresh
     -- snapshot sees its row. Lock ordering is always candidate-row-lock then the one org key, so no
     -- deadlock.
     IF v_managed_pool
-       OR (NOT public.lapse_exempt_job_type(v_type) AND public.org_gift_lapsed(v_org)) THEN
+       OR (NOT public.lapse_teardown_job_type(v_type) AND public.org_gift_lapsed(v_org)) THEN
         PERFORM public.claim_admission_lock(v_org);
         v_verdict := public.lapsed_claim_verdict(v_org, v_type, v_operator);
         IF v_verdict = 'admit' AND v_managed_pool AND NOT public.managed_cap_admits(v_org, v_type) THEN
@@ -984,7 +1012,7 @@ BEGIN
             v_verdict := 'wait';
         END IF;
     END IF;
-    -- Otherwise the verdict is 'admit': an exempt job type, or an org that is not lapsed.
+    -- Otherwise the verdict is 'admit': teardown, or an org that is not lapsed.
 
     IF v_verdict = 'wait' THEN
         -- Filled up, or lapsed, between the pick and the lock: claim nothing. The candidate stays
