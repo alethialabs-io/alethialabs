@@ -9,10 +9,14 @@
  * Inside the monorepo the packages keep their `@repo/*` names and ship raw TypeScript; about two
  * hundred files import them that way and none of that changes. This script produces, per package,
  * a publishable copy under `.release/packages/<name>/`:
- *   - `dist/`: ES modules plus `.d.ts`, compiled by the package's own TypeScript in bundler mode
- *     (relative imports in these packages carry no extension, and the consumers are bundlers);
+ *   - `dist/`: ES modules plus `.d.ts`, compiled by the package's own TypeScript in bundler mode;
  *     `"use client"` prologues are kept. Non-TypeScript assets under `src/` (CSS, fonts) are copied
- *     next to the compiled files so relative references keep working.
+ *     next to the compiled files so relative references keep working. The compiled files are then
+ *     rewritten so that plain Node ESM resolves them, not only a bundler: a `@repo/<x>` specifier
+ *     becomes `@alethialabs/<x>` (the name a consumer installs), and an extensionless relative
+ *     import gets the `.js` (or `/index.js`) of the file it names. tsc emits specifiers exactly as
+ *     written, and the source writes `@repo/*` and no extensions, so without this pass a consumer
+ *     needs npm aliases for packages it never imports and a loader that guesses extensions (#8154).
  *   - `src/` as well, for packages whose source a consumer's Tailwind must scan (`shipSource`).
  *   - a rewritten `package.json`: the public name, the real version, `exports` pointing at `dist/`,
  *     `@repo/*` dependencies renamed to `@alethialabs/*` at `^<their version>`, no devDependencies,
@@ -23,7 +27,9 @@
  * It REFUSES (exit 1) rather than publish something broken: a published package that depends on an
  * unpublished workspace package; an export outside `src/` that the manifest does not list in
  * `omitExports`; an export whose compiled file or type definition is missing after the build; a
- * test or story file anywhere in the staged package; a dependency cycle.
+ * test or story file anywhere in the staged package; a dependency cycle; a compiled file that still
+ * imports a `@repo/*` name, imports a published package its manifest does not declare, or imports a
+ * relative path that does not name a file in the staged package.
  *
  * While one package compiles, imports of the other published packages resolve to THEIR staged
  * `dist/` type definitions (a `paths` map in a generated tsconfig), so a package's declarations are
@@ -163,6 +169,84 @@ export function pathsFor(depShortNames, exportsOf, stageDir) {
 	return paths;
 }
 
+/**
+ * The module specifiers of an ES module or a declaration file: `from "x"`, a side-effect
+ * `import "x"`, and `import("x")` (a dynamic import in JavaScript, an import type in a `.d.ts`).
+ * Group 1 is the text before the quote, group 2 the quote, group 3 the specifier.
+ */
+const SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"'\n]+)\2/g;
+const COMPILED = /\.(js|d\.ts)$/;
+
+/**
+ * The `.js` path a relative specifier must carry for Node to load it from `fromDir`, or null when
+ * the staged tree has no such module. `exists` answers for absolute paths. A specifier that already
+ * names an existing file (`./theme.css`, `./a.js`) is returned unchanged. A declaration file's
+ * specifier points at the `.js` its `.d.ts` describes, which is what nodenext resolution expects.
+ */
+export function resolveRelative(spec, fromDir, exists) {
+	const target = path.join(fromDir, spec);
+	if (path.extname(spec) && exists(target)) return spec;
+	const base = spec.replace(/\/$/, "");
+	for (const [suffix, probes] of [
+		[".js", [".js", ".d.ts"]],
+		["/index.js", ["/index.js", "/index.d.ts"]],
+	]) {
+		if (probes.some((p) => exists(path.join(fromDir, base) + p))) return base + suffix;
+	}
+	return null;
+}
+
+/**
+ * Rewrites one compiled file's specifiers for a consumer outside the monorepo: `@repo/<x>[/sub]`
+ * becomes `<scope>/<x>[/sub]`, and a relative specifier gets its explicit `.js`. Returns the new text
+ * and the problems found: a `@repo/*` name that is not published, a published package the staged
+ * manifest does not declare (`declared`, its public names), and a relative path naming no file.
+ */
+export function rewriteSpecifiers(text, { file, scope, published, declared, exists }) {
+	const problems = [];
+	const out = text.replace(SPECIFIER, (whole, lead, quote, spec) => {
+		if (spec.startsWith("@repo/")) {
+			const [short, ...sub] = spec.slice(6).split("/");
+			if (!published.includes(short)) {
+				problems.push(`${file} imports ${spec}, which is not published`);
+				return whole;
+			}
+			const name = `${scope}/${short}`;
+			if (!declared.includes(name)) problems.push(`${file} imports ${spec}, but the package does not declare ${name}`);
+			return `${lead}${quote}${[name, ...sub].join("/")}${quote}`;
+		}
+		if (spec.startsWith("./") || spec.startsWith("../")) {
+			const resolved = resolveRelative(spec, path.dirname(file), exists);
+			if (resolved === null) {
+				problems.push(`${file} imports ${spec}, which names no file in the staged package`);
+				return whole;
+			}
+			return `${lead}${quote}${resolved}${quote}`;
+		}
+		return whole;
+	});
+	return { text: out, problems };
+}
+
+/** Rewrites every compiled `.js` and `.d.ts` under `dist` in place (see {@link rewriteSpecifiers}); returns the problems. */
+export function rewriteDist(dist, opts) {
+	const problems = [];
+	const exists = (f) => fs.existsSync(f) && fs.statSync(f).isFile();
+	const walk = (d) => {
+		for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+			const full = path.join(d, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (COMPILED.test(entry.name)) {
+				const r = rewriteSpecifiers(fs.readFileSync(full, "utf8"), { ...opts, file: full, exists });
+				fs.writeFileSync(full, r.text);
+				problems.push(...r.problems.map((p) => p.replace(full, path.relative(dist, full))));
+			}
+		}
+	};
+	if (fs.existsSync(dist)) walk(dist);
+	return problems;
+}
+
 /** Copies every file under `from` that `keep` accepts to `to`, preserving relative paths. */
 function copyTree(from, to, keep) {
 	for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
@@ -249,6 +333,9 @@ export function stageAll({ root = ROOT, only } = {}) {
 		if (fs.existsSync(path.join(pkgDir, "src"))) {
 			compile(short, pkgDir, dist, pathsFor(deps, (d) => pkgJson(d).exports ?? {}, STAGE));
 			copyTree(path.join(pkgDir, "src"), dist, (f) => !TS_SOURCE.test(f) && !TEST_FILE.test(f));
+			// A package may import its own exports by name (Node resolves a self-reference through `exports`).
+			const declared = [`${manifest.scope}/${short}`, ...[dep, peer, opt].flatMap((d) => Object.keys(d.deps))];
+			for (const p of rewriteDist(dist, { scope: manifest.scope, published, declared })) problems.push(`@repo/${short}: ${p}`);
 		}
 		for (const d of staticDirs) copyTree(path.join(pkgDir, d), path.join(outRoot, d), (f) => !TEST_FILE.test(f));
 		if (conf.shipSource) copyTree(path.join(pkgDir, "src"), path.join(outRoot, "src"), (f) => !TEST_FILE.test(f));
@@ -352,6 +439,44 @@ function selfTest() {
 		`shipped test files not all found: ${JSON.stringify(found)}`,
 	);
 	fs.rmSync(shipped, { recursive: true, force: true });
+
+	// A staged package as tsc leaves it: workspace names and extensionless relative imports.
+	const staged = fs.mkdtempSync(path.join(os.tmpdir(), "stage-selftest-specifiers-"));
+	const sd = path.join(staged, "dist");
+	fs.mkdirSync(path.join(sd, "site"), { recursive: true });
+	const files = {
+		"index.js": `"use client";\nexport { a } from "./minor-units";\nexport * from "./site";\nimport "./theme.css";\nimport { e } from "@repo/legal/entity";\nimport { c } from "@repo/cloud-catalog";\nimport x from "react";\nconst l = () => import("../dist/minor-units");\n`,
+		"index.d.ts": `export { a } from "./minor-units";\nexport type T = import("./site").S;\nexport type E = import("@repo/legal/entity").E;\n`,
+		"minor-units.js": "",
+		"minor-units.d.ts": "",
+		"theme.css": "",
+		"site/index.js": `import { a } from "../minor-units";\n`,
+		"site/index.d.ts": "",
+		"bad.js": `import "./missing";\nimport "@repo/secret";\nimport "@repo/ui";\n`,
+	};
+	for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(sd, f), body);
+	const sp = rewriteDist(sd, { scope: "@alethialabs", published: ["legal", "cloud-catalog", "ui"], declared: ["@alethialabs/legal", "@alethialabs/cloud-catalog"] });
+	const read = (f) => fs.readFileSync(path.join(sd, f), "utf8");
+	const leftover = (f) => [...read(f).matchAll(SPECIFIER)].map((m) => m[3]).filter((m) => m.startsWith("@repo/") || (/^\.\.?\//.test(m) && !path.extname(m)));
+	for (const f of ["index.js", "index.d.ts", "site/index.js"]) {
+		expect(leftover(f).length === 0, `${f} still has a workspace or extensionless specifier: ${JSON.stringify(leftover(f))}`);
+	}
+	const ij = read("index.js");
+	expect(ij.includes(`from "./minor-units.js"`), "an extensionless sibling import did not get .js");
+	expect(ij.includes(`from "./site/index.js"`), "a directory import did not get /index.js");
+	expect(ij.includes(`import "./theme.css"`), "an import that already names a file was changed");
+	expect(ij.includes(`from "@alethialabs/legal/entity"`) && ij.includes(`from "@alethialabs/cloud-catalog"`), "a @repo/* specifier was not renamed to the public scope");
+	expect(ij.includes(`from "react"`), "a third-party specifier was changed");
+	expect(ij.includes(`import("../dist/minor-units.js")`), "a dynamic import did not get .js");
+	expect(ij.startsWith(`"use client";`), "the use client prologue was not kept");
+	const id = read("index.d.ts");
+	expect(id.includes(`import("./site/index.js")`) && id.includes(`import("@alethialabs/legal/entity")`), "a declaration file's import types were not rewritten");
+	expect(read("site/index.js").includes(`from "../minor-units.js"`), "a parent-directory import did not get .js");
+	expect(sp.length === 3, `expected 3 problems from bad.js, got ${JSON.stringify(sp)}`);
+	expect(sp.some((p) => p.includes("./missing")), "a relative import naming no file was not refused");
+	expect(sp.some((p) => p.includes("@repo/secret") && p.includes("not published")), "an unpublished @repo/* import was not refused");
+	expect(sp.some((p) => p.includes("@repo/ui") && p.includes("does not declare")), "an undeclared published import was not refused");
+	fs.rmSync(staged, { recursive: true, force: true });
 
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stage-selftest-"));
 	fs.mkdirSync(path.join(tmp, "packages"), { recursive: true });
