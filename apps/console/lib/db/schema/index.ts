@@ -67,3 +67,5 @@ export * from "./classification";
 export * from "./breakglass";
 export * from "./widgets";
 export * from "./cost";
+export * from "./design-proposals";
+export * from "./git-app";

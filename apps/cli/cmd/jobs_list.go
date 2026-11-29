@@ -57,6 +57,7 @@ var jobTypeLabels = map[string]string{
 	string(types.JobTypeProbeCluster):   "Probe Cluster",
 	string(types.JobTypeBuild):          "Build",
 	string(types.JobTypeMintKubeconfig): "Mint Kubeconfig",
+	string(types.JobTypeDesignFile):     "Design File",
 }
 
 // jobsListEveryStatusLabel is how the picker spells "do not filter".
