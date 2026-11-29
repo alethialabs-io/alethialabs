@@ -478,9 +478,10 @@ function trialUpgradeRefusalMessage(trialEndsAt: Date | null): string {
 /**
  * Moves the org's plan or AI subscription to another plan or tier. A paid conversion, so gated like
  * a purchase. Paddle prorates an upgrade immediately and a downgrade at the next renewal
- * (lib/billing/paddle/subscriptions.ts); Stripe keeps its own `create_prorations` behaviour. While a
- * Paddle subscription is in trial, an upgrade or more seats is refused with the trial's end date, and
- * a downgrade or fewer seats goes through unbilled.
+ * (lib/billing/paddle/subscriptions.ts); Stripe prorates with `create_prorations`
+ * (`changeSubscriptionPlan`, app/server/actions/billing.ts). On either provider, while the
+ * subscription is in trial an upgrade or more seats is refused with the trial's end date, and a
+ * downgrade or fewer seats goes through unbilled.
  */
 export async function changeSubscriptionPlanTo(
 	raw: z.input<typeof changePlanInput>,
