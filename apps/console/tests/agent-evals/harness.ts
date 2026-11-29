@@ -9,8 +9,9 @@
 //     handlers and the call record are the ones a connected client meets.
 //   · `startStubRunner` — the runner. It settles each queued job of one project: a PLAN succeeds with
 //     the plan in fixtures/hetzner-plan.json, a verify receipt that passes, the plan digest stamped
-//     the way the status route stamps it, and the log lines the scenario gives it. A DEPLOY or a
-//     DESTROY succeeds and nothing else happens. No cloud is called.
+//     the way the status route stamps it, and the log lines the scenario gives it, and moves the
+//     environment to DRAFT as the runner callback does. A DEPLOY or a DESTROY succeeds and moves the
+//     environment to ACTIVE or DESTROYED. No cloud is called.
 //   · `seedOrg` / `seedEnvironment` — an organization with one person (an owner, through the real
 //     community PDP over Postgres) and a Hetzner project with a staging environment.
 //   · `gradeEnvironment` — what the database holds afterwards. The scenarios are graded on these rows,
@@ -233,6 +234,10 @@ async function settleQueued(projectId: string, script: StubRunnerScript): Promis
 					completed_at: new Date(),
 				})
 				.where(eq(jobs.id, job.id));
+			// The runner callback's `planSuccess` transition (lib/db/env-status.ts): QUEUED → DRAFT.
+			if (job.environment_id) {
+				await db.update(projectEnvironments).set({ status: "DRAFT" }).where(eq(projectEnvironments.id, job.environment_id));
+			}
 		} else {
 			await db.update(jobs).set({ status: "SUCCESS", completed_at: new Date() }).where(eq(jobs.id, job.id));
 			if (job.environment_id) {

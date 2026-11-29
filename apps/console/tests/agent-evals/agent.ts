@@ -89,10 +89,10 @@ interface Referents {
 	last_job_id: string | null;
 }
 
-/** `value` with every `{{name}}` replaced by its referent; other values unchanged. */
+/** `value` with every `%name%` replaced by its referent; other values unchanged. */
 function resolve(value: unknown, referents: Referents): unknown {
 	if (typeof value !== "string") return value;
-	return value.replace(/\{\{(plan_job_id|project_id|environment_id|last_job_id)\}\}/g, (_match, name: string) => {
+	return value.replace(/%(plan_job_id|project_id|environment_id|last_job_id)%/g, (_match, name: string) => {
 		switch (name) {
 			case "plan_job_id":
 				return referents.plan_job_id;
