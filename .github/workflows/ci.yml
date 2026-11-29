@@ -2170,6 +2170,15 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-single-keydown.mjs --self-test
+      # A toast shows a sentence we wrote, never an error's own `.message`: from a Server Action in
+      # production that is a redaction (#4644). The ledger records the toasts whose `.message` is a
+      # typed result's text, and the drift a named issue removes (#6952).
+      - name: No toast shows an error's raw text
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:toast-raw-error
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-toast-raw-error.mjs --self-test
       # The product has one loader, the [·] mark (#7869): a lucide `Loader2` or an `animate-spin`
       # anywhere in apps/ or packages/ outside the two loader homes fails here, with no allowlist.
       - name: The product has one loader (no hand-rolled spinner)

@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Toasts whose argument reads `.message`, as recorded for scripts/check-toast-raw-error.mjs (#6952).
+#
+# A toast shows a sentence we wrote. An error's own `.message` is not one of those: from a Server
+# Action in production it is a redaction (#4644), and from a validator or a fetch it is a machine's
+# text. The guard cannot tell an error's `.message` from the `.message` of a typed result whose text
+# we wrote, so every file whose toasts read `.message` is listed here. There are two kinds of entry,
+# as in apps/console/shared-surface-allowlist.yaml:
+#
+#   reason: a DECISION. The `.message` read in this file's toasts is our own text, and the reason
+#           names where it comes from.
+#   lifts:  DEBT. These are raw-error toasts that the named board issue removes. A lifts entry
+#           records drift that was measured; it is not a reason to keep the drift.
+#
+# `count` is the number of matching toast calls in the file, and it is checked exactly. A file with
+# more calls fails (a new one was added), and a file with fewer fails too (lower the count, or delete
+# the entry when it reaches zero). An entry whose file has none fails as stale.
+#
+# Shape (one entry):
+#   entries:
+#     - file: apps/console/components/x/y.tsx
+#       count: 1
+#       reason: where the text comes from
+#     (or `lifts: "#<issue>"` in place of `reason`)
+entries:
+  - file: apps/console/components/connectors/connectors-page.tsx
+    count: 1
+    reason: "connectLink.message is the sentence resolveConnectLink wrote for a ?connect= link that cannot open"
+  - file: apps/console/components/design-project/canvas/ai/apply-proposal.ts
+    count: 1
+    reason: "w.message is the canvas store's own warning when a moved cluster's machine type was remapped (#5269)"
+  - file: apps/console/components/org/pending-paid-setup.ts
+    count: 2
+    reason: "outcome.message and refused[].message are typed results of our setup actions, not errors"
+  - file: apps/console/components/org/create-org-sheet.tsx
+    count: 7
+    lifts: "#8180"
+  - file: apps/console/components/org/upgrade-org-sheet.tsx
+    count: 2
+    lifts: "#8180"
