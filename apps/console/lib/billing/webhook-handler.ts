@@ -51,8 +51,11 @@ import type Stripe from "stripe";
 import { captureServer } from "@/lib/analytics/server";
 import type { AnalyticsEvent } from "@/lib/analytics/events";
 import { grantAiCredits } from "@/lib/billing/ai-quota";
-import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "@/lib/billing/factura/credit-note";
+// Registers the hosted фактура implementation of the invoice document port on Alethia's hosted
+// instance (lib/billing/factura/register.ts says why each caller imports it).
+import "@/lib/billing/factura/register";
 import { markRefundedInvoice, recordInvoiceFacts } from "@/lib/billing/invoice-facts";
+import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { mirrorPaidInvoice, setInvoiceStatus } from "@/lib/billing/invoices";
 import { attemptBackupPayment } from "@/lib/billing/payment-methods";
 import { HOLD_REFUND_METADATA_KEY } from "@/lib/billing/payment-holds/observe";
@@ -491,8 +494,9 @@ export async function handleStripeEvent(
 			// redelivery re-runs an idempotent status write.
 			await markRefundedInvoice(event.data.object, getStripe());
 			// Every succeeded refund of the charge, full or partial, gets its credit note (кредитно
-			// известие, Art. 115 ЗДДС; #7369), one per refund, so a replay issues none twice.
-			await issueCreditNotesForCharge(event.data.object, getStripe());
+			// известие, Art. 115 ЗДДС; #7369) from the invoice document port, one per refund, so a
+			// replay issues none twice. No refund id: the port documents every refund of the charge.
+			await getInvoiceDocuments().issueForRefund({ providerChargeId: event.data.object.id, raw: event.data.object });
 			break;
 		}
 		case "charge.refund.updated": {
@@ -506,7 +510,12 @@ export async function handleStripeEvent(
 			await nudge(() => holds.nudgeRefund(holdId, paymentIntentId));
 			// A refund that was still pending when charge.refunded fired gets its credit note when it
 			// succeeds (#7369). Idempotent per refund, like the charge.refunded path.
-			await issueCreditNoteForRefund(refund, getStripe());
+			const chargeRef = refund.charge;
+			await getInvoiceDocuments().issueForRefund({
+				providerChargeId: typeof chargeRef === "string" ? chargeRef : (chargeRef?.id ?? ""),
+				providerRefundId: refund.id,
+				raw: refund,
+			});
 			break;
 		}
 		default:

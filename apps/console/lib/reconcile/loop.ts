@@ -12,7 +12,10 @@
 // `runTask` catches a throw per task, so one failing reconciler never aborts its siblings in the tick.
 
 import { paddleTransactionBackfillEnabled, runPaddleTransactionBackfill } from "@/lib/billing/events/backfill";
-import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
+// Registers the hosted фактура implementation of the invoice document port on Alethia's hosted
+// instance (lib/billing/factura/register.ts says why each caller imports it).
+import "@/lib/billing/factura/register";
+import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { paddleOverageSweepEnabled, runPaddleOverageSweep } from "@/lib/billing/paddle/overage-sweeper";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
 import { runTrialNoticeSweep } from "@/lib/billing/trial/notices";
@@ -200,11 +203,15 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		if (isDue("elench-drafts-sweep", INTERVALS["elench-drafts-sweep"], now)) {
 			await runTask("elench-drafts-sweep", () => sweepElenchDrafts(db));
 		}
-		// фактура retries (#7369): re-issue every owed фактура, page the operator by day 3 of the
-		// Art. 113(4) window, and render credit-note PDFs whose upload failed. Billing-only: a console
-		// without Stripe configured has no invoices to sweep.
+		// Invoice document retries through the port (#7369, #7972): on Alethia's hosted instance,
+		// re-issue every owed фактура, page the operator by day 3 of the Art. 113(4) window, and render
+		// credit-note PDFs whose upload failed; the community default sweeps nothing. Billing-only: a
+		// console without Stripe configured has no invoices to sweep.
 		if (stripeSecretKey() && isDue("factura-sweep", INTERVALS["factura-sweep"], now)) {
-			await runTask("factura-sweep", () => runFacturaSweep(now));
+			await runTask("factura-sweep", async () => {
+				const { retried, paged } = await getInvoiceDocuments().sweep(now);
+				return { retried, paged };
+			});
 		}
 		// Paddle overage (L5): post each Paddle subscription's runner-minute overage once per period,
 		// ~6h before it ends, and reconcile unconfirmed charges. Off unless ALETHIA_PADDLE_OVERAGE_SWEEP=1
