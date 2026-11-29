@@ -5,7 +5,8 @@
 // REAL Postgres and the real claim_next_job (programmables.sql, lapsed_claim_verdict).
 //
 // The rule: teardown and read-only jobs (DESTROY, PLAN, DETECT_DRIFT, …) are ALWAYS claimable, on the
-// org's own runners and on the managed pool, whatever the cap. Every other job follows Hobby's limits:
+// org's own runners and on the managed pool, whatever the plan cap. Teardown never waits at all; the
+// read-only jobs are held to their own cap of 4 in flight (#8153). Every other job follows Hobby's limits:
 // 2 at a time across the org; on the org's own runners only for a 14-day wind-down after the lapse,
 // after which a job only they could run is FAILED with a reason, and one the managed pool can run is
 // left for it. Concurrent claimers are serialized per org by an advisory lock, so they cannot together
@@ -267,6 +268,45 @@ describeIfDb("claim_next_job — an organization whose gift or contract ended (#
 		expect(new Set(got)).toEqual(new Set([plan, deploys[0], destroy]));
 		expect((await jobState(deploys[1])).status).toBe("QUEUED");
 		expect((await jobState(deploys[2])).status).toBe("QUEUED");
+	});
+
+	it("caps a lapsed org's read-only jobs at 4 in flight: a 5th PLAN waits while a DESTROY still gets through (#8153)", async () => {
+		const org = await lapsedOrg(20);
+		const [runner] = await selfRunners(org, 1);
+		runnerIds.push(runner.id);
+		const plans: string[] = [];
+		for (let i = 0; i < 5; i++) plans.push(await queue(org, "PLAN", { ageMs: (10 - i) * 1000 }));
+		const destroy = await queue(org, "DESTROY");
+
+		for (let i = 0; i < 4; i++) expect((await claimSql(runner))?.id).toBe(plans[i]);
+		// The 5th PLAN is at the head of the queue (interactive priority, older) and waits at the cap;
+		// the DESTROY behind it is claimed anyway, and then nothing more.
+		expect((await claimSql(runner))?.id).toBe(destroy);
+		expect(await claimSql(runner)).toBeNull();
+		expect((await jobState(plans[4])).status).toBe("QUEUED");
+	});
+
+	it("concurrent claimers cannot together pass the read-only cap either (advisory lock)", async () => {
+		const org = await lapsedOrg(20);
+		const claimers = await selfRunners(org, 8);
+		runnerIds.push(...claimers.map((c) => c.id));
+		for (let i = 0; i < 7; i++) await queue(org, "PLAN", { ageMs: (7 - i) * 1000 });
+
+		const url = process.env.ALETHIA_DATABASE_URL ?? "";
+		const conns = claimers.map(() => postgres(url, { max: 1, idle_timeout: 2, onnotice: () => {} }));
+		try {
+			await Promise.all(conns.map((c) => c`select 1`));
+			const settled = await Promise.allSettled(
+				conns.map((c, i) => c`select id from public.claim_next_job(${claimers[i].id}::uuid, ${claimers[i].hash})`),
+			);
+			expect(settled.filter((s) => s.status === "rejected")).toEqual([]);
+		} finally {
+			await Promise.all(conns.map((c) => c.end({ timeout: 5 })));
+		}
+		const [{ n }] = await getServiceDb().execute<{ n: number }>(
+			sql`select count(*)::int as n from public.jobs where org_id = ${org}::uuid and status = 'CLAIMED'`,
+		);
+		expect(Number(n)).toBe(4);
 	});
 
 	it("concurrent own-runner claimers cannot together pass Hobby's concurrency (advisory lock)", async () => {
