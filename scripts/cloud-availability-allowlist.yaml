@@ -172,10 +172,6 @@ entries:
     lists: 1
     reason: "demo seed data: the clouds its fixture rows are written on, all of them offered"
   # ── Rule 1, drift that a named issue removes ────────────────────────────────────────────────────
-  - file: apps/console/lib/scanner/compare.ts
-    rule: cloud-list
-    lists: 1
-    lifts: "#6872"
   # ── Rule 2 — surfaces that must name a hidden cloud ─────────────────────────────────────────────
   - file: apps/docs/content/docs/concepts/connectors.mdx
     rule: hidden-name

@@ -6,27 +6,19 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { signedJob } from "@/lib/db/signed-job";
-import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
-import { authorize, currentActor } from "@/lib/authz/guard";
+import { authorize } from "@/lib/authz/guard";
 import { AiBudgetError, assertAiAllowed } from "@/lib/billing/ai-guard";
-import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
+import { recordAiUsage } from "@/lib/billing/ai-quota";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
-import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { type Tx, withActorScope } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
+import { type LegacyScanProposalResult, readLegacyScanProposal } from "@/lib/proposals/server";
 import { notifyScaler } from "@/lib/scaler";
-import { inferStack } from "@/lib/scanner/infer";
 import { assertScannableRepoUrl, RepoUrlRefusedError } from "@/lib/scanner/repo-url";
-import type { ScanProposal } from "@/lib/scanner/schema";
-import { mergeScansToFormData, type ScanInput } from "@/lib/scanner/to-project";
-
-/** Narrow a free-form provider string to a known slug (no casts). */
-function toSlug(p: string): CloudProviderSlug {
-	return p === "gcp" || p === "azure" ? p : "aws";
-}
+import { assertRepositorySizeAllowed, assertScanQuotaAllowed, RepositoryTooLargeError } from "@/lib/scanner/scan-limits";
 
 /** What a scan is queued with besides the repository. */
 export interface RepoScanOptions {
@@ -80,6 +72,10 @@ async function queueRepoScan(repoUrl: string, opts?: RepoScanOptions): Promise<{
 		if (existing) return { jobId: existing };
 	}
 
+	// The two scan ceilings of the abuse table (lib/scanner/scan-limits.ts) come before the AI budget
+	// is reserved, so a refused scan holds no credits.
+	await assertScanQuotaAllowed(actor.orgId);
+	await assertRepositorySizeAllowed(url);
 	const charge = await assertAiAllowed(actor.orgId, "scan", actor.userId);
 	await assertJobQuotaAllowed(actor.orgId);
 
@@ -127,7 +123,8 @@ async function queueRepoScan(repoUrl: string, opts?: RepoScanOptions): Promise<{
  * The assistant's `scan_repo` tool calls this in-process, so a refusal is a thrown message it can
  * relay. The console's import panel calls {@link startRepoScan} instead.
  *
- * B6 will front this with `assertScanAllowed` (entitlement + per-scan meter).
+ * Before anything is queued it applies the two scan ceilings (lib/scanner/scan-limits.ts): the Hobby
+ * daily scan count and the repository size.
  */
 export async function scanRepo(repoUrl: string, opts?: RepoScanOptions) {
 	try {
@@ -164,6 +161,7 @@ export async function startRepoScan(
 				if (e instanceof AiBudgetError) throw new ActionRefusal("entitlement", e.message, "ai");
 				if (e instanceof UsageLimitError) throw new ActionRefusal("entitlement", e.message, "jobs");
 				if (e instanceof RepoUrlRefusedError) throw new FieldRefusal({ repoUrl: [e.message] }, e.message);
+				if (e instanceof RepositoryTooLargeError) throw new FieldRefusal({ repoUrl: [e.message] }, e.message);
 				throw e;
 			}
 		},
@@ -171,70 +169,13 @@ export async function startRepoScan(
 }
 
 /**
- * Multi-repo proposal: infer each finished scan job and MERGE them into one project
- * (union backing needs, one source_repos row per repo — see mergeScansToFormData). Any
- * job still without a digest short-circuits to PENDING; the caller polls until all are
- * ready. Mirrors `readScanProposal`'s states (lib/rpc/procedures/projects.ts) + per-job cost-of-serve metering.
+ * Multi-repo proposal: every scan job in `jobIds`, inferred once each and MERGED into one project
+ * (union backing needs, one source_repos row per repo — see mergeScansToFormData), stored so a
+ * second read calls no model (lib/proposals/server.ts). Any job still without a digest answers
+ * PENDING with its status; the caller polls until all are ready. The same states as
+ * `readScanProposal` (lib/rpc/procedures/projects.ts), which is this read for one job.
  */
-export async function getMergedScanProposal(jobIds: string[]): Promise<
-	| { status: "NOT_FOUND" }
-	| { status: "PENDING"; jobStatus: string }
-	| { status: "NEEDS_SETUP"; needsIdentity: boolean }
-	| { status: "READY"; proposal: ScanProposal }
-> {
+export async function getMergedScanProposal(jobIds: string[]): Promise<LegacyScanProposalResult> {
 	if (jobIds.length === 0) return { status: "NOT_FOUND" };
-	const scanActor = await currentActor();
-
-	const inputs: ScanInput[] = [];
-	for (const jobId of jobIds) {
-		const job = await withActorScope(scanActor, async (tx) => {
-			const [j] = await tx
-				.select({
-					status: jobs.status,
-					execution_metadata: jobs.execution_metadata,
-					config_snapshot: jobs.config_snapshot,
-				})
-				.from(jobs)
-				.where(eq(jobs.id, jobId))
-				.limit(1);
-			return j ?? null;
-		});
-		if (!job) return { status: "NOT_FOUND" };
-		const digest = job.execution_metadata?.repo_digest ?? null;
-		if (!digest) return { status: "PENDING", jobStatus: job.status };
-
-		const repoUrl =
-			typeof job.config_snapshot?.repo_url === "string" ? job.config_snapshot.repo_url : "";
-		const ref =
-			typeof job.config_snapshot?.ref === "string" ? job.config_snapshot.ref : undefined;
-		const inferred = await inferStack(digest);
-		void recordAiUsage({
-			orgId: scanActor.orgId,
-			userId: scanActor.userId,
-			kind: "scan",
-			credits: 0,
-			source: "included",
-			refId: jobId,
-			model: inferred.model,
-			inputTokens: inferred.inputTokens,
-			outputTokens: inferred.outputTokens,
-			cachedInputTokens: inferred.cachedInputTokens,
-		}).catch(meteringFailed(scanActor.orgId));
-		inputs.push({ stack: inferred.stack, repoUrl, ref, services: digest.services });
-	}
-
-	const identities = await getVerifiedCloudIdentities();
-	if (identities.length === 0) return { status: "NEEDS_SETUP", needsIdentity: true };
-	const identity = identities[0];
-	const provider = toSlug(identity.provider);
-	const proposedProject = mergeScansToFormData(inputs, {
-		identityId: identity.id,
-		provider,
-	});
-
-	return {
-		status: "READY",
-		// The first repo's stack heads the display; the merged project carries them all.
-		proposal: { stack: inputs[0].stack, proposedProject, provider, identityId: identity.id },
-	};
+	return readLegacyScanProposal(jobIds);
 }
