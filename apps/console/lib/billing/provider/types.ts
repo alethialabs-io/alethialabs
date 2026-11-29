@@ -107,6 +107,11 @@ export type PurchaseStart =
 			environment: "sandbox" | "live";
 			/** The customer/address/business the transaction was created for — server-side only. */
 			customer?: PurchaseCustomerRefs;
+			/**
+			 * The non-catalog price Paddle created for a deferred-start Pro line (#8019) — server-side
+			 * only. The caller records it on the order, which is what lets the webhook accept that line.
+			 */
+			deferredPriceId?: string;
 	  }
 	| { kind: "redirect"; url: string }
 	| { kind: "client_secret"; clientSecret: string };
@@ -212,6 +217,14 @@ export interface SubscriptionUpsertedEvent extends NormalizedEventBase {
 	addressId?: string | null;
 	/** The transaction that created the subscription, when the event says (Paddle: `subscription.created`). */
 	transactionId?: string | null;
+	/**
+	 * Set when the plan was recognised from a deferred-start line (Paddle #8019: a non-catalog price
+	 * marked as a copy of the configured Pro price) rather than a configured price id: that price's id.
+	 * `applyBillingEvent` applies such an event only for the order of ours that created that price.
+	 */
+	deferredPriceId?: string | null;
+	/** The subscription's custom_data, validated and still untrusted — read only to cross-check an order. */
+	customData?: PaddleTransactionCustomData | null;
 }
 
 /** A subscription ended for good. */
@@ -249,6 +262,8 @@ export interface TransactionCompletedEvent extends NormalizedEventBase {
 	customerId: string | null;
 	/** What was bought, when the transaction was one we created (custom_data). */
 	item: PurchaseItem | null;
+	/** As on {@link SubscriptionUpsertedEvent.deferredPriceId}: set when `item` came from a deferred-start line. */
+	deferredPriceId?: string | null;
 	total: Money;
 	tax: Money;
 	billingPeriodStart: Date | null;

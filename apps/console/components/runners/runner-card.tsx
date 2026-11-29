@@ -23,7 +23,6 @@ import {
 	type RunnerRow,
 } from "@/components/runners/runner-actions";
 import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
-import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
 import { formatMinutes, formatRelative } from "@repo/format";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { globalHref } from "@/lib/routing";
@@ -46,18 +45,6 @@ function displayStatus(runner: RunnerRow): string {
 	if (busy === "UPDATE_RUNNER") return "UPDATING";
 	if (busy === "DESTROY_RUNNER") return "DESTROYING";
 	return runner.status ?? "OFFLINE";
-}
-
-/**
- * The status of a self-run runner in an org whose gifted plan ended (#8089, gift-design SPEC §4):
- * it finishes the job it is running and takes no new one. `pending` while it has a job, `disabled`
- * after. Managed runners are Alethia's and keep their own status.
- */
-function readOnlyStatus(runner: RunnerRow): { status: string; label: string } | null {
-	if (runner.operator === "managed") return null;
-	return runner.active_job
-		? { status: "pending", label: NOTICE.runnerFinishing }
-		: { status: "disabled", label: NOTICE.runnerNoNewJobs };
 }
 
 /**
@@ -92,7 +79,6 @@ export function RunnerCard({
 	initialAssignments?: AssignedValue[];
 	readOnly?: boolean;
 }) {
-	const lapsedStatus = readOnly ? readOnlyStatus(runner) : null;
 	const orgSlug = useActiveOrgSlug();
 	const isManaged = runner.operator === "managed";
 	const OperatorIcon = isManaged ? Cloud : Server;
@@ -119,11 +105,8 @@ export function RunnerCard({
 						)}
 					</div>
 					<div className="mt-1 flex min-w-0 items-center gap-1.5">
-						{lapsedStatus ? (
-							<StatusBadge status={lapsedStatus.status} label={lapsedStatus.label} className="text-ui-2xs" />
-						) : (
-							<StatusBadge status={displayStatus(runner)} className="text-ui-2xs" />
-						)}
+						{/* A lapsed org's runner keeps its real status: it still plans and tears down (#8143). */}
+						<StatusBadge status={displayStatus(runner)} className="text-ui-2xs" />
 						{instanceId && (
 							<span className="truncate font-mono text-ui-2xs text-muted-foreground">· {instanceId}</span>
 						)}

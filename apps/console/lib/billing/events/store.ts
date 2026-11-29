@@ -29,6 +29,41 @@ const rowColumns = {
 
 /** The Postgres store. */
 export const postgresBillingEventStore: BillingEventStore = {
+	/** The org's Paddle order holding the deferred-start price id (the column is unique). */
+	async deferredPriceOrder(orgId, priceId) {
+		const [row] = await getServiceDb()
+			.select({
+				orderId: commerceOrder.id,
+				placedByUserId: commerceOrder.placedByUserId,
+				transactionId: commerceOrder.paddleTransactionId,
+				subscriptionId: commerceOrder.paddleSubscriptionId,
+			})
+			.from(commerceOrder)
+			.where(
+				and(
+					eq(commerceOrder.organizationId, orgId),
+					eq(commerceOrder.provider, "paddle"),
+					eq(commerceOrder.paddleDeferredPriceId, priceId),
+				),
+			)
+			.limit(1);
+		return row ?? null;
+	},
+
+	/** Links the subscription to the order while it names none (first writer wins). */
+	async linkOrderSubscription(orderId, subscriptionId) {
+		await getServiceDb()
+			.update(commerceOrder)
+			.set({ paddleSubscriptionId: subscriptionId, updatedAt: new Date() })
+			.where(
+				and(
+					eq(commerceOrder.id, orderId),
+					eq(commerceOrder.provider, "paddle"),
+					isNull(commerceOrder.paddleSubscriptionId),
+				),
+			);
+	},
+
 	/** Whether the organization exists. */
 	async orgExists(orgId) {
 		const [row] = await getServiceDb()

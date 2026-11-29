@@ -20,6 +20,14 @@
 //              subscription event or a subscription's transaction is redelivered (the checkout's
 //              transaction may simply not be mirrored yet), anything else is refused. custom_data
 //              naming a different org than the row is refused and alerted.
+//   Deferred   A plan recognised from a deferred-start line (Paddle #8019: a non-catalog copy of the
+//              Pro price, `deferredPriceId` on the event) applies only for the order our checkout
+//              recorded that price on (`commerce_order.paddle_deferred_price_id`), in the resolved
+//              org: the event's transaction must be that order's checkout transaction, or its
+//              subscription the order's subscription. The checkout transaction's first event naming a
+//              subscription links it to the order. Where the event's custom_data names an order, a
+//              user or a kind, they must be that order's. Anything else is refused and logged by ids,
+//              because such a price stays usable by id in a new transaction until it is archived.
 //   Watermark  Each subscription slot keeps the provider's `occurred_at` of the newest event applied.
 //              An older event is refused, so redelivery or out-of-order arrival never regresses the
 //              row; a same-instant tie goes to the later lifecycle stage (none < live < canceled).
@@ -98,8 +106,22 @@ export interface ProviderRefs {
 	customerId: string | null;
 }
 
+/** The order our checkout recorded a deferred-start price on (see "Deferred" in the header). */
+export interface DeferredPriceOrder {
+	orderId: string;
+	placedByUserId: string;
+	/** The checkout transaction the order opened; null when it was never attached. */
+	transactionId: string | null;
+	/** The subscription that transaction created, once an event has linked it. */
+	subscriptionId: string | null;
+}
+
 /** The persistence `applyBillingEvent` writes through. Every method is the service role's. */
 export interface BillingEventStore {
+	/** The org's Paddle order that recorded this deferred-start price id, or null when none did. */
+	deferredPriceOrder(orgId: string, priceId: string): Promise<DeferredPriceOrder | null>;
+	/** Links the subscription to the order, only while the order names none yet. */
+	linkOrderSubscription(orderId: string, subscriptionId: string): Promise<void>;
 	/** Whether an organization with this id exists. */
 	orgExists(orgId: string): Promise<boolean>;
 	/** The org whose row names this provider subscription in either slot, or null. */
@@ -311,6 +333,75 @@ export function decideSubscriptionCanceled(
 	};
 }
 
+/** Whether a deferred-start line may apply, and whether its subscription is to be linked to the order. */
+export type DeferredLineVerdict =
+	| { accept: true; linkSubscription: string | null }
+	| { accept: false; reason: string; retry: boolean };
+
+/**
+ * Decides a deferred-start line against the order that recorded its price (pure; see "Deferred" in
+ * the header). `order` is the resolved org's order for the price, or null. `retry` marks the one case
+ * that can still become acceptable: the order's subscription is not linked yet and the event names no
+ * transaction to link it by (a subscription event that arrived before `subscription.created`).
+ */
+export function decideDeferredLine(
+	order: DeferredPriceOrder | null,
+	refs: { transactionId: string | null; subscriptionId: string | null },
+	claim: PaddleTransactionCustomData | null,
+): DeferredLineVerdict {
+	if (!order) return { accept: false, reason: "no order of this organization recorded the price", retry: false };
+	if (claim) {
+		if (claim.kind !== "plan") return { accept: false, reason: "custom_data names another kind", retry: false };
+		if (claim.commerceOrderId && claim.commerceOrderId !== order.orderId) {
+			return { accept: false, reason: "custom_data names another order", retry: false };
+		}
+		if (claim.userId && claim.userId !== order.placedByUserId) {
+			return { accept: false, reason: "custom_data names another user", retry: false };
+		}
+	}
+	if (order.subscriptionId) {
+		return refs.subscriptionId === order.subscriptionId
+			? { accept: true, linkSubscription: null }
+			: { accept: false, reason: "the order's price belongs to another subscription", retry: false };
+	}
+	if (refs.transactionId) {
+		return order.transactionId !== null && refs.transactionId === order.transactionId
+			? { accept: true, linkSubscription: refs.subscriptionId }
+			: { accept: false, reason: "not the order's checkout transaction", retry: false };
+	}
+	return { accept: false, reason: "the order's subscription is not linked yet", retry: true };
+}
+
+/**
+ * Checks a deferred-start line for `orgId` and links the order's subscription when the verdict says
+ * so. Logs a refusal by ids only.
+ */
+async function checkDeferredLine(
+	event: SubscriptionUpsertedEvent | TransactionCompletedEvent,
+	orgId: string,
+	priceId: string,
+	refs: { transactionId: string | null; subscriptionId: string | null },
+	claim: PaddleTransactionCustomData | null,
+	deps: ApplyDeps,
+): Promise<DeferredLineVerdict> {
+	const order = await deps.store.deferredPriceOrder(orgId, priceId);
+	const verdict = decideDeferredLine(order, refs, claim);
+	if (verdict.accept) {
+		if (order && verdict.linkSubscription) await deps.store.linkOrderSubscription(order.orderId, verdict.linkSubscription);
+		return verdict;
+	}
+	deps.warn("[paddle] deferred-start line not applied", {
+		event_id: event.eventId,
+		org_id: orgId,
+		price_id: priceId,
+		transaction_id: refs.transactionId,
+		subscription_id: refs.subscriptionId,
+		order_id: order?.orderId ?? null,
+		reason: verdict.reason,
+	});
+	return verdict;
+}
+
 /** Why an event's org could not be resolved. */
 type UnresolvedReason = "mismatch" | "unknown_org" | "no_org" | "unrecorded_org";
 
@@ -366,6 +457,26 @@ async function applyUpsert(event: SubscriptionUpsertedEvent, deps: ApplyDeps): P
 		return { outcome: "refused", reason: resolved.reason };
 	}
 	const orgId = resolved.orgId;
+	if (event.deferredPriceId) {
+		const verdict = await checkDeferredLine(
+			event,
+			orgId,
+			event.deferredPriceId,
+			{ transactionId: event.transactionId ?? null, subscriptionId: event.subscriptionId },
+			event.customData ?? null,
+			deps,
+		);
+		if (!verdict.accept) {
+			if (verdict.retry && LIVE.has(event.status)) {
+				// `subscription.created` (which names the checkout transaction) links the order; a
+				// later-stage event that overtook it waits for that, within Paddle's retry schedule.
+				throw new RetryableBillingEventError(
+					`subscription ${event.subscriptionId}: its deferred-start order is not linked yet`,
+				);
+			}
+			return { outcome: "refused", reason: `deferred-start line: ${verdict.reason}` };
+		}
+	}
 	const businessOwner = event.businessId ? await deps.store.businessOwner(event.businessId) : null;
 	const decision = await deps.store.withLockedRow(orgId, async (row, write) => {
 		const d = decideSubscriptionUpsert(row, event, businessOwner, orgId);
@@ -455,6 +566,18 @@ async function applyTransaction(
 	});
 	if (event.kind === "transaction_payment_failed") {
 		deps.warn("[paddle] payment failed", { event_id: event.eventId, transaction_id: event.transactionId, org_id: orgId });
+	}
+	if (event.kind === "transaction_completed" && event.deferredPriceId) {
+		// The mirror records the money either way; the line itself grants nothing here, and an
+		// accepted checkout transaction links its subscription to the order.
+		await checkDeferredLine(
+			event,
+			orgId,
+			event.deferredPriceId,
+			{ transactionId: event.transactionId, subscriptionId: event.subscriptionId },
+			event.transaction.customData,
+			deps,
+		);
 	}
 	if (event.kind === "transaction_completed" && event.item?.kind === "credit_pack") {
 		await grantPack(event, orgId, deps);

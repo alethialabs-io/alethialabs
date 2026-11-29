@@ -68,6 +68,7 @@ vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
 import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
 import { resolveMcpActor } from "@/lib/ai/mcp/actor";
+import { GEMINI_FUNCTION_NAME, strictClientViolations } from "@/lib/ai/mcp/portable-schema";
 import { MCP_SERVER_INSTRUCTIONS } from "@/lib/ai/mcp/server";
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
 import type { Actor } from "@/lib/authz/types";
@@ -391,6 +392,59 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 		const res = await postToRoute(body, { "mcp-method": "tools/list" });
 		expect(res.status).toBeGreaterThanOrEqual(400);
 		expect(rpcResponse.parse(await res.json()).error).toBeDefined();
+	});
+});
+
+describe("remote route — every listed schema is portable to a strict client (Gemini, #8148)", () => {
+	const jsonSchema = z.record(z.string(), z.unknown());
+	const schemasOfTool = z
+		.object({ name: z.string(), inputSchema: jsonSchema, outputSchema: jsonSchema.optional() })
+		.loose();
+
+	/** Every tool the route lists at `version`, read from the wire. */
+	async function listedTools(version: string) {
+		if (version === MODERN) {
+			const { rpc } = await modernExchange(20, "tools/list");
+			return z.object({ tools: z.array(schemasOfTool) }).loose().parse(rpc.result).tools;
+		}
+		const res = await postToRoute({ jsonrpc: "2.0", id: 20, method: "tools/list" }, { "mcp-protocol-version": version });
+		const rpc = rpcResponse.parse(parseSseOrJson(await res.text()));
+		return z.object({ tools: z.array(schemasOfTool) }).loose().parse(rpc.result).tools;
+	}
+
+	it.each([MODERN, "2025-11-25"])("at %s: no input or output schema has a $ref loop of required fields", async (version) => {
+		resolveTo(FULL_ACTOR);
+		const tools = await listedTools(version);
+		expect(tools).toHaveLength(19);
+		const found = tools.flatMap((tool) => [
+			...strictClientViolations(tool.inputSchema, "input").map((v) => `${tool.name} inputSchema ${v.at}: ${v.message}`),
+			...(tool.outputSchema ? strictClientViolations(tool.outputSchema, "output") : []).map(
+				(v) => `${tool.name} outputSchema ${v.at}: ${v.message}`,
+			),
+		]);
+		expect(found).toEqual([]);
+	});
+
+	it("every tool name is one the Gemini API accepts as a function name", async () => {
+		resolveTo(FULL_ACTOR);
+		const names = (await listedTools(MODERN)).map((tool) => tool.name);
+		expect(names.filter((name) => !GEMINI_FUNCTION_NAME.test(name))).toEqual([]);
+	});
+
+	it("the free-form design is still advertised as an object, and still validated as one", async () => {
+		resolveTo(FULL_ACTOR);
+		const validate = (await listedTools(MODERN)).find((tool) => tool.name === "validate_design");
+		expect(validate?.inputSchema.properties).toMatchObject({ design: { type: "object" } });
+
+		const nested = await modernExchange(21, "tools/call", {
+			name: "validate_design",
+			arguments: { design: { a: [1, "two", null, { b: { c: true } }] } },
+		});
+		expect(callResult.parse(nested.rpc.result).isError).not.toBe(true);
+
+		const notAnObject = await modernExchange(22, "tools/call", { name: "validate_design", arguments: { design: [1, 2] } });
+		const refused = notAnObject.rpc.error !== undefined || callResult.parse(notAnObject.rpc.result).isError === true;
+		expect(refused).toBe(true);
 	});
 });
 

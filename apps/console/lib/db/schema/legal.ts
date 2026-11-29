@@ -28,6 +28,7 @@ import {
 	pgTable,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
 import type {
@@ -203,6 +204,12 @@ export const commerceOrder = pgTable(
 		/** Paddle linkage: the checkout transaction, and the subscription it created (if any). */
 		paddleTransactionId: text(),
 		paddleSubscriptionId: text(),
+		/**
+		 * The non-catalog price the checkout created for a deferred-start Pro line (#8019), when the
+		 * order sold one. The webhook accepts a line on that price only for this order's transaction or
+		 * subscription (lib/billing/events/apply.ts, "Deferred"). Unique: Paddle creates one per transaction.
+		 */
+		paddleDeferredPriceId: text(),
 
 		placedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
@@ -213,6 +220,9 @@ export const commerceOrder = pgTable(
 		index("commerce_order_state_idx").on(t.state),
 		index("commerce_order_subscription_idx").on(t.stripeSubscriptionId),
 		index("commerce_order_paddle_subscription_idx").on(t.paddleSubscriptionId),
+		uniqueIndex("commerce_order_paddle_deferred_price_idx")
+			.on(t.paddleDeferredPriceId)
+			.where(sql`paddle_deferred_price_id IS NOT NULL`),
 		check(
 			"commerce_order_provider_known",
 			sql.raw(`provider IN (${billingProviderSqlList()})`),
@@ -224,7 +234,7 @@ export const commerceOrder = pgTable(
 		),
 		check(
 			"commerce_order_paddle_ids_are_paddle",
-			sql`(paddle_transaction_id IS NULL AND paddle_subscription_id IS NULL) OR provider = 'paddle'`,
+			sql`(paddle_transaction_id IS NULL AND paddle_subscription_id IS NULL AND paddle_deferred_price_id IS NULL) OR provider = 'paddle'`,
 		),
 	],
 );

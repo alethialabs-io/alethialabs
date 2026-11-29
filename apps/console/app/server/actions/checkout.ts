@@ -354,7 +354,7 @@ async function startPaddleCheckout(
 		await cancelUnopenedOrder(orderId);
 		throw new Error(`The Paddle adapter answered a ${start.kind} start.`);
 	}
-	await attachPaddleTransaction(orderId, start.transactionId);
+	await attachPaddleTransaction(orderId, start.transactionId, start.deferredPriceId ?? null);
 	if (start.customer) await rememberPaddleCustomer(actor.orgId, start.customer);
 	return {
 		provider: "paddle",
@@ -465,14 +465,16 @@ export async function resumeSubscriptionPlan(raw: z.input<typeof noInput>): Prom
 }
 
 /**
- * The refusal for an upgrade or a seat increase on a Paddle subscription still in trial — a kept-Pro
- * subscription is until the gift ends (lib/billing/paddle/subscriptions.ts). The date is the trial's
- * end in UTC, the zone the gift's end is kept in.
+ * The refusal for a change Paddle does not make on a subscription still in trial — a kept-Pro
+ * subscription is until the gift ends (lib/billing/paddle/subscriptions.ts): an upgrade or more
+ * seats, or another plan or tier (an item swap). The date is the trial's end in UTC, the zone the
+ * gift's end is kept in.
  */
-function trialUpgradeRefusalMessage(trialEndsAt: Date | null): string {
-	return trialEndsAt
-		? `You can upgrade or add seats after your gift ends on ${formatDate(trialEndsAt, "date", "UTC")}.`
-		: "You can upgrade or add seats after your gift ends.";
+function trialUpgradeRefusalMessage(err: PaddleTrialUpgradeRefused): string {
+	const on = err.trialEndsAt ? ` on ${formatDate(err.trialEndsAt, "date", "UTC")}` : "";
+	return err.change === "upgrade"
+		? `You can upgrade or add seats after your gift ends${on}.`
+		: `You can change this after your gift ends${on}.`;
 }
 
 /**
@@ -480,8 +482,8 @@ function trialUpgradeRefusalMessage(trialEndsAt: Date | null): string {
  * a purchase. Paddle prorates an upgrade immediately and a downgrade at the next renewal
  * (lib/billing/paddle/subscriptions.ts); Stripe prorates with `create_prorations`
  * (`changeSubscriptionPlan`, app/server/actions/billing.ts). On either provider, while the
- * subscription is in trial an upgrade or more seats is refused with the trial's end date, and a
- * downgrade or fewer seats goes through unbilled.
+ * subscription is in trial an upgrade or more seats is refused with the trial's end date. On Paddle
+ * only fewer seats go through in trial, unbilled: another plan or tier is refused until it ends.
  */
 export async function changeSubscriptionPlanTo(
 	raw: z.input<typeof changePlanInput>,
@@ -515,7 +517,7 @@ export async function changeSubscriptionPlanTo(
 				)
 				.catch((err: unknown) => {
 					if (err instanceof PaddleTrialUpgradeRefused) {
-						throw new ActionRefusal("conflict", trialUpgradeRefusalMessage(err.trialEndsAt));
+						throw new ActionRefusal("conflict", trialUpgradeRefusalMessage(err));
 					}
 					throw err;
 				});

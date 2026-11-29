@@ -1,0 +1,4 @@
+ALTER TABLE "commerce_order" DROP CONSTRAINT "commerce_order_paddle_ids_are_paddle";--> statement-breakpoint
+ALTER TABLE "commerce_order" ADD COLUMN "paddle_deferred_price_id" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "commerce_order_paddle_deferred_price_idx" ON "commerce_order" USING btree ("paddle_deferred_price_id") WHERE paddle_deferred_price_id IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "commerce_order" ADD CONSTRAINT "commerce_order_paddle_ids_are_paddle" CHECK ((paddle_transaction_id IS NULL AND paddle_subscription_id IS NULL AND paddle_deferred_price_id IS NULL) OR provider = 'paddle');
