@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// #8061: the console's handle on the invoice document port. With nothing registered every caller
+// gets the community default, which issues nothing, pages nothing and never throws; a registered
+// hosted implementation replaces it, and unregistering brings the default back.
+
+import {
+	HOSTED_CORE_VERSION,
+	type InvoiceDocumentPort,
+	isCompatibleHostedCore,
+	NOT_ISSUED_HERE,
+	type PaidInvoiceSource,
+} from "@alethia/billing-api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	communityInvoiceDocuments,
+	getInvoiceDocuments,
+	registerInvoiceDocuments,
+} from "@/lib/billing/invoice-documents";
+
+const PAID: PaidInvoiceSource = {
+	provider: "stripe",
+	providerInvoiceId: "in_123",
+	organizationId: "org_1",
+	paidAt: new Date("2026-11-29T10:00:00Z"),
+	currency: "eur",
+	totalMinor: 4900,
+	raw: {},
+};
+
+afterEach(() => registerInvoiceDocuments(null));
+
+describe("getInvoiceDocuments", () => {
+	it("returns the community default when nothing is registered", () => {
+		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+	});
+
+	it("returns the registered port, and the default again once it is unregistered", () => {
+		const hosted: InvoiceDocumentPort = {
+			issueForPaidInvoice: vi.fn(),
+			issueForRefund: vi.fn(),
+			issuedFor: vi.fn(),
+			sweep: vi.fn(),
+		};
+		registerInvoiceDocuments(hosted);
+		expect(getInvoiceDocuments()).toBe(hosted);
+		registerInvoiceDocuments(null);
+		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+	});
+});
+
+describe("the community default", () => {
+	it("issues no document for a paid invoice, with no deadline to page about", async () => {
+		const outcome = await getInvoiceDocuments().issueForPaidInvoice(PAID);
+		expect(outcome).toMatchObject({ ok: false, reason: NOT_ISSUED_HERE, dueBy: null });
+	});
+
+	it("issues no credit note and has no issued document", async () => {
+		const port = getInvoiceDocuments();
+		await expect(port.issueForRefund({ providerChargeId: "ch_1", raw: {} })).resolves.toBeUndefined();
+		await expect(port.issuedFor("in_123")).resolves.toBeNull();
+	});
+
+	it("sweeps nothing", async () => {
+		await expect(getInvoiceDocuments().sweep(new Date())).resolves.toEqual({ retried: 0, paged: 0 });
+	});
+});
+
+describe("isCompatibleHostedCore", () => {
+	it("accepts only the core version the package was built against", () => {
+		expect(isCompatibleHostedCore({ version: HOSTED_CORE_VERSION })).toBe(true);
+		expect(isCompatibleHostedCore({ version: HOSTED_CORE_VERSION + 1 })).toBe(false);
+	});
+});

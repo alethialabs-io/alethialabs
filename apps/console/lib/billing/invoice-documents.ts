@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The console's one handle on the invoice document capability (`InvoiceDocumentPort` in
+// @alethia/billing-api). A hosted package registers its implementation here; until one does,
+// every caller gets the community default, which issues nothing. That default is the complete
+// behaviour of a self-managed instance, not a degraded one: its customers are shown the payment
+// provider's own invoice, and nothing about a document it never issued is worth an operator page.
+//
+// No call site reads this yet (#7972, design PR 2): the in-tree фактура issuer still runs behind
+// its own `issuesFacturi()` gate, and moving the four callers onto the port is the next step.
+
+import {
+	type InvoiceDocumentPort,
+	type IssueOutcome,
+	NOT_ISSUED_HERE,
+	type SweepResult,
+} from "@alethia/billing-api";
+
+/** The community default: no document is issued on this instance, and nothing is paged. */
+export const communityInvoiceDocuments: InvoiceDocumentPort = {
+	/** Answers that this instance issues no document, with no deadline and no alert. */
+	async issueForPaidInvoice(): Promise<IssueOutcome> {
+		return {
+			ok: false,
+			reason: NOT_ISSUED_HERE,
+			detail: "this instance issues no invoice documents; the payment provider's invoice is the document",
+			dueBy: null,
+		};
+	},
+	/** Issues no credit note. */
+	async issueForRefund(): Promise<void> {},
+	/** There is never an issued document to return. */
+	async issuedFor() {
+		return null;
+	},
+	/** Nothing to retry and nothing to page. */
+	async sweep(): Promise<SweepResult> {
+		return { retried: 0, paged: 0 };
+	},
+};
+
+let registered: InvoiceDocumentPort | null = null;
+
+/**
+ * Installs the hosted implementation of the port, replacing any earlier one. Passing null
+ * uninstalls it, so the community default answers again.
+ */
+export function registerInvoiceDocuments(port: InvoiceDocumentPort | null): void {
+	registered = port;
+}
+
+/** The registered invoice document port, or the community default when none is registered. */
+export function getInvoiceDocuments(): InvoiceDocumentPort {
+	return registered ?? communityInvoiceDocuments;
+}
