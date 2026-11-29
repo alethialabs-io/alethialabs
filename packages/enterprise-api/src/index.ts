@@ -272,7 +272,95 @@ export type PortResult<T> =
   | { ok: true; value: T }
   | { ok: false; refusal: PortRefusal };
 
-// ── The single sign-on port ──────────────────────────────────────────────────────────────────
+// ── The custom roles port ────────────────────────────────────────────────────────────────────
+//
+// Authoring an organization's custom roles: creating, rewriting and deleting them. That is the
+// paid capability. Evaluating a role — what a grant of an existing custom role confers — is not
+// part of this port: the permission registry, the built-in roles, the policy decision point and
+// the role tables are the Community application's, and a role that exists keeps working whatever
+// the organization's plan.
+
+/**
+ * Every operation of {@link CustomRolesPort}, as data. An implementation and its tests enumerate
+ * this list, so an operation added to the port without a gate, or without a test case, is visible.
+ */
+export const CUSTOM_ROLES_PORT_OPERATIONS = [
+  "create",
+  "update",
+  "delete",
+] as const satisfies readonly (keyof CustomRolesPort)[];
+
+/** One operation name of {@link CustomRolesPort}. */
+export type CustomRolesPortOperation =
+  (typeof CUSTOM_ROLES_PORT_OPERATIONS)[number];
+
+/** What the caller gives every {@link CustomRolesPort} operation that writes permission keys. */
+export interface CustomRolesPortContext {
+  /**
+   * Every permission key the application's registry defines. A key outside this set is dropped
+   * before anything is stored, so it never reaches the database.
+   */
+  knownPermissionKeys: ReadonlySet<string>;
+  /**
+   * The privilege ceiling: resolves when the acting user may confer every key in `keys`, and
+   * throws when it may not. The port calls it after the entitlement decision and before any write,
+   * and lets what it throws propagate unchanged.
+   */
+  assertWithinCeiling(keys: readonly string[]): Promise<void>;
+}
+
+/** A new custom role for an organization. */
+export interface CustomRoleCreateInput {
+  organizationId: string;
+  name: string;
+  /** Trimmed by the port; empty or absent is stored as no description. */
+  description?: string;
+  /** As the caller received them; the port keeps only known keys, without duplicates. */
+  permissionKeys: readonly string[];
+}
+
+/** A rewrite of one of an organization's custom roles: its name, description and whole key set. */
+export interface CustomRoleUpdateInput extends CustomRoleCreateInput {
+  roleId: string;
+}
+
+/** One of an organization's custom roles, named by its id. */
+export interface CustomRoleRef {
+  organizationId: string;
+  roleId: string;
+}
+
+/** A custom role as stored. */
+export interface StoredCustomRole {
+  id: string;
+  name: string;
+  description: string | null;
+  permissionKeys: string[];
+}
+
+/**
+ * Custom role administration. Each operation acts for the organization its input names, refuses
+ * unless that organization holds the `customRoles` entitlement, and touches only that
+ * organization's roles that are not built in.
+ */
+export interface CustomRolesPort {
+  create(
+    input: CustomRoleCreateInput,
+    ctx: CustomRolesPortContext,
+  ): Promise<PortResult<StoredCustomRole>>;
+  /** Refuses with `not-found` when the organization has no such custom role. */
+  update(
+    input: CustomRoleUpdateInput,
+    ctx: CustomRolesPortContext,
+  ): Promise<PortResult<StoredCustomRole>>;
+  /**
+   * Deletes the role. Answers its name, or null when the organization had no such custom role,
+   * in which case nothing was deleted.
+   */
+  delete(input: CustomRoleRef): Promise<PortResult<{ name: string | null }>>;
+}
+
+// ── The single sign-on port──────────────────────────────────────────────────────────────────
 
 /**
  * Every operation of {@link SsoPort}, as data. An implementation and its tests enumerate this list,
@@ -411,4 +499,195 @@ export interface SsoPort {
  */
 export interface SsoPortProvider {
   sso?: SsoPort;
+}
+
+// ── The activity export port ─────────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link ActivityExportPort}, as data. An implementation and its tests
+ * enumerate this list, so an operation added to the port without a gate, or without a test case,
+ * is visible.
+ */
+export const ACTIVITY_EXPORT_PORT_OPERATIONS = [
+  "exportCsv",
+] as const satisfies readonly (keyof ActivityExportPort)[];
+
+/** One operation name of {@link ActivityExportPort}. */
+export type ActivityExportPortOperation =
+  (typeof ACTIVITY_EXPORT_PORT_OPERATIONS)[number];
+
+/** One entry of an organization's activity log, as the export reads it. */
+export interface ActivityExportEntry {
+  /** When the event was recorded. */
+  ts: Date;
+  /** The user who acted. */
+  actorId: string;
+  /** That user's email address, or null when the user no longer exists. */
+  actorEmail: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  /** Whether the action was allowed. */
+  decision: boolean;
+  reason: string | null;
+  /** The resource's display name as recorded with the event, or null. */
+  resourceName: string | null;
+}
+
+/**
+ * Reads up to `limit` entries of one organization's activity log, newest first. The activity log
+ * belongs to the caller: the port reads it only through this function, and only for the
+ * organization it has decided is entitled.
+ */
+export type ActivityLogReader = (query: {
+  organizationId: string;
+  limit: number;
+}) => Promise<readonly ActivityExportEntry[]>;
+
+/** What the caller gives every {@link ActivityExportPort} operation. */
+export interface ActivityExportPortContext {
+  readEntries: ActivityLogReader;
+}
+
+/** The organization whose activity log is exported. */
+export interface ActivityExportInput {
+  organizationId: string;
+}
+
+/**
+ * Activity log export. Each operation refuses unless the organization it names holds the
+ * `activityExport` entitlement, and reads nothing when it refuses.
+ */
+export interface ActivityExportPort {
+  /** The organization's activity log as a CSV document: a header row, then one row per entry. */
+  exportCsv(
+    input: ActivityExportInput,
+    ctx: ActivityExportPortContext,
+  ): Promise<PortResult<string>>;
+}
+
+/**
+ * The optional member a registered extension module carries to provide activity log export. A
+ * module without it does not provide the capability.
+ */
+export interface ActivityExportPortProvider {
+  activityExport?: ActivityExportPort;
+}
+
+// ── The advanced alerting port ───────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link AdvancedAlertingPort}, as data. An implementation and its tests
+ * enumerate this list, so an operation added to the port without a gate, or without a test case,
+ * is visible.
+ */
+export const ADVANCED_ALERTING_PORT_OPERATIONS = [
+  "securityEvent",
+  "decision",
+] as const satisfies readonly (keyof AdvancedAlertingPort)[];
+
+/** One operation name of {@link AdvancedAlertingPort}. */
+export type AdvancedAlertingPortOperation =
+  (typeof ADVANCED_ALERTING_PORT_OPERATIONS)[number];
+
+/** How severe an alert is, lowest first. */
+export type AlertSeverityName = "info" | "warning" | "critical";
+
+/**
+ * The fields of one alert event, as the caller's alert pipeline stores and matches them. Every
+ * field except the title is optional.
+ */
+export interface AlertEventFields {
+  title: string;
+  summary?: string;
+  severity?: AlertSeverityName;
+  actor_id?: string;
+  action?: string;
+  resource_type?: string;
+  resource_id?: string;
+  reason?: string;
+  job_id?: string;
+  job_type?: string;
+  project_id?: string;
+  connector_slug?: string;
+  link?: string;
+}
+
+/** One security alert for one organization: its event key and its fields. */
+export interface SecurityAlert {
+  organizationId: string;
+  /** A security event key, `authz.` followed by the event's segments. */
+  eventKey: string;
+  fields: AlertEventFields;
+}
+
+/**
+ * What the caller's alert catalog says about event keys. The catalog belongs to the caller: the
+ * port names and labels events only through these functions.
+ */
+export interface AlertCatalog {
+  /** The event key of an authorization decision on `resourceType` for `action`. */
+  decisionKey(resourceType: string, action: string, allowed: boolean): string;
+  /** Whether `eventKey` is a security event key. */
+  isSecurityKey(eventKey: string): boolean;
+  /** The human label of `eventKey`. */
+  label(eventKey: string): string;
+}
+
+/**
+ * What the caller gives every {@link AdvancedAlertingPort} operation. The alert pipeline (rules,
+ * channels, throttling, dispatch) belongs to the caller; the port reaches it only through
+ * `matches` and `deliver`.
+ */
+export interface AdvancedAlertingPortContext {
+  catalog: AlertCatalog;
+  /**
+   * Whether an enabled rule of the alert's organization would deliver it. Reads only; asked before
+   * the entitlement, so an organization with no rule for the event costs no entitlement read.
+   */
+  matches(alert: SecurityAlert): Promise<boolean>;
+  /** Delivers the alert through the caller's pipeline, and answers how many deliveries it created. */
+  deliver(alert: SecurityAlert): Promise<number>;
+}
+
+/** An authorization decision the policy decision point made, to be raised as a security alert. */
+export interface AuthorizationDecisionInput {
+  organizationId: string;
+  /** The user who asked. */
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string;
+  allowed: boolean;
+}
+
+/** What an operation that delivered answers: how many deliveries it created. */
+export interface SecurityAlertOutcome {
+  deliveries: number;
+}
+
+/**
+ * Security-event alerting. Each operation builds or checks the alert, and when an enabled rule of
+ * the organization would deliver it, refuses unless that organization holds the
+ * `advancedAlerting` entitlement. It delivers nothing when it refuses.
+ */
+export interface AdvancedAlertingPort {
+  /** Raises a security event a surface of the caller produced, for example a grant change. */
+  securityEvent(
+    input: SecurityAlert,
+    ctx: AdvancedAlertingPortContext,
+  ): Promise<PortResult<SecurityAlertOutcome>>;
+  /** Builds the security alert of an authorization decision and raises it. */
+  decision(
+    input: AuthorizationDecisionInput,
+    ctx: AdvancedAlertingPortContext,
+  ): Promise<PortResult<SecurityAlertOutcome>>;
+}
+
+/**
+ * The optional member a registered extension module carries to provide security-event alerting.
+ * A module without it does not provide the capability.
+ */
+export interface AdvancedAlertingPortProvider {
+  advancedAlerting?: AdvancedAlertingPort;
 }

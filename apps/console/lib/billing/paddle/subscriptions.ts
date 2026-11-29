@@ -17,6 +17,9 @@
 //     #8034) is `do_not_bill`, whatever the direction. Paddle accepts no other mode while a
 //     subscription is in trial (developer.paddle.com/build/subscriptions/update-trials): the items
 //     change now and nothing is charged, and the first charge after the trial is at the new items.
+//     So only a change that LOWERS the bill (or keeps it) is made in trial: an upgrade or more seats
+//     would be served free until the trial ends, and is refused with {@link PaddleTrialUpgradeRefused}
+//     until then. A kept-Pro trial ends when the gift does.
 
 import { type Money, money } from "@repo/format";
 import type { SupportedCurrency } from "@repo/plan-catalog";
@@ -94,10 +97,16 @@ const TIER_RANK: { readonly [T in PaidAiTier]: number } = { ai_plus: 1, ai_max: 
 /** One subscription line as the proration rule reads it. */
 export type ProrationSide = { rank: number; quantity: number };
 
+/** Whether a change from `current` to `next` raises the bill: a higher rank, or the same rank with more seats. */
+export function isUpgrade(current: ProrationSide, next: ProrationSide): boolean {
+	if (next.rank > current.rank) return true;
+	return next.rank === current.rank && next.quantity > current.quantity;
+}
+
 /**
  * The proration mode for a change from `current` to `next` (see the header): a subscription in trial
- * is never billed for the change; otherwise a higher rank, or the same rank with more seats, is an
- * upgrade and is billed now, and anything else is billed at renewal.
+ * is never billed for the change; otherwise an upgrade ({@link isUpgrade}) is billed now, and anything
+ * else is billed at renewal.
  */
 export function prorationModeFor(
 	current: ProrationSide,
@@ -105,9 +114,31 @@ export function prorationModeFor(
 	status?: string,
 ): PaddleProrationMode {
 	if (status === TRIALING) return "do_not_bill";
-	if (next.rank > current.rank) return "prorated_immediately";
-	if (next.rank === current.rank && next.quantity > current.quantity) return "prorated_immediately";
-	return "prorated_next_billing_period";
+	return isUpgrade(current, next) ? "prorated_immediately" : "prorated_next_billing_period";
+}
+
+/**
+ * Thrown instead of changing a subscription in trial when the change is an upgrade or adds seats (see
+ * the header). `trialEndsAt` is when the trial ends — the end of the trial's billing period as Paddle
+ * reports it — or null when Paddle reported no period.
+ */
+export class PaddleTrialUpgradeRefused extends Error {
+	readonly trialEndsAt: Date | null;
+
+	/** Records the subscription and when its trial ends. */
+	constructor(subscriptionId: string, trialEndsAt: Date | null) {
+		super(`Subscription ${subscriptionId} is in trial; an upgrade or more seats waits until the trial ends.`);
+		this.name = "PaddleTrialUpgradeRefused";
+		this.trialEndsAt = trialEndsAt;
+	}
+}
+
+/** The end of a subscription's current billing period, or null when Paddle reported none or an unreadable one. */
+function periodEndOf(sub: PaddleSubscription): Date | null {
+	const end = sub.current_billing_period?.ends_at;
+	if (!end) return null;
+	const at = new Date(end);
+	return Number.isNaN(at.getTime()) ? null : at;
 }
 
 /** The rank and quantity of a purchase item. */
@@ -141,9 +172,10 @@ function priceIdOf(item: PurchaseItem, config: Pick<PaddleConfig, "prices">): st
 
 /**
  * Moves a subscription to `item`, proration per {@link prorationModeFor} (the status read back from
- * Paddle decides the trial case). The current line is read
- * from Paddle (not from our row) and must be one of OUR catalog prices in the same slot — a plan is
- * never swapped onto an AI subscription or the reverse.
+ * Paddle decides the trial case). The current line is read from Paddle (not from our row) and must be
+ * one of OUR catalog prices in the same slot — a plan is never swapped onto an AI subscription or the
+ * reverse. In trial, an upgrade or more seats throws {@link PaddleTrialUpgradeRefused} and nothing is
+ * sent to Paddle.
  */
 export async function changePaddleSubscriptionPlan(
 	client: PaddleClient,
@@ -163,6 +195,9 @@ export async function changePaddleSubscriptionPlan(
 			? { rank: PLAN_RANK[known.plan], quantity: line.quantity }
 			: { rank: TIER_RANK[known.tier], quantity: line.quantity };
 	const next = sideOfItem(item);
+	if (current.status === TRIALING && isUpgrade(currentSide, next)) {
+		throw new PaddleTrialUpgradeRefused(subscriptionId, periodEndOf(current));
+	}
 	const proration = prorationModeFor(currentSide, next, current.status);
 	const subscription = await client.request(
 		{

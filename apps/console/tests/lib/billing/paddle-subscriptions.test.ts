@@ -9,10 +9,13 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { type PaddleClient, type PaddleRequest, parsePaddleData } from "@/lib/billing/paddle/api";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
+import type { PurchaseItem } from "@/lib/billing/provider/types";
 import { createPaddleProvider, paddleManagementUrl } from "@/lib/billing/paddle/provider";
 import {
 	cancelPaddleSubscriptionAtPeriodEnd,
 	changePaddleSubscriptionPlan,
+	isUpgrade,
+	PaddleTrialUpgradeRefused,
 	paddleLivePrices,
 	paddlePortalUrl,
 	prorationModeFor,
@@ -76,6 +79,16 @@ describe("prorationModeFor", () => {
 	});
 });
 
+describe("isUpgrade", () => {
+	it("is a higher rank, or the same rank with more seats", () => {
+		expect(isUpgrade({ rank: 1, quantity: 9 }, { rank: 2, quantity: 1 })).toBe(true);
+		expect(isUpgrade({ rank: 1, quantity: 2 }, { rank: 1, quantity: 3 })).toBe(true);
+		expect(isUpgrade({ rank: 1, quantity: 3 }, { rank: 1, quantity: 3 })).toBe(false);
+		expect(isUpgrade({ rank: 1, quantity: 3 }, { rank: 1, quantity: 2 })).toBe(false);
+		expect(isUpgrade({ rank: 2, quantity: 1 }, { rank: 1, quantity: 9 })).toBe(false);
+	});
+});
+
 describe("changePaddleSubscriptionPlan", () => {
 	it("upgrades AI Plus → AI Max with immediate proration", async () => {
 		const { client, calls } = fakeClient((req) => (req.method === "GET" ? sub(PRICE_AI_PLUS) : sub(PRICE_AI_MAX)));
@@ -101,26 +114,52 @@ describe("changePaddleSubscriptionPlan", () => {
 		});
 	});
 
-	it("sends do_not_bill for an upgrade and a downgrade while the subscription is trialing (#8034's kept Pro)", async () => {
-		const up = fakeClient((req) =>
-			req.method === "GET" ? sub(PRICE_TEAM, 1, null, "trialing") : sub(PRICE_ENTERPRISE, 1, null, "trialing"),
-		);
-		const upgraded = await changePaddleSubscriptionPlan(up.client, "sub_01", { kind: "plan", plan: "enterprise" }, config);
-		expect(upgraded.proration).toBe("do_not_bill");
-		expect(up.calls.at(-1)).toEqual({
-			method: "PATCH",
-			path: "/subscriptions/sub_01",
-			body: { items: [{ price_id: PRICE_ENTERPRISE, quantity: 1 }], proration_billing_mode: "do_not_bill" },
-		});
+	it("sends do_not_bill for a downgrade or fewer seats while the subscription is trialing (#8034's kept Pro)", async () => {
 		const down = fakeClient((req) =>
 			req.method === "GET" ? sub(PRICE_TEAM, 5, null, "trialing") : sub(PRICE_TEAM, 2, null, "trialing"),
 		);
 		const fewer = await changePaddleSubscriptionPlan(down.client, "sub_01", { kind: "plan", plan: "team", seats: 2 }, config);
 		expect(fewer.proration).toBe("do_not_bill");
-		expect(down.calls.at(-1)?.body).toEqual({
-			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
-			proration_billing_mode: "do_not_bill",
+		expect(down.calls.at(-1)).toEqual({
+			method: "PATCH",
+			path: "/subscriptions/sub_01",
+			body: { items: [{ price_id: PRICE_TEAM, quantity: 2 }], proration_billing_mode: "do_not_bill" },
 		});
+		const lower = fakeClient((req) =>
+			req.method === "GET" ? sub(PRICE_ENTERPRISE, 1, null, "trialing") : sub(PRICE_TEAM, 1, null, "trialing"),
+		);
+		const downgraded = await changePaddleSubscriptionPlan(lower.client, "sub_01", { kind: "plan", plan: "team", seats: 1 }, config);
+		expect(downgraded.proration).toBe("do_not_bill");
+		// The same plan at the same seats raises nothing, so it is not refused either.
+		const same = fakeClient(() => sub(PRICE_TEAM, 3, null, "trialing"));
+		await expect(
+			changePaddleSubscriptionPlan(same.client, "sub_01", { kind: "plan", plan: "team", seats: 3 }, config),
+		).resolves.toMatchObject({ proration: "do_not_bill" });
+	});
+
+	it("refuses an upgrade, more seats or a higher AI tier while the subscription is trialing, sending nothing", async () => {
+		const cases: Array<{ price: string; quantity: number; item: PurchaseItem }> = [
+			{ price: PRICE_TEAM, quantity: 1, item: { kind: "plan", plan: "enterprise" } },
+			{ price: PRICE_TEAM, quantity: 2, item: { kind: "plan", plan: "team", seats: 5 } },
+			{ price: PRICE_AI_PLUS, quantity: 1, item: { kind: "ai_tier", tier: "ai_max" } },
+		];
+		for (const { price, quantity, item } of cases) {
+			const { client, calls } = fakeClient(() => sub(price, quantity, null, "trialing"));
+			const err = await changePaddleSubscriptionPlan(client, "sub_01", item, config).catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(PaddleTrialUpgradeRefused);
+			// The trial's end is the end of the period Paddle reports (the fixture's 2026-12-01).
+			expect(err instanceof PaddleTrialUpgradeRefused ? err.trialEndsAt?.toISOString() : null).toBe(
+				"2026-12-01T00:00:00.000Z",
+			);
+			expect(calls.map((c) => c.method)).toEqual(["GET"]);
+		}
+	});
+
+	it("still makes the same upgrade on a subscription that is not trialing", async () => {
+		const { client } = fakeClient((req) => (req.method === "GET" ? sub(PRICE_TEAM, 2) : sub(PRICE_TEAM, 5)));
+		await expect(
+			changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "team", seats: 5 }, config),
+		).resolves.toMatchObject({ proration: "prorated_immediately" });
 	});
 
 	it("never swaps a plan onto an AI subscription", async () => {

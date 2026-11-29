@@ -1,5 +1,11 @@
 # @repo/platform
 
+## 0.6.0
+
+### Minor Changes
+
+- ead8cc6: Adds `@repo/platform/contract` with `enterpriseContractRow()`. It builds an enterprise contract record, and both the admin app's Enterprise flows and the console's contract activation use it, so the two write the same shape (#8081).
+
 ## 0.5.0
 
 ### Minor Changes

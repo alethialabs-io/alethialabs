@@ -133,10 +133,26 @@ describe("base options", () => {
 	it("does not serve the OAuth provider's consent update and delete endpoints over HTTP", () => {
 		// An agent's consent changes only through the console's connect and disconnect flows, which keep
 		// the consent, its grant and the issued tokens together (lib/agents/grants.ts).
-		expect(opts.disabledPaths).toEqual(["/oauth2/update-consent", "/oauth2/delete-consent"]);
+		expect(opts.disabledPaths).toContain("/oauth2/update-consent");
+		expect(opts.disabledPaths).toContain("/oauth2/delete-consent");
 	});
 
-	it("names consent endpoints the real MCP provider plugin actually registers", async () => {
+	it("does not serve the OAuth provider's client-management endpoints over HTTP", () => {
+		// MCP clients register only by Client ID Metadata Document (the cimd() plugin).
+		expect(opts.disabledPaths).toEqual([
+			"/oauth2/update-consent",
+			"/oauth2/delete-consent",
+			"/oauth2/create-client",
+			"/oauth2/get-client",
+			"/oauth2/get-clients",
+			"/oauth2/update-client",
+			"/oauth2/delete-client",
+			"/oauth2/client/rotate-secret",
+			"/oauth2/client/rotate-keys",
+		]);
+	});
+
+	it("names endpoints the real MCP provider plugin actually registers", async () => {
 		// A disabled path that names no endpoint disables nothing: pin the names against the plugin.
 		const real = await vi.importActual<typeof import("@better-auth/mcp")>("@better-auth/mcp");
 		const plugin = real.mcp({
@@ -150,6 +166,31 @@ describe("base options", () => {
 		// Reading a consent stays available.
 		expect(opts.disabledPaths).not.toContain("/oauth2/get-consents");
 		expect(paths).toContain("/oauth2/get-consents");
+	});
+
+	it("configures the MCP provider with no consent bypass of its own (#8082)", () => {
+		// No trusted-client list, no consent reference, no post-login or account-selection hooks: the
+		// only ways past the consent screen are a client marked skip_consent and a covering consent
+		// record (tests/lib/auth/oauth-consent-policy.test.ts). Adding an option here is a decision.
+		const p = findPlugin("mcp");
+		expect(Object.keys(p).sort()).toEqual(["consentPage", "id", "loginPage", "resource", "scopes"]);
+		expect(p.consentPage).toBe("/auth/oauth/consent");
+	});
+
+	it("disables no endpoint of the authorization flow", () => {
+		for (const kept of [
+			"/oauth2/authorize",
+			"/oauth2/token",
+			"/oauth2/continue",
+			"/oauth2/consent",
+			"/oauth2/revoke",
+			"/oauth2/introspect",
+			"/oauth2/userinfo",
+			"/oauth2/public-client",
+			"/oauth2/public-client-prelogin",
+		]) {
+			expect(opts.disabledPaths).not.toContain(kept);
+		}
 	});
 
 	it("ends the plugin chain with nextCookies (must be last to set cookies)", () => {
@@ -396,5 +437,135 @@ describe("databaseHooks.user.create.before (REL-L10 sign-up controls)", () => {
 		const ids = opts.plugins.map((p: { id: string }) => p.id);
 		expect(ids).toContain("captcha");
 		expect(ids.indexOf("captcha")).toBeLessThan(ids.indexOf("nextCookies"));
+	});
+});
+
+describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP provider)", () => {
+	// The option-level tests above pin the list; these drive the real handler so a renamed endpoint or
+	// a disabledPaths matching change cannot leave a path served while the list still reads right.
+	const ORIGIN = "https://app.test";
+	const GETS = new Set(["/oauth2/get-client", "/oauth2/get-clients"]);
+	const KEPT: ReadonlyArray<{ path: string; method: "GET" | "POST" }> = [
+		{ path: "/oauth2/authorize?client_id=unknown", method: "GET" },
+		{ path: "/oauth2/token", method: "POST" },
+		{ path: "/oauth2/continue", method: "POST" },
+		{ path: "/oauth2/consent", method: "POST" },
+		{ path: "/oauth2/revoke", method: "POST" },
+		{ path: "/oauth2/introspect", method: "POST" },
+		{ path: "/oauth2/userinfo", method: "GET" },
+		{ path: "/oauth2/public-client?client_id=unknown", method: "GET" },
+		{ path: "/oauth2/get-consents", method: "GET" },
+	];
+
+	/** Builds a real Better Auth instance with the MCP provider, signs a user in, and returns a caller. */
+	async function signedInCaller(disabledPaths: string[]) {
+		const { betterAuth } = await vi.importActual<typeof import("better-auth")>("better-auth");
+		const { memoryAdapter } =
+			await vi.importActual<typeof import("better-auth/adapters/memory")>(
+				"better-auth/adapters/memory",
+			);
+		const { emailOTP, jwt } =
+			await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
+		const { mcp } = await vi.importActual<typeof import("@better-auth/mcp")>("@better-auth/mcp");
+		const models = [
+			"user",
+			"session",
+			"account",
+			"verification",
+			"jwks",
+			"oauthClient",
+			"oauthConsent",
+			"oauthAccessToken",
+			"oauthRefreshToken",
+			"oauthResource",
+			"oauthClientResource",
+			"oauthClientAssertion",
+		];
+		let lastCode = "";
+		const real = betterAuth({
+			secret: "test-secret-test-secret-test-secret-0123",
+			baseURL: ORIGIN,
+			trustedOrigins: [ORIGIN],
+			database: memoryAdapter(Object.fromEntries(models.map((m) => [m, []]))),
+			rateLimit: { enabled: false },
+			disabledPaths,
+			plugins: [
+				emailOTP({
+					async sendVerificationOTP({ otp }) {
+						lastCode = otp;
+					},
+				}),
+				jwt(),
+				mcp({
+					loginPage: "/login",
+					consentPage: "/auth/oauth/consent",
+					resource: `${ORIGIN}/api/mcp`,
+					scopes: ["openid", "read"],
+				}),
+			],
+		});
+		/** Sends one request to the real handler under /api/auth. */
+		const call = (path: string, method: "GET" | "POST", cookie = "") =>
+			real.handler(
+				new Request(`${ORIGIN}/api/auth${path}`, {
+					method,
+					redirect: "manual",
+					headers: { origin: ORIGIN, "content-type": "application/json", cookie },
+					body: method === "POST" ? "{}" : undefined,
+				}),
+			);
+		const json = (body: object) => ({
+			method: "POST",
+			headers: { origin: ORIGIN, "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		await real.handler(
+			new Request(
+				`${ORIGIN}/api/auth/email-otp/send-verification-otp`,
+				json({ email: "ana@example.com", type: "sign-in" }),
+			),
+		);
+		const signIn = await real.handler(
+			new Request(
+				`${ORIGIN}/api/auth/sign-in/email-otp`,
+				json({ email: "ana@example.com", otp: lastCode }),
+			),
+		);
+		expect(signIn.status).toBe(200);
+		const cookie = signIn.headers
+			.getSetCookie()
+			.map((c) => c.split(";")[0])
+			.join("; ");
+		return (path: string, method: "GET" | "POST") => call(path, method, cookie);
+	}
+
+	it("answers 404 to a signed-in user on every disabled path", async () => {
+		const call = await signedInCaller(opts.disabledPaths);
+		for (const path of opts.disabledPaths) {
+			const res = await call(path, GETS.has(path) ? "GET" : "POST");
+			expect({ path, status: res.status }).toEqual({ path, status: 404 });
+		}
+	});
+
+	it("serves every one of those paths when nothing is disabled, so the 404 comes from the list", async () => {
+		const call = await signedInCaller([]);
+		for (const path of opts.disabledPaths) {
+			const res = await call(path, GETS.has(path) ? "GET" : "POST");
+			expect({ path, notFound: res.status === 404 }).toEqual({ path, notFound: false });
+		}
+	});
+
+	it("keeps the authorization flow, consent, revocation, introspection and the public client lookup", async () => {
+		// Each kept path answers exactly as it does with nothing disabled. (A lookup of an unknown client
+		// answers 404 in both, which is why this compares statuses rather than testing for "not 404".)
+		const disabled = await signedInCaller(opts.disabledPaths);
+		const open = await signedInCaller([]);
+		for (const { path, method } of KEPT) {
+			const got = (await disabled(path, method)).status;
+			const want = (await open(path, method)).status;
+			expect({ path, status: got }).toEqual({ path, status: want });
+		}
+		// The authorization endpoint is reached, not refused: it redirects.
+		expect((await disabled("/oauth2/authorize?client_id=unknown", "GET")).status).toBe(302);
 	});
 });

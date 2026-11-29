@@ -586,7 +586,9 @@ rule_workflow() {
 }
 
 wf_file_for_name() { # <workflow name> — print the file whose `name:` it is (or the name back)
-	local root="${CLAUDE_PROJECT_DIR:-$HOOK_DIR/../..}" f
+	# ALETHIA_APP_DIR first: a copy of this hook outside the app checkout (#7975) reads the app's
+	# workflows. Unset, the resolution is unchanged (#8054).
+	local root="${ALETHIA_APP_DIR:-${CLAUDE_PROJECT_DIR:-$HOOK_DIR/../..}}" f
 	f="$(grep -lE "^name:[[:space:]]*[\"']?$(printf '%s' "$1" | sed 's/[][\.*^$(){}?+|/]/\\&/g')[\"']?[[:space:]]*$" "$root"/.github/workflows/*.yml 2>/dev/null | head -1)"
 	if [ -n "$f" ]; then printf '%s' "${f##*/}"; else printf '%s' "$1"; fi
 }
@@ -954,7 +956,7 @@ STUB
 		local cmd="$1" payload
 		shift
 		payload="$(jq -n --arg c "$cmd" --arg d "$tmp" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
-		printf '%s' "$payload" | env PATH="$tmp/stub:$PATH" HOME="$home" HCLOUD_CONTEXT= HCLOUD_TOKEN= CLAUDE_PROJECT_DIR="$HOOK_ROOT" "$@" \
+		printf '%s' "$payload" | env PATH="$tmp/stub:$PATH" HOME="$home" HCLOUD_CONTEXT= HCLOUD_TOKEN= CLAUDE_PROJECT_DIR="$HOOK_ROOT" ALETHIA_APP_DIR= "$@" \
 			bash "$self" >/dev/null 2>"$tmp/stderr"
 		RC=$?
 	}

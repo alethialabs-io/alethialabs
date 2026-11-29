@@ -391,14 +391,23 @@ $$;
 -- plan subscription, and is on community now. Such an org's runners finish what they are running but
 -- take nothing new beyond Hobby's concurrency (org_over_lapsed_cap below) — the managed pool already
 -- applies the plan cap; this extends it to the org's OWN runners, which are otherwise uncapped.
+--
+-- An Enterprise contract whose grace ran out (lib/enterprise-plan/contract-end.ts, #8083) lapses its org
+-- the same way: a contract activation that has ended, with no activation scheduled or running for it.
 CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT EXISTS (SELECT 1 FROM public.plan_credit c
-                  WHERE c.organization_id = p_org_id
-                    AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
-     AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
-                      WHERE c.organization_id = p_org_id
-                        AND c.mode IN ('granted', 'extended') AND c.ends_at > now())
+  SELECT (
+       (EXISTS (SELECT 1 FROM public.plan_credit c
+                 WHERE c.organization_id = p_org_id
+                   AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
+        AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
+                         WHERE c.organization_id = p_org_id
+                           AND c.mode IN ('granted', 'extended') AND c.ends_at > now()))
+    OR (EXISTS (SELECT 1 FROM public.enterprise_activation e
+                 WHERE e.organization_id = p_org_id AND e.kind = 'contract' AND e.state = 'ended')
+        AND NOT EXISTS (SELECT 1 FROM public.enterprise_activation e
+                         WHERE e.organization_id = p_org_id AND e.state IN ('scheduled', 'active')))
+     )
      AND NOT EXISTS (SELECT 1 FROM public.organization_billing ob
                       WHERE ob.organization_id = p_org_id
                         AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))
@@ -2746,6 +2755,21 @@ ALTER TABLE public.plan_credit_event ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.plan_gift, public.guest_pass, public.guest_pass_redeemer, public.plan_credit, public.plan_credit_event FROM alethia_app';
+  END IF;
+END $$;
+
+-- Enterprise requests (#8079) and activations (#8081): enterprise_lead, enterprise_activation and
+-- enterprise_event. SERVICE-ROLE ONLY, the same idiom as the gift tables above. A lead names a person,
+-- their address and their company, and who at Alethia owns it; an activation carries an org's billing
+-- details, VAT number and order form; an app-role read would let one tenant read another's, and an
+-- app-role write could put Enterprise on an org. Only lib/enterprise-plan/ touches them, through
+-- getServiceDb().
+ALTER TABLE public.enterprise_lead ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.enterprise_activation ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.enterprise_event ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.enterprise_lead, public.enterprise_activation, public.enterprise_event FROM alethia_app';
   END IF;
 END $$;
 

@@ -68,7 +68,9 @@ import {
 } from "@repo/ui/select";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { authClient } from "@/lib/auth/client";
-import { type OrgRole, toOrgRole } from "@/lib/authz/org-access-control";
+import { type OrgRole, toOrgRole, toPdpRole } from "@/lib/authz/org-access-control";
+import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import { BUILT_IN_ROLE_LABELS, roleDisplayName } from "@/lib/authz/registry";
 import { userInitials } from "@/lib/user-display";
 import {
@@ -466,6 +468,20 @@ function StatusCell({ row }: CellContext<MemberRowView, unknown>) {
   return <MemberStatusBadge status={row.original.status} />;
 }
 
+/**
+ * What a member can do in an org whose gifted plan ended (#8089, gift-design SPEC §4): the owner keeps
+ * full access, everyone else can view and change nothing. Nobody is removed. An invitation has none.
+ */
+function AccessCell({ row }: CellContext<MemberRowView, unknown>) {
+  const r = row.original;
+  if (r.kind !== "member") return <span className="text-muted-foreground">—</span>;
+  return toPdpRole(r.role) === "owner" ? (
+    <StatusBadge status="active" label={NOTICE.accessFull} />
+  ) : (
+    <StatusBadge status="disabled" label={NOTICE.accessViewOnly} />
+  );
+}
+
 /** When the member was last active, already formatted by the row builder against the page's `asOf`. */
 function ActivityCell({ row }: CellContext<MemberRowView, unknown>) {
   return (
@@ -573,11 +589,11 @@ function ActionsCell({ row }: CellContext<MemberRowView, unknown>) {
 }
 
 /**
- * The table's columns. They depend on `canManage` ONLY — whether the select and actions columns
- * exist at all — and every `cell` is a module-level component, so the same `canManage` always
- * yields the same component types.
+ * The table's columns. They depend on `canManage` — whether the select and actions columns exist at
+ * all — and on `lapsed`, whether the Access column of an org whose gifted plan ended exists (#8089).
+ * Every `cell` is a module-level component, so the same two answers always yield the same types.
  */
-function membersColumns(canManage: boolean): ColumnDef<MemberRowView>[] {
+function membersColumns(canManage: boolean, lapsed: boolean): ColumnDef<MemberRowView>[] {
   const selectCols: ColumnDef<MemberRowView>[] = canManage
     ? [{ id: "select", header: "", enableSorting: false, cell: SelectCell }]
     : [];
@@ -590,6 +606,7 @@ function membersColumns(canManage: boolean): ColumnDef<MemberRowView>[] {
     { id: "role", header: "Role", enableSorting: false, cell: RoleCell },
     { id: "teams", header: "Teams", enableSorting: false, cell: TeamsCell },
     { accessorKey: "status", header: "Status", cell: StatusCell },
+    ...(lapsed ? [{ id: "access", header: "Access", enableSorting: false, cell: AccessCell }] : []),
     {
       accessorKey: "activity",
       header: "Last active",
@@ -731,6 +748,7 @@ export function MembersTable() {
   // on a known `true` only, so a gate that has not answered renders no management column at all.
   const gate = useMembersGateQuery();
   const canManage = gate.data?.canManage === true;
+  const lapse = gate.data?.lapse ?? null;
 
   // Filter state: the store is the source of truth, the URL mirrors it (shareable views),
   // and the free text is debounced. The role filter is a FACET, not the Radix Select it used
@@ -1012,7 +1030,8 @@ export function MembersTable() {
 
   // Memoized on `canManage` alone, and every `cell` is a module-level component (see STABLE
   // CELLS above): a re-render of this table must never hand DataTable a new cell TYPE.
-  const columns = useMemo(() => membersColumns(canManage), [canManage]);
+  const lapsed = lapse !== null;
+  const columns = useMemo(() => membersColumns(canManage, lapsed), [canManage, lapsed]);
   const resend = useCallback(
     (r: MemberRowView) => {
       const role = toOrgRole(r.role);
@@ -1072,6 +1091,12 @@ export function MembersTable() {
 
   return (
     <div aria-busy={busy}>
+      {/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
+      {lapse !== null && !lapse.viewerReadOnly ? (
+        <div className="mb-4">
+          <ReadOnlyStrip body={NOTICE.readOnlyMembers(lapse.orgName)} canRestore={lapse.canRestore} />
+        </div>
+      ) : null}
       {/* The stat-card strip that used to sit here is gone (banned by CLAUDE.md §6). Every
           figure it carried — seats, active, pending, suspended — is now the Status facet's
           option counts, computed over the same unfiltered rows, so nothing was lost. */}

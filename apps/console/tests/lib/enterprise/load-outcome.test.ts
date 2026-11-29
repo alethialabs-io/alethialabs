@@ -130,3 +130,23 @@ describe("a package only the working directory can see still loads (F049's resol
 		expect(editionState()).toEqual({ kind: "enterprise" });
 	});
 });
+
+describe("the capability ports are read off the registered module", () => {
+	it("answers each port the module carries, and null for one it does not", async () => {
+		const { getActivityExportPort, getSsoPort, registerEnterprise } = await freshEnterprise();
+		const activityExport = { exportCsv: vi.fn() };
+		registerEnterprise({ activityExport });
+		expect(getActivityExportPort()).toBe(activityExport);
+		expect(getSsoPort()).toBeNull();
+
+		registerEnterprise({});
+		expect(getActivityExportPort()).toBeNull();
+	});
+
+	it("answers null in the community edition", async () => {
+		vi.stubEnv("ALETHIA_EDITION", "community");
+		const { getActivityExportPort, getSsoPort } = await freshEnterprise();
+		expect(getActivityExportPort()).toBeNull();
+		expect(getSsoPort()).toBeNull();
+	});
+});

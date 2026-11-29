@@ -1324,6 +1324,20 @@
       "when": 1795882062605,
       "tag": "0188_salty_puff_adder",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1795901466005,
+      "tag": "0189_parched_silver_centurion",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1795903631115,
+      "tag": "0190_perfect_christian_walker",
+      "breakpoints": true
     }
   ]
 }

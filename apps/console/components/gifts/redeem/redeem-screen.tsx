@@ -18,7 +18,9 @@
 // (`createOrgSchema`), the same availability read, and Better Auth's `/organization/create`, whose
 // server hooks (ee/) refuse a reserved or malformed slug and make the creator its owner. Then the new
 // org is made active and redeemed for like any other row. Once created it is kept as a row, so a retry
-// or a refusal never creates a second one.
+// never creates a second one — unless the redemption in the SAME submit that created it is refused:
+// then the new organization is removed again (`discardChooserOrganization`, #8080), which the server
+// does only while it is still empty and this person is its sole owner. A removed row leaves the list.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, LogIn, TriangleAlert } from "lucide-react";
@@ -34,7 +36,7 @@ import { Input } from "@repo/ui/input";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { isOrgSlugAvailable } from "@/app/server/actions/billing";
-import { redeemPlanCode } from "@/app/server/actions/gifts";
+import { discardChooserOrganization, redeemPlanCode } from "@/app/server/actions/gifts";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { ConsentHeading } from "@/components/auth/consent/consent-heading";
 import { createOrgSchema } from "@/components/org/create-org.wizard";
@@ -42,6 +44,7 @@ import { SLUG_TAKEN } from "@/components/org/pending-paid-setup";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import type { RedeemResult } from "@/lib/gifts/redeem";
+import { ORG_CREATE_LIMIT_CODE, ORG_CREATE_LIMIT_MESSAGE } from "@/lib/abuse/org-create-limit-copy";
 import { authClient } from "@/lib/auth/client";
 import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE } from "@/lib/routing";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
@@ -202,6 +205,7 @@ function ChooseFlow({ link, email, choices: listed }: { link: LinkSummary; email
 			email={email}
 			choices={choices}
 			onCreated={setCreated}
+			onDiscarded={() => setCreated(null)}
 			onDone={(choice, result) => setPhase({ kind: "done", choice, result })}
 			onRefused={(reason, choice) => setPhase({ kind: "refused", reason, choice })}
 		/>
@@ -229,12 +233,14 @@ interface ChooserProps {
 	choices: ChoiceView[];
 	/** An organization was created from the chooser's last row. */
 	onCreated: (choice: ChoiceView) => void;
+	/** The organization created from the last row was removed again after a refused redemption. */
+	onDiscarded: () => void;
 	onDone: (choice: ChoiceView, result: Extract<RedeemResult, { ok: true }>) => void;
 	onRefused: (reason: RedeemScreenReason, choice: ChoiceView | undefined) => void;
 }
 
 /** "Where should Pro go?": the person's organizations, with what redeeming does in each. */
-function Chooser({ link, email, choices, onCreated, onDone, onRefused }: ChooserProps) {
+function Chooser({ link, email, choices, onCreated, onDiscarded, onDone, onRefused }: ChooserProps) {
 	const gift = link.kind === "gift";
 	const form = useForm<ChooseValues>({
 		resolver: zodResolver(chooseSchema),
@@ -252,7 +258,8 @@ function Chooser({ link, email, choices, onCreated, onDone, onRefused }: Chooser
 
 	/**
 	 * Creates the new organization the way the create-a-team sheet does (see the header). Null when
-	 * the slug is refused, with the reason on the slug field; throws on anything else.
+	 * the slug is refused (the reason on the slug field) or today's create ceiling is reached (the
+	 * reason on the name field); throws on anything else.
 	 */
 	const createOrg = async (values: ChooseValues): Promise<ChoiceView | null> => {
 		const parsed = createOrgSchema.parse({ name: values.name, slug: values.slug });
@@ -262,6 +269,11 @@ function Chooser({ link, email, choices, onCreated, onDone, onRefused }: Chooser
 		}
 		const { data: org, error } = await authClient.organization.create({ name: parsed.name, slug: parsed.slug });
 		if (error || !org) {
+			// The per-account daily ceiling on creates (#8080): its own sentence, under the name.
+			if (error?.code === ORG_CREATE_LIMIT_CODE) {
+				form.setError("name", { message: ORG_CREATE_LIMIT_MESSAGE });
+				return null;
+			}
 			const failure = createOrgFailure(error, ORG_SLUG_RESERVED_CODE);
 			if (failure === "failed") throw new Error(error?.message ?? "Couldn't create the organization");
 			form.setError("slug", { message: failure === "slug_reserved" ? ORG_SLUG_RESERVED_MESSAGE : SLUG_TAKEN });
@@ -273,16 +285,30 @@ function Chooser({ link, email, choices, onCreated, onDone, onRefused }: Chooser
 		return choice;
 	};
 
+	/**
+	 * Removes the organization this submit created after its redemption was refused. Best effort: the
+	 * server keeps it unless it is still empty and solely this person's, and a failure keeps the row.
+	 */
+	const discardCreated = async (choice: ChoiceView): Promise<void> => {
+		const outcome = await discardChooserOrganization({ orgId: choice.orgId }).catch(() => null);
+		if (outcome?.removed) onDiscarded();
+	};
+
 	/** Makes the chosen org (creating it first, for the last row) the active one and redeems the code for it. */
 	const submit = form.handleSubmit(async (values) => {
 		setFailed(false);
 		try {
-			const choice = values.orgId === NEW_ORG ? await createOrg(values) : choices.find((c) => c.orgId === values.orgId);
+			const createdNow = values.orgId === NEW_ORG;
+			const choice = createdNow ? await createOrg(values) : choices.find((c) => c.orgId === values.orgId);
 			if (!choice || choice.outcome.kind === "blocked") return;
 			await setActiveOrganization(choice.orgId);
 			const result = await redeemPlanCode({ code: link.code });
-			if (result.ok) onDone(choice, result);
-			else onRefused(result.reason, choice);
+			if (result.ok) {
+				onDone(choice, result);
+				return;
+			}
+			if (createdNow) await discardCreated(choice);
+			onRefused(result.reason, choice);
 		} catch {
 			setFailed(true);
 		}

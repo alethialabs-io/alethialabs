@@ -3321,6 +3321,13 @@ jobs:
       - name: Workflow health classifier (skipped is not a failure)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci/workflow-health.mjs --self-test
+      # Every WORKFLOW_HEALTH_SUBSTANTIVE_JOB names a job that exists in its own file (#6244). The
+      # daily report can only call a renamed job `misdeclared` after the rename has shipped; this
+      # refuses the rename in the PR that makes it. Reads the tree, and fails if it finds no
+      # declaration at all, because that would mean the reader went blind.
+      - name: Workflow health declarations name real jobs
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/workflow-health.mjs --check-declarations
       # How much CI this repo ASKS FOR, and how long it waits to get it (#4173). The load-bearing
       # part is which jobs count as "waiting": a job with `needs:` is created when its DEPENDENCY
       # finishes, so it starts at once and its ~0 wait is not evidence about runner availability.
@@ -3665,6 +3672,16 @@ jobs:
           bash .claude/hooks/guard-destroy.sh --mutation-test
           bash .claude/hooks/guard-merge.sh --mutation-test
           bash .claude/hooks/session-cleanup.sh --self-test
+      # The public harness must keep working with the private maintainer half (../harness, #7975)
+      # ABSENT, which is every fork and every CI run once the files move. The shim's resolution
+      # (in-tree, then ../harness, then "maintainer-only") and the Codex adapter's skip of an absent
+      # guard are both hermetic: scratch checkouts in a tmpdir, no network (#8054).
+      - name: Harness shim + Codex adapter tolerate an absent private half
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          bash scripts/harness.sh --self-test
+          bash scripts/codex-harness.sh absent-half-test
+          bash scripts/codex-harness.sh doctor
       - name: Hook scripts parse
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |

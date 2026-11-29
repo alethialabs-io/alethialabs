@@ -2,24 +2,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Alert ingest (lib/alerts/emit.ts → emitAlertEvent). Mocked boundary: stub the enabled-rules
-// cache, org entitlements, dispatch, and a drizzle chain whose channels SELECT (where-terminal),
-// throttle SELECT (`.limit`), and insert (`.returning`) resolve independently. The pure matchers
-// (catalog/events) stay REAL. Drives: rule glob + field match, the authz.* open-core gate, the
-// throttle skip, the channel fan-out, and the delivery-row shape.
+// cache, the advanced alerting port, dispatch, and a drizzle chain whose channels SELECT
+// (where-terminal), throttle SELECT (`.limit`), and insert (`.returning`) resolve independently.
+// The pure matchers (catalog/events) stay REAL. Drives: rule glob + field match, the authz.* route
+// through the port (lib/alerts/security-events.ts), the throttle skip, the channel fan-out, and
+// the delivery-row shape.
+//
+// The port here is a stand-in that follows the contract the real one (ee/src/advanced-alerting/,
+// tested by its own G7 table) keeps — build, ask `matches`, decide the entitlement, `deliver` — so
+// these cases test what CORE does with each answer, not the enterprise engine.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/alerts/rule-cache", () => ({ getEnabledRules: vi.fn() }));
-const resolveEntitlements = vi.fn();
-const getEnterprise = vi.fn();
-vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => getEnterprise() }));
+const entitled = vi.fn<(orgId: string) => Promise<boolean>>();
+const getAdvancedAlertingPort = vi.fn();
+vi.mock("@/lib/enterprise", () => ({ getAdvancedAlertingPort: () => getAdvancedAlertingPort() }));
 vi.mock("@/lib/billing/queries", () => ({ getOrgPlanStanding: vi.fn() }));
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 
+import type {
+	AdvancedAlertingPort,
+	AdvancedAlertingPortContext,
+	PortResult,
+	SecurityAlert,
+	SecurityAlertOutcome,
+} from "@alethia/enterprise-api";
 import { emitActionEvent, emitAlertEvent, emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getEnabledRules } from "@/lib/alerts/rule-cache";
-import { getOrgPlanStanding } from "@/lib/billing/queries";
 import { dispatchDeliveries } from "@/lib/alerts/dispatch";
 import { getServiceDb } from "@/lib/db";
 
@@ -56,10 +67,47 @@ const rule = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
+/** Raises `alert` the way the contract orders it: matches, then the entitlement, then deliver. */
+async function raise(
+	alert: SecurityAlert,
+	ctx: AdvancedAlertingPortContext,
+): Promise<PortResult<SecurityAlertOutcome>> {
+	if (!(await ctx.matches(alert))) return { ok: true, value: { deliveries: 0 } };
+	if (!(await entitled(alert.organizationId))) {
+		return {
+			ok: false,
+			refusal: { reason: "not-entitled", capability: "advancedAlerting", message: "no" },
+		};
+	}
+	return { ok: true, value: { deliveries: await ctx.deliver(alert) } };
+}
+
+/** The stand-in port; each operation is a spy so a case can see what core handed it. */
+function standInPort() {
+	const port = {
+		securityEvent: vi.fn<AdvancedAlertingPort["securityEvent"]>((input, ctx) => raise(input, ctx)),
+		decision: vi.fn<AdvancedAlertingPort["decision"]>((input, ctx) => {
+			const eventKey = ctx.catalog.decisionKey(input.resourceType, input.action, input.allowed);
+			return raise(
+				{
+					organizationId: input.organizationId,
+					eventKey,
+					fields: { title: ctx.catalog.label(eventKey), resource_type: input.resourceType },
+				},
+				ctx,
+			);
+		}),
+	} satisfies AdvancedAlertingPort;
+	return port;
+}
+
+let port = standInPort();
+
 beforeEach(() => {
 	vi.clearAllMocks();
-	getEnterprise.mockReturnValue({ resolveEntitlements });
-	resolveEntitlements.mockResolvedValue({ advancedAlerting: true });
+	port = standInPort();
+	getAdvancedAlertingPort.mockReturnValue(port);
+	entitled.mockResolvedValue(true);
 });
 
 describe("emitAlertEvent — matching", () => {
@@ -85,39 +133,66 @@ describe("emitAlertEvent — matching", () => {
 	});
 });
 
-describe("emitAlertEvent — authz.* open-core gate", () => {
-	it("suppresses PDP-sourced events without the advancedAlerting entitlement", async () => {
+describe("emitAlertEvent — authz.* goes through the advanced alerting port", () => {
+	it("suppresses PDP-sourced events when the port refuses (no advancedAlerting)", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
-		resolveEntitlements.mockResolvedValue({ advancedAlerting: false });
-		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		entitled.mockResolvedValue(false);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(0);
+		expect(port.securityEvent).toHaveBeenCalledWith(
+			{ organizationId: "org-1", eventKey: "authz.project.create.denied", fields: { title: "x" } },
+			expect.anything(),
+		);
+		expect(valuesSpy).not.toHaveBeenCalled();
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 
-	it("allows PDP events when entitled", async () => {
+	it("delivers PDP events through core's pipeline when the port allows them", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
-		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(1);
+		expect(entitled).toHaveBeenCalledWith("org-1");
+		expect((valuesSpy.mock.calls[0][0] as Array<Record<string, unknown>>)[0]).toMatchObject({
+			event_key: "authz.project.create.denied",
+			status: "pending",
+		});
+		expect(dispatchDeliveries).toHaveBeenCalledWith([{ id: "d1" }]);
 	});
 
-	// #8025: a licensed self-managed instance has no billing record. The seam's resolver answers from
-	// the licence; the billing record must not be what decides.
-	it("allows PDP events on a licensed instance whose billing record would refuse", async () => {
-		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
-		resolveEntitlements.mockResolvedValue({ advancedAlerting: true });
-		vi.mocked(getOrgPlanStanding).mockResolvedValue({ plan: "community", inForce: false });
-		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
-		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(1);
-		expect(resolveEntitlements).toHaveBeenCalledWith("org-1");
-		expect(getOrgPlanStanding).not.toHaveBeenCalled();
-	});
-
-	it("suppresses PDP events in a community build (no ee/ loaded)", async () => {
-		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
-		getEnterprise.mockReturnValue(null);
+	it("hands the port a `matches` that reads the cached rules, so no rule costs no entitlement read", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["system.*"] })] as never);
 		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(0);
+		expect(port.securityEvent).toHaveBeenCalledTimes(1);
+		expect(entitled).not.toHaveBeenCalled();
+		expect(getServiceDb).not.toHaveBeenCalled();
+	});
+
+	it("hands the port core's catalog", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([] as never);
+		await emitAlertEvent("org-1", "authz.grant.assign", { title: "x" } as never);
+		const ctx = port.securityEvent.mock.calls[0]?.[1];
+		expect(ctx?.catalog.isSecurityKey("authz.grant.assign")).toBe(true);
+		expect(ctx?.catalog.isSecurityKey("system.job.failed")).toBe(false);
+		expect(ctx?.catalog.decisionKey("project", "destroy", false)).toBe("authz.project.destroy.denied");
+		expect(ctx?.catalog.label("authz.grant.assign")).toBe("Grant added");
+	});
+
+	it("suppresses PDP events in a community build (no port registered)", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
+		getAdvancedAlertingPort.mockReturnValue(null);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		expect(await emitAlertEvent("org-1", "authz.project.create.denied", { title: "x" } as never)).toBe(0);
+		expect(valuesSpy).not.toHaveBeenCalled();
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
+	});
+
+	it("never asks the port about a non-security event, even with no port registered", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule()] as never);
+		getAdvancedAlertingPort.mockReturnValue(null);
+		mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		expect(await emitAlertEvent("org-1", "system.job.succeeded", { title: "x" } as never)).toBe(1);
+		expect(getAdvancedAlertingPort).not.toHaveBeenCalled();
 	});
 });
 
@@ -197,7 +272,7 @@ describe("emitAlertEventSafe / emitActionEvent (fire-and-forget seams)", () => {
 		await new Promise((r) => setTimeout(r, 0)); // let the .catch run
 	});
 
-	it("emitActionEvent emits a PDP event against the actor's org", async () => {
+	it("emitActionEvent hands the PDP decision to the port, which raises it against the actor's org", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([] as never);
 		emitActionEvent(
 			{ orgId: "org-1", userId: "u1" } as never,
@@ -205,7 +280,47 @@ describe("emitAlertEventSafe / emitActionEvent (fire-and-forget seams)", () => {
 			{ type: "project", id: "p1" } as never,
 			false,
 		);
+		await vi.waitFor(() => expect(getEnabledRules).toHaveBeenCalledWith("org-1"));
+		expect(port.decision).toHaveBeenCalledWith(
+			{
+				organizationId: "org-1",
+				actorId: "u1",
+				action: "create",
+				resourceType: "project",
+				resourceId: "p1",
+				allowed: false,
+			},
+			expect.anything(),
+		);
+	});
+
+	it("emitActionEvent delivers what the port built when the org is entitled", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*.*.denied"] })] as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		emitActionEvent(
+			{ orgId: "org-1", userId: "u1" } as never,
+			"destroy" as never,
+			{ type: "project", id: "p1" } as never,
+			false,
+		);
+		await vi.waitFor(() => expect(dispatchDeliveries).toHaveBeenCalledWith([{ id: "d1" }]));
+		expect((valuesSpy.mock.calls[0][0] as Array<Record<string, unknown>>)[0]).toMatchObject({
+			event_key: "authz.project.destroy.denied",
+		});
+	});
+
+	it("emitActionEvent raises nothing in a community build, and reads no rule", async () => {
+		getAdvancedAlertingPort.mockReturnValue(null);
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["authz.*"] })] as never);
+		emitActionEvent(
+			{ orgId: "org-1", userId: "u1" } as never,
+			"destroy" as never,
+			{ type: "project", id: "p1" } as never,
+			false,
+		);
+		await vi.waitFor(() => expect(getAdvancedAlertingPort).toHaveBeenCalled());
 		await new Promise((r) => setTimeout(r, 0));
-		expect(getEnabledRules).toHaveBeenCalledWith("org-1");
+		expect(getEnabledRules).not.toHaveBeenCalled();
+		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 });

@@ -225,8 +225,29 @@ const plugins: BetterAuthOptions["plugins"] = [
  */
 export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL);
 
-/** Better Auth endpoints the console does not serve over HTTP (see `disabledPaths` below). */
-const DISABLED_AUTH_PATHS = ["/oauth2/update-consent", "/oauth2/delete-consent"];
+/**
+ * Better Auth endpoints the console does not serve over HTTP (see `disabledPaths` below).
+ *
+ * Two groups. The consent update and delete endpoints, because an agent's consent changes only
+ * through the console (see the comment on `disabledPaths`). And the OAuth provider's
+ * session-authenticated client-management endpoints, because MCP clients register only by Client
+ * ID Metadata Document (the cimd() plugin below): the console creates, reads, edits and rotates no
+ * OAuth client through these, and nothing else in the repository calls them. Dynamic Client
+ * Registration (`/oauth2/register`) is already refused by the provider itself, and the public client
+ * lookups the consent flow can use (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay
+ * served.
+ */
+const DISABLED_AUTH_PATHS = [
+	"/oauth2/update-consent",
+	"/oauth2/delete-consent",
+	"/oauth2/create-client",
+	"/oauth2/get-client",
+	"/oauth2/get-clients",
+	"/oauth2/update-client",
+	"/oauth2/delete-client",
+	"/oauth2/client/rotate-secret",
+	"/oauth2/client/rotate-keys",
+];
 
 // OAuth 2.1 authorization server for the MCP endpoint (B7): lets remote MCP clients (Claude /
 // claude.ai connectors) obtain an access token that the /api/mcp route resolves into a PDP-scoped
@@ -241,8 +262,15 @@ if (resource !== null) {
 	plugins.push(
 		mcp({
 			loginPage: "/login",
-			// Shown when a client requests prompt=consent (e.g. a re-auth/scope grant);
-			// clients that omit it are issued a code directly (documented MVP posture).
+			// The consent screen (it records the consent AND the grant: org, scopes, projects). The
+			// provider answers with a code WITHOUT it only when the client is marked `skip_consent` —
+			// settable only through the server-only admin endpoints, never at registration, and no
+			// client is marked so by the console — or when this person's recorded consent for this
+			// client already covers every requested scope, claim and resource. A first-time client, a
+			// new scope or `prompt=consent` always lands here; `prompt=none` then gets
+			// `consent_required`. No trusted-client list and no consent reference are configured, so
+			// a consent is per (person, client); the org comes from the grant, not the request.
+			// Pinned by tests/lib/auth/oauth-consent-policy.test.ts against the real pipeline.
 			consentPage: "/auth/oauth/consent",
 			resource,
 			// The agent scopes (read, design, plan, apply, destroy) beside the OpenID Connect ones.
@@ -272,13 +300,14 @@ export const auth = betterAuth({
 	secret: cfg.secret,
 	baseURL: cfg.baseURL,
 	trustedOrigins: [cfg.baseURL],
-	// The OAuth provider's own consent-management endpoints answer 404. An agent's consent record is
-	// paired with its grant (lib/agents/consent.ts) and changes only through the console: the consent
-	// screen writes both, and disconnecting (lib/agents/grants.ts) revokes the grant, deletes the
+	// The OAuth provider's own consent-management and client-management endpoints answer 404
+	// (DISABLED_AUTH_PATHS above). An agent's consent record is paired with its grant
+	// (lib/agents/consent.ts) and changes only through the console: the consent screen writes both, and disconnecting (lib/agents/grants.ts) revokes the grant, deletes the
 	// client's tokens and empties the consent together. Changing or deleting the consent alone would
 	// leave the grant and the issued tokens out of step with it. Reading consents stays available.
 	// Paths are matched after the /api/auth base path is removed; in-process auth.api calls are not
-	// affected, and the console makes none to these.
+	// affected, and the console makes none to these. tests/lib/auth/index.test.ts drives the real
+	// plugin over HTTP to pin that each one answers 404 and the authorization flow does not.
 	disabledPaths: DISABLED_AUTH_PATHS,
 	// Linked accounts' OAuth tokens are encrypted at rest with the credential keyring; the wrapper
 	// seals them on write and opens them on read, so Better Auth only handles plaintext

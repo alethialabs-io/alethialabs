@@ -5,7 +5,7 @@ argument-hint: "(optional) how long / how many units to run before stopping"
 disable-model-invocation: true
 license: MIT
 metadata:
-  source: alethia (app-only — NOT yet in alethialabs-io/skills; upstream it there so every worktree syncs it)
+  source: alethia (original — edited in this repo, which is the source of truth; see .claude/skills/README.md)
   adapted-for: alethia
 ---
 
@@ -96,9 +96,9 @@ branches and never runs applies — keep it that way. When you stop, leave a one
 
 ## Alethia notes
 
-- This skill is **app-only** and not yet in the source-of-truth repo `alethialabs-io/skills` (see
-  `.claude/skills/README.md`). **Upstream it there** so every worktree/instance syncs it via
-  `scripts/sync-skills.sh`; until then it lives only in this repo.
+- This skill is **app-only**: it is edited here, and `build-skills.sh` does not publish it to the
+  `alethialabs-io/skills` mirror (see `.claude/skills/README.md`). Every worktree/instance loads it
+  from this repo.
 - Multi-instance safety comes from the underlying scripts (atomic mkdir-lock, cross-box claim-and-
   verify, migration mutex) — the engine adds none of its own locking. Trust the board primitives;
   don't reimplement them.

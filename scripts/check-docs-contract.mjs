@@ -35,10 +35,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** Docs that make operational promises. Anything here is held to the five rules. */
 const DOCS = [
 	"CLAUDE.md",
-	"PROGRAMME.md",
 	"ARCHITECTURE.md",
 	"CONTRIBUTING.md",
 	"README.md",
+	// Company-operations docs, moving to the private maintainer harness (../harness, #7975). They
+	// are not part of the public contract, and the private repo's CI checks them against this one
+	// once they move. Until that deletion lands they still sit here and are still ACTED ON, so they
+	// are held to the rules while present and skipped (like every entry) once absent (#8054).
+	"PROGRAMME.md",
 	".claude/COORDINATION.md",
 	// TESTING.md states the testing bar and names scripts, projects and spec files. It was NOT
 	// checked until #2883, and it had drifted in exactly the ways this guard catches: it named
@@ -233,9 +237,10 @@ for (const rel of DOCS) {
 		/* fall through */
 	}
 
-	// Skills synced from alethialabs-io/skills are edited THERE, not here
-	// (.claude/skills/README.md). Holding them to this repo's paths would report a
-	// violation whose only fix is in another repo — so check the ones we own.
+	// Skills vendored from another repo name it in a `source: <owner>/<repo>` frontmatter line
+	// (mattpocock/skills, see .claude/skills/NOTICE). Holding them to this repo's paths would
+	// report a violation whose only fix is upstream — so check the ones we own. Alethia's own
+	// skills are edited HERE; alethialabs-io/skills is a mirror built from them (.claude/skills/README.md).
 	const raw = readFileSync(abs, "utf8");
 	if (rel.startsWith(".claude/skills/") && /^\s*source:\s*\S+\/\S+/m.test(raw)) continue;
 
