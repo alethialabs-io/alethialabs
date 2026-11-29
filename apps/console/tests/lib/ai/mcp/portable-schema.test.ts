@@ -77,6 +77,62 @@ describe("strictClientViolations", () => {
 		expect(strictClientViolations(emptyArray, "input")).toEqual([]);
 	});
 
+	it("refuses a loop through the root itself, reported from the root", () => {
+		const rootRef = {
+			$ref: "#/$defs/N",
+			$defs: { N: { type: "object", properties: { up: { $ref: "#" } }, required: ["up"] } },
+		};
+		const violations = strictClientViolations(rootRef, "output");
+		expect(violations.map((v) => v.at)).toEqual(["#", "$defs.N.properties.up"]);
+		expect(violations[0]?.message).toBe("A $ref loop of required fields: # -> $defs.N.properties.up.");
+	});
+
+	it("refuses loops through patternProperties and through the items of a non-empty prefixItems array", () => {
+		const pattern = {
+			type: "object",
+			$defs: { N: { type: "object", patternProperties: { "^x": { $ref: "#/$defs/N" } } } },
+		};
+		expect(strictClientViolations(pattern, "input").map((v) => v.at)).toEqual(["$defs.N.patternProperties.^x"]);
+		const prefix = { type: "object", $defs: { N: { type: "array", minItems: 1, prefixItems: [{ $ref: "#/$defs/N" }] } } };
+		expect(strictClientViolations(prefix, "input").map((v) => v.at)).toEqual(["$defs.N.prefixItems.0"]);
+	});
+
+	it("reports one loop once when two edges close it from the same first step", () => {
+		const twice = {
+			type: "object",
+			$defs: {
+				A: { type: "object", properties: { b: { $ref: "#/$defs/B" } }, required: ["b"] },
+				B: {
+					type: "object",
+					properties: { a1: { $ref: "#/$defs/A" }, a2: { $ref: "#/$defs/A" } },
+					required: ["a1", "a2"],
+				},
+			},
+		};
+		const ats = strictClientViolations(twice, "input").map((v) => v.at);
+		expect(ats.filter((at) => at === "$defs.A.properties.b")).toHaveLength(1);
+	});
+
+	it("treats a type list or a sibling of type [\"null\"] as nullable, and a boolean branch as not null", () => {
+		const typeList = {
+			type: "object",
+			$defs: { N: { type: ["object", "null"], properties: { n: { $ref: "#/$defs/N" } }, required: ["n"] } },
+		};
+		const nullList = {
+			type: "object",
+			$defs: {
+				N: { type: "object", properties: { n: { anyOf: [{ $ref: "#/$defs/N" }, { type: ["null"] }] } }, required: ["n"] },
+			},
+		};
+		const booleanBranch = {
+			type: "object",
+			$defs: { N: { type: "object", properties: { n: { anyOf: [{ $ref: "#/$defs/N" }, true] } }, required: ["n"] } },
+		};
+		expect(strictClientViolations(typeList, "input")).toEqual([]);
+		expect(strictClientViolations(nullList, "input")).toEqual([]);
+		expect(strictClientViolations(booleanBranch, "input").map((v) => v.at)).toEqual(["$defs.N.properties.n.anyOf.0"]);
+	});
+
 	it("refuses an input schema whose root is not an object, and allows any root for an output", () => {
 		expect(strictClientViolations({ type: "string" }, "input").map((v) => v.rule)).toEqual(["root-not-object"]);
 		expect(strictClientViolations({ type: "string" }, "output")).toEqual([]);
@@ -121,6 +177,25 @@ describe("portableJsonSchema", () => {
 			},
 		};
 		expect(portableJsonSchema(schema).$defs).toEqual({ Kept: { type: "string" } });
+	});
+
+	it("finds recursion behind shared and dangling references, and only there", () => {
+		const schema = {
+			type: "object",
+			properties: { a: { $ref: "#/$defs/A" } },
+			$defs: {
+				// A reaches D twice (through B and C) and never comes back: not recursive.
+				A: { allOf: [{ $ref: "#/$defs/B" }, { $ref: "#/$defs/C" }, { $ref: "#/$defs/Missing" }] },
+				B: { $ref: "#/$defs/D" },
+				C: { $ref: "#/$defs/D" },
+				D: { type: "string" },
+				// R loops through S.
+				R: { type: "array", items: { $ref: "#/$defs/S" } },
+				S: { type: "array", items: { $ref: "#/$defs/R" } },
+			},
+		};
+		const { R: _r, S: _s, ...notRecursive } = schema.$defs;
+		expect(portableJsonSchema(schema).$defs).toEqual(notRecursive);
 	});
 });
 

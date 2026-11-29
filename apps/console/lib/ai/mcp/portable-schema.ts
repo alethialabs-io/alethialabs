@@ -28,6 +28,9 @@ import type { z } from "zod";
 /** One JSON Schema node, as the SDK and zod both type it. */
 type SchemaNode = Record<string, unknown>;
 
+/** A reference to the whole schema, which zod emits for a recursive root. */
+const ROOT_REF = "#";
+
 /** The prefix of a reference into the root's own `$defs`. */
 const DEFS_REF_PREFIX = "#/$defs/";
 
@@ -45,16 +48,14 @@ function defNameOf(ref: unknown): string | null {
 	return ref.slice(DEFS_REF_PREFIX.length);
 }
 
-/** Every `$defs` entry referenced anywhere inside `node`. */
+/** Every `$defs` entry referenced anywhere inside `node` (called on bodies, never on a root's `$defs`). */
 function refsIn(node: unknown, into: Set<string> = new Set()): Set<string> {
 	if (Array.isArray(node)) {
 		for (const item of node) refsIn(item, into);
 	} else if (isNode(node)) {
 		const name = defNameOf(node.$ref);
 		if (name !== null) into.add(name);
-		for (const [key, value] of Object.entries(node)) {
-			if (key !== "$defs") refsIn(value, into);
-		}
+		for (const value of Object.values(node)) refsIn(value, into);
 	}
 	return into;
 }
@@ -69,33 +70,38 @@ function recursiveDefs(root: SchemaNode): Set<string> {
 	const defs = defsOf(root);
 	const edges = new Map(Object.entries(defs).map(([name, body]) => [name, refsIn(body)]));
 	const recursive = new Set<string>();
-	for (const start of edges.keys()) {
+	for (const [start, refs] of edges) {
 		const seen = new Set<string>();
-		const stack = [...(edges.get(start) ?? [])];
-		while (stack.length > 0) {
-			const next = stack.pop();
-			if (next === undefined || seen.has(next)) continue;
+		// A breadth-first walk: `for…of` visits what is pushed onto the queue while it runs.
+		const queue = [...refs];
+		for (const next of queue) {
 			if (next === start) {
 				recursive.add(start);
 				break;
 			}
+			if (seen.has(next)) continue;
 			seen.add(next);
-			stack.push(...(edges.get(next) ?? []));
+			// A reference to a name `$defs` does not hold leads nowhere.
+			queue.push(...(edges.get(next) ?? []));
 		}
 	}
 	return recursive;
 }
 
-/** `node` with every reference to a name in `cut` replaced by the permissive leaf. */
-function cutRefs(node: unknown, cut: ReadonlySet<string>): unknown {
-	if (Array.isArray(node)) return node.map((item) => cutRefs(item, cut));
-	if (!isNode(node)) return node;
+/** `value` with every reference to a name in `cut` replaced by the permissive leaf. */
+function cutRefs(value: unknown, cut: ReadonlySet<string>): unknown {
+	if (Array.isArray(value)) return value.map((item) => cutRefs(item, cut));
+	return isNode(value) ? cutNode(value, cut) : value;
+}
+
+/** {@link cutRefs} for one schema node. */
+function cutNode(node: SchemaNode, cut: ReadonlySet<string>): SchemaNode {
 	const name = defNameOf(node.$ref);
 	if (name !== null && cut.has(name)) {
 		const { $ref: _dropped, ...siblings } = node;
 		const leaf: SchemaNode = { ...siblings };
 		if (typeof leaf.description !== "string") leaf.description = ANY_JSON_LEAF_DESCRIPTION;
-		return cutRefs(leaf, cut);
+		return cutNode(leaf, cut);
 	}
 	return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, cutRefs(value, cut)]));
 }
@@ -108,8 +114,7 @@ function cutRefs(node: unknown, cut: ReadonlySet<string>): unknown {
 export function portableJsonSchema(schema: SchemaNode): SchemaNode {
 	const cut = recursiveDefs(schema);
 	if (cut.size === 0) return schema;
-	const rewritten = cutRefs(schema, cut);
-	if (!isNode(rewritten)) return schema;
+	const rewritten = cutNode(schema, cut);
 	const { $defs: _old, ...rest } = rewritten;
 	// Keep a remaining definition only while something still points at it. None of them is recursive
 	// any more, so a definition used only by one that is dropped goes on the next pass.
@@ -161,8 +166,7 @@ interface RefEdge {
 
 /** True when `node` is `{ type: "null" }` or a type list holding only "null". */
 function isNullSchema(node: unknown): boolean {
-	if (!isNode(node)) return false;
-	return node.type === "null" || (Array.isArray(node.type) && node.type.length === 1 && node.type[0] === "null");
+	return isNode(node) && (node.type === "null" || (Array.isArray(node.type) && node.type.length === 1 && node.type[0] === "null"));
 }
 
 /** True when an array schema may hold zero items. */
@@ -173,28 +177,28 @@ function mayBeEmpty(arraySchema: SchemaNode): boolean {
 /** Walks `node`, recording each `$ref` into `$defs` with whether its path breaks recursion. */
 function collectEdges(node: unknown, from: string, at: string, breaks: boolean, out: RefEdge[]): void {
 	if (!isNode(node)) return;
-	const to = defNameOf(node.$ref) ?? (node.$ref === "#" ? "#" : null);
+	const to = defNameOf(node.$ref) ?? (node.$ref === ROOT_REF ? ROOT_REF : null);
 	if (to !== null) out.push({ from, to, at, breaks });
 	const nullableHere = node.nullable === true || (Array.isArray(node.type) && node.type.includes("null"));
 	const required = new Set(Array.isArray(node.required) ? node.required.filter((k) => typeof k === "string") : []);
 	if (isNode(node.properties)) {
 		for (const [key, value] of Object.entries(node.properties)) {
-			collectEdges(value, from, `${at}.properties.${key}`, breaks || nullableHere || !required.has(key), out);
+			collectEdges(value, from, under(at, `properties.${key}`), breaks || nullableHere || !required.has(key), out);
 		}
 	}
 	for (const key of ["additionalProperties", "propertyNames", "not", "if", "then", "else", "contains"]) {
-		collectEdges(node[key], from, `${at}.${key}`, breaks || nullableHere, out);
+		collectEdges(node[key], from, under(at, key), breaks || nullableHere, out);
 	}
 	if (isNode(node.patternProperties)) {
 		for (const [key, value] of Object.entries(node.patternProperties)) {
-			collectEdges(value, from, `${at}.patternProperties.${key}`, breaks || nullableHere, out);
+			collectEdges(value, from, under(at, `patternProperties.${key}`), breaks || nullableHere, out);
 		}
 	}
 	const emptyOk = mayBeEmpty(node);
-	collectEdges(node.items, from, `${at}.items`, breaks || nullableHere || emptyOk, out);
+	collectEdges(node.items, from, under(at, "items"), breaks || nullableHere || emptyOk, out);
 	if (Array.isArray(node.prefixItems)) {
 		node.prefixItems.forEach((item, i) => {
-			collectEdges(item, from, `${at}.prefixItems.${i}`, breaks || nullableHere || emptyOk, out);
+			collectEdges(item, from, under(at, `prefixItems.${i}`), breaks || nullableHere || emptyOk, out);
 		});
 	}
 	for (const key of ["anyOf", "oneOf", "allOf"]) {
@@ -204,9 +208,19 @@ function collectEdges(node: unknown, from: string, at: string, breaks: boolean, 
 		const nullSibling = key !== "allOf" && members.some(isNullSchema);
 		members.forEach((member, i) => {
 			const branchBreaks = nullSibling && !isNullSchema(member) && isNode(member) && typeof member.$ref === "string";
-			collectEdges(member, from, `${at}.${key}.${i}`, breaks || nullableHere || branchBreaks, out);
+			collectEdges(member, from, under(at, `${key}.${i}`), breaks || nullableHere || branchBreaks, out);
 		});
 	}
+}
+
+/** One step of a loop as Gemini writes it, with "#" for a reference at the root. */
+function stepText(at: string): string {
+	return at === "" ? ROOT_REF : at;
+}
+
+/** `at` extended by one segment, with no leading dot at the root. */
+function under(at: string, segment: string): string {
+	return at === "" ? segment : `${at}.${segment}`;
 }
 
 /** The reason one schema would be refused, with where. */
@@ -229,34 +243,32 @@ export function strictClientViolations(schema: SchemaNode, io: "input" | "output
 	}
 	const edges: RefEdge[] = [];
 	const { $defs: _defs, ...rootBody } = schema;
-	collectEdges(rootBody, "#", "", false, edges);
+	collectEdges(rootBody, ROOT_REF, "", false, edges);
 	for (const [name, body] of Object.entries(defsOf(schema))) collectEdges(body, name, `$defs.${name}`, false, edges);
 
 	// A cycle of non-breaking edges: search from each definition along required edges only.
+	// A path is walked breadth-first; `for…of` visits what is pushed onto `queue` while it runs.
 	const required = edges.filter((edge) => !edge.breaks);
 	const reported = new Set<string>();
 	for (const start of new Set(required.map((edge) => edge.from))) {
-		const stack: RefEdge[][] = required.filter((edge) => edge.from === start).map((edge) => [edge]);
+		const queue = required.filter((edge) => edge.from === start).map((edge) => ({ first: edge, path: [edge], last: edge }));
 		const seen = new Set<string>();
-		while (stack.length > 0) {
-			const path = stack.pop();
-			const last = path?.[path.length - 1];
-			if (!path || !last) continue;
+		for (const { first, path, last } of queue) {
 			if (last.to === start) {
-				const at = path[0]?.at.replace(/^\./, "") ?? "";
+				const at = stepText(first.at);
 				if (!reported.has(at)) {
 					reported.add(at);
 					violations.push({
 						rule: "required-ref-loop",
 						at,
-						message: `A $ref loop of required fields: ${path.map((edge) => edge.at.replace(/^\./, "") || "#").join(" -> ")}.`,
+						message: `A $ref loop of required fields: ${path.map((edge) => stepText(edge.at)).join(" -> ")}.`,
 					});
 				}
 				continue;
 			}
 			if (seen.has(last.to)) continue;
 			seen.add(last.to);
-			for (const edge of required) if (edge.from === last.to) stack.push([...path, edge]);
+			for (const edge of required) if (edge.from === last.to) queue.push({ first, path: [...path, edge], last: edge });
 		}
 	}
 	return violations;
