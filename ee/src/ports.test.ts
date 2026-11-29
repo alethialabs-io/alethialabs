@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-Alethia-Commercial
 
 // G7 (docs/legal/OPEN_CORE_FEATURE_PLACEMENT.md): every operation of a capability port refuses
-// when its organization lacks the entitlement and proceeds when it holds it. Today that is the
+// when its organization lacks the entitlement and proceeds when it holds it. This file holds the
 // single sign-on port (./sso-ports), the Better Auth guard in front of the SSO plugin's
-// administration endpoints, and the activity export port (./activity-export).
+// administration endpoints, and the activity export port (./activity-export). The custom roles and
+// advanced alerting ports keep their tables beside their modules
+// (./custom-roles/custom-roles.test.ts, ./advanced-alerting/advanced-alerting.test.ts).
 //
 // Each port's table is typed over its operation names (`SsoPortOperation`,
 // `ActivityExportPortOperation`), so an operation added to a port does not compile until it has a
