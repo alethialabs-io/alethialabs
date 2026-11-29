@@ -63,24 +63,6 @@ export async function register() {
 		component: "edition",
 		edition: edition.kind === "community" ? `community (${edition.reason})` : "enterprise",
 	});
-	// Decide the private hosted package at BOOT (#8063). In hosted mode it is loaded and its invoice
-	// document port registered; with ALETHIA_REQUIRE_HOSTED_MODULE=1 (the console-hosted image only) a
-	// missing or unusable package refuses to start, because a hosted process issuing no фактури is the
-	// failure that must never be silent. Without that variable a missing package changes nothing.
-	const { loadHostedModule } = await import("@/lib/hosted");
-	try {
-		const hosted = await loadHostedModule();
-		startupLog.info("hosted module decided", {
-			component: "hosted",
-			hosted:
-				hosted.kind === "loaded"
-					? `loaded (invoice documents: ${hosted.invoiceDocuments ? "yes" : "no"})`
-					: hosted.kind,
-		});
-	} catch (err) {
-		startupLog.error("hosted module failed to load — refusing to start", { component: "hosted", err });
-		throw err;
-	}
 	const { startStaleJobRecovery } = await import("@/lib/jobs/recovery");
 	startStaleJobRecovery();
 	// In-app fleet controller (sibling loop). Pools live in the DB; import any legacy
