@@ -107,4 +107,9 @@ export const JOB_TYPES: Record<
 		icon: KeyRound,
 		description: "Mint a short-lived kubeconfig on the runner, sealed to the requesting client's key",
 	},
+	DESIGN_FILE: {
+		label: "Design File",
+		icon: GitBranch,
+		description: "Render, plan or sync the alethia.yaml design file of a git-managed project",
+	},
 };

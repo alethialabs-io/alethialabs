@@ -31,6 +31,7 @@ const STORED: Record<ProvisionJobType, JobTarget> = {
 	DETECT_DRIFT: { job_type: "DETECT_DRIFT", project_id: "p", environment_id: "e" },
 	PROBE_CLUSTER: { job_type: "PROBE_CLUSTER", project_id: "p", environment_id: "e" },
 	MINT_KUBECONFIG: { job_type: "MINT_KUBECONFIG", project_id: "p", environment_id: "e" },
+	DESIGN_FILE: { job_type: "DESIGN_FILE", project_id: "p", environment_id: "e" },
 	STATE_SURGERY: { job_type: "STATE_SURGERY", project_id: "p", environment_id: "e" },
 	// The scans: their project sits in the snapshot (and, since #6121, in the column too).
 	IAC_SCAN: { job_type: "IAC_SCAN", project_id: null, environment_id: null, config_snapshot: { project_id: "p" } },
@@ -52,6 +53,7 @@ const RERUN: Record<ProvisionJobType, ReturnType<typeof rerunRouteOf>> = {
 	DETECT_DRIFT: { kind: "refuse", reason: RERUN_FROM_PROJECT },
 	PROBE_CLUSTER: { kind: "refuse", reason: RERUN_FROM_PROJECT },
 	MINT_KUBECONFIG: { kind: "refuse", reason: RERUN_FROM_PROJECT },
+	DESIGN_FILE: { kind: "refuse", reason: RERUN_FROM_PROJECT },
 	STATE_SURGERY: { kind: "refuse", reason: RERUN_FROM_PROJECT },
 	IAC_SCAN: { kind: "refuse", reason: RERUN_FROM_PROJECT },
 	CHART_SCAN: { kind: "refuse", reason: RERUN_FROM_PROJECT },
@@ -71,6 +73,7 @@ const CANCEL: Record<ProvisionJobType, ReturnType<typeof permissionToCancel>> = 
 	DETECT_DRIFT: { type: "project", action: "deploy", id: "p" },
 	PROBE_CLUSTER: { type: "project", action: "deploy", id: "p" },
 	MINT_KUBECONFIG: { type: "project", action: "deploy", id: "p" },
+	DESIGN_FILE: { type: "project", action: "deploy", id: "p" },
 	STATE_SURGERY: { type: "project", action: "deploy", id: "p" },
 	// A scan's project is read from its snapshot when the column is empty (scans stored before #6121).
 	IAC_SCAN: { type: "project", action: "edit", id: "p" },
