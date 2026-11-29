@@ -270,6 +270,7 @@
 		"apps/console/lib/billing/factura/manual-cli.ts",
 		"apps/console/lib/billing/factura/manual.ts",
 		"apps/console/lib/billing/factura/render-pdf.ts",
+		"apps/console/lib/billing/factura/register.ts",
 		"apps/console/lib/billing/factura/snapshot.ts",
 		"apps/console/lib/billing/factura/sweeper.ts",
 		"apps/console/lib/billing/factura/vat-treatment.ts",
