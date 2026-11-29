@@ -401,7 +401,7 @@ describe("the whole pipeline, against the real vocabulary", () => {
 	});
 
 	it("every word WIRE_ORIGINS accounts for is genuinely in no pgEnum", () => {
-		// The list is small enough to state, and stating it is the point: these six are the words
+		// The list is small enough to state, and stating it is the point: these are the words
 		// the schema does not constrain. If one of them acquires a column, this test goes red and
 		// the entry must go.
 		//
@@ -410,13 +410,8 @@ describe("the whole pipeline, against the real vocabulary", () => {
 		// this loop could not see the enum because `schema` was one MODULE of the schema. The
 		// subject of a both-directions check is only as wide as what it is pointed at.
 		const enums = pgEnums({ ...schema });
-		expect(Object.keys(WIRE_ORIGINS).sort()).toEqual([
-			"disabled",
-			"errored",
-			"idle",
-			"running",
-			"skipped",
-		]);
+		// `running` and `skipped` left the list when git_pr_plan_status (GIT-S1) gave both a column.
+		expect(Object.keys(WIRE_ORIGINS).sort()).toEqual(["disabled", "errored", "idle"]);
 		for (const word of Object.keys(WIRE_ORIGINS)) {
 			expect(sourcesFor(word, enums), `${word} now has an enum behind it`).toEqual([]);
 		}

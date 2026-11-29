@@ -33,6 +33,7 @@ import type {
 import type { CompatReport } from "@/types/compat.types";
 import type { TaxIdType } from "@/lib/billing/tax-ids";
 import type { MentionType } from "@/lib/ai/mentions";
+import type { InferredStack } from "@/lib/scanner/schema";
 
 export type { ServiceBindingKind, ServiceBindingFacet };
 
@@ -2149,3 +2150,44 @@ export type EnterpriseEventPayload =
 	| ({ kind: "contract_ended_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
 	| ({ kind: "contract_lapsed_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
 	| { kind: "contract_lapsed"; droppedToHobby: boolean };
+
+// ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ───────────────────────────────────
+
+/**
+ * design_proposals.sources — one repository a proposal was read from. `sha` is the commit the scan
+ * read, null while it has not run; `installation_repo_id` is the git_installation_repos row the
+ * repository was reached through, null for a repository reached without the App.
+ */
+export interface DesignProposalSource {
+	repo_url: string;
+	/** The branch, tag or SHA asked for; null for the default branch. */
+	ref: string | null;
+	sha: string | null;
+	/** The subtree read; "" is the root. */
+	scan_path: string;
+	installation_repo_id: string | null;
+	scan_job_id: string | null;
+}
+
+/**
+ * design_proposals.inferred_stacks — the cloud-indifferent half of a proposal for one scanned
+ * repository subtree: the model's structured read of it and the services detected in it.
+ */
+export interface DesignProposalInference {
+	repo_url: string;
+	scan_path: string;
+	stack: InferredStack;
+	services: DetectedService[];
+}
+
+/** One permission level GitHub grants an App installation. */
+export type GitPermissionLevel = "read" | "write" | "admin";
+
+/**
+ * git_installations.permissions — what GitHub granted the installation, keyed by GitHub's permission
+ * name (`contents`, `pull_requests`, …), as of the last install or update event. The key set is
+ * GitHub's and open; what the App REQUESTS is `GITHUB_APP_PERMISSIONS` in
+ * lib/git/github-app/manifest.ts, so a requested permission missing here is one the installer has not
+ * approved.
+ */
+export type GitInstallationPermissions = Partial<Record<string, GitPermissionLevel>>;
