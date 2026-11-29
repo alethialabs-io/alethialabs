@@ -1,5 +1,14 @@
 # console
 
+## 0.1.12
+
+### Patch Changes
+
+- Updated dependencies [ee66a06]
+  - @repo/assets@0.1.1
+  - @repo/cloud-catalog@0.1.1
+  - @repo/plan-catalog@0.1.1
+
 ## 0.1.11
 
 ### Patch Changes
