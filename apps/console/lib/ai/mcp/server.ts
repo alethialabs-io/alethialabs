@@ -19,6 +19,7 @@ import { createDesignHandlers } from "./design";
 import { defaultDesignDeps } from "./design-deps";
 import { createHandlers, type HandledToolName, isHandledToolName } from "./handlers";
 import { defaultReadDeps } from "./read-deps";
+import { advertisedSchema } from "./portable-schema";
 import { createReadHandlers } from "./reads";
 import { type HandledTool, McpToolRefusal } from "./served";
 import { selectExternalTools, type SurfaceQuery } from "./surface";
@@ -131,8 +132,10 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 			{
 				title: tool.title,
 				description: tool.description,
-				inputSchema: tool.inputSchema,
-				outputSchema: tool.outputSchema,
+				// Validated by the contract's zod schemas as before; advertised without recursive
+				// `$defs`, which the Gemini API refuses (portable-schema.ts).
+				inputSchema: advertisedSchema(tool.inputSchema),
+				outputSchema: advertisedSchema(tool.outputSchema),
 				annotations: tool.annotations,
 			},
 			async (args: unknown) => {

@@ -60,6 +60,17 @@ Two clients need more than the server's URL:
   and records "model auth unavailable". It then runs `gemini mcp list`, which connects to the server
   without the model. So the connect cell is still Gemini's own handshake, but no tools are listed.
 
+  The Gemini API is stricter than the other clients about tool schemas. It refuses a request whose
+  function declarations contain a `$ref` loop that never passes an optional property, a nullable
+  value or an array item that may be empty. Until #8148, the free-form JSON fields (for example
+  `design` and `patch[].value` in the inputs, and `verify_result` in an output) were advertised as
+  such a loop. A Gemini CLI run that had a model then failed its first model call
+  with HTTP 400 ("ref loops are only supported if they include optional or nullable property
+  values…"). The server now advertises those fields as `{}`, which accepts any JSON value, and
+  still validates them as JSON on the server. `tests/mcp-compat/remote-route-conformance.test.ts`
+  checks every listed input and output schema against this rule and checks each tool name against
+  the Gemini function-name rule.
+
 The cells come from the wire, not from the model's account of the run. Each client connects to a
 relay that the script starts on `127.0.0.1` under a random path. The relay forwards each request to
 `<console>/api/mcp` and reads the JSON-RPC: the revision that `initialize` agreed, the tools listed,
