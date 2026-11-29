@@ -112,8 +112,10 @@ import {
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
+import { describeActionError } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { viaAuth } from "@/components/settings/members/auth-action";
 import { track } from "@/lib/analytics/track";
 import { CHECKOUT_CLOSED_MESSAGE, checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
@@ -413,11 +415,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				dispatch({ type: "refusal-set", message: verdict.message });
 				return;
 			}
-		} catch (e) {
-			dispatch({
-				type: "refusal-set",
-				message: e instanceof Error ? e.message : "Couldn't check the declaration — try again.",
-			});
+		} catch {
+			dispatch({ type: "refusal-set", message: "Couldn't check the declaration — try again." });
 			return;
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
@@ -637,7 +636,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				dispatch({ type: "url-editor-set", open: true });
 				return null;
 			}
-			throw new Error(error?.message ?? "Couldn't create the organization");
+			throw new Error("Couldn't create the organization");
 		}
 		const persisted = org.slug ?? data.slug;
 		dispatch({ type: "trial-org-created", orgId: org.id, slug: persisted });
@@ -667,8 +666,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Card-less trial — the trial panel confirms; no payment intent needed.
 			dispatch({ type: "name-accepted", name: data.name, trial: offer?.kind === "trial" });
 			accepted = true;
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Something went wrong");
+		} catch {
+			toast.error("Couldn't check that team URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 			if (fromUrl && !accepted) env.location.replace(wizardStepPatch(CREATE_ORG_URL, "name"));
@@ -733,11 +732,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				},
 				declaration: next,
 			});
-		} catch (e) {
-			dispatch({
-				type: "refusal-set",
-				message: e instanceof Error ? e.message : "Couldn't start the purchase — try again.",
-			});
+		} catch {
+			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — try again." });
 		} finally {
 			dispatch({ type: "declare-ended" });
 		}
@@ -827,8 +823,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					notice: intent.notice ?? null,
 				},
 			});
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Couldn't switch currency.");
+		} catch {
+			toast.error("Couldn't switch currency — try again.");
 		} finally {
 			dispatch({ type: "currency-switch-ended" });
 		}
@@ -871,8 +867,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			await fetchWorkspace();
 			dispatch({ type: "trial-started" });
 			toast.success("Trial started — your organization is ready.");
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Couldn't start the trial");
+		} catch {
+			toast.error("Couldn't start the trial — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -971,8 +967,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		let data: CreateOrgValues | null = null;
 		try {
 			data = await validate();
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Couldn't check that slug — try again.");
+		} catch {
+			toast.error("Couldn't check that team URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -992,21 +988,19 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			toast.error("Couldn't tell which team to invite into — open the team and invite from Members.");
 			return;
 		}
-		try {
-			const { error } = await authClient.organization.inviteMember({
+		const sent = await viaAuth(() =>
+			authClient.organization.inviteMember({
 				email,
 				role: inviteRole,
 				organizationId: createdOrgId,
-			});
-			if (error) {
-				toast.error(error.message ?? "Couldn't send the invite");
-				return;
-			}
-			dispatch({ type: "invite-sent", invite: { email, role: inviteRole } });
-			toast.success(`Invitation sent to ${email}`);
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Couldn't send the invite");
+			}),
+		);
+		if (!sent.ok) {
+			toast.error(describeActionError(sent.error));
+			return;
 		}
+		dispatch({ type: "invite-sent", invite: { email, role: inviteRole } });
+		toast.success(`Invitation sent to ${email}`);
 	}
 
 	const heading =
