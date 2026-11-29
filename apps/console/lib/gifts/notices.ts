@@ -29,9 +29,9 @@
 // refuse a lapsed gift as a live contract. Guarded: only while the row has no plan subscription and
 // its end is still this credit's end, so a later grant, a renewal or a subscription is never undone.
 // Nothing else is touched: no organization, member, project or setting is deleted. Over Hobby's limits
-// the org is view-only for everyone but the owner (lib/gifts/read-only.ts), and its runners finish
-// what they are running but take nothing new beyond Hobby's concurrency (programmables.sql
-// `org_over_lapsed_cap`).
+// the org is view-only for everyone but the owner (lib/gifts/read-only.ts). Its jobs follow
+// programmables.sql `lapsed_claim_verdict`: teardown and read-only jobs always run, and other jobs run
+// within Hobby's concurrency, on its own runners only for a wind-down window after the end.
 //
 // No card is charged by any of this: an organization with no subscription has nothing to charge.
 //

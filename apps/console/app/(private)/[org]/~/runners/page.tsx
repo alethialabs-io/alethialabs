@@ -9,7 +9,7 @@ import { RunnersSkeleton } from "@/components/runners/runners-skeleton";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { currentActor } from "@/lib/authz/guard";
-import { type PlanLapse, readPlanLapse } from "@/lib/gifts/lapse";
+import { type PlanLapse, readPlanLapse, readRunnerWindDownEnd } from "@/lib/gifts/lapse";
 import { deploymentMode } from "@/lib/billing/config";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -41,17 +41,20 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export default async function RunnersRoute({ searchParams }: { searchParams: SearchParams }) {
 	const actor = await currentActor();
 	const hosted = deploymentMode() === "hosted";
-	// Below the plan gate, an org whose gifted plan ended keeps its runners on view, read-only, with
-	// the owner's strip (#8089): they finish what they are running and take no new jobs. Any other
-	// org gets the upsell.
+	// Below the plan gate, an org whose gifted plan or Enterprise contract ended keeps its runners on
+	// view, read-only, with the owner's strip (#8089). They still plan and tear down; new deploys follow
+	// Hobby's limits until the wind-down ends, then pause (#8143, programmables.sql lapsed_claim_verdict).
+	// Any other org gets the upsell.
 	let lapse: PlanLapse | null = null;
+	let windDownEnd: string | null = null;
 	if (hosted && !getEntitlements(actor).byoRunners) {
 		lapse = await readPlanLapse(actor);
 		if (lapse === null) return <FeatureUpsell feature="byoRunners" />;
+		if (!lapse.viewerReadOnly) windDownEnd = await readRunnerWindDownEnd(actor.orgId);
 	}
 	return (
 		<Suspense fallback={<RunnersSkeleton hosted={hosted} />}>
-			<PrefetchedRunners searchParams={searchParams} hosted={hosted} lapse={lapse} />
+			<PrefetchedRunners searchParams={searchParams} hosted={hosted} lapse={lapse} windDownEnd={windDownEnd} />
 		</Suspense>
 	);
 }
@@ -73,10 +76,12 @@ async function PrefetchedRunners({
 	searchParams,
 	hosted,
 	lapse,
+	windDownEnd,
 }: {
 	searchParams: SearchParams;
 	hosted: boolean;
 	lapse: PlanLapse | null;
+	windDownEnd: string | null;
 }) {
 	const filtered = runnersQueryFromUrl(paramReader(await searchParams));
 	const queryClient = getQueryClient();
@@ -91,7 +96,7 @@ async function PrefetchedRunners({
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isRunnersRead })}>
-			<RunnersClient hosted={hosted} lapse={lapse} />
+			<RunnersClient hosted={hosted} lapse={lapse} windDownEnd={windDownEnd} />
 		</HydrationBoundary>
 	);
 }

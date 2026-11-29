@@ -386,42 +386,141 @@ RETURNS integer LANGUAGE sql STABLE AS $$
                    WHERE t.organization_id = p_org_id), 0);
 $$;
 
--- An org whose gifted plan ended and left it on Hobby (lib/gifts/read-only.ts, #7984): it held its
--- plan through a gift or pass (an own-layer plan_credit that has ended, none still running), carries no
--- plan subscription, and is on community now. Such an org's runners finish what they are running but
--- take nothing new beyond Hobby's concurrency (org_over_lapsed_cap below) — the managed pool already
--- applies the plan cap; this extends it to the org's OWN runners, which are otherwise uncapped.
+-- ── After a gift or an Enterprise contract ends (#7984, #8083, #8143) ──
 --
--- An Enterprise contract whose grace ran out (lib/enterprise-plan/contract-end.ts, #8083) lapses its org
--- the same way: a contract activation that has ended, with no activation scheduled or running for it.
-CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
-RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT (
-       (EXISTS (SELECT 1 FROM public.plan_credit c
-                 WHERE c.organization_id = p_org_id
-                   AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
-        AND NOT EXISTS (SELECT 1 FROM public.plan_credit c
-                         WHERE c.organization_id = p_org_id
-                           AND c.mode IN ('granted', 'extended') AND c.ends_at > now()))
-    OR (EXISTS (SELECT 1 FROM public.enterprise_activation e
-                 WHERE e.organization_id = p_org_id AND e.kind = 'contract' AND e.state = 'ended')
-        AND NOT EXISTS (SELECT 1 FROM public.enterprise_activation e
-                         WHERE e.organization_id = p_org_id AND e.state IN ('scheduled', 'active')))
-     )
-     AND NOT EXISTS (SELECT 1 FROM public.organization_billing ob
-                      WHERE ob.organization_id = p_org_id
-                        AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))
-     AND public.org_effective_plan(p_org_id) = 'community'::public.billing_plan;
+-- An org whose gifted plan ended and left it on Hobby (lib/gifts/read-only.ts): it held its plan through
+-- a gift or pass (an own-layer plan_credit that has ended, none still running), carries no plan
+-- subscription, and is on community now. An Enterprise contract whose grace ran out
+-- (lib/enterprise-plan/contract-end.ts) lapses its org the same way: a contract activation that has
+-- ended, with no activation scheduled or running for it.
+--
+-- THE RULE (ruling of 2026-11-28: "runners finish the jobs already running but take no new ones beyond
+-- the limits"; "nothing is deleted"), decided here and only here, inside claim_next_job:
+--   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable,
+--     on the org's own runners and on the managed pool, whatever the cap. A gift ending must never leave
+--     a customer paying their cloud for resources they can no longer remove, or unable to plan, check
+--     drift or repair a stuck state on them.
+--   · Every other job type follows Hobby's limits. Hobby's concurrency is 2 jobs at a time across the
+--     org (plan_max_concurrency('community'), the same number as lib/billing/plan.ts
+--     COMMUNITY_ENTITLEMENTS.quotas.maxConcurrentJobs), counted over EVERY runner.
+--   · Hobby does not include bring-your-own runners (COMMUNITY_ENTITLEMENTS.byoRunners = false; the ee/
+--     plan ladder turns them on at Pro). So the org's own runners get a wind-down window
+--     (lapse_wind_down, 14 days from the lapse) at Hobby's concurrency, and after it they refuse such a
+--     job. A refused job that nobody else could run (assigned to the runner, or requiring a self runner)
+--     is FAILED with lapsed_refusal_reason, which the console shows on the job; one the managed pool can
+--     run is left for it, since the managed pool is part of Hobby.
+--   · Lapsed-org admission is serialized per org with claim_admission_lock, and re-decided while
+--     holding it, so concurrent claimers cannot together pass Hobby's concurrency.
+
+-- The job types a lapsed org may always claim: teardown (DESTROY, DESTROY_RUNNER), break-glass state
+-- repair (STATE_SURGERY), and the jobs that only read or report on what exists (PLAN, DETECT_DRIFT,
+-- AUDIT, PROBE_CLUSTER, MINT_KUBECONFIG, and IAC_SCAN, whose result gates a PLAN or DESTROY). A list of
+-- exemptions, not of gated types: a job type added later follows Hobby's limits until someone decides
+-- otherwise here (tests/lib/gifts/lapsed-claim-rule.test.ts makes that decision explicit per type).
+CREATE OR REPLACE FUNCTION public.lapse_exempt_job_type(jt public.provision_job_type)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT jt IN ('DESTROY', 'DESTROY_RUNNER', 'STATE_SURGERY', 'PLAN', 'DETECT_DRIFT', 'AUDIT',
+                'PROBE_CLUSTER', 'MINT_KUBECONFIG', 'IAC_SCAN');
 $$;
 
--- TRUE when a gift-lapsed org already runs Hobby's concurrency on ANY runner, so no further job of
--- it may be claimed. Cheap for every other org: the plan_credit probe finds nothing and it is FALSE.
-CREATE OR REPLACE FUNCTION public.org_over_lapsed_cap(p_org_id uuid)
+-- How long after the lapse the org's own runners keep taking other jobs at Hobby's concurrency.
+CREATE OR REPLACE FUNCTION public.lapse_wind_down()
+RETURNS interval LANGUAGE sql IMMUTABLE AS $$
+  SELECT interval '14 days';
+$$;
+
+-- When the org's last gift or pass ended, if one held its plan and none is still running; else NULL.
+CREATE OR REPLACE FUNCTION public.org_gift_lapsed_at(p_org_id uuid)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM public.plan_credit c
+                                WHERE c.organization_id = p_org_id
+                                  AND c.mode IN ('granted', 'extended') AND c.ends_at > now())
+              THEN (SELECT max(c.ends_at) FROM public.plan_credit c
+                     WHERE c.organization_id = p_org_id
+                       AND c.mode IN ('granted', 'extended') AND c.ends_at <= now())
+         END;
+$$;
+
+-- When the org's last Enterprise contract ended (its grace ran out), if none is scheduled or running; else NULL.
+CREATE OR REPLACE FUNCTION public.org_contract_lapsed_at(p_org_id uuid)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM public.enterprise_activation e
+                                WHERE e.organization_id = p_org_id AND e.state IN ('scheduled', 'active'))
+              THEN (SELECT max(COALESCE(e.ended_at, e.updated_at)) FROM public.enterprise_activation e
+                     WHERE e.organization_id = p_org_id AND e.kind = 'contract' AND e.state = 'ended')
+         END;
+$$;
+
+-- When the org lapsed to Hobby from a gift or a contract, or NULL when it has not: the later of the two
+-- ends, only while no plan subscription came after it and the org is on community now.
+CREATE OR REPLACE FUNCTION public.org_lapsed_since(p_org_id uuid)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM public.organization_billing ob
+                                WHERE ob.organization_id = p_org_id
+                                  AND (ob.stripe_subscription_id IS NOT NULL OR ob.paddle_subscription_id IS NOT NULL))
+                   AND public.org_effective_plan(p_org_id) = 'community'::public.billing_plan
+              THEN GREATEST(public.org_gift_lapsed_at(p_org_id), public.org_contract_lapsed_at(p_org_id))
+         END;
+$$;
+
+-- Whether the org is lapsed (see org_lapsed_since). Cheap for every other org: the probes find nothing.
+CREATE OR REPLACE FUNCTION public.org_gift_lapsed(p_org_id uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT public.org_gift_lapsed(p_org_id)
-     AND (SELECT count(*) FROM public.jobs k
-           WHERE k.org_id = p_org_id AND k.status IN ('CLAIMED', 'PROCESSING'))
-         >= public.plan_max_concurrency('community'::public.billing_plan);
+  SELECT public.org_lapsed_since(p_org_id) IS NOT NULL;
+$$;
+
+-- An org's in-flight jobs on EVERY runner, its own and the managed pool's, plus a test org's phantom
+-- in-flight count (as org_managed_inflight adds it). What Hobby's concurrency is measured against for a
+-- lapsed org. Read with the definer's rights: the only caller is claim_next_job.
+CREATE OR REPLACE FUNCTION public.org_inflight(p_org_id uuid)
+RETURNS integer LANGUAGE sql STABLE AS $$
+  SELECT (SELECT count(*)::int FROM public.jobs k
+          WHERE k.org_id = p_org_id AND k.status IN ('CLAIMED', 'PROCESSING'))
+       + COALESCE((SELECT t.phantom_inflight_jobs FROM public.test_organization t
+                   WHERE t.organization_id = p_org_id), 0);
+$$;
+
+-- What a runner of `p_operator` may do with a QUEUED job of `p_type` in `p_org_id`, under the rule above:
+--   'admit'  — claim it (every org that is not lapsed, and every exempt job type);
+--   'wait'   — leave it QUEUED: the lapsed org already runs Hobby's concurrency;
+--   'refuse' — the org's own runner, past the wind-down: never claim it to run.
+-- Exempt types are decided before any lookup, so they cost nothing.
+CREATE OR REPLACE FUNCTION public.lapsed_claim_verdict(
+    p_org_id uuid, p_type public.provision_job_type, p_operator public.runner_operator
+) RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE v_since timestamptz;
+BEGIN
+  IF p_org_id IS NULL OR public.lapse_exempt_job_type(p_type) THEN RETURN 'admit'; END IF;
+  v_since := public.org_lapsed_since(p_org_id);
+  IF v_since IS NULL THEN RETURN 'admit'; END IF;
+  IF p_operator = 'self' AND now() >= v_since + public.lapse_wind_down() THEN RETURN 'refuse'; END IF;
+  IF public.org_inflight(p_org_id) >= public.plan_max_concurrency('community'::public.billing_plan) THEN
+    RETURN 'wait';
+  END IF;
+  RETURN 'admit';
+END;
+$$;
+
+-- The reason a refused job is failed with, which the console shows on the job:
+-- "Your gift ended on 12 Nov 2026. Restore Pro to deploy on your own runners; you can still plan and tear down."
+CREATE OR REPLACE FUNCTION public.lapsed_refusal_reason(p_org_id uuid)
+RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT format('Your %s ended on %s. Restore Pro to deploy on your own runners; you can still plan and tear down.',
+                CASE WHEN public.org_contract_lapsed_at(p_org_id) IS NOT NULL
+                          AND public.org_contract_lapsed_at(p_org_id)
+                              >= COALESCE(public.org_gift_lapsed_at(p_org_id), '-infinity'::timestamptz)
+                     THEN 'Enterprise plan' ELSE 'gift' END,
+                to_char(public.org_lapsed_since(p_org_id) AT TIME ZONE 'UTC', 'FMDD Mon YYYY'));
+$$;
+
+-- The per-org admission lock every capped claim takes before it re-decides under it: the managed
+-- pool's plan cap and a lapsed org's Hobby concurrency, on either kind of runner. ONE key per org, so a
+-- managed and a self claimer of the same org serialize against each other, and different orgs never
+-- contend. The key keeps the string the managed pool used before it was shared. Transaction-scoped:
+-- it releases when the one-statement claim commits.
+CREATE OR REPLACE FUNCTION public.claim_admission_lock(p_org_id uuid)
+RETURNS void LANGUAGE sql VOLATILE AS $$
+  SELECT pg_advisory_xact_lock(hashtext('alethia:claim:managed:' || p_org_id::text)::bigint);
 $$;
 
 -- Derive provider (denormalized) + priority at insert. Named to fire AFTER
@@ -660,6 +759,17 @@ CREATE OR REPLACE FUNCTION public.live_runner_has_capabilities(
 $$;
 REVOKE ALL ON FUNCTION public.live_runner_has_capabilities(TEXT[], UUID, BOOLEAN, UUID, public.cloud_provider) FROM PUBLIC;
 
+-- Whether the managed pool's plan cap admits one more job of `p_type` for `p_org_id`: the plan has no
+-- cap, the org's managed in-flight count is under it, or the job is one a lapsed org may always claim
+-- (lapse_exempt_job_type — teardown and read-only work never waits behind the cap for such an org).
+CREATE OR REPLACE FUNCTION public.managed_cap_admits(p_org_id uuid, p_type public.provision_job_type)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.plan_max_concurrency(public.org_effective_plan(p_org_id)) IS NULL
+      OR public.org_managed_inflight(p_org_id)
+         < public.plan_max_concurrency(public.org_effective_plan(p_org_id))
+      OR (public.lapse_exempt_job_type(p_type) AND public.org_gift_lapsed(p_org_id));
+$$;
+
 -- The 3-argument form is dropped first: adding p_capabilities with a DEFAULT next to the old
 -- signature would leave two overloads, and every 3-argument call would then be ambiguous.
 DROP FUNCTION IF EXISTS public.claim_next_job(UUID, TEXT, UUID);
@@ -671,6 +781,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
     v_job_id UUID;
     v_org UUID;
+    v_type public.provision_job_type;
+    -- Whether no other runner could take the candidate: assigned to this one, or needing a self runner.
+    v_only_here BOOLEAN;
+    -- Whether the candidate came from the managed pool's capped Phase B.
+    v_managed_pool BOOLEAN := false;
+    v_verdict TEXT := 'admit';
     v_operator public.runner_operator;
     v_providers public.cloud_provider[];
     v_status public.runner_status;
@@ -699,43 +815,45 @@ BEGIN
      WHERE id = p_runner_id;
     PERFORM public.open_runner_session(p_runner_id);
 
+    -- Each phase PICKS a candidate (row-locked FOR UPDATE SKIP LOCKED); admission below decides what
+    -- happens to it. Every pick leaves out a job a lapsed org must wait with (lapsed_claim_verdict
+    -- 'wait'), so a deploy held at Hobby's concurrency never shadows the teardown or plan behind it.
+
     -- Phase A: jobs explicitly assigned to this runner — highest precedence, priority-ordered.
     -- NOT capability-filtered, deliberately: no other runner may claim an assigned job, so skipping it
     -- here would only delay the same answer. The claim route's refusalForRunner fails it at once with
-    -- the "update the runner" reason.
+    -- the "update the runner" reason. For the same reason a job a lapsed org's own runner refuses
+    -- ('refuse') IS picked here: nobody else could run it, so admission fails it with its reason.
     -- Even an EXPLICIT assignment must respect org boundaries for a self runner: assigned_runner_id
     -- is set from a caller-supplied value at enqueue (projects.ts / the DESTROY_RUNNER route) and is
     -- NOT validated to be same-org, so a user authorized on org X's project could queue an org-X job
     -- (carrying org X's decrypted cloud_identity) bound to a self runner they own in another org.
     -- The (managed OR same-org) guard is the fail-closed backstop: managed runners legitimately serve
     -- every org (org_id NULL, shared pool); a self runner may only take an assigned job in its OWN org.
-    UPDATE public.jobs
-    SET status = 'CLAIMED', runner_id = p_runner_id, claimed_at = now(), progress_at = now(), updated_at = now()
-    WHERE id = (
-        SELECT j.id FROM public.jobs j
-        WHERE j.status = 'QUEUED' AND j.assigned_runner_id = p_runner_id
-          AND (
-            v_operator = 'managed'
-            OR j.org_id = v_runner_org_id
-            -- Pre-#3874 CLI runners were stamped into their owner's personal org.
-            -- Admit only that exact legacy shape, only for lifecycle work created by
-            -- the owner. The job remains in its active tenant for quota, visibility,
-            -- evidence and serialization; arbitrary cross-tenant work stays closed.
-            OR (
-              v_operator = 'self'
-              AND v_runner_org_id = v_runner_user_id
-              AND j.user_id = v_runner_user_id
-              AND j.job_type IN ('DEPLOY_RUNNER', 'UPDATE_RUNNER', 'DESTROY_RUNNER')
-            )
+    SELECT j.id, j.org_id, j.job_type, true INTO v_job_id, v_org, v_type, v_only_here
+      FROM public.jobs j
+      WHERE j.status = 'QUEUED' AND j.assigned_runner_id = p_runner_id
+        AND (
+          v_operator = 'managed'
+          OR j.org_id = v_runner_org_id
+          -- Pre-#3874 CLI runners were stamped into their owner's personal org.
+          -- Admit only that exact legacy shape, only for lifecycle work created by
+          -- the owner. The job remains in its active tenant for quota, visibility,
+          -- evidence and serialization; arbitrary cross-tenant work stays closed.
+          OR (
+            v_operator = 'self'
+            AND v_runner_org_id = v_runner_user_id
+            AND j.user_id = v_runner_user_id
+            AND j.job_type IN ('DEPLOY_RUNNER', 'UPDATE_RUNNER', 'DESTROY_RUNNER')
           )
-          -- Never open a state file another job is actively writing (see state_object_busy).
-          AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
-          -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
-          AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
-          -- A gift-lapsed org takes nothing new beyond Hobby's concurrency (see org_over_lapsed_cap).
-          AND NOT public.org_over_lapsed_cap(j.org_id)
-        ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
-    ) RETURNING id INTO v_job_id;
+        )
+        -- Never open a state file another job is actively writing (see state_object_busy).
+        AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
+        -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
+        AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
+        -- A lapsed org's job waits while it runs Hobby's concurrency (see lapsed_claim_verdict).
+        AND public.lapsed_claim_verdict(j.org_id, j.job_type, v_operator) <> 'wait'
+      ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED;
 
     -- Phase B: unassigned jobs.
     IF v_job_id IS NULL THEN
@@ -754,7 +872,7 @@ BEGIN
             -- Admission is serialized PER ORG with a transaction-scoped advisory lock, and the
             -- cap re-verified while holding it. The winning org isn't known until the fairness
             -- SELECT runs, so: (1) pick + row-lock the candidate (FOR UPDATE SKIP LOCKED),
-            -- (2) take the org-keyed advisory lock, (3) re-check the cap, (4) claim. A concurrent
+            -- (2) take the org-keyed advisory lock (claim_admission_lock), (3) re-check the cap, (4) claim. A concurrent
             -- same-org claimer blocks at (2) until we COMMIT, at which point our CLAIMED row is
             -- visible to its recount -- so the re-check is authoritative (a plain post-UPDATE
             -- recheck WITHOUT this lock would NOT close the race: the uncommitted row stays
@@ -762,7 +880,11 @@ BEGIN
             -- different orgs never contend the same lock -- no cross-org serialization. Lock
             -- ordering is always candidate-row-lock then org-advisory-lock (single key per claim),
             -- so no deadlock; the xact-scoped lock releases when this one-statement claim commits.
-            SELECT j.id, j.org_id INTO v_job_id, v_org
+            --
+            -- A lapsed org's teardown and read-only jobs pass the cap (managed_cap_admits), and its other
+            -- jobs are also held to Hobby's concurrency across every runner (lapsed_claim_verdict).
+            v_managed_pool := true;
+            SELECT j.id, j.org_id, j.job_type, false INTO v_job_id, v_org, v_type, v_only_here
               FROM public.jobs j
               WHERE j.status = 'QUEUED' AND j.assigned_runner_id IS NULL
                 -- Self-managed token clouds: only the customer's self-hosted runner
@@ -785,38 +907,15 @@ BEGIN
                 -- let a stamped capable runner, claiming through such a pod, skip the very job it should take.
                 AND CASE WHEN p_capabilities IS NULL OR j.required_capabilities <@ p_capabilities THEN true
                          ELSE NOT public.live_runner_has_capabilities(j.required_capabilities, j.org_id,
-                                    j.requires_self_runner, j.cloud_identity_id, j.provider)
+                                  j.requires_self_runner, j.cloud_identity_id, j.provider)
                     END
-                AND (
-                  public.plan_max_concurrency(public.org_effective_plan(j.org_id)) IS NULL
-                  OR public.org_managed_inflight(j.org_id)
-                     < public.plan_max_concurrency(public.org_effective_plan(j.org_id))
-                )
+                AND public.managed_cap_admits(j.org_id, j.job_type)
+                AND public.lapsed_claim_verdict(j.org_id, j.job_type, v_operator) = 'admit'
               ORDER BY j.priority DESC, public.org_managed_inflight(j.org_id) ASC, j.created_at ASC
               LIMIT 1 FOR UPDATE SKIP LOCKED;
-
-            IF v_job_id IS NOT NULL THEN
-                -- Serialize same-org admission, then re-verify the cap under the lock.
-                PERFORM pg_advisory_xact_lock(hashtext('alethia:claim:managed:' || v_org::text)::bigint);
-                IF (
-                     public.plan_max_concurrency(public.org_effective_plan(v_org)) IS NULL
-                     OR public.org_managed_inflight(v_org)
-                        < public.plan_max_concurrency(public.org_effective_plan(v_org))
-                   ) THEN
-                    UPDATE public.jobs
-                    SET status = 'CLAIMED', runner_id = p_runner_id, claimed_at = now(),
-                        progress_at = now(), updated_at = now()
-                    WHERE id = v_job_id;
-                ELSE
-                    -- Org filled to its cap between the SELECT and acquiring the lock: do not
-                    -- claim. The candidate stays QUEUED (its row lock releases at commit); the
-                    -- broadcast wake / next poll re-offers it once an in-flight job finishes.
-                    v_job_id := NULL;
-                END IF;
-            END IF;
         ELSE
             -- Self/dedicated runner: STRICTLY its own org's jobs; priority then oldest, uncapped
-            -- (except a gift-lapsed org, held to Hobby's concurrency — org_over_lapsed_cap).
+            -- (except a lapsed org, under lapsed_claim_verdict).
             -- The org_id predicate is the cross-tenant guard: without it a self runner
             -- registered with cloud_identity_id omitted and supported_providers unset makes the
             -- cloud_identity/provider filters vacuously true and would claim ANY org's QUEUED job,
@@ -824,48 +923,93 @@ BEGIN
             -- runner always has user_id NOT NULL, so runners.org_id backfills (set_org_id trigger)
             -- and is reliably non-null; if it were ever NULL, j.org_id = NULL matches nothing
             -- (fail-closed). Managed runners (org_id NULL, shared pool) must NOT take this branch.
-            UPDATE public.jobs
-            SET status = 'CLAIMED', runner_id = p_runner_id, claimed_at = now(), progress_at = now(), updated_at = now()
-            WHERE id = (
-                SELECT j.id FROM public.jobs j
-                WHERE j.status = 'QUEUED' AND j.assigned_runner_id IS NULL
-                  AND (
-                    j.org_id = v_runner_org_id
-                    OR (
-                      v_runner_org_id = v_runner_user_id
-                      AND j.user_id = v_runner_user_id
-                      AND j.job_type IN ('DEPLOY_RUNNER', 'UPDATE_RUNNER', 'DESTROY_RUNNER')
-                    )
+            --
+            -- A lapsed org's job the managed pool could run instead is left for it once this runner
+            -- refuses it; one only a self runner can run (requires_self_runner) is picked, to be failed
+            -- with its reason, since nobody else could ever take it.
+            SELECT j.id, j.org_id, j.job_type, j.requires_self_runner INTO v_job_id, v_org, v_type, v_only_here
+              FROM public.jobs j
+              WHERE j.status = 'QUEUED' AND j.assigned_runner_id IS NULL
+                AND (
+                  j.org_id = v_runner_org_id
+                  OR (
+                    v_runner_org_id = v_runner_user_id
+                    AND j.user_id = v_runner_user_id
+                    AND j.job_type IN ('DEPLOY_RUNNER', 'UPDATE_RUNNER', 'DESTROY_RUNNER')
                   )
-                  AND (p_cloud_identity_id IS NULL OR j.cloud_identity_id = p_cloud_identity_id)
-                  AND (v_providers IS NULL OR j.provider IS NULL OR j.provider = ANY(v_providers))
-                  -- Never open a state file another job is actively writing (see state_object_busy).
-                  -- Self runners are uncapped per state object, so nothing else here bounds concurrency on one state.
-                  AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
-                  -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
-                  AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
-                  -- Leave a job this runner cannot run QUEUED while a live runner in its pool can (see
-                  -- live_runner_has_capabilities). CASE so the runner scan runs only for a job this runner lacks for.
-                  -- NULL p_capabilities is a caller that does not know about capabilities — a console pod on the
-                  -- previous release, mid-rollout or after a rollback. It gets no capability gate at all, exactly as
-                  -- before #6458, and its own post-claim refusalForRunner is the check. Treating NULL as "none" would
-                  -- let a stamped capable runner, claiming through such a pod, skip the very job it should take.
-                  AND CASE WHEN p_capabilities IS NULL OR j.required_capabilities <@ p_capabilities THEN true
-                           ELSE NOT public.live_runner_has_capabilities(j.required_capabilities, j.org_id,
-                                      j.requires_self_runner, j.cloud_identity_id, j.provider)
-                      END
-                  -- A gift-lapsed org's own runners take nothing new beyond Hobby's concurrency
-                  -- (see org_over_lapsed_cap); every other org's self runners stay uncapped.
-                  AND NOT public.org_over_lapsed_cap(j.org_id)
-                ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
-            ) RETURNING id INTO v_job_id;
+                )
+                AND (p_cloud_identity_id IS NULL OR j.cloud_identity_id = p_cloud_identity_id)
+                AND (v_providers IS NULL OR j.provider IS NULL OR j.provider = ANY(v_providers))
+                -- Never open a state file another job is actively writing (see state_object_busy).
+                -- Self runners are uncapped per state object, so nothing else here bounds concurrency on one state.
+                AND NOT public.state_object_busy(j.project_id, j.environment_id, j.id)
+                -- Never tear down a Fabric that live tenants are still placed on (see destroy_waits_on_tenants).
+                AND NOT public.destroy_waits_on_tenants(j.job_type, j.environment_id)
+                -- Leave a job this runner cannot run QUEUED while a live runner in its pool can (see
+                -- live_runner_has_capabilities). CASE so the runner scan runs only for a job this runner lacks for.
+                -- NULL p_capabilities is a caller that does not know about capabilities — a console pod on the
+                -- previous release, mid-rollout or after a rollback. It gets no capability gate at all, exactly as
+                -- before #6458, and its own post-claim refusalForRunner is the check. Treating NULL as "none" would
+                -- let a stamped capable runner, claiming through such a pod, skip the very job it should take.
+                AND CASE WHEN p_capabilities IS NULL OR j.required_capabilities <@ p_capabilities THEN true
+                         ELSE NOT public.live_runner_has_capabilities(j.required_capabilities, j.org_id,
+                                  j.requires_self_runner, j.cloud_identity_id, j.provider)
+                    END
+                AND CASE public.lapsed_claim_verdict(j.org_id, j.job_type, v_operator)
+                      WHEN 'admit' THEN true
+                      WHEN 'refuse' THEN j.requires_self_runner
+                      ELSE false
+                    END
+              ORDER BY j.priority DESC, j.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED;
         END IF;
     END IF;
 
     IF v_job_id IS NULL THEN RETURN; END IF;
+
+    -- Admission. A capped claim — the managed pool's, or any non-exempt job of a lapsed org — is
+    -- serialized per org (claim_admission_lock) and RE-DECIDED while holding the lock: the pick's
+    -- counts were read before it, when a concurrent claimer's uncommitted CLAIMED row was invisible
+    -- under READ COMMITTED. Once a same-org claimer commits and releases, this statement's fresh
+    -- snapshot sees its row. Lock ordering is always candidate-row-lock then the one org key, so no
+    -- deadlock.
+    IF v_managed_pool
+       OR (NOT public.lapse_exempt_job_type(v_type) AND public.org_gift_lapsed(v_org)) THEN
+        PERFORM public.claim_admission_lock(v_org);
+        v_verdict := public.lapsed_claim_verdict(v_org, v_type, v_operator);
+        IF v_verdict = 'admit' AND v_managed_pool AND NOT public.managed_cap_admits(v_org, v_type) THEN
+            v_verdict := 'wait';
+        END IF;
+        -- Refuse only what nobody else could run; a job the managed pool can take is left for it.
+        IF v_verdict = 'refuse' AND NOT v_only_here THEN
+            v_verdict := 'wait';
+        END IF;
+    END IF;
+    -- Otherwise the verdict is 'admit': an exempt job type, or an org that is not lapsed.
+
+    IF v_verdict = 'wait' THEN
+        -- Filled up, or lapsed, between the pick and the lock: claim nothing. The candidate stays
+        -- QUEUED (its row lock releases at commit); the next wake or poll re-offers it.
+        RETURN;
+    ELSIF v_verdict = 'refuse' THEN
+        -- A lapsed org's own runner, past the wind-down, with a job nobody else could run: fail it
+        -- with the reason the console shows. The row is returned so the claim route finishes the
+        -- failure (recordJobFailed) and hands the runner no job.
+        UPDATE public.jobs
+        SET status = 'FAILED', error_message = public.lapsed_refusal_reason(v_org),
+            completed_at = now(), updated_at = now()
+        WHERE id = v_job_id;
+    ELSE
+        UPDATE public.jobs
+        SET status = 'CLAIMED', runner_id = p_runner_id, claimed_at = now(),
+            progress_at = now(), updated_at = now()
+        WHERE id = v_job_id;
+    END IF;
     RETURN QUERY SELECT * FROM public.jobs WHERE id = v_job_id;
 END;
 $$;
+
+-- Replaced by lapsed_claim_verdict (#8143), which also lets teardown and read-only jobs through.
+DROP FUNCTION IF EXISTS public.org_over_lapsed_cap(uuid);
 
 -- Recovers stale in-flight jobs, now with a poison-job cap + a progress-stall path. Two staleness
 -- signals, evaluated in ONE atomic UPDATE (so the attempts increment can't race a concurrent claim —
