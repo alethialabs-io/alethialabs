@@ -58,8 +58,9 @@ Then wire Caddy (see [Route the paths in Caddy](#route-the-paths-in-caddy)).
 
 The production overlay (`deploy/prod/docker-compose.prod.yml`) runs the marketing
 service from the prebuilt public image
-`ghcr.io/alethialabs-io/marketing:${ALETHIA_IMAGE_TAG:-latest}` instead of building
-on the box. Layer it on top of the base bundle with the profile set:
+`ghcr.io/alethialabs-io/marketing:${ALETHIA_MARKETING_IMAGE_TAG:-latest}` instead of building
+on the box. Set `ALETHIA_MARKETING_IMAGE_TAG` (and `ALETHIA_BLOG_IMAGE_TAG` for the blog) to
+pin a tag; the hosted deploy writes both. Layer it on top of the base bundle with the profile set:
 
 ```bash
 COMPOSE_PROFILES=marketing docker compose \

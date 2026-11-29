@@ -19,6 +19,7 @@
 #   IMAGE_TAG                   job env, the `github.sha` expression
 #   APPS_BUILT                  job env, the `needs.changes.outputs.apps_build` expression
 #   AWS_* credentials           exported by aws-actions/configure-aws-credentials (OIDC)
+#   GITHUB_OUTPUT               optional; receives `marketing_image_tag` for the smoke (#7969)
 #
 # Do not add a GitHub expression (dollar-double-brace) to this file — it is not a template, and the text would reach bash
 # verbatim. A new input is a new `env:` entry on the step or job.
@@ -380,6 +381,12 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   # repo's deploy recorded in admin.image.env replaces it (see the REMOTE block below),
   # so a console deploy never moves admin to an image the web repo did not ship.
   echo "ALETHIA_ADMIN_IMAGE_TAG=$IMAGE_TAG"
+  # The marketing and blog images' tags, the same way and for the same reason (#7969): both apps
+  # are moving to alethialabs-io/web, whose deploy records its tags in marketing.image.env and
+  # blog.image.env on the box. Until a file is there, this deploy's own tag stands, which is
+  # exactly what both services ran before they had a variable of their own.
+  echo "ALETHIA_MARKETING_IMAGE_TAG=$IMAGE_TAG"
+  echo "ALETHIA_BLOG_IMAGE_TAG=$IMAGE_TAG"
 } > env.deploy
 
 SSHOPTS="-i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
@@ -424,6 +431,29 @@ if [ -f admin.image.env ]; then
   echo "$admin_line" >> .env
   echo "admin image tag from admin.image.env: ${admin_line#*=}"
 fi
+# marketing.image.env and blog.image.env: the same contract as admin.image.env, for the two
+# public-site services alethialabs-io/web is taking over (#7969). Each is untracked, written only by
+# that repo's deploy, one line <KEY>=<that repo's sha>, and anything else in it refuses the deploy.
+# One difference, on purpose: an ABSENT file is logged too. Until web's deploy writes them, absence
+# is the normal case, and this line is how an operator reads which image each service is about to
+# run. Rolling a service back to the console's own image is deleting its file and redeploying.
+web_image_tag() {
+  local svc="$1" key="$2" file="$1.image.env" line
+  if [ ! -f "$file" ]; then
+    echo "$svc image tag: no $file, falling back to console tag $IMAGE_TAG"
+    return 0
+  fi
+  line="$(grep -E "^${key}=[0-9a-f]{7,40}\$" "$file" || true)"
+  if [ "$(grep -cv '^[[:space:]]*$' "$file")" != 1 ] || [ -z "$line" ]; then
+    echo "$file must hold exactly one line ${key}=<sha>; refusing to deploy" >&2
+    exit 1
+  fi
+  grep -v "^${key}=" .env > ".env.${svc}-tag" && mv -f ".env.${svc}-tag" .env
+  echo "$line" >> .env
+  echo "$svc image tag from $file: ${line#*=}"
+}
+web_image_tag marketing ALETHIA_MARKETING_IMAGE_TAG
+web_image_tag blog ALETHIA_BLOG_IMAGE_TAG
 AK="$(grep -m1 '^ALETHIA_STORAGE_ACCESS_KEY_ID=' .env | cut -d= -f2-)"
 SK="$(grep -m1 '^ALETHIA_STORAGE_SECRET_ACCESS_KEY=' .env | cut -d= -f2-)"
 cat > deploy/seaweedfs/s3.json <<JSON
@@ -494,6 +524,22 @@ docker compose $cf exec -T caddy caddy validate --config /etc/caddy/Caddyfile
 docker compose $cf restart cloudflared
 docker image prune -f
 REMOTE
+
+# WHICH MARKETING BUILD IS LIVE NOW, for the smoke's `marketing-build-id` check. Once
+# marketing.image.env exists, marketing serves alethialabs-io/web's sha, not this deploy's, and
+# comparing it against IMAGE_TAG would red every console deploy for an image this deploy did not
+# ship. So the tag the box's .env actually holds goes out as the step output `marketing_image_tag`,
+# and deploy-console.yml hands it to the smoke. Only the one key's sha is read, never the .env
+# itself. An unreadable or malformed value writes NO output, and the smoke then falls back to its
+# old expectation, which can only fail loudly, never pass on a build nobody checked.
+marketing_tag="$(ssh $SSHOPTS "root@${HOST}" \
+  'sed -n "s/^ALETHIA_MARKETING_IMAGE_TAG=\([0-9a-f]\{7,40\}\)\$/\1/p" /opt/alethia/.env | head -n1' || true)"
+if [[ "$marketing_tag" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "marketing is serving image tag $marketing_tag"
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "marketing_image_tag=$marketing_tag" >> "$GITHUB_OUTPUT"
+else
+  echo "::warning::could not read ALETHIA_MARKETING_IMAGE_TAG back from the box; the smoke keeps its default expectation"
+fi
 
 # DID THE SITE COME BACK? Nothing above answers that.
 #
