@@ -61,8 +61,10 @@ import {
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
+import { describeActionError } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { viaAuth } from "@/components/settings/members/auth-action";
 import { track } from "@/lib/analytics/track";
 import { legalUrl } from "@/lib/legal";
 import { globalHref } from "@/lib/routing";
@@ -301,12 +303,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			// The address comes next, still before any intent (#7324).
 			setDeclared(next);
 			setView("address");
-		} catch (e) {
-			setRefusal(
-				e instanceof Error
-					? e.message
-					: "Couldn't record who this purchase is for — try again.",
-			);
+		} catch {
+			setRefusal("Couldn't record who this purchase is for — try again.");
 		} finally {
 			setDeclaring(false);
 		}
@@ -359,8 +357,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			invalidateBilling();
 			toast.success("You're on Pro — invite your team.");
 			setView("invite");
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Something went wrong");
+		} catch {
+			toast.error(
+				"Your payment went through, but this page couldn't refresh your plan. Reload to see Pro.",
+			);
 		}
 	}
 
@@ -371,14 +371,16 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			toast.error("Enter a valid email to invite.");
 			return;
 		}
-		try {
-			await authClient.organization.inviteMember({ email, role: inviteRole });
-			setSent((p) => [...p, { email, role: inviteRole }]);
-			setInviteEmail("");
-			toast.success(`Invitation sent to ${email}`);
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : "Couldn't send the invite");
+		const result = await viaAuth(() =>
+			authClient.organization.inviteMember({ email, role: inviteRole }),
+		);
+		if (!result.ok) {
+			toast.error(describeActionError(result.error));
+			return;
 		}
+		setSent((p) => [...p, { email, role: inviteRole }]);
+		setInviteEmail("");
+		toast.success(`Invitation sent to ${email}`);
 	}
 
 	/**
