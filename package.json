@@ -42,6 +42,7 @@
     "check:no-adhoc-spinner": "node scripts/check-no-adhoc-spinner.mjs",
     "check:secure-context-apis": "node scripts/check-secure-context-apis.mjs",
     "check:single-keydown": "node scripts/check-single-keydown.mjs",
+    "check:toast-raw-error": "node scripts/check-toast-raw-error.mjs",
     "check:cloud-availability": "node scripts/check-cloud-availability.mjs",
     "check:cli-surface": "node scripts/check-cli-surface.mjs",
     "check:go-arch-filenames": "node scripts/check-go-arch-filenames.mjs",
