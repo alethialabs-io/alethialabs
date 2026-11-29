@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// An in-memory lib/proposals/repository.ts for the proposal server's tests. Its state lives in an
+// object the TEST owns (created with `vi.hoisted`), so it survives `vi.resetModules()`: two fresh
+// copies of the server module read and write ONE table, which is what "a second replica" means.
+
+import { randomUUID } from "node:crypto";
+import type { DesignProposal, NewDesignProposal } from "@/lib/db/schema";
+import type { ProposalPatch, ScanJobRow } from "@/lib/proposals/repository";
+
+/** The rows the fake reads and writes, plus a record of the calls a test asserts on. */
+export interface FakeProposalDb {
+	jobs: ScanJobRow[];
+	proposals: DesignProposal[];
+	loads: { ids: string[]; visible: unknown }[];
+	locks: string[];
+}
+
+/** Empties `db` in place, so a hoisted reference keeps pointing at the same object. */
+export function resetProposalDb(db: FakeProposalDb): void {
+	db.jobs = [];
+	db.proposals = [];
+	db.loads = [];
+	db.locks = [];
+}
+
+/** A stored row built from an insert, with the defaults the table gives. */
+function rowFrom(insert: NewDesignProposal): DesignProposal {
+	return {
+		id: insert.id ?? randomUUID(),
+		org_id: insert.org_id,
+		project_id: insert.project_id ?? null,
+		origin: insert.origin,
+		status: insert.status,
+		scan_job_ids: insert.scan_job_ids ?? [],
+		sources: insert.sources ?? [],
+		inferred_stacks: insert.inferred_stacks ?? [],
+		evidence: insert.evidence ?? [],
+		changeset: insert.changeset ?? null,
+		failure: insert.failure ?? null,
+		revision: insert.revision ?? 0,
+		model: insert.model ?? null,
+		input_tokens: insert.input_tokens ?? null,
+		output_tokens: insert.output_tokens ?? null,
+		cached_input_tokens: insert.cached_input_tokens ?? null,
+		created_by: insert.created_by,
+		created_at: new Date(),
+		updated_at: new Date(),
+	};
+}
+
+/** The repository module's functions over `db`. */
+export function createFakeRepository(db: FakeProposalDb) {
+	return {
+		lockProposalKey: async (_tx: unknown, key: string) => {
+			db.locks.push(key);
+		},
+		loadScanJobs: async (_tx: unknown, ids: readonly string[], visible: unknown) => {
+			db.loads.push({ ids: [...ids], visible });
+			return db.jobs.filter((j) => ids.includes(j.id));
+		},
+		findScanProposal: async (_tx: unknown, who: { orgId: string; userId: string }, ids: readonly string[]) =>
+			db.proposals.find(
+				(p) =>
+					p.org_id === who.orgId &&
+					p.created_by === who.userId &&
+					p.project_id === null &&
+					p.status !== "closed" &&
+					JSON.stringify(p.scan_job_ids) === JSON.stringify(ids),
+			) ?? null,
+		findProposal: async (_tx: unknown, id: string) => db.proposals.find((p) => p.id === id) ?? null,
+		findOpenProjectProposal: async (_tx: unknown, projectId: string) =>
+			db.proposals.find((p) => p.project_id === projectId && p.status !== "closed") ?? null,
+		insertProposal: async (_tx: unknown, insert: NewDesignProposal) => {
+			const row = rowFrom(insert);
+			db.proposals.push(row);
+			return row;
+		},
+		updateProposal: async (_tx: unknown, id: string, patch: ProposalPatch) => {
+			const at = db.proposals.findIndex((p) => p.id === id);
+			const current = db.proposals[at];
+			if (!current) throw new Error(`no proposal ${id}`);
+			const next = rowFrom({ ...current, ...patch });
+			db.proposals[at] = next;
+			return next;
+		},
+	};
+}

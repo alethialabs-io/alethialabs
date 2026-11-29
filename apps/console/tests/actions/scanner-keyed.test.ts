@@ -25,6 +25,15 @@ vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/scanner/infer", () => ({ inferStack: vi.fn() }));
 vi.mock("@/app/server/actions/aws/identities", () => ({ getVerifiedCloudIdentities: vi.fn() }));
 vi.mock("@/lib/db/signed-job", () => ({ signedJob: (values: unknown) => values }));
+vi.mock("@/lib/scanner/scan-limits", () => ({
+	assertScanQuotaAllowed: vi.fn(),
+	assertRepositorySizeAllowed: vi.fn(),
+	RepositoryTooLargeError: class RepositoryTooLargeError extends Error {
+		constructor(sizeMb: number, limitMb: number) {
+			super(`This repository is ${sizeMb} MB, and a scan reads repositories of up to ${limitMb} MB.`);
+		}
+	},
+}));
 
 import { scanRepo, startRepoScan } from "@/app/server/actions/scanner";
 import { authorize } from "@/lib/authz/guard";
@@ -33,6 +42,8 @@ import { assertScannableRepoUrl, RepoUrlRefusedError } from "@/lib/scanner/repo-
 import { assertAiAllowed } from "@/lib/billing/ai-guard";
 import { recordAiUsage } from "@/lib/billing/ai-quota";
 import { withActorScope } from "@/lib/db";
+import { UsageLimitError } from "@/lib/billing/usage-guard";
+import { assertRepositorySizeAllowed, assertScanQuotaAllowed, RepositoryTooLargeError } from "@/lib/scanner/scan-limits";
 
 /** A transaction whose selects answer `existing` in order and whose insert records its values. */
 function txWith(existing: unknown[][]) {
@@ -133,5 +144,41 @@ describe("scan authorization and the repository URL", () => {
 		vi.mocked(assertScannableRepoUrl).mockResolvedValue("https://github.com/acme/api");
 		await scanRepo(" https://github.com/acme/api ");
 		expect(inserted[0].config_snapshot).toEqual({ repo_url: "https://github.com/acme/api" });
+	});
+});
+
+describe("the scan ceilings (#6872)", () => {
+	beforeEach(() => {
+		vi.mocked(assertScanQuotaAllowed).mockResolvedValue(undefined);
+		vi.mocked(assertRepositorySizeAllowed).mockResolvedValue(undefined);
+	});
+
+	it("checks the daily scan count and the repository size before the AI budget, for the queued URL", async () => {
+		txWith([]);
+		vi.mocked(assertScannableRepoUrl).mockResolvedValue("https://github.com/acme/api");
+		await scanRepo("https://github.com/acme/api");
+		expect(assertScanQuotaAllowed).toHaveBeenCalledWith("org-1");
+		expect(assertRepositorySizeAllowed).toHaveBeenCalledWith("https://github.com/acme/api");
+		const budgetAt = vi.mocked(assertAiAllowed).mock.invocationCallOrder[0] ?? 0;
+		expect(vi.mocked(assertScanQuotaAllowed).mock.invocationCallOrder[0]).toBeLessThan(budgetAt);
+		expect(vi.mocked(assertRepositorySizeAllowed).mock.invocationCallOrder[0]).toBeLessThan(budgetAt);
+	});
+
+	it("a Hobby org past its daily scans queues nothing and reserves no credits", async () => {
+		const { tx } = txWith([]);
+		vi.mocked(assertScanQuotaAllowed).mockRejectedValue(new UsageLimitError("The Hobby plan allows 20 repository scans per day.", true));
+		const result = await startRepoScan({ repoUrl: "https://github.com/acme/api" });
+		expect(result).toMatchObject({ ok: false, error: { kind: "entitlement" } });
+		expect(assertAiAllowed).not.toHaveBeenCalled();
+		expect(tx.insert).not.toHaveBeenCalled();
+	});
+
+	it("a repository over the size ceiling is refused under the field, with both sizes", async () => {
+		const { tx } = txWith([]);
+		vi.mocked(assertRepositorySizeAllowed).mockRejectedValue(new RepositoryTooLargeError(900, 500));
+		const result = await startRepoScan({ repoUrl: "https://github.com/acme/api" });
+		expect(result).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(JSON.stringify(result)).toContain("900 MB");
+		expect(tx.insert).not.toHaveBeenCalled();
 	});
 });

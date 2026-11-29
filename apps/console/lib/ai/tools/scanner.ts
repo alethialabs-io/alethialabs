@@ -97,7 +97,7 @@ export function scannerTools() {
 
 		compare_providers: tool({
 			description:
-				"Compare the estimated monthly cost of a scanned stack across AWS, GCP, and Azure (cheapest first).",
+				"Compare the estimated monthly cost of a scanned stack on each cloud this deployment offers (cheapest first).",
 			inputSchema: z.object({ jobId: z.string() }),
 			execute: async ({ jobId }) => {
 				const res = await readScanProposal(jobId);
