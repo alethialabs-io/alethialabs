@@ -53,3 +53,11 @@ jobs:
         run: node scripts/release/stage-public-packages.mjs
       - name: Publish new versions (provenance; skips versions already on npm)
         run: node scripts/release/publish-public-packages.mjs
+        # FIRST RELEASE ONLY of @alethialabs/status-contract (#8196): a package that is not on npm yet
+        # cannot use trusted publishing, so it needs a short-lived token
+        # (docs/contributing/releasing-packages.md). npm prefers the job's OIDC identity when it has one,
+        # so every package already on npm keeps publishing by trusted publishing. Once status-contract
+        # exists: register its trusted publisher, delete these two lines and the NPM_TOKEN environment
+        # secret, and delete the token on npmjs.com (the same steps as #8173 after the 11-28 trio).
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
