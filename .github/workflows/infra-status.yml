@@ -18,6 +18,7 @@ on:
     paths:
       - "infra/status/**"
       - "packages/status/**"
+      - "packages/status-contract/**"
       - ".github/workflows/infra-status.yml"
       - "infra/.trivyignore"
       - "infra/.tflint.hcl"
@@ -27,6 +28,7 @@ on:
     paths:
       - "infra/status/**"
       - "packages/status/**"
+      - "packages/status-contract/**"
   workflow_dispatch:
 
 # `github.ref`, not the PR number: this also fires on `push`, where the number renders empty and every

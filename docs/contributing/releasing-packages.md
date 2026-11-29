@@ -13,8 +13,9 @@ line per PR, below.
 ## What is published
 
 `packages/public-packages.json` lists the packages. A published package may depend only on other
-published packages; CI refuses anything else. Today: `brand`, `email`, `format`, `legal`,
-`org-slug`, `platform`, `privacy`, `support`, `ui`.
+published packages; CI refuses anything else. Today: `assets`, `brand`, `cloud-catalog`, `email`,
+`format`, `legal`, `org-slug`, `plan-catalog`, `platform`, `privacy`, `status-contract`, `support`,
+`ui`.
 
 To publish another package, add it to that file in a PR (with a changeset for it).
 

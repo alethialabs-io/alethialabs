@@ -33,7 +33,7 @@ export const STATUS_PAGE_URL = "https://status.alethialabs.io/";
 /**
  * What the served installer must contain, beyond starting with a POSIX shebang. Each is a line of
  * apps/console/public/install.sh that names THIS product's installer — a generic shell script, or a
- * different product's, matches none of them. packages/status/src/probes.ts `INSTALLER_MARKERS` reads
+ * different product's, matches none of them. packages/status-contract/src/probes.ts `INSTALLER_MARKERS` reads
  * the same markers for the status page's Installer row; the unit test holds the two lists equal and
  * runs both against the real file.
  */
@@ -44,7 +44,7 @@ export const INSTALLER_MARKERS = ["Alethia CLI installer", 'REPO="alethialabs-io
  * How old the status summary may be before the page is called stale.
  *
  * The Worker rewrites its snapshot on any change and otherwise every `FORCED_REFRESH_MS` (10 min,
- * packages/status/src/state.ts), and the CDN may serve it for `s-maxage` 30 s plus
+ * packages/status-contract/src/summary.ts), and the CDN may serve it for `s-maxage` 30 s plus
  * `stale-while-revalidate` 120 s on top (worker.ts `CACHE`). So a healthy page is at most ~12.5 min
  * old. Twenty leaves room for one missed cron tick without calling it stale; the unit test fails if
  * the Worker's refresh interval grows past this allowance.
@@ -54,7 +54,7 @@ export const STATUS_MAX_AGE_MS = 20 * 60 * 1000;
 /** A future `generatedAt` beyond this is a clock or contract fault, not freshness. */
 const STATUS_MAX_SKEW_MS = 5 * 60 * 1000;
 
-/** The overall states the status page reports (packages/status/src/probes.ts `OverallState`). */
+/** The overall states the status page reports (packages/status-contract/src/probes.ts `OverallState`). */
 const OVERALL_STATES = ["operational", "degraded", "outage"];
 
 /** Component ids the summary must carry — the two this check exists for, plus the console. */

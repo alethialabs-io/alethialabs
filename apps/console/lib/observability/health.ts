@@ -59,7 +59,7 @@ export interface DbHealth {
 /**
  * Schema sub-check: does the reachable database hold the console's tables? Read on the SAME round-trip as
  * the connectivity probe. A restored-but-empty cluster passes `SELECT 1` and fails this — the outage the
- * public status page's Database row exists to report (packages/status/src/probes.ts).
+ * public status page's Database row exists to report (packages/status-contract/src/probes.ts).
  */
 export interface SchemaHealth {
 	/** true = the sentinel table exists; false = it does not; null = not established (DB unreachable, or no answer). */
@@ -139,7 +139,7 @@ export interface DeepHealth {
  * The status-page view of a deep-health document: the aggregate plus one boolean per component, and
  * nothing else — no latencies, no error strings, no loop names, no endpoints. This is what a caller holding
  * the status-probe credential (`ALETHIA_STATUS_PROBE_TOKEN`) receives; it is the contract
- * packages/status/src/probes.ts parses.
+ * packages/status-contract/src/probes.ts parses.
  */
 export interface StatusProbeView {
 	status: HealthStatus;

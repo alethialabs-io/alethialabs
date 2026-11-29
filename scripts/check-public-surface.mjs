@@ -101,6 +101,11 @@ export const CLASSES = [
 		],
 		// Not frozen yet: nothing here has been copied, so a change has nowhere else to go. Step 7
 		// copies it and freezes it in the same PR.
+		//
+		// `packages/status-contract/` is NOT here, deliberately: it is the contract of the console's own
+		// /api/health route (probes, monitored hosts, the summary payload), so it is product and stays
+		// public, published as @alethialabs/status-contract. The trailing "/" on "packages/status/" is
+		// what keeps it out; the self-test holds that.
 		frozen: false,
 	},
 	{
@@ -443,6 +448,15 @@ function selfTest() {
 		expect("--prune removed exactly that entry", pruned["marketing-site"].length, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+	// Product packages that share a prefix with a company class stay unclassed.
+	if (classOf("packages/status-contract/src/probes.ts") !== null) {
+		console.error("self-test FAILED: packages/status-contract is product, but a class claims it");
+		process.exit(1);
+	}
+	if (classOf("packages/status/src/worker.ts") !== "marketing") {
+		console.error("self-test FAILED: packages/status is the marketing class, but no class claims it");
+		process.exit(1);
 	}
 	const fz = [{ id: "m", prefixes: ["apps/marketing/"], frozen: true }, { id: "b", prefixes: ["apps/blog/"], frozen: false }];
 	const fv = (changes) => frozenViolations(changes, fz).length;
