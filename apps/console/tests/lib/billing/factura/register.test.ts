@@ -29,13 +29,9 @@ vi.mock("@/lib/billing/factura/sweeper", () => ({
 
 import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "@/lib/billing/factura/credit-note";
 import { issuedFacturaFor, issuesFacturi, requestFactura } from "@/lib/billing/factura/issue";
-import { facturaInvoiceDocuments, registerHostedFactura } from "@/lib/billing/factura/register";
+import { facturaInvoiceDocuments, hostedInvoiceDocuments } from "@/lib/billing/factura/register";
 import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
-import {
-	communityInvoiceDocuments,
-	getInvoiceDocuments,
-	registerInvoiceDocuments,
-} from "@/lib/billing/invoice-documents";
+import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 
 const PAID_AT = new Date(Date.UTC(2027, 0, 10, 9, 0, 0));
 const PDF = new Uint8Array([37, 80, 68, 70]);
@@ -66,21 +62,33 @@ beforeEach(() => {
 	vi.mocked(runFacturaSweep).mockReset();
 });
 afterEach(() => {
-	registerInvoiceDocuments(null);
 	vi.mocked(issuesFacturi).mockReturnValue(false);
 });
 
 describe("registration", () => {
-	it("a self-managed instance registers nothing, so callers get the community default", () => {
-		vi.mocked(issuesFacturi).mockReturnValue(false);
-		expect(registerHostedFactura()).toBe(false);
-		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+	it("importing the module registers the per-call hosted port, and reads no configuration doing it", () => {
+		expect(getInvoiceDocuments()).toBe(hostedInvoiceDocuments);
+		expect(issuesFacturi).not.toHaveBeenCalled();
 	});
 
-	it("the hosted instance registers the фактура module", () => {
+	it("a self-managed instance gets the community answers: nothing issued, nothing paged", async () => {
+		vi.mocked(issuesFacturi).mockReturnValue(false);
+		const outcome = await hostedInvoiceDocuments.issueForPaidInvoice(paidSource());
+		expect(outcome).toMatchObject({ ok: false, reason: NOT_ISSUED_HERE, dueBy: null });
+		await expect(hostedInvoiceDocuments.issuedFor("in_1")).resolves.toBeNull();
+		await expect(hostedInvoiceDocuments.sweep(new Date())).resolves.toEqual({ retried: 0, paged: 0 });
+		await hostedInvoiceDocuments.issueForRefund({ providerChargeId: "ch_1", raw: { id: "ch_1", object: "charge" } });
+		expect(requestFactura).not.toHaveBeenCalled();
+		expect(issuedFacturaFor).not.toHaveBeenCalled();
+		expect(runFacturaSweep).not.toHaveBeenCalled();
+		expect(issueCreditNotesForCharge).not.toHaveBeenCalled();
+	});
+
+	it("the hosted instance is answered by the фактура module", async () => {
 		vi.mocked(issuesFacturi).mockReturnValue(true);
-		expect(registerHostedFactura()).toBe(true);
-		expect(getInvoiceDocuments()).toBe(facturaInvoiceDocuments);
+		vi.mocked(requestFactura).mockResolvedValueOnce({ ok: true, factura: issuedFactura() });
+		await expect(hostedInvoiceDocuments.issueForPaidInvoice(paidSource())).resolves.toMatchObject({ ok: true });
+		expect(requestFactura).toHaveBeenCalledTimes(1);
 	});
 });
 

@@ -5,16 +5,17 @@
 // PR 2). The four callers (the Stripe webhook's invoice mirror and refund paths, the receipt email,
 // and the reconcile loop's sweep) call the port, never this directory. This file adapts the issuer,
 // the credit-note issuer and the sweeper to the port's shape and registers them when the instance
-// is Alethia's hosted one, so production behaves exactly as before.
+// is Alethia's hosted one, so production behaves exactly as before. The hosted check is made on each
+// call (see `hostedInvoiceDocuments`).
 //
 // Importing this module registers the port. Each caller imports it for that side effect, because a
 // bundled chunk holds its own copy of the registry module (lib/enterprise.ts states the same about
 // the edition): a registration made once at boot would not reach a route chunk's copy. When the
 // hosted package moves out of the tree (design PR 5), those imports and this directory go.
 //
-// Off the hosted instance nothing is registered, so every caller gets the community default from
+// Off the hosted instance every call is answered by the community default from
 // lib/billing/invoice-documents.ts. Each adapted function also keeps its own `issuesFacturi()`
-// gate, so even a registration made by mistake issues nothing.
+// gate, so even a call that reached the фактура module by mistake issues nothing.
 
 import { createHash } from "node:crypto";
 import {
@@ -27,7 +28,7 @@ import {
 	type SweepResult,
 } from "@alethia/billing-api";
 import type Stripe from "stripe";
-import { registerInvoiceDocuments } from "@/lib/billing/invoice-documents";
+import { communityInvoiceDocuments, registerInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { getStripe } from "@/lib/billing/stripe";
 import type { FacturaSource } from "./checks";
 import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "./credit-note";
@@ -126,14 +127,26 @@ export const facturaInvoiceDocuments: InvoiceDocumentPort = {
 	sweep,
 };
 
-/**
- * Registers the фактура module as the invoice document port when this is Alethia's hosted
- * instance. Returns whether it registered.
- */
-export function registerHostedFactura(): boolean {
-	if (!issuesFacturi()) return false;
-	registerInvoiceDocuments(facturaInvoiceDocuments);
-	return true;
+/** The фактура module on Alethia's hosted instance, the community default everywhere else. */
+function forThisInstance(): InvoiceDocumentPort {
+	return issuesFacturi() ? facturaInvoiceDocuments : communityInvoiceDocuments;
 }
 
-registerHostedFactura();
+/**
+ * The port this module registers. It decides per call, not at import, whether this is Alethia's
+ * hosted instance (`deploymentMode() === "hosted"`): the фактура module answers there, and the
+ * community default everywhere else. Reading the deployment mode at import time would make every
+ * module that imports a caller depend on the configuration at load.
+ */
+export const hostedInvoiceDocuments: InvoiceDocumentPort = {
+	/** Issues through the фактура module on the hosted instance; the community answer elsewhere. */
+	issueForPaidInvoice: (src) => forThisInstance().issueForPaidInvoice(src),
+	/** Issues credit notes on the hosted instance; nothing elsewhere. */
+	issueForRefund: (refund) => forThisInstance().issueForRefund(refund),
+	/** The issued фактура on the hosted instance; null elsewhere. */
+	issuedFor: (providerInvoiceId) => forThisInstance().issuedFor(providerInvoiceId),
+	/** Sweeps owed фактури on the hosted instance; nothing elsewhere. */
+	sweep: (now) => forThisInstance().sweep(now),
+};
+
+registerInvoiceDocuments(hostedInvoiceDocuments);
