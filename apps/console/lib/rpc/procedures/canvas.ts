@@ -25,7 +25,7 @@ import "server-only";
 // shares it), and `iacSource` calls `getIacSource` in-process (app/server/actions/byo-iac.ts belongs
 // to another unit's scope).
 
-import { and, desc, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	AddonInstallState,
@@ -45,6 +45,7 @@ import type {
 	CapabilityBag,
 } from "@/components/design-project/canvas/inspector/config-schema";
 import { ActionRefusal } from "@/lib/actions/result";
+import { createdAfterPlan } from "@/lib/approvals/plan-binding";
 import { NO_DEFAULT_ENVIRONMENT } from "@/lib/canvas/write-refusals";
 import { ADDON_CATALOG, addOnDeprecationView } from "@/lib/addons/catalog";
 import { redactAddonSecrets } from "@/lib/addons/secrets";
@@ -1074,7 +1075,7 @@ export async function readReviewPlan(
 			and(
 				inEnvironment,
 				inArray(jobs.job_type, [...RUN_JOB_TYPES]),
-				gt(jobs.created_at, plan.created_at),
+				createdAfterPlan(plan.id),
 			),
 		)
 		.limit(1);

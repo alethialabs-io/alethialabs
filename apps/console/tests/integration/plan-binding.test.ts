@@ -15,7 +15,7 @@
 // stubbed (proven elsewhere, and not the subject).
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeIfDb, seedManagedRunner } from "./db";
 
@@ -272,6 +272,61 @@ describeIfDb("plan-bound apply — the console half (AGT-S0b)", () => {
 			const planId = await succeededPlan(envId, null);
 			const res = await tryProvisionProject(projectId, planId, undefined, envId);
 			expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/no recorded plan digest/) });
+		});
+	});
+
+	describe("which runs count as queued after the plan, to the microsecond (#8134)", () => {
+		// Postgres keeps created_at to the microsecond; a JavaScript Date keeps the millisecond. A plan's
+		// time read back into a Date is up to 999µs early, so comparing against it read a run queued
+		// EARLIER in the plan's own millisecond as queued after it, and refused a current plan. Both
+		// rows are placed an hour ahead, so no row an earlier test queued at now() is later than the plan.
+		const runIds: string[] = [];
+
+		afterAll(async () => {
+			if (runIds.length > 0) await getServiceDb().delete(jobs).where(inArray(jobs.id, runIds));
+		});
+
+		/** Sets plan `planId` to `base + 900µs` and queues a BUILD of `envId` at `base + offsetMicros`. */
+		async function planAndBuildIn(planId: string, offsetMicros: number) {
+			const db = getServiceDb();
+			const [{ base }] = await db.execute<{ base: string }>(
+				sql`select to_char(date_trunc('milliseconds', now()) + interval '1 hour', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as base`,
+			);
+			await db
+				.update(jobs)
+				.set({ created_at: sql`${base}::timestamptz + interval '900 microseconds'` })
+				.where(eq(jobs.id, planId));
+			const [build] = await db
+				.insert(jobs)
+				.values({
+					user_id: USER,
+					org_id: ORG,
+					project_id: projectId,
+					environment_id: envId,
+					job_type: "BUILD",
+					status: "SUCCESS",
+					config_snapshot: {},
+					created_at: sql`${base}::timestamptz + interval '1 microsecond' * ${offsetMicros}`,
+				})
+				.returning({ id: jobs.id });
+			runIds.push(build.id);
+		}
+
+		it("a run queued earlier in the plan's own millisecond does not make the plan stale", async () => {
+			const planId = await succeededPlan(envId);
+			await planAndBuildIn(planId, 400);
+			const deployId = jobIdOf(await tryProvisionProject(projectId, planId, undefined, envId));
+			expect(await row(deployId)).toMatchObject({ job_type: "DEPLOY", plan_job_id: planId });
+		});
+
+		it("a run queued later in the same millisecond does", async () => {
+			await settleAll();
+			const planId = await succeededPlan(envId);
+			await planAndBuildIn(planId, 950);
+			const before = await deployCount();
+			const res = await tryProvisionProject(projectId, planId, undefined, envId);
+			expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/queued after plan.*Plan again/) });
+			expect(await deployCount()).toBe(before);
 		});
 	});
 

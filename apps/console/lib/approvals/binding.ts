@@ -17,10 +17,10 @@
 // Read by the queue gate (gate.ts) when an approval is consumed, by request.ts when one is created and
 // by decide.ts / read.ts when one is shown or decided, so all four agree on "still current".
 
-import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
-import { planDigestOf } from "./plan-binding";
+import { createdAfterPlan, planDigestOf } from "./plan-binding";
 import type { ApplyOperation } from "./types";
 
 /** A database handle or a transaction: every read here works on either. */
@@ -77,21 +77,6 @@ export async function appliedState(
 		.limit(1);
 	if (!row) return null;
 	return { deployJobId: row.id, planJobId: row.plan_job_id, planSha256: row.plan_sha256, createdAt: row.created_at };
-}
-
-/**
- * Rows of `jobs` created after PLAN job `planJobId`, compared in the database.
- *
- * NOT `gt(jobs.created_at, plan.created_at)` with the plan's time read back into JavaScript. Postgres
- * keeps `created_at` to the microsecond and a JavaScript `Date` keeps the millisecond, so the value
- * read back is up to 999µs EARLIER than the row's own: the plan itself, and anything queued in the
- * same millisecond before it, then read as created after it. The "newer plan" check below found the
- * plan newer than itself and refused every approval request with `newer_plan` (found by the tier-1
- * agent eval, tests/agent-evals, #6865). The fakes in tests/lib/approvals ignore the where clause, so
- * no unit test could see it.
- */
-function createdAfterPlan(planJobId: string) {
-	return gt(jobs.created_at, sql`(select p.created_at from jobs p where p.id = ${planJobId})`);
 }
 
 /** True when a build, deploy or destroy of the environment was queued after plan `planJobId`, `excludeJobId` aside. */
