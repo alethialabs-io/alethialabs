@@ -8,9 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
-vi.mock("@/lib/billing/factura/sweeper", () => ({
-	runFacturaSweep: vi.fn(async () => ({ retried: 0, issued: 0, alerted: 0, pdfsRendered: 0, failures: 0 })),
-}));
+const { sweep } = vi.hoisted(() => ({ sweep: vi.fn(async () => ({ retried: 0, paged: 0 })) }));
+vi.mock("@/lib/billing/factura/register", () => ({}));
+vi.mock("@/lib/billing/invoice-documents", () => ({ getInvoiceDocuments: () => ({ sweep }) }));
 vi.mock("@/lib/billing/paddle/overage-sweeper", () => ({
 	paddleOverageSweepEnabled: vi.fn(() => false),
 	runPaddleOverageSweep: vi.fn(async () => ({
@@ -84,7 +84,6 @@ import {
 import { convergeEnvStatuses } from "@/lib/reconcile/converge";
 import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { paddleTransactionBackfillEnabled, runPaddleTransactionBackfill } from "@/lib/billing/events/backfill";
-import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
 import { paddleOverageSweepEnabled, runPaddleOverageSweep } from "@/lib/billing/paddle/overage-sweeper";
 import { runTrialNoticeSweep } from "@/lib/billing/trial/notices";
 import { runCreditNoticeSend } from "@/lib/gifts/notice-sender";
@@ -137,7 +136,7 @@ describe("startReconcileLoop — guards", () => {
 	});
 });
 
-describe("tick — the фактура sweep (#7369)", () => {
+describe("tick — the invoice document sweep through the port (#7369, #7972)", () => {
 	const ORIGINAL_KEY = process.env.STRIPE_SECRET_KEY;
 	afterEach(() => {
 		if (ORIGINAL_KEY === undefined) delete process.env.STRIPE_SECRET_KEY;
@@ -147,7 +146,7 @@ describe("tick — the фактура sweep (#7369)", () => {
 	it("never runs on a console without Stripe configured", async () => {
 		delete process.env.STRIPE_SECRET_KEY;
 		await tick(new Date());
-		expect(runFacturaSweep).not.toHaveBeenCalled();
+		expect(sweep).not.toHaveBeenCalled();
 		expect(getHeartbeats().map((h) => h.task)).not.toContain("factura-sweep");
 	});
 
@@ -156,15 +155,15 @@ describe("tick — the фактура sweep (#7369)", () => {
 		// `runTask` stamps lastRunAt from the wall clock, so the ticks are offsets from now.
 		const t0 = new Date();
 		await tick(t0);
-		expect(runFacturaSweep).toHaveBeenCalledTimes(1);
-		expect(runFacturaSweep).toHaveBeenCalledWith(t0);
+		expect(sweep).toHaveBeenCalledTimes(1);
+		expect(sweep).toHaveBeenCalledWith(t0);
 		expect(getHeartbeats().map((h) => h.task)).toContain("factura-sweep");
 
-		vi.mocked(runFacturaSweep).mockClear();
+		sweep.mockClear();
 		await tick(new Date(t0.getTime() + 30 * 60_000));
-		expect(runFacturaSweep).not.toHaveBeenCalled();
+		expect(sweep).not.toHaveBeenCalled();
 		await tick(new Date(t0.getTime() + 61 * 60_000));
-		expect(runFacturaSweep).toHaveBeenCalledTimes(1);
+		expect(sweep).toHaveBeenCalledTimes(1);
 	});
 });
 
