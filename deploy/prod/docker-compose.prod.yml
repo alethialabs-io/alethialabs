@@ -17,8 +17,11 @@ services:
   docs:
     image: "ghcr.io/alethialabs-io/docs:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
+  # blog and marketing carry their own tags, as admin does: both are moving to the
+  # alethialabs-io/web repo (#7969). The console deploy sets each to its own tag unless the
+  # box holds /opt/alethia/blog.image.env / marketing.image.env, which only web's deploy writes.
   blog:
-    image: "ghcr.io/alethialabs-io/blog:${ALETHIA_IMAGE_TAG:-latest}"
+    image: "ghcr.io/alethialabs-io/blog:${ALETHIA_BLOG_IMAGE_TAG:-latest}"
     pull_policy: always
   runner:
     image: "ghcr.io/alethialabs-io/runner:${ALETHIA_IMAGE_TAG:-latest}"
@@ -57,7 +60,7 @@ services:
   # the `import marketing*.caddy` line in deploy/prod/Caddyfile.
   marketing:
     profiles: ["marketing"]
-    image: "ghcr.io/alethialabs-io/marketing:${ALETHIA_IMAGE_TAG:-latest}"
+    image: "ghcr.io/alethialabs-io/marketing:${ALETHIA_MARKETING_IMAGE_TAG:-latest}"
     pull_policy: always
   # Admin internal staff dashboard — self-hosted behind Cloudflare Access.
   # Inactive unless the operator runs with COMPOSE_PROFILES=admin AND enables the

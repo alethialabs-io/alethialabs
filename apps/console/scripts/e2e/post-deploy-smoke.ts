@@ -297,11 +297,17 @@ const CHECKS: Check[] = [
 		// (`retag-unchanged`'s apps loop). `changes.outputs.apps_build` is the one verdict for both, so
 		// a deploy that retagged marketing unchanged also retagged the console, and both report
 		// NOT ASSERTED rather than comparing an older image to the deploy SHA.
+		//
+		// UNLESS marketing is no longer this deploy's image (#7969). alethialabs-io/web now ships it on
+		// its own schedule and records its tag on the box; deploy-console.yml reads that tag back and
+		// passes SMOKE_EXPECTED_MARKETING_SHA, which is then web's sha. When the variable is UNSET (a
+		// hand run of this script) the console's expectation stands, as before.
 		async run(ctx) {
+			const marketing = process.env.SMOKE_EXPECTED_MARKETING_SHA;
 			await assertServedBuild(
 				MARKETING_BUILD,
 				browserBuildProbe(ctx),
-				process.env.SMOKE_EXPECTED_SHA?.trim(),
+				(marketing === undefined ? process.env.SMOKE_EXPECTED_SHA : marketing)?.trim(),
 				ctx,
 			);
 		},
