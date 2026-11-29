@@ -7,8 +7,12 @@
 // behaviour of a self-managed instance, not a degraded one: its customers are shown the payment
 // provider's own invoice, and nothing about a document it never issued is worth an operator page.
 //
-// No call site reads this yet (#7972, design PR 2): the in-tree фактура issuer still runs behind
-// its own `issuesFacturi()` gate, and moving the four callers onto the port is the next step.
+// The four callers (#7972, design PR 2) read only this: the Stripe webhook's invoice mirror
+// (lib/billing/invoices.ts) and refund paths (lib/billing/webhook-handler.ts), the receipt email
+// (lib/email/billing-email.ts) and the reconcile loop's sweep (lib/reconcile/loop.ts). The in-tree
+// фактура module registers a port (lib/billing/factura/register.ts) that answers through the фактура
+// issuer on Alethia's hosted instance and through the default below everywhere else, deciding on each
+// call. Each of those callers imports that module so the registration reaches its own bundle chunk.
 
 import {
 	type InvoiceDocumentPort,
@@ -40,17 +44,24 @@ export const communityInvoiceDocuments: InvoiceDocumentPort = {
 	},
 };
 
-let registered: InvoiceDocumentPort | null = null;
+// The registration lives on globalThis, not in a module variable (#8063). lib/hosted.ts registers the
+// hosted package's port once, at boot, from instrumentation.ts, and a Next server bundles that hook and
+// the route handlers that read the port into chunks that can each hold their own instance of this
+// module. A module variable would leave the webhook's copy answering with the community default while
+// the boot copy held the hosted port: issuing nothing, silently, on the instance that must issue.
+declare global {
+	var __alethiaInvoiceDocuments: InvoiceDocumentPort | null | undefined;
+}
 
 /**
  * Installs the hosted implementation of the port, replacing any earlier one. Passing null
  * uninstalls it, so the community default answers again.
  */
 export function registerInvoiceDocuments(port: InvoiceDocumentPort | null): void {
-	registered = port;
+	globalThis.__alethiaInvoiceDocuments = port;
 }
 
 /** The registered invoice document port, or the community default when none is registered. */
 export function getInvoiceDocuments(): InvoiceDocumentPort {
-	return registered ?? communityInvoiceDocuments;
+	return globalThis.__alethiaInvoiceDocuments ?? communityInvoiceDocuments;
 }

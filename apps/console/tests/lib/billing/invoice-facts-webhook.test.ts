@@ -16,10 +16,9 @@ vi.mock("@/lib/billing/invoice-facts", () => ({
 	markRefundedInvoice: vi.fn(),
 }));
 vi.mock("@/lib/billing/payment-methods", () => ({ attemptBackupPayment: vi.fn() }));
-vi.mock("@/lib/billing/factura/credit-note", () => ({
-	issueCreditNotesForCharge: vi.fn(),
-	issueCreditNoteForRefund: vi.fn(),
-}));
+const { issueForRefund } = vi.hoisted(() => ({ issueForRefund: vi.fn() }));
+vi.mock("@/lib/billing/factura/register", () => ({}));
+vi.mock("@/lib/billing/invoice-documents", () => ({ getInvoiceDocuments: () => ({ issueForRefund }) }));
 const stripeClient = vi.hoisted(() => ({ subscriptions: { retrieve: vi.fn(), list: vi.fn() } }));
 vi.mock("@/lib/billing/stripe", () => ({ getStripe: () => stripeClient }));
 vi.mock("@/lib/email/billing-email", () => ({
@@ -31,7 +30,6 @@ vi.mock("@/lib/email/billing-email", () => ({
 	sendTrialEndingEmail: vi.fn(),
 }));
 
-import { issueCreditNotesForCharge } from "@/lib/billing/factura/credit-note";
 import { markRefundedInvoice, recordInvoiceFacts } from "@/lib/billing/invoice-facts";
 import { mirrorPaidInvoice } from "@/lib/billing/invoices";
 import { handleStripeEvent, type WebhookHoldPort } from "@/lib/billing/webhook-handler";
@@ -61,7 +59,7 @@ beforeEach(() => {
 	vi.mocked(mirrorPaidInvoice).mockReset();
 	vi.mocked(recordInvoiceFacts).mockReset();
 	vi.mocked(markRefundedInvoice).mockReset();
-	vi.mocked(issueCreditNotesForCharge).mockReset();
+	issueForRefund.mockReset();
 });
 
 describe("invoice.payment_succeeded records the tax facts", () => {
@@ -112,21 +110,27 @@ describe("charge.refunded reaches the invoice", () => {
 			order.push("status");
 			return "in_1";
 		});
-		vi.mocked(issueCreditNotesForCharge).mockImplementation(async () => {
+		issueForRefund.mockImplementation(async () => {
 			order.push("credit-notes");
-			return [];
 		});
 		const charge = { id: "ch_1", refunded: false, payment_intent: "pi_1" };
 		await handleStripeEvent(eventOf("charge.refunded", charge), { holds: noHolds });
 		expect(order).toEqual(["status", "credit-notes"]);
-		expect(issueCreditNotesForCharge).toHaveBeenCalledWith(charge, stripeClient);
+		// No refund id: the port documents every succeeded refund of the charge.
+		expect(issueForRefund).toHaveBeenCalledWith({ providerChargeId: "ch_1", raw: charge });
 	});
 
 	it("a credit-note store failure fails the event, so Stripe redelivers it", async () => {
-		vi.mocked(issueCreditNotesForCharge).mockRejectedValue(new Error("credit note: store_failed"));
+		issueForRefund.mockRejectedValue(new Error("credit note: store_failed"));
 		await expect(
 			handleStripeEvent(eventOf("charge.refunded", { id: "ch_1", refunded: false }), { holds: noHolds }),
 		).rejects.toThrow("store_failed");
+	});
+
+	it("charge.refund.updated hands the one refund to the port, by its id and its charge's (#7369)", async () => {
+		const refund = { id: "re_1", object: "refund", status: "succeeded", charge: "ch_1", payment_intent: "pi_1" };
+		await handleStripeEvent(eventOf("charge.refund.updated", refund), { holds: noHolds });
+		expect(issueForRefund).toHaveBeenCalledWith({ providerChargeId: "ch_1", providerRefundId: "re_1", raw: refund });
 	});
 
 	it("a Stripe error fails the event, so Stripe redelivers it", async () => {
