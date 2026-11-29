@@ -395,11 +395,53 @@ export async function preparePaddleCustomer(
 }
 
 /** The part of Paddle's transaction entity a checkout needs. */
-const transactionSchema = z.looseObject({ id: z.string().regex(/^txn_[a-z0-9]+$/), status: z.string() });
+const transactionSchema = z.looseObject({
+	id: z.string().regex(/^txn_[a-z0-9]+$/),
+	status: z.string(),
+	items: z
+		.array(z.looseObject({ price: z.looseObject({ id: z.string().min(1), custom_data: z.unknown().optional() }).nullish() }))
+		.optional(),
+});
+
+/** A checkout transaction as created: its id, and the deferred-start price Paddle made for it, if any. */
+export interface CreatedCheckoutTransaction {
+	transactionId: string;
+	/**
+	 * The id Paddle gave the deferred-start line's non-catalog price (see the header); null when the
+	 * transaction sold no such line. The order records it, and the webhook accepts that price only for
+	 * this order (lib/billing/events/apply.ts, "Deferred").
+	 */
+	deferredPriceId: string | null;
+}
+
+/** Whether a requested line is the deferred-start copy (a non-catalog price carrying the marker). */
+function isDeferredItem(item: PaddleTransactionItem): item is PaddleDeferredPlanItem {
+	return "price" in item && "trial_period" in item.price;
+}
+
+/**
+ * The deferred-start price id on a created transaction: the one line whose price carries
+ * `DEFERRED_PRICE_MARKER` naming `catalogPriceId`. Throws when Paddle answered none, or more than one,
+ * so an order is never left unable to recognise the line it sold.
+ */
+function deferredPriceIdOf(txn: z.infer<typeof transactionSchema>, catalogPriceId: string): string {
+	const marked = z.looseObject({ [DEFERRED_PRICE_MARKER]: z.literal(catalogPriceId) });
+	const ids: string[] = [];
+	for (const line of txn.items ?? []) {
+		const price = line.price;
+		if (price && price.id !== catalogPriceId && marked.safeParse(price.custom_data).success) ids.push(price.id);
+	}
+	const [only] = ids;
+	if (ids.length !== 1 || only === undefined) {
+		throw new PaddleCatalogError("Paddle did not answer exactly one deferred-start price for the checkout.");
+	}
+	return only;
+}
 
 /**
  * `POST /transactions` for a checkout. Collected automatically (a card in the overlay); the customer
- * records are attached when we have them. Returns the transaction id — the only thing the browser gets.
+ * records are attached when we have them. Returns the transaction id — the only thing the browser
+ * gets — and, for a deferred-start line, the price id Paddle created for it (server-side only).
  */
 export async function createCheckoutTransaction(
 	client: PaddleClient,
@@ -408,7 +450,7 @@ export async function createCheckoutTransaction(
 		customData: PaddleTransactionCustomData;
 		customer: PurchaseCustomerRefs | null;
 	},
-): Promise<string> {
+): Promise<CreatedCheckoutTransaction> {
 	const body: Record<string, unknown> = {
 		items: input.items,
 		custom_data: input.customData,
@@ -420,5 +462,9 @@ export async function createCheckoutTransaction(
 		if (input.customer.addressId && input.customer.businessId) body.business_id = input.customer.businessId;
 	}
 	const txn = await client.request({ method: "POST", path: "/transactions", body }, transactionSchema);
-	return txn.id;
+	const deferred = input.items.find(isDeferredItem);
+	return {
+		transactionId: txn.id,
+		deferredPriceId: deferred ? deferredPriceIdOf(txn, deferred.price.custom_data[DEFERRED_PRICE_MARKER]) : null,
+	};
 }

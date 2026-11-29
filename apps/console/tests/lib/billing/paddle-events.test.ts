@@ -351,4 +351,21 @@ describe("the deferred-start Pro line (#8019, keep Pro while a gift runs)", () =
 		);
 		expect(event).toMatchObject({ kind: "subscription_upserted", slot: "plan", plan: "team", status: "trialing", seats: 4 });
 	});
+
+	it("names the deferred price on the event, so apply.ts can match it to an order", () => {
+		const event = normalize(
+			envelope("subscription.created", subscriptionData({ status: "trialing", items: [{ quantity: 4, price: deferred }] })),
+		);
+		expect(event).toMatchObject({ deferredPriceId: "pri_01noncatalog" });
+	});
+
+	it("lets a configured price id decide before a marker line, and then names no deferred price", () => {
+		const event = normalize(
+			envelope(
+				"subscription.updated",
+				subscriptionData({ items: [{ quantity: 1, price: deferred }, { quantity: 2, price: { id: PRICE_TEAM } }] }),
+			),
+		);
+		expect(event).toMatchObject({ kind: "subscription_upserted", seats: 2, deferredPriceId: null });
+	});
 });

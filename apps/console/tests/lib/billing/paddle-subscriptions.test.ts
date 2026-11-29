@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { type PaddleClient, type PaddleRequest, parsePaddleData } from "@/lib/billing/paddle/api";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
+import { DEFERRED_PRICE_MARKER } from "@/lib/billing/paddle/events";
 import type { PurchaseItem } from "@/lib/billing/provider/types";
 import { createPaddleProvider, paddleManagementUrl } from "@/lib/billing/paddle/provider";
 import {
@@ -125,11 +126,6 @@ describe("changePaddleSubscriptionPlan", () => {
 			path: "/subscriptions/sub_01",
 			body: { items: [{ price_id: PRICE_TEAM, quantity: 2 }], proration_billing_mode: "do_not_bill" },
 		});
-		const lower = fakeClient((req) =>
-			req.method === "GET" ? sub(PRICE_ENTERPRISE, 1, null, "trialing") : sub(PRICE_TEAM, 1, null, "trialing"),
-		);
-		const downgraded = await changePaddleSubscriptionPlan(lower.client, "sub_01", { kind: "plan", plan: "team", seats: 1 }, config);
-		expect(downgraded.proration).toBe("do_not_bill");
 		// The same plan at the same seats raises nothing, so it is not refused either.
 		const same = fakeClient(() => sub(PRICE_TEAM, 3, null, "trialing"));
 		await expect(
@@ -153,6 +149,42 @@ describe("changePaddleSubscriptionPlan", () => {
 			);
 			expect(calls.map((c) => c.method)).toEqual(["GET"]);
 		}
+	});
+
+	it("refuses any item swap while trialing — another plan or tier, even a downgrade — sending nothing", async () => {
+		const cases: Array<{ price: string; item: PurchaseItem }> = [
+			{ price: PRICE_ENTERPRISE, item: { kind: "plan", plan: "team", seats: 1 } },
+			{ price: PRICE_AI_MAX, item: { kind: "ai_tier", tier: "ai_plus" } },
+		];
+		for (const { price, item } of cases) {
+			const { client, calls } = fakeClient(() => sub(price, 1, null, "trialing"));
+			const err = await changePaddleSubscriptionPlan(client, "sub_01", item, config).catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(PaddleTrialUpgradeRefused);
+			expect(err instanceof PaddleTrialUpgradeRefused ? err.change : null).toBe("item");
+			expect(calls.map((c) => c.method)).toEqual(["GET"]);
+		}
+	});
+
+	it("lowers a kept-Pro line's seats at its own price id in trial, leaving other lines as they are", async () => {
+		const keptPro = {
+			id: "sub_01",
+			status: "trialing",
+			items: [
+				{ quantity: 5, price: { id: "pri_01copy", custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_TEAM } } },
+				{ quantity: 1, price: { id: "pri_01other" } },
+			],
+			current_billing_period: { starts_at: "2026-11-01T00:00:00Z", ends_at: "2026-12-01T00:00:00Z" },
+		};
+		const { client, calls } = fakeClient(() => keptPro);
+		const res = await changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "team", seats: 3 }, config);
+		expect(res.proration).toBe("do_not_bill");
+		expect(calls.at(-1)?.body).toEqual({
+			items: [
+				{ price_id: "pri_01copy", quantity: 3 },
+				{ price_id: "pri_01other", quantity: 1 },
+			],
+			proration_billing_mode: "do_not_bill",
+		});
 	});
 
 	it("still makes the same upgrade on a subscription that is not trialing", async () => {

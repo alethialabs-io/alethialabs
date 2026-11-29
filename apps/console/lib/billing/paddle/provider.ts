@@ -93,7 +93,7 @@ export async function startPaddlePurchase(
 			organization_id: req.organizationId,
 		});
 	});
-	const transactionId = await createCheckoutTransaction(client, {
+	const { transactionId, deferredPriceId } = await createCheckoutTransaction(client, {
 		items,
 		customData: checkoutCustomData({
 			organizationId: req.organizationId,
@@ -109,6 +109,7 @@ export async function startPaddlePurchase(
 		clientToken: config.clientToken,
 		environment: config.environment,
 		...(customer ? { customer } : {}),
+		...(deferredPriceId ? { deferredPriceId } : {}),
 	};
 }
 

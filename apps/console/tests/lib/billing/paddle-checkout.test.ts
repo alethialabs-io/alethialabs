@@ -172,12 +172,12 @@ describe("preparePaddleCustomer", () => {
 describe("createCheckoutTransaction", () => {
 	it("sends the items, custom_data and customer records, and returns only the id", async () => {
 		const { client, calls } = fakeClient(() => ({ data: { id: "txn_01abc", status: "ready" } }));
-		const id = await createCheckoutTransaction(client, {
+		const created = await createCheckoutTransaction(client, {
 			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
 			customData: { organizationId: ORG, kind: "plan", plan: "team" },
 			customer: { customerId: "ctm_1", addressId: "add_1", businessId: "biz_1" },
 		});
-		expect(id).toBe("txn_01abc");
+		expect(created).toEqual({ transactionId: "txn_01abc", deferredPriceId: null });
 		expect(bodiesTo(calls, "POST", "/transactions")).toEqual([
 			{
 				items: [{ price_id: PRICE_TEAM, quantity: 2 }],
@@ -338,10 +338,14 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 		).rejects.toBeInstanceOf(PaddleCatalogError);
 	});
 
+	/** Paddle's answer to the deferred checkout's `POST /transactions`: the copy now has a price id. */
+	const keepTxn = (items: unknown[]) => ({ data: { id: "txn_01keep", status: "ready", items } });
+	const markedLine = (id: string, base = PRICE_TEAM) => ({ quantity: 4, price: { id, custom_data: { [DEFERRED_PRICE_MARKER]: base } } });
+
 	it("startPaddlePurchase sells a plan with firstChargeAt on the trial copy, never the catalog price", async () => {
 		const { client, calls } = fakeClient((req) => {
 			if (req.method === "GET") return { data: catalogPrice() };
-			if (req.path === "/transactions") return { data: { id: "txn_01keep", status: "ready" } };
+			if (req.path === "/transactions") return keepTxn([markedLine("pri_01copy")]);
 			return { data: { id: "x" } };
 		});
 		const start = await startPaddlePurchase(
@@ -354,7 +358,7 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 			},
 			{ config, nowMs: () => NOW.getTime(), client: () => client },
 		);
-		expect(start).toMatchObject({ kind: "paddle_checkout", transactionId: "txn_01keep" });
+		expect(start).toMatchObject({ kind: "paddle_checkout", transactionId: "txn_01keep", deferredPriceId: "pri_01copy" });
 		const [txn] = bodiesTo(calls, "POST", "/transactions");
 		expect(txn).toMatchObject({
 			collection_mode: "automatic",
@@ -362,5 +366,15 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 			custom_data: { organizationId: ORG, kind: "plan", plan: "team", commerceOrderId: ORDER },
 		});
 		expect(JSON.stringify(txn)).not.toContain(`"price_id"`);
+	});
+
+	it("refuses a created transaction that does not carry exactly one marked copy", async () => {
+		const request = { items: [deferredPlanItem(catalogPrice(), 4, 92)], customData: { organizationId: ORG, kind: "plan" as const, plan: "team" }, customer: null };
+		for (const items of [[], [markedLine(PRICE_TEAM)], [markedLine("pri_a"), markedLine("pri_b")], [markedLine("pri_a", "pri_other")]]) {
+			const { client } = fakeClient(() => keepTxn(items));
+			await expect(createCheckoutTransaction(client, request)).rejects.toBeInstanceOf(PaddleCatalogError);
+		}
+		const { client } = fakeClient(() => keepTxn([markedLine("pri_01copy")]));
+		expect(await createCheckoutTransaction(client, request)).toEqual({ transactionId: "txn_01keep", deferredPriceId: "pri_01copy" });
 	});
 });

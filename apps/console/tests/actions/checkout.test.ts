@@ -107,6 +107,7 @@ import {
 } from "@/app/server/actions/checkout";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { PaddleTrialUpgradeRefused } from "@/lib/billing/paddle/subscriptions";
+import type { PurchaseStart } from "@/lib/billing/provider/types";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -148,7 +149,7 @@ function paddleAdapter() {
 	return {
 		id: "paddle",
 		isConfigured: () => true,
-		startPurchase: vi.fn(async () => ({
+		startPurchase: vi.fn(async (): Promise<PurchaseStart> => ({
 			kind: "paddle_checkout",
 			transactionId: "txn_01abc",
 			clientToken: "test_tok",
@@ -234,7 +235,7 @@ describe("startCheckout — Paddle", () => {
 				}),
 			}),
 		);
-		expect(h.attachPaddleTransaction).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", "txn_01abc");
+		expect(h.attachPaddleTransaction).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", "txn_01abc", null);
 		// The customer records are kept on the org's row for the next checkout and the portal.
 		expect(h.updates).toContainEqual(
 			expect.objectContaining({ paddleCustomerId: "ctm_1", paddleAddressId: "add_1", paddleBusinessId: "biz_1" }),
@@ -271,8 +272,18 @@ describe("startCheckout — Paddle", () => {
 		const gifted = row({ plan: "team", status: "active", currentPeriodEnd: giftEnd });
 		h.getOrgBilling.mockResolvedValue(gifted);
 		h.giftHeldProEnd.mockResolvedValue(giftEnd);
+		adapter.startPurchase.mockResolvedValueOnce({
+			kind: "paddle_checkout",
+			transactionId: "txn_01abc",
+			clientToken: "test_tok",
+			environment: "sandbox",
+			deferredPriceId: "pri_01copy",
+		});
 		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
 		expect(res).toMatchObject({ ok: true, data: { provider: "paddle", transactionId: "txn_01abc" } });
+		// The order records the copy's price id (what lets the webhook accept it); the browser never sees it.
+		expect(h.attachPaddleTransaction).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", "txn_01abc", "pri_01copy");
+		expect(JSON.stringify(res)).not.toContain("pri_01copy");
 		expect(h.giftHeldProEnd).toHaveBeenCalledWith(ORG, gifted);
 		expect(adapter.startPurchase).toHaveBeenCalledWith(
 			expect.objectContaining({ item: { kind: "plan", plan: "team", seats: 3, firstChargeAt: giftEnd } }),
@@ -369,6 +380,17 @@ describe("portal and lifecycle", () => {
 		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends on 15 Dec 2026." },
+		});
+	});
+
+	it("refuses another plan or tier in trial with the date the gift ends", async () => {
+		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		adapter.changePlan.mockRejectedValueOnce(
+			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z"), "item"),
+		);
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "team" } })).resolves.toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: "You can change this after your gift ends on 15 Dec 2026." },
 		});
 	});
 

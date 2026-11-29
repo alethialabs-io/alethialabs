@@ -12,6 +12,8 @@
 //  3. The transaction mirror upserts under its own watermark and never moves to another org.
 //  4. A credit pack is granted once per transaction and zeroed by a full refund.
 //  5. A business id another org holds is never written to a second row (the column is unique).
+//  6. A deferred-start line applies only for the order that recorded its price, which the checkout
+//     transaction's subscription is then linked to.
 //
 // Needs `pnpm db:up` (or any migrated Postgres on ALETHIA_DATABASE_URL); skips when unreachable.
 
@@ -48,13 +50,13 @@ async function seedOrg(customer: string | null = "ctm_it"): Promise<string> {
 	return id;
 }
 
-/** A Paddle `commerce_order` of `orgId` naming `transactionId`, as the checkout records one. */
-async function seedPaddleOrder(orgId: string, transactionId: string): Promise<void> {
+/** A Paddle `commerce_order` of `orgId` naming `transactionId` (and a deferred-start price), as the checkout records one. */
+async function seedPaddleOrder(orgId: string, transactionId: string, deferredPriceId: string | null = null): Promise<string> {
 	const placedBy = randomUUID();
 	touchedUsers.push(placedBy);
 	const db = getServiceDb();
 	await db.insert(user).values({ id: placedBy, email: `paddle-it-${placedBy}@example.test` });
-	await db.insert(commerceOrder).values({
+	const [row] = await db.insert(commerceOrder).values({
 		organizationId: orgId,
 		placedByUserId: placedBy,
 		capacity: "organization",
@@ -71,7 +73,10 @@ async function seedPaddleOrder(orgId: string, transactionId: string): Promise<vo
 		documentVersions: { documents: [] },
 		provider: "paddle",
 		paddleTransactionId: transactionId,
-	});
+		paddleDeferredPriceId: deferredPriceId,
+	}).returning({ id: commerceOrder.id });
+	if (!row) throw new Error("order not seeded");
+	return row.id;
 }
 
 /** A unique Paddle-style id. */
@@ -293,5 +298,26 @@ describeIfDb("applyBillingEvent over Postgres", () => {
 		expect((await applyBillingEvent(upsert(b, pid("sub"), { businessId: biz }), deps())).outcome).toBe("applied");
 		expect((await rowOf(a))?.paddleBusinessId).toBe(biz);
 		expect((await rowOf(b))?.paddleBusinessId).toBeNull();
+	});
+
+	it("applies a deferred-start line only for the order that recorded its price, and links the subscription", async () => {
+		const org = await seedOrg();
+		const other = await seedOrg();
+		const price = pid("pri");
+		const checkout = pid("txn");
+		const orderId = await seedPaddleOrder(org, checkout, price);
+		const deferred = (o: string | null, sub: string, txn: string) =>
+			upsert(o, sub, { eventType: "subscription.created", status: "trialing", transactionId: txn, deferredPriceId: price });
+
+		expect((await applyBillingEvent(deferred(other, pid("sub"), checkout), deps())).outcome).toBe("refused");
+		expect((await applyBillingEvent(deferred(org, pid("sub"), pid("txn")), deps())).outcome).toBe("refused");
+		const sub = pid("sub");
+		expect((await applyBillingEvent(deferred(org, sub, checkout), deps())).outcome).toBe("applied");
+		expect(await rowOf(org)).toMatchObject({ plan: "team", status: "trialing", paddleSubscriptionId: sub });
+		const [order] = await getServiceDb()
+			.select({ sub: commerceOrder.paddleSubscriptionId })
+			.from(commerceOrder)
+			.where(eq(commerceOrder.id, orderId));
+		expect(order?.sub).toBe(sub);
 	});
 });
