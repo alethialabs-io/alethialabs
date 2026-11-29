@@ -1008,6 +1008,7 @@ func TestRun_ExecuteJob_DispatchesEveryJobType(t *testing.T) {
 		{types.JobTypeProbeCluster, covRunBadSnapshot()},
 		{types.JobTypeBuild, covRunBadSnapshot()},
 		{types.JobTypeMintKubeconfig, map[string]any{}},
+		{types.JobTypeDesignFile, map[string]any{}},
 	}
 
 	for _, tc := range cases {

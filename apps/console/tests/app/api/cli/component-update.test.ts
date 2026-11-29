@@ -692,6 +692,8 @@ describe("the run gate, route to WHERE (#5551)", () => {
 		IAC_SCAN: false,
 		STATE_SURGERY: false,
 		MINT_KUBECONFIG: false,
+		// Declared ahead of its executor and never enqueued yet; see COMPONENT_RUN_JOB_TYPES.
+		DESIGN_FILE: false,
 		ANALYZE_REPO: false,
 		DEPLOY_RUNNER: false,
 		UPDATE_RUNNER: false,
