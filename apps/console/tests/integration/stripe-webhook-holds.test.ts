@@ -25,7 +25,11 @@ vi.mock("@/lib/billing/stripe", () => ({
 		subscriptions: { retrieve: stripeMock.retrieve },
 	}),
 }));
+// A self-managed instance: the refund cases reach the invoice document port, whose registered
+// implementation asks `deploymentMode()` on every call (lib/billing/factura/register.ts). A mock
+// without it throws there, and the route answers 500.
 vi.mock("@/lib/billing/config", () => ({
+	deploymentMode: () => "self-managed",
 	isStripeConfigured: () => true,
 	getStripeConfig: () => ({ webhookSecret: "whsec_test" }),
 }));
