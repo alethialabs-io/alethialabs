@@ -5,7 +5,9 @@
 // NOTHING else. When no compliant фактура exists it used to file Stripe's PDF and Stripe's number as
 // "the invoice of record" without a word; now the row is written pending (factura_status 'pending',
 // no number, no document, no hosted link the PDF route would redirect to) and the operator is
-// alerted with the reason and the Art. 113(4) date.
+// alerted with the reason and the Art. 113(4) date. Since #7972 the document comes from the invoice
+// document port, which is stubbed here; tests/lib/billing/factura/register.test.ts covers the
+// фактура implementation behind it.
 
 import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,12 +32,24 @@ vi.mock("@/lib/db", () => ({
 	}),
 }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
-vi.mock("@/lib/billing/factura/issue", () => ({ requestFactura: vi.fn() }));
+const { issueForPaidInvoice } = vi.hoisted(() => ({ issueForPaidInvoice: vi.fn() }));
+vi.mock("@/lib/billing/factura/register", () => ({}));
+vi.mock("@/lib/billing/invoice-documents", () => ({
+	getInvoiceDocuments: () => ({ issueForPaidInvoice }),
+}));
 
+import { NOT_ISSUED_HERE } from "@alethia/billing-api";
 import { mirrorPaidInvoice } from "@/lib/billing/invoices";
 import type { FacturaFailure } from "@/lib/billing/factura/checks";
-import { requestFactura } from "@/lib/billing/factura/issue";
 import { alertOperator } from "@/lib/billing/operator-alert";
+
+/** The Art. 113(4) deadline the port reports for an invoice paid on 2027-01-10. */
+const DUE_BY = new Date(Date.UTC(2027, 0, 15, 9, 0, 0));
+
+/** A failed outcome as the port reports it. */
+function failed(reason: string, dueBy: Date | null = DUE_BY) {
+	return { ok: false as const, reason, detail: "the detail", dueBy };
+}
 
 const PAID_AT = Date.UTC(2027, 0, 10, 9, 0, 0) / 1000;
 
@@ -60,16 +74,15 @@ function paidInvoice(): Stripe.Invoice {
 	return inv as unknown as Stripe.Invoice;
 }
 
-/** The compliant outcome requestFactura returns when it issued (or found) the фактура. */
+/** The outcome the port returns when it issued (or found) the document. */
 function issued() {
 	return {
 		ok: true as const,
-		factura: {
+		document: {
 			number: "0000000042",
-			currency: "usd",
-			vatGround: "чл. 113, ал. 9 ЗДДС",
 			pdfKey: "org_1/in_1.pdf",
-			pdf: new Uint8Array([37, 80, 68, 70]),
+			pdfSha256: "abc",
+			fileName: "Invoice-0000000042.pdf",
 		},
 	};
 }
@@ -81,7 +94,7 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		insertValues.mockReset();
 		conflictSet.mockReset();
 		vi.mocked(alertOperator).mockClear();
-		vi.mocked(requestFactura).mockReset();
+		issueForPaidInvoice.mockReset();
 		fetchMock.mockReset();
 		vi.stubGlobal("fetch", fetchMock);
 	});
@@ -90,9 +103,17 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 	});
 
 	it("records the фактура's ten-digit number and stored PDF as issued, and alerts nobody", async () => {
-		vi.mocked(requestFactura).mockResolvedValueOnce(issued());
+		issueForPaidInvoice.mockResolvedValueOnce(issued());
 		await mirrorPaidInvoice(paidInvoice(), "org_1");
-		expect(requestFactura).toHaveBeenCalledWith(expect.objectContaining({ id: "in_1" }), "org_1");
+		expect(issueForPaidInvoice).toHaveBeenCalledWith({
+			provider: "stripe",
+			providerInvoiceId: "in_1",
+			organizationId: "org_1",
+			paidAt: new Date(PAID_AT * 1000),
+			currency: "usd",
+			totalMinor: 2900,
+			raw: expect.objectContaining({ id: "in_1" }),
+		});
 		const row = insertValues.mock.calls[0][0];
 		expect(row.number).toBe("0000000042");
 		expect(row.pdfKey).toBe("org_1/in_1.pdf");
@@ -104,8 +125,8 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("on not_supplier (a self-managed instance): mirrors the payment with no фактура status, alerts nobody", async () => {
-		vi.mocked(requestFactura).mockResolvedValueOnce({ ok: false, reason: "not_supplier", detail: "the detail" });
+	it("on not_issued_here (the community default): mirrors the payment with no фактура status, alerts nobody", async () => {
+		issueForPaidInvoice.mockResolvedValueOnce(failed(NOT_ISSUED_HERE, null));
 		await mirrorPaidInvoice(paidInvoice(), "org_1");
 		const row = insertValues.mock.calls[0][0];
 		// NULL, not 'pending': the sweeper retries only pending rows, so nothing retries or pages hourly.
@@ -132,7 +153,7 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 	];
 
 	it.each(FAILURES)("on %s: never files Stripe's PDF, number or page as the invoice", async (reason) => {
-		vi.mocked(requestFactura).mockResolvedValueOnce({ ok: false, reason, detail: "the detail" });
+		issueForPaidInvoice.mockResolvedValueOnce(failed(reason));
 		await mirrorPaidInvoice(paidInvoice(), "org_1");
 		// Stripe's PDF is not fetched.
 		expect(fetchMock).not.toHaveBeenCalled();
@@ -147,7 +168,7 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 	});
 
 	it.each(FAILURES)("on %s: alerts the operator with the reason and the deadline", async (reason) => {
-		vi.mocked(requestFactura).mockResolvedValueOnce({ ok: false, reason, detail: "the detail" });
+		issueForPaidInvoice.mockResolvedValueOnce(failed(reason));
 		await mirrorPaidInvoice(paidInvoice(), "org_1");
 		expect(alertOperator).toHaveBeenCalledTimes(1);
 		const alert = vi.mocked(alertOperator).mock.calls[0][0];
@@ -155,17 +176,21 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		expect(alert.summary).toContain("in_1");
 		expect(alert.summary).toContain("org_1");
 		expect(alert.summary).toContain(`${reason} — the detail`);
-		// Paid 2027-01-10: Art. 113(4)'s five days run out on 2027-01-15.
+		// The port's deadline: paid 2027-01-10, Art. 113(4)'s five days run out on 2027-01-15.
 		expect(alert.summary).toContain("2027-01-15");
 		expect(alert.summary).toContain("replay_webhook");
 	});
 
+	it("a failure with no deadline still alerts, and names no date", async () => {
+		issueForPaidInvoice.mockResolvedValueOnce(failed("store_failed", null));
+		await mirrorPaidInvoice(paidInvoice(), "org_1");
+		const alert = vi.mocked(alertOperator).mock.calls[0][0];
+		expect(alert.summary).toContain("store_failed — the detail");
+		expect(alert.summary).not.toContain("deadline");
+	});
+
 	it("a failed retry leaves a stored фактура alone", async () => {
-		vi.mocked(requestFactura).mockResolvedValueOnce({
-			ok: false,
-			reason: "pdf_failed",
-			detail: "the PDF could not be stored",
-		});
+		issueForPaidInvoice.mockResolvedValueOnce(failed("pdf_failed"));
 		await mirrorPaidInvoice(paidInvoice(), "org_1");
 		const set = conflictSet.mock.calls[0][0];
 		expect(set).not.toHaveProperty("number");
@@ -177,7 +202,7 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 
 	it("does nothing for an invoice with no id", async () => {
 		await mirrorPaidInvoice({ ...paidInvoice(), id: "" }, "org_1");
-		expect(requestFactura).not.toHaveBeenCalled();
+		expect(issueForPaidInvoice).not.toHaveBeenCalled();
 		expect(insertValues).not.toHaveBeenCalled();
 	});
 });

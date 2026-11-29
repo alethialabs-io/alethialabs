@@ -7,8 +7,11 @@
 // behaviour of a self-managed instance, not a degraded one: its customers are shown the payment
 // provider's own invoice, and nothing about a document it never issued is worth an operator page.
 //
-// No call site reads this yet (#7972, design PR 2): the in-tree фактура issuer still runs behind
-// its own `issuesFacturi()` gate, and moving the four callers onto the port is the next step.
+// The four callers (#7972, design PR 2) read only this: the Stripe webhook's invoice mirror
+// (lib/billing/invoices.ts) and refund paths (lib/billing/webhook-handler.ts), the receipt email
+// (lib/email/billing-email.ts) and the reconcile loop's sweep (lib/reconcile/loop.ts). On Alethia's
+// hosted instance the in-tree фактура module registers itself (lib/billing/factura/register.ts),
+// and each of those callers imports that module so the registration reaches its own bundle chunk.
 
 import {
 	type InvoiceDocumentPort,
