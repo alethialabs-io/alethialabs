@@ -35,8 +35,5 @@ entries:
     count: 2
     reason: "outcome.message and refused[].message are typed results of our setup actions, not errors"
   - file: apps/console/components/org/create-org-sheet.tsx
-    count: 7
-    lifts: "#8180"
-  - file: apps/console/components/org/upgrade-org-sheet.tsx
-    count: 2
-    lifts: "#8180"
+    count: 1
+    reason: "intent.message is the sentence createNewOrgSubscriptionIntent wrote for a refused purchase (a typed result, not an error)"
