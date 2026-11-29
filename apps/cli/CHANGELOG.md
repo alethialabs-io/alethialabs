@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.14.0...cli-v0.15.0) (2026-11-29)
+
+
+### Features
+
+* **db:** git wave schema and its one migration (GIT-S1) ([#8137](https://github.com/alethialabs-io/alethialabs/issues/8137)) ([cfc74bc](https://github.com/alethialabs-io/alethialabs/commit/cfc74bc6c09395ef4177c0edaccb753148b23d3c))
+
 ## [0.14.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.13.0...cli-v0.14.0) (2026-11-27)
 
 
