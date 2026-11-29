@@ -67,6 +67,10 @@ The staging script turns `packages/<name>` into `.release/packages/<name>`:
 
 - `dist/` holds ES modules and `.d.ts` files, compiled by the package's own TypeScript in bundler
   mode. `"use client"` prologues are kept. CSS and fonts under `src/` are copied next to them.
+  The compiled files are then rewritten so that Node can load them without a bundler: a
+  `@repo/<x>` import becomes `@alethialabs/<x>`, and a relative import gets an explicit `.js`.
+  Staging fails if a compiled file still imports an unpublished or undeclared package, or a
+  relative path that names no file.
 - `src/` is shipped too for `shipSource` packages (`brand`, `privacy`, `ui`), so a consumer's
   Tailwind can scan `node_modules/@alethialabs/ui/src`.
 - `package.json` gets the public name, the real version, `exports` that point at `dist/`, and
