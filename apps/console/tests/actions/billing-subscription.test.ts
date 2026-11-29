@@ -54,7 +54,11 @@ vi.mock("@/lib/billing/stripe", () => ({
 // lib/billing/sync.ts, which reads the plan line the way the webhook's sync does.
 vi.mock("@/lib/billing/sync", async (importActual) => {
 	const actual = await importActual<typeof import("@/lib/billing/sync")>();
-	return { isOrgPlanSubscription: actual.isOrgPlanSubscription, syncSubscriptionToBilling: vi.fn() };
+	return {
+		isOrgPlanSubscription: actual.isOrgPlanSubscription,
+		planFromSubscription: actual.planFromSubscription,
+		syncSubscriptionToBilling: vi.fn(),
+	};
 });
 // The server-side setup record (#5445) is its own module, tested against real Postgres in
 // tests/integration/pending-org-setups.test.ts. Here only its CALLS are asserted; the validation
@@ -363,6 +367,7 @@ import {
 	isStripeConfigured,
 	isStripeTaxEnabled,
 	meterPriceIdForPlan,
+	planForPriceId,
 } from "@/lib/billing/config";
 
 const authz = vi.mocked(authorize);
@@ -2986,6 +2991,11 @@ describe("cancelSubscription / resumeSubscription", () => {
 
 // ── changeSubscriptionPlan ───────────────────────────────────────────────────
 describe("changeSubscriptionPlan", () => {
+	// planForPriceId is set per test below; put the module default back so no later test inherits it.
+	afterEach(() => {
+		vi.mocked(planForPriceId).mockImplementation(() => null);
+	});
+
 	it("swaps only the flat item (prorated) when no meter is configured", async () => {
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
@@ -3021,6 +3031,89 @@ describe("changeSubscriptionPlan", () => {
 				{ id: "si_flat", price: "price_enterprise" },
 				{ id: "si_meter", price: "meter_ent" },
 			],
+			proration_behavior: "create_prorations",
+		});
+	});
+
+	it("refuses an upgrade while the Stripe subscription is trialing, with the trial's end date (#8128)", async () => {
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "team" : null));
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			status: "trialing",
+			trial_end: Date.UTC(2026, 11, 15, 10) / 1000,
+			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+		} as never);
+
+		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toMatchObject({
+			kind: "conflict",
+			message: "You can upgrade or add seats after your trial ends on 15 Dec 2026.",
+		});
+		expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+	});
+
+	it("refuses an upgrade in trial without a date when Stripe reports no trial_end, and when the current price is unknown", async () => {
+		vi.mocked(planForPriceId).mockImplementation(() => null);
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			status: "trialing",
+			trial_end: null,
+			items: { data: [{ id: "si_flat", price: { id: "price_unknown" } }] },
+		} as never);
+
+		await expect(changeSubscriptionPlan("team" as never)).rejects.toMatchObject({
+			kind: "conflict",
+			message: "You can upgrade or add seats after your trial ends.",
+		});
+		expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+	});
+
+	it("makes a downgrade or a same-plan change in trial without proration", async () => {
+		vi.mocked(planForPriceId).mockImplementation((id: string) =>
+			id === "price_team" ? "team" : id === "price_enterprise" ? "enterprise" : null,
+		);
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		for (const [from, to] of [["enterprise", "team"], ["team", "team"]] as const) {
+			stripe.subscriptions.update.mockClear();
+			stripe.subscriptions.retrieve.mockResolvedValue({
+				status: "trialing",
+				trial_end: Date.UTC(2026, 11, 15) / 1000,
+				items: { data: [{ id: "si_flat", price: { id: `price_${from}` } }] },
+			} as never);
+			expect(await changeSubscriptionPlan(to)).toEqual({ ok: true });
+			expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
+				items: [{ id: "si_flat", price: `price_${to}` }],
+				proration_behavior: "none",
+			});
+		}
+	});
+
+	it("reads a custom-priced Enterprise line by its metadata.plan, so a move to Team in trial is a downgrade", async () => {
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			status: "trialing",
+			trial_end: Date.UTC(2026, 11, 15) / 1000,
+			metadata: { plan: "enterprise" },
+			items: { data: [{ id: "si_flat", price: { id: "price_custom_ent" } }] },
+		} as never);
+		expect(await changeSubscriptionPlan("team" as never)).toEqual({ ok: true });
+		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
+			items: [{ id: "si_flat", price: "price_team" }],
+			proration_behavior: "none",
+		});
+	});
+
+	it("still prorates the same upgrade on a subscription that is not trialing", async () => {
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "team" : null));
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			status: "active",
+			trial_end: null,
+			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+		} as never);
+
+		expect(await changeSubscriptionPlan("enterprise" as never)).toEqual({ ok: true });
+		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
+			items: [{ id: "si_flat", price: "price_enterprise" }],
 			proration_behavior: "create_prorations",
 		});
 	});

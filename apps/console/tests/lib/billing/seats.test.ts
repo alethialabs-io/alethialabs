@@ -32,11 +32,12 @@ function mockSeatCount(n: number | null) {
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
 }
 
-/** A Stripe double with one flat + one metered line item. */
-function stripeWith(flatQuantity: number) {
+/** A Stripe double with one flat + one metered line item, in the given Stripe status. */
+function stripeWith(flatQuantity: number, status = "active") {
 	const update = vi.fn(async () => ({}));
 	const retrieve = vi.fn(async () => ({
 		id: "sub_1",
+		status,
 		items: {
 			data: [
 				{ id: "si_metered", quantity: 99, price: { recurring: { usage_type: "metered" } } },
@@ -127,6 +128,21 @@ describe("syncOrgSeats — reconcile", () => {
 		expect(update).toHaveBeenCalledWith("sub_1", {
 			items: [{ id: "si_flat", quantity: 1 }],
 			proration_behavior: "create_prorations",
+		});
+	});
+
+	it("does not prorate a seat change while the Stripe subscription is trialing (#8128)", async () => {
+		vi.mocked(getOrgBilling).mockResolvedValue({
+			stripeSubscriptionId: "sub_1",
+			status: "trialing",
+		} as never);
+		mockSeatCount(4);
+		// More seats in trial is NOT refused: the membership change has already happened.
+		const { update } = stripeWith(2, "trialing");
+		await syncOrgSeats("org-1");
+		expect(update).toHaveBeenCalledWith("sub_1", {
+			items: [{ id: "si_flat", quantity: 4 }],
+			proration_behavior: "none",
 		});
 	});
 });

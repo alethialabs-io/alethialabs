@@ -42,7 +42,10 @@ export async function countBillableSeats(orgId: string): Promise<number> {
 
 /**
  * Reconciles the org's live subscription quantity with its billable seat count
- * (prorated). No-op unless Stripe is configured and the org has a live (active /
+ * (prorated; while the Stripe subscription is `trialing`, unprorated — `proration_behavior:
+ * "none"` — so the trial stays free and the first invoice after it is at the new count). A seat
+ * change here follows a membership change that has already happened, so unlike a plan upgrade
+ * (`changeSubscriptionPlan`) it is never refused in trial. No-op unless Stripe is configured and the org has a live (active /
  * trialing) subscription. Touches only the flat plan item — never the metered
  * runner-minutes item — and skips the Stripe write when the quantity already matches.
  */
@@ -63,7 +66,7 @@ export async function syncOrgSeats(orgId: string): Promise<void> {
 
 	await stripe.subscriptions.update(sub.id, {
 		items: [{ id: flat.id, quantity: seats }],
-		proration_behavior: "create_prorations",
+		proration_behavior: sub.status === "trialing" ? "none" : "create_prorations",
 	});
 	forgetSubscription(sub.id); // the plan card's cached read of it is now stale (lib/billing/subscription-cache.ts)
 }

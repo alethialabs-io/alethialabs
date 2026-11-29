@@ -57,7 +57,7 @@ import {
 } from "@/lib/billing/paid-order";
 import type { SaleAmount } from "@/lib/billing/turnover";
 import type { PendingOrgSetupBilling } from "@/types/jsonb.types";
-import { type Money, money } from "@repo/format";
+import { formatDate, type Money, money } from "@repo/format";
 import {
 	aiPlanUnitAmountCents,
 	type SupportedCurrency,
@@ -155,7 +155,7 @@ import {
 } from "@/lib/billing/pending-org-setup";
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import { displayName } from "@/lib/user-display";
-import { isOrgPlanSubscription, mapStatus, syncSubscriptionToBilling } from "@/lib/billing/sync";
+import { isOrgPlanSubscription, mapStatus, planFromSubscription, syncSubscriptionToBilling } from "@/lib/billing/sync";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import {
 	queryJobMinutesByOrg,
@@ -4012,7 +4012,38 @@ export async function resumeSubscription(): Promise<{ ok: true }> {
 	return { ok: true };
 }
 
-/** Switches the active subscription to a different paid plan, prorated. */
+/** The order of the paid plans: a move to a higher rank raises the bill. */
+const STRIPE_PLAN_RANK: { readonly [P in PaidPlan]: number } = { team: 1, enterprise: 2 };
+
+/**
+ * Whether moving a Stripe plan subscription from `current` to `next` raises the bill. An unrecognised
+ * current price (null) ranks below every plan, so in trial it is treated as an upgrade and refused
+ * rather than given away. Seats are not part of a Stripe plan change (this action sends no quantity);
+ * they follow membership through `syncOrgSeats` (lib/billing/seats.ts).
+ */
+function isStripePlanUpgrade(current: PaidPlan | null, next: PaidPlan): boolean {
+	return STRIPE_PLAN_RANK[next] > (current ? STRIPE_PLAN_RANK[current] : 0);
+}
+
+/**
+ * The refusal for an upgrade on a Stripe subscription still in trial. Stripe's trials are the 30-day
+ * Pro trial (no gift rides on Stripe; a kept-Pro gift is Paddle's, app/server/actions/checkout.ts), so
+ * the copy says "trial". The date is the subscription's `trial_end`, in UTC.
+ */
+function stripeTrialUpgradeRefusalMessage(trialEnd: number | null): string {
+	return trialEnd
+		? `You can upgrade or add seats after your trial ends on ${formatDate(new Date(trialEnd * 1000), "date", "UTC")}.`
+		: "You can upgrade or add seats after your trial ends.";
+}
+
+/**
+ * Switches the active subscription to a different paid plan. Outside a trial the change is prorated
+ * (`create_prorations`). While the Stripe subscription is `trialing` (read from Stripe, not our row),
+ * an upgrade is refused with the trial's end date — it would otherwise be served free for the rest of
+ * the trial — and any other change is made with `proration_behavior: "none"`, so the trial stays free
+ * and the first invoice after it is at the new plan. The same rule as Paddle's
+ * (lib/billing/paddle/subscriptions.ts).
+ */
 export async function changeSubscriptionPlan(
 	plan: PaidPlan,
 ): Promise<{ ok: true }> {
@@ -4036,6 +4067,16 @@ export async function changeSubscriptionPlan(
 		else flatItemId = it.id;
 	}
 	if (!flatItemId) throw new Error("Subscription has no plan line item.");
+	const trialing = sub.status === "trialing";
+	if (trialing) {
+		// The plan the subscription grants now, resolved as the webhook resolves it (metadata.plan, then
+		// the price map) so a custom-priced Enterprise line still reads as Enterprise.
+		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
+		const currentPlan = granted === "team" || granted === "enterprise" ? granted : null;
+		if (isStripePlanUpgrade(currentPlan, plan)) {
+			throw new ActionRefusal("conflict", stripeTrialUpgradeRefusalMessage(sub.trial_end ?? null));
+		}
+	}
 
 	const items: Stripe.SubscriptionUpdateParams.Item[] = [
 		{ id: flatItemId, price: priceIdForPlan(plan) },
@@ -4047,7 +4088,7 @@ export async function changeSubscriptionPlan(
 
 	await stripe.subscriptions.update(subId, {
 		items,
-		proration_behavior: "create_prorations",
+		proration_behavior: trialing ? "none" : "create_prorations",
 	});
 	forgetSubscription(subId); // the plan card reads its own write back, not the cached state
 	return { ok: true };
