@@ -14,7 +14,6 @@ import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { auth } from "@/lib/auth";
 import { getOwner } from "@/lib/auth/owner";
 import { authorize, currentActor } from "@/lib/authz/guard";
-import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { isCloudOffered } from "@/lib/cloud-providers/availability";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
@@ -24,9 +23,7 @@ import { type GitProvider, jobs, projects } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
 import { query } from "@/lib/rpc/base";
-import { inferStack } from "@/lib/scanner/infer";
-import type { ScanProposal } from "@/lib/scanner/schema";
-import { inferredStackToFormData } from "@/lib/scanner/to-project";
+import { type LegacyScanProposalResult, readLegacyScanProposal } from "@/lib/proposals/server";
 import { slugify } from "@/lib/utils/slugify";
 import {
 	deriveDuplicateName,
@@ -48,11 +45,6 @@ import {
 // The shell's project LIST is `workspace.projects` (#6114); a write that changes it invalidates that
 // key, and the `projects` topic carries other people's changes.
 
-/** Narrow a free-form provider string to a known slug (no casts). */
-function toSlug(p: string): CloudProviderSlug {
-	return p === "gcp" || p === "azure" ? p : "aws";
-}
-
 // ── The import flow's scan (`?scan=<jobId>`) ─────────────────────────────────────────────────────
 
 /**
@@ -61,9 +53,9 @@ function toSlug(p: string): CloudProviderSlug {
  *
  * TWO READS, NOT ONE, because they cost different amounts. This one is a single indexed row read and
  * is what the `jobs` topic refreshes, so the Configure screen learns the scan finished within a
- * second of the runner writing it — with no poll. The proposal runs a model inference (and meters
- * it) every time it is read, so it must NOT be on any topic: a busy org sends a jobs hint every
- * second, and each would have re-run — and re-billed — the inference.
+ * second of the runner writing it — with no poll. The proposal's FIRST read runs a model inference
+ * (and meters it) and stores the result; later reads answer from the stored row, but each still
+ * reads the digest-bearing job rows and the proposal, so it stays off every topic.
  *
  * A failed or cancelled scan stays `PENDING` with that `jobStatus`, so the screen can say the scan
  * failed rather than wait forever.
@@ -74,42 +66,17 @@ export type ScanStatus =
 	| { status: "SCANNED" };
 
 /** {@link readScanProposal}'s answer — the scan lifecycle the Configure screen renders. */
-export type ScanProposalResult =
-	| { status: "NOT_FOUND" }
-	| { status: "PENDING"; jobStatus: string }
-	| { status: "NEEDS_SETUP"; needsIdentity: boolean }
-	| { status: "READY"; proposal: ScanProposal };
+export type ScanProposalResult = LegacyScanProposalResult;
 
 /**
  * The scan job addressed by `jobId`, as the two scan reads may see it: an ANALYZE_REPO job (a job of
  * any other kind is not a scan, and answers NOT_FOUND rather than "pending" forever), visible to the
- * caller under the jobs rule (`lib/jobs/visibility.ts` — these two reads are on its list), read under
- * the caller's RLS.
+ * caller under the jobs rule (`lib/jobs/visibility.ts` — these reads are on its list), read under
+ * the caller's RLS. The proposal read applies the same three conditions in lib/proposals/repository.ts.
  */
 async function scanJobWhere(jobId: string) {
 	const actor = await authorize("view", { type: "job" });
 	return and(eq(jobs.id, jobId), eq(jobs.job_type, "ANALYZE_REPO"), await jobVisibleTo(actor));
-}
-
-/** How many inferred stacks one process keeps (oldest dropped first). */
-const INFERRED_STACKS_MAX = 256;
-
-/**
- * Inferred stacks by scan job id, per process. The inference is a pure function of the job's digest,
- * which the runner writes once, so the first answer is the answer; caching it is what keeps a page
- * refresh, a retry or a second tab from re-running (and re-metering) a model call. Keyed by job id
- * and only ever read AFTER {@link scanJobWhere} has found the job for this caller, so the cache
- * answers nobody who could not read the job.
- */
-const inferredStacks = new Map<string, ScanProposal["stack"]>();
-
-/** Remembers one inferred stack, dropping the oldest past the bound. */
-function rememberStack(jobId: string, stack: ScanProposal["stack"]): void {
-	inferredStacks.set(jobId, stack);
-	if (inferredStacks.size > INFERRED_STACKS_MAX) {
-		const oldest = inferredStacks.keys().next().value;
-		if (oldest !== undefined) inferredStacks.delete(oldest);
-	}
 }
 
 /** See {@link ScanStatus}. Another tenant's job, or one that is not a scan, is NOT_FOUND. */
@@ -136,78 +103,13 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 /**
  * Build a review-ready proposal from a completed scan: the model infers an InferredStack from the
  * digest, then a deterministic mapper turns it into a guaranteed-valid Project placed on the caller's
- * first verified cloud account. The inference runs once per scan per process (`inferredStacks`); the
- * client also reads this once per scan — its observer goes inactive once it holds an answer, so no
- * topic hint, resync or focus refetches it (see {@link ScanStatus}).
+ * first verified cloud account on an offered cloud — any of the five, so a Hetzner account is
+ * proposed as Hetzner. The inference is STORED (lib/proposals/server.ts): it runs once per scan for
+ * every replica and every restart, and only that one inference is metered. Addressed by the same
+ * rule as {@link readScanStatus} (an ANALYZE_REPO job the caller may see), or NOT_FOUND.
  */
 export async function readScanProposal(jobId: string): Promise<ScanProposalResult> {
-	const where = await scanJobWhere(jobId);
-	const scanActor = await currentActor();
-	const job = await withActorScope(scanActor, async (tx) => {
-		const [j] = await tx
-			.select({
-				status: jobs.status,
-				execution_metadata: jobs.execution_metadata,
-				config_snapshot: jobs.config_snapshot,
-			})
-			.from(jobs)
-			.where(where)
-			.limit(1);
-		return j ?? null;
-	});
-	if (!job) return { status: "NOT_FOUND" };
-
-	const digest = job.execution_metadata?.repo_digest ?? null;
-	if (!digest) return { status: "PENDING", jobStatus: job.status };
-
-	const repoUrl =
-		typeof job.config_snapshot?.repo_url === "string" ? job.config_snapshot.repo_url : "";
-	const ref = typeof job.config_snapshot?.ref === "string" ? job.config_snapshot.ref : undefined;
-
-	// ONE inference per scan per process (see `inferredStacks`): a refresh of `/~/new?scan=`, the
-	// client's retry and a second tab all answer from it, and only a real inference is metered.
-	let stack = inferredStacks.get(jobId);
-	if (!stack) {
-		const inferred = await inferStack(digest);
-		stack = inferred.stack;
-		rememberStack(jobId, stack);
-		// Record the inference's real token cost (credits were already charged at queue time in
-		// scanRepo; this 0-credit row carries cost-of-serve only).
-		void recordAiUsage({
-			orgId: scanActor.orgId,
-			userId: scanActor.userId,
-			kind: "scan",
-			credits: 0,
-			source: "included",
-			refId: jobId,
-			model: inferred.model,
-			inputTokens: inferred.inputTokens,
-			outputTokens: inferred.outputTokens,
-			cachedInputTokens: inferred.cachedInputTokens,
-		}).catch(meteringFailed(scanActor.orgId));
-	}
-
-	// Only an account on a cloud this deployment offers can take a new project: the create refuses
-	// any other, so proposing one would propose a project that cannot be made.
-	const identities = (await getVerifiedCloudIdentities()).filter((i) => isCloudOffered(i.provider));
-	if (identities.length === 0) {
-		return { status: "NEEDS_SETUP", needsIdentity: true };
-	}
-
-	const identity = identities[0];
-	const provider = toSlug(identity.provider);
-	const proposedProject = inferredStackToFormData(stack, {
-		identityId: identity.id,
-		provider,
-		repoUrl,
-		ref,
-		services: digest.services,
-	});
-
-	return {
-		status: "READY",
-		proposal: { stack, proposedProject, provider, identityId: identity.id },
-	};
+	return readLegacyScanProposal([jobId]);
 }
 
 // ── The import panel ─────────────────────────────────────────────────────────────────────────────

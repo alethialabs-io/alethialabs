@@ -28,6 +28,12 @@ export interface ScanInput {
 	services?: DetectedService[];
 }
 
+/**
+ * Told, for each backing component the merge creates, its kind, its final (de-duplicated) name and
+ * the need it was made from — the need object itself, so a caller can tell which scan it came from.
+ */
+export type ComponentOrigin = (kind: InferredNeed["kind"], name: string, need: InferredNeed) => void;
+
 /** Canonical slug capped at 25 chars (component/project names stay short), with a
  *  non-empty fallback when the name slugifies away entirely. */
 function shortSlug(name: string, fallback = "app"): string {
@@ -57,6 +63,7 @@ function dbEngine(provider: CloudProviderSlug, hint?: string) {
 function collectComponents(
 	needs: InferredNeed[],
 	provider: CloudProviderSlug,
+	onComponent?: ComponentOrigin,
 ): Record<InferredNeed["kind"], Record<string, unknown>[]> {
 	const dd = (k: NodeKind): Record<string, unknown> => ({
 		...NODE_REGISTRY[k].defaultData(provider),
@@ -97,6 +104,7 @@ function collectComponents(
 		}
 		seen[need.kind].add(name);
 		cfg.name = name;
+		onComponent?.(need.kind, name, need);
 		if (need.kind === "database") {
 			const eng = dbEngine(provider, need.engine);
 			cfg.engine = eng.value;
@@ -191,7 +199,7 @@ function firstClassServices(
  */
 export function mergeScansToFormData(
 	inputs: ScanInput[],
-	opts: { identityId: string; provider: CloudProviderSlug; region?: string },
+	opts: { identityId: string; provider: CloudProviderSlug; region?: string; onComponent?: ComponentOrigin },
 ): ProjectFormData {
 	const { provider } = opts;
 	if (inputs.length === 0) throw new Error("mergeScansToFormData: no scan inputs");
@@ -202,6 +210,7 @@ export function mergeScansToFormData(
 	const byKind = collectComponents(
 		inputs.flatMap((i) => i.stack.needs),
 		provider,
+		opts.onComponent,
 	);
 	// Bind targets for the suggested W3 bindings = the union'd backing components just built.
 	// collectComponents types rows loosely (Record<string, unknown>); project the name out.

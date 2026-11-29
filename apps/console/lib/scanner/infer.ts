@@ -17,7 +17,8 @@ const SYSTEM = [
 	"the runtime/framework and the backing services the app actually requires (database, cache, queue, topic,",
 	"nosql, secrets). Prefer managed equivalents (a 'postgres' dependency → a managed PostgreSQL database need).",
 	"Only include a need when there is real evidence; give each a confidence (0..1) and a short rationale that",
-	"cites the specific signal. Do not invent services the repo shows no sign of using.",
+	"cites the specific signal, and list that evidence: the path of each file exactly as it appears after `###`,",
+	"and the text in it that shows the need, copied verbatim. Do not invent services the repo shows no sign of using.",
 ].join(" ");
 
 function section(title: string, files?: RepoFile[]): string[] {

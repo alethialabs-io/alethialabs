@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// #6872: the two scan ceilings of the abuse table. The daily count is Hobby-only and counts the
+// org's ANALYZE_REPO jobs since 00:00 UTC; the size ceiling reads the host's reported size and
+// refuses past `repository_size_mb`, stating both numbers. Both read their number from the table, so
+// an operator override moves the refusal.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ plan: "community", used: 0, throws: false }));
+
+vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: vi.fn(async () => ({ plan: state.plan })) }));
+vi.mock("@/lib/abuse/platform-alert", () => ({
+	COST_GUARD_FAILED_OPEN_EVENT: "system.platform.cost_guard_failed_open",
+	raisePlatformAbuseAlert: vi.fn(),
+}));
+vi.mock("@/lib/db", () => ({
+	getServiceDb: () => {
+		const chain = {
+			select: () => chain,
+			from: () => chain,
+			where: async () => {
+				if (state.throws) throw new Error("db down");
+				return [{ c: state.used }];
+			},
+		};
+		return chain;
+	},
+}));
+vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn(async () => null) }));
+
+const { raisePlatformAbuseAlert } = await import("@/lib/abuse/platform-alert");
+const { UsageLimitError } = await import("@/lib/billing/usage-guard");
+const { assertRepositorySizeAllowed, assertScanQuotaAllowed, repositorySizeMb, RepositoryTooLargeError, utcDayStart } =
+	await import("@/lib/scanner/scan-limits");
+
+beforeEach(() => {
+	state.plan = "community";
+	state.used = 0;
+	state.throws = false;
+	vi.mocked(raisePlatformAbuseAlert).mockClear();
+});
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
+});
+
+describe("assertScanQuotaAllowed", () => {
+	it("admits a Hobby org under its daily scans and refuses it at the ceiling", async () => {
+		state.used = 19;
+		await expect(assertScanQuotaAllowed("org-1")).resolves.toBeUndefined();
+		state.used = 20;
+		await expect(assertScanQuotaAllowed("org-1")).rejects.toBeInstanceOf(UsageLimitError);
+	});
+
+	it("reads the ceiling from the abuse table's override", async () => {
+		vi.stubEnv("ALETHIA_SCANS_PER_ORG_DAILY", "3");
+		state.used = 3;
+		await expect(assertScanQuotaAllowed("org-1")).rejects.toThrow("3 repository scans per day");
+	});
+
+	it("does not count a paid org", async () => {
+		state.plan = "team";
+		state.used = 10_000;
+		await expect(assertScanQuotaAllowed("org-1")).resolves.toBeUndefined();
+	});
+
+	it("admits the scan and raises the fail-open alert when the count cannot be read", async () => {
+		state.throws = true;
+		await expect(assertScanQuotaAllowed("org-1")).resolves.toBeUndefined();
+		expect(raisePlatformAbuseAlert).toHaveBeenCalledWith(expect.objectContaining({ subject: "scans_per_org_daily" }));
+	});
+
+	it("counts from 00:00 UTC", () => {
+		expect(utcDayStart(new Date("2026-11-29T23:59:00+05:00")).toISOString()).toBe("2026-11-29T00:00:00.000Z");
+	});
+});
+
+describe("assertRepositorySizeAllowed", () => {
+	it("refuses a repository over the ceiling with both sizes, and admits one at it", async () => {
+		await expect(assertRepositorySizeAllowed("https://github.com/a/b", async () => 501)).rejects.toThrow(
+			new RepositoryTooLargeError(501, 500).message,
+		);
+		await expect(assertRepositorySizeAllowed("https://github.com/a/b", async () => 500)).resolves.toBeUndefined();
+	});
+
+	it("admits a repository whose host reports no size", async () => {
+		await expect(assertRepositorySizeAllowed("https://git.example.com/a/b", async () => null)).resolves.toBeUndefined();
+	});
+});
+
+describe("repositorySizeMb", () => {
+	it("reads GitHub's size, which is in KiB", async () => {
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ size: 2048 }), { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		expect(await repositorySizeMb("https://github.com/acme/api.git")).toBe(2);
+		expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/api", expect.anything());
+	});
+
+	it("is null for another host, and when the host does not answer", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
+		expect(await repositorySizeMb("https://git.example.com/acme/api")).toBeNull();
+		expect(await repositorySizeMb("https://github.com/acme/api")).toBeNull();
+	});
+});
