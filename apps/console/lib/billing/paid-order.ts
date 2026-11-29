@@ -467,11 +467,19 @@ export async function recordPaidOrder(
 	return row.id;
 }
 
-/** Links a Paddle order to the checkout transaction opened for it. */
-export async function attachPaddleTransaction(orderId: string, transactionId: string): Promise<void> {
+/**
+ * Links a Paddle order to the checkout transaction opened for it and, for a deferred-start Pro line,
+ * the non-catalog price Paddle created for that line — the record the webhook needs before it accepts
+ * the line (lib/billing/events/apply.ts, "Deferred").
+ */
+export async function attachPaddleTransaction(
+	orderId: string,
+	transactionId: string,
+	deferredPriceId: string | null = null,
+): Promise<void> {
 	await getServiceDb()
 		.update(commerceOrder)
-		.set({ paddleTransactionId: transactionId, updatedAt: new Date() })
+		.set({ paddleTransactionId: transactionId, paddleDeferredPriceId: deferredPriceId, updatedAt: new Date() })
 		.where(and(eq(commerceOrder.id, orderId), eq(commerceOrder.provider, "paddle")));
 }
 

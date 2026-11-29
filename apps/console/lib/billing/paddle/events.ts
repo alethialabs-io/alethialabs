@@ -24,6 +24,13 @@
 // checkout's custom_data, but nothing outside our API key or the Paddle dashboard can create a price
 // or write its custom_data — the same people who can already create or edit the catalog prices this
 // file trusts by id. Only the Pro plan is ever recognised this way.
+//
+// Recognising the line is NOT accepting it. A non-catalog price stays usable by id in a new
+// transaction until it is archived, so the marker alone says only "this is a copy of Pro", never
+// "this is the checkout we sold". The normalizer therefore names the price (`deferredPriceId`) on the
+// event, and lib/billing/events/apply.ts applies it only when the order our checkout recorded for
+// that price is this event's transaction or subscription ("Deferred" in its header). Lines on a
+// configured price id are read first, so a marker line decides the slot only when nothing else does.
 
 import { money } from "@repo/format";
 import { z } from "zod";
@@ -189,6 +196,13 @@ function deferredBasePrice(customData: unknown): string | null {
 	return parsed.success ? parsed.data[DEFERRED_PRICE_MARKER] : null;
 }
 
+/** Whether a line's price is the deferred-start copy of the configured Pro price (see the header). */
+function isDeferredProPrice(price: LinePrice, catalog: PaddleCatalog): boolean {
+	if (catalogItemForPrice(price.id, catalog)) return false;
+	const base = deferredBasePrice(price.custom_data);
+	return base !== null && base === catalog.prices.team;
+}
+
 /**
  * What a subscription or transaction line's price buys: a configured price by id, or the
  * deferred-start copy of the configured Pro price (see the header). Null for anything else.
@@ -196,8 +210,33 @@ function deferredBasePrice(customData: unknown): string | null {
 export function catalogItemForLinePrice(price: LinePrice, catalog: PaddleCatalog): CatalogItem | null {
 	const byId = catalogItemForPrice(price.id, catalog);
 	if (byId) return byId;
-	const base = deferredBasePrice(price.custom_data);
-	if (base !== null && base === catalog.prices.team) return { slot: "plan", plan: "team" };
+	return isDeferredProPrice(price, catalog) ? { slot: "plan", plan: "team" } : null;
+}
+
+/** A recognised line: what it buys, and the deferred-start price id when that is how it was recognised. */
+interface RecognisedLine<L> {
+	line: L;
+	item: CatalogItem;
+	deferredPriceId: string | null;
+}
+
+/**
+ * The line that decides what `lines` buy: the first on a configured price id, else the first
+ * deferred-start line (named by its price id, which apply.ts must match to an order). Null for none.
+ */
+export function decidingLine<L extends { price?: LinePrice | null }>(
+	lines: readonly L[],
+	catalog: PaddleCatalog,
+): RecognisedLine<L> | null {
+	for (const line of lines) {
+		const item = line.price ? catalogItemForPrice(line.price.id, catalog) : null;
+		if (item) return { line, item, deferredPriceId: null };
+	}
+	for (const line of lines) {
+		if (line.price && isDeferredProPrice(line.price, catalog)) {
+			return { line, item: { slot: "plan", plan: "team" }, deferredPriceId: line.price.id };
+		}
+	}
 	return null;
 }
 
@@ -246,19 +285,13 @@ function normalizeSubscription(env: PaddleEnvelope, catalog: PaddleCatalog): Nor
 		occurredAt: env.occurred_at,
 		organizationId: custom?.organizationId ?? null,
 	};
-	// The first item on a price we created decides the slot. A subscription is created from one of
-	// our server-built transactions, which carry exactly one catalog price (or its deferred-start copy).
-	let item: CatalogItem | null = null;
-	let quantity: number | null = null;
-	for (const line of sub.items) {
-		const found = catalogItemForLinePrice(line.price, catalog);
-		if (found) {
-			item = found;
-			quantity = line.quantity;
-			break;
-		}
-	}
-	if (!item) return { ...base, kind: "ignored", reason: `subscription ${sub.id} carries no configured price` };
+	// The first item on a configured price decides the slot, else a deferred-start copy (see the
+	// header). A subscription is created from one of our server-built transactions, which carry
+	// exactly one catalog price (or its deferred-start copy).
+	const deciding = decidingLine(sub.items, catalog);
+	if (!deciding) return { ...base, kind: "ignored", reason: `subscription ${sub.id} carries no configured price` };
+	const { item, deferredPriceId } = deciding;
+	const quantity = deciding.line.quantity;
 	const slot: SubscriptionSlot = item.slot;
 
 	if (sub.status === "canceled" || env.event_type === "subscription.canceled") {
@@ -280,24 +313,30 @@ function normalizeSubscription(env: PaddleEnvelope, catalog: PaddleCatalog): Nor
 		businessId: sub.business_id ?? null,
 		addressId: sub.address_id ?? null,
 		transactionId: sub.transaction_id ?? null,
+		deferredPriceId,
+		customData: custom,
 	};
 }
 
-/** What a completed transaction bought: a credit pack from custom_data, else a catalog price. */
+/**
+ * What a completed transaction bought: a credit pack from custom_data, else a catalog price (or a
+ * deferred-start copy, named by its price id for apply.ts to match to an order).
+ */
 function purchasedItem(
 	txn: z.infer<typeof transactionSchema>,
 	custom: PaddleTransactionCustomData | null,
 	catalog: PaddleCatalog,
-): PurchaseItem | null {
+): { item: PurchaseItem | null; deferredPriceId: string | null } {
 	if (custom?.kind === "credit_pack") {
-		return custom.credits ? { kind: "credit_pack", credits: custom.credits } : null;
+		return { item: custom.credits ? { kind: "credit_pack", credits: custom.credits } : null, deferredPriceId: null };
 	}
-	for (const line of txn.items ?? []) {
-		const found = line.price ? catalogItemForLinePrice(line.price, catalog) : null;
-		if (found?.slot === "plan") return { kind: "plan", plan: found.plan };
-		if (found?.slot === "ai") return { kind: "ai_tier", tier: found.tier };
-	}
-	return null;
+	const deciding = decidingLine(txn.items ?? [], catalog);
+	if (!deciding) return { item: null, deferredPriceId: null };
+	const found = deciding.item;
+	return {
+		item: found.slot === "plan" ? { kind: "plan", plan: found.plan } : { kind: "ai_tier", tier: found.tier },
+		deferredPriceId: deciding.deferredPriceId,
+	};
 }
 
 /** The mirror's snapshot of a parsed transaction. */
@@ -334,10 +373,12 @@ function normalizeTransaction(env: PaddleEnvelope, catalog: PaddleCatalog): Norm
 		transaction: snapshot,
 	};
 	if (env.event_type === "transaction.completed") {
+		const purchased = purchasedItem(txn, custom, catalog);
 		return {
 			...common,
 			kind: "transaction_completed",
-			item: purchasedItem(txn, custom, catalog),
+			item: purchased.item,
+			deferredPriceId: purchased.deferredPriceId,
 			total: snapshot.total,
 			tax: snapshot.tax,
 			billingPeriodStart: snapshot.billingPeriodStart,

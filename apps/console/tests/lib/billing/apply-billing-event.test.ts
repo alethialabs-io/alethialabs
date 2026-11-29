@@ -17,7 +17,9 @@ import {
 	type BillingEventStore,
 	type BillingRowPatch,
 	type BillingRowState,
+	decideDeferredLine,
 	decideSubscriptionCanceled,
+	type DeferredPriceOrder,
 	type ProviderRefs,
 	lifecycleRank,
 	RetryableBillingEventError,
@@ -43,6 +45,20 @@ class MemoryStore implements BillingEventStore {
 	grants = new Map<string, { orgId: string; userId: string; credits: number }>();
 	/** `org|id` pairs our records hold: a stored Paddle customer, or a Paddle order's txn / sub id. */
 	records = new Set<string>();
+	/** Paddle orders that recorded a deferred-start price, as `commerce_order` holds them. */
+	deferredOrders: (DeferredPriceOrder & { organizationId: string; priceId: string })[] = [];
+
+	/** The org's order holding the deferred-start price. */
+	async deferredPriceOrder(orgId: string, priceId: string): Promise<DeferredPriceOrder | null> {
+		const o = this.deferredOrders.find((d) => d.organizationId === orgId && d.priceId === priceId);
+		return o
+			? { orderId: o.orderId, placedByUserId: o.placedByUserId, transactionId: o.transactionId, subscriptionId: o.subscriptionId }
+			: null;
+	}
+	/** Links the subscription while the order names none. */
+	async linkOrderSubscription(orderId: string, subscriptionId: string) {
+		for (const o of this.deferredOrders) if (o.orderId === orderId && o.subscriptionId === null) o.subscriptionId = subscriptionId;
+	}
 
 	/** Whether the org exists. */
 	async orgExists(orgId: string) {
@@ -710,5 +726,114 @@ describe("ignored events", () => {
 			deps,
 		);
 		expect(r).toEqual({ outcome: "ignored", reason: "n/a" });
+	});
+});
+
+describe("a deferred-start line applies only for the order that recorded its price", () => {
+	const PRICE = "pri_01deferred";
+	const ORDER_ID = randomUUID();
+
+	/** ORG's order for PRICE, opened as `txn_checkout`. */
+	function placeOrder(over: Partial<DeferredPriceOrder & { organizationId: string; priceId: string }> = {}) {
+		store.deferredOrders.push({
+			orderId: ORDER_ID,
+			placedByUserId: USER,
+			transactionId: "txn_checkout",
+			subscriptionId: null,
+			organizationId: ORG,
+			priceId: PRICE,
+			...over,
+		});
+	}
+
+	/** `subscription.created` for sub_a on the deferred-start price, from `transactionId`. */
+	function created(transactionId: string, over: Partial<SubscriptionUpsertedEvent> = {}): SubscriptionUpsertedEvent {
+		return upsert({
+			eventType: "subscription.created",
+			status: "trialing",
+			transactionId,
+			deferredPriceId: PRICE,
+			customData: { organizationId: ORG, kind: "plan", plan: "team", userId: USER, commerceOrderId: ORDER_ID },
+			...over,
+		});
+	}
+
+	it("refuses a marker line no order recorded, and logs ids only", async () => {
+		const result = await applyBillingEvent(created("txn_checkout"), deps);
+		expect(result.outcome).toBe("refused");
+		expect(store.rows.get(ORG)?.plan).toBeUndefined();
+		const [message, fields] = warn.mock.calls[0] ?? [];
+		expect(message).toBe("[paddle] deferred-start line not applied");
+		expect(Object.keys(fields ?? {}).sort()).toEqual(
+			["event_id", "order_id", "org_id", "price_id", "reason", "subscription_id", "transaction_id"].sort(),
+		);
+	});
+
+	it("applies the order's checkout transaction and links its subscription to the order", async () => {
+		placeOrder();
+		expect(await applyBillingEvent(created("txn_checkout"), deps)).toEqual({ outcome: "applied" });
+		expect(store.rows.get(ORG)).toMatchObject({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_a" });
+		expect(store.deferredOrders[0]?.subscriptionId).toBe("sub_a");
+		// Later events of that subscription name no transaction; the link carries them.
+		const later = upsert({ occurredAt: at(5), status: "active", deferredPriceId: PRICE });
+		expect(await applyBillingEvent(later, deps)).toEqual({ outcome: "applied" });
+	});
+
+	it("refuses the same price on a transaction or subscription that is not the order's", async () => {
+		placeOrder();
+		expect((await applyBillingEvent(created("txn_other"), deps)).outcome).toBe("refused");
+		expect(store.deferredOrders[0]?.subscriptionId).toBeNull();
+
+		await applyBillingEvent(created("txn_checkout"), deps);
+		const second = created("txn_another", { subscriptionId: "sub_b", occurredAt: at(5) });
+		expect((await applyBillingEvent(second, deps)).outcome).toBe("refused");
+		expect(store.rows.get(ORG)?.paddleSubscriptionId).toBe("sub_a");
+	});
+
+	it("refuses a different organization, even with a record of its own", async () => {
+		placeOrder();
+		const result = await applyBillingEvent(
+			created("txn_checkout", {
+				organizationId: OTHER_ORG,
+				customData: { organizationId: OTHER_ORG, kind: "plan", plan: "team" },
+			}),
+			deps,
+		);
+		expect(result.outcome).toBe("refused");
+		expect(store.rows.get(OTHER_ORG)).toBeUndefined();
+	});
+
+	it("refuses a different price id", async () => {
+		placeOrder({ priceId: "pri_01another" });
+		expect((await applyBillingEvent(created("txn_checkout"), deps)).outcome).toBe("refused");
+		expect(store.rows.get(ORG)).toBeUndefined();
+	});
+
+	it("refuses custom_data naming another order, user or kind", () => {
+		const order: DeferredPriceOrder = { orderId: ORDER_ID, placedByUserId: USER, transactionId: "txn_checkout", subscriptionId: null };
+		const refs = { transactionId: "txn_checkout", subscriptionId: "sub_a" };
+		expect(decideDeferredLine(order, refs, { organizationId: ORG, kind: "plan", commerceOrderId: randomUUID() }).accept).toBe(false);
+		expect(decideDeferredLine(order, refs, { organizationId: ORG, kind: "plan", userId: randomUUID() }).accept).toBe(false);
+		expect(decideDeferredLine(order, refs, { organizationId: ORG, kind: "ai_tier" }).accept).toBe(false);
+		expect(decideDeferredLine(order, refs, null)).toEqual({ accept: true, linkSubscription: "sub_a" });
+	});
+
+	it("waits (retryable) for subscription.created when a later event overtakes it", async () => {
+		placeOrder();
+		await expect(
+			applyBillingEvent(upsert({ status: "trialing", deferredPriceId: PRICE, transactionId: null }), deps),
+		).rejects.toBeInstanceOf(RetryableBillingEventError);
+	});
+
+	it("links the subscription from the checkout's transaction.completed, and not from another transaction", async () => {
+		placeOrder();
+		await applyBillingEvent(completed({ transactionId: "txn_other", subscriptionId: "sub_x", deferredPriceId: PRICE }), deps);
+		expect(store.deferredOrders[0]?.subscriptionId).toBeNull();
+		await applyBillingEvent(completed({ transactionId: "txn_checkout", subscriptionId: "sub_a", deferredPriceId: PRICE }), deps);
+		expect(store.deferredOrders[0]?.subscriptionId).toBe("sub_a");
+	});
+
+	it("leaves a line on the configured price id alone (no order lookup)", async () => {
+		expect(await applyBillingEvent(upsert({ deferredPriceId: null }), deps)).toEqual({ outcome: "applied" });
 	});
 });
