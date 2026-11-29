@@ -104,6 +104,10 @@ export const CLAIM_GRANTS = {
 		objectStorageKeys: false,
 		connectorCredentials: false,
 	},
+	// The design file job (git wave, seam GIT-S1) is declared ahead of its executor: the runner refuses
+	// it by name and nothing enqueues it, so it is granted nothing. The unit that gives it an executor
+	// (GIT-G4) writes this row from what that executor reads.
+	DESIGN_FILE: NO_GRANT,
 } satisfies { readonly [K in ProvisionJobType]: ClaimGrant };
 
 /**

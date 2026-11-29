@@ -29,6 +29,7 @@ const (
 	JobTypeProbeCluster   JobType = "PROBE_CLUSTER"
 	JobTypeBuild          JobType = "BUILD"
 	JobTypeMintKubeconfig JobType = "MINT_KUBECONFIG"
+	JobTypeDesignFile     JobType = "DESIGN_FILE"
 )
 
 // AllJobTypes is every provision_job_type value, in schema order.
@@ -48,6 +49,7 @@ var AllJobTypes = []JobType{
 	JobTypeProbeCluster,
 	JobTypeBuild,
 	JobTypeMintKubeconfig,
+	JobTypeDesignFile,
 }
 
 // JobStatus mirrors the provision_job_status enum (lib/db/schema/enums.ts).
