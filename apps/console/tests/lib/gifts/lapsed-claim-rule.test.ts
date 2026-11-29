@@ -27,19 +27,21 @@ function functionBody(name: string): string {
 }
 
 /**
- * The decision for every job type: `always` = teardown, state repair or read-only, claimable whatever
- * the plan or cap; `hobby` = it changes or builds infrastructure, so it follows Hobby's limits.
+ * The decision for every job type:
+ * - `teardown` = teardown or state repair: always claimable and never waits, not even for a cap;
+ * - `readonly` = only reads or reports: always claimable past the plan cap, held to its own cap (#8153);
+ * - `hobby` = it changes or builds infrastructure, so it follows Hobby's limits.
  */
-const DECISION: Record<ProvisionJobType, "always" | "hobby"> = {
-	DESTROY: "always",
-	DESTROY_RUNNER: "always",
-	STATE_SURGERY: "always",
-	PLAN: "always",
-	DETECT_DRIFT: "always",
-	AUDIT: "always",
-	PROBE_CLUSTER: "always",
-	MINT_KUBECONFIG: "always",
-	IAC_SCAN: "always",
+const DECISION: Record<ProvisionJobType, "teardown" | "readonly" | "hobby"> = {
+	DESTROY: "teardown",
+	DESTROY_RUNNER: "teardown",
+	STATE_SURGERY: "teardown",
+	PLAN: "readonly",
+	DETECT_DRIFT: "readonly",
+	AUDIT: "readonly",
+	PROBE_CLUSTER: "readonly",
+	MINT_KUBECONFIG: "readonly",
+	IAC_SCAN: "readonly",
 	DEPLOY: "hobby",
 	BUILD: "hobby",
 	DEPLOY_RUNNER: "hobby",
@@ -49,23 +51,27 @@ const DECISION: Record<ProvisionJobType, "always" | "hobby"> = {
 	DESIGN_FILE: "hobby",
 };
 
-/** The job types `lapse_exempt_job_type` names. */
-function exemptInSql(): Set<string> {
-	return new Set([...functionBody("lapse_exempt_job_type").matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]));
+/** The job types a SQL classifier function names. */
+function namedIn(fn: string): Set<string> {
+	return new Set([...functionBody(fn).matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]));
 }
 
 describe("lapse_exempt_job_type — one decision per job type", () => {
-	const exempt = exemptInSql();
+	const exempt = namedIn("lapse_exempt_job_type");
+	const teardown = namedIn("lapse_teardown_job_type");
 
 	it("covers every job type the schema declares, and nothing else", () => {
 		expect(Object.keys(DECISION).sort()).toEqual([...provisionJobType.enumValues].sort());
 		for (const name of exempt) expect(provisionJobType.enumValues).toContain(name);
+		// Teardown is a subset of the exempt types.
+		for (const name of teardown) expect(exempt.has(name)).toBe(true);
 	});
 
 	for (const type of provisionJobType.enumValues) {
 		const decision = DECISION[type];
-		it(`${type}: ${decision === "always" ? "always claimable by a lapsed org" : "follows Hobby's limits"}`, () => {
-			expect(exempt.has(type)).toBe(decision === "always");
+		it(`${type}: ${decision}`, () => {
+			expect(exempt.has(type)).toBe(decision !== "hobby");
+			expect(teardown.has(type)).toBe(decision === "teardown");
 		});
 	}
 });
@@ -75,16 +81,24 @@ describe("the lapsed-org rule lives in claim_next_job alone", () => {
 		expect(functionBody("lapse_wind_down")).toMatch(/interval '14 days'/);
 	});
 
+	it("caps a lapsed org's read-only jobs at 4 in flight, named once", () => {
+		expect(functionBody("lapse_readonly_concurrency").trim()).toBe("SELECT 4;");
+	});
+
 	it("holds non-exempt work to Hobby's concurrency and refuses it on own runners only past the wind-down", () => {
 		const verdict = functionBody("lapsed_claim_verdict");
-		// Exempt types are decided before any lookup.
-		expect(verdict.indexOf("lapse_exempt_job_type")).toBeLessThan(verdict.indexOf("org_lapsed_since"));
+		// Teardown is decided before any lookup, and never waits.
+		expect(verdict.indexOf("lapse_teardown_job_type")).toBeLessThan(verdict.indexOf("org_lapsed_since"));
+		// Read-only exempt jobs are held to their own cap.
+		expect(verdict).toMatch(/>= public\.lapse_readonly_concurrency\(\) THEN\s+RETURN 'wait'/);
 		expect(verdict).toMatch(/p_operator = 'self' AND now\(\) >= v_since \+ public\.lapse_wind_down\(\) THEN RETURN 'refuse'/);
 		expect(verdict).toMatch(/org_inflight\(p_org_id\) >= public\.plan_max_concurrency\('community'::public\.billing_plan\)/);
 	});
 
 	it("re-decides a capped claim under the per-org advisory lock", () => {
 		const claim = functionBody("claim_next_job");
+		// Every lapsed-org claim but teardown goes through the lock, read-only ones included.
+		expect(claim).toMatch(/NOT public\.lapse_teardown_job_type\(v_type\) AND public\.org_gift_lapsed\(v_org\)/);
 		const lock = claim.indexOf("PERFORM public.claim_admission_lock(v_org)");
 		expect(lock).toBeGreaterThan(0);
 		expect(claim.indexOf("v_verdict := public.lapsed_claim_verdict(v_org, v_type, v_operator)")).toBeGreaterThan(lock);

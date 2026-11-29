@@ -63,7 +63,9 @@ export interface BuildIdReport {
  * `expected` is `SMOKE_EXPECTED_SHA`, empty when the deploy did not rebuild the apps image group —
  * that is reported as NOT ASSERTED, never as a pass. Console and marketing are in the SAME group
  * (deploy-console.yml: `build-amd64` builds both, `retag-unchanged` retags both), so one expected SHA
- * is right for either: rebuilt together at the deploy SHA, or retagged together and not asserted. With an expected SHA, only an exact match passes:
+ * is right for either: rebuilt together at the deploy SHA, or retagged together and not asserted — until
+ * the box records a marketing tag from alethialabs-io/web (#7969), when the caller passes that sha for
+ * marketing instead (post-deploy-smoke.ts, SMOKE_EXPECTED_MARKETING_SHA). With an expected SHA, only an exact match passes:
  * an absent key ("unset") fails, so the check cannot pass on a page that rendered no build id.
  */
 export async function assertServedBuild(

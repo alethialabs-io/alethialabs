@@ -10,7 +10,6 @@ on:
     paths:
       - 'apps/console/**'
       - 'apps/marketing/**'
-      - 'apps/admin/**'
       - 'apps/docs/**'
       - 'apps/blog/**'
       - 'apps/runner/**'
@@ -384,7 +383,6 @@ jobs:
             apps:
               - 'apps/console/**'
               - 'apps/marketing/**'
-              - 'apps/admin/**'
               - 'apps/docs/**'
               - 'apps/blog/**'
               - 'packages/**'
@@ -457,10 +455,8 @@ jobs:
           - image: marketing
             file: apps/marketing/Dockerfile
             target: ""
-          # Admin internal staff dashboard — served behind Cloudflare Access.
-          - image: admin
-            file: apps/admin/Dockerfile
-            target: ""
+          # No `admin`: the staff dashboard is built and shipped by the private alethialabs-io/web
+          # repo, which records its tag on the box (admin.image.env). This deploy only pulls it.
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -1007,7 +1003,7 @@ jobs:
           #
           # The correct question is per group: did anything THIS image is built from move since
           # the commit its latest was built at?
-          APPS_PATHS="apps/console apps/marketing apps/admin apps/docs apps/blog packages/ ee/ pnpm-lock.yaml docker-compose.yml deploy/prod/"
+          APPS_PATHS="apps/console apps/marketing apps/docs apps/blog packages/ ee/ pnpm-lock.yaml docker-compose.yml deploy/prod/"
           RUNNER_PATHS="apps/runner packages/core infra/templates"
 
           stale_check() {
@@ -1052,7 +1048,7 @@ jobs:
           rc=0
           CONSOLE_EQUIVALENCE=not-retagged
           if [ "${APPS_CHANGED}" != "true" ]; then
-            for img in console console-migrate docs blog marketing admin; do retag "$img" "$APPS_PATHS" || rc=1; done
+            for img in console console-migrate docs blog marketing; do retag "$img" "$APPS_PATHS" || rc=1; done
           fi
           if [ "${RUNNER_CHANGED}" != "true" ]; then
             for img in runner runner-aws runner-gcp runner-azure runner-alibaba runner-hetzner; do retag "$img" "$RUNNER_PATHS" || rc=1; done
@@ -1076,7 +1072,12 @@ jobs:
     permissions:
       contents: read
       id-token: write # assume the read-only vault role via GitHub OIDC — no stored secrets
-      packages: read # GHCR_PULL_TOKEN below: the box pulls the (private) admin image with it
+      packages: read # GHCR_PULL_TOKEN below: the box pulls the (private) admin image, built by alethialabs-io/web, with it
+    outputs:
+      # The marketing image tag the box's .env holds after the roll — this run's sha, or
+      # alethialabs-io/web's once that repo's deploy writes marketing.image.env (#7969). The smoke
+      # asserts the served marketing build against it. Empty when it could not be read.
+      marketing_image_tag: ${{ steps.assemble.outputs.marketing_image_tag }}
     env:
       IMAGE_TAG: ${{ github.sha }}
       # This job's own short-lived token, used only to log the box in to ghcr.io for the pull
@@ -1105,6 +1106,7 @@ jobs:
           aws-region: ${{ env.ASM_REGION }}
 
       - name: Assemble .env from the vault and deploy
+        id: assemble
         # The script was a 22 KB `run:` block here — over the 21000-byte expression ceiling, and one
         # `${{` away from Actions refusing this whole file (#6582). It reads only the job env above
         # (ASM_SECRET_ID, ASM_REGION, IMAGE_TAG, APPS_BUILT) and the OIDC credentials the previous
@@ -1139,6 +1141,8 @@ jobs:
   # `retag-unchanged` retags both (the apps loop) when it is false. So marketing never carries the
   # deploy SHA without the console carrying it too, and a retagged-unchanged marketing image is
   # NOT ASSERTED exactly as the console is — never compared against a SHA it was not built at.
+  # The exception is SMOKE_EXPECTED_MARKETING_SHA below: once the box holds marketing.image.env
+  # (#7969), marketing runs alethialabs-io/web's image, and the smoke asserts web's sha instead.
   smoke:
     name: Post-deploy smoke (the public URL, and the build it serves)
     needs: [changes, deploy]
@@ -1156,6 +1160,11 @@ jobs:
     env:
       SMOKE_BASE_URL: ${{ vars.PUBLIC_APP_URL || 'https://alethialabs.io' }}
       SMOKE_EXPECTED_SHA: ${{ needs.changes.outputs.apps_build == 'true' && github.sha || '' }}
+      # Marketing's own expectation (#7969). When the box's marketing tag is NOT this run's sha, the
+      # image is alethialabs-io/web's, built at that sha, so that sha is what `/` must serve whatever
+      # this run rebuilt. Otherwise it is exactly SMOKE_EXPECTED_SHA: rebuilt here, or retagged and
+      # not asserted. An empty output (read-back failed) also lands on SMOKE_EXPECTED_SHA.
+      SMOKE_EXPECTED_MARKETING_SHA: ${{ (needs.deploy.outputs.marketing_image_tag != '' && needs.deploy.outputs.marketing_image_tag != github.sha) && needs.deploy.outputs.marketing_image_tag || (needs.changes.outputs.apps_build == 'true' && github.sha || '') }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

@@ -1,5 +1,21 @@
 # console
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies [f2c5ec5]
+  - @repo/org-slug@0.1.2
+
+## 0.1.12
+
+### Patch Changes
+
+- Updated dependencies [ee66a06]
+  - @repo/assets@0.1.1
+  - @repo/cloud-catalog@0.1.1
+  - @repo/plan-catalog@0.1.1
+
 ## 0.1.11
 
 ### Patch Changes

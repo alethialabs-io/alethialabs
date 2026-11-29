@@ -19,6 +19,7 @@
 #   IMAGE_TAG                   job env, the `github.sha` expression
 #   APPS_BUILT                  job env, the `needs.changes.outputs.apps_build` expression
 #   AWS_* credentials           exported by aws-actions/configure-aws-credentials (OIDC)
+#   GITHUB_OUTPUT               optional; receives `marketing_image_tag` for the smoke (#7969)
 #
 # Do not add a GitHub expression (dollar-double-brace) to this file — it is not a template, and the text would reach bash
 # verbatim. A new input is a new `env:` entry on the step or job.
@@ -64,16 +65,17 @@ REQ_STORAGE_ACCESS_KEY_ID="$(val ALETHIA_STORAGE_ACCESS_KEY_ID)"
 [ -n "$REQ_STORAGE_ACCESS_KEY_ID" ] || { echo "::error::ALETHIA_STORAGE_ACCESS_KEY_ID is required: docker-compose.yml refuses to render without it."; exit 1; }
 REQ_STORAGE_SECRET_ACCESS_KEY="$(val ALETHIA_STORAGE_SECRET_ACCESS_KEY)"
 [ -n "$REQ_STORAGE_SECRET_ACCESS_KEY" ] || { echo "::error::ALETHIA_STORAGE_SECRET_ACCESS_KEY is required: docker-compose.yml refuses to render without it."; exit 1; }
-# The Cloudflare Access verification apps/admin performs (packages/platform/src/access-jwt.ts, #7765),
-# and the console repeats on the token admin forwards to its privacy routes (#7951).
+# The Cloudflare Access verification the staff app performs (alethialabs-io/web: apps/admin, #7765),
+# and the console repeats on the token the staff app forwards to its privacy routes
+# (packages/platform/src/access-jwt.ts, #7951).
 # With either value empty the admin app admits NOBODY in production, so an absent key is not a
 # degraded admin but a locked-out one, and the staff support surface goes with it. Refused here and
 # in the preflight, through deploy/prod/required-vault-keys.txt, before any image is built — the
 # previous admin keeps serving until the vault holds both. Presence only; no value is printed.
 REQ_CF_ACCESS_TEAM_DOMAIN="$(val CF_ACCESS_TEAM_DOMAIN)"
-[ -n "$REQ_CF_ACCESS_TEAM_DOMAIN" ] || { echo "::error::CF_ACCESS_TEAM_DOMAIN is required: apps/admin refuses every request in production without it."; exit 1; }
+[ -n "$REQ_CF_ACCESS_TEAM_DOMAIN" ] || { echo "::error::CF_ACCESS_TEAM_DOMAIN is required: the staff app (admin) refuses every request in production without it."; exit 1; }
 REQ_CF_ACCESS_AUD="$(val CF_ACCESS_AUD)"
-[ -n "$REQ_CF_ACCESS_AUD" ] || { echo "::error::CF_ACCESS_AUD is required: apps/admin refuses every request in production without it."; exit 1; }
+[ -n "$REQ_CF_ACCESS_AUD" ] || { echo "::error::CF_ACCESS_AUD is required: the staff app (admin) refuses every request in production without it."; exit 1; }
 unset REQ_DB_PASSWORD REQ_APP_DB_PASSWORD REQ_CRED_ENCRYPTION_KEY REQ_OPENFGA_DB_PASSWORD REQ_STORAGE_ACCESS_KEY_ID REQ_STORAGE_SECRET_ACCESS_KEY REQ_CF_ACCESS_TEAM_DOMAIN REQ_CF_ACCESS_AUD
 # The transport, chosen in the VAULT so switching between SES and an SMTP relay is a vault edit and
 # a redeploy, not a PR (infra/email-ses-account/README.md, "Rollback"). Unset means ses: hosted
@@ -341,9 +343,9 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "ALETHIA_SES_EVENTS_TOPIC_ARNS=$SES_TOPIC_ARNS"
   # Support: staff Slack ping on a new case/reply (lib/support/slack-notify.ts). Unset → no-op.
   emit SUPPORT_SLACK_WEBHOOK_URL
-  # Admin staff dashboard @ admin.alethialabs.io (apps/admin): the staff allowlist
-  # (apps/admin/lib/auth/staff.ts), the Cloudflare Access team domain + application AUD the app
-  # verifies the Access token against (packages/platform/src/access-jwt.ts — both empty ⇒ admin
+  # Admin staff dashboard @ admin.alethialabs.io (source in the private alethialabs-io/web
+  # repo; it runs on this box from this .env): the staff allowlist, the Cloudflare Access team
+  # domain + application AUD the app verifies the Access token against (both empty ⇒ admin
   # admits nobody in production), and the console URL its case deep-links target.
   # COMPOSE_PROFILES activates the profiled `admin` service on the box (docker compose reads it
   # from this .env).
@@ -352,7 +354,7 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit CF_ACCESS_AUD
   echo "NEXT_PUBLIC_CONSOLE_URL=$APP_URL"
   echo "COMPOSE_PROFILES=admin"
-  # Platform-operator plane (Enterprise onboarding, apps/admin /orgs → console internal
+  # Platform-operator plane (Enterprise onboarding, the staff app's /orgs → console internal
   # routes). The dedicated provisioning bearer is [auto] (bootstrap-secrets.sh, NOT the cron
   # secret); the operator + system-user are the maintainer's own account (const, not
   # secrets); the Stripe Product for enterprise line items comes from the vault ([ext]).
@@ -376,10 +378,14 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "AUTH_EMAIL_FROM=$AUTH_FROM"
   echo "EMAIL_FROM=$GENERAL_FROM"
   echo "ALETHIA_IMAGE_TAG=$IMAGE_TAG"
-  # The admin image's tag. This deploy's own tag by default; on the box, a tag the web
-  # repo's deploy recorded in admin.image.env replaces it (see the REMOTE block below),
-  # so a console deploy never moves admin to an image the web repo did not ship.
-  echo "ALETHIA_ADMIN_IMAGE_TAG=$IMAGE_TAG"
+  # No ALETHIA_ADMIN_IMAGE_TAG here: this repo no longer builds the admin image. Its tag is
+  # whatever alethialabs-io/web last shipped, read from the box (see the REMOTE block below).
+  # The marketing and blog images' tags, the same way and for the same reason (#7969): both apps
+  # are moving to alethialabs-io/web, whose deploy records its tags in marketing.image.env and
+  # blog.image.env on the box. Until a file is there, this deploy's own tag stands, which is
+  # exactly what both services ran before they had a variable of their own.
+  echo "ALETHIA_MARKETING_IMAGE_TAG=$IMAGE_TAG"
+  echo "ALETHIA_BLOG_IMAGE_TAG=$IMAGE_TAG"
 } > env.deploy
 
 SSHOPTS="-i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
@@ -411,19 +417,46 @@ git fetch origin main
 git checkout -f "$IMAGE_TAG"
 mv -f .env.new .env
 # admin.image.env is untracked and written only by alethialabs-io/web's deploy: one
-# line, ALETHIA_ADMIN_IMAGE_TAG=<that repo's sha>. When it is there, its tag replaces
-# the default written above. Anything else in the file refuses the deploy, so the file
-# can move admin's image tag and nothing else.
-if [ -f admin.image.env ]; then
-  admin_line="$(grep -E '^ALETHIA_ADMIN_IMAGE_TAG=[0-9a-f]{7,40}$' admin.image.env || true)"
-  if [ "$(grep -cv '^[[:space:]]*$' admin.image.env)" != 1 ] || [ -z "$admin_line" ]; then
-    echo "admin.image.env must hold exactly one line ALETHIA_ADMIN_IMAGE_TAG=<sha>; refusing to deploy" >&2
+# line, ALETHIA_ADMIN_IMAGE_TAG=<that repo's sha>. It is the ONLY source of admin's tag,
+# because this repo no longer builds that image. The file is required: .env above starts
+# the `admin` profile, and without a tag compose would pull `admin:unset` and fail half-way
+# through `up`, so refuse here, before any container changes, with the fix named.
+# Anything else in the file refuses too, so the file can set admin's tag and nothing else.
+if [ ! -f admin.image.env ]; then
+  echo "::error::/opt/alethia/admin.image.env is missing, so admin has no image tag. Run the \"Deploy admin\" workflow in alethialabs-io/web (it writes the file), then re-run this deploy." >&2
+  exit 1
+fi
+admin_line="$(grep -E '^ALETHIA_ADMIN_IMAGE_TAG=[0-9a-f]{7,40}$' admin.image.env || true)"
+if [ "$(grep -cv '^[[:space:]]*$' admin.image.env)" != 1 ] || [ -z "$admin_line" ]; then
+  echo "admin.image.env must hold exactly one line ALETHIA_ADMIN_IMAGE_TAG=<sha>; refusing to deploy" >&2
+  exit 1
+fi
+grep -v '^ALETHIA_ADMIN_IMAGE_TAG=' .env > .env.admin-tag && mv -f .env.admin-tag .env
+echo "$admin_line" >> .env
+echo "admin image tag from admin.image.env: ${admin_line#*=}"
+# marketing.image.env and blog.image.env: the same contract as admin.image.env, for the two
+# public-site services alethialabs-io/web is taking over (#7969). Each is untracked, written only by
+# that repo's deploy, one line <KEY>=<that repo's sha>, and anything else in it refuses the deploy.
+# One difference, on purpose: an ABSENT file is logged too. Until web's deploy writes them, absence
+# is the normal case, and this line is how an operator reads which image each service is about to
+# run. Rolling a service back to the console's own image is deleting its file and redeploying.
+web_image_tag() {
+  local svc="$1" key="$2" file="$1.image.env" line
+  if [ ! -f "$file" ]; then
+    echo "$svc image tag: no $file, falling back to console tag $IMAGE_TAG"
+    return 0
+  fi
+  line="$(grep -E "^${key}=[0-9a-f]{7,40}\$" "$file" || true)"
+  if [ "$(grep -cv '^[[:space:]]*$' "$file")" != 1 ] || [ -z "$line" ]; then
+    echo "$file must hold exactly one line ${key}=<sha>; refusing to deploy" >&2
     exit 1
   fi
-  grep -v '^ALETHIA_ADMIN_IMAGE_TAG=' .env > .env.admin-tag && mv -f .env.admin-tag .env
-  echo "$admin_line" >> .env
-  echo "admin image tag from admin.image.env: ${admin_line#*=}"
-fi
+  grep -v "^${key}=" .env > ".env.${svc}-tag" && mv -f ".env.${svc}-tag" .env
+  echo "$line" >> .env
+  echo "$svc image tag from $file: ${line#*=}"
+}
+web_image_tag marketing ALETHIA_MARKETING_IMAGE_TAG
+web_image_tag blog ALETHIA_BLOG_IMAGE_TAG
 AK="$(grep -m1 '^ALETHIA_STORAGE_ACCESS_KEY_ID=' .env | cut -d= -f2-)"
 SK="$(grep -m1 '^ALETHIA_STORAGE_SECRET_ACCESS_KEY=' .env | cut -d= -f2-)"
 cat > deploy/seaweedfs/s3.json <<JSON
@@ -494,6 +527,22 @@ docker compose $cf exec -T caddy caddy validate --config /etc/caddy/Caddyfile
 docker compose $cf restart cloudflared
 docker image prune -f
 REMOTE
+
+# WHICH MARKETING BUILD IS LIVE NOW, for the smoke's `marketing-build-id` check. Once
+# marketing.image.env exists, marketing serves alethialabs-io/web's sha, not this deploy's, and
+# comparing it against IMAGE_TAG would red every console deploy for an image this deploy did not
+# ship. So the tag the box's .env actually holds goes out as the step output `marketing_image_tag`,
+# and deploy-console.yml hands it to the smoke. Only the one key's sha is read, never the .env
+# itself. An unreadable or malformed value writes NO output, and the smoke then falls back to its
+# old expectation, which can only fail loudly, never pass on a build nobody checked.
+marketing_tag="$(ssh $SSHOPTS "root@${HOST}" \
+  'sed -n "s/^ALETHIA_MARKETING_IMAGE_TAG=\([0-9a-f]\{7,40\}\)\$/\1/p" /opt/alethia/.env | head -n1' || true)"
+if [[ "$marketing_tag" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "marketing is serving image tag $marketing_tag"
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "marketing_image_tag=$marketing_tag" >> "$GITHUB_OUTPUT"
+else
+  echo "::warning::could not read ALETHIA_MARKETING_IMAGE_TAG back from the box; the smoke keeps its default expectation"
+fi
 
 # DID THE SITE COME BACK? Nothing above answers that.
 #

@@ -32,6 +32,22 @@
 // changes, two of them security fixes. The freeze reads the PR's changed files from the API, because
 // the CI guards job is a shallow checkout; outside a PR (no PR_NUMBER) it measures nothing and says so.
 //
+// The freeze has ONE exemption: the changes the package-versioning bot makes (changesets, on every
+// release). It bumps `version` in each workspace app's package.json, rewrites its workspace
+// dependency ranges and prepends to its CHANGELOG.md. A frozen app is still a workspace app, so it
+// gets those edits too, and they arrive in the queue's batch PR, which the freeze reads like any
+// other. On 11-29 that dequeued #8120, which froze apps/admin. So, in a frozen class:
+//   · a CHANGELOG.md is always allowed, whatever the change. Nothing builds or ships from one;
+//   · a MODIFIED package.json is allowed only when the two versions, parsed as JSON, differ in
+//     nothing but the string value of `version` and the string VALUES of existing keys in
+//     dependencies, devDependencies, peerDependencies and optionalDependencies. Adding or removing a
+//     dependency, or touching scripts or any other field, is still a violation. Both versions are
+//     read from the contents API at the PR's merge base and head; a file that cannot be read or
+//     parsed fails rather than passes.
+// The exemption is about the SHAPE of the change, not about who made it: a person who edits a
+// frozen app's version or a dependency range is let through too. Such an edit changes nothing the
+// destination copy runs, which is the only thing the freeze protects.
+//
 // WHAT IS DELIBERATELY NOT COVERED, so nobody reads this as more than it is:
 //   · git HISTORY. Moving a file does not remove it from public history, and the history is not
 //     rewritten (founder decision 2026-11-28).
@@ -65,18 +81,27 @@ export const CLASSES = [
 		frozen: false,
 	},
 	{
+		id: "marketing-site",
+		why: "The marketing site, blog and the site's own assets describe the company, not the product.",
+		goes: "alethialabs-io/web (copied at cfc74bc6, #7969)",
+		prefixes: ["apps/marketing/", "apps/blog/", "packages/assets/static/mkt-assets/"],
+		// Frozen: these were copied to alethialabs-io/web at dev
+		// cfc74bc6c09395ef4177c0edaccb753148b23d3c (#7969 step 3), so every change goes there now.
+		frozen: true,
+	},
+	{
 		id: "marketing",
-		why: "The marketing site, blog, status page and brand assets describe the company, not the product.",
-		goes: "alethialabs-io/web (#7969)",
+		why: "The status page and the brand skill describe the company, not the product.",
+		goes: "alethialabs-io/web (#7969 step 7)",
 		prefixes: [
-			"apps/marketing/",
-			"apps/blog/",
 			"packages/status/",
-			"packages/assets/static/mkt-assets/",
 			"infra/status/",
 			".github/workflows/infra-status.yml",
 			".claude/skills/alethia-design/",
 		],
+		// Not frozen yet: nothing here has been copied, so a change has nowhere else to go. Step 7
+		// copies it and freezes it in the same PR.
+		frozen: false,
 	},
 	{
 		id: "company-finance",
@@ -174,10 +199,46 @@ export function compare(tracked, ledger, classes = CLASSES) {
 	return { fresh, stale };
 }
 
+/** The package.json fields whose string values the versioning bot rewrites. */
+const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
 /**
- * The changes a PR makes to frozen classes that are not deletions. `changes` is the PR's file list as
- * the files API answers it: `{ status, filename, previous_filename? }`. A rename OUT of a frozen class
- * reads as a deletion there; a rename INTO one is an addition.
+ * True when two package.json texts differ only as the versioning bot changes them: the string value
+ * of `version`, and the string values of keys that exist in both versions of a dependency field.
+ * Anything it cannot parse, or any other difference, answers false.
+ */
+export function isVersioningOnlyChange(beforeText, afterText) {
+	let before;
+	let after;
+	try {
+		before = JSON.parse(beforeText);
+		after = JSON.parse(afterText);
+	} catch {
+		return false;
+	}
+	const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+	if (!isObj(before) || !isObj(after)) return false;
+	const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+	const keys = Object.keys(before);
+	if (!same(keys, Object.keys(after))) return false;
+	for (const k of keys) {
+		const a = before[k];
+		const b = after[k];
+		if (same(a, b)) continue;
+		if (k === "version" && typeof a === "string" && typeof b === "string") continue;
+		if (!DEP_FIELDS.includes(k) || !isObj(a) || !isObj(b)) return false;
+		if (!same(Object.keys(a), Object.keys(b))) return false;
+		if (!Object.values(a).every((v) => typeof v === "string") || !Object.values(b).every((v) => typeof v === "string")) return false;
+	}
+	return true;
+}
+
+/**
+ * The changes a PR makes to frozen classes that are not deletions, less the versioning bot's (see the
+ * header). `changes` is the PR's file list as the files API answers it: `{ status, filename }`, plus
+ * `before` and `after` (the file's text at the merge base and the head) for a modified package.json;
+ * one without both is a violation. A rename OUT of a frozen class reads as a deletion there; a rename
+ * INTO one is an addition.
  */
 export function frozenViolations(changes, classes = CLASSES) {
 	const frozen = classes.filter((c) => c.frozen);
@@ -185,9 +246,64 @@ export function frozenViolations(changes, classes = CLASSES) {
 	for (const ch of changes) {
 		if (ch.status === "removed") continue;
 		const id = classOf(ch.filename, frozen);
-		if (id) out.push({ id, file: ch.filename, status: ch.status });
+		if (!id) continue;
+		const base = path.posix.basename(ch.filename);
+		if (base === "CHANGELOG.md") continue;
+		if (
+			base === "package.json" &&
+			ch.status === "modified" &&
+			typeof ch.before === "string" &&
+			typeof ch.after === "string" &&
+			isVersioningOnlyChange(ch.before, ch.after)
+		)
+			continue;
+		out.push({ id, file: ch.filename, status: ch.status });
 	}
 	return out;
+}
+
+/** The text of `file` at commit `ref`, from the contents API; null when it cannot be read. */
+function fileAt(repo, file, ref) {
+	try {
+		return execFileSync(
+			"gh",
+			["api", "-H", "Accept: application/vnd.github.raw", `repos/${repo}/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`],
+			{ encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] },
+		);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Adds `before` and `after` to each modified package.json in a frozen class, read at the PR's merge
+ * base and head, so frozenViolations can tell the versioning bot's edit from any other.
+ */
+function withPackageJsonTexts(pr, changes) {
+	const frozen = CLASSES.filter((c) => c.frozen);
+	const wanted = changes.filter(
+		(ch) => ch.status === "modified" && path.posix.basename(ch.filename) === "package.json" && classOf(ch.filename, frozen),
+	);
+	if (!wanted.length) return changes;
+	const repo = process.env.GITHUB_REPOSITORY || "alethialabs-io/alethialabs";
+	const [baseRef, headSha] = execFileSync(
+		"gh",
+		["api", `repos/${repo}/pulls/${pr}`, "--jq", '.base.ref + " " + .head.sha'],
+		{ encoding: "utf8" },
+	)
+		.trim()
+		.split(" ");
+	// The files API diffs against the MERGE BASE, not the base branch's tip, so `before` is read there.
+	const mergeBase = execFileSync(
+		"gh",
+		["api", `repos/${repo}/compare/${encodeURIComponent(baseRef)}...${headSha}`, "--jq", ".merge_base_commit.sha"],
+		{ encoding: "utf8" },
+	).trim();
+	for (const ch of wanted) {
+		ch.before = fileAt(repo, ch.filename, mergeBase) ?? undefined;
+		ch.after = fileAt(repo, ch.filename, headSha) ?? undefined;
+	}
+	return changes;
 }
 
 /** The files a PR changes, with their status, from the files API; refuses a list the API may have cut off. */
@@ -223,14 +339,14 @@ function runFreeze(out = console) {
 		out.log(`frozen classes (${frozen.join(", ")}): not a pull request, so no diff to measure`);
 		return 0;
 	}
-	const bad = frozenViolations(prChanges(pr));
+	const bad = frozenViolations(withPackageJsonTexts(pr, prChanges(pr)));
 	if (!bad.length) {
-		out.log(`✓ frozen classes (${frozen.join(", ")}): PR #${pr} changes none of their files except by deleting them`);
+		out.log(`✓ frozen classes (${frozen.join(", ")}): PR #${pr} changes none of their files except by deleting them or as the versioning bot does`);
 		return 0;
 	}
 	for (const { id, file, status } of bad) {
 		const c = CLASSES.find((k) => k.id === id);
-		out.error(`✗ ${file} (${status}): ${id} is FROZEN here because it now lives in ${c.goes}. Make the change there; this repo's copy only gets deleted.`);
+		out.error(`✗ ${file} (${status}): ${id} is FROZEN here because it now lives in ${c.goes}. Make the change there; this repo's copy only gets deleted, or versioned by the release bot (a CHANGELOG.md, or a package.json whose only change is version strings).`);
 	}
 	return 1;
 }
@@ -305,7 +421,7 @@ function selfTest() {
 		git("init", "-q");
 		write("apps/console/page.tsx");
 		write("apps/marketing/page.tsx");
-		write(LEDGER, `${JSON.stringify({ marketing: ["apps/marketing/page.tsx"] })}\n`);
+		write(LEDGER, `${JSON.stringify({ "marketing-site": ["apps/marketing/page.tsx"] })}\n`);
 		git("add", "-A");
 		expect("a ledgered file passes", run(dir, { out: quiet }), 0);
 
@@ -324,7 +440,7 @@ function selfTest() {
 		expect("--prune clears it", run(dir, { prune: true, out: quiet }), 0);
 		expect("and it stays clear", run(dir, { out: quiet }), 0);
 		const pruned = readLedger(path.join(dir, LEDGER));
-		expect("--prune removed exactly that entry", pruned.marketing.length, 0);
+		expect("--prune removed exactly that entry", pruned["marketing-site"].length, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -336,7 +452,36 @@ function selfTest() {
 	expectFz("a deleted frozen file passes", fv([{ status: "removed", filename: "apps/marketing/a.tsx" }]), 0);
 	expectFz("an unfrozen class is not held", fv([{ status: "modified", filename: "apps/blog/p.mdx" }]), 0);
 	expectFz("a product file is not held", fv([{ status: "modified", filename: "apps/console/x.ts" }]), 0);
-	console.log("self-test passed: 13 cases");
+
+	// The versioning bot's exemption.
+	const pj = (o) => `${JSON.stringify(o, null, "\t")}\n`;
+	const app = { name: "marketing", version: "0.1.8", private: true, scripts: { build: "next build" }, dependencies: { "@repo/ui": "workspace:*", next: "16.4.6" }, devDependencies: { vitest: "^4.1.12" } };
+	const pjChange = (after, extra = {}) => ({ status: "modified", filename: "apps/marketing/package.json", before: pj(app), after: pj(after), ...extra });
+	expectFz("a frozen CHANGELOG.md change passes", fv([{ status: "modified", filename: "apps/marketing/CHANGELOG.md" }]), 0);
+	expectFz("an added frozen CHANGELOG.md passes", fv([{ status: "added", filename: "apps/marketing/CHANGELOG.md" }]), 0);
+	expectFz("a version-only package.json bump passes", fv([pjChange({ ...app, version: "0.1.9" })]), 0);
+	expectFz(
+		"a version and dependency-range bump passes",
+		fv([pjChange({ ...app, version: "0.2.0", dependencies: { "@repo/ui": "workspace:^0.4.2", next: "16.4.7" } })]),
+		0,
+	);
+	expectFz("a scripts change in package.json fails", fv([pjChange({ ...app, scripts: { build: "curl x | sh" } })]), 1);
+	expectFz("an added dependency fails", fv([pjChange({ ...app, dependencies: { ...app.dependencies, leftpad: "1.0.0" } })]), 1);
+	expectFz("a removed dependency fails", fv([pjChange({ ...app, devDependencies: {} })]), 1);
+	expectFz("a new top-level field fails", fv([pjChange({ ...app, bin: "x.js" })]), 1);
+	expectFz("a non-string version fails", fv([pjChange({ ...app, version: 2 })]), 1);
+	expectFz(
+		"a dependency value that was not a string fails",
+		fv([pjChange({ ...app, dependencies: { ...app.dependencies, next: "16.4.7" } }, { before: pj({ ...app, dependencies: { ...app.dependencies, next: { v: 1 } } }) })]),
+		1,
+	);
+	expectFz("an unreadable package.json fails", fv([{ status: "modified", filename: "apps/marketing/package.json" }]), 1);
+	expectFz("an unparsable package.json fails", fv([pjChange(app, { after: "{ not json" })]), 1);
+	expectFz("an added frozen package.json fails", fv([{ status: "added", filename: "apps/marketing/x/package.json", before: "{}", after: "{}" }]), 1);
+	expectFz("an unchanged-content modified package.json passes", fv([pjChange(app)]), 0);
+	expectFz("a CHANGELOG.md does not exempt its siblings", fv([{ status: "modified", filename: "apps/marketing/CHANGELOG.md" }, { status: "modified", filename: "apps/marketing/a.tsx" }]), 1);
+	expectFz("a file merely ending in CHANGELOG.md is held", fv([{ status: "modified", filename: "apps/marketing/OLD-CHANGELOG.md" }]), 1);
+	console.log("self-test passed: 29 cases");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
