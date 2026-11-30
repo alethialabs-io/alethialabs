@@ -9,6 +9,10 @@ import { brandFontVariables } from '@repo/brand/fonts';
 // made /docs read as a different product the moment you clicked through from the
 // footer. Same three faces, same variable names as every other app: @repo/brand/fonts.
 
+// Light by default, like the console, the site and the blog (maintainer ruling 2026-11-30).
+// fumadocs keeps its theme switch, so a reader can still pick dark or follow the OS.
+
+/** The docs' root layout: brand fonts and the fumadocs provider, light by default. */
 export default function Layout({ children }: LayoutProps<'/'>) {
   return (
     <html
@@ -17,7 +21,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
       suppressHydrationWarning
     >
       <body className="flex flex-col min-h-screen font-sans antialiased">
-        <RootProvider>{children}</RootProvider>
+        <RootProvider theme={{ defaultTheme: 'light' }}>{children}</RootProvider>
       </body>
     </html>
   );
