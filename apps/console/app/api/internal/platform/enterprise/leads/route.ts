@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  * Answers `{ leads, nextCursor }`.
  */
 export async function GET(req: Request): Promise<NextResponse> {
-	const caller = await enterpriseStaffCaller(req);
+	const caller = await enterpriseStaffCaller(req, undefined, "read");
 	if (caller.refused) return caller.refused;
 	const url = new URL(req.url);
 	const limit = url.searchParams.get("limit");

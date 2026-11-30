@@ -27,6 +27,7 @@ import { upsertOrgBilling } from "@/lib/billing/queries";
 import type { Tx } from "@/lib/db";
 import { enterpriseActivation, enterpriseEvent } from "@/lib/db/schema";
 import type { EnterpriseActivation } from "@/lib/db/schema/enterprise";
+import { recordEnterpriseAudit, SWEEP_ACTOR } from "./audit";
 import { DAY_MS } from "./constants";
 import { lockBillingRow, rowHoldsActivationPlan } from "./plan";
 import { activationSnapshot, planEndOf } from "./records";
@@ -105,6 +106,17 @@ export async function settleContractEnd(tx: Tx, row: EnterpriseActivation, now: 
 			.update(enterpriseActivation)
 			.set({ state: "ended", endedAt: now, updatedAt: now })
 			.where(eq(enterpriseActivation.id, row.id));
+		await recordEnterpriseAudit(tx, {
+			actor: SWEEP_ACTOR,
+			action: "enterprise_contract_lapse",
+			orgId: row.organizationId,
+			input: {
+				activationId: row.id,
+				activationKind: "contract",
+				plan: drop ? "community" : "enterprise",
+				termEnd: row.termEnd.toISOString(),
+			},
+		});
 		await tx.insert(enterpriseEvent).values({
 			kind: "contract_lapsed",
 			activationId: row.id,

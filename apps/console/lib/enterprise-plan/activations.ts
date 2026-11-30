@@ -16,10 +16,13 @@
 //     the one given — a contract converts the pilot "in place", so it is pre-bound to the pilot's org;
 //   · a contract whose term does not end in the future, or a pilot outside 14–30 days;
 //   · a contract with no stored order form (./order-forms.ts), or one that is not a PDF;
-//   · a pilot for an org already on Enterprise, or one that pays a Pro subscription (./plan.ts: its
-//     webhook owns the row; the handover a contract waits for has no counterpart for a pilot).
+//   · a pilot for an org already on Enterprise. A pilot for an org that pays a Pro subscription is
+//     allowed (ruling of 2026-11-30): it runs beside Pro and leaves its billing untouched (./overlay.ts).
+//
+// ONLY AN ADMIN ACTS (#8227): the platform routes refuse a support member before calling here. Every
+// act is also written to the platform audit log (./audit.ts) in its own transaction.
 
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseActivation, enterpriseContract, enterpriseEvent, enterpriseLead, organization } from "@/lib/db/schema";
@@ -46,10 +49,20 @@ import {
 	PILOT_MIN_DAYS,
 	plusDays,
 } from "./constants";
+import { recordEnterpriseAudit } from "./audit";
 import { applyLeadUpdateOnTx } from "./leads";
 import { ORDER_FORM_KEY, readOrderForm } from "./order-forms";
+import { pilotOverlayRunning } from "./overlay";
 import { livePlanSubscription, lockBillingRow, moveActivationPlanEnd } from "./plan";
-import { activationSnapshot, planEndOf, type StaffActivationView, toStaffActivationView } from "./records";
+import { sendActivationWelcome } from "./notice-sender";
+import { settleProHandover } from "./pro-handover";
+import {
+	activationSnapshot,
+	planEndOf,
+	proStillActive,
+	type StaffActivationView,
+	toStaffActivationView,
+} from "./records";
 
 /** A staff email: lower-cased. */
 const staffEmailField = z.email().max(320).transform((v) => v.toLowerCase());
@@ -94,6 +107,8 @@ export const listActivationsInput = z.object({
 	state: z.enum(ENTERPRISE_ACTIVATION_STATES).optional(),
 	leadId: z.uuid().optional(),
 	organizationId: z.uuid().optional(),
+	/** `pro_still_active`: the staff queue's contracts whose org's Pro has not been ended yet (#8227). */
+	queue: z.literal("pro_still_active").optional(),
 	...keysetPageInput(),
 });
 
@@ -111,8 +126,7 @@ export type CreateActivationRefusal =
 	| "term_out_of_order"
 	| "order_form_not_found"
 	| "order_form_not_pdf"
-	| "org_on_enterprise"
-	| "org_pays_for_pro";
+	| "org_on_enterprise";
 
 /** What creating answers. */
 export type CreateActivationResult =
@@ -235,12 +249,12 @@ export async function createActivation(
 				if (!org) throw new Refused("org_not_found");
 				if (input.kind === "pilot") {
 					const billing = await lockBillingRow(tx, orgId);
-					if (livePlanSubscription(billing)) throw new Refused("org_pays_for_pro");
 					const enterpriseRunning =
 						billing?.plan === ENTERPRISE_PLAN &&
 						billing.status === "active" &&
 						(billing.currentPeriodEnd === null || billing.currentPeriodEnd.getTime() > now.getTime());
-					if (enterpriseRunning) {
+					// A pilot already running beside Pro (./overlay.ts) is Enterprise too.
+					if (enterpriseRunning || (await pilotOverlayRunning(tx, orgId, now))) {
 						throw new Refused("org_on_enterprise");
 					}
 				}
@@ -285,6 +299,18 @@ export async function createActivation(
 				createdAt: now,
 			});
 			await writeLinkNotice(tx, created, now);
+			await recordEnterpriseAudit(tx, {
+				actor: staffEmail,
+				action: "enterprise_activation_create",
+				orgId: created.organizationId,
+				input: {
+					activationId: created.id,
+					activationKind: created.kind,
+					seats: created.seats,
+					termStart: created.termStart?.toISOString() ?? null,
+					termEnd: created.termEnd?.toISOString() ?? null,
+				},
+			});
 			if (input.leadId) {
 				await applyLeadUpdateOnTx(
 					tx,
@@ -335,6 +361,12 @@ export async function resendActivation(staffEmail: string, activationId: string,
 			createdAt: now,
 		});
 		await writeLinkNotice(tx, row, now);
+		await recordEnterpriseAudit(tx, {
+			actor: staffEmail,
+			action: "enterprise_activation_resend",
+			orgId: row.organizationId,
+			input: { activationId, activationKind: row.kind },
+		});
 		return { ok: true, activation: toStaffActivationView(row, now) };
 	});
 }
@@ -359,6 +391,12 @@ export async function revokeActivation(staffEmail: string, activationId: string,
 			actorEmail: staffEmail,
 			payload: { kind: "activation_revoked" },
 			createdAt: now,
+		});
+		await recordEnterpriseAudit(tx, {
+			actor: staffEmail,
+			action: "enterprise_activation_revoke",
+			orgId: row.organizationId,
+			input: { activationId, activationKind: row.kind },
 		});
 		return { ok: true, activation: toStaffActivationView(row, now) };
 	});
@@ -392,8 +430,13 @@ export async function extendPilot(
 		}
 		const next = extendedPilotEnd(current.termStart, current.termEnd, days, now);
 		if (!next) return { ok: false, reason: "pilot_too_long" };
-		const moved = await moveActivationPlanEnd(tx, current.organizationId, from, plusDays(next.termEnd, PILOT_GRACE_DAYS));
-		if (!moved) return { ok: false, reason: "plan_moved" };
+		// A pilot beside a paid Pro subscription never wrote the row (./overlay.ts): its end is the
+		// activation's own, so there is nothing on the row to move.
+		const besidePro = livePlanSubscription(await lockBillingRow(tx, current.organizationId)) !== null;
+		if (!besidePro) {
+			const moved = await moveActivationPlanEnd(tx, current.organizationId, from, plusDays(next.termEnd, PILOT_GRACE_DAYS));
+			if (!moved) return { ok: false, reason: "plan_moved" };
+		}
 		const [row] = await tx
 			.update(enterpriseActivation)
 			.set({ termEnd: next.termEnd, pilotDays: next.pilotDays, updatedAt: now })
@@ -407,6 +450,12 @@ export async function extendPilot(
 			actorEmail: staffEmail,
 			payload: { kind: "pilot_extended", byDays: days, termEnd: next.termEnd.toISOString() },
 			createdAt: now,
+		});
+		await recordEnterpriseAudit(tx, {
+			actor: staffEmail,
+			action: "enterprise_pilot_extend",
+			orgId: row.organizationId,
+			input: { activationId, activationKind: "pilot", byDays: days, termEnd: next.termEnd.toISOString() },
 		});
 		return { ok: true, activation: toStaffActivationView(row, now) };
 	});
@@ -430,6 +479,14 @@ export async function listActivations(
 	if (input.state) filters.push(eq(a.state, input.state));
 	if (input.leadId) filters.push(eq(a.leadId, input.leadId));
 	if (input.organizationId) filters.push(eq(a.organizationId, input.organizationId));
+	if (input.queue === "pro_still_active") {
+		filters.push(
+			eq(a.kind, "contract"),
+			eq(a.state, "scheduled"),
+			sql`${a.proHandover}->>'state' = 'due'`,
+			sql`(${a.proHandover}->>'providerEndedAt') IS NULL`,
+		);
+	}
 	const rows = await getServiceDb()
 		.select()
 		.from(a)
@@ -438,4 +495,26 @@ export async function listActivations(
 		.limit(keysetFetchLimit(input.limit));
 	const page = keysetPage(rows, input.limit, (r) => ({ at: r.createdAt, id: r.id }));
 	return { activations: page.rows.map((r) => toStaffActivationView(r, now)), nextCursor: page.nextCursor };
+}
+
+/** What an admin's retry of a Pro handover answers. */
+export type RetryHandoverResult =
+	| { ok: true; outcome: "ended" | "failed"; activation: StaffActivationView }
+	| { ok: false; reason: "not_found" | "not_pro_still_active" };
+
+/**
+ * Asks the provider again to end the org's Pro subscription for a contract in the "Pro still active"
+ * queue (./pro-handover.ts), as `staffEmail`. A failure is recorded on the handover and answered, not
+ * thrown: the activation stays as it is.
+ */
+export async function retryProHandover(staffEmail: string, activationId: string, now: Date = new Date()): Promise<RetryHandoverResult> {
+	const [row] = await getServiceDb().select().from(enterpriseActivation).where(eq(enterpriseActivation.id, activationId)).limit(1);
+	if (!row) return { ok: false, reason: "not_found" };
+	if (!proStillActive(row)) return { ok: false, reason: "not_pro_still_active" };
+	const settled = await settleProHandover(activationId, staffEmail, now);
+	if (settled.outcome === "not_due") return { ok: false, reason: "not_pro_still_active" };
+	const after = await readActivation(activationId, now);
+	if (!after) return { ok: false, reason: "not_found" };
+	if (settled.outcome === "ended") await sendActivationWelcome(activationId);
+	return { ok: true, outcome: settled.outcome, activation: after };
 }

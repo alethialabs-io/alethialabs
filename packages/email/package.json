@@ -7,7 +7,8 @@
     "./send": "./src/send.ts",
     "./config": "./src/config.ts",
     "./components/theme": "./src/components/theme.ts",
-    "./components/*": "./src/components/*.tsx"
+    "./components/*": "./src/components/*.tsx",
+    "./templates/*": "./src/templates/*.tsx"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

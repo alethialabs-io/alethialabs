@@ -16,7 +16,7 @@ const leadIdParam = z.uuid();
 
 /** Reads one lead. Answers `{ lead }`, or 404. */
 export async function GET(req: Request, { params }: { params: Promise<{ leadId: string }> }): Promise<NextResponse> {
-	const caller = await enterpriseStaffCaller(req);
+	const caller = await enterpriseStaffCaller(req, undefined, "read");
 	if (caller.refused) return caller.refused;
 	const id = leadIdParam.safeParse((await params).leadId);
 	if (!id.success) return NextResponse.json({ error: "Not a lead id." }, { status: 400 });
@@ -31,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ leadId: 
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ leadId: string }> }): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
-	const caller = await enterpriseStaffCaller(req, body);
+	const caller = await enterpriseStaffCaller(req, body, "mutate");
 	if (caller.refused) return caller.refused;
 	const id = leadIdParam.safeParse((await params).leadId);
 	if (!id.success) return NextResponse.json({ error: "Not a lead id." }, { status: 400 });

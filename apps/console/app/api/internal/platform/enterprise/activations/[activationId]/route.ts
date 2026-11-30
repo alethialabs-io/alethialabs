@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 /** Reads one activation. Answers `{ activation }`, or 404. */
 export async function GET(req: Request, { params }: { params: Promise<{ activationId: string }> }): Promise<NextResponse> {
-	const caller = await enterpriseStaffCaller(req);
+	const caller = await enterpriseStaffCaller(req, undefined, "read");
 	if (caller.refused) return caller.refused;
 	const id = activationIdParam.safeParse((await params).activationId);
 	if (!id.success) return NextResponse.json({ error: "Not an activation id." }, { status: 400 });

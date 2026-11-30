@@ -28,4 +28,16 @@ export interface PlatformAuditInput {
 	aiTier?: string;
 	/** The usage preset a test-organization switch applied: fresh | near | over. */
 	usagePreset?: string;
+	/** The Enterprise activation an act was on (the console's enterprise_activation id). */
+	activationId?: string;
+	/** contract | pilot. */
+	activationKind?: string;
+	/** The term an Enterprise act set or moved, ISO 8601. */
+	termStart?: string | null;
+	termEnd?: string | null;
+	/** Days a pilot was extended by. */
+	byDays?: number;
+	/** The provider and subscription an Enterprise contract's start ended (the Pro handover). */
+	provider?: string;
+	subscriptionId?: string;
 }

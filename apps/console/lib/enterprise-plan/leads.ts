@@ -3,11 +3,18 @@
 
 // Enterprise requests (#8079): the contact-sales form's lead, and the staff queue over it.
 //
-// TWO CALLERS, TWO AUTHORITIES.
+// THREE CALLERS, THREE AUTHORITIES.
 //   · `createLead` is reached from the console's server action (app/server/actions/enterprise.ts),
 //     which has established a signed-in person in a browser session. The reply address is their
 //     account's VERIFIED address, read here from the account — never a value the form sends — so the
 //     copy of the request cannot be aimed at a stranger's inbox. Sends are rate-limited per person.
+//   · `createMarketingLead` and `confirmMarketingLead` are reached from the PUBLIC contact-sales
+//     endpoints (app/api/enterprise/leads/**, #8227), which have already checked the Turnstile challenge
+//     and the per-network rate limit. Nobody is signed in, so the address is only what was typed: the
+//     lead is recorded unconfirmed, a confirmation link is emailed to that address (./lead-confirm.ts),
+//     and the lead enters the staff queue — and the sales inbox is told — only once the link is
+//     followed. Requests are also limited per address, so the form cannot be used to mail a stranger
+//     over and over.
 //   · `listLeads`, `readLead` and `updateLead` are reached only from the platform API
 //     (app/api/internal/platform/enterprise/**), which has already checked the staff app's bearer and
 //     verified the acting staff member's Access token; `staffEmail` here is that verified address.
@@ -16,7 +23,7 @@
 // miss one. A new lead also writes its two emails as outbox rows (to the sales inbox, and the copy to
 // the person) with a dedupe key each; the templates and their sender are designed separately.
 
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseEvent, enterpriseLead, user } from "@/lib/db/schema";
@@ -36,6 +43,7 @@ import {
 	keysetSortKey,
 } from "@/lib/queries/keyset";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { leadConfirmDedupeKey } from "./lead-confirm";
 import type { EnterpriseEventPayload, EnterpriseLeadSnapshot } from "@/types/jsonb.types";
 
 /** How many contact-sales forms one person may send in `LEAD_WINDOW_MS`. */
@@ -107,9 +115,12 @@ export const updateLeadInput = z
 /** A lead as staff read it. */
 export interface StaffLeadView {
 	id: string;
-	name: string;
+	name: string | null;
 	company: string;
 	companySize: EnterpriseLead["companySize"];
+	source: EnterpriseLead["source"];
+	/** When a marketing lead's address was confirmed; null for an in-app lead (its account was verified). */
+	confirmedAt: string | null;
 	need: string;
 	requesterEmail: string;
 	requesterUserId: string | null;
@@ -127,6 +138,8 @@ export function toStaffLeadView(row: EnterpriseLead): StaffLeadView {
 		name: row.name,
 		company: row.company,
 		companySize: row.companySize,
+		source: row.source,
+		confirmedAt: row.confirmedAt?.toISOString() ?? null,
 		need: row.need,
 		requesterEmail: row.requesterEmail,
 		requesterUserId: row.requesterUserId,
@@ -147,6 +160,7 @@ export function leadSnapshot(row: EnterpriseLead): EnterpriseLeadSnapshot {
 		companySize: row.companySize,
 		need: row.need,
 		requesterEmail: row.requesterEmail,
+		source: row.source,
 	};
 }
 
@@ -194,7 +208,7 @@ export async function createLead(
 				kind: "lead_created",
 				leadId: row.id,
 				organizationId: who.orgId,
-				payload: { kind: "lead_created", requesterUserId: who.userId, companySize: row.companySize },
+				payload: { kind: "lead_created", requesterUserId: who.userId, companySize: row.companySize, source: "in_app" },
 				createdAt: now,
 			},
 			{
@@ -217,10 +231,18 @@ export async function createLead(
 	return { ok: true, leadId: lead.id, replyTo: lead.requesterEmail };
 }
 
-/** One lead as staff read it, or null. */
+/** Whether a lead is in the staff queue: an in-app lead always, a marketing lead once confirmed. */
+export function leadCounts(row: Pick<EnterpriseLead, "source" | "confirmedAt">): boolean {
+	return row.source === "in_app" || row.confirmedAt !== null;
+}
+
+/** The SQL twin of {@link leadCounts}. */
+const countedLead = or(eq(enterpriseLead.source, "in_app"), isNotNull(enterpriseLead.confirmedAt));
+
+/** One lead as staff read it, or null — an unconfirmed marketing request is not a lead yet. */
 export async function readLead(leadId: string): Promise<StaffLeadView | null> {
 	const [row] = await getServiceDb().select().from(enterpriseLead).where(eq(enterpriseLead.id, leadId)).limit(1);
-	return row ? toStaffLeadView(row) : null;
+	return row && leadCounts(row) ? toStaffLeadView(row) : null;
 }
 
 /** A page of leads, newest first, keyset-paged on `(createdAt, id)`. */
@@ -228,7 +250,7 @@ export async function listLeads(
 	input: z.output<typeof listLeadsInput>,
 ): Promise<{ leads: StaffLeadView[]; nextCursor: string | null }> {
 	const sortKey = keysetSortKey(enterpriseLead.createdAt);
-	const filters: (SQL | undefined)[] = [keysetAfter(sortKey, enterpriseLead.id, input.cursor)];
+	const filters: (SQL | undefined)[] = [keysetAfter(sortKey, enterpriseLead.id, input.cursor), countedLead];
 	if (input.status) filters.push(eq(enterpriseLead.status, input.status));
 	if (input.owner === "unassigned") filters.push(isNull(enterpriseLead.ownerEmail));
 	else if (input.owner) filters.push(eq(enterpriseLead.ownerEmail, input.owner.toLowerCase()));
@@ -277,7 +299,7 @@ export async function applyLeadUpdateOnTx(
 	now: Date,
 ): Promise<UpdateLeadResult> {
 	const [current] = await tx.select().from(enterpriseLead).where(eq(enterpriseLead.id, leadId)).for("update");
-	if (!current) return { ok: false, reason: "not_found" };
+	if (!current || !leadCounts(current)) return { ok: false, reason: "not_found" };
 	const change = leadChanges(current, input);
 	if (!change) return { ok: true, lead: toStaffLeadView(current) };
 	const [row] = await tx
@@ -309,4 +331,121 @@ export async function updateLead(
 	now: Date = new Date(),
 ): Promise<UpdateLeadResult> {
 	return getServiceDb().transaction((tx) => applyLeadUpdateOnTx(tx, staffEmail, leadId, input, now));
+}
+
+// ── The public contact-sales form (#8227) ─────────────────────────────────────────────────────────
+
+/** How many requests one address may make in `LEAD_WINDOW_MS` from the public form. */
+export const MARKETING_LEADS_PER_ADDRESS_PER_DAY = 3;
+
+/** What the public form sends: a work address, the company and a message. */
+export const marketingLeadInput = z.object({
+	email: z.string().trim().toLowerCase().max(320).pipe(z.email("Enter your work email.")),
+	company: line("Company"),
+	message: z
+		.string()
+		.trim()
+		.min(1, "Tell us what you need.")
+		.max(ENTERPRISE_NEED_MAX, `At most ${ENTERPRISE_NEED_MAX} characters.`),
+	/** Optional on the public form. */
+	name: line("Name").optional(),
+});
+
+/** Why a public request was not recorded. */
+export type MarketingLeadRefusal = "rate_limited";
+
+/**
+ * Records a request from the public form, unconfirmed, and writes its confirmation email to the outbox.
+ * The answer never says whether the address made a request before: a refusal for the address's own
+ * limit is `rate_limited`, the same as the network's.
+ */
+export async function createMarketingLead(
+	input: z.output<typeof marketingLeadInput>,
+	now: Date = new Date(),
+): Promise<{ ok: true; leadId: string } | { ok: false; reason: MarketingLeadRefusal }> {
+	const limit = await checkRateLimit(`enterprise-lead:address:${input.email}`, MARKETING_LEADS_PER_ADDRESS_PER_DAY, LEAD_WINDOW_MS);
+	if (!limit.ok) return { ok: false, reason: "rate_limited" };
+	const lead = await getServiceDb().transaction(async (tx) => {
+		const [row] = await tx
+			.insert(enterpriseLead)
+			.values({
+				source: "marketing",
+				requesterUserId: null,
+				requesterEmail: input.email,
+				sourceOrgId: null,
+				name: input.name ?? null,
+				company: input.company,
+				companySize: null,
+				need: input.message,
+				createdAt: now,
+				updatedAt: now,
+			})
+			.returning();
+		if (!row) throw new Error("the request could not be recorded");
+		await tx.insert(enterpriseEvent).values([
+			{
+				kind: "lead_created",
+				leadId: row.id,
+				payload: { kind: "lead_created", requesterUserId: null, companySize: null, source: "marketing" },
+				createdAt: now,
+			},
+			{
+				kind: "lead_confirmation_notice",
+				leadId: row.id,
+				payload: {
+					kind: "lead_confirmation_notice",
+					audience: "requester",
+					leadId: row.id,
+					requesterEmail: row.requesterEmail,
+					company: row.company,
+				},
+				dedupeKey: leadConfirmDedupeKey(row.id),
+				createdAt: now,
+			},
+		]);
+		return row;
+	});
+	return { ok: true, leadId: lead.id };
+}
+
+/** What confirming answers. `expired` and `not_found` are told apart only so the page can say which. */
+export type ConfirmLeadResult = { ok: true; alreadyConfirmed: boolean } | { ok: false; reason: "not_found" | "expired" };
+
+/**
+ * Confirms the marketing lead `leadId` (the caller has checked the link's MAC): it enters the staff queue
+ * and the sales inbox is told, once. A second confirmation changes nothing.
+ */
+export async function confirmMarketingLead(
+	leadId: string,
+	isUsable: (createdAt: Date, now: Date) => boolean,
+	now: Date = new Date(),
+): Promise<ConfirmLeadResult> {
+	return getServiceDb().transaction(async (tx): Promise<ConfirmLeadResult> => {
+		const [row] = await tx
+			.select()
+			.from(enterpriseLead)
+			.where(and(eq(enterpriseLead.id, leadId), eq(enterpriseLead.source, "marketing")))
+			.for("update");
+		if (!row) return { ok: false, reason: "not_found" };
+		if (row.confirmedAt) return { ok: true, alreadyConfirmed: true };
+		if (!isUsable(row.createdAt, now)) return { ok: false, reason: "expired" };
+		const [confirmed] = await tx
+			.update(enterpriseLead)
+			.set({ confirmedAt: now, updatedAt: now })
+			.where(and(eq(enterpriseLead.id, leadId), isNull(enterpriseLead.confirmedAt)))
+			.returning();
+		if (!confirmed) return { ok: true, alreadyConfirmed: true };
+		const snapshot = leadSnapshot(confirmed);
+		await tx.insert(enterpriseEvent).values([
+			{ kind: "lead_confirmed", leadId, payload: { kind: "lead_confirmed" }, createdAt: now },
+			{
+				kind: "lead_received_notice",
+				leadId,
+				payload: { kind: "lead_received_notice", audience: "sales_inbox", ...snapshot },
+				dedupeKey: `lead:${leadId}:received`,
+				createdAt: now,
+			},
+		]);
+		return { ok: true, alreadyConfirmed: false };
+	});
 }
