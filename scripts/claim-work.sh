@@ -36,10 +36,12 @@
 # It is not a relaxation of those guards, and deliberately not a general `--force`: it is refused
 # unless the unit ACTUALLY satisfies the stalled predicate — `board_unit_is_stalled`, which is
 # COORDINATION.md's definition (lease older than the lease TTL, and a PR holding it CONFLICTING or
-# idle past ALETHIA_PR_IDLE_TTL) and is shared with the report rather than restated here, so the two
+# idle past ALETHIA_PR_IDLE_TTL — or, since #8240, NO PR referencing it and the lease's holder
+# process provably gone) and is shared with the report rather than restated here, so the two
 # cannot come to disagree about what "stalled" means. Every arm of that predicate is fail-closed: an
-# unreadable lease, an unreachable PR list or a fresh lease all answer "not stalled", because this
-# flag's whole job is to justify overriding a guard and an UNKNOWN must never read as permission.
+# unreadable lease, an unreachable PR list, a holder that cannot be proven gone or a fresh lease all
+# answer "not stalled", because this flag's whole job is to justify overriding a guard and an
+# UNKNOWN must never read as permission.
 # Env: ALETHIA_CLAIM_VERIFY_DELAY (default 5s; 0 disables the cross-box verify) ·
 #      ALETHIA_CLAIM_WINDOW (default 45s — the near-simultaneous contention window).
 # This script intentionally single-quotes jq programs, JSON fixtures, and the ```lease``` printf
@@ -79,9 +81,17 @@ command -v jq >/dev/null || { echo "jq required" >&2; exit 1; }
 
 INSTANCE="${ALETHIA_INSTANCE_ID:-$(hostname -s 2>/dev/null || hostname)-$$}"
 
+# lease_body <branch>: the ```lease``` comment. `pid:` is this script's own `$$` and dies seconds after
+# the claim, so it proves nothing about the holder; `holder_pid:` / `holder_start:` / `host:` name the
+# AGENT process (the identity the worktree lease keys on, scripts/lib/wt-lease.sh), which is what
+# board_unit_is_stalled reads to prove a dead lane's holder is gone (#8240). Outside an agent they are
+# empty, and an empty identity can never prove anything gone.
 lease_body() { # <branch>
-  printf '```lease\ninstance: %s\npid: %s\nbranch: %s\nstamped_at: %s\n```' \
-    "$INSTANCE" "$$" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local holder holder_start=""
+  holder="$(wt_self_pid)"
+  [ -n "$holder" ] && holder_start="$(wt_procstart "$holder")"
+  printf '```lease\ninstance: %s\npid: %s\nhost: %s\nholder_pid: %s\nholder_start: %s\nbranch: %s\nstamped_at: %s\n```' \
+    "$INSTANCE" "$$" "$(wt_host)" "$holder" "$holder_start" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
 # has_closing_pr / has_active_pr / active_pr_ref — the board↔PR guards. They live in
@@ -212,6 +222,51 @@ run_self_test() {
   ( _stub_age "";    _stub_pr "#1 (CONFLICTING, idle 9h)"; _nus "not stalled: lease age unreadable — an unknown is not permission" ) || fails=$((fails+1))
   ( _stub_age 3600;  _stub_pr "#1 (CONFLICTING, idle 9h)"; _nus "not stalled: lease exactly AT the TTL, not past it (boundary)" ) || fails=$((fails+1))
 
+  # ── the dead-lane-with-no-PR arm (#8240) ─────────────────────────────────────────────────────
+  # board_lease_holder_gone_in is driven with REAL processes, not a stub: the liveness test is
+  # wt-lease.sh's, and stubbing it would test nothing but the glue. A dead pid is a finished child; a
+  # live one is this shell, recorded with its true start time.
+  local _dead _host _me_start _body
+  ( : ) & _dead=$!; wait "$_dead" 2>/dev/null || true
+  _host="$(wt_host)"; _me_start="$(wt_procstart "$$")"
+  _lease() { printf '```lease\ninstance: x\npid: 1\nhost: %s\nholder_pid: %s\nholder_start: %s\nstamped_at: 2020-01-01T00:00:00Z\n```' "$1" "$2" "$3"; }
+  _g()  { if board_lease_holder_gone_in "$1"; then echo "ok   - $2"; else echo "FAIL - $2: expected GONE" >&2; fails=$((fails+1)); fi; }
+  _ng() { if board_lease_holder_gone_in "$1"; then echo "FAIL - $2: expected NOT provably gone" >&2; fails=$((fails+1)); else echo "ok   - $2"; fi; }
+  _g  "$(_lease "$_host" "$_dead" "Thu Jan  1 00:00:00 1970")" "holder: a finished pid on this host is gone"
+  _g  "$(_lease "$_host" "$$" "Thu Jan  1 00:00:00 1970")"     "holder: a live pid with ANOTHER start time is a recycled pid — gone"
+  _ng "$(_lease "$_host" "$$" "$_me_start")"                   "holder: a live pid with its own start time is alive"
+  _ng "$(_lease "some-other-box" "$_dead" "Thu Jan  1 00:00:00 1970")" "holder: another host cannot be proven gone (we cannot see its ps)"
+  _ng "$(_lease "$_host" "" "")"                                "holder: no agent identity (written outside an agent) proves nothing"
+  _ng '```lease
+instance: x
+pid: 1
+stamped_at: 2020-01-01T00:00:00Z
+```'                                                            "holder: a pre-#8240 lease (only claim-work's own pid) proves nothing"
+  _ng "$(_lease "$_host" "abc" "Thu Jan  1 00:00:00 1970")"     "holder: a non-numeric pid proves nothing"
+
+  # The composite's new arm. Stubbed like the halves above: what is under test is the composition.
+  _stub_gone()  { _GONE="$1"; board_lease_holder_gone() { [ "$_GONE" = 1 ]; }; }
+  _stub_nopr()  { _NOPR="$1"; board_unit_has_no_pr() { [ "$_NOPR" = 1 ]; }; }
+  ( _stub_age 99999; _stub_pr ""; _stub_gone 1; _stub_nopr 1; _us "stalled: dead lease, dead holder, NO PR (the #8240 case)" ) || fails=$((fails+1))
+  ( _stub_age 99999; _stub_pr ""; _stub_gone 0; _stub_nopr 1; _nus "not stalled: dead lease, no PR, but the holder is alive or unprovable" ) || fails=$((fails+1))
+  ( _stub_age 99999; _stub_pr ""; _stub_gone 1; _stub_nopr 0; _nus "not stalled: dead holder but a live PR references the unit, or the PR list was unreachable" ) || fails=$((fails+1))
+  ( _stub_age 100;   _stub_pr ""; _stub_gone 1; _stub_nopr 1; _nus "not stalled: dead holder and no PR, but the lease is FRESH" ) || fails=$((fails+1))
+  ( _stub_age "";    _stub_pr ""; _stub_gone 1; _stub_nopr 1; _nus "not stalled: dead holder and no PR, but the lease age is unreadable" ) || fails=$((fails+1))
+
+  # board_unit_has_no_pr reads the PR queries in the OTHER direction from the guards, so a gh failure
+  # must answer "a PR may exist". Stub gh: once failing, once returning an empty list, once a live PR.
+  ( gh() { return 1; }
+    if board_unit_has_no_pr 84; then echo "FAIL - no-pr: an unreachable PR list read as 'no PR'" >&2; exit 1; fi
+    echo "ok   - no-pr: an unreachable PR list answers 'a PR may exist'" ) || fails=$((fails+1))
+  ( gh() { printf '[]'; }
+    if board_unit_has_no_pr 84; then echo "ok   - no-pr: an empty PR list is 'no PR'"; else echo "FAIL - no-pr: an empty PR list did not read as 'no PR'" >&2; exit 1; fi ) || fails=$((fails+1))
+  ( gh() { printf '[{"number":9,"state":"OPEN","title":"wip","body":"Part of #84"}]'; }
+    if board_unit_has_no_pr 84; then echo "FAIL - no-pr: an open 'Part of #n' PR read as 'no PR'" >&2; exit 1; fi
+    echo "ok   - no-pr: an open 'Part of #n' PR is a reference" ) || fails=$((fails+1))
+  ( gh() { printf '[{"number":9,"state":"MERGED","title":"x","body":"Closes #84"}]'; }
+    if board_unit_has_no_pr 84; then echo "FAIL - no-pr: a merged closing PR read as 'no PR'" >&2; exit 1; fi
+    echo "ok   - no-pr: a merged closing PR is a reference" ) || fails=$((fails+1))
+
   # --takeover without --issue must REFUSE, not quietly do nothing: it overrides guards that exist
   # only on the named-claim path, so on its own it is a flag that looks like it worked.
   if ( "$0" --takeover >/dev/null 2>&1 ); then
@@ -319,15 +374,22 @@ if [ -n "$ONLY_ISSUE" ]; then
     if board_unit_is_stalled "$ONLY_ISSUE" "${ALETHIA_LEASE_TTL:-3600}" \
         "${ALETHIA_PR_IDLE_TTL:-$(( ${ALETHIA_LEASE_TTL:-3600} * 4 ))}"; then
       STALLED=1
-      echo "⚠ --takeover: #$ONLY_ISSUE IS stalled — lease dead ($(board_lease_age_seconds "$ONLY_ISSUE")s) and its PR $(stalled_pr_ref "$ONLY_ISSUE" "${ALETHIA_PR_IDLE_TTL:-$(( ${ALETHIA_LEASE_TTL:-3600} * 4 ))}") is stuck." >&2
+      stuck_ref="$(stalled_pr_ref "$ONLY_ISSUE" "${ALETHIA_PR_IDLE_TTL:-$(( ${ALETHIA_LEASE_TTL:-3600} * 4 ))}")"
+      if [ -n "$stuck_ref" ]; then
+        echo "⚠ --takeover: #$ONLY_ISSUE IS stalled — lease dead ($(board_lease_age_seconds "$ONLY_ISSUE")s) and its PR $stuck_ref is stuck." >&2
+      else
+        echo "⚠ --takeover: #$ONLY_ISSUE IS stalled — lease dead ($(board_lease_age_seconds "$ONLY_ISSUE")s), its holder process is gone, and no PR references it." >&2
+      fi
       echo "  Overriding the claimed/closing-PR guards. The WORKTREE is leased separately and this does" >&2
       echo "  not touch it: if the previous holder's tree is still leased, \`pnpm wt:steal <name>\`." >&2
       echo "  Then rebase or close that PR — a stale claim with a live PR in front of it is still stuck." >&2
     else
       echo "✗ --takeover refused: #$ONLY_ISSUE is not stalled." >&2
-      echo "  Stalled means BOTH halves: the lease older than ALETHIA_LEASE_TTL, and a PR holding the" >&2
-      echo "  unit CONFLICTING or idle past ALETHIA_PR_IDLE_TTL. An unreadable lease or an unreachable" >&2
-      echo "  PR list answers 'not stalled' on purpose — this flag overrides the guard that prevents" >&2
+      echo "  Stalled means the lease older than ALETHIA_LEASE_TTL, AND either a PR holding the unit" >&2
+      echo "  CONFLICTING or idle past ALETHIA_PR_IDLE_TTL, or no PR at all and the lease's holder" >&2
+      echo "  process provably gone (needs a lease carrying holder_pid/holder_start/host on this host)." >&2
+      echo "  An unreadable lease or an unreachable PR list answers 'not stalled' on purpose — this" >&2
+      echo "  flag overrides the guard that prevents" >&2
       echo "  the #1247 double-claim, so it may not act on a maybe." >&2
       echo "  See what the board thinks:  scripts/coordinate.sh --report" >&2
       exit 1
