@@ -93,7 +93,7 @@ describe("buildNraExport", () => {
 describe("renderProtocolPdf", () => {
 	it("renders a protocol to a reproducible PDF", async () => {
 		const { sales, operator } = demoSales();
-		const pkg = await buildNraPackage(sales, operator, null);
+		const pkg = await buildNraPackage(sales, operator, null, { demo: true });
 		if (!pkg.ok) throw new Error(pkg.problems.join("; "));
 		const [first] = pkg.month.protocols;
 		if (!first) throw new Error("fixture");

@@ -51,7 +51,7 @@ import { env } from "next-runtime-env";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { isOrgSlug } from "@repo/org-slug";
 import { hardNavigate } from "@/components/shell/hard-navigate";
-import { clearSentCode, readSentCode, writeSentCode } from "@/components/auth/sent-code";
+import { clearSentCode, readSentCode, resendCooldownLeft, writeSentCode } from "@/components/auth/sent-code";
 import {
 	codeSchema,
 	defineSignInWizard,
@@ -131,10 +131,6 @@ let mountedSettle: (() => Promise<Settlement>) | null = null;
 const SIGN_IN_WIZARD = defineSignInWizard(
 	() => mountedSettle?.() ?? Promise.resolve({ kind: "unknown", message: SETTLE_FAILED_MESSAGE }),
 );
-
-/** Resend cooldown (seconds) — escalates with each resend (30s → 1m → 2m → 5m);
- *  the last value repeats. Guards against spamming the code-send endpoint. */
-const RESEND_COOLDOWNS = [30, 60, 120, 300];
 
 /** Formats a remaining-seconds count as `m:ss` (e.g. 29 → "0:29"). */
 function fmtCountdown(seconds: number): string {
@@ -652,20 +648,23 @@ export function AuthForm({ mode }: AuthFormProps) {
 			/>
 		) : null;
 
-	// Resend guard: number of resends so far + seconds left before resend re-enables.
-	const [resendCount, setResendCount] = useState(0);
-	const [cooldown, setCooldown] = useState(0);
+	// Resend guard (#8271): the wait is derived from this tab's record of the confirmed send
+	// (`sent-code.ts`), which holds the send time and how many resends led to it, so a refresh shows
+	// the seconds really left. The record lives in sessionStorage, which the server render cannot
+	// see, so it is read only once hydrated; until then the link is closed rather than open.
+	// `clock` is the time the wait is measured at, moved on once a second while the wait runs and
+	// at each send.
+	const [clock, setClock] = useState(() => Date.now());
+	const sentRecord = mounted && step === SIGN_IN_STEPS.code ? readSentCode(mode, email, clock) : null;
+	const cooldown = sentRecord !== null && sentRecord.route === "code" ? resendCooldownLeft(sentRecord, clock) : 0;
+	const resendClosed = !mounted || cooldown > 0;
 
-	// Tick the cooldown down once per second while it's active.
+	// Tick the wait down once per second while it runs.
 	useEffect(() => {
 		if (cooldown <= 0) return;
-		const id = setTimeout(() => setCooldown((s) => s - 1), 1000);
+		const id = setTimeout(() => setClock(Date.now()), 1000);
 		return () => clearTimeout(id);
-	}, [cooldown]);
-
-	/** Arms the cooldown for the given (cumulative) resend count, escalating the wait. */
-	const armCooldown = (count: number) =>
-		setCooldown(RESEND_COOLDOWNS[Math.min(count, RESEND_COOLDOWNS.length - 1)]);
+	}, [cooldown, clock]);
 
 	// OAuth-resume context: the OAuth provider sent a signed-out authorize request here, signed
 	// (lib/auth/oauth-resume.ts). The plugin resumes it, not this form: the auth client adds the
@@ -862,10 +861,10 @@ export function AuthForm({ mode }: AuthFormProps) {
 				return;
 			}
 			track("signup_email_requested", { mode });
-			writeSentCode(mode, address, "code");
+			const sentAt = Date.now();
+			writeSentCode(mode, address, "code", sentAt);
+			setClock(sentAt);
 			setCode("");
-			setResendCount(0);
-			armCooldown(0);
 			await moveOn();
 		} finally {
 			setIsLoading(false);
@@ -954,7 +953,9 @@ export function AuthForm({ mode }: AuthFormProps) {
 	}, [step, email, isLoading]);
 
 	const handleResend = async () => {
-		if (cooldown > 0 || isLoading || challengePending) return;
+		if (resendClosed || isLoading || challengePending) return;
+		// The count rides in the record, so the escalating wait also survives a refresh.
+		const resends = (sentRecord?.resends ?? 0) + 1;
 		setIsLoading(true);
 		setLoadingProvider("resend");
 		setError(null);
@@ -964,11 +965,10 @@ export function AuthForm({ mode }: AuthFormProps) {
 				setError(failure);
 				return;
 			}
-			writeSentCode(mode, form.getValues("email"), "code");
+			const sentAt = Date.now();
+			writeSentCode(mode, form.getValues("email"), "code", sentAt, resends);
+			setClock(sentAt);
 			setCode("");
-			const next = resendCount + 1;
-			setResendCount(next);
-			armCooldown(next);
 		} finally {
 			setIsLoading(false);
 			setLoadingProvider(null);
@@ -1114,7 +1114,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 						<button
 							type="button"
 							onClick={handleResend}
-							disabled={isLoading || cooldown > 0 || challengePending}
+							disabled={isLoading || resendClosed || challengePending}
 							className="text-text-tertiary transition-colors hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							{cooldown > 0

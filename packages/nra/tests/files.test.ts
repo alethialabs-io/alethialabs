@@ -143,6 +143,17 @@ describe("a nil month", () => {
 	});
 });
 
+describe("DEKLAR 00-04 and 01-33", () => {
+	it("writes the submitter as \"<ЕГН>/<Име>\" and a month's coefficient as hundredths", () => {
+		const i = input();
+		const r = buildNraMonth({ sales: sales([]), input: i });
+		if (!r.ok) throw new Error(r.problems.join("; "));
+		const [d] = expectRecords(buildNraFiles({ ...r.month, creditCoefficient: 50 }, i.vies).deklar, 590);
+		if (!d) throw new Error("no record");
+		expect([field(d, DEKLAR_FIELDS, "00-04"), field(d, DEKLAR_FIELDS, "01-33")]).toEqual(["0000000000/Примерен Подател", "0.50"]);
+	});
+});
+
 describe("a reverse-charge-only month", () => {
 	it("nets to zero: 01-22 = 01-41 and 01-50 = 01-60 = 0", async () => {
 		const nra = files([], [awsPurchase(), anthropicPurchase()]);

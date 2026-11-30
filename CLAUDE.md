@@ -47,8 +47,10 @@ is charged before it runs — even if it then never runs — and a ledger that c
 written refuses the charge rather than skipping it. One that would cross the budget is refused —
 that is the only spend refusal. Production dispatches are free; a workflow it cannot price is
 charged a conservative EUR 1; the expensive cloud creates (clusters, instances, managed DBs) EUR 5
-each; other cloud writes are free. hcloud without an explicit disposable `--context` stays
-refused, because the default context on this Mac is another company's production. The budget
+each; other cloud writes are free. An hcloud *mutation* without an explicit disposable `--context`
+stays refused, because the default context on this Mac is another company's production. Reads are
+NOT refused: a bare `hcloud server list` runs against that production project, so always pass
+`--context alethia-e2e|alethia-sandbox` yourself. The budget
 is a constant in the hook, so raising it is a reviewed PR. *Deletion* is
 `.claude/hooks/guard-destroy.sh`, and it **backs up first, then allows**. Pushes that overwrite or
 delete a remote ref (any push to dev/staging/main, force pushes, branch and tag deletes) fetch the

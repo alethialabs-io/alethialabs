@@ -17,6 +17,10 @@
 // sessionStorage, not localStorage: the record names an email address and is only ever useful to
 // the tab that sent the code. When storage is unavailable (a private window, a blocked store) the
 // in-page copy carries it until a reload — after which the step simply asks for one click again.
+//
+// It is also where the Resend link's wait comes from (#8271): the send time and how many resends
+// led to it are in the record, so a refresh shows the seconds that are really left instead of
+// starting the code step over with an immediate "Resend code".
 
 import { z } from "zod";
 
@@ -31,7 +35,15 @@ interface SentCode {
 	readonly route: SentRoute;
 	/** When the server answered, in epoch milliseconds. */
 	readonly sentAt: number;
+	/** How many Resends this send was: 0 for the first code, 1 for the first Resend, and so on. */
+	readonly resends: number;
 }
+
+/**
+ * The wait (seconds) before Resend opens again after a send, escalating with each resend
+ * (30s → 1m → 2m → 5m); the last value repeats. Guards against spamming the code-send endpoint.
+ */
+export const RESEND_COOLDOWNS_S: readonly number[] = [30, 60, 120, 300];
 
 /** How long a record stands: the code's own lifetime (`emailOTP.expiresIn` in lib/auth/index.ts). */
 export const SENT_CODE_TTL_MS = 10 * 60 * 1000;
@@ -44,6 +56,8 @@ const recordSchema = z.object({
 	email: z.string(),
 	route: z.enum(["code", "no-account"]),
 	sentAt: z.number(),
+	// A record written before #8271 has no count; it was a first send.
+	resends: z.number().int().nonnegative().default(0),
 });
 
 /** The record kept in this page when sessionStorage cannot be used. */
@@ -89,14 +103,25 @@ export function writeSentCode(
 	email: string,
 	route: SentRoute,
 	now: number = Date.now(),
+	resends: number = 0,
 ): void {
-	const record: SentCode = { mode, email: normalizedEmail(email), route, sentAt: now };
+	const record: SentCode = { mode, email: normalizedEmail(email), route, sentAt: now, resends };
 	inPage = record;
 	try {
 		window.sessionStorage.setItem(SENT_CODE_KEY, JSON.stringify(record));
 	} catch {
 		// The in-page copy above carries it.
 	}
+}
+
+/**
+ * Whole seconds left before Resend opens again after this send, 0 once it is open. Rounded up, so
+ * the link never reads "Resend in 0:00" while it is still closed.
+ */
+export function resendCooldownLeft(record: Pick<SentCode, "sentAt" | "resends">, now: number = Date.now()): number {
+	const waitS = RESEND_COOLDOWNS_S[Math.min(record.resends, RESEND_COOLDOWNS_S.length - 1)] ?? 0;
+	const leftMs = record.sentAt + waitS * 1000 - now;
+	return leftMs > 0 ? Math.ceil(leftMs / 1000) : 0;
 }
 
 /** Forgets the record: the sign-in it was for has finished. */

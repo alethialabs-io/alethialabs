@@ -1,7 +1,7 @@
 {
 	"name": "@repo/legal",
-	"version": "0.2.0",
-	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents and their sealed page text, and the markets and processing rules for selling.",
+	"version": "0.3.0",
+	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents and their public page text, and the markets and processing rules for selling.",
 	"private": true,
 	"exports": {
 		".": "./src/index.ts",
@@ -11,10 +11,18 @@
 		"./launch": "./src/launch.ts",
 		"./mor-markets": "./src/mor-markets.ts",
 		"./paid-markets": "./src/paid-markets.ts",
+		"./pages/acceptable-use": "./src/pages/acceptable-use.tsx",
+		"./pages/ai-transparency": "./src/pages/ai-transparency.tsx",
 		"./pages/consumer-rights": "./src/pages/consumer-rights.tsx",
 		"./pages/cookies": "./src/pages/cookies.tsx",
+		"./pages/data-act": "./src/pages/data-act.tsx",
+		"./pages/dpa": "./src/pages/dpa.tsx",
 		"./pages/imprint": "./src/pages/imprint.tsx",
 		"./pages/privacy": "./src/pages/privacy.tsx",
+		"./pages/privacy-requests": "./src/pages/privacy-requests.tsx",
+		"./pages/refunds": "./src/pages/refunds.tsx",
+		"./pages/source-offer": "./src/pages/source-offer.tsx",
+		"./pages/subprocessors": "./src/pages/subprocessors.tsx",
 		"./pages/terms": "./src/pages/terms.tsx",
 		"./processing": "./src/processing.ts",
 		"./thresholds": "./src/thresholds.ts",
@@ -26,6 +34,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@repo/plan-catalog": "workspace:*",
 		"@repo/privacy": "workspace:*"
 	},
 	"peerDependencies": {

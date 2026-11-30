@@ -190,6 +190,52 @@ describe("browser Back moves between steps", () => {
 	});
 });
 
+describe("the Resend wait survives a refresh (#8271)", () => {
+	/** Opens the form on the code step for an address this tab sent a code to `agoMs` ago. */
+	async function reopenedAfter(agoMs: number, resends = 0): Promise<HTMLElement> {
+		writeSentCode("login", "ada@example.com", "code", Date.now() - agoMs, resends);
+		h.search = "email=ada%40example.com&step=code";
+		render(<AuthForm mode="login" />);
+		await booted();
+		await onCode();
+		return screen.getByRole("button", { name: /^resend/i });
+	}
+
+	it("shows the seconds really left, closed, instead of an open Resend", async () => {
+		const resend = await reopenedAfter(10_000);
+		expect(resend.textContent).toMatch(/^Resend in 0:(19|20)$/);
+		expect(resend).toBeDisabled();
+		fireEvent.click(resend);
+		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
+	});
+
+	it("keeps the escalated wait of a code that was itself a resend", async () => {
+		const resend = await reopenedAfter(30_000, 2);
+		expect(resend.textContent).toMatch(/^Resend in 1:(29|30)$/);
+		expect(resend).toBeDisabled();
+	});
+
+	it("a sent code reopened in the same tab is still waiting", async () => {
+		const unmount = await sendCodeTo("ada@example.com");
+		unmount();
+		render(<AuthForm mode="login" />);
+		await booted();
+		await onCode();
+		expect(screen.getByRole("button", { name: /^resend/i }).textContent).toMatch(/^Resend in 0:(29|30)$/);
+	});
+
+	it("a Resend writes its count into the record, so the next wait escalates", async () => {
+		const resend = await reopenedAfter(60_000);
+		expect(resend.textContent).toBe("Resend code");
+		fireEvent.click(resend);
+		await waitFor(() => expect(h.sendVerificationOtp).toHaveBeenCalledTimes(1));
+		expect(readSentCode("login", "ada@example.com")).toMatchObject({ resends: 1 });
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: /^resend/i }).textContent).toMatch(/^Resend in (1:00|0:59)$/),
+		);
+	});
+});
+
 describe("a refresh on the code step never sends again", () => {
 	it("reopens on the code field and sends nothing", async () => {
 		const unmount = await sendCodeTo("ada@example.com");

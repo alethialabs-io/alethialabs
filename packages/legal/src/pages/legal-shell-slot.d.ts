@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The frame slot the sealed legal pages render into.
+ * The frame slot the legal pages render into.
  *
- * The five pages beside this file are hash-sealed: `LEGAL_DOCUMENTS[].contentHash` in
+ * Five pages beside this file are hash-sealed: `LEGAL_DOCUMENTS[].contentHash` in
  * `../documents.ts` is the SHA-256 of each file's bytes, and every clickwrap acceptance stores it. So
  * their import lines cannot change, and each one imports its frame as
  * `import { LegalShell } from "@/components/legal/legal-shell"` — the path it had inside the
- * marketing app, where the pages were written.
+ * marketing app, where the pages were written. The unsealed pages beside them import it the same
+ * way, so a site fills one slot for all of them.
  *
  * That import is therefore the contract a rendering site fulfils, not something this package ships:
  * the frame (header, footer, cross-links) is the site's, the text is the package's. A site that
@@ -22,7 +23,7 @@
 declare module "@/components/legal/legal-shell" {
 	import type { ReactNode } from "react";
 
-	/** Props every sealed page passes to the site's legal frame. */
+	/** Props every legal page passes to the site's legal frame. */
 	export interface LegalShellProps {
 		/** Document title rendered as the page heading. */
 		title: string;

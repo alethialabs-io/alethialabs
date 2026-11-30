@@ -20,7 +20,7 @@ export type SaleFixture = SalesFileInput["documents"][number];
 export function input(purchases: PurchaseFixture[] = [], over: Partial<NraInputFile> = {}): NraInput {
 	const raw: NraInputFile = {
 		version: 2,
-		filer: { vatNumber: FILER_VAT, submitter: "0000000000 Примерен Подател" },
+		filer: { vatNumber: FILER_VAT, submitter: "0000000000/Примерен Подател" },
 		registration: { basis: "chl100", effectiveDate: "2026-12-01" },
 		vies: {
 			declarant: {
