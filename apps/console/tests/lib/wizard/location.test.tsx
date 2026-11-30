@@ -25,7 +25,12 @@ vi.mock("@/components/providers/viewer-provider", () => ({
 	useViewer: () => page.viewer,
 }));
 
-import { useWizardEnvironment, useWizardOpener, wizardOpener } from "@/lib/wizard/location";
+import {
+	useShallowWizardLocation,
+	useWizardEnvironment,
+	useWizardOpener,
+	wizardOpener,
+} from "@/lib/wizard/location";
 import type { WizardLocation } from "@/lib/wizard/types";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { type ExamplePoolValues, examplePoolWizard } from "./fixtures/example.wizard";
@@ -120,6 +125,45 @@ describe("an overlay's open state", () => {
 		expect(result.current.open).toBe(false);
 		result.current.setOpen(true);
 		expect(page.push).toHaveBeenCalledWith("/acme/~/fleet?tab=pools&wizard=fleet-pool", { scroll: false });
+	});
+});
+
+describe("useShallowWizardLocation", () => {
+	beforeEach(() => {
+		window.history.replaceState(null, "", "/login?next=%2Fstart");
+	});
+
+	it("reads the address bar, and writes it with no router navigation", () => {
+		const { result } = renderHook(() => useShallowWizardLocation());
+		expect(result.current.read("next")).toBe("/start");
+		act(() => result.current.push({ step: "email" }));
+		expect(window.location.pathname + window.location.search).toBe("/login?next=%2Fstart&step=email");
+		expect(result.current.read("step")).toBe("email");
+		act(() => result.current.replace({ step: "code", email: "ada@example.com" }));
+		expect(result.current.read("step")).toBe("code");
+		expect(result.current.read("email")).toBe("ada@example.com");
+		expect(page.push).not.toHaveBeenCalled();
+		expect(page.replace).not.toHaveBeenCalled();
+	});
+
+	it("push adds a history entry that the browser's Back returns from; replace adds none", async () => {
+		const { result } = renderHook(() => useShallowWizardLocation());
+		const before = window.history.length;
+		act(() => result.current.push({ step: "email" }));
+		act(() => result.current.replace({ step: "code" }));
+		expect(window.history.length).toBe(before + 1);
+		await act(async () => {
+			const traversed = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+			window.history.back();
+			await traversed;
+		});
+		expect(result.current.read("step")).toBeNull();
+	});
+
+	it("leaves through the router", () => {
+		const { result } = renderHook(() => useShallowWizardLocation());
+		result.current.leave("/dashboard");
+		expect(page.replace).toHaveBeenCalledWith("/dashboard");
 	});
 });
 

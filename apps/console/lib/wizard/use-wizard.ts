@@ -19,7 +19,9 @@
 //   - IRREVERSIBLE STEPS. Before the first step is shown, and again on `next()` from such a step,
 //     the engine asks the server where the step stands. Only that answer moves the wizard past
 //     it; the URL cannot. While the answer is "in flight" or "unknown", nothing that could repeat
-//     the step runs, and leaving the page while it is in flight asks first.
+//     the step runs, and leaving the page while it is in flight asks first. A done step is a floor
+//     Back never goes past, unless its gate is `revisitable`: then it may be shown again, and its
+//     `next()` — which asks again — moves on to where the done answer continues, repeating nothing.
 //
 // `useWizardEngine` takes its surroundings as an argument, so it is tested with a location and a
 // viewer made in the test. `useWizard` is the same hook wired to the console page.
@@ -310,7 +312,13 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 				}
 				return;
 			}
-			const target = stepIndex(shown, outcome.floorAt) > at ? outcome.floorAt : (following?.id ?? null);
+			const landing = outcome.continueAt.get(current.id) ?? null;
+			const target =
+				stepIndex(shown, outcome.floorAt) > at
+					? outcome.floorAt
+					: landing !== null && stepIndex(shown, landing) > at
+						? landing
+						: (following?.id ?? null);
 			if (target !== null) pushStep(target);
 			return;
 		}

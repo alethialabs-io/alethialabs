@@ -47,6 +47,8 @@ export interface GateOutcome {
 	readonly floorAt: string | null;
 	/** An absolute path a done step says the flow continues at. */
 	readonly leaveFor: string | null;
+	/** Where each done revisitable step continues: its `next()` goes there, past no floor. */
+	readonly continueAt: ReadonlyMap<string, string>;
 }
 
 /** The steps whose `when` holds for `values`, in order. */
@@ -234,28 +236,32 @@ async function settleOne(settle: () => Promise<Settlement>): Promise<Settlement>
 
 /**
  * Asks each irreversible step among `steps`, in order, where it stands, and stops at the first
- * that is not done. A done step moves the floor to where it says the flow continues; one that
- * names a path outside the wizard ends the walk with `leaveFor`.
+ * that is not done. A done step moves the floor to where it says the flow continues — unless it is
+ * revisitable, which records where it continues and leaves the floor where it was. One that names
+ * a path outside the wizard ends the walk with `leaveFor`.
  */
 export async function settleGates<V extends FieldValues>(
 	steps: readonly WizardStep<V>[],
 ): Promise<GateOutcome> {
 	let floorAt: string | null = null;
 	let last: Settlement | null = null;
+	const continueAt = new Map<string, string>();
 	for (const [index, step] of steps.entries()) {
 		if (step.gate?.kind !== "irreversible") continue;
 		const settlement = await settleOne(step.gate.settle);
 		if (settlement.kind !== "done") {
-			return { settlement, pinnedAt: step.id, floorAt, leaveFor: null };
+			return { settlement, pinnedAt: step.id, floorAt, leaveFor: null, continueAt };
 		}
 		last = settlement;
-		if (stepIndex(steps, settlement.continueAt) !== -1) {
-			floorAt = settlement.continueAt;
-		} else if (isLocalPath(settlement.continueAt)) {
-			return { settlement, pinnedAt: null, floorAt, leaveFor: settlement.continueAt };
-		} else {
-			floorAt = steps[index + 1]?.id ?? step.id;
+		if (isLocalPath(settlement.continueAt) && stepIndex(steps, settlement.continueAt) === -1) {
+			return { settlement, pinnedAt: null, floorAt, leaveFor: settlement.continueAt, continueAt };
 		}
+		const landing =
+			stepIndex(steps, settlement.continueAt) !== -1
+				? settlement.continueAt
+				: (steps[index + 1]?.id ?? step.id);
+		if (step.gate.revisitable === true) continueAt.set(step.id, landing);
+		else floorAt = landing;
 	}
-	return { settlement: last, pinnedAt: null, floorAt, leaveFor: null };
+	return { settlement: last, pinnedAt: null, floorAt, leaveFor: null, continueAt };
 }

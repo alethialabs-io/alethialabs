@@ -209,6 +209,7 @@ describe("settleGates — what the server says about irreversible steps", () => 
 			pinnedAt: null,
 			floorAt: null,
 			leaveFor: null,
+			continueAt: new Map(),
 		});
 	});
 
@@ -224,6 +225,7 @@ describe("settleGates — what the server says about irreversible steps", () => 
 			pinnedAt: "pay",
 			floorAt: null,
 			leaveFor: null,
+			continueAt: new Map(),
 		});
 	});
 
@@ -235,6 +237,34 @@ describe("settleGates — what the server says about irreversible steps", () => 
 			pinnedAt: null,
 			floorAt: "invite",
 			leaveFor: null,
+			continueAt: new Map(),
+		});
+	});
+
+	it("records where a done REVISITABLE gate continues, and moves no floor", async () => {
+		const done: Settlement = { kind: "done", continueAt: "code" };
+		const revisitable: WizardStep<ExamplePoolValues> = {
+			...plainStep("email"),
+			gate: { kind: "irreversible", settle: async () => done, revisitable: true },
+		};
+		const steps = [plainStep("providers"), revisitable, plainStep("code"), plainStep("no-account")];
+		expect(await settleGates(steps)).toEqual({
+			settlement: done,
+			pinnedAt: null,
+			floorAt: null,
+			leaveFor: null,
+			continueAt: new Map([["email", "code"]]),
+		});
+	});
+
+	it("pins a revisitable gate that is not done, like any other", async () => {
+		const revisitable: WizardStep<ExamplePoolValues> = {
+			...plainStep("email"),
+			gate: { kind: "irreversible", settle: async () => ({ kind: "not-started" }), revisitable: true },
+		};
+		expect(await settleGates([plainStep("providers"), revisitable, plainStep("code")])).toMatchObject({
+			pinnedAt: "email",
+			floorAt: null,
 		});
 	});
 
@@ -263,6 +293,7 @@ describe("settleGates — what the server says about irreversible steps", () => 
 			pinnedAt: "pay",
 			floorAt: null,
 			leaveFor: null,
+			continueAt: new Map(),
 		});
 	});
 
@@ -280,6 +311,7 @@ describe("settleGates — what the server says about irreversible steps", () => 
 			pinnedAt: "pay",
 			floorAt: "pay",
 			leaveFor: null,
+			continueAt: new Map(),
 		});
 		expect(first).toHaveBeenCalledTimes(1);
 		expect(second).toHaveBeenCalledTimes(1);
