@@ -52,6 +52,7 @@ import { ClockText } from "@/components/settings/usage/clock-text";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
@@ -564,11 +565,13 @@ function PastDueNotice({
 function AiPlanRow() {
 	const orgSlug = useActiveOrgSlug();
 	const ai = useQuery(orpc.usage.ai.queryOptions({ retry: retryUnlessRefused }));
+	// A streamed server error is asked once more from the browser before it is shown (#7756).
+	const awaiting = useAwaitingBrowserAnswer(ai);
 
 	let tier: ReactNode;
 	if (ai.data !== undefined) {
 		tier = <span className="text-text-primary">{aiPlanMeta(ai.data.tier).name}</span>;
-	} else if (ai.isError) {
+	} else if (ai.isError && !awaiting) {
 		tier = (
 			<span className="text-text-secondary">
 				{refusalOf(ai.error) ? "Not available to you" : "Couldn't load the AI plan"}
