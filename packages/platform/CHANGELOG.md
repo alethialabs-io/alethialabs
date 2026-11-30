@@ -1,5 +1,11 @@
 # @repo/platform
 
+## 0.6.1
+
+### Patch Changes
+
+- 85f786b: Enterprise welcome and contact-sales confirmation email templates; Enterprise fields on the platform audit input (#8227).
+
 ## 0.6.0
 
 ### Minor Changes
