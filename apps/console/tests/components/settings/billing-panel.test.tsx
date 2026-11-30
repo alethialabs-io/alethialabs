@@ -244,6 +244,23 @@ describe("BillingPanel", () => {
 		expect(upgrade).toHaveAccessibleDescription(/doesn't allow this/i);
 	});
 
+	// #8278: a canceled org reads as Hobby. The plan card offers "Upgrade to Pro", and the Guest
+	// passes empty state under it used to offer the same button again — two buttons with one name,
+	// which failed the release gate's `getByRole` once the page streamed (#8225). One offer per page.
+	it("a canceled (Hobby) org is offered Upgrade to Pro once, on the plan card", async () => {
+		openUpgrade.mockReset();
+		reads.summary.mockResolvedValue(
+			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null }),
+		);
+		renderWithReads(<BillingPanel />);
+		// The guest-pass reads have answered: the empty state is up, with its explanation.
+		expect(await screen.findByText("Guest passes come with Pro and Enterprise")).toBeInTheDocument();
+		const upgrades = screen.getAllByRole("button", { name: /upgrade to pro/i });
+		expect(upgrades).toHaveLength(1);
+		fireEvent.click(upgrades[0]);
+		expect(openUpgrade).toHaveBeenCalledTimes(1);
+	});
+
 	it("a billing admin's plan controls are live", async () => {
 		reads.summary.mockResolvedValue(summary());
 		renderWithReads(<BillingPanel />);
