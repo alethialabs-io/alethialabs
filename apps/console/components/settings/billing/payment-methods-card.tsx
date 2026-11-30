@@ -29,6 +29,7 @@ import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal, refusalOf, retryUnlessRefused } from "@/components/settings/billing/read-state";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { PaymentMethodInfo } from "@/lib/rpc/procedures/billing";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
@@ -133,7 +134,10 @@ function RowAction({
 export function PaymentMethodsCard() {
 	const queryClient = useQueryClient();
 	const read = useQuery(orpc.billing.paymentMethods.queryOptions({ retry: retryUnlessRefused }));
-	const cards = read.data ?? null;
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
+	const awaiting = useAwaitingBrowserAnswer(read);
+	const cards = awaiting ? null : (read.data ?? null);
 	const [addOpen, setAddOpen] = useState(false);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
 	const [confirmRemove, setConfirmRemove] = useState<PaymentMethodInfo | null>(
@@ -281,7 +285,7 @@ export function PaymentMethodsCard() {
 				}
 			>
 				<SettingsPanel>
-					{cards === null && read.isError ? (
+					{cards === null && read.isError && !awaiting ? (
 						refusalOf(read.error) ? (
 							<RegionRefusal
 								className="border-0"

@@ -15,6 +15,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal, refusalOf, retryUnlessRefused } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { ClockText } from "@/components/settings/usage/clock-text";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import { formatDate } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -23,9 +24,12 @@ import { cn } from "@repo/ui/utils";
 /** The Plan history section: the timeline, or its pending / refused / failed render. */
 export function PlanHistoryTimeline() {
 	const history = useQuery(orpc.billing.planHistory.queryOptions({ retry: retryUnlessRefused }));
-	const entries = history.data;
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
+	const awaiting = useAwaitingBrowserAnswer(history);
+	const entries = awaiting ? undefined : history.data;
 
-	if (entries === undefined && history.isError) {
+	if (entries === undefined && history.isError && !awaiting) {
 		const refusal = refusalOf(history.error);
 		return (
 			<SettingsSection title="Plan history">
