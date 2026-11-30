@@ -2,7 +2,7 @@
 
 Owner: Alethia Labs legal/commercial (board issue #7457; reworked for чл. 100 by books lane B3)
 
-Effective: 2026-11-24 (every source below was read on that date)
+Effective: 2026-11-24 (every source below was read on that date); §4 formulas, §5.6, §8 and §9 added 2026-11-30
 
 Review cadence: before the first real filing; whenever ППЗДДС is amended (watch for the
 euro-wording amendment, §3); whenever the NRA publishes a new version of its program
@@ -19,7 +19,7 @@ the day.
 **No lawyer or accountant has reviewed this.** It was written by an agent from the regulation's
 text.
 
-- **[C]**: confirmed in a primary source (quoted or cited; URLs in §8).
+- **[C]**: confirmed in a primary source (quoted or cited; URLs in §10).
 - **[S]**: an NRA web page or document that is guidance, not the regulation.
 - **[I]**: an inference. It can be wrong even when every source under it is right.
 - **NOT VERIFIED**: not checked against a primary source. Listed again in §7.
@@ -105,7 +105,7 @@ Source: Приложение № 12, "Файлът "DEKLAR.ТХТ" … съдъ�
 | 00-01 | Идентификационен номер по ДДС на лицето | 1 | 15 | 15 | символен | `BG` + ЕИК, from the input file |
 | 00-02 | Наименование на лицето | 16 | 65 | 50 | символен | АЛЕТИЯ ЛАБС ЕДПК |
 | 00-03 | Данъчен период | 66 | 71 | 6 | ггггмм | the month |
-| 00-04 | Лице, подаващо данните (ЕГН/име) | 72 | 121 | 50 | символен | from the input file |
+| 00-04 | Лице, подаващо данните (ЕГН/име) | 72 | 121 | 50 | символен | `<ЕГН>/<Име>` from the input file, e.g. `0000000000/Иван Иванов` [UNVERIFIED, §7] |
 | 00-05 | Брой документи в дневника за продажби | 122 | 136 | 15 | цифров | PRODAGBI record count |
 | 00-06 | Брой документи в дневника за покупки | 137 | 151 | 15 | цифров | POKUPKI record count |
 | 01-01 | Общ размер на данъчните основи за облагане с ДДС | 152 | 166 | 15 | сума | Σ 02-10 |
@@ -121,16 +121,16 @@ Source: Приложение № 12, "Файлът "DEKLAR.ТХТ" … съдъ�
 | 01-15 | ДО … 0 % за ВОД на стоки | 302 | 316 | 15 | сума | 0 |
 | 01-16 | ДО … 0 % по чл. 140, 146 и чл. 173 | 317 | 331 | 15 | сума | 0 |
 | 01-17 | ДО на доставки на услуги по чл. 21, ал. 2 … в друга държава членка | 332 | 346 | 15 | сума | Σ 02-17 (EU B2B sales) |
-| 01-18 | ДО на доставки по чл. 69, ал. 2 … | 347 | 361 | 15 | сума | Σ 02-18 (the Paddle supply; other non-EU B2B) |
+| 01-18 | ДО на доставки по чл. 69, ал. 2 … | 347 | 361 | 15 | сума | Σ 02-18 + Σ 02-25 (the Paddle supply; other non-EU B2B; 02-25 is always 0 here) |
 | 01-19 | ДО на освободени доставки и освободените ВОП | 362 | 376 | 15 | сума | 0 |
-| 01-30 | ДО и данък на получените доставки … без право на данъчен кредит или без данък | 377 | 391 | 15 | сума | Σ 03-30 (BG purchases with no credit) |
+| 01-30 | ДО и данък на получените доставки … без право на данъчен кредит или без данък | 377 | 391 | 15 | сума | Σ 03-30 + Σ 03-44, without document types 11, 12, 13, 94, 05 (BG purchases with no credit; 03-44 is always 0 here) |
 | 01-31 | ДО … с право на пълен данъчен кредит | 392 | 406 | 15 | сума | Σ 03-31 (protocols + BG purchases with credit) |
 | 01-41 | Начислен ДДС с право на пълен данъчен кредит | 407 | 421 | 15 | сума | Σ 03-41 |
-| 01-32 | ДО … с право на частичен данъчен кредит | 422 | 436 | 15 | сума | 0 |
-| 01-42 | Начислен ДДС с право на частичен данъчен кредит | 437 | 451 | 15 | сума | 0 |
-| 01-43 | Годишна корекция по чл. 73, ал. 8 (+/-) | 452 | 466 | 15 | сума | 0 |
+| 01-32 | ДО … с право на частичен данъчен кредит | 422 | 436 | 15 | сума | Σ 03-32 (0: no partial credit) |
+| 01-42 | Начислен ДДС с право на частичен данъчен кредит | 437 | 451 | 15 | сума | Σ 03-42 (0) |
+| 01-43 | Годишна корекция по чл. 73, ал. 8 (+/-) | 452 | 466 | 15 | сума | Σ 03-43 (0) |
 | 01-33 | Коефициент по чл. 73, ал. 5 | 467 | 470 | 4 | цифров, 0.00 to 1.00 | `0.00` (no partial credit) [I] |
-| 01-40 | Общо данъчен кредит (кл. 41 + кл. 42 x кл. 33 + кл. 43) | 471 | 485 | 15 | сума | = 01-41 (01-42, 01-43 = 0) |
+| 01-40 | Общо данъчен кредит (кл. 41 + кл. 42 x кл. 33 + кл. 43) | 471 | 485 | 15 | сума | 01-41 + 01-42 × 01-33 + 01-43, the product rounded half away from zero to the cent (= 01-41 today, since 01-42 = 01-43 = 0) |
 | 01-50 | ДДС за внасяне (кл. 20 - кл. 40) >= 0 | 486 | 500 | 15 | сума | 01-20 − 01-40 when ≥ 0 |
 | 01-60 | ДДС за възстановяване (кл. 20 - кл. 40) < 0 | 501 | 515 | 15 | сума | its absolute value when < 0 |
 | 01-70 | Данък за внасяне от кл. 50, приспаднат по реда на чл. 92, ал. 1 | 516 | 530 | 15 | сума | earlier refundable VAT set off (input `deklar.refundOffsetEur`), at most 01-50 [I] |
@@ -142,6 +142,19 @@ Source: Приложение № 12, "Файлът "DEKLAR.ТХТ" … съдъ�
 Record width 590, then CR LF. The acceptance control for each `*` cell is the sum of the named
 journal column, "без документи с код за вид документ 11, 12, 13 или 04" (sales) or "11, 12, 13, 94
 или 05" (purchases) **[C]**. The generator issues none of those codes.
+
+Two controls sum **two** columns, and the generator sums both even though it fills only the first
+**[C]**:
+
+- **01-18** = "(02-18) + (02-25) от дневник продажби". 02-25 is the base of supplies as an
+  intermediary in a triangular operation.
+- **01-30** = Σ 03-30 + Σ 03-44 over the purchase-journal records, "без документи с код за вид
+  документ 11, 12, 13, 94 или 05". 03-44 is the base of goods acquired from an intermediary in a
+  triangular operation. `deklarCells` (`packages/nra/src/files.ts`) applies that exclusion
+  explicitly; the purchase journal holds only types 01, 03 and 09, so today it removes nothing.
+
+**01-40** follows the printed formula in full, 01-41 + 01-42 × 01-33 + 01-43, with 01-33 in
+hundredths. It no longer assumes 01-33 = 0: a month that carries a coefficient gets the product.
 
 ### PRODAGBI.TXT: one record per sales-journal document [C]
 
@@ -307,12 +320,14 @@ contradiction is refused.
 | `outside_journal`: an exempt or out-of-scope supply received (Stripe's card-processing fee by default, чл. 46, ал. 1) | none; listed in SUMMARY.md | accountant question 2 |
 
 The company makes no exempt supplies, so it has no partial credit: 03-32, 03-42 and 03-43 are 0,
-and DEKLAR 01-33 is 0.00.
+and DEKLAR 01-33 is 0.00. It makes no triangular operations, so 02-25 and 03-44 are 0 too; DEKLAR
+still sums them (§4).
 
 ### 5.4 DEKLAR
 
 Every cell is the sum Appendix 12 names (§4), and the result cells follow the printed formulas:
-01-40 = 01-41 + 01-42 × 01-33 + 01-43 = 01-41; 01-50 = 01-20 − 01-40 when ≥ 0, else 01-60 = its
+01-18 = Σ 02-18 + Σ 02-25; 01-30 = Σ 03-30 + Σ 03-44 (without types 11, 12, 13, 94, 05);
+01-40 = 01-41 + 01-42 × 01-33 + 01-43, which is 01-41 while 01-42 = 01-43 = 0; 01-50 = 01-20 − 01-40 when ≥ 0, else 01-60 = its
 absolute value. A reverse-charge service nets to zero: its tax is in 01-22 (so 01-20) and again in
 01-41 (so 01-40). **A refundable month** (01-60 > 0) puts the amount in 01-80, refund by set-off
 over the next three periods under чл. 92, ал. 1 [I]; a later month's set-off of it is written in
@@ -338,6 +353,31 @@ over the next three periods under чл. 92, ал. 1 [I]; a later month's set-off
   документ. Counterparty with no EU VAT number: "задължително се попълват с код "999999999999999"
   в случаите, когато контрагентът е чуждестранно лице …, което няма регистрация … или няма ДДС
   номер, с който лицето е регистрирано за целите на ДДС в друга държава членка".
+
+### 5.6 A nil month: the portal button first, our files as the backup
+
+A month with no documents still needs a return (§5.5, "Every month"). There are two ways to file it.
+
+1. **Primary: the portal's nil return [S].** Since 01.10.2025 portal.nra.bg offers it directly:
+   „Приемане на справка – декларация по ЗДДС/Приемане на VIES – декларация №627/№629“ →
+   „Подаване - СД с нулеви стойности“, with „Желая автоматично генериране на файлове“ ticked. The
+   portal generates the return and the journals itself and files them. Sources (secondary; no NRA
+   page was read): kik-info.com news 203784, bia-bg.com news 34659, tita.bg news 2188.
+2. **Backup: upload our files [C].** DEKLAR.TXT with one record of zeros, and PRODAGBI.TXT and
+   POKUPKI.TXT as 0-byte files. ППЗДДС чл. 114, ал. 3 ("и в случаите, когато не съдържат
+   информация") and Приложение № 12 ("няма да съдържат нито един запис") require exactly that. The
+   golden files are `packages/nra/tests/golden/nil/`.
+
+**After filing, either way:** download the files the NRA generated or accepted from „Подадени
+данни“, and the receipt. Diff the files against `packages/nra/tests/golden/nil/`, looking at:
+
+- a trailing CR LF after the last record (§9);
+- 00-04, the submitter (§7, item 12);
+- 00-05 and 00-06, the record counts (blank or `0`);
+- 01-33, the coefficient (`0.00`, `0` or blank).
+
+A difference there is the first NRA-generated evidence on a point this document marks
+[UNVERIFIED]. Correct the generator and this file from it.
 
 ## 6. Questions for the accountant
 
@@ -378,8 +418,44 @@ These are printed in every `SUMMARY.md` until answered and changed in code:
 11. **The classification of a consumer in another member state as `bg_vat_20`** (the €10,000
     threshold): the company's card sales go through Paddle, so this should not occur; not checked
     against ЗДДС чл. 21.
+12. **[UNVERIFIED] The form of 00-04, "Лице, подаващо данните (ЕГН/име)".** The generator writes
+    `<ЕГН>/<Име>` (e.g. `0000000000/Иван Иванов`), the form independent implementations use. The
+    appendix gives the field's name and width only. The input schema
+    (`packages/nra/src/input.ts`) requires a 10-digit ЕГН, a "/" and a name with a letter, at most
+    50 characters, and `buildNraPackage` refuses a sample name ("Примерен Подател") outside a
+    `--demo` run. Confirm against the first NRA-generated file (§5.6).
+13. **[UNVERIFIED] A CR LF after the last record.** The appendix says records are separated by CR
+    LF; the generator also ends the last record with one. Confirm from an NRA-generated file
+    (§5.6).
+14. **The nil-return portal path (§5.6)** is from secondary news sources, not an NRA page.
 
-## 8. Sources (read 2026-11-24)
+## 8. Fallback and penalties
+
+- **No paper or USB filing.** ЗДДС чл. 125, ал. 7: the return, the journals and the VIES
+  declaration are filed electronically. If the portal or the КЕП fails, there is no paper route.
+- **Penalties.** A return not filed on time: ЗДДС чл. 179, ал. 1. Journals not kept or not filed as
+  required: чл. 181, ал. 1. Both are 500–10 000 лв, which is €255.65–5,112.92 at the fixed rate
+  1.95583.
+- **ЗАНН чл. 28** (a "маловажен случай", where no penalty is imposed) may apply to a late nil
+  return [UNVERIFIED].
+- **Correcting before the deadline.** ДОПК чл. 104, ал. 1: a filed return can be corrected by a new
+  one until the filing deadline (the 14th).
+- **Before January, arrange a second way to file:** a backup КЕП, or an authorised person
+  registered with the NRA for the e-services. One expired or lost КЕП must not cost a deadline.
+
+## 9. Traps
+
+- **File names.** Write `DEKLAR.TXT`, `PRODAGBI.TXT`, `POKUPKI.TXT`, `VIES.TXT` in Latin letters.
+  The appendix prints "ТХТ" with Cyrillic Т and Х: never copy that into a file name. And never
+  write "DECLAR": the name is DEKLAR.
+- **00-02 is replaced.** On a portal upload the NRA replaces 00-02, the name, with the one in its
+  register. A different spelling there does not fail the upload, and does not prove the name is
+  right.
+- **A trailing CR LF** after the last record [UNVERIFIED] (§7, item 13).
+- **"лева" in Приложение № 12.** The appendix still says amounts are in leva. They are in euro: the
+  Euro Introduction Act, чл. 50, ал. 1, and the NRA's euro Q&A (§3).
+
+## 10. Sources (read 2026-11-24)
 
 | Source | Version | URL |
 |---|---|---|
@@ -390,3 +466,9 @@ These are printed in every `SUMMARY.md` until answered and changed in code:
 | NRA, „ДДС-документи“ (program v15.01, 26.01.2026; user manual) | as served | https://nra.bg/wps/portal/nra/Programni-produkti/DD-dokumenti |
 | NRA opinion on file structure, 22.03.2026 (public summary) | kik-info.com | https://kik-info.com/stanovishta-na-nap/671f0055f8990a2d97dd260b6d80aa8b |
 | Draft amendment to ППЗДДС, consultation 12153 | strategy.bg, вер. 1.0, 10.02.2026 | https://strategy.bg/download/1317451 |
+| Nil return on portal.nra.bg, „Подаване - СД с нулеви стойности“ (secondary) | kik-info.com, news item 203784 | URL not recorded |
+| The same (secondary) | bia-bg.com, news item 34659 | URL not recorded |
+| The same (secondary) | tita.bg, news item 2188 | URL not recorded |
+| ЗДДС чл. 125, ал. 7; чл. 179, ал. 1; чл. 181, ал. 1 | lex.bg | https://lex.bg/laws/ldoc/2135533201 |
+| ДОПК чл. 104, ал. 1 | lex.bg | URL not recorded |
+| ЗАНН чл. 28 | lex.bg | URL not recorded |

@@ -6,8 +6,8 @@
 // the generator). Also each refusal: the generator stops rather than guess.
 
 import { describe, expect, it } from "vitest";
-import { deklarCells } from "../src/files";
-import { parseNraInput } from "../src/input";
+import { DEKLAR_01_30_EXCLUDED_DOC_TYPES, deklarCells } from "../src/files";
+import { isPlaceholderSubmitter, parseNraInput, submitterParts } from "../src/input";
 import { buildNraMonth, buildSingleProtocol, convertToEurCents, type NraMonth, vatOf } from "../src/month";
 import {
 	anthropicPurchase,
@@ -109,6 +109,15 @@ describe("the Paddle supply (чл. 69, ал. 2)", () => {
 		expect(m.vies).toEqual([]);
 	});
 
+	it("01-18 is Σ 02-18 + Σ 02-25 (an intermediary in a triangular operation)", () => {
+		const m = month([paddleSale()]);
+		const [paddle] = m.sales;
+		if (!paddle) throw new Error("fixture");
+		const withTriangular: NraMonth = { ...m, sales: [...m.sales, { ...paddle, number: "0000000999", cells: { "02-25": 5000 } }] };
+		// 02-25 is outside 02-10, so 01-01 stays 0.
+		expect(nonZero(withTriangular)).toEqual({ "01-18": 123456 + 5000 });
+	});
+
 	it("is refused for a recipient inside the EU", () => {
 		expect(problems([paddleSale({ recipient: { name: "X", country: "IE", vatNumber: "IE0000000XX", localId: null } })])[0]).toMatch(/outside the EU/);
 	});
@@ -196,6 +205,37 @@ describe("purchases", () => {
 		expect(nonZero(m)).toEqual({ "01-30": 12000, "01-31": 10000, "01-41": 2000, "01-40": 2000, "01-60": 2000, "01-80": 2000 });
 	});
 
+	it("01-30 is Σ 03-30 + Σ 03-44, outside the control's excluded document types", () => {
+		const m = month([]);
+		const line = { docType: "01" as const, date: "2026-12-10", counterpartyId: "BG000000001", counterpartyName: "Примерна Фирма ЕООД", description: "Услуга" };
+		const withTriangular: NraMonth = {
+			...m,
+			purchases: [
+				{ ...line, number: "0000000001", cells: { "03-30": 12000 } },
+				{ ...line, number: "0000000002", cells: { "03-44": 3456 } },
+			],
+		};
+		expect(nonZero(withTriangular)).toEqual({ "01-30": 15456 });
+		expect([...DEKLAR_01_30_EXCLUDED_DOC_TYPES].sort()).toEqual(["05", "11", "12", "13", "94"]);
+	});
+
+	it("01-40 is 01-41 + 01-42 × 01-33 + 01-43, the product rounded half away from zero", () => {
+		const m = month([]);
+		const line = { docType: "01" as const, date: "2026-12-10", counterpartyId: "BG000000001", counterpartyName: "Примерна Фирма ЕООД", description: "Услуга" };
+		const partial: NraMonth = {
+			...m,
+			creditCoefficient: 50,
+			purchases: [
+				{ ...line, number: "0000000001", cells: { "03-31": 10000, "03-41": 2000 } },
+				{ ...line, number: "0000000002", cells: { "03-32": 5005, "03-42": 1001 } },
+				{ ...line, number: "0000000003", cells: { "03-43": 100 } },
+			],
+		};
+		// 20.00 + 10.01 × 0.50 (= 5.005, so 5.01) + 1.00 = 26.01.
+		expect(deklarCells(partial).get("01-40")).toBe(2601);
+		expect(deklarCells({ ...partial, creditCoefficient: undefined }).get("01-40")).toBe(2100);
+	});
+
 	it("an exempt fee is outside both journals and listed", () => {
 		const m = month([], [stripeFee()]);
 		expect(m.purchases).toEqual([]);
@@ -260,6 +300,25 @@ describe("the input file", () => {
 		const r = parseNraInput(JSON.stringify(raw));
 		expect(r.ok).toBe(false);
 		if (!r.ok) expect(r.problems.join("\n")).toMatch(/filer.vatNumber/);
+	});
+
+	it("normalises DEKLAR 00-04 to \"<ЕГН>/<Име>\"", () => {
+		const filer = (submitter: string) => ({ filer: { vatNumber: FILER_VAT, submitter } });
+		expect(input([], filer("0000000000/Иван Иванов")).filer.submitter).toBe("0000000000/Иван Иванов");
+		expect(input([], filer(" 0000000000 /  Иван   Иванов ")).filer.submitter).toBe("0000000000/Иван Иванов");
+		expect(submitterParts("0000000000/Иван Иванов")).toEqual({ egn: "0000000000", name: "Иван Иванов" });
+	});
+
+	it("refuses a submitter without both a ten-digit ЕГН and a name", () => {
+		const filer = (submitter: string) => ({ filer: { vatNumber: FILER_VAT, submitter } });
+		for (const bad of ["Иван Иванов", "0000000000", "0000000000/", "000000000/Иван Иванов", "0000000000 Иван Иванов", "0000000000/1234", `0000000000/${"Я".repeat(40)}`]) {
+			expect(() => input([], filer(bad)), bad).toThrow(/filer\.submitter/);
+		}
+	});
+
+	it("knows a sample submitter from a real one", () => {
+		expect(isPlaceholderSubmitter("0000000000/Примерен Подател")).toBe(true);
+		expect(isPlaceholderSubmitter("0000000000/Иван Иванов")).toBe(false);
 	});
 
 	it("refuses text that is not JSON", () => {
