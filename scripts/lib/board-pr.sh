@@ -45,6 +45,12 @@
 # lookbehind. `gh --jq` is gojq (Go RE2) and REJECTS it — every matcher here therefore fetches with
 # `gh` and filters with `jq`; check-closing-keyword-parsers.mjs fails on a `--jq` that composes this
 # guard. Plain ERE `grep` does not support it either, which is why neither site uses grep any more.
+# The worktree lease's liveness test (`wt_lease_live`, `wt_procstart`, `wt_self_pid`) is the one
+# board_unit_is_stalled reuses to prove a dead lane's holder is gone (#8240). Sourced by this file's
+# own path so every caller of board-pr.sh gets it without having to know.
+# shellcheck source=scripts/lib/wt-lease.sh
+. "$(dirname "${BASH_SOURCE[0]}")/wt-lease.sh"
+
 BOARD_PR_CLOSING_KW='(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved) +'
 
 # ── A NEGATED KEYWORD IS NOT A KEYWORD (#3855) ────────────────────────────────────────────────
@@ -264,6 +270,14 @@ EOF
 # than done in this unit, because the reclaim path is the one place a subtle change hands a live
 # instance's work to a second one, and it should not be refactored without a human watching.
 
+# board_lease_body <issue-number>: the unit's most recent ```lease``` comment, verbatim. Prints
+# nothing when there is none; RETURNS NON-ZERO when gh itself failed, so a caller can tell "no lease"
+# from "could not look". Both lease readers below go through this one fetch.
+board_lease_body() { # <n> -> prints the last lease body (maybe empty) · 1 = gh failed
+  gh issue view "$1" --json comments \
+    --jq '[.comments[].body|select(startswith("```lease"))]|last // ""' 2>/dev/null
+}
+
 # board_lease_age_seconds <issue-number>: how old the unit's most recent lease stamp is, in seconds.
 #
 # Prints NOTHING when the age cannot be determined — no lease comment, or a timestamp neither `date`
@@ -275,8 +289,7 @@ EOF
 # being actively built refreshes `stamped_at` and keeps `claimed_at` from its first claim.
 board_lease_age_seconds() { # <n> -> prints seconds, or nothing
   local n="$1" body stamp now
-  body="$(gh issue view "$n" --json comments \
-    --jq '[.comments[].body|select(startswith("```lease"))]|last // ""' 2>/dev/null)" || return 0
+  body="$(board_lease_body "$n")" || return 0
   [ -z "$body" ] && return 0
   stamp="$(printf '%s\n' "$body" | sed -n 's/^stamped_at: //p' | tail -1)"
   [ -z "$stamp" ] && stamp="$(printf '%s\n' "$body" | sed -n 's/^claimed_at: //p' | tail -1)"
@@ -288,18 +301,81 @@ board_lease_age_seconds() { # <n> -> prints seconds, or nothing
   printf '%s' $(( now - epoch ))
 }
 
-# board_unit_is_stalled <n> <lease-ttl> <pr-idle-ttl>: BOTH halves, as COORDINATION.md defines them —
-# the lease is older than the lease TTL, AND a PR holding the unit is itself stuck.
+# ── THE DEAD-LANE-WITH-NO-PR ARM (#8240) ─────────────────────────────────────────────────────────
 #
-# FAIL-CLOSED, and the direction matters: "not stalled" is the answer whenever either half cannot be
-# established. A caller uses this to justify overriding a guard that exists to prevent the #1247
-# double-claim, so an unknown must never read as permission.
+# A lane that stamps its lease and then dies BEFORE opening a PR leaves a unit that the PR arm can
+# never call stalled — there is no PR to be stuck — so `--takeover` refused it forever. Four units
+# sat in that state on 2026-11-30 (#6877, #7756, #7278, #7011), and each was then built without a
+# claim, which is the very state the claim exists to prevent.
+#
+# The second arm needs PROOF that the holder is gone, not just an old stamp, and the proof is the
+# one `wt:who` already uses for `stale`: `wt_lease_live` in scripts/lib/wt-lease.sh, i.e. the
+# recorded (host, agent pid, process start) no longer matches a running process. Reused, not
+# restated — a liveness rule that drifts between two call sites is a silent false-allow.
+#
+# ⚠ WHICH PID. The lease's `pid:` is claim-work.sh's own `$$`, which exits seconds after the claim,
+# so it is ALWAYS gone and proves nothing. The test reads `holder_pid:` / `holder_start:` / `host:`,
+# which claim-work.sh records from the AGENT process (`wt_self_pid`, the pid the worktree lease
+# keys on). A lease without all three — every lease written before #8240, or one written outside an
+# agent — cannot prove anything and answers "holder not gone".
+
+# board_lease_holder_gone_in <lease-body>: is this lease's AGENT process provably gone? Pure apart
+# from `ps`, so the self-test can drive it with a real dead pid and a real live one.
+#   0 = gone (same host, and the recorded pid+start no longer runs)
+#   1 = alive, on another host (we cannot see its ps), or any field missing — i.e. cannot prove it
+board_lease_holder_gone_in() { # <lease-body> -> 0 = provably gone · 1 = alive or cannot tell
+  local body="$1"
+  # `local` WT_L_* so wt_lease_live reads these (bash scopes dynamically) without clobbering a
+  # caller's own lease state.
+  local WT_L_PID WT_L_PS WT_L_HOST
+  WT_L_PID="$(printf '%s\n' "$body" | sed -n 's/^holder_pid: *//p' | tail -1)"
+  WT_L_PS="$(printf '%s\n' "$body" | sed -n 's/^holder_start: *//p' | tail -1)"
+  WT_L_HOST="$(printf '%s\n' "$body" | sed -n 's/^host: *//p' | tail -1)"
+  case "$WT_L_PID" in ''|*[!0-9]*) return 1 ;; esac
+  [ -n "$WT_L_PS" ] && [ -n "$WT_L_HOST" ] || return 1
+  # wt_lease_live treats another host as live, and a pid+start mismatch (gone, or recycled) as dead.
+  wt_lease_live && return 1
+  return 0
+}
+
+# board_lease_holder_gone <issue-number>: board_lease_holder_gone_in over the unit's latest lease.
+# A gh failure or a missing lease answers "cannot prove gone".
+board_lease_holder_gone() { # <n> -> 0 = provably gone · 1 = alive or cannot tell
+  local body
+  body="$(board_lease_body "$1")" || return 1
+  [ -n "$body" ] || return 1
+  board_lease_holder_gone_in "$body"
+}
+
+# board_unit_has_no_pr <issue-number>: DEFINITELY no PR references the unit — none open that closes
+# or builds it, none merged that closes it. The same two queries as has_closing_pr / has_active_pr,
+# but read in the OTHER direction, so "could not look" must answer "a PR may exist" (1), never 0.
+# A merged "Part of #n" PR is deliberately not a reference: it delivered one tier and is not in
+# flight. A merged CLOSING one is, because a takeover overrides has_closing_pr's guard.
+board_unit_has_no_pr() { # <n> -> 0 = definitely none · 1 = some PR references it, or cannot tell
+  local n="$1" closing linking
+  closing="$(_board_pr_matching "$n" '.state=="OPEN" or .state=="MERGED"' "$BOARD_PR_LINE_ANCHOR$BOARD_PR_NEGATION_GUARD$BOARD_PR_CLOSING_KW")" || return 1
+  linking="$(_board_pr_matching "$n" '.state=="OPEN"' "$BOARD_PR_LINKING_KW")" || return 1
+  case "$closing$linking" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$closing" -eq 0 ] && [ "$linking" -eq 0 ]
+}
+
+# board_unit_is_stalled <n> <lease-ttl> <pr-idle-ttl>: the lease is older than the lease TTL, AND
+# EITHER a PR holding the unit is itself stuck (COORDINATION.md's original definition) OR no PR
+# references the unit at all and the lease's holder process is provably gone (#8240).
+#
+# FAIL-CLOSED, and the direction matters: "not stalled" is the answer whenever an arm cannot be
+# established — an unreadable lease, an unreachable PR list, a lease without agent identity, a
+# holder on another host. A caller uses this to justify overriding a guard that exists to prevent
+# the #1247 double-claim, so an unknown must never read as permission.
 board_unit_is_stalled() { # <n> <lease-ttl> <pr-idle-ttl> -> 0 = stalled · 1 = not, or cannot tell
   local n="$1" lease_ttl="$2" pr_ttl="$3" age
   age="$(board_lease_age_seconds "$n")"
   [ -z "$age" ] && return 1
   [ "$age" -gt "$lease_ttl" ] || return 1
-  [ -n "$(stalled_pr_ref "$n" "$pr_ttl")" ] || return 1
+  [ -n "$(stalled_pr_ref "$n" "$pr_ttl")" ] && return 0
+  board_lease_holder_gone "$n" || return 1
+  board_unit_has_no_pr "$n" || return 1
   return 0
 }
 
