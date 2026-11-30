@@ -34,7 +34,10 @@ export default async function DashboardLegacyRedirect({
 	const userId = await getOwner();
 	if (!userId) redirect("/login");
 	// Brand-new signups land here post-auth; route them through the /onboarding
-	// flow until they finish it (pre-existing users are backfilled → skip).
+	// flow until they finish it. A member whose org did not come through that flow
+	// (an invitee, a staff-provisioned org, an account that never wrote the marker)
+	// counts as finished: `isOnboardingComplete` is the one place that decides, so
+	// this gate and /onboarding cannot disagree (#8270).
 	if (!(await isOnboardingComplete(userId))) redirect("/onboarding");
 	const org = await getActiveOrgSlug();
 	const sub = (rest ?? []).join("/");

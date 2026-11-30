@@ -19,7 +19,9 @@ import {
 	completeOnboarding,
 	ensurePrimaryOrg,
 	getPrimaryOrg,
+	hasSettledMembership,
 	isOnboardingComplete,
+	ONBOARDING_WINDOW_MS,
 	provisionPrimaryOrg,
 } from "@/lib/auth/onboarding";
 import { getServiceDb } from "@/lib/db";
@@ -200,19 +202,85 @@ describe("getPrimaryOrg", () => {
 });
 
 describe("isOnboardingComplete", () => {
-	it("is true when onboarding_completed_at is set", async () => {
-		makeDb([[{ at: new Date("2026-01-01T00:00:00Z") }]]);
-		expect(await isOnboardingComplete("u-1")).toBe(true);
+	const NOW = new Date("2026-11-30T12:00:00Z");
+	const SIGNED_UP_JUST_NOW = new Date("2026-11-30T11:58:00Z");
+	const SIGNED_UP_LAST_WEEK = new Date("2026-11-22T09:00:00Z");
+
+	it("is true when onboarding_completed_at is set, without reading memberships", async () => {
+		const calls = makeDb([[{ at: new Date("2026-01-01T00:00:00Z"), createdAt: SIGNED_UP_LAST_WEEK }]]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(true);
+		expect(calls.selects).toHaveLength(1);
+		expect(calls.updateTargets).toEqual([]);
 	});
 
-	it("is false when onboarding_completed_at is null", async () => {
-		makeDb([[{ at: null }]]);
-		expect(await isOnboardingComplete("u-1")).toBe(false);
+	it("is false for a brand-new signup who holds only the org signup provisioned", async () => {
+		const calls = makeDb([[{ at: null, createdAt: SIGNED_UP_JUST_NOW }], [{ role: "owner" }]]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(false);
+		expect(calls.updateTargets).toEqual([]);
+	});
+
+	it("is false for a user with no membership at all, however old (/onboarding repairs the org)", async () => {
+		makeDb([[{ at: null, createdAt: SIGNED_UP_LAST_WEEK }], []]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(false);
+	});
+
+	it("is true for a returning owner with no marker (#8270), and writes the marker once", async () => {
+		const calls = makeDb([[{ at: null, createdAt: SIGNED_UP_LAST_WEEK }], [{ role: "owner" }], undefined]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(true);
+		expect(calls.updateTargets).toEqual([user]);
+		expect(calls.set).toEqual([{ onboardingCompletedAt: NOW }]);
+	});
+
+	it("is true for an invitee who just signed up and holds a second membership", async () => {
+		const calls = makeDb([
+			[{ at: null, createdAt: SIGNED_UP_JUST_NOW }],
+			[{ role: "owner" }, { role: "member" }],
+			undefined,
+		]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(true);
+		expect(calls.updateTargets).toEqual([user]);
+	});
+
+	it("is true for a member whose only membership is not an owner's", async () => {
+		makeDb([[{ at: null, createdAt: SIGNED_UP_JUST_NOW }], [{ role: "member" }], undefined]);
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(true);
+	});
+
+	it("still answers true when the marker backfill fails", async () => {
+		const calls = makeDb([[{ at: null, createdAt: SIGNED_UP_LAST_WEEK }], [{ role: "owner" }]]);
+		const chain = vi.mocked(getServiceDb)();
+		let reads = 0;
+		Object.assign(chain, {
+			then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
+				reads += 1;
+				if (reads === 3) return Promise.reject(new Error("db down")).then(resolve, reject);
+				return Promise.resolve(
+					reads === 1 ? [{ at: null, createdAt: SIGNED_UP_LAST_WEEK }] : [{ role: "owner" }],
+				).then(resolve, reject);
+			},
+		});
+		expect(await isOnboardingComplete("u-1", NOW)).toBe(true);
+		expect(calls.updateTargets).toEqual([user]);
 	});
 
 	it("is false when the user row is missing", async () => {
 		makeDb([[]]);
-		expect(await isOnboardingComplete("ghost")).toBe(false);
+		expect(await isOnboardingComplete("ghost", NOW)).toBe(false);
+	});
+});
+
+describe("hasSettledMembership", () => {
+	const NOW = new Date("2026-11-30T12:00:00Z");
+
+	it("is false with no membership", () => {
+		expect(hasSettledMembership([], new Date("2020-01-01T00:00:00Z"), NOW)).toBe(false);
+	});
+
+	it("draws the line at the onboarding window for a sole owner", () => {
+		const inside = new Date(NOW.getTime() - ONBOARDING_WINDOW_MS);
+		const outside = new Date(NOW.getTime() - ONBOARDING_WINDOW_MS - 1);
+		expect(hasSettledMembership([{ role: "owner" }], inside, NOW)).toBe(false);
+		expect(hasSettledMembership([{ role: "owner" }], outside, NOW)).toBe(true);
 	});
 });
 
