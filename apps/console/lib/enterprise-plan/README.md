@@ -65,4 +65,4 @@ and sends it in a request body. No route takes a token in its path.
 | `PLATFORM_ADMIN_EMAILS` | The staff members who are `admin`. Unset: nobody is, and every mutation is refused |
 | `CONTACT_SALES_TURNSTILE_SECRET_KEY` | The public form's Turnstile secret. Falls back to `TURNSTILE_SECRET_KEY`. Neither: the form answers 503 |
 | `ENTERPRISE_INTAKE_ORIGINS` | Browser origins allowed to post the public form. Default `https://alethialabs.io`, `https://www.alethialabs.io` |
-| `ENTERPRISE_LEAD_CONFIRM_URL` | The marketing page the confirmation link opens. Default `https://alethialabs.io/contact-sales/confirm` |
+| `ENTERPRISE_LEAD_CONFIRM_URL` | The marketing page (https) the confirmation link opens; it POSTs the fragment's token to the confirm route. No default: unset, the intake answers 503 |

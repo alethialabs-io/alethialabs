@@ -21,6 +21,7 @@ vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => ({ ok: tr
 import { enterpriseEvent, enterpriseLead } from "@/lib/db/schema";
 import {
 	confirmLinkUsable,
+	leadConfirmPage,
 	leadConfirmToken,
 	leadConfirmUrl,
 	leadIdFromConfirmToken,
@@ -102,6 +103,10 @@ describe("the confirmation token", () => {
 		expect(leadIdFromConfirmToken(token, `${SECRET}x`)).toBeNull();
 		expect(leadIdFromConfirmToken(`${LEAD}.${"A".repeat(43)}`, SECRET)).toBeNull();
 		expect(leadIdFromConfirmToken("nonsense", SECRET)).toBeNull();
-		expect(leadConfirmUrl(token, undefined)).toBe(`https://alethialabs.io/contact-sales/confirm#token=${encodeURIComponent(token)}`);
+		const page = leadConfirmPage("https://web.example/contact/confirm#old");
+		expect(page).toBe("https://web.example/contact/confirm");
+		expect(page && leadConfirmUrl(token, page)).toBe(`https://web.example/contact/confirm#token=${encodeURIComponent(token)}`);
+		expect(leadConfirmPage(undefined)).toBeNull();
+		expect(leadConfirmPage("http://insecure.example/c")).toBeNull();
 	});
 });

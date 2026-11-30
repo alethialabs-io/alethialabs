@@ -13,6 +13,7 @@
 
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { deploymentMode } from "@/lib/billing/config";
+import { leadConfirmPage } from "@/lib/enterprise-plan/lead-confirm";
 import { createMarketingLead, marketingLeadInput } from "@/lib/enterprise-plan/leads";
 import { sendLeadConfirmation } from "@/lib/enterprise-plan/notice-sender";
 import { contactSalesChallengeSecret, verifyContactSalesChallenge } from "@/lib/enterprise-plan/turnstile";
@@ -37,8 +38,9 @@ export async function POST(req: Request): Promise<Response> {
 	if (deploymentMode() !== "hosted") return intakeAnswer({ error: "not_found" }, 404, undefined);
 	const origin = allowedOrigin(req);
 	if (origin === null) return intakeAnswer({ error: "origin_not_allowed" }, 403, undefined);
+	// Both settings are needed: the challenge's secret, and the marketing page the confirmation link opens.
 	const secret = contactSalesChallengeSecret();
-	if (!secret) return intakeAnswer({ error: "unavailable" }, 503, origin);
+	if (!secret || !leadConfirmPage()) return intakeAnswer({ error: "unavailable" }, 503, origin);
 
 	const ip = trustedClientIp(req.headers);
 	const network = await checkRateLimit(`enterprise-lead:network:${ip ?? "unknown"}`, PER_NETWORK_PER_DAY, DAY_MS);

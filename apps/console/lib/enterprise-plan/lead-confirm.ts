@@ -9,8 +9,9 @@
 // THE LINK CARRIES THE TOKEN IN ITS FRAGMENT (`#token=…`), and confirming is a POST of the token in a
 // JSON body (app/api/enterprise/leads/confirm/route.ts). A fragment never reaches a server, so the token
 // is not written to any access log or Referer header, and a mail scanner that opens every link in an
-// inbox cannot confirm a request: only the page's own POST does. The page belongs to the marketing site,
-// at `ENTERPRISE_LEAD_CONFIRM_URL` (default https://alethialabs.io/contact-sales/confirm).
+// inbox cannot confirm a request: only the page's own POST does. The page belongs to the marketing site
+// (the web repo), at `ENTERPRISE_LEAD_CONFIRM_URL`. There is no default: until that page exists and the
+// setting names it, the public intake answers 503 rather than mail a link to a page that is not there.
 //
 // A link works for {@link LEAD_CONFIRM_DAYS} days from the request; confirming twice is harmless.
 
@@ -19,9 +20,6 @@ import { DAY_MS } from "./constants";
 
 /** How long a confirmation link works. */
 export const LEAD_CONFIRM_DAYS = 7;
-
-/** Where the confirmation link opens when `ENTERPRISE_LEAD_CONFIRM_URL` is unset. */
-export const DEFAULT_LEAD_CONFIRM_URL = "https://alethialabs.io/contact-sales/confirm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -58,8 +56,13 @@ export function confirmLinkUsable(createdAt: Date, now: Date): boolean {
 	return now.getTime() - createdAt.getTime() < LEAD_CONFIRM_DAYS * DAY_MS;
 }
 
-/** The link the confirmation email carries: the marketing site's page, with the token in its fragment. */
-export function leadConfirmUrl(token: string, base: string | undefined = process.env.ENTERPRISE_LEAD_CONFIRM_URL): string {
-	const page = base?.trim() ? base.trim() : DEFAULT_LEAD_CONFIRM_URL;
-	return `${page.split("#")[0]}#token=${encodeURIComponent(token)}`;
+/** The marketing page the confirmation link opens, from `ENTERPRISE_LEAD_CONFIRM_URL`; null when unset or not https. */
+export function leadConfirmPage(raw: string | undefined = process.env.ENTERPRISE_LEAD_CONFIRM_URL): string | null {
+	const page = raw?.trim().split("#")[0];
+	return page?.startsWith("https://") ? page : null;
+}
+
+/** The link the confirmation email carries: the marketing page, with the token in its fragment. */
+export function leadConfirmUrl(token: string, page: string): string {
+	return `${page}#token=${encodeURIComponent(token)}`;
 }

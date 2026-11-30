@@ -37,6 +37,7 @@ import { verifyContactSalesChallenge } from "@/lib/enterprise-plan/turnstile";
 
 const BODY = { email: "jordan@halden.eu", company: "Halden", message: "SSO", turnstileToken: "tok" };
 const original = process.env.TURNSTILE_SECRET_KEY;
+const originalPage = process.env.ENTERPRISE_LEAD_CONFIRM_URL;
 
 /** A POST to `path` from `origin`. */
 function call(path: string, body: unknown, origin: string | null = "https://alethialabs.io"): Request {
@@ -49,9 +50,11 @@ function call(path: string, body: unknown, origin: string | null = "https://alet
 
 beforeEach(() => {
 	process.env.TURNSTILE_SECRET_KEY = "turnstile-secret";
+	process.env.ENTERPRISE_LEAD_CONFIRM_URL = "https://web.example/contact/confirm";
 });
 afterEach(() => {
 	process.env.TURNSTILE_SECRET_KEY = original;
+	process.env.ENTERPRISE_LEAD_CONFIRM_URL = originalPage;
 	vi.clearAllMocks();
 });
 
@@ -73,8 +76,11 @@ describe("POST /api/enterprise/leads", () => {
 		expect(createMarketingLead).not.toHaveBeenCalled();
 	});
 
-	it("records nothing from another site, or with no challenge secret", async () => {
+	it("records nothing from another site, with no challenge secret, or with no confirmation page", async () => {
 		expect((await intake(call("/api/enterprise/leads", BODY, "https://evil.example"))).status).toBe(403);
+		delete process.env.ENTERPRISE_LEAD_CONFIRM_URL;
+		expect((await intake(call("/api/enterprise/leads", BODY))).status).toBe(503);
+		process.env.ENTERPRISE_LEAD_CONFIRM_URL = "https://web.example/contact/confirm";
 		delete process.env.TURNSTILE_SECRET_KEY;
 		expect((await intake(call("/api/enterprise/leads", BODY))).status).toBe(503);
 		expect(createMarketingLead).not.toHaveBeenCalled();

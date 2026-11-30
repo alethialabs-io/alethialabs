@@ -41,7 +41,7 @@ import { enterpriseEvent, member, organization, user } from "@/lib/db/schema";
 import { sendGuardedEmail } from "@/lib/email/guard";
 import { log } from "@/lib/observability/log";
 import type { EnterpriseEventPayload } from "@/types/jsonb.types";
-import { LEAD_CONFIRM_DAYS, leadConfirmDedupeKey, leadConfirmToken, leadConfirmUrl } from "./lead-confirm";
+import { LEAD_CONFIRM_DAYS, leadConfirmDedupeKey, leadConfirmPage, leadConfirmToken, leadConfirmUrl } from "./lead-confirm";
 import { welcomeDedupeKey } from "./records";
 
 /** The outbox kinds this sender delivers. */
@@ -107,16 +107,21 @@ export function welcomeEmail(
 	};
 }
 
-/** The confirmation email for `payload`. */
+/**
+ * The confirmation email for `payload`. Throws while `ENTERPRISE_LEAD_CONFIRM_URL` is unset, so the row
+ * stays undelivered (the intake refuses new requests in that state anyway).
+ */
 export function leadConfirmEmail(
 	payload: Extract<EnterpriseEventPayload, { kind: "lead_confirmation_notice" }>,
 	secret: string,
+	page: string | null = leadConfirmPage(),
 ): RenderedEnterpriseEmail {
+	if (!page) throw new Error("ENTERPRISE_LEAD_CONFIRM_URL is not set");
 	return {
 		subject: enterpriseLeadConfirmSubject,
 		react: EnterpriseLeadConfirmEmail({
 			company: payload.company,
-			confirmUrl: leadConfirmUrl(leadConfirmToken(payload.leadId, secret)),
+			confirmUrl: leadConfirmUrl(leadConfirmToken(payload.leadId, secret), page),
 			validFor: `${LEAD_CONFIRM_DAYS} days`,
 		}),
 	};

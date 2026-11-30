@@ -26,7 +26,7 @@ export function EnterpriseLeadConfirmEmail({ company, confirmUrl, validFor }: En
 	return (
 		<EmailLayout
 			preview="Confirm your email address so we can reply."
-			legal={<>You&apos;re receiving this because this address was entered in the contact form on alethialabs.io. If it wasn&apos;t you, ignore this email: nothing is sent on.</>}
+			legal={<>You&apos;re receiving this because this address was entered in the Alethia contact-sales form. If it wasn&apos;t you, ignore this email: nothing is sent on.</>}
 		>
 			<Text className="a-text-3" style={text.eyebrow}>
 				Contact sales
@@ -50,7 +50,7 @@ export function EnterpriseLeadConfirmEmail({ company, confirmUrl, validFor }: En
 
 EnterpriseLeadConfirmEmail.PreviewProps = {
 	company: "Halden Systems",
-	confirmUrl: "https://alethialabs.io/contact-sales/confirm#token=example",
+	confirmUrl: "https://web.example/contact/confirm#token=example",
 	validFor: "7 days",
 } satisfies EnterpriseLeadConfirmEmailProps;
 
