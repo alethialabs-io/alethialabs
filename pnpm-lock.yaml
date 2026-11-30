@@ -951,6 +951,9 @@ importers:
 
   packages/legal:
     dependencies:
+      '@repo/plan-catalog':
+        specifier: workspace:*
+        version: link:../plan-catalog
       '@repo/privacy':
         specifier: workspace:*
         version: link:../privacy
