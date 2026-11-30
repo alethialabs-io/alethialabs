@@ -535,9 +535,10 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 		// over its own one-shot channel, sealed to the client's key; never execution_metadata.
 		execErr = w.executeMintKubeconfig(ctx, job, provider, claim.CloudIdentity, stdoutLogger, stderrLogger)
 	case types.JobTypeDesignFile:
-		// The design file job (git wave, seam GIT-S1) is declared ahead of its executor (GIT-G4). Until
-		// that lands it fails closed by name; the console enqueues none and grants its claim nothing.
-		execErr = fmt.Errorf("job type %s has no executor in this runner yet", job.JobType)
+		// Render or plan an alethia.yaml from the reads frozen into the snapshot at enqueue (#6877) — see
+		// design_file.go. No cloud identity and no connector credential: its claim grants only its own
+		// bundle, when the snapshot references one.
+		execErr = w.executeDesignFile(ctx, job, claim.DesignFileBundle, stdoutLogger, stderrLogger)
 	default:
 		execErr = fmt.Errorf("unknown job type: %s", job.JobType)
 	}

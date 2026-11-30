@@ -168,7 +168,7 @@ replacement plugin, `FOSS_ONLY`).
   types (`ee/src/index.ts:19-21`).
 - **C3 — the community image must build without `ee/`.** It runs `RUN rm -rf ee`,
   `ALETHIA_EDITION=community` and `--filter console...` (`apps/console/Dockerfile.community:14-16`).
-  `scripts/check-open-core-boundary.mjs:78-90` asserts those three **strings**. The real proof is the
+  `scripts/check-open-core-boundary.mjs:94-106` asserts those three **strings**. The real proof is the
   `build-console` job that builds the image (`.github/workflows/ci.yml:5351`), which runs in the
   queue's batch lane.
 - **C4 — Next.js routes are files under `apps/console/app/`.** A page or endpoint provided by `ee/`
@@ -322,8 +322,8 @@ Three corollaries settle the edge cases:
 ## 5. Enforcement: what a guard can and cannot see
 
 - **G1, existing: no core import of `@alethia/ee`.**
-  - What it does: `scripts/check-open-core-boundary.mjs:50-76` scans all tracked files except
-    `.md`/`.mdx`. `apps/console/scripts/check-ee-boundary.mjs:13` scans only
+  - What it does: `scripts/check-open-core-boundary.mjs:62-92` scans all tracked files except
+    `.md`/`.mdx`. `apps/console/scripts/lib/ee-boundary.mjs:14` (run by `check-ee-boundary.mjs`) scans only
     `app`/`lib`/`components`/`hooks`.
   - Blind to: logic **copied** out of `ee/`, and untracked files (`OPEN_CORE_BOUNDARY_DECISION.md:51-57`).
 - **G2, new: a placement ledger.** Proposed file:
@@ -357,7 +357,7 @@ Three corollaries settle the edge cases:
     a Better Auth migrator.
 - **G6, existing: the community image build** (`ci.yml:5351`).
   - What it does: proves that the image *builds* without `ee/`. This is stronger than the string
-    check at `check-open-core-boundary.mjs:78-90`.
+    check at `check-open-core-boundary.mjs:94-106`.
   - Blind to: commercial code *outside* `ee/`, which would build in. G4 covers that.
   - It runs only when console paths change, and only in the batch lane.
 - **G7, a test rather than a guard: port gates.**
