@@ -320,7 +320,8 @@ export function TalkToSalesButton({
 			<Button type="button" variant={variant} size={size} className={className} onClick={() => setOpen(true)}>
 				{children}
 			</Button>
-			<TalkToSalesSheet open={open} onOpenChange={setOpen} />
+			{/* Mounted only once asked for: a button in a panel that never opens it reads nothing. */}
+			{open ? <TalkToSalesSheet open={open} onOpenChange={setOpen} /> : null}
 		</>
 	);
 }

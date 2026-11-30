@@ -75,13 +75,13 @@ describe("the welcome email", () => {
 		expect(await sendActivationWelcome(ACT, deps(send), NOW)).toBe("sent");
 		expect(send.mock.calls.map(([to]) => to)).toEqual(["owner@halden.eu", "cofounder@halden.eu"]);
 		const [, email] = send.mock.calls[0] ?? [];
-		expect(email?.subject).toBe("Alethia Enterprise is on for Halden Systems");
+		expect(email?.subject).toBe("Enterprise is on for Halden Systems");
 		if (!email) throw new Error("no email was sent");
 		const html = await render(email.react);
-		expect(html).toContain("until <strong>1 Dec 2027</strong>");
-		expect(html).toContain("25<!-- --> seats");
+		expect(html).toContain("1 Dec 2027");
+		expect(html).toContain(">25</td>");
 		expect(html).toContain("mailto:dana@alethialabs.io");
-		expect(html).toContain("https://console.test/halden");
+		expect(html).toContain("https://console.test/halden/~/settings/billing");
 		for (const line of enterpriseUnlocks()) expect(html).toContain(line.replace(/&/g, "&amp;"));
 
 		// Stamped: the fake keeps the delivered row, so remove it from what an undelivered read sees.
