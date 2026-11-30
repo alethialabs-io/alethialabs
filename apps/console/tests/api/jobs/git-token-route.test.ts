@@ -35,6 +35,11 @@ vi.mock("@/lib/observability/log", () => {
 	return { log: l };
 });
 
+const installationTokenForJob = vi.fn();
+vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({
+	installationTokenForJob: (orgId: string, repoUrl: string) => installationTokenForJob(orgId, repoUrl),
+}));
+
 vi.mock("@/lib/config/auth", () => ({
 	getGitlabBaseUrl: () => "https://code.acme.example",
 }));
@@ -98,6 +103,7 @@ beforeEach(() => {
 	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
 	resolveAccountId.mockResolvedValue("account-1");
 	getAccessToken.mockResolvedValue({ accessToken: TOKEN });
+	installationTokenForJob.mockResolvedValue({ kind: "not_installed" });
 });
 
 describe("POST /api/jobs/[id]/git-token", () => {
@@ -446,5 +452,60 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		expect(await res.json()).toEqual({ token: null });
 		expect(resolveAccountId).not.toHaveBeenCalled();
 		expect(getAccessToken).not.toHaveBeenCalled();
+	});
+
+	describe("a repo a GitHub App installation of the job's org lists (GIT-G4)", () => {
+		const INSTALLATION_TOKEN = "CANARY-installation-token-77ab";
+
+		/** Seeds a DEPLOY job of org-1 whose apps repo is `appsRepo`. */
+		function seedOrgJob(appsRepo: string) {
+			seed(appsRepo);
+			rowsByTable.set(jobs, [
+				{ user_id: "user-1", org_id: "org-1", project_id: "proj-1", runner_id: RUNNER, job_type: "DEPLOY", config_snapshot: {} },
+			]);
+		}
+
+		it("answers with the installation token and never asks for the owner's OAuth token", async () => {
+			installationTokenForJob.mockResolvedValue({ kind: "token", token: INSTALLATION_TOKEN });
+			seedOrgJob("https://github.com/acme/apps");
+			const res = await post("https://github.com/acme/apps");
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ token: INSTALLATION_TOKEN, provider: "github", source: "installation" });
+			expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
+			expect(resolveAccountId).not.toHaveBeenCalled();
+			expect(getAccessToken).not.toHaveBeenCalled();
+		});
+
+		it("refuses rather than falling back to the user token when the App covers the repo but minted nothing", async () => {
+			installationTokenForJob.mockResolvedValue({ kind: "failed", reason: "unavailable", message: "GitHub 503" });
+			seedOrgJob("https://github.com/acme/apps");
+			const res = await post("https://github.com/acme/apps");
+			expect(res.status).toBe(502);
+			const body = await res.text();
+			expect(body).not.toContain(TOKEN);
+			expect(JSON.parse(body)).toMatchObject({ code: "git_installation_token_failed", reason: "unavailable" });
+			expect(getAccessToken).not.toHaveBeenCalled();
+		});
+
+		it("falls back to the owner's OAuth token for a repo no installation lists", async () => {
+			seedOrgJob("https://github.com/acme/apps");
+			const res = await post("https://github.com/acme/apps");
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ token: TOKEN, provider: "github" });
+			expect(installationTokenForJob).toHaveBeenCalledOnce();
+		});
+
+		it("never consults installations for a repo that is not on github.com", async () => {
+			seedOrgJob("https://bitbucket.org/acme/apps");
+			const res = await post("https://bitbucket.org/acme/apps");
+			expect(res.status).toBe(200);
+			expect(installationTokenForJob).not.toHaveBeenCalled();
+		});
+
+		it("never consults installations for a job with no org", async () => {
+			seed("https://github.com/acme/apps");
+			await post("https://github.com/acme/apps");
+			expect(installationTokenForJob).not.toHaveBeenCalled();
+		});
 	});
 });

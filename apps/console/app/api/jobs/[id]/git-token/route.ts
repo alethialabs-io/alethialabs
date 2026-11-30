@@ -18,6 +18,7 @@ import {
 } from "@/lib/git/provider-host";
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import { log } from "@/lib/observability/log";
+import { installationTokenForJob } from "./installation-token";
 
 /**
  * The refusal body for a repo URL the resolver could not tie to a configured git provider. The runner
@@ -206,9 +207,11 @@ function flatRepo(snapshot: Record<string, unknown>): string {
 }
 
 /**
- * Returns the git provider token for the user who owns a job, minted for one repo of that job, as
- * `{ token, provider }`: `provider` is the git provider the repo's host resolved to, which the
- * runner's git client needs to pick the username it sends with the token.
+ * Returns a git token for one repo of a job, as `{ token, provider }`: `provider` is the git provider
+ * the repo's host resolved to, which the runner's git client needs to pick the username it sends with
+ * the token. A github.com repo that a GitHub App installation bound to the job's org lists gets an
+ * installation token for that repo alone (`source: "installation"`); any other repo gets the job
+ * owner's OAuth token from their linked account.
  */
 export async function POST(
 	req: Request,
@@ -226,6 +229,7 @@ export async function POST(
 		const [job] = await db
 			.select({
 				user_id: jobs.user_id,
+				org_id: jobs.org_id,
 				job_type: jobs.job_type,
 				project_id: jobs.project_id,
 				runner_id: jobs.runner_id,
@@ -355,6 +359,34 @@ export async function POST(
 			return unknownProviderResponse(resolved);
 		}
 		const gitProvider = resolved.provider;
+
+		// A github.com repository that a GitHub App installation bound to the job's org lists gets an
+		// installation token for that one repository, never the owner's OAuth token (GIT-G4, spec
+		// §4.5). When the App covers the repository but no token can be minted, the job gets an error,
+		// not a fallback to the user token. A repository no installation lists falls through to the
+		// OAuth link below, unchanged.
+		if (gitProvider === "github" && job.org_id) {
+			const installed = await installationTokenForJob(job.org_id, repoUrl);
+			if (installed.kind === "token") {
+				return NextResponse.json({ token: installed.token, provider: gitProvider, source: "installation" });
+			}
+			if (installed.kind === "failed") {
+				log.warn("git-token: the GitHub App covers this repository but minted no token", {
+					job_id: jobId,
+					org_id: job.org_id,
+					reason: installed.reason,
+					message: installed.message,
+				});
+				return NextResponse.json(
+					{
+						error: "The Alethia GitHub App is installed on this repository but GitHub issued no token for it; no git token was issued.",
+						code: "git_installation_token_failed",
+						reason: installed.reason,
+					},
+					{ status: 502 },
+				);
+			}
+		}
 
 		// Better Auth returns a fresh (auto-refreshed) token from the owner's linked `account`,
 		// keyed by the job owner's userId — this is a server-to-server call with no user session.
