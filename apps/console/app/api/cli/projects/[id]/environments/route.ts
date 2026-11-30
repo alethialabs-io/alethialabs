@@ -5,10 +5,13 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import {
+	ENVIRONMENTS_LIST,
+	listCliEnvironmentsPage,
+	toEnvironmentWire,
+} from "@/lib/cli/project-reads";
+import {
 	type CursorScope,
 	MAX_PAGE_SIZE,
-	cursorKey,
-	paginate,
 	parsePageOpts,
 } from "@/lib/cli/paging";
 import { getServiceDb } from "@/lib/db";
@@ -22,8 +25,6 @@ import {
 import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
 import { effectivePlacementNamespace } from "@/lib/validations/placement-namespace";
 import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
-
-const ENVIRONMENTS_LIST = "project-environments";
 
 /** A Fabric in this project, by name. `(project_id, name)` is unique, so at most one. */
 async function findFabricByName(
@@ -69,29 +70,6 @@ async function findDefaultFabric(
 	return earliest?.id ?? null;
 }
 
-/** Maps an environment row to its CLI wire shape.
- *
- * `fabricName` is passed in rather than read off the row, because the row carries only
- * `fabric_id` and a uuid does not communicate the thing worth seeing: that five environments
- * share ONE Fabric. Callers resolve the name (GET joins, POST looks up the one it just placed). */
-function toEnvironmentWire(
-	row: typeof projectEnvironments.$inferSelect,
-	fabricName: string | null,
-) {
-	return {
-		id: row.id,
-		name: row.name,
-		stage: row.stage,
-		status: row.status,
-		is_default: row.is_default,
-		region: row.region,
-		placement_mode: row.placement_mode,
-		namespace: row.namespace,
-		fabric: fabricName,
-		lifecycle: row.lifecycle,
-	};
-}
-
 /** Lists a project's environments (default first, then by creation). */
 export async function GET(
 	req: Request,
@@ -120,39 +98,10 @@ export async function GET(
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
 
-		// LEFT join: a `dedicated` environment whose Fabric has not been created yet, and any
-		// environment placed on none, must still appear. An inner join would silently drop rows
-		// from a list whose job is to account for every tier.
-		const db = getServiceDb();
-		const { items, page } = await paginate({
-			db,
-			table: projectEnvironments,
-			createdAt: projectEnvironments.created_at,
-			id: projectEnvironments.id,
-			scope: [eq(projectEnvironments.project_id, project.id)],
-			cursor: cursorScope,
-			opts,
-			rows: (query) =>
-				db
-					.select({
-						environment: projectEnvironments,
-						fabricName: projectFabrics.name,
-						cursor_key: cursorKey(projectEnvironments.created_at),
-					})
-					.from(projectEnvironments)
-					.leftJoin(projectFabrics, eq(projectEnvironments.fabric_id, projectFabrics.id))
-					.where(query.where)
-					.orderBy(desc(projectEnvironments.is_default), ...query.orderBy)
-					.limit(query.limit),
-			positionOf: (row) => ({ createdAt: row.cursor_key, id: row.environment.id }),
-		});
-
-		return cliJson(cliEnvironmentsResponse, {
-			environments: items.map(({ cursor_key: _cursor, ...r }) =>
-				toEnvironmentWire(r.environment, r.fabricName),
-			),
-			page,
-		});
+		return cliJson(
+			cliEnvironmentsResponse,
+			await listCliEnvironmentsPage({ orgId: actor.orgId, projectId: project.id }, opts),
+		);
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });

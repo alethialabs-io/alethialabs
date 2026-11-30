@@ -4,11 +4,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { providerConfigKeys } from "@/lib/cli/provider-config-keys";
 import { settableProviderConfigKnobs } from "@/lib/cli/provider-config-knobs";
 import {
   PROVIDER_CONFIG_KEYS_FILE,
   REGENERATE_COMMAND,
-  providerConfigKeys,
 } from "../../../scripts/gen-provider-config-keys";
 
 // apps/cli/cmd/provider_config_keys.json is the allow-list `alethia export` writes provider_config

@@ -105,6 +105,11 @@ type ClaimResponse struct {
 	Job                  *Job                  `json:"job"`
 	CloudIdentity        *CloudIdentity        `json:"cloud_identity"`
 	ConnectorCredentials []ConnectorCredential `json:"connector_credentials"`
+	// DesignFileBundle is a DESIGN_FILE job's frozen inputs when its snapshot references them by
+	// `{ ref, sha256 }` instead of carrying them inline (apps/console/lib/runners/claim-grants.ts,
+	// `designFileBundle`). Base64 on the wire; checked against the snapshot's sha256 before use
+	// (design_file.go). Absent for every other job.
+	DesignFileBundle []byte `json:"design_file_bundle,omitempty"`
 }
 
 func NewRunnerAPIClient(baseURL, runnerID, runnerToken string) *RunnerAPIClient {
