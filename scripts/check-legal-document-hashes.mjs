@@ -25,7 +25,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,6 +61,7 @@ function readDeclaredDocuments() {
 			version: field("version"),
 			contentHash: field("contentHash"),
 			source: field("source"),
+			path: field("path"),
 		});
 	}
 	return { src, docs };
@@ -98,6 +99,31 @@ for (const doc of docs) {
 	}
 	if (actual !== doc.contentHash) {
 		stale.push({ ...doc, actual });
+	}
+}
+
+/**
+ * The marketing app's copies of the sealed pages, until #7969 deletes that app.
+ *
+ * The sealed source moved to packages/legal/src/pages/ (`source` above), byte for byte. The marketing
+ * app is frozen (scripts/check-public-surface.mjs, class `marketing-site`): a PR may delete its files
+ * but not change them, so it could not be rewritten to render from the package and still carries the
+ * same bytes at the page's old path. The freeze already stops those copies changing; this states the
+ * stronger fact it implies — that each one IS the sealed text — so the two cannot be told apart until
+ * the copy is deleted. A copy that is gone is not an error: deleting the app is the plan.
+ */
+const FROZEN_COPIES_DIR = "apps/marketing/app";
+for (const doc of docs) {
+	if (!doc.path || !doc.contentHash) continue;
+	const copy = `${FROZEN_COPIES_DIR}${doc.path}/page.tsx`;
+	if (copy === doc.source || !existsSync(join(ROOT, copy))) continue;
+	const actual = sha256(join(ROOT, copy));
+	if (actual !== doc.contentHash) {
+		problems.push(
+			`${doc.id}: ${copy} is a frozen copy of the sealed ${doc.source}, and its bytes differ ` +
+				`(sealed ${doc.contentHash}, copy ${actual}). Change the text in ${doc.source} only; ` +
+				`the copy is deleted with the marketing app (#7969), never edited.`,
+		);
 	}
 }
 
