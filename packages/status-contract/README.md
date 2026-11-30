@@ -14,3 +14,5 @@ import { assertDatabase, FORCED_REFRESH_MS, type Summary } from "@alethialabs/st
 ```
 
 The console's tests run the real `/api/health` route through these assertions, so the route and the page cannot drift apart. Nothing here does I/O or uses Cloudflare or Node APIs.
+
+Published from this repository's release workflow by npm trusted publishing (OIDC), with provenance.
