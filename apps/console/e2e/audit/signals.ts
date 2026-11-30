@@ -24,7 +24,7 @@ import { attachPerf, type PerfCollector, type PerfRecord } from "../helpers/perf
 /**
  * The two paints R5 scores. BOTH, every route, every run (#4195).
  *
- * `app/layout.tsx` sets `defaultTheme="system" enableSystem`, and Playwright's default
+ * `app/layout.tsx` once set `defaultTheme="system"` (it is `light` now), and Playwright's default
  * `colorScheme` is `light` — so until this existed every R5 verdict the audit had ever emitted was a
  * light-mode verdict published as THE verdict. R5 is declared never-N/A, which made the dark half a
  * WITHHELD MEASUREMENT: a number that covered one theme with nothing to say so. The arithmetic
@@ -49,7 +49,7 @@ export interface ThemeApplied {
 	htmlClass: string;
 	/** `getComputedStyle(body).backgroundColor` — the paint, not the class name. */
 	background: string;
-	/** next-themes' stored preference; anything but `system`/absent explains a theme that will not follow the OS. */
+	/** next-themes' stored preference after the apply; it should equal the theme asked for, where storage is allowed. */
 	storedPreference: string | null;
 }
 
@@ -76,25 +76,37 @@ async function readPaint(page: Page): Promise<Omit<ThemeApplied, "theme" | "appl
 }
 
 /**
- * Ask the page for `theme` the way the operating system would, and wait until it has answered.
+ * Ask the page for `theme` the way a person would, and wait until it has answered.
  *
- * `emulateMedia({ colorScheme })` flips `prefers-color-scheme`; next-themes (`attribute="class"`,
- * `enableSystem`) listens to that media query and toggles `dark` on `<html>`. Nothing is written
- * to storage and no toggle is clicked — this is the exact path a person on a dark-mode OS takes.
+ * TWO signals, because the console no longer follows the OS by default. `app/layout.tsx` is on
+ * `defaultTheme="light"` (ruling 2026-11-30), so flipping `prefers-color-scheme` alone leaves a
+ * visitor with no stored choice in light, and the dark column would be the light one measured twice.
+ * So this does what the account-menu toggle does: it writes next-themes' `theme` key and raises the
+ * `storage` event next-themes listens for (next-themes 0.4: `key === "theme"` → `setTheme(newValue)`).
+ * It still emulates the media query as well, so `color-scheme`-driven UA paint matches, and so a page
+ * that follows only the OS (the self-test fixtures) answers too. A page where storage is refused
+ * (`about:blank`) skips the write; the media query is then the only signal.
  *
- * It RETURNS whether the theme applied rather than assuming it. A broken listener, a persona whose
- * stored preference pins one theme, or a provider that stopped honouring `system` would otherwise
- * produce a dark column that is really the light one measured twice — the failure #4195 names.
+ * It RETURNS whether the theme applied rather than assuming it. A broken listener or a provider that
+ * stopped honouring the stored choice would otherwise produce a dark column that is really the light
+ * one measured twice — the failure #4195 names.
  *
- * The wait is `page.waitForFunction`, which this audit already uses for exactly this shape
- * (`error-state.ts`): it polls IN-PAGE on rAF rather than costing a CDP round trip per tick. The
- * hand-rolled 100 ms loop it replaces re-read `getComputedStyle(body)` on every tick though only
- * the class was being awaited — up to 30 evaluates per apply, and a full 3 s ceiling twice on any
- * page that does not follow the media query, for a class next-themes toggles synchronously in its
- * `change` listener.
+ * The wait is `page.waitForFunction`, which polls IN-PAGE on rAF rather than costing a CDP round
+ * trip per tick.
  */
 export async function applyTheme(page: Page, theme: A11yTheme, timeoutMs = 3_000): Promise<ThemeApplied> {
 	await page.emulateMedia({ colorScheme: theme });
+	await page.evaluate((value) => {
+		try {
+			const previous = localStorage.getItem("theme");
+			localStorage.setItem("theme", value);
+			window.dispatchEvent(
+				new StorageEvent("storage", { key: "theme", oldValue: previous, newValue: value, storageArea: localStorage }),
+			);
+		} catch {
+			// Storage refused (an opaque origin): the emulated media query is the only signal.
+		}
+	}, theme);
 	const wantDark = theme === "dark";
 	let applied = true;
 	try {
