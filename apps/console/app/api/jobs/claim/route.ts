@@ -21,6 +21,7 @@ import {
 	snapshotWithRunnerToken,
 } from "@/lib/runners/lifecycle-token";
 import { verifySnapshot } from "@/lib/runners/snapshot-sig";
+import { designFileBundleForClaim } from "@/lib/storage/design-file-bundle";
 import { recordJobFailed } from "@/lib/jobs/job-failed";
 import { log } from "@/lib/observability/log";
 import {
@@ -383,10 +384,31 @@ export async function POST(req: Request) {
 			}
 		}
 
+		// A DESIGN_FILE job whose frozen inputs were too large to sit inline gets them here, from the
+		// object store (lib/storage/design-file-bundle.ts). The runner checks them against the sha256
+		// in the signed snapshot before use. A bundle the store does not hold fails the job now, with
+		// that reason, rather than handing over a job that cannot start.
+		let design_file_bundle: string | null = null;
+		if (grant.designFileBundle) {
+			try {
+				design_file_bundle = await designFileBundleForClaim(job.config_snapshot);
+			} catch (bundleErr) {
+				const reason = `Design file bundle handoff failed: ${bundleErr instanceof Error ? bundleErr.message : "unreadable"}`;
+				claimLog(job.id).error("Design file bundle handoff failed", { err: bundleErr });
+				await db
+					.update(jobs)
+					.set({ status: "FAILED", error_message: reason, completed_at: new Date() })
+					.where(eq(jobs.id, job.id));
+				await recordJobFailed(db, job.id, job, reason, claimLog(job.id));
+				return NextResponse.json({ error: reason }, { status: 409 });
+			}
+		}
+
 		return NextResponse.json({
 			job: servedJob,
 			cloud_identity,
 			connector_credentials,
+			...(design_file_bundle === null ? {} : { design_file_bundle }),
 		});
 	} catch (err) {
 		log.error("Claim error", { component: "job-claim", err });

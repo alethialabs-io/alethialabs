@@ -43,6 +43,14 @@ export interface ClaimGrant {
 	 * receive `claim.ConnectorCredentials`: PLAN, DEPLOY, DESTROY and CHART_SCAN.
 	 */
 	readonly connectorCredentials: boolean;
+	/**
+	 * The design file bundle (#6877): the frozen export inputs a DESIGN_FILE snapshot references by
+	 * `{ ref, sha256 }` when they were too large to sit inline (lib/storage/design-file-bundle.ts).
+	 * Not a secret — the reads are the CLI's, and the CLI's wire leaves secret values out — but it is
+	 * a tenant's project, so it rides only with the job that references it. The runner reads it as
+	 * `claim.DesignFileBundle` and checks it against the snapshot's sha256 before use.
+	 */
+	readonly designFileBundle: boolean;
 }
 
 /** Nothing beyond the job row. What an unknown job type receives. */
@@ -50,6 +58,7 @@ export const NO_GRANT: ClaimGrant = {
 	cloudIdentity: false,
 	objectStorageKeys: false,
 	connectorCredentials: false,
+	designFileBundle: false,
 };
 
 /** The full grant the IaC jobs (tofu against the project's clouds and connectors) receive. */
@@ -57,6 +66,7 @@ const IAC: ClaimGrant = {
 	cloudIdentity: true,
 	objectStorageKeys: true,
 	connectorCredentials: true,
+	designFileBundle: false,
 };
 
 /**
@@ -69,6 +79,7 @@ const CLOUD_ONLY: ClaimGrant = {
 	cloudIdentity: true,
 	objectStorageKeys: true,
 	connectorCredentials: false,
+	designFileBundle: false,
 };
 
 /**
@@ -103,11 +114,18 @@ export const CLAIM_GRANTS = {
 		cloudIdentity: true,
 		objectStorageKeys: false,
 		connectorCredentials: false,
+		designFileBundle: false,
 	},
-	// The design file job (git wave, seam GIT-S1) is declared ahead of its executor: the runner refuses
-	// it by name and nothing enqueues it, so it is granted nothing. The unit that gives it an executor
-	// (GIT-G4) writes this row from what that executor reads.
-	DESIGN_FILE: NO_GRANT,
+	// executeDesignFile(ctx, job, claim.DesignFileBundle, …) — design_file.go. It renders or plans a
+	// design file from the reads frozen into its snapshot at enqueue (lib/jobs/design-file-snapshot.ts),
+	// so it runs against no cloud and no connector: no identity, no keys, no connector credential. Its
+	// one grant is its own bundle, when the snapshot references one instead of carrying it inline.
+	DESIGN_FILE: {
+		cloudIdentity: false,
+		objectStorageKeys: false,
+		connectorCredentials: false,
+		designFileBundle: true,
+	},
 } satisfies { readonly [K in ProvisionJobType]: ClaimGrant };
 
 /**
