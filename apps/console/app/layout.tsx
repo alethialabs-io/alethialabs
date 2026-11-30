@@ -51,25 +51,14 @@ export default function RootLayout({
 				{/* `enableSystem` must stay on: the account menu offers a System option,
 				    and with it off picking that option silently did nothing.
 
-				    The default is `system`, matching apps/marketing and apps/blog. It used
-				    to be `light` while those two followed the OS, so the theme flipped the
-				    moment a visitor crossed from the site into the login page — the same
-				    seam, in the other direction, that the marketing/blog mismatch created.
-				    Only the DEFAULT moves: the account-menu toggle still pins a choice, and
-				    anyone who already made one keeps it, because localStorage wins.
-
-				    THE SCOPE IS THE WHOLE CONSOLE, DELIBERATELY (#2694). This is the app's only
-				    ThemeProvider — it is the root layout, so it governs `/[org]/…` exactly as much
-				    as the login page, and the marketing-seam argument above motivates only the
-				    latter. Following the OS everywhere is the intended product behaviour, and a
-				    first-time user on a dark-mode OS is meant to land in a dark console.
-
-				    That RETIRES an explicit promise. The comment this replaced said "the default
-				    stays `light` so a first load is unchanged", which was a deliberate guarantee and
-				    is now consciously withdrawn — recorded here rather than left to be rediscovered
-				    from the diff, because a scope that only the git history knows is a scope nobody
-				    can review. */}
-				<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+				    The default is `light`, for the whole console and matching apps/marketing,
+				    apps/blog and the docs (maintainer ruling 2026-11-30: light by default
+				    everywhere). It used to be `system`, so a first-time visitor on a dark-mode
+				    OS landed in a dark console. Only the DEFAULT is light: the account-menu
+				    toggle still pins Light, Dark or System, and anyone who already chose keeps
+				    it, because localStorage wins. Keep the four surfaces on one default, or the
+				    theme flips the moment a visitor crosses from the site into the login page. */}
+				<ThemeProvider attribute="class" defaultTheme="light" enableSystem>
 					<Providers>{children}</Providers>
 					{/* Bottom-center keeps toasts clear of the bottom-right floating chrome (setup
 					    guide card + assistant button) without a brittle fixed offset. Sonner already
