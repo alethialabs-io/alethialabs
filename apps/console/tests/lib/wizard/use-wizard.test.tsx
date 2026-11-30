@@ -83,7 +83,9 @@ function useHarness<V extends FieldValues, TOut>(
 		viewerId: around.viewerId,
 		now: () => around.now,
 	});
-	return { wizard, search };
+	/** Browser Back or Forward: the address bar becomes `to` without the engine asking. */
+	const travel = (to: string) => setSearch(to);
+	return { wizard, search, travel };
 }
 
 /** Mounts a wizard and waits until it is ready. */
@@ -108,6 +110,9 @@ async function mount<V extends FieldValues, TOut>(
 		onSubmit,
 		wizard: () => view.result.current.wizard,
 		search: () => view.result.current.search,
+		travel: (to: string) => {
+			act(() => view.result.current.travel(to));
+		},
 	};
 }
 
@@ -221,6 +226,28 @@ describe("the step on screen follows the URL", () => {
 		const { wizard, calls } = await mountPool(FILLED, { search: "step=nowhere" });
 		expect(wizard().current.id).toBe("cloud");
 		expect(calls).toEqual([{ via: "replace", patch: { step: "cloud" } }]);
+	});
+
+	it("Back to the step-less entry it opened on shows the first step, not the last one moved to", async () => {
+		const { wizard, calls, travel } = await mountPool(FILLED);
+		await act(async () => {
+			await wizard().next();
+		});
+		expect(wizard().current.id).toBe("placement");
+		travel("");
+		expect(wizard().current.id).toBe("cloud");
+		expect(wizard().stepNumber).toBe(1);
+		expect(calls).toEqual([{ via: "push", patch: { step: "placement" } }]);
+	});
+
+	it("resumes a restored draft's step once, then Back to a step-less URL shows the first step", async () => {
+		writeDraft({ id: "example-pool", viewerId: VIEWER, scope: SCOPE }, draftOfPool(), FILLED, "capacity", NOW);
+		const { wizard, calls, travel } = await mountPool();
+		expect(wizard().current.id).toBe("capacity");
+		expect(calls).toEqual([{ via: "replace", patch: { step: "capacity" } }]);
+		travel("");
+		expect(wizard().current.id).toBe("cloud");
+		expect(calls).toHaveLength(1);
 	});
 
 	it("is the last step on the last step", async () => {
