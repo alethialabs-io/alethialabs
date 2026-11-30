@@ -1,5 +1,11 @@
 # @repo/status-contract
 
+## 0.1.1
+
+### Patch Changes
+
+- 9a49bea: The README says how the package is published.
+
 ## 0.1.0
 
 ### Minor Changes
