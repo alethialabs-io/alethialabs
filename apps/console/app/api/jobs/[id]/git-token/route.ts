@@ -9,6 +9,7 @@ import { getServiceDb } from "@/lib/db";
 import { compareChartVersions } from "@/lib/addons/update-notice";
 import { type ProvisionJobType, jobs, projectAddons, projectRepositories, runners } from "@/lib/db/schema";
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
+import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import {
 	type GitProviderRefused,
 	portMismatchMessage,
@@ -386,6 +387,16 @@ export async function POST(
 					{ status: 502 },
 				);
 			}
+		}
+		// A github.com repository no installation lists is read with the owner's OAuth token only
+		// while the fallback lasts (#7011, lib/git/github-app/oauth-fallback.ts). Without it the
+		// runner clones anonymously, which still reaches a public repository.
+		if (gitProvider === "github" && !githubOAuthRepoFallbackEnabled()) {
+			log.warn("git-token: no GitHub App installation lists this repository; no token issued", {
+				job_id: jobId,
+				org_id: job.org_id ?? undefined,
+			});
+			return NextResponse.json({ token: null });
 		}
 
 		// Better Auth returns a fresh (auto-refreshed) token from the owner's linked `account`,
