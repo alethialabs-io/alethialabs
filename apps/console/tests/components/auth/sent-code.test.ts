@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	clearSentCode,
 	readSentCode,
+	RESEND_COOLDOWNS_S,
+	resendCooldownLeft,
 	SENT_CODE_KEY,
 	SENT_CODE_TTL_MS,
 	writeSentCode,
@@ -68,5 +70,33 @@ describe("the sent-code record", () => {
 		});
 		writeSentCode("login", "ada@example.com", "code", NOW);
 		expect(readSentCode("login", "ada@example.com", NOW)).toMatchObject({ route: "code" });
+	});
+});
+
+describe("the Resend wait (#8271)", () => {
+	it("keeps how many resends led to the send, and reads an older record as a first send", () => {
+		writeSentCode("login", "ada@example.com", "code", NOW, 2);
+		expect(readSentCode("login", "ada@example.com", NOW)).toMatchObject({ resends: 2 });
+		sessionStorage.setItem(
+			SENT_CODE_KEY,
+			JSON.stringify({ mode: "login", email: "ada@example.com", route: "code", sentAt: NOW }),
+		);
+		expect(readSentCode("login", "ada@example.com", NOW)).toMatchObject({ resends: 0 });
+	});
+
+	it("counts down from the send time, rounding up, and opens at zero", () => {
+		const record = { sentAt: NOW, resends: 0 };
+		expect(resendCooldownLeft(record, NOW)).toBe(30);
+		expect(resendCooldownLeft(record, NOW + 10_000)).toBe(20);
+		expect(resendCooldownLeft(record, NOW + 29_001)).toBe(1);
+		expect(resendCooldownLeft(record, NOW + 30_000)).toBe(0);
+		expect(resendCooldownLeft(record, NOW + 120_000)).toBe(0);
+	});
+
+	it("escalates with each resend, and the last wait repeats", () => {
+		expect(RESEND_COOLDOWNS_S.map((_, resends) => resendCooldownLeft({ sentAt: NOW, resends }, NOW))).toEqual([
+			30, 60, 120, 300,
+		]);
+		expect(resendCooldownLeft({ sentAt: NOW, resends: 9 }, NOW)).toBe(300);
 	});
 });
