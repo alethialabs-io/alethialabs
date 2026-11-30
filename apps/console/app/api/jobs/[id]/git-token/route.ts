@@ -394,7 +394,7 @@ export async function POST(
 		if (gitProvider === "github" && !githubOAuthRepoFallbackEnabled()) {
 			log.warn("git-token: no GitHub App installation lists this repository; no token issued", {
 				job_id: jobId,
-				org_id: job.org_id,
+				org_id: job.org_id ?? undefined,
 			});
 			return NextResponse.json({ token: null });
 		}
