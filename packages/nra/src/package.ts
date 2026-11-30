@@ -13,7 +13,7 @@
 // different font subset in another process).
 
 import { buildNraFiles, type DeklarCells, type NraFiles } from "./files";
-import type { NraInput, SalesFile } from "./input";
+import { isPlaceholderSubmitter, type NraInput, type SalesFile } from "./input";
 import { buildNraMonth, type NraMonth } from "./month";
 import { type ProtocolRenderer, protocolLayout, protocolText } from "./protocol";
 import { NraError } from "./record";
@@ -34,7 +34,9 @@ export type NraPackage =
 /**
  * The package for `sales` and `input`. Refuses — returns problems and no files — when the month
  * cannot be built (month.ts) or a value does not fit its field (record.ts): a partial package is
- * never written. `render` makes each protocol's document; null writes the .txt copies only.
+ * never written. `render` makes each protocol's document; null writes the .txt copies only. Outside
+ * a demo run it also refuses a sample submitter ("Примерен Подател") in DEKLAR 00-04: a file meant
+ * for the NRA must name the person who actually files.
  */
 export async function buildNraPackage(
 	sales: SalesFile,
@@ -42,6 +44,9 @@ export async function buildNraPackage(
 	render: ProtocolRenderer | null,
 	options: { demo: boolean } = { demo: false },
 ): Promise<NraPackage> {
+	if (!options.demo && isPlaceholderSubmitter(input.filer.submitter)) {
+		return { ok: false, problems: [`filer.submitter "${input.filer.submitter}" is a sample name; DEKLAR 00-04 must be the ЕГН and name of the person who files ("<ЕГН>/<Име>"), or pass --demo`] };
+	}
 	const built = buildNraMonth({ sales, input });
 	if (!built.ok) return built;
 	const month = built.month;

@@ -9,7 +9,8 @@
 //    notes, each already classified (`treatment`). The console writes it from its `factura` table
 //    (apps/console/lib/billing/nra/sales-documents.ts); the monthly Paddle фактура is one of them.
 //  - nra-input.json (NraInput, version 2): what the console cannot know. The filer and the person
-//    who files (DEKLAR 00-04, by ЕГН, so the file is personal data and stays out of the repository),
+//    who files (DEKLAR 00-04, "<ЕГН>/<Име>", so the file is personal data and stays out of the
+//    repository),
 //    the registration (basis чл. 100, ал. 1 and its effective date), the VIES declarant, the
 //    protocol series, and every document the company RECEIVED in M (`purchases`), each with the
 //    treatment the books workflow or the accountant decided.
@@ -43,6 +44,43 @@ const seriesNumber = z.string().regex(/^\d{1,10}$/, "up to ten digits");
 
 /** The company's VAT number. */
 const filerVat = z.string().regex(/^BG\d{9,10}$/, "BG followed by the 9- or 10-digit number");
+
+/** The width of DEKLAR 00-04 (Appendix 12). */
+const SUBMITTER_WIDTH = 50;
+
+/**
+ * DEKLAR 00-04, "Лице, подаващо данните (ЕГН/име)", split into its two parts: ten digits, "/", and a
+ * name with at least one letter. Spaces around the "/" and runs of spaces in the name are dropped.
+ * Null when `value` is not that shape. The "<ЕГН>/<Име>" rendering is what independent
+ * implementations write; no NRA-generated file has confirmed it yet (NRA_FILE_FORMATS.md §7).
+ */
+export function submitterParts(value: string): { egn: string; name: string } | null {
+	const m = /^(\d{10})\s*\/\s*(.+)$/u.exec(value.trim());
+	if (!m) return null;
+	const name = (m[2] ?? "").replace(/\s+/gu, " ").trim();
+	if (!/\p{L}/u.test(name)) return null;
+	return { egn: m[1] ?? "", name };
+}
+
+/** A name that is a sample, not a person ("Примерен Подател"): refused outside a demo run. */
+export function isPlaceholderSubmitter(submitter: string): boolean {
+	return /пример/iu.test(submitterParts(submitter)?.name ?? submitter);
+}
+
+/** DEKLAR 00-04 as the input file gives it, normalised to "<ЕГН>/<Име>". */
+const submitterSchema = z.string().transform((value, ctx) => {
+	const parts = submitterParts(value);
+	if (!parts) {
+		ctx.addIssue({ code: "custom", message: 'the ЕГН and the name as "<ЕГН>/<Име>": ten digits, "/", then the name, e.g. "0000000000/Иван Иванов"' });
+		return z.NEVER;
+	}
+	const out = `${parts.egn}/${parts.name}`;
+	if (out.length > SUBMITTER_WIDTH) {
+		ctx.addIssue({ code: "custom", message: `"${out}" is longer than DEKLAR 00-04's ${SUBMITTER_WIDTH} characters` });
+		return z.NEVER;
+	}
+	return out;
+});
 
 /** How a document issued by the company is taxed, which decides its sales-journal cells. */
 export const SALE_TREATMENTS = [
@@ -109,8 +147,8 @@ export const nraInputSchema = z.strictObject({
 	filer: z.strictObject({
 		/** The company's VAT number, "BG" + ЕИК, as the NRA registered it. */
 		vatNumber: filerVat,
-		/** DEKLAR 00-04, "Лице, подаващо данните (ЕГН/име)". */
-		submitter: z.string().min(1),
+		/** DEKLAR 00-04, "Лице, подаващо данните (ЕГН/име)": "<ЕГН>/<Име>", e.g. "0000000000/Иван Иванов". */
+		submitter: submitterSchema,
 	}),
 	registration: z.strictObject({
 		/** The registration basis. Only чл. 100, ал. 1 (voluntary, full VAT) is built. */
