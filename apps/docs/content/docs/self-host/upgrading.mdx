@@ -76,6 +76,13 @@ The installer updates the compose files in `/opt/alethia`, adds any new instance
 and keeps every value already there. The `migrate` service applies the new schema before `app`
 starts. Move one minor version at a time.
 
+An instance installed before the News blog became hosted-only may still have a `blog` container.
+If `dc ps -a` lists one, remove it:
+
+```bash
+dc rm --stop --force blog
+```
+
 `migrate` also encrypts any sign-in token of a linked GitHub, GitLab, Bitbucket or Google account
 that an older release stored unencrypted. The console no longer reads an unencrypted token, so this
 step must finish before `app` starts, and it uses `ALETHIA_CRED_ENCRYPTION_KEY` from `.env`. If that

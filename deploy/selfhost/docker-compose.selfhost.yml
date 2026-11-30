@@ -9,7 +9,7 @@
 # What it sets, relative to the base bundle:
 #   - every image comes prebuilt from GHCR at ONE pinned tag, ALETHIA_VERSION (no on-box builds);
 #   - the bundled runner is self-operated (ALETHIA_RUNNER_OPERATOR: self);
-#   - the marketing and admin services are hosted-only and never start here;
+#   - the marketing, blog (News) and admin services are hosted-only and never start here;
 #   - Caddy serves ALETHIA_DOMAIN with automatic TLS; Postgres and the object store are not
 #     published to the host;
 #   - every `required` entry of deploy/selfhost/secrets.manifest is referenced as `${NAME:?…}`.
@@ -85,13 +85,17 @@ services:
   docs:
     image: "ghcr.io/alethialabs-io/docs:${ALETHIA_VERSION:?ALETHIA_VERSION is not set. Pin the release to run, see deploy/selfhost/README.md}"
     pull_policy: always
-  blog:
-    image: "ghcr.io/alethialabs-io/blog:${ALETHIA_VERSION:?ALETHIA_VERSION is not set. Pin the release to run, see deploy/selfhost/README.md}"
-    pull_policy: always
 
   # Hosted-only. Moved to a profile this layout never enables, so COMPOSE_PROFILES=marketing does
   # not start it on a self-hosted instance. (The staff dashboard is not in the base file at all.)
   marketing:
+    profiles: !override ["hosted-only"]
+
+  # Hosted-only: News is the company's blog, not part of the product (#7969). The base bundle keeps
+  # the service because the hosted deploy layers on it; here it sits in the profile this layout
+  # never enables, and the self-host Caddyfile has no /news route, so a self-hosted /news is the
+  # console's not-found page rather than a redirect to alethialabs.io.
+  blog:
     profiles: !override ["hosted-only"]
 
   postgres:
@@ -119,6 +123,10 @@ services:
       OPENFGA_DATASTORE_URI: "postgres://openfga:${OPENFGA_DB_PASSWORD:?OPENFGA_DB_PASSWORD is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}@openfga-db:5432/openfga?sslmode=disable"
 
   caddy:
+    # The base bundle's list also names `blog`, which never starts here (see above).
+    depends_on: !override
+      - app
+      - docs
     environment:
       # Empty ALETHIA_DOMAIN serves plain HTTP on :80 (an IP-only first look).
       ALETHIA_DOMAIN: "${ALETHIA_DOMAIN:-}"
