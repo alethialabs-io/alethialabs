@@ -110,7 +110,8 @@ yet** — a runbook step that names a control which does not exist is worse than
 **Detected by:** status.alethialabs.io (Console, Database and Authorization rows down — it runs on
 Cloudflare, outside the box, so it stays up); the post-deploy smoke on the next deploy (`deploy-console.yml`
 job `smoke`, which opens "prod: the post-deploy smoke is red on main — the deploy itself succeeded");
-`backup-status.yml` (daily 06:23 UTC, from off the box) when the nightly copy stops arriving.
+`backup-status.yml` in the private `alethialabs-io/ops` repository (daily 06:23 UTC, from off the box)
+when the nightly copy stops arriving.
 
 **Do first:**
 1. Confirm it is the box and not the edge: if `get.alethialabs.io` (served by the console through the
@@ -122,7 +123,7 @@ job `smoke`, which opens "prod: the post-deploy smoke is red on main — the dep
 3. Follow **`docs/ops/restore-runbook.md`**, "A real recovery (box lost)": provision with `infra/cp-hetzner`,
    fetch the newest copy that has a `manifest.json`, verify, decrypt with the offline age key, restore
    Postgres and storage, migrate, replay tombstones, then deploy. That section is marked "has not been
-   drilled"; the weekly drill (`restore-drill.yml`, Mondays) exercises the same steps on a throwaway
+   drilled"; the weekly drill (`restore-drill.yml` in `alethialabs-io/ops`, Mondays) exercises the same steps on a throwaway
    EC2 instance, never on production.
 
 **Data loss bound:** up to one night of database and storage (the nightly copy runs at 02:30 UTC), and
@@ -178,7 +179,8 @@ or sits in one state past its bound (the table in the Stripe runbook); the conso
 
 Today the channels that need no configuration are **GitHub issues**: a red production deploy or smoke
 (`scripts/deploy-failure-report.mjs`), a failing backup check (`backup-status.yml`, label
-`tracker:backup-status`), a failing restore drill ("Restore drill failing"), and workflows red across
+`tracker:backup-status`) and a failing restore drill ("Restore drill failing"), both opened in
+`alethialabs-io/ops` since #7970, and workflows red across
 runs (`workflow-health.yml`). Those reach the maintainer only through GitHub notifications.
 
 Every `system.platform.*` alert (`loop_degraded`, `loop_recovered`, `payment_needs_support`,

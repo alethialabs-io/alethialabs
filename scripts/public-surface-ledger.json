@@ -346,7 +346,6 @@
 		"packages/nra/vitest.config.ts"
 	],
 	"company-estate-infra": [
-		".github/workflows/deploy-e2e-issuer.yml",
 		".github/workflows/infra-aws-oidc.yml",
 		".github/workflows/infra-backup-account.yml",
 		".github/workflows/infra-books-archive.yml",
@@ -354,8 +353,6 @@
 		".github/workflows/infra-email-ses-account.yml",
 		".github/workflows/infra-email-ses.yml",
 		".github/workflows/infra-sandbox.yml",
-		".github/workflows/restore-drill.yml",
-		".github/workflows/spend-report.yml",
 		"apps/e2e-issuer/README.md",
 		"apps/e2e-issuer/eslint.config.mjs",
 		"apps/e2e-issuer/package.json",

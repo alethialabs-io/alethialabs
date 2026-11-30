@@ -4,7 +4,12 @@ This Cloudflare Worker exchanges a GitHub Actions OIDC token from an approved Al
 
 ## Deployment values
 
-The `e2e-issuer` GitHub environment supplies these deployment values. The environment MUST carry a deployment-branch policy of `dev` (declared in `infra/github/environments.tf`; the maintainer applies it): the workflow also refuses any other ref, but the environment is what holds the Cloudflare credentials, so it is the control that binds.
+> **Deployed from `alethialabs-io/ops` since #7970.** The deploy workflow (`deploy-e2e-issuer.yml`) and
+> the copy of this Worker it deploys live in that private repository, on its `main`. A change made
+> only here is not deployed; make it there. The values below describe that repository's `e2e-issuer`
+> environment.
+
+The `e2e-issuer` GitHub environment supplies these deployment values. The environment MUST carry a deployment-branch policy for the branch the workflow deploys from (`main` in `alethialabs-io/ops`; this repository's `infra/github/environments.tf` still declares the old `dev` policy here): the workflow also refuses any other ref, but the environment is what holds the Cloudflare credentials, so it is the control that binds.
 
 | Kind     | Name                    | Purpose                                                                 |
 | -------- | ----------------------- | ----------------------------------------------------------------------- |

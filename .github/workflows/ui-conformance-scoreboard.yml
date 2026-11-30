@@ -30,7 +30,7 @@
 # measures dev's tree, never main's.
 #
 # IT OPENS A PR; IT NEVER PUSHES TO DEV. Mergify lands the PR like any other. The PR is authored by
-# the alethia-labs-ci App (same custody as programme.yml / restore-drill.yml / release-please.yml),
+# the alethia-labs-ci App (same custody as programme.yml / release-please.yml),
 # because a github-actions[bot] PR's runs wait on a manual approval (programme.yml, "THE PR MUST NOT
 # BE AUTHORED BY GITHUB_TOKEN"). Both identities are trusted by cla.yml's contribution-legal gate,
 # and the two files it touches already carry their SPDX headers.

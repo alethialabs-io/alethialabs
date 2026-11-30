@@ -49,7 +49,7 @@ export const NOT_COMPILED_IN = {
 	"@repo/eslint-config": "lint configuration; it reaches the console only through a surface package's devDependencies",
 	"@repo/typescript-config": "tsconfig bases, the same way — neither changes what the browser renders",
 	"@repo/e2e-issuer": "a standalone OIDC issuer the E2E rig runs as its own app; the console never imports it",
-	"@repo/spend-report": "the weekly cloud-spend email a scheduled workflow runs (spend-report.yml); the console never imports it",
+	"@repo/spend-report": "the weekly cloud-spend email a scheduled workflow runs (spend-report.yml, in alethialabs-io/ops since #7970); the console never imports it",
 	"@repo/status": "the status.alethialabs.io Cloudflare Worker (infra/status); only a console TEST reads its probe assertions, the app never imports it",
 	"@repo/status-contract": "the /api/health contract the status page polls (probes and the summary shape); only console TESTS import it to hold /api/health to that contract, the app never does",
 };

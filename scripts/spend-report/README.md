@@ -5,8 +5,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # spend-report
 
+> **Runs from `alethialabs-io/ops` since #7970.** The workflow (`spend-report.yml`) and the copy of
+> this package that it runs live in that private repository, whose README carries the current apply
+> steps. This repository no longer has the workflow, so nothing here runs this copy; it stays until
+> a follow-up removes it. Make changes in `alethialabs-io/ops`.
+
 One email a week: what every cloud cost, compared with the week before, plus every resource that
-still carries an e2e handle. Sent by `.github/workflows/spend-report.yml` every Monday at 07:00 UTC
+still carries an e2e handle. Sent by `spend-report.yml` in `alethialabs-io/ops` every Monday at 07:00 UTC
 to `vars.SPEND_REPORT_TO` (default `borislav@alethialabs.io`), through `@repo/email` (AWS SES, the
 `alethia-email` account, configuration set `alethia-general`). The SES sender key
 (`ALETHIA_SES_REGION`, `ALETHIA_SES_ACCESS_KEY_ID`, `ALETHIA_SES_SECRET_ACCESS_KEY`,
@@ -66,7 +71,7 @@ Per cloud:
 ```bash
 # Dispatch (from main only; the job skips on any other ref). dry_run=true builds the report into the
 # job summary and does not send the email.
-gh workflow run spend-report.yml --ref main -f dry_run=true
+gh workflow run spend-report.yml --repo alethialabs-io/ops --ref main -f dry_run=true
 
 # Locally, the pure half (no cloud, no network):
 pnpm -C scripts/spend-report run test

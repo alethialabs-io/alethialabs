@@ -150,6 +150,8 @@ export const CLASSES = [
 			".github/workflows/infra-email-ses-account.yml",
 			".github/workflows/infra-sandbox.yml",
 			".github/workflows/infra-e2e-issuer.yml",
+			// These three were deleted here once alethialabs-io/ops ran them (#7970). The prefixes stay
+			// so that a copy added back is new company content and fails, rather than an unclassed path.
 			".github/workflows/deploy-e2e-issuer.yml",
 			".github/workflows/spend-report.yml",
 			".github/workflows/restore-drill.yml",

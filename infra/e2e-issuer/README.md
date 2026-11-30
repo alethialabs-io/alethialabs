@@ -155,8 +155,11 @@ Only *Deploy E2E assertion issuer* and *E2E issuer health* read it. If you have 
 **4. Deploy.**
 
 ```bash
-gh workflow run deploy-e2e-issuer.yml --repo alethialabs-io/alethialabs --ref dev
+gh workflow run deploy-e2e-issuer.yml --repo alethialabs-io/ops --ref main
 ```
+
+The deploy workflow runs from the private `alethialabs-io/ops` repository since #7970 (on its `main`;
+it has no `dev`), and deploys that repository's copy of `apps/e2e-issuer`.
 
 The preflight passes: the origin is the committed one, and the host answers with the Worker's own
 `issuer_origin_mismatch`. The Worker is deployed with `ISSUER_URL` set to the new origin and
