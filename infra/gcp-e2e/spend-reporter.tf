@@ -8,22 +8,51 @@
 # in those notifications (`costAmount`, month to date), so a pull subscription is how the report
 # gets a number at all.
 #
-# ⚠️ THE TRUST IS NOT CHANGED. This file adds a binding on a NEW service account and touches neither
-# the Workload Identity pool nor its provider. The provider's attribute condition (e2e-nightly.tf)
-# already admits a token from this repo whose `ref` is refs/heads/main — which the spend-report job,
-# on main, presents — and the binding below narrows that to ONE subject, the spend-report
-# environment's, with `principal://…/subject/…` rather than the repo-wide principalSet the e2e SA
-# uses. A gcp-e2e apply has dropped the dispatch trust before (terraform.tfvars, #3108); nothing here
-# depends on, or alters, `e2e_github_environment`.
+# ⚠️ THE E2E TRUST IS NOT CHANGED. This file adds a binding on a NEW service account and never edits
+# the e2e provider (e2e-nightly.tf), whose condition admits only var.github_repo. The spend report
+# runs from more than one repo during the #7970 cutover (the public repo and alethialabs-io/ops), so
+# it federates through its OWN provider in the same pool, `alethia-spend-gh-provider`, whose condition
+# admits exactly the spend-report environment subject of each repo in var.spend_reporter_github_repos
+# and nothing else. A principal is keyed by POOL and subject, not by provider, so the bindings below
+# (`principal://…/subject/…`, one per subject, never the repo-wide principalSet the e2e SA uses) are
+# what that token can reach: the spend-reporter SA, and no other. A token from ops cannot match the e2e
+# SA's `attribute.repository/<public repo>` principalSet. A gcp-e2e apply has dropped the dispatch
+# trust before (terraform.tfvars, #3108); nothing here depends on, or alters, `e2e_github_environment`.
 #
 # Apply it with -target (scripts/spend-report/README.md): this stack's committed tfvars also carry
 # the e2e broker trust, which an untargeted apply would create as well.
 
 locals {
-  spend_reporter_subject = "repo:${var.github_repo}:environment:${var.spend_reporter_github_environment}"
-  # EXACTLY one subject — never the principalSet://…/attribute.repository/<repo> form, which would
-  # admit every workflow on main.
-  spend_reporter_principal = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.e2e.name}/subject/${local.spend_reporter_subject}"
+  # One exact subject per repo, keyed by repo so the public repo's binding keeps its address.
+  spend_reporter_subjects = { for r in var.spend_reporter_github_repos : r => "repo:${r}:environment:${var.spend_reporter_github_environment}" }
+  # EXACTLY one subject per binding — never the principalSet://…/attribute.repository/<repo> form,
+  # which would admit every workflow on main.
+  # Built from the variables directly (not from the local above) so scripts/check-tfvars-safety.mjs,
+  # which follows one level of locals, can resolve it.
+  spend_reporter_principals = { for r in var.spend_reporter_github_repos : r => "principal://iam.googleapis.com/${google_iam_workload_identity_pool.e2e.name}/subject/repo:${r}:environment:${var.spend_reporter_github_environment}" }
+  # The spend provider's whole gate: an OR of exact subject equalities, nothing else.
+  spend_reporter_attr_condition = join(" || ", [for sub in values(local.spend_reporter_subjects) : "assertion.sub == \"${sub}\""])
+}
+
+# The spend report's own provider in the e2e pool (see the header). Exact subjects only.
+resource "google_iam_workload_identity_pool_provider" "spend_reporter" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.e2e.workload_identity_pool_id
+  workload_identity_pool_provider_id = "alethia-spend-gh-provider"
+  display_name                       = "GitHub OIDC (spend report)"
+  description                        = "Admits only the spend-report environment subject of each repo in spend_reporter_github_repos. See infra/gcp-e2e/spend-reporter.tf."
+
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+    "attribute.ref"        = "assertion.ref"
+  }
+
+  attribute_condition = local.spend_reporter_attr_condition
+
+  oidc {
+    issuer_uri        = var.github_oidc_issuer
+    allowed_audiences = []
+  }
 }
 
 resource "google_service_account" "spend_reporter" {
@@ -35,9 +64,16 @@ resource "google_service_account" "spend_reporter" {
 }
 
 resource "google_service_account_iam_member" "spend_reporter_wif" {
+  for_each           = local.spend_reporter_principals
   service_account_id = google_service_account.spend_reporter.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = local.spend_reporter_principal
+  member             = each.value
+}
+
+# The binding was a single resource before #7970; the public repo's keeps its object.
+moved {
+  from = google_service_account_iam_member.spend_reporter_wif
+  to   = google_service_account_iam_member.spend_reporter_wif["alethialabs-io/alethialabs"]
 }
 
 # Billing Account Viewer: `billing.accounts.get` (is it open?) and `billing.budgets.get/list`. It also

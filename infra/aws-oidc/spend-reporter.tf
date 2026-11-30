@@ -6,7 +6,7 @@
 # account's spend), the tagging API (the e2e leak list) and the one prod secret (for the SES sender key
 # of the alethia-email account, which the report is mailed with). It writes nothing anywhere.
 #
-# TRUST — ONE subject, an ENVIRONMENT, never the shared `deployer_trust`. `deployer_trust` admits
+# TRUST — ONE subject per repo, an ENVIRONMENT, never the shared `deployer_trust`. `deployer_trust` admits
 # `ref:refs/heads/main`, which every workflow on main presents; this role must be reachable from
 # the spend report only. AWS can pin `sub` and `aud` but not `job_workflow_ref`, so the narrowest
 # subject GitHub can mint here is `repo:<repo>:environment:<spend_reporter_environment>` — the job
@@ -26,7 +26,10 @@
 # which is a follow-up rather than something this role can do by itself.
 
 locals {
-  spend_reporter_sub = "repo:${var.github_repo}:environment:${var.spend_reporter_environment}"
+  # One exact environment subject PER REPO in var.spend_reporter_github_repos (the #7970 cutover:
+  # the public repo and alethialabs-io/ops both, until the second apply drops the public one).
+  # StringEquals over a value list is an OR of exact strings, so this widens nothing per repo.
+  spend_reporter_subs = [for r in var.spend_reporter_github_repos : "repo:${r}:environment:${var.spend_reporter_environment}"]
 }
 
 data "aws_iam_policy_document" "spend_reporter_trust" {
@@ -46,7 +49,7 @@ data "aws_iam_policy_document" "spend_reporter_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [local.spend_reporter_sub]
+      values   = local.spend_reporter_subs
     }
   }
 
