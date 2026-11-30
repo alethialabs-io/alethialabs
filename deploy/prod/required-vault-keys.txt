@@ -49,3 +49,14 @@ ALETHIA_STORAGE_SECRET_ACCESS_KEY
 # ⇒ every privacy call is refused.
 CF_ACCESS_TEAM_DOMAIN
 CF_ACCESS_AUD
+
+# The hosted GitHub App, "Alethia Cloud" (apps/console/lib/git/github-app/credentials.ts, #7011). The
+# OAuth sign-in no longer asks for the `repo` scope, so repository access comes from the App's
+# installations; a console without these reaches no repository for any new account. The console also
+# refuses a partial set (hostedAppCredentials), so all six or none.
+GITHUB_APP_ID
+GITHUB_APP_SLUG
+GITHUB_APP_CLIENT_ID
+GITHUB_APP_CLIENT_SECRET
+GITHUB_APP_PRIVATE_KEY
+GITHUB_APP_WEBHOOK_SECRET

@@ -5,6 +5,7 @@ import { HydrationBoundary, type Query, dehydrate } from "@tanstack/react-query"
 import type { ReactNode } from "react";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
 import { ProjectShell } from "@/components/design-project/project-shell";
+import { GitHubAppInstallNotice } from "@/components/projects/github-app-install-notice";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
@@ -72,7 +73,11 @@ export default async function ProjectLayout({
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isEnvSwitcherRead })}>
-			<ProjectShell projectId={projectId} identities={identities}>
+			<ProjectShell
+				projectId={projectId}
+				identities={identities}
+				notice={<GitHubAppInstallNotice projectId={projectId} />}
+			>
 				{children}
 			</ProjectShell>
 		</HydrationBoundary>
