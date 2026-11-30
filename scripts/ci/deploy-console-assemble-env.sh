@@ -19,7 +19,9 @@
 #   IMAGE_TAG                   job env, the `github.sha` expression
 #   APPS_BUILT                  job env, the `needs.changes.outputs.apps_build` expression
 #   AWS_* credentials           exported by aws-actions/configure-aws-credentials (OIDC)
-#   GITHUB_OUTPUT               optional; receives `marketing_image_tag` for the smoke (#7969)
+#   GITHUB_OUTPUT               optional; receives `marketing_image_tag` for the smoke (#7969), and
+#                               `previous_{image,marketing_image,blog_image}_tag`, the tags live
+#                               before the swap, for the rollback (#8213)
 #
 # Do not add a GitHub expression (dollar-double-brace) to this file — it is not a template, and the text would reach bash
 # verbatim. A new input is a new `env:` entry on the step or job.
@@ -394,6 +396,25 @@ SSHOPTS="-i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
 # over ssh before anything writes to the box (running images are protected;
 # rollback re-pulls from GHCR). Must run before the scp below.
 ssh $SSHOPTS "root@${HOST}" 'df -h /; docker image prune -af || true; docker builder prune -af || true; df -h /'
+
+# WHAT IS LIVE BEFORE THE SWAP (#8213). The three image tags this deploy can change, read from the
+# box's current .env before anything replaces it, go out as step outputs. If the post-deploy smoke
+# fails, the `rollback` job (scripts/ci/deploy-console-rollback.sh) puts them back. Only a sha is
+# recorded; anything else (no .env yet on a first deploy, an unreadable box) records nothing, and
+# the rollback then says there is nothing known-good to return to rather than guessing.
+previous_tags="$(ssh $SSHOPTS "root@${HOST}" \
+  'grep -E "^(ALETHIA_IMAGE_TAG|ALETHIA_MARKETING_IMAGE_TAG|ALETHIA_BLOG_IMAGE_TAG)=[0-9a-f]{7,40}\$" /opt/alethia/.env 2>/dev/null' || true)"
+for key in ALETHIA_IMAGE_TAG ALETHIA_MARKETING_IMAGE_TAG ALETHIA_BLOG_IMAGE_TAG; do
+  prev="$(printf '%s\n' "$previous_tags" | sed -n "s/^${key}=//p" | head -n1)"
+  out="$(printf '%s' "$key" | sed 's/^ALETHIA_/previous_/' | tr 'A-Z' 'a-z')"
+  if [[ "$prev" =~ ^[0-9a-f]{7,40}$ ]]; then
+    echo "before the swap: ${key}=${prev}"
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "${out}=${prev}" >> "$GITHUB_OUTPUT"
+  else
+    echo "::warning::before the swap: no ${key} could be read from the box; a failed smoke cannot roll it back"
+  fi
+done
+
 scp $SSHOPTS env.deploy "root@${HOST}:/opt/alethia/.env.new"
 rm -f env.deploy
 
