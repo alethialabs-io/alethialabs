@@ -7,11 +7,17 @@
 //
 // THE TOTALS. Each journal record's 02-10 and 02-20 are Appendix 12's sums (02-10 = 02-11 + 02-12 +
 // 02-13 + 02-14 + 02-15 + 02-16 + 02-26; 02-20 = 02-21 + 02-22 + 02-23 + 02-24). DEKLAR's value
-// cells are the sums of the journal columns Appendix 12 names for each (01-01 = Σ 02-10, 01-12 =
-// Σ 02-12 + Σ 02-26, 01-17 = Σ 02-17, 01-18 = Σ 02-18, 01-31 = Σ 03-31, 01-41 = Σ 03-41 …), and its
-// result cells follow the printed formulas:
-//   01-40 = 01-41 + 01-42 × 01-33 + 01-43   (01-42, 01-43 and the coefficient 01-33 are 0: the
-//                                            company has no exempt supplies, so no partial credit)
+// cells are the sums Appendix 12's acceptance controls name for each (01-01 = Σ 02-10, 01-12 =
+// Σ 02-12 + Σ 02-26, 01-17 = Σ 02-17, 01-31 = Σ 03-31, 01-41 = Σ 03-41 …). Two of them sum two
+// columns, and both columns are read even though the company fills only one:
+//   01-18 = Σ 02-18 + Σ 02-25                   ("(02-18) + (02-25) от дневник продажби")
+//   01-30 = Σ 03-30 + Σ 03-44, over the purchase records whose document type is not 11, 12, 13,
+//           94 or 05 (the control's own exclusion; the generator issues only 01, 03 and 09, so
+//           today it excludes nothing)
+// The result cells follow the printed formulas:
+//   01-40 = 01-41 + 01-42 × 01-33 + 01-43   (01-33 in hundredths, the product rounded half away
+//                                            from zero to the cent; 01-33 is 0 unless the month
+//                                            carries a coefficient, so 01-40 = 01-41 + 01-43)
 //   01-50 = 01-20 − 01-40 when ≥ 0;  01-60 = its absolute value when < 0
 //   01-70 = the earlier refundable VAT set off this period (input), at most 01-50; 01-71 = the rest
 //   01-80 = 01-60 (refund by set-off over the next three periods, чл. 92, ал. 1); 01-81 = 01-82 = 0
@@ -33,7 +39,7 @@ import {
 	VIES_VIR_FIELDS,
 	VIES_VTR_FIELDS,
 } from "./layout";
-import type { NraMonth, PurchaseEntry, SalesEntry } from "./month";
+import { type NraMonth, type PurchaseEntry, percentOf, type SalesEntry } from "./month";
 import { encodeRecords, type FieldValue, fitText, renderRecord, toCp1251Text } from "./record";
 
 /** The company's name as the NRA register holds it. */
@@ -98,10 +104,22 @@ function purchaseAmounts(e: PurchaseEntry): Map<string, number> {
 	return new Map<string, number>(Object.entries(e.cells));
 }
 
+/**
+ * The purchase-journal document types Appendix 12's control for 01-30 leaves out of its sum: "без
+ * документи с код за вид документ 11, 12, 13, 94 или 05".
+ */
+export const DEKLAR_01_30_EXCLUDED_DOC_TYPES: ReadonlySet<string> = new Set(["11", "12", "13", "94", "05"]);
+
+/** DEKLAR 01-33 of `month`, in hundredths: its coefficient, or 0. */
+export function creditCoefficient(month: NraMonth): number {
+	return month.creditCoefficient ?? 0;
+}
+
 /** DEKLAR's value cells from the journals, with Appendix 12's formulas. */
 export function deklarCells(month: NraMonth): DeklarCells {
 	const s = month.sales.map(salesAmounts);
 	const p = month.purchases.map(purchaseAmounts);
+	const p0130 = month.purchases.filter((e) => !DEKLAR_01_30_EXCLUDED_DOC_TYPES.has(e.docType)).map(purchaseAmounts);
 	const S = (code: string) => sum(s, (m) => m.get(code) ?? 0);
 	const P = (code: string) => sum(p, (m) => m.get(code) ?? 0);
 	const c = new Map<string, number>();
@@ -118,16 +136,16 @@ export function deklarCells(month: NraMonth): DeklarCells {
 	c.set("01-15", S("02-15"));
 	c.set("01-16", S("02-16"));
 	c.set("01-17", S("02-17"));
-	c.set("01-18", S("02-18"));
+	c.set("01-18", S("02-18") + S("02-25"));
 	c.set("01-19", S("02-19"));
-	c.set("01-30", P("03-30"));
+	c.set("01-30", sum(p0130, (m) => (m.get("03-30") ?? 0) + (m.get("03-44") ?? 0)));
 	c.set("01-31", P("03-31"));
 	c.set("01-41", P("03-41"));
 	c.set("01-32", P("03-32"));
 	c.set("01-42", P("03-42"));
 	c.set("01-43", P("03-43"));
-	// 01-33 is 0.00, so 01-42 × 01-33 is 0: 01-40 = 01-41 + 01-43.
-	const credit = (c.get("01-41") ?? 0) + (c.get("01-43") ?? 0);
+	// 01-40 = 01-41 + 01-42 × 01-33 + 01-43, with 01-33 in hundredths.
+	const credit = (c.get("01-41") ?? 0) + percentOf(c.get("01-42") ?? 0, creditCoefficient(month)) + (c.get("01-43") ?? 0);
 	c.set("01-40", credit);
 	const result = (c.get("01-20") ?? 0) - credit;
 	const payable = result >= 0 ? result : 0;
@@ -149,10 +167,11 @@ function deklar(month: NraMonth, cells: DeklarCells, fit: TextFitter): string {
 	v.set("00-01", month.filer.vatNumber);
 	v.set("00-02", fit.fit(FILER_NAME, DEKLAR_FIELDS, "00-02", "DEKLAR"));
 	v.set("00-03", month.window.month);
+	// "<ЕГН>/<Име>", as the input schema normalised it (input.ts, submitterSchema).
 	v.set("00-04", fit.fit(month.filer.submitter, DEKLAR_FIELDS, "00-04", "DEKLAR"));
 	v.set("00-05", month.sales.length);
 	v.set("00-06", month.purchases.length);
-	v.set("01-33", 0);
+	v.set("01-33", creditCoefficient(month));
 	return renderRecord(DEKLAR_FIELDS, v);
 }
 

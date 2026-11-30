@@ -73,10 +73,17 @@ export function monthWindow(month: string): MonthWindow {
 	return { month, firstDay: `${month}-01`, lastDay: `${month}-${String(last).padStart(2, "0")}` };
 }
 
-/** A sales-journal amount cell. */
-export type SalesCell = "02-11" | "02-21" | "02-12" | "02-26" | "02-22" | "02-17" | "02-18";
-/** A purchase-journal amount cell. */
-export type PurchaseCell = "03-30" | "03-31" | "03-41";
+/**
+ * A sales-journal amount cell. The month builder fills only the first seven; 02-25 (an intermediary
+ * in a triangular operation) is listed because DEKLAR 01-18 sums it (files.ts), not because the
+ * company makes such supplies.
+ */
+export type SalesCell = "02-11" | "02-21" | "02-12" | "02-26" | "02-22" | "02-17" | "02-18" | "02-25";
+/**
+ * A purchase-journal amount cell. The month builder fills only 03-30, 03-31 and 03-41; the partial-
+ * credit cells (03-32, 03-42, 03-43) and 03-44 are listed because DEKLAR sums them (files.ts).
+ */
+export type PurchaseCell = "03-30" | "03-31" | "03-41" | "03-32" | "03-42" | "03-43" | "03-44";
 
 /** A line of the sales journal. Amounts are euro cents. */
 export interface SalesEntry {
@@ -166,6 +173,11 @@ export interface NraMonth {
 	unrecorded: UnrecordedDocument[];
 	/** 01-70's input: earlier refundable VAT set off this period, euro cents. */
 	refundOffset: number;
+	/**
+	 * DEKLAR 01-33, the чл. 73, ал. 5 coefficient, in hundredths (0 to 100). Absent means 0: the
+	 * company makes no exempt supplies, so it has no partial credit. The month builder never sets it.
+	 */
+	creditCoefficient?: number;
 	/** Things the reviewer should know: a late protocol, a rounding cent. */
 	notes: string[];
 }
