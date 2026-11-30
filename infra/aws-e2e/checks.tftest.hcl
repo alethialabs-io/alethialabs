@@ -137,6 +137,7 @@ run "the_spend_reporter_is_a_narrow_reader_in_the_e2e_account" {
   assert {
     condition = alltrue([
       strcontains(aws_iam_role.spend_reporter.assume_role_policy, "repo:alethialabs-io/alethialabs:environment:spend-report"),
+      strcontains(aws_iam_role.spend_reporter.assume_role_policy, "repo:alethialabs-io@293964056/ops@1477720266:environment:spend-report"),
       strcontains(aws_iam_role.spend_reporter.assume_role_policy, "arn:aws:iam::556074788436:oidc-provider/token.actions.githubusercontent.com"),
       !strcontains(aws_iam_role.spend_reporter.assume_role_policy, "ref:refs/heads"),
       !strcontains(aws_iam_role.spend_reporter.assume_role_policy, "e2e-dev"),

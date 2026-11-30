@@ -221,17 +221,29 @@ check "e2e_broker_trust_absent_when_unset" {
   }
 }
 
-# ── The spend reporter's binding names ONE subject and the pool condition is untouched ──────────
-# Two ways it can rot: the binding widened to the repo-wide principalSet (every workflow on main
-# could then read billing), or the subject drifting off the spend-report environment.
+# ── The spend reporter's bindings name ONE subject each, its provider admits only those, and the e2e
+#    provider's condition is untouched ─────────────────────────────────────────────────────────────
+# Three ways it can rot: a binding widened to the repo-wide principalSet (every workflow on main could
+# then read billing), a subject drifting off the spend-report environment, or the spend provider's
+# condition admitting anything but those exact subjects.
 check "spend_reporter_binding_is_one_subject" {
   assert {
+    condition = alltrue(concat(
+      [length(local.spend_reporter_subjects) > 0],
+      [for r, sub in local.spend_reporter_subjects : can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", sub))],
+      [for r, m in google_service_account_iam_member.spend_reporter_wif : startswith(m.member, "principal://") && !strcontains(m.member, "principalSet://") && endswith(m.member, "/subject/${local.spend_reporter_subjects[r]}")],
+    ))
+    error_message = "each spend-reporter WIF binding must be principal://…/subject/<one of ${jsonencode(values(local.spend_reporter_subjects))}> — one exact subject, never a principalSet."
+  }
+}
+
+check "spend_reporter_provider_admits_only_its_subjects" {
+  assert {
     condition = alltrue([
-      startswith(google_service_account_iam_member.spend_reporter_wif.member, "principal://"),
-      !strcontains(google_service_account_iam_member.spend_reporter_wif.member, "principalSet://"),
-      endswith(google_service_account_iam_member.spend_reporter_wif.member, "/subject/${local.spend_reporter_subject}"),
-      can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", local.spend_reporter_subject)),
+      google_iam_workload_identity_pool_provider.spend_reporter.attribute_condition == local.spend_reporter_attr_condition,
+      length(split(" || ", local.spend_reporter_attr_condition)) == length(local.spend_reporter_subjects),
+      alltrue([for c in split(" || ", local.spend_reporter_attr_condition) : can(regex("^assertion\\.sub == \"repo:[^:*\"]+/[^:*\"]+:environment:[^:*\"]+\"$", c))]),
     ])
-    error_message = "the spend-reporter WIF binding must be principal://…/subject/${local.spend_reporter_subject} — one exact subject, never a principalSet."
+    error_message = "the spend provider's attribute_condition must be an OR of exact `assertion.sub == \"repo:<repo>:environment:<env>\"` equalities, one per repo — got: ${local.spend_reporter_attr_condition}."
   }
 }

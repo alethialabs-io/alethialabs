@@ -138,25 +138,28 @@ check "e2e_region_not_prod" {
   }
 }
 
-# ── The spend reporter: one exact environment subject, reads only ────────────────────────────────
+# ── The spend reporter: one exact environment subject per repo, reads only ────────────────────────────────
 check "spend_reporter_trust_is_one_exact_environment_sub" {
   assert {
-    condition = alltrue([
-      can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", local.spend_reporter_sub)),
-      strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, local.spend_reporter_sub),
-      strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "sts.amazonaws.com"),
-      !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "StringLike"),
-      !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, ":ref:refs/"),
-      !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "\"sts:AssumeRole\""),
-    ])
-    error_message = "alethia-spend-reporter must trust exactly ${local.spend_reporter_sub} (StringEquals, aud=sts.amazonaws.com), federation only, and no ref subject."
+    condition = alltrue(concat(
+      [for sub in local.spend_reporter_subs : can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", sub))],
+      [for sub in local.spend_reporter_subs : strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, sub)],
+      [
+        length(local.spend_reporter_subs) > 0,
+        strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "sts.amazonaws.com"),
+        !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "StringLike"),
+        !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, ":ref:refs/"),
+        !strcontains(data.aws_iam_policy_document.spend_reporter_trust.json, "\"sts:AssumeRole\""),
+      ],
+    ))
+    error_message = "alethia-spend-reporter must trust exactly ${jsonencode(local.spend_reporter_subs)} (StringEquals, aud=sts.amazonaws.com), federation only, and no ref subject."
   }
 }
 
 check "spend_reporter_sub_does_not_reach_the_nightly_role" {
   assert {
-    condition     = !strcontains(data.aws_iam_policy_document.e2e_nightly_trust.json, local.spend_reporter_sub)
-    error_message = "the ${local.spend_reporter_sub} subject must reach alethia-spend-reporter ONLY - it is a read-only report identity."
+    condition     = alltrue([for sub in local.spend_reporter_subs : !strcontains(data.aws_iam_policy_document.e2e_nightly_trust.json, sub)])
+    error_message = "the ${jsonencode(local.spend_reporter_subs)} subjects must reach alethia-spend-reporter ONLY - it is a read-only report identity."
   }
 }
 
