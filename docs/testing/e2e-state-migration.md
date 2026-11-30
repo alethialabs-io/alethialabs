@@ -180,6 +180,12 @@ are untouched.
 
 ## 1. GCP
 
+> **Not a migration any more (2026-11-30).** The GCP stack moved to Alethia's dedicated e2e project
+> (`alethia-labs-e2e`) and starts there from empty state; the local state file described below
+> belongs to the former project, whose billing account is closed. Do **not** `-migrate-state` it
+> into the new bucket. Follow `infra/gcp-e2e/README.md` (*The project*). The steps below stay as
+> the record of the procedure, and the bootstrap half (1a, 1b) is unchanged.
+
 The live stack is **not** in a project called `alethia-e2e-nightly`. That string is the provisioner
 service account's account id (`service_account_id`), and the examples used to carry it as the
 project id too — copy them unedited and the bootstrap would create a bucket in, and name it after, a

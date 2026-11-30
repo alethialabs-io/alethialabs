@@ -1,15 +1,12 @@
-# Copy to terraform.tfvars (gitignored) or pass via TF_VAR_* env in the bootstrap workflow.
-# Apply this ONLY into a DEDICATED, throwaway e2e GCP project — never a prod/shared project.
-
-# The dedicated e2e project the nightly provisions into (REQUIRED).
-# NOT "alethia-e2e-nightly" — that is the provisioner SERVICE ACCOUNT's id, not a project. The live
-# project is the one in the E2E_GCP_SA_EMAIL repo variable (`alethia-e2e-nightly@<project>.iam…`).
-# Its id is deliberately not written in this repo (pnpm check:forbidden-names); the placeholder below
-# fails project_id validation until you replace it. Runbook: docs/testing/e2e-state-migration.md §1.
-project_id = "REPLACE-WITH-GCP_E2E_PROJECT_ID"
-
-# The billing account the e2e project is linked to (REQUIRED for the budget). XXXXXX-XXXXXX-XXXXXX.
-billing_account_id = "000000-000000-000000"
+# The committed terraform.tfvars is the real input file for this stack: it already carries
+# project_id, billing_account_id, e2e_github_environment and e2e_broker_issuer_url. Do NOT copy this
+# example over it — that would drop the broker trust and the values below are only a reference.
+#
+# The project is Alethia's dedicated e2e project (alethia-labs-e2e, number 966267209884), linked to the
+# "Alethia Billing" account, since 2026-11-30. NOT "alethia-e2e-nightly" — that is the provisioner
+# SERVICE ACCOUNT's id, not a project.
+# project_id         = "alethia-labs-e2e"
+# billing_account_id = "0165DA-17F144-CD91F1"
 
 # The region the nightly provisions in (must NOT be a prod-adjacent region). Default europe-west3.
 # region = "europe-west3"
