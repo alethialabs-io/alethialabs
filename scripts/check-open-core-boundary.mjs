@@ -45,23 +45,39 @@ const allowedPackageReference = new Set([
   // — a guard reasoning ABOUT the package rather than reaching for it.
   "scripts/ci/check-pnpm-script-refs.mjs",
 ]);
+// Files permitted to mention the private hosted package `@alethia/hosted` (#8063) as a quoted
+// string. Same broad rule, same reason as above: lib/hosted.ts loads it through a variable, so only
+// a string match can see a copy of that idiom. The package is not in this repository at all (it is
+// built in a private one and copied into the `console-hosted` overlay image), so there is no
+// directory to exempt and no manifest that names it. The list is the loader plus next.config.ts,
+// which names it in `serverExternalPackages` (never imports it) for the same reason it names
+// `@alethia/ee`: without that entry the production build does not emit a real runtime require for
+// the loader's call, and the standalone server fails at boot (#8191 → #8209).
+const allowedHostedReference = new Set([
+  "apps/console/lib/hosted.ts",
+  "apps/console/next.config.ts",
+]);
 const violations = [];
 
 for (const file of files) {
-  if (
-    file.startsWith("ee/") ||
-    file.endsWith(".md") ||
-    file.endsWith(".mdx") ||
-    allowedPackageReference.has(file)
-  ) {
-    continue;
-  }
+  if (file.endsWith(".md") || file.endsWith(".mdx")) continue;
   let text;
   try {
     text = readFileSync(file, "utf8");
   } catch {
     continue;
   }
+  // Checked before the ee/ exemptions below on purpose: a file allowed to name `@alethia/ee` (a
+  // manifest, the enterprise loader, ee/ itself) is not thereby allowed to name the hosted package.
+  if (
+    !allowedHostedReference.has(file) &&
+    /['"]@alethia\/hosted(?:\/[^'"]*)?['"]/.test(text)
+  ) {
+    violations.push(
+      `${file}: imports or resolves @alethia/hosted outside apps/console/lib/hosted.ts`,
+    );
+  }
+  if (file.startsWith("ee/") || allowedPackageReference.has(file)) continue;
   if (/['"]@alethia\/ee['"]/.test(text)) {
     violations.push(
       `${file}: imports or resolves @alethia/ee outside the boundary`,
