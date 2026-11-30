@@ -13,7 +13,10 @@
 //     `formError`. There is no third outcome — a failure with nothing to point at gets a message.
 //   - URL. The step on screen is derived from the URL on every render. A step the URL may not
 //     show (unknown, past an unfinished predecessor, past a step the server has not settled) is
-//     corrected with `replace`, never with a new history entry.
+//     corrected with `replace`, never with a new history entry. A URL that names no step shows the
+//     first step shown — so Back to the step-less entry a page wizard opened on lands on step one.
+//     The one exception is the boot: a restored draft's step stands in for the missing one until
+//     the engine has written it into the URL, and never after.
 //   - DRAFT. Values are written after a pause in typing, through the draft schema and nothing
 //     else (draft.ts). `complete()` and `discard()` remove the draft.
 //   - IRREVERSIBLE STEPS. Before the first step is shown, and again on `next()` from such a step,
@@ -68,7 +71,10 @@ export const UNPLACED_FAILURE_MESSAGE = "That did not go through. Check your ans
 interface EngineState {
 	readonly ready: boolean;
 	readonly restored: boolean;
-	/** The step a restored draft was on; used when the URL names none. */
+	/**
+	 * The step a restored draft was on; used while the URL names none, and dropped as soon as the
+	 * URL names a step. After that, a step-less URL is the first step (see the header).
+	 */
 	readonly draftStep: string | null;
 	readonly settlement: Settlement | null;
 	readonly pinnedAt: string | null;
@@ -134,6 +140,14 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 	const open = definition.presentation === "page" || isWizardOpenInUrl(reader, definition.id);
 	const urlStep = wizardStepFromUrl(reader, shape);
 	const steps = visibleSteps(definition.steps, values);
+	// The restored draft's step is a one-time resume: once the URL names a step, it is forgotten, so
+	// a later step-less URL (Back to the entry the wizard opened on) resolves to the first step.
+	// Waiting for the URL, not for the replace call, matters: the router's replace lands a render
+	// later, and forgetting earlier would send that render to step one. Adjusted during render, as
+	// React advises for state derived from a prop; the URL step wins this render either way.
+	if (urlStep !== null && state.draftStep !== null) {
+		setState((previous) => ({ ...previous, draftStep: null }));
+	}
 	const index = resolveStepIndex({
 		steps,
 		requested: urlStep ?? state.draftStep,
@@ -165,9 +179,9 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 		}));
 	}
 
-	/** A user's move to step `id`: a history entry, and the step a reopened overlay resumes at. */
+	/** A user's move to step `id`: a history entry. The draft records it as the step to resume at. */
 	function pushStep(id: string): void {
-		setState((previous) => ({ ...previous, draftStep: id, formError: null }));
+		setState((previous) => ({ ...previous, formError: null }));
 		env.location.push(wizardStepPatch(shape, id));
 	}
 
@@ -203,7 +217,6 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 			focusTick: previous.focusTick + 1,
 		}));
 		if (first !== undefined && first.stepId !== current.id) {
-			setState((previous) => ({ ...previous, draftStep: first.stepId }));
 			env.location.push(wizardStepPatch(shape, first.stepId));
 		}
 	}
