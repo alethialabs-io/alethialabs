@@ -38,8 +38,13 @@ output "e2e_broker_gcp_wif_audience" {
 }
 
 # ── Weekly spend report ───────────────────────────────────────────────────────
+output "spend_reporter_wif_provider" {
+  description = "Set as the repo Actions VARIABLE SPEND_GCP_WIF_PROVIDER in every repo that runs spend-report.yml. The spend report's own provider (spend-reporter.tf), not the e2e one."
+  value       = google_iam_workload_identity_pool_provider.spend_reporter.name
+}
+
 output "spend_reporter_sa_email" {
-  description = "Set as the repo Actions VARIABLE SPEND_GCP_SA_EMAIL. spend-report.yml federates through the SAME provider as E2E_GCP_WIF_PROVIDER and impersonates this SA."
+  description = "Set as the repo Actions VARIABLE SPEND_GCP_SA_EMAIL. spend-report.yml federates through SPEND_GCP_WIF_PROVIDER (falling back to E2E_GCP_WIF_PROVIDER in the public repo) and impersonates this SA."
   value       = google_service_account.spend_reporter.email
 }
 

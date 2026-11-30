@@ -120,8 +120,9 @@ check "spend_reporter_is_cost_reader_only" {
     condition = alltrue([
       azurerm_role_assignment.spend_reporter_cost_reader.role_definition_name == "Cost Management Reader",
       azurerm_role_assignment.spend_reporter_cost_reader.scope == local.subscription_scope,
-      can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", azuread_application_federated_identity_credential.spend_reporter.subject)),
+      length(azuread_application_federated_identity_credential.spend_reporter) > 0,
+      alltrue([for c in azuread_application_federated_identity_credential.spend_reporter : can(regex("^repo:[^:*]+/[^:*]+:environment:[^:*]+$", c.subject))]),
     ])
-    error_message = "the spend-reporter application must hold only Cost Management Reader on var.subscription_id, federated to exactly repo:<repo>:environment:<env> (no wildcard, no ref subject)."
+    error_message = "the spend-reporter application must hold only Cost Management Reader on var.subscription_id, federated to exactly repo:<repo>:environment:<env> per repo in spend_reporter_github_repos (no wildcard, no ref subject)."
   }
 }
