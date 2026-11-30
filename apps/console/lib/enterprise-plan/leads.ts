@@ -408,8 +408,25 @@ export async function createMarketingLead(
 	return { ok: true, leadId: lead.id };
 }
 
+/**
+ * What a confirmed request said, echoed to the confirmation page so it can repeat what arrived (design
+ * c3). Only the holder of the emailed link gets this, and it is what that person typed.
+ */
+export interface ConfirmedLeadSummary {
+	email: string;
+	company: string;
+	message: string;
+}
+
 /** What confirming answers. `expired` and `not_found` are told apart only so the page can say which. */
-export type ConfirmLeadResult = { ok: true; alreadyConfirmed: boolean } | { ok: false; reason: "not_found" | "expired" };
+export type ConfirmLeadResult =
+	| { ok: true; alreadyConfirmed: boolean; request: ConfirmedLeadSummary }
+	| { ok: false; reason: "not_found" | "expired" };
+
+/** The summary of a marketing lead row the confirmation page repeats. */
+function confirmedSummary(row: EnterpriseLead): ConfirmedLeadSummary {
+	return { email: row.requesterEmail, company: row.company, message: row.need };
+}
 
 /**
  * Confirms the marketing lead `leadId` (the caller has checked the link's MAC): it enters the staff queue
@@ -427,14 +444,14 @@ export async function confirmMarketingLead(
 			.where(and(eq(enterpriseLead.id, leadId), eq(enterpriseLead.source, "marketing")))
 			.for("update");
 		if (!row) return { ok: false, reason: "not_found" };
-		if (row.confirmedAt) return { ok: true, alreadyConfirmed: true };
+		if (row.confirmedAt) return { ok: true, alreadyConfirmed: true, request: confirmedSummary(row) };
 		if (!isUsable(row.createdAt, now)) return { ok: false, reason: "expired" };
 		const [confirmed] = await tx
 			.update(enterpriseLead)
 			.set({ confirmedAt: now, updatedAt: now })
 			.where(and(eq(enterpriseLead.id, leadId), isNull(enterpriseLead.confirmedAt)))
 			.returning();
-		if (!confirmed) return { ok: true, alreadyConfirmed: true };
+		if (!confirmed) return { ok: true, alreadyConfirmed: true, request: confirmedSummary(row) };
 		const snapshot = leadSnapshot(confirmed);
 		await tx.insert(enterpriseEvent).values([
 			{ kind: "lead_confirmed", leadId, payload: { kind: "lead_confirmed" }, createdAt: now },
@@ -446,6 +463,6 @@ export async function confirmMarketingLead(
 				createdAt: now,
 			},
 		]);
-		return { ok: true, alreadyConfirmed: false };
+		return { ok: true, alreadyConfirmed: false, request: confirmedSummary(confirmed) };
 	});
 }
