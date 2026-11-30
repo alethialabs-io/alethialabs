@@ -100,9 +100,12 @@ export function welcomeEmail(
 			orgName: org.name,
 			unlocked: enterpriseUnlocks(),
 			seats: payload.seats,
+			// The welcome is written when the plan starts, so a missing term start is "today".
+			startsLabel: formatDate(payload.termStart ?? new Date().toISOString()),
 			endsLabel: formatDate(ends),
+			orderFormReference: payload.orderFormReference,
 			contactEmail: payload.salesOwnerEmail,
-			consoleUrl: org.slug ? `${root}/${org.slug}` : `${root}/dashboard`,
+			billingUrl: org.slug ? `${root}/${org.slug}/~/settings/billing` : `${root}/dashboard`,
 		}),
 	};
 }

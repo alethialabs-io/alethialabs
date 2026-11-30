@@ -22,6 +22,9 @@ import { shellEditionOf } from "@/components/shell/shell-edition";
 import { UpgradeSheetProvider } from "@/components/org/upgrade-sheet-provider";
 import { StaffTestOrgToolbar } from "@/components/test-org/staff-test-org-toolbar";
 import { GiftNoticeBar } from "@/components/gifts/banners/gift-notice-bar";
+import { EnterpriseNoticeBar } from "@/components/enterprise/enterprise-notice-bar";
+import { type EnterpriseNotice, enterpriseNoticeFor } from "@/lib/enterprise-plan/notice";
+import { readEnterpriseStanding } from "@/lib/enterprise-plan/standing";
 import { deploymentMode } from "@/lib/billing/config";
 import { type GiftNotice, readGiftNotice } from "@/lib/gifts/banner";
 
@@ -50,16 +53,39 @@ async function signInForThisAddress(): Promise<string> {
  * self-managed instance has no gifts. A notice that cannot be read is no notice: the banner is a
  * courtesy, and the page must render without it.
  */
-async function giftNoticeFor(actor: Actor): Promise<GiftNotice | null> {
+async function giftNoticeFor(actor: Actor, canManageBilling: boolean): Promise<GiftNotice | null> {
 	if (deploymentMode() !== "hosted") return null;
 	try {
-		const billing = await getPdp().can(actor, "manage_billing", { type: "billing" });
 		return await readGiftNotice({
 			orgId: actor.orgId,
 			userId: actor.userId,
 			readOnly: actor.readOnly === "plan_lapsed",
-			canManageBilling: billing.allowed,
+			canManageBilling,
 		});
+	} catch {
+		return null;
+	}
+}
+
+/** Whether the actor holds the billing permission in the page's org; a probe that cannot answer is no. */
+async function canManageBillingHere(actor: Actor): Promise<boolean> {
+	try {
+		return (await getPdp().can(actor, "manage_billing", { type: "billing" })).allowed;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The Enterprise notice for the page's org (#8255): a pilot, a contract's end or grace, or a view-only
+ * member after it. Hosted only, never the personal scope. Like the gift notice, one that cannot be read
+ * is no notice.
+ */
+async function enterpriseNoticeOf(actor: Actor, canManageBilling: boolean): Promise<EnterpriseNotice | null> {
+	if (deploymentMode() !== "hosted" || actor.orgId === actor.userId) return null;
+	try {
+		const standing = await readEnterpriseStanding(actor.orgId);
+		return enterpriseNoticeFor(standing, { canManageBilling, readOnly: actor.readOnly === "plan_lapsed" }, new Date());
 	} catch {
 		return null;
 	}
@@ -96,11 +122,14 @@ export default async function OrgLayout({
 	// for every non-`~` slug, and which the turn resolver refuses in community.
 	let pageOrgId: string;
 	let notice: GiftNotice | null = null;
+	let enterpriseNotice: EnterpriseNotice | null = null;
 	try {
 		({ orgId } = await resolveOrgScope(org));
 		const actor = await currentActor();
 		pageOrgId = actor.orgId;
-		notice = await giftNoticeFor(actor);
+		const canManageBilling = deploymentMode() === "hosted" ? await canManageBillingHere(actor) : false;
+		// One bar at a time (artboard d): an Enterprise notice, when there is one, takes the slot.
+		[notice, enterpriseNotice] = await Promise.all([giftNoticeFor(actor, canManageBilling), enterpriseNoticeOf(actor, canManageBilling)]);
 	} catch (e) {
 		// A lost session → sign-in, coming back here; an org this user is not in → the 404. Anything
 		// else is rethrown by the classifier, so it reaches the error boundary and is logged (#5001)
@@ -149,7 +178,13 @@ export default async function OrgLayout({
 					edition={edition}
 					selfRunners={selfRunners}
 					pageOrgId={pageOrgId}
-					notice={notice ? <GiftNoticeBar notice={notice} orgSlug={org} /> : null}
+					notice={
+						enterpriseNotice ? (
+							<EnterpriseNoticeBar notice={enterpriseNotice} orgSlug={org} />
+						) : notice ? (
+							<GiftNoticeBar notice={notice} orgSlug={org} />
+						) : null
+					}
 				>
 					{children}
 					{/* Platform staff on a flagged test organization only (#7985); nothing otherwise. */}
