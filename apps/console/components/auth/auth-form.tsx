@@ -581,6 +581,14 @@ export function AuthForm({ mode }: AuthFormProps) {
 			if (mountedSettle === settleEmailStep) mountedSettle = null;
 		};
 	});
+	/**
+	 * A user's move back to the sign-in options or the email step: a history entry, so the browser's
+	 * Back undoes it. Written straight to the URL rather than through `goTo`, which waits for the
+	 * engine's first answer from the gate; neither step is past the gate, so neither needs it, and
+	 * a click in the first instant after the page loads is not lost.
+	 */
+	const showStep = (id: typeof SIGN_IN_STEPS.providers | typeof SIGN_IN_STEPS.email) =>
+		baseLocation.push({ [STEP_PARAM]: id });
 	/** Replaces the code field's value (a paste, a reset). */
 	const setCode = (value: string) => form.setValue("code", value);
 
@@ -975,7 +983,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	const backToEmail = () => {
 		setCode("");
 		setError(null);
-		wizard.goTo(SIGN_IN_STEPS.email);
+		showStep(SIGN_IN_STEPS.email);
 	};
 
 	const emailError = form.formState.errors.email?.message;
@@ -1156,7 +1164,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 						type="button"
 						onClick={() => {
 							setError(null);
-							wizard.goTo(SIGN_IN_STEPS.email);
+							showStep(SIGN_IN_STEPS.email);
 						}}
 						className="mx-auto block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
@@ -1237,7 +1245,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 						type="button"
 						onClick={() => {
 							setError(null);
-							wizard.goTo(SIGN_IN_STEPS.providers);
+							showStep(SIGN_IN_STEPS.providers);
 						}}
 						className="mx-auto mt-2 block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
@@ -1253,7 +1261,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	/** Opens the email step from either email button. */
 	const openEmailStep = () => {
 		setError(null);
-		wizard.goTo(SIGN_IN_STEPS.email);
+		showStep(SIGN_IN_STEPS.email);
 	};
 	const orDivider = (
 		<div className="flex items-center gap-3.5 py-2">

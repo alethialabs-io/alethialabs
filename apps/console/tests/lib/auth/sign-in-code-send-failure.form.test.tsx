@@ -6,7 +6,7 @@
 // form must stay on the email step and say the code was not sent — never advance to
 // "We sent a 6-digit code".
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
-	useSearchParams: () => new URLSearchParams("email=known@example.com"),
+	useSearchParams: () => new URLSearchParams(window.location.search),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/client", () => ({
@@ -28,10 +28,17 @@ vi.mock("@/app/server/actions/auth", () => ({ requestEmailCode: h.requestEmailCo
 vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 
 import { AuthForm } from "@/components/auth/auth-form";
+import { clearSentCode } from "@/components/auth/sent-code";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 
-/** Submits the prefilled email step. */
-function submitEmail(): void {
+/** Lets the wizard engine finish booting: it asks the email step's gate before it moves anywhere. */
+async function booted(): Promise<void> {
+	await act(async () => {});
+}
+
+/** Submits the prefilled email step, once the wizard engine has booted. */
+async function submitEmail(): Promise<void> {
+	await booted();
 	fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 }
 
@@ -40,6 +47,9 @@ beforeEach(() => {
 	// a timer. jsdom does no layout and does not implement it.
 	document.elementFromPoint = () => null;
 	localStorage.clear();
+	sessionStorage.clear();
+	clearSentCode();
+	window.history.replaceState(null, "", "/login?email=known%40example.com");
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
 	h.requestEmailCode.mockReset();
 	h.requestEmailCode.mockResolvedValue({ outcome: "send-otp" });
@@ -59,7 +69,7 @@ describe("AuthForm — a sign-in code that was not sent (#6109)", () => {
 		});
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		const alert = await screen.findByRole("alert");
 		// The form owns this copy; it is not whatever text the response carried.
@@ -72,7 +82,7 @@ describe("AuthForm — a sign-in code that was not sent (#6109)", () => {
 		h.sendVerificationOtp.mockResolvedValue({ data: { success: true }, error: null });
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		await waitFor(() => expect(screen.getByText(/we sent a 6-digit code/i)).toBeTruthy());
 		expect(screen.queryByRole("alert")).toBeNull();
