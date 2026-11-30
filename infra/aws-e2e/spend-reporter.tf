@@ -26,7 +26,10 @@
 # carries the path: arn:aws:iam::<e2e>:role/alethia-e2e/alethia-spend-reporter.
 
 locals {
-  spend_reporter_sub = "repo:${var.github_repo}:environment:${var.spend_reporter_environment}"
+  # One exact environment subject PER REPO in var.spend_reporter_github_repos (the #7970 cutover:
+  # the public repo and alethialabs-io/ops both, until the second apply drops the public one).
+  # StringEquals over a value list is an OR of exact strings, so this widens nothing per repo.
+  spend_reporter_subs = [for r in var.spend_reporter_github_repos : "repo:${r}:environment:${var.spend_reporter_environment}"]
 }
 
 data "aws_iam_policy_document" "spend_reporter_trust" {
@@ -46,7 +49,7 @@ data "aws_iam_policy_document" "spend_reporter_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
-      values   = [local.spend_reporter_sub]
+      values   = local.spend_reporter_subs
     }
   }
 }

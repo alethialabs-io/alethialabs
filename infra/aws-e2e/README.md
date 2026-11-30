@@ -23,7 +23,7 @@ account.
 | `e2e-nightly.tf` | `alethia-e2e-nightly`: the same name, path, trust subjects, boundary and identity policy as `infra/aws-oidc`. It adds denies that protect the ways back into the account (`DenyTamperWithBreakGlass`, `DenyTamperWithTrustAnchors`, `DenyTamperWithCostGuard`) and drops the human `AdminAssume` path. |
 | `e2e-broker.tf` | The #4226 assertion-broker trust, with the same contract as `infra/aws-oidc/e2e-broker.tf`. |
 | `e2e-budget.tf` | The monthly budget and its SNS topic. The budget now covers the **whole** account, so every dollar it counts is e2e spend. |
-| `spend-reporter.tf` | `alethia-spend-reporter`: the weekly spend report's reader in this account. Cost Explorer and `tag:GetResources` only, trusting only `…:environment:spend-report`. Under `/alethia-e2e/`, so the nightly role's boundary forbids it to edit or delete the role. |
+| `spend-reporter.tf` | `alethia-spend-reporter`: the weekly spend report's reader in this account. Cost Explorer and `tag:GetResources` only, trusting only `…:environment:spend-report` from each repo in `spend_reporter_github_repos` (the public repo and `alethialabs-io/ops` during the #7970 cutover). Under `/alethia-e2e/`, so the nightly role's boundary forbids it to edit or delete the role. |
 | `e2e-dns.tf` | A **second** public zone `e2e.alethialabs.io`, with its apex NS TTL lowered to 300s. |
 | `checks.tf` / `checks.tftest.hcl` | Invariants, and a credential-free test that the committed posture plans as claimed and that each refusal and check fires. CI runs it in `.github/workflows/infra-aws-e2e.yml`. |
 

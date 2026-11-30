@@ -73,6 +73,17 @@ variable "spend_reporter_environment" {
   }
 }
 
+variable "spend_reporter_github_repos" {
+  description = "The repos whose spend-report job may assume alethia-spend-reporter, each in the exact form its OIDC `sub` uses (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). alethialabs-io/ops was created after GitHub's immutable-subject change, so it is keyed by owner and repo IDs. #7970 cutover: both repos for the first apply; the second apply drops the public one once spend-report.yml runs from ops."
+  type        = list(string)
+  default     = ["alethialabs-io/alethialabs", "alethialabs-io@293964056/ops@1477720266"]
+
+  validation {
+    condition     = length(var.spend_reporter_github_repos) > 0 && alltrue([for r in var.spend_reporter_github_repos : can(regex("^[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", r))])
+    error_message = "spend_reporter_github_repos must name at least one repo, each as owner/repo or owner@id/repo@id (no wildcard, no ':')."
+  }
+}
+
 variable "oidc_provider_arn" {
   description = "ARN of the existing GitHub OIDC provider. Empty = look it up by URL (it already exists from infra/email-ses/bootstrap)."
   type        = string

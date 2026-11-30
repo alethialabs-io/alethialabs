@@ -9,13 +9,13 @@
 # weekly read-only email job a token that can grant Owner. This application holds ONE built-in role,
 # Cost Management Reader, on the same subscription and nothing else.
 #
-# TRUST: one federated credential, the spend-report ENVIRONMENT subject. The environment is
-# restricted to `main` (infra/github/environments.tf), and it is the only subject the report job
-# presents. The e2e SP's own credentials (main.tf) are untouched — applying this file adds three
-# resources and modifies none.
+# TRUST: one federated credential per repo in var.spend_reporter_github_repos, each the spend-report
+# ENVIRONMENT subject of that repo (the #7970 cutover: the public repo and alethialabs-io/ops, until
+# the second apply drops the public one). The environment is restricted to `main` in each repo, and it
+# is the only subject the report job presents. The e2e SP's own credentials (main.tf) are untouched.
 
 locals {
-  spend_reporter_subject = "repo:${var.github_repo}:environment:${var.spend_reporter_github_environment}"
+  spend_reporter_subjects = { for r in var.spend_reporter_github_repos : r => "repo:${r}:environment:${var.spend_reporter_github_environment}" }
 }
 
 resource "azuread_application" "spend_reporter" {
@@ -31,12 +31,21 @@ resource "azuread_service_principal" "spend_reporter" {
 }
 
 resource "azuread_application_federated_identity_credential" "spend_reporter" {
+  for_each       = local.spend_reporter_subjects
   application_id = azuread_application.spend_reporter.id
-  display_name   = "gh-oidc-spend-report"
-  description    = "GitHub Actions OIDC — ${local.spend_reporter_subject}"
-  audiences      = [local.token_audience]
-  issuer         = local.github_oidc_issuer
-  subject        = local.spend_reporter_subject
+  # The public repo's credential keeps its original name (a rename replaces it); every other repo's
+  # is suffixed with its repo name, ids stripped (alethialabs-io@1/ops@2 -> gh-oidc-spend-report-ops).
+  display_name = each.key == "alethialabs-io/alethialabs" ? "gh-oidc-spend-report" : "gh-oidc-spend-report-${split("@", split("/", each.key)[1])[0]}"
+  description  = "GitHub Actions OIDC — ${each.value}"
+  audiences    = [local.token_audience]
+  issuer       = local.github_oidc_issuer
+  subject      = each.value
+}
+
+# The credential was a single resource before #7970; the public repo's keeps its object.
+moved {
+  from = azuread_application_federated_identity_credential.spend_reporter
+  to   = azuread_application_federated_identity_credential.spend_reporter["alethialabs-io/alethialabs"]
 }
 
 # Read cost data and budgets; no write, no role assignment, no resource reads beyond cost. Same

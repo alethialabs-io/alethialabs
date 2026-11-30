@@ -106,6 +106,17 @@ variable "e2e_broker_issuer_url" {
   }
 }
 
+variable "spend_reporter_github_repos" {
+  description = "The repos whose spend-report job may federate into the spend-reporter application, each in the exact form its OIDC `sub` uses (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). alethialabs-io/ops was created after GitHub's immutable-subject change, so it is keyed by owner and repo IDs. One federated credential each. #7970 cutover: both repos for the first apply; the second apply drops the public one."
+  type        = list(string)
+  default     = ["alethialabs-io/alethialabs", "alethialabs-io@293964056/ops@1477720266"]
+
+  validation {
+    condition     = length(var.spend_reporter_github_repos) > 0 && alltrue([for r in var.spend_reporter_github_repos : can(regex("^[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", r))])
+    error_message = "spend_reporter_github_repos must name at least one repo, each as owner/repo or owner@id/repo@id (no wildcard, no ':')."
+  }
+}
+
 variable "spend_reporter_github_environment" {
   description = "GitHub Actions environment the weekly spend report job selects (spend-report.yml). The spend-reporter application trusts EXACTLY repo:<repo>:environment:<this>. The environment must be branch-restricted to main (infra/github/environments.tf)."
   type        = string

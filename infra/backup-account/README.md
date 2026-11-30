@@ -24,7 +24,7 @@ applies it automatically.
 | `kms.tf` | The customer key for the bucket and the drill secret. Rotation on, 30-day deletion window, `prevent_destroy`. |
 | `bucket.tf` | `alethia-prod-backup-<account>`: versioning, **Object Lock COMPLIANCE 15 days**, SSE-KMS with a Bucket Key, all four public-access blocks, `BucketOwnerEnforced`, a TLS-only and principal-restricting policy, lifecycle (daily 15 d, weekly 60 d, evidence 30 d, noncurrent 16 d). `prevent_destroy`. |
 | `writer.tf` | `backup-writer`: the box's IAM user. `s3:PutObject` / `s3:GetObject` / `s3:ListBucket` on `<prefix>/`, KMS only through S3, and nothing from outside `writer_source_cidrs`. **No delete. No access key in this stack.** |
-| `oidc.tf` | The account's GitHub OIDC provider. `backup-reader` (the freshness monitor, BKP-L2) and `drill-launcher` (the weekly drill, BKP-L3). Both trust only `repo:alethialabs-io/alethialabs:ref:refs/heads/main`. |
+| `oidc.tf` | The account's GitHub OIDC provider. `backup-reader` (the freshness monitor, BKP-L2) and `drill-launcher` (the weekly drill, BKP-L3). Both trust only `repo:<repo>:ref:refs/heads/main` for each repo in `github_repos` (the public repo and `alethialabs-io/ops` during the #7970 cutover). |
 | `drill.tf`, `drill-user-data.sh.tftpl` | The drill: an egress-only VPC, a security group with no ingress, the `restore-drill` instance role, a spot launch template (IMDSv2, encrypted disk, no key pair, terminate on power-off) and the Secrets Manager **shell** for the drill's age identity. |
 | `budget.tf` | A monthly cost budget with email alerts. |
 | `checks.tf`, `checks.tftest.hcl` | Invariants and the credential-free posture test. CI runs them in `.github/workflows/infra-backup-account.yml`. |

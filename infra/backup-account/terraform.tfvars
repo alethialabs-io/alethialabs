@@ -20,8 +20,16 @@ sso_admin_permission_set = "AdministratorAccess"
 # BACKUP_PREFIX in deploy/prod/backup/backup.env.example.
 backup_prefix = "alethia-prod"
 
+# The drill instance's anonymous clone (drill-user-data.sh.tftpl). Unchanged by #7970.
 github_repo   = "alethialabs-io/alethialabs"
 github_branch = "main"
+
+# Who may assume backup-reader and drill-launcher (oidc.tf). #7970 cutover, first apply: both repos.
+# The second apply drops the public one, after restore-drill.yml AND backup-status.yml run from ops.
+github_repos = [
+  "alethialabs-io/alethialabs",
+  "alethialabs-io@293964056/ops@1477720266",
+]
 
 # 4 vCPU / 16 GB, spot. The lifetime bounds a stuck instance; it is not a measured restore time —
 # no drill has run yet, so BKP-L3's first run is what tells whether four hours is generous or tight.
