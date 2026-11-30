@@ -19,6 +19,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal, refusalOf, retryUnlessRefused } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { InvoiceInfo } from "@/lib/rpc/procedures/billing";
 import { InvoicePreviewDialog } from "./invoice-preview-dialog";
@@ -35,7 +36,12 @@ export function RecentInvoices() {
 			select: (page) => page.rows,
 		}),
 	);
-	const refusal = rows.isError ? refusalOf(rows.error) : null;
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
+	const awaiting = useAwaitingBrowserAnswer(rows);
+	const invoices = awaiting ? undefined : rows.data;
+	const failed = rows.isError && !awaiting;
+	const refusal = failed ? refusalOf(rows.error) : null;
 
 	// The preview dialog (open state + selected invoice).
 	const [selected, setSelected] = useState<InvoiceInfo | null>(null);
@@ -59,17 +65,17 @@ export function RecentInvoices() {
 	return (
 		<SettingsSection
 			title="Invoices"
-			action={rows.data && rows.data.length > 0 ? viewAll : undefined}
+			action={invoices && invoices.length > 0 ? viewAll : undefined}
 		>
-			{rows.data !== undefined ? (
+			{invoices !== undefined ? (
 				<InvoicesTable
-					rows={rows.data}
+					rows={invoices}
 					onPreview={openPreview}
 					emptyMessage="No invoices yet — they appear here after your first payment."
 				/>
 			) : refusal ? (
 				<RegionRefusal refusal={refusal} />
-			) : rows.isError ? (
+			) : failed ? (
 				<RegionError
 					title="Couldn't load invoices"
 					description="Something went wrong reading this organization's invoices."
