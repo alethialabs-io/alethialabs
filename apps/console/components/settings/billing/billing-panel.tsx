@@ -268,6 +268,15 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		summary.state === "trialing" ||
 		summary.state === "canceling" ||
 		summary.state === "past_due";
+	// The plain plan card (no Enterprise or pilot card in its place) offers "Upgrade to Pro" whenever
+	// nothing holds the plan and no subscription exists. The page offers the upgrade ONCE (#8278): the
+	// Guest passes empty state used to repeat the same button under it, so a Hobby page carried two
+	// buttons with one name, ambiguous to a screen reader and to `getByRole`. The empty state keeps its
+	// own action only where the card above has none.
+	const enterpriseCard =
+		layout?.planCard === "enterprise" ||
+		(layout?.planCard === "pilot_base" && enterpriseView?.standing.kind === "pilot");
+	const planCardUpgrades = !enterpriseCard && !holding && !hasSub;
 
 	const meta = planMeta(summary.plan);
 	// The unit price is Stripe-authoritative (summary.unitAmount = the subscription's actual
@@ -449,7 +458,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 			{summary.canManageBilling ? (
 				<>
 					{/* guest passes — the billing permission's, like everything below */}
-					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding ? null : openUpgrade} />
+					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding || planCardUpgrades ? null : openUpgrade} />
 					{holding ? (
 						<KeepProDialog
 							open={keepDialogOpen}
