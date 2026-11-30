@@ -20,9 +20,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { settableProviderConfigKnobs, hasProviderConfig } from "@/lib/cli/provider-config-knobs";
-import { COMPONENT_KINDS } from "@/lib/cli/project-components";
-import { CLOUD_PROVIDER_SLUGS } from "@/lib/cloud-providers/provider-slug";
+import { providerConfigKeys } from "@/lib/cli/provider-config-keys";
 
 /** Absolute path of the allow-list the CLI embeds. */
 export const PROVIDER_CONFIG_KEYS_FILE = resolve(
@@ -32,26 +30,6 @@ export const PROVIDER_CONFIG_KEYS_FILE = resolve(
 
 /** The command that regenerates the file — named in the drift test's failure message. */
 export const REGENERATE_COMMAND = "pnpm -C apps/console exec tsx scripts/gen-provider-config-keys.ts";
-
-/** cloud → CLI component kind → the settable provider_config keys, sorted. Empty lists are left out. */
-type ProviderConfigKeys = Record<string, Record<string, string[]>>;
-
-/** The settable keys for every cloud and every CLI kind with a provider_config column. */
-export function providerConfigKeys(): ProviderConfigKeys {
-	const out: ProviderConfigKeys = {};
-	for (const cloud of [...CLOUD_PROVIDER_SLUGS].sort()) {
-		const kinds: Record<string, string[]> = {};
-		for (const kind of [...COMPONENT_KINDS].sort()) {
-			if (!hasProviderConfig(kind)) continue;
-			const keys = settableProviderConfigKnobs(cloud, kind)
-				.map((k) => k.name)
-				.sort();
-			if (keys.length > 0) kinds[kind] = keys;
-		}
-		if (Object.keys(kinds).length > 0) out[cloud] = kinds;
-	}
-	return out;
-}
 
 /** Renders the file's exact bytes. */
 export function renderProviderConfigKeys(): string {

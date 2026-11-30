@@ -7,6 +7,16 @@ import type { CliEnvTarget } from "@/lib/cli/resolve-project";
 import { log } from "@/lib/observability/log";
 
 /**
+ * A payload as the CLI receives it: normalized through JSON (Drizzle `Date`s become ISO strings),
+ * then parsed and key-stripped by its wire contract. {@link cliJson} sends the result; the design
+ * file snapshot (lib/jobs/design-file-snapshot.ts) freezes it, so both hold the same shape.
+ */
+export function parseCliWire<S extends z.ZodType>(schema: S, payload: unknown) {
+	const wire: unknown = JSON.parse(JSON.stringify(payload));
+	return schema.safeParse(wire);
+}
+
+/**
  * Serializes a CLI response and validates it against its wire contract before
  * sending. This is the backend half of the CLI type-safety guarantee: a route
  * physically cannot emit a shape that diverges from the contract the Go client
@@ -22,8 +32,7 @@ export function cliJson<S extends z.ZodType>(
 	payload: unknown,
 	init?: ResponseInit,
 ): NextResponse {
-	const wire: unknown = JSON.parse(JSON.stringify(payload));
-	const parsed = schema.safeParse(wire);
+	const parsed = parseCliWire(schema, payload);
 	if (!parsed.success) {
 		log.error("[cli] wire contract violation", { issues: parsed.error.issues });
 		return NextResponse.json(
