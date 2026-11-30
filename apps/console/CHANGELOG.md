@@ -1,5 +1,14 @@
 # console
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [fa9692b]
+  - @repo/legal@0.3.0
+  - @repo/brand@0.3.3
+  - @repo/nra@0.0.5
+
 ## 0.2.0
 
 ### Minor Changes
