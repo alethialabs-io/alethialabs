@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 /** Extends the pilot. Body: `{ days: 1–30 }`. Answers `{ activation }`, or `{ error }`. */
 export async function POST(req: Request, { params }: { params: Promise<{ activationId: string }> }): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
-	const caller = await enterpriseStaffCaller(req, body);
+	const caller = await enterpriseStaffCaller(req, body, "mutate");
 	if (caller.refused) return caller.refused;
 	const id = activationIdParam.safeParse((await params).activationId);
 	if (!id.success) return NextResponse.json({ error: "Not an activation id." }, { status: 400 });

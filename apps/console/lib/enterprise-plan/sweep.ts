@@ -5,14 +5,17 @@
 // every hour. Each pass visits every candidate of each step:
 //
 //   1. CONTRACTS DUE TO START. A `scheduled` contract whose start date has come is started on its org
-//      (./start.ts) — or, while the org still pays a live Pro subscription, its handover is marked due
-//      and the sales inbox told once; the next pass tries again.
+//      (./start.ts) — or, while the org still pays a live Pro subscription, its handover is marked due,
+//      the sales inbox told once, and the provider asked to end that subscription now
+//      (./pro-handover.ts). A provider that refuses is asked again on the next pass.
 //   2. PILOTS THAT ENDED. A running pilot past its end is told once (`pilot_ended_notice`, keyed on the
 //      end, so an extended pilot is told again for its new end). Seven days later, still unsigned, the
 //      org returns to the plan it had before the pilot (./plan.ts `restorePreviousPlan`, which writes
 //      nothing if the row no longer holds the pilot's own Enterprise), and the pilot is `ended`.
 //   3. CONTRACTS NEARING OR PAST THEIR END (#8083, ./contract-end.ts): the 60-, 30- and 7-day notices,
 //      the ended notice, and after 30 days of grace the move to Hobby.
+//   4. THE EMAILS THIS MODULE SENDS ITSELF (./notice-sender.ts): the welcome to the org's owners and
+//      the contact-sales confirmation link, each retried here if its first send failed.
 //
 // Every write happens under the activation's row lock (`FOR UPDATE SKIP LOCKED`), so overlapping passes
 // on several instances act on each activation once; every outbox row carries a dedupe key besides.
@@ -22,7 +25,10 @@ import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseActivation, enterpriseEvent } from "@/lib/db/schema";
 import type { EnterpriseActivation } from "@/lib/db/schema/enterprise";
 import type { EnterprisePreviousPlan } from "@/types/jsonb.types";
+import { recordEnterpriseAudit, SWEEP_ACTOR } from "./audit";
 import { contractEndHorizon, settleContractEnd } from "./contract-end";
+import { runEnterpriseNoticeSend } from "./notice-sender";
+import { settleProHandover } from "./pro-handover";
 import { restorePreviousPlan } from "./plan";
 import { activationSnapshot, planEndOf } from "./records";
 import { startContractOnTx } from "./start";
@@ -34,10 +40,13 @@ const SWEEP_PAGE = 100;
 export type EnterpriseSweepResult = {
 	contractsStarted: number;
 	contractsWaitingOnPro: number;
+	proHandoversEnded: number;
+	proHandoversFailed: number;
 	pilotsEnded: number;
 	pilotsReturned: number;
 	contractEndNotices: number;
 	contractsLapsed: number;
+	noticesSent: number;
 };
 
 /**
@@ -124,6 +133,12 @@ async function settlePilot(tx: Tx, row: EnterpriseActivation, now: Date): Promis
 		.update(enterpriseActivation)
 		.set({ state: "ended", endedAt: now, updatedAt: now })
 		.where(eq(enterpriseActivation.id, row.id));
+	await recordEnterpriseAudit(tx, {
+		actor: SWEEP_ACTOR,
+		action: "enterprise_pilot_end",
+		orgId: row.organizationId,
+		input: { activationId: row.id, activationKind: "pilot", plan: previous.plan, termEnd: row.termEnd.toISOString() },
+	});
 	await tx.insert(enterpriseEvent).values([
 		{
 			kind: "pilot_returned",
@@ -149,15 +164,27 @@ export async function runEnterpriseSweep(now: Date = new Date()): Promise<Enterp
 	const result: EnterpriseSweepResult = {
 		contractsStarted: 0,
 		contractsWaitingOnPro: 0,
+		proHandoversEnded: 0,
+		proHandoversFailed: 0,
 		pilotsEnded: 0,
 		pilotsReturned: 0,
 		contractEndNotices: 0,
 		contractsLapsed: 0,
+		noticesSent: 0,
 	};
 	for (const id of await dueIds("contract", "scheduled", enterpriseActivation.termStart, now)) {
 		const start = await withLockedActivation(id, (tx, row) => startContractOnTx(tx, row, now));
 		if (start?.started) result.contractsStarted += 1;
-		else if (start?.reason === "waiting_on_pro_handover") result.contractsWaitingOnPro += 1;
+		else if (start?.reason === "waiting_on_pro_handover") {
+			const settled = await settleProHandover(id, SWEEP_ACTOR, now);
+			if (settled.outcome === "ended") {
+				result.proHandoversEnded += 1;
+				if (settled.start.started) result.contractsStarted += 1;
+			} else {
+				if (settled.outcome === "failed") result.proHandoversFailed += 1;
+				result.contractsWaitingOnPro += 1;
+			}
+		}
 	}
 	for (const id of await dueIds("pilot", "active", enterpriseActivation.termEnd, now)) {
 		const settled = await withLockedActivation(id, (tx, row) => settlePilot(tx, row, now));
@@ -169,5 +196,6 @@ export async function runEnterpriseSweep(now: Date = new Date()): Promise<Enterp
 		if (step?.noticed) result.contractEndNotices += 1;
 		if (step?.lapsed) result.contractsLapsed += 1;
 	}
+	result.noticesSent = (await runEnterpriseNoticeSend()).sent;
 	return result;
 }

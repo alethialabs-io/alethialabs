@@ -4,15 +4,18 @@
 // Starting a contract's Enterprise on its organization (#8081) — at activation when the start date has
 // come, or from the sweep (./sweep.ts) on the start date. One function, so both reach the same answer.
 //
-// THE PRO HANDOVER (ruling of 2026-11-28: Pro ends on the start date and its unused time is credited
-// on the first Enterprise invoice). While the org's row holds a LIVE Pro subscription, Enterprise is not
-// written (./plan.ts says why: the subscription's webhook would write Pro back over it). Instead the
-// handover is marked `due` and the sales inbox is told, once, with the credit as it stands: the Pro
-// subscription has to be ended at the provider, which the billing code cannot do yet (it can only
-// cancel at period end, lib/billing/provider/types.ts). Until then the org stays on the Pro it pays for
-// — never on Hobby. The sweep tries again every pass; once the row no longer holds the subscription
-// live, Enterprise is written and the handover is `settled`, with the credit worked out again from the
-// day Enterprise actually started, and the sales inbox is told the final figure.
+// THE PRO HANDOVER (ruling of 2026-11-30: Pro ends AT the contract's start through the provider's API,
+// and its unused time is credited on the first Enterprise invoice). While the org's row holds a LIVE
+// Pro subscription, Enterprise is not written over it (./plan.ts says why: the subscription's webhook
+// would write Pro back). Instead the handover is marked `due`, with the credit as it stands, and the
+// sales inbox is told once. The caller then asks the provider to end the subscription
+// (./pro-handover.ts `settleProHandover`), outside this transaction. Once the provider has accepted,
+// this function is called again: a row whose only live subscription is the one the provider ended
+// (`providerEndedAt`) is written over, and Enterprise starts. A failed provider call leaves the org on
+// the Pro it pays for — never on Hobby — and the handover in the staff queue.
+//
+// THE WELCOME (#8227). Starting writes one `activation_welcome_notice` outbox row, keyed on the
+// activation, so the org's owners are welcomed exactly once (./notice-sender.ts delivers it).
 
 import { eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
@@ -27,7 +30,8 @@ import {
 	proCredit,
 	writeEnterprisePlan,
 } from "./plan";
-import { activationSnapshot, planEndOf } from "./records";
+import { recordEnterpriseAudit } from "./audit";
+import { activationSnapshot, planEndOf, welcomeNoticeRow } from "./records";
 
 /** What starting a contract did. */
 export type ContractStart =
@@ -46,6 +50,19 @@ async function handoverCredit(
 }
 
 /**
+ * The live subscription that still stands in the way of Enterprise: `live`, unless it is the very one
+ * the provider has accepted ending for this handover — its row has not heard yet, but it is over.
+ */
+export function endedAtProvider(
+	handover: EnterpriseProHandover | null,
+	live: { provider: "stripe" | "paddle"; subscriptionId: string } | null,
+): { provider: "stripe" | "paddle"; subscriptionId: string } | null {
+	if (!live) return null;
+	if (handover?.providerEndedAt && handover.subscriptionId === live.subscriptionId) return null;
+	return live;
+}
+
+/**
  * Starts `activation` (a `scheduled` contract, read `FOR UPDATE` by the caller) on its org at `now`,
  * if its start has come. Writes the plan, the state and the events on `tx`.
  */
@@ -57,10 +74,12 @@ export async function startContractOnTx(tx: Tx, activation: EnterpriseActivation
 	if (activation.termStart.getTime() > now.getTime()) return { started: false, reason: "not_due" };
 
 	const row = await lockBillingRow(tx, orgId);
-	const live = livePlanSubscription(row);
+	const live = endedAtProvider(activation.proHandover, livePlanSubscription(row));
 	const snapshot = activationSnapshot(activation);
 	if (live) {
+		const previous = activation.proHandover?.subscriptionId === live.subscriptionId ? activation.proHandover : null;
 		const handover: EnterpriseProHandover = {
+			...(previous ?? {}),
 			provider: live.provider,
 			subscriptionId: live.subscriptionId,
 			state: "due",
@@ -100,6 +119,7 @@ export async function startContractOnTx(tx: Tx, activation: EnterpriseActivation
 	const startsAt = activation.termStart.toISOString();
 	const endsAt = (activation.termEnd ?? planEndsAt).toISOString();
 	await tx.insert(enterpriseEvent).values([
+		welcomeNoticeRow(activation, planEndsAt, now),
 		{
 			kind: "activation_started",
 			activationId: activation.id,
@@ -121,6 +141,19 @@ export async function startContractOnTx(tx: Tx, activation: EnterpriseActivation
 			createdAt: now,
 		},
 	]);
+	await recordEnterpriseAudit(tx, {
+		actor: activation.contactEmail,
+		action: "enterprise_contract_start",
+		orgId,
+		input: {
+			activationId: activation.id,
+			activationKind: "contract",
+			plan: "enterprise",
+			seats: activation.seats,
+			termStart: startsAt,
+			termEnd: endsAt,
+		},
+	});
 	if (settled) {
 		await tx
 			.insert(enterpriseEvent)

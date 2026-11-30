@@ -3,7 +3,7 @@
 // @vitest-environment node
 
 // The order form download (#8081): only the activation's verified contact gets the bytes; everyone
-// else gets a status and no PDF, and nothing is cached.
+// else gets a status and no PDF, and nothing is cached. The token travels in the POST body (#8227).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,31 +15,44 @@ vi.mock("@/lib/enterprise-plan/activate", () => ({
 	orderFormForContact: vi.fn(),
 }));
 
-import { GET } from "@/app/api/enterprise/activations/[token]/order-form/route";
+import { POST } from "@/app/api/enterprise/activations/order-form/route";
 import { getOwner } from "@/lib/auth/owner";
 import { orderFormForContact } from "@/lib/enterprise-plan/activate";
 
 const TOKEN = "t";
-const ctx = { params: Promise.resolve({ token: TOKEN }) };
+
+/** A POST carrying `body` as JSON. */
+function call(body: unknown = { token: TOKEN }): Request {
+	return new Request("http://localhost/api/enterprise/activations/order-form", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(body),
+	});
+}
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("GET /api/enterprise/activations/{token}/order-form", () => {
+describe("POST /api/enterprise/activations/order-form", () => {
+	it("refuses a body without a token before asking anything", async () => {
+		expect((await POST(call({}))).status).toBe(404);
+		expect(orderFormForContact).not.toHaveBeenCalled();
+	});
+
 	it("answers the refusal's status, without the PDF", async () => {
 		vi.mocked(orderFormForContact).mockResolvedValueOnce({ ok: false, reason: "not_signed_in" });
-		const res = await GET(new Request("http://localhost/x"), ctx);
+		const res = await POST(call());
 		expect(res.status).toBe(401);
 		expect(res.headers.get("content-type")).toMatch(/json/);
 		expect(orderFormForContact).toHaveBeenCalledWith(TOKEN, null);
 
 		vi.mocked(orderFormForContact).mockResolvedValueOnce({ ok: false, reason: "wrong_account" });
-		expect((await GET(new Request("http://localhost/x"), ctx)).status).toBe(403);
+		expect((await POST(call())).status).toBe(403);
 	});
 
 	it("answers the PDF to the contact, uncached", async () => {
 		vi.mocked(getOwner).mockResolvedValueOnce("u1");
 		vi.mocked(orderFormForContact).mockResolvedValueOnce({ ok: true, bytes: new TextEncoder().encode("%PDF-1.7"), reference: "AL 2026/0142" });
-		const res = await GET(new Request("http://localhost/x"), ctx);
+		const res = await POST(call());
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/pdf");
 		expect(res.headers.get("cache-control")).toBe("private, no-store");

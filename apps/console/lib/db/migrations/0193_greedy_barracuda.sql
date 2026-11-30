@@ -1,0 +1,11 @@
+ALTER TABLE "enterprise_event" DROP CONSTRAINT "enterprise_event_kind_known";--> statement-breakpoint
+ALTER TABLE "enterprise_lead" DROP CONSTRAINT "enterprise_lead_size_known";--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ALTER COLUMN "name" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ALTER COLUMN "company_size" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ADD COLUMN "source" text DEFAULT 'in_app' NOT NULL;--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ADD COLUMN "confirmed_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "enterprise_lead_requester_idx" ON "enterprise_lead" USING btree ("requester_email","created_at");--> statement-breakpoint
+ALTER TABLE "enterprise_event" ADD CONSTRAINT "enterprise_event_kind_known" CHECK (kind IN ('lead_created', 'lead_updated', 'lead_received_notice', 'lead_copy_notice', 'activation_created', 'activation_resent', 'activation_revoked', 'activation_org_bound', 'activation_order_form_acknowledged', 'activation_activated', 'activation_started', 'pilot_extended', 'pilot_converted', 'pilot_ended', 'pilot_returned', 'activation_link_notice', 'activation_started_notice', 'pro_handover_notice', 'pilot_ended_notice', 'pilot_returned_notice', 'contract_ending_notice', 'contract_ended_notice', 'contract_lapsed_notice', 'contract_lapsed', 'pro_handover_ended', 'pro_handover_failed', 'activation_welcome_notice', 'lead_confirmation_notice', 'lead_confirmed'));--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ADD CONSTRAINT "enterprise_lead_source_known" CHECK (source IN ('in_app', 'marketing'));--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ADD CONSTRAINT "enterprise_lead_in_app_shape" CHECK (source <> 'in_app' OR (name IS NOT NULL AND company_size IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "enterprise_lead" ADD CONSTRAINT "enterprise_lead_size_known" CHECK (company_size IS NULL OR company_size IN ('1_10', '11_50', '51_200', '201_1000', 'over_1000'));

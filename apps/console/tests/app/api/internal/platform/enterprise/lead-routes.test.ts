@@ -30,13 +30,16 @@ import { verifiedStaffEmail } from "@/lib/auth/staff-access";
 import { listLeads, readLead, updateLead } from "@/lib/enterprise-plan/leads";
 
 const original = process.env.PLATFORM_PROVISION_SECRET;
+const originalAdmins = process.env.PLATFORM_ADMIN_EMAILS;
 
 beforeEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = "s3cret";
+	process.env.PLATFORM_ADMIN_EMAILS = "dana@alethialabs.io";
 	vi.mocked(verifiedStaffEmail).mockResolvedValue("dana@alethialabs.io");
 });
 afterEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = original;
+	process.env.PLATFORM_ADMIN_EMAILS = originalAdmins;
 	vi.clearAllMocks();
 });
 
@@ -115,5 +118,20 @@ describe("/leads/{id}", () => {
 		expect((await PATCH(call(`/leads/${LEAD}`, "s3cret", "PATCH", {}), params(LEAD))).status).toBe(400);
 		expect((await PATCH(call(`/leads/${LEAD}`, "s3cret", "PATCH", { status: "won" }), params(LEAD))).status).toBe(400);
 		expect(updateLead).not.toHaveBeenCalled();
+	});
+});
+
+describe("staff roles (#8227)", () => {
+	it("lets support read leads and refuses support a change", async () => {
+		vi.mocked(verifiedStaffEmail).mockResolvedValue("sam@alethialabs.io");
+		expect((await list(call("/leads", "s3cret"))).status).toBe(200);
+		expect((await getOne(call(`/leads/${LEAD}`, "s3cret"), { params: Promise.resolve({ leadId: LEAD }) })).status).toBe(200);
+		const res = await PATCH(call(`/leads/${LEAD}`, "s3cret", "PATCH", { status: "closed" }), {
+			params: Promise.resolve({ leadId: LEAD }),
+		});
+		expect(res.status).toBe(403);
+		expect(updateLead).not.toHaveBeenCalled();
+		expect(listLeads).toHaveBeenCalled();
+		expect(readLead).toHaveBeenCalled();
 	});
 });
