@@ -121,9 +121,11 @@ export const CLASSES = [
 			"apps/console/scripts/nra-",
 			"apps/console/scripts/factura-",
 		],
-		// The sealed legal page text is the public site's terms, not the company's books: it ships in
-		// @alethialabs/legal, which stays public (founder, 2026-11-30, #7969), so it is not classed.
-		except: ["packages/legal/src/pages/"],
+		// The legal page text (the five sealed pages and the ten claim-bearing ones) is the public
+		// site's terms, not the company's books: it ships in @alethialabs/legal, which stays public
+		// (founder, 2026-11-30, #7969), so it is not classed. static/ is where the site's
+		// /.well-known/security.txt is registered to ship verbatim (planned, docs/legal/legal-set.json).
+		except: ["packages/legal/src/pages/", "packages/legal/static/"],
 	},
 	{
 		id: "company-estate-infra",
