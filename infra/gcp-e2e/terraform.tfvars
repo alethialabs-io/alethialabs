@@ -16,16 +16,17 @@
 e2e_github_environment = "e2e-dev"
 
 # ---- The project and its billing account (moved 2026-11-30) ----
-# Alethia's own GCP project (organization borislav-org), linked to the "Alethia Billing" account.
-# The founder ruled on 2026-11-30 that every cloud runs in an Alethia-owned account. The former e2e
+# Alethia's DEDICATED e2e GCP project (organization borislav-org), linked to the "Alethia Billing"
+# account. It holds this stack and the e2e runs and nothing else. The founder ruled on 2026-11-30
+# that every cloud runs in an Alethia-owned account, in a project of its own for e2e. The former e2e
 # project's billing account is closed, so nothing can be provisioned there any more.
 #
 # These two used to be kept out of this file and passed with -var. They are committed now for the
 # same reason as the two values around them: a bare apply reads ONLY this file, so a value that
 # lives elsewhere is a value the next operator can get wrong, and the wrong project here means broad
 # IAM minted into it. Neither value is a credential. The project number (used by
-# E2E_GCP_WIF_PROVIDER and the budget filter) is 1094805874500.
-project_id         = "alethia-labs-500416"
+# E2E_GCP_WIF_PROVIDER and the budget filter) is 966267209884.
+project_id         = "alethia-labs-e2e"
 billing_account_id = "0165DA-17F144-CD91F1"
 
 # ---- E2E assertion broker trust (#4226) ----

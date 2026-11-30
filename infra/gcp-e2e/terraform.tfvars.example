@@ -2,10 +2,10 @@
 # project_id, billing_account_id, e2e_github_environment and e2e_broker_issuer_url. Do NOT copy this
 # example over it — that would drop the broker trust and the values below are only a reference.
 #
-# The project is Alethia's own (alethia-labs-500416, number 1094805874500), linked to the
+# The project is Alethia's dedicated e2e project (alethia-labs-e2e, number 966267209884), linked to the
 # "Alethia Billing" account, since 2026-11-30. NOT "alethia-e2e-nightly" — that is the provisioner
 # SERVICE ACCOUNT's id, not a project.
-# project_id         = "alethia-labs-500416"
+# project_id         = "alethia-labs-e2e"
 # billing_account_id = "0165DA-17F144-CD91F1"
 
 # The region the nightly provisions in (must NOT be a prod-adjacent region). Default europe-west3.

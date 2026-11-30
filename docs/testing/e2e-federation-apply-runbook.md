@@ -28,7 +28,7 @@ IaC guard refused `tofu apply` from an agent session, so the applies were the ma
 ## 1 · `infra/gcp-e2e` — APPLY. This one blocks `gcp/floor`.
 
 > **Superseded for GCP on 2026-11-30.** The project this section planned against has a closed
-> billing account. The stack moved to Alethia's own project (`alethia-labs-500416`, billing
+> billing account. The stack moved to Alethia's dedicated e2e project (`alethia-labs-e2e`, billing
 > `0165DA-17F144-CD91F1`), both now committed in `infra/gcp-e2e/terraform.tfvars`, and it starts
 > there from **fresh state** — a first apply of the whole stack, broker trust included, not the
 > 4-add/1-destroy delta below. The order is in `infra/gcp-e2e/README.md` (*The project*, then

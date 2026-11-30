@@ -25,13 +25,11 @@ security model is **defense by guardrail**, and every guardrail is asserted in `
    `roles/container.admin`. **GKE self-admin works through `container.admin`** — no template RBAC
    change is needed (contrast the AWS EKS access-entry gap that blocked managed EKS). So the nightly
    proves exactly what a customer's connection would.
-3. **An Alethia-owned project, never a prod one** — applied into `alethia-labs-500416` (see
-   [The project](#the-project)), never a project that runs the product. The ref-bound trust and the
-   label-scoped sweeper are what cap the blast radius; the project boundary caps what the
-   provisioner's project-wide roles can reach. **That project is not empty**: anything else placed
-   in it is inside the e2e SA's reach (`iam.serviceAccountAdmin`/`serviceAccountUser`,
-   `storage.admin`, `secretmanager.admin` are project-wide), and its spend counts against this
-   stack's budget.
+3. **Dedicated project** — applied into `alethia-labs-e2e` (see [The project](#the-project)), a
+   project that holds this stack and the e2e runs and nothing else. Keep it that way: the
+   provisioner's roles are project-wide (`iam.serviceAccountAdmin`/`serviceAccountUser`,
+   `storage.admin`, `secretmanager.admin`, …), so anything else placed in it is within the e2e SA's
+   reach, and its spend would count against this stack's budget.
 4. **Monthly Budget + Pub/Sub** (`e2e-budget.tf`) — a cost kill-signal at 50/80/100 % actual + 100 %
    forecast of `e2e_monthly_budget_usd` (default \$100), scoped to the e2e project, publishing
    onto a Pub/Sub topic (hang an automated kill-switch off it later).
@@ -54,13 +52,14 @@ security model is **defense by guardrail**, and every guardrail is asserted in `
 
 | | |
 |---|---|
-| Project | `alethia-labs-500416` (number `1094805874500`), organization `borislav-org` |
+| Project | `alethia-labs-e2e` (number `966267209884`), organization `borislav-org` |
 | Billing account | `0165DA-17F144-CD91F1` ("Alethia Billing") |
-| State bucket | `alethia-tofu-state-alethia-labs-500416` (+ `-logs`), created by `bootstrap/` |
+| State bucket | `alethia-tofu-state-alethia-labs-e2e` (+ `-logs`), created by `bootstrap/` |
 
 Both stacks read these from their **committed** `terraform.tfvars`. The stack moved here on
-2026-11-30, when the founder ruled that every cloud runs in an Alethia-owned account; the former
-e2e project's billing account is closed, so nothing can be provisioned there.
+2026-11-30, when the founder ruled that every cloud runs in an Alethia-owned account and that the
+e2e stack gets a DEDICATED project of its own; the former e2e project's billing account is closed,
+so nothing can be provisioned there.
 
 **The move starts from fresh state.** The old project's local `terraform.tfstate` (and the
 gitignored `backend_override.tf` beside it, in any checkout that still has them) describe the
@@ -109,6 +108,12 @@ tofu init -backend-config=backend.hcl -migrate-state     # moves the BOOTSTRAP's
 cd infra/gcp-e2e
 ls terraform.tfstate* backend_override.tf 2>/dev/null && echo 'OLD PROJECT STATE PRESENT — move it out first'
 cp backend.hcl.example backend.hcl             # same bucket, prefix gcp-e2e
+
+# A brand-new project does not have Cloud Resource Manager on, and the provider bills its plan-time
+# read of `data.google_project.this` to THIS project (user_project_override), so the very first plan
+# fails with SERVICE_DISABLED before apis.tf can enable anything. Turn that one API on by hand, once
+# (apis.tf then adopts it, with disable_on_destroy = false):
+gcloud services enable cloudresourcemanager.googleapis.com --project=alethia-labs-e2e
 
 tofu init -backend-config=backend.hcl          # NOT -migrate-state: this stack starts from empty state
 tofu plan -out=tfplan                          # expect 61 to add, 0 to change, 0 to destroy
@@ -165,7 +170,7 @@ cloud and absent from state, and an apply without the import COLLIDES rather tha
 
 ```bash
 tofu import 'google_pubsub_topic_iam_member.e2e_budget_publisher[0]' \
-  "projects/alethia-labs-500416/topics/alethia-e2e-nightly-budget-alerts roles/pubsub.publisher serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+  "projects/alethia-labs-e2e/topics/alethia-e2e-nightly-budget-alerts roles/pubsub.publisher serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 ```
 
 The `[0]` is not optional — the resource is `count`-gated on `budget_publisher_binding_enabled`.
@@ -177,7 +182,7 @@ uncreatable. It was unaddressable — that was the wrong name. Verify before imp
 
 ```bash
 gcloud pubsub topics get-iam-policy \
-  projects/alethia-labs-500416/topics/alethia-e2e-nightly-budget-alerts
+  projects/alethia-labs-e2e/topics/alethia-e2e-nightly-budget-alerts
 ```
 
 **Why this matters more than a tidy state file:** gcp has NO pre-apply spend ceiling —

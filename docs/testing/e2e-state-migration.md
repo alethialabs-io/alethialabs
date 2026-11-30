@@ -180,8 +180,8 @@ are untouched.
 
 ## 1. GCP
 
-> **Not a migration any more (2026-11-30).** The GCP stack moved to Alethia's own project
-> (`alethia-labs-500416`) and starts there from empty state; the local state file described below
+> **Not a migration any more (2026-11-30).** The GCP stack moved to Alethia's dedicated e2e project
+> (`alethia-labs-e2e`) and starts there from empty state; the local state file described below
 > belongs to the former project, whose billing account is closed. Do **not** `-migrate-state` it
 > into the new bucket. Follow `infra/gcp-e2e/README.md` (*The project*). The steps below stay as
 > the record of the procedure, and the bootstrap half (1a, 1b) is unchanged.

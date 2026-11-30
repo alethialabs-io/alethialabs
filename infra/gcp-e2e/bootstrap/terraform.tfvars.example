@@ -2,9 +2,9 @@
 # e2e project. The values the apply uses are in the committed bootstrap/terraform.tfvars.
 
 # The committed bootstrap/terraform.tfvars already sets project_id; this file is a reference.
-# REQUIRED — must be the SAME project_id the parent infra/gcp-e2e stack uses: Alethia's own project
+# REQUIRED — must be the SAME project_id the parent infra/gcp-e2e stack uses: Alethia's dedicated e2e project
 # since 2026-11-30. NOT "alethia-e2e-nightly" — that is the provisioner SERVICE ACCOUNT's id.
-project_id = "alethia-labs-500416"
+project_id = "alethia-labs-e2e"
 
 # Where the bucket lives. "EU" (multi-region) by default; a single region such as "europe-west3"
 # also works. State is tiny, so multi-region costs nothing meaningful.
