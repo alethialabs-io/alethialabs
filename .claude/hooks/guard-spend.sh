@@ -157,6 +157,12 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #   ai       C-AI
 #   byomysql C-BYOMYSQL
 #   drill    C-DRILL
+#
+# The table matches a workflow by FILE NAME, so it also prices a dispatch or rerun of the same file
+# in alethialabs-io/ops (`gh workflow run restore-drill.yml --repo alethialabs-io/ops`). These moved
+# there in #7970 and no longer exist here; --self-test accepts them as absent, and fails if one comes
+# back here while still listed (then drop it from this list).
+OPS_REPO_WORKFLOWS="backup-status.yml restore-drill.yml spend-report.yml"
 wf_class() {
 	case "$1" in
 	ci.yml | release-gate.yml | release-gate-label.yml | codeql.yml | validate-runner.yml | workflow-health.yml | \
@@ -1263,7 +1269,13 @@ pnpm env:box"
 		[ "$cls" != unknown ] && pass=$((pass + 1)) || bad "the workflow $f is not in wf_class() (a rerun can reach any workflow)"
 	done
 	for f in $(sed -n '/^wf_class() {/,/^}/p' "$self" | grep -oE '[a-z0-9-]+\.yml' | sort -u); do
-		[ -f "$HOOK_ROOT/.github/workflows/$f" ] && pass=$((pass + 1)) || bad "wf_class() names $f, which does not exist"
+		case " $OPS_REPO_WORKFLOWS " in
+		*" $f "*)
+			[ ! -f "$HOOK_ROOT/.github/workflows/$f" ] && pass=$((pass + 1)) ||
+				bad "$f is in OPS_REPO_WORKFLOWS but exists here again; drop it from that list"
+			;;
+		*) [ -f "$HOOK_ROOT/.github/workflows/$f" ] && pass=$((pass + 1)) || bad "wf_class() names $f, which does not exist" ;;
+		esac
 	done
 
 	# ── B3: the ledger fails CLOSED for a charge ──
