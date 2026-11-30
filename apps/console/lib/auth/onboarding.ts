@@ -150,14 +150,6 @@ export async function ensurePrimaryOrg(
 	return getPrimaryOrg(userId);
 }
 
-/**
- * How long after signup an account still counts as being in its post-signup setup. Every signup is
- * handed an owner membership by `provisionPrimaryOrg`, so a membership alone cannot tell a person
- * who signed up a minute ago (who belongs in /onboarding) from one who has used the console for a
- * week without the marker ever being written (who does not). Age past this window can.
- */
-export const ONBOARDING_WINDOW_MS = 24 * 60 * 60 * 1000;
-
 /** One of the user's `member` rows, as {@link hasSettledMembership} reads it. */
 export interface MembershipEvidence {
 	readonly role: string;
@@ -166,22 +158,18 @@ export interface MembershipEvidence {
 /**
  * Whether the user's memberships show they are past post-signup setup, with no marker to say so.
  *
- * Signup provisions exactly one org with the user as its owner. Anything beyond that came from
- * somewhere other than signup: a second membership (an accepted invite, an org staff provisioned,
- * one they created later), or a membership that is not an owner's (an invitee whose own org was
- * never provisioned). And an account older than {@link ONBOARDING_WINDOW_MS} that holds an org is
- * a returning member, not a signup. A user with no membership at all is never settled: /onboarding
- * is what repairs that.
+ * Signup provisions exactly one org with the user as its owner, so that membership alone says
+ * nothing: a person who signed up a minute ago holds it too, and belongs in /onboarding. Anything
+ * beyond it came from somewhere other than signup: a second membership (an accepted invite, an org
+ * staff provisioned, one they created later), or a membership that is not an owner's (an invitee
+ * whose own org was never provisioned). A user with no membership is never settled: /onboarding is
+ * what repairs that. Members who predate this rule and hold only their own org were given the
+ * marker by `scripts/backfill-onboarding-marker.ts`.
  */
-export function hasSettledMembership(
-	memberships: readonly MembershipEvidence[],
-	accountCreatedAt: Date,
-	now: Date,
-): boolean {
+export function hasSettledMembership(memberships: readonly MembershipEvidence[]): boolean {
 	const [first] = memberships;
 	if (!first) return false;
-	if (memberships.length > 1 || first.role !== "owner") return true;
-	return now.getTime() - accountCreatedAt.getTime() > ONBOARDING_WINDOW_MS;
+	return memberships.length > 1 || first.role !== "owner";
 }
 
 /**
@@ -190,17 +178,14 @@ export function hasSettledMembership(
  *
  * True when `onboarding_completed_at` is set, or when the user's memberships show they are past
  * setup ({@link hasSettledMembership}) — a member whose org did not come through the flow (an
- * invitee, a staff-provisioned org, an account that reached its org from `/`) must not be sent to
- * "Create your organization". In that second case the marker is written here, once, so the next
- * read is the one-row lookup; a failed write is logged and the answer stands.
+ * invitee, a staff-provisioned org) must not be sent to "Create your organization". In that second
+ * case the marker is written here, once, so the next read is the one-row lookup; a failed write is
+ * logged and the answer stands.
  */
-export async function isOnboardingComplete(
-	userId: string,
-	now: Date = new Date(),
-): Promise<boolean> {
+export async function isOnboardingComplete(userId: string): Promise<boolean> {
 	const db = getServiceDb();
 	const [row] = await db
-		.select({ at: user.onboardingCompletedAt, createdAt: user.createdAt })
+		.select({ at: user.onboardingCompletedAt })
 		.from(user)
 		.where(eq(user.id, userId))
 		.limit(1);
@@ -211,11 +196,11 @@ export async function isOnboardingComplete(
 		.from(member)
 		.where(eq(member.userId, userId))
 		.limit(2);
-	if (!hasSettledMembership(memberships, row.createdAt, now)) return false;
+	if (!hasSettledMembership(memberships)) return false;
 	try {
 		await db
 			.update(user)
-			.set({ onboardingCompletedAt: now })
+			.set({ onboardingCompletedAt: new Date() })
 			.where(and(eq(user.id, userId), isNull(user.onboardingCompletedAt)));
 	} catch (err) {
 		log.warn("[onboarding] could not backfill the completion marker", { err });

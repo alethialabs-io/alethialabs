@@ -6,6 +6,8 @@
 // an account that reached its org from `/`) was offered "Create your organization" again (#8270).
 // The real `isOnboardingComplete` runs here against a queued DB, so this pins the gate and the
 // decision together: a member lands on their org, a brand-new signup still goes through onboarding.
+// A member who predates the fix and holds only their own org was given the marker by
+// scripts/backfill-onboarding-marker.ts, which is the last case below.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,8 +63,6 @@ async function open(rest?: string[]): Promise<string> {
 	throw new Error("the page rendered instead of redirecting");
 }
 
-const LAST_WEEK = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
-
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(getOwner).mockResolvedValue("user-1");
@@ -70,31 +70,26 @@ beforeEach(() => {
 });
 
 describe("/dashboard after sign-in", () => {
-	it("lands a member without the onboarding marker on their org, and writes the marker", async () => {
-		const db = queueDb([[{ at: null, createdAt: LAST_WEEK }], [{ role: "owner" }], undefined]);
-		expect(await open()).toBe("/acme");
+	it("lands an invitee without the marker on their org, and writes the marker", async () => {
+		const db = queueDb([[{ at: null }], [{ role: "owner" }, { role: "member" }], undefined]);
+		expect(await open(["projects"])).toBe("/acme/~/projects");
 		expect(db.writes).toHaveLength(1);
 	});
 
-	it("lands an invitee on their org, however new the account", async () => {
-		queueDb([[{ at: null, createdAt: new Date() }], [{ role: "owner" }, { role: "member" }], undefined]);
-		expect(await open(["projects"])).toBe("/acme/~/projects");
-	});
-
 	it("still sends a brand-new signup through onboarding", async () => {
-		const db = queueDb([[{ at: null, createdAt: new Date() }], [{ role: "owner" }]]);
+		const db = queueDb([[{ at: null }], [{ role: "owner" }]]);
 		expect(await open()).toBe("/onboarding");
 		expect(db.writes).toEqual([]);
 		expect(getActiveOrgSlug).not.toHaveBeenCalled();
 	});
 
 	it("sends a user with no org to onboarding, which provisions one", async () => {
-		queueDb([[{ at: null, createdAt: LAST_WEEK }], []]);
+		queueDb([[{ at: null }], []]);
 		expect(await open()).toBe("/onboarding");
 	});
 
-	it("lands a user with the marker on their org without reading memberships", async () => {
-		queueDb([[{ at: new Date("2026-06-01T00:00:00Z"), createdAt: LAST_WEEK }]]);
+	it("lands a member with the marker (set at onboarding or by the backfill) on their org", async () => {
+		queueDb([[{ at: new Date("2026-06-01T00:00:00Z") }]]);
 		expect(await open()).toBe("/acme");
 	});
 });
