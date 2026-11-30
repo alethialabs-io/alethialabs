@@ -376,12 +376,13 @@ test.describe("RBAC — Teams (Enterprise gate)", () => {
 	test("Hobby: Create team is disabled and says it needs the Enterprise plan", async ({
 		owner,
 	}) => {
-		// F017 (#6129): disabled with its reason, the upsell panel (Contact Sales) is the page body.
+		// F017 (#6129): disabled with its reason, the upsell panel (Talk to sales) is the page body.
+		// Talk to sales opens the in-app request sheet (#8255), so it is a button, not a link out.
 		await owner.page.goto(teamsUrl(owner.orgSlug));
 		const create = owner.page.getByRole("button", { name: /create team/i });
 		await expect(create).toBeDisabled({ timeout: 30_000 });
 		await expect(create).toHaveAccessibleDescription(/available on the Enterprise plan/i);
-		await expect(owner.page.getByRole("link", { name: /contact sales/i })).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /talk to sales/i })).toBeVisible();
 	});
 
 	test("Pro: teams is still Enterprise-gated (upsell present)", async ({ team }) => {

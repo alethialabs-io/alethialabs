@@ -845,6 +845,15 @@ export const FIXTURES: Record<string, Fixture> = {
 		reason: "whether Pro is on sale anywhere is a property of the product, the same for every org",
 		input: undefined,
 	},
+	"billing.enterprise": {
+		kind: "org-scoped",
+		input: undefined,
+		// The organization the contact-sales form is for: the address's, by name (the seeded name is its slug).
+		markers: (out, s) => ({
+			x: field(out, "orgName") === `it-6113-${s.orgX.slice(0, 8)}`,
+			y: field(out, "orgName") === `it-6113-${s.orgY.slice(0, 8)}`,
+		}),
+	},
 	"gifts.credits": {
 		kind: "gated",
 		billingAdminInX: true,

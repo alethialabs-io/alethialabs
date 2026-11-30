@@ -49,6 +49,8 @@ export default async function BillingPage() {
 		const customer = admin && summary.canManage;
 		// Started, not awaited: each read streams to its section (#7756).
 		void queryClient.prefetchQuery(rpc.usage.ai.queryOptions());
+		// The Enterprise card, the contract section and the Talk to sales prefill (#8255).
+		void queryClient.prefetchQuery(rpc.billing.enterprise.queryOptions());
 		if (admin) void queryClient.prefetchQuery(rpc.billing.planHistory.queryOptions());
 		if (customer) {
 			void queryClient.prefetchQuery(rpc.billing.paymentMethods.queryOptions());
