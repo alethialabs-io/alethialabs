@@ -28,19 +28,6 @@
 			"owner": "LEG-L1"
 		},
 		{
-			"id": "privacy-requests",
-			"title": "Privacy requests",
-			"kind": "public-page",
-			"route": "/privacy/requests",
-			"source": "apps/marketing/app/privacy/requests/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
 			"id": "cookies",
 			"title": "Cookie Notice",
 			"kind": "public-page",
@@ -67,97 +54,6 @@
 			"owner": "LEG-L1"
 		},
 		{
-			"id": "acceptable-use",
-			"title": "Acceptable Use Policy",
-			"kind": "public-page",
-			"route": "/acceptable-use",
-			"source": "apps/marketing/app/acceptable-use/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-07-29",
-			"displayedDate": "2026-07-29",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "dpa",
-			"title": "Data Processing Addendum",
-			"kind": "public-page",
-			"route": "/legal/dpa",
-			"source": "apps/marketing/app/legal/dpa/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-07-29",
-			"displayedDate": "2026-07-29",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "subprocessors",
-			"title": "Subprocessors",
-			"kind": "public-page",
-			"route": "/legal/subprocessors",
-			"source": "apps/marketing/app/legal/subprocessors/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "source-offer",
-			"title": "Source and licences (AGPL source offer)",
-			"kind": "public-page",
-			"route": "/legal/source",
-			"source": "apps/marketing/app/legal/source/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-07-29",
-			"displayedDate": "2026-07-29",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "data-act",
-			"title": "Switching and data portability (Data Act)",
-			"kind": "public-page",
-			"route": "/legal/data-act",
-			"source": "apps/marketing/app/legal/data-act/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
-			"contentHash": null,
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "ai-transparency",
-			"title": "AI transparency",
-			"kind": "public-page",
-			"route": "/ai-transparency",
-			"source": "apps/marketing/app/ai-transparency/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-23",
-			"displayedDate": "2026-11-23",
-			"contentHash": null,
-			"owner": "LEG-L4"
-		},
-		{
-			"id": "refunds",
-			"title": "Refund policy",
-			"kind": "public-page",
-			"route": "/refunds",
-			"source": "apps/marketing/app/refunds/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": null,
-			"owner": "LEG-L2"
-		},
-		{
 			"id": "consumer-rights",
 			"title": "Consumer rights",
 			"kind": "public-page",
@@ -168,19 +64,6 @@
 			"version": "2026-11-24",
 			"displayedDate": "2026-11-24",
 			"contentHash": "eba08cf79c27a3609d2f4144f1f5234d11516b077c2538397692bcdfc4e9d3fb",
-			"owner": "LEG-L1"
-		},
-		{
-			"id": "security",
-			"title": "Security",
-			"kind": "public-page",
-			"route": "/security",
-			"source": "apps/marketing/app/security/page.tsx",
-			"status": "current",
-			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
-			"contentHash": null,
 			"owner": "LEG-L1"
 		},
 		{
@@ -641,19 +524,6 @@
 			"displayedDate": null,
 			"contentHash": null,
 			"owner": "LEG-L5"
-		},
-		{
-			"id": "security-txt",
-			"title": "security.txt",
-			"kind": "public-page",
-			"route": "/.well-known/security.txt",
-			"source": "apps/marketing/public/.well-known/security.txt",
-			"status": "planned",
-			"sealed": false,
-			"version": null,
-			"displayedDate": null,
-			"contentHash": null,
-			"owner": "LEG-L2"
 		}
 	],
 	"claims": [
@@ -1393,18 +1263,18 @@
 			"quote": "<code>better-auth.session_token</code> and secure-prefixed variants",
 			"evidence": [
 				{
-					"path": "apps/marketing/proxy.ts",
-					"pattern": "const SESSION_COOKIE = \"better-auth\\.session_token\";",
+					"path": "apps/console/app/api/session/reset/route.ts",
+					"pattern": "\"better-auth\\.session_token\",",
 					"shows": "The session cookie's name."
 				},
 				{
-					"path": "apps/marketing/proxy.ts",
-					"pattern": "const SESSION_COOKIE_SECURE = \"__Secure-better-auth\\.session_token\";",
+					"path": "apps/console/app/api/session/reset/route.ts",
+					"pattern": "\"__Secure-better-auth\\.session_token\",",
 					"shows": "Its secure-prefixed variant."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
+			"verifiedOn": "2026-11-30"
 		},
 		{
 			"id": "cookies.posthog-eu-after-consent",
@@ -1463,185 +1333,6 @@
 			],
 			"owner": "LEG-L1",
 			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "privacy-requests.console-deletion-request",
-			"document": "privacy-requests",
-			"kind": "other",
-			"status": "tied",
-			"quote": "you can also ask for your account to be deleted from <strong>Delete account</strong> in your account settings.",
-			"evidence": [
-				{
-					"path": "apps/console/components/shell/account-settings-dialog.tsx",
-					"pattern": "title=\"Delete account\"",
-					"shows": "The account settings dialog has a Delete account section."
-				},
-				{
-					"path": "apps/console/components/shell/account-settings-dialog.tsx",
-					"pattern": "await requestMyErasure\\(\\);",
-					"shows": "Its button calls the self-service erasure request."
-				},
-				{
-					"path": "apps/console/app/server/actions/privacy/self-serve.ts",
-					"pattern": "It OPENS A CASE and erases nothing\\.",
-					"shows": "Which opens a case and deletes nothing."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.federated-clouds-store-no-key",
-			"document": "data-act",
-			"kind": "security",
-			"status": "tied",
-			"quote": "On AWS, Google Cloud and Azure it signs in with short-lived federated credentials and stores no cloud key.",
-			"evidence": [
-				{
-					"path": "scripts/ci/deploy-console-assemble-env.sh",
-					"pattern": "# AWS is KEYLESS and issuer-direct",
-					"shows": "AWS access is federated from Alethia's OIDC issuer; nothing is emitted for it."
-				},
-				{
-					"path": "scripts/ci/deploy-console-assemble-env.sh",
-					"pattern": "# Azure is KEYLESS \\+ customer-side",
-					"shows": "Azure likewise."
-				},
-				{
-					"path": "scripts/ci/deploy-console-assemble-env.sh",
-					"pattern": "# GCP needs NO separate secret either",
-					"shows": "Google Cloud likewise."
-				},
-				{
-					"path": "apps/console/app/server/actions/identities.ts",
-					"pattern": "TOKEN_CLOUD_PROVIDERS = \\[\"digitalocean\", \"hetzner\", \"civo\"\\] as const;",
-					"shows": "The only clouds connected by a stored token are DigitalOcean, Hetzner and Civo."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.state-held",
-			"document": "data-act",
-			"kind": "other",
-			"status": "tied",
-			"quote": "the OpenTofu state of the infrastructure we provisioned for you",
-			"evidence": [
-				{
-					"path": "apps/console/lib/storage/tofu-state.ts",
-					"pattern": "process\\.env\\.ALETHIA_STORAGE_STATE_BUCKET \\|\\| \"project-tofu-state\"",
-					"shows": "The console keeps OpenTofu state in its own object-store bucket."
-				},
-				{
-					"path": "apps/console/app/api/jobs/[id]/state/route.ts",
-					"pattern": "storage\\.get\\(TOFU_STATE_BUCKET, ctx\\.stateKey\\)",
-					"shows": "And serves it to runners as the state backend."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.tokens-encrypted",
-			"document": "data-act",
-			"kind": "security",
-			"status": "tied",
-			"quote": "it also holds the token or key you gave it, encrypted at rest",
-			"evidence": [
-				{
-					"path": "apps/console/lib/cloud-providers/connections.ts",
-					"pattern": "token: encryptSecret\\(\\{ api_token: token \\}\\)",
-					"shows": "A token cloud's API token is encrypted before it is stored."
-				},
-				{
-					"path": "apps/console/app/server/actions/connectors.ts",
-					"pattern": "secret: Object\\.keys\\(secret\\)\\.length \\? encryptSecret\\(secret\\) : null",
-					"shows": "A connector's secret fields are encrypted before they are stored."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.no-self-service-export",
-			"document": "data-act",
-			"kind": "other",
-			"status": "tied",
-			"quote": "A self-service export in the console is being built and is not available yet.",
-			"evidence": [
-				{
-					"path": "apps/console/app/server/actions/privacy/self-serve.ts",
-					"absent": "privacy/manifest",
-					"shows": "The self-service privacy actions do not build an export."
-				},
-				{
-					"path": "apps/console/components/settings/settings-nav-items.ts",
-					"absent": "label: \"[^\"]*[Ee]xport[^\"]*\"",
-					"shows": "Settings has no export page; LEG-L3 adds one, and this entry then has to be revisited."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.retained-after-deletion",
-			"document": "data-act",
-			"kind": "retention",
-			"status": "tied",
-			"quote": "statutory accounting records, and proof of which terms your account accepted",
-			"evidence": [
-				{
-					"path": "apps/console/lib/privacy/erasure-plan.ts",
-					"pattern": "table: \"legal_acceptance\",[\\s\\S]{0,80}disposition: \"retain\"",
-					"shows": "An erasure keeps the terms-acceptance record."
-				},
-				{
-					"path": "apps/console/lib/privacy/erasure-plan.ts",
-					"pattern": "table: \"commerce_order\",[\\s\\S]{0,80}disposition: \"retain\"",
-					"shows": "And the orders kept for accounting."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "data-act.deleted-after-retrieval",
-			"document": "data-act",
-			"kind": "retention",
-			"status": "outside-repo",
-			"quote": "At the end of the retrieval window we delete what we hold",
-			"evidence": [
-				{
-					"path": "apps/console/app/server/actions/privacy/cases.ts",
-					"pattern": "export async function fulfilErasure\\(",
-					"shows": "Deletion is performed by fulfilling an erasure case."
-				}
-			],
-			"requires": "A person opening and fulfilling the erasure when the 30-day retrieval window ends. Nothing in the repository schedules it; a platform admin performs it from the staff app's Privacy page (apps/admin/app/privacy in the private alethialabs-io/web repository, #7222).",
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "refunds.not-on-sale",
-			"document": "refunds",
-			"kind": "commerce",
-			"status": "tied",
-			"quote": "has not yet opened paid plans in any country",
-			"evidence": [
-				{
-					"path": "packages/legal/src/paid-markets.ts",
-					"pattern": "PAID_MARKETS: readonly PaidMarketCell\\[\\] = \\[\\];",
-					"shows": "No market is open."
-				},
-				{
-					"path": "apps/marketing/app/refunds/page.tsx",
-					"pattern": "const onSale = PAID_MARKETS\\.length > 0;",
-					"shows": "The sentence is shown only while no paid market exists."
-				}
-			],
-			"owner": "LEG-L2",
-			"verifiedOn": "2026-11-24"
 		},
 		{
 			"id": "consumer-rights.no-consumer-market",
@@ -1734,48 +1425,6 @@
 			"verifiedOn": "2026-11-23"
 		},
 		{
-			"id": "security.token-clouds-encrypted",
-			"document": "security",
-			"kind": "security",
-			"status": "tied",
-			"quote": "Encrypted at rest; never with a self-managed runner",
-			"evidence": [
-				{
-					"path": "apps/console/lib/cloud-providers/connections.ts",
-					"pattern": "token: encryptSecret\\(\\{ api_token: token \\}\\)",
-					"shows": "The Hetzner token is encrypted before it is stored."
-				},
-				{
-					"path": "apps/console/lib/db/schema/jobs.ts",
-					"pattern": "the credential lives only in the customer's\\s*// self-hosted runner env, never in Alethia",
-					"shows": "With a self-managed runner the token stays in the customer's runner."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "security.federated-clouds-store-nothing",
-			"document": "security",
-			"kind": "security",
-			"status": "tied",
-			"quote": "{ cloud: \"AWS\", access: \"Short-lived role assumed per job (OIDC)\", stored: \"Nothing\"",
-			"evidence": [
-				{
-					"path": "scripts/ci/deploy-console-assemble-env.sh",
-					"pattern": "# AWS is KEYLESS and issuer-direct",
-					"shows": "AWS access is federated; no key is held."
-				},
-				{
-					"path": "apps/console/app/server/actions/identities.ts",
-					"pattern": "TOKEN_CLOUD_PROVIDERS = \\[\"digitalocean\", \"hetzner\", \"civo\"\\] as const;",
-					"shows": "AWS, Google Cloud and Azure are not token clouds."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
 			"id": "subprocessors.anthropic-default-provider",
 			"document": "module-processing",
 			"kind": "ai",
@@ -1823,27 +1472,6 @@
 					"path": "infra/cp-hetzner/main.tf",
 					"pattern": "backups\\s+= true",
 					"shows": "Hetzner server backups are on for the control-plane box."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
-		},
-		{
-			"id": "dpa.processing-in-germany",
-			"document": "dpa",
-			"kind": "subprocessor",
-			"status": "tied",
-			"quote": "Processing is primarily in Germany.",
-			"evidence": [
-				{
-					"path": "infra/cp-hetzner/variables.tf",
-					"pattern": "variable \"location\" \\{[^}]*default\\s+= \"fsn1\"",
-					"shows": "The control plane is in Hetzner fsn1, Germany."
-				},
-				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "region: \"Germany \\(eu-central-1, Frankfurt\\)\"",
-					"shows": "Email is sent from AWS Frankfurt."
 				}
 			],
 			"owner": "LEG-L1",

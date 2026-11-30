@@ -471,11 +471,8 @@ const OUT_OF_SCOPE_PATHS = [
 	// Prose carve-out, by TREE: named for the surface, but documentation, not a code path.
 	"apps/docs/content/docs/guides/connectors/aws.mdx",
 	"apps/docs/content/docs/guides/design-project/keyless-database-auth.mdx",
-	// Was apps/marketing/components/landing/home/sections/keyless.tsx, deleted by #2079's
-	// homepage rebuild, then verify-receipt.tsx, deleted by the editorial home (#7119). The
-	// keyless-and-receipt prose now lives in the home's statement section, so the fixture
-	// follows it: marketing prose ABOUT the surface, which must not pull the page into scope.
-	"apps/marketing/components/landing/home/home-sections.tsx",
+	// (A marketing-prose fixture stood here until the marketing site left this repository, #7969;
+	// the two docs pages above are the prose-about-the-surface fixtures now.)
 	// Prose carve-out, by file SHAPE: named for the surface (`oidc`, `connector`), outside every prose
 	// tree, and prose or an illustrative example all the same. An example key pasted into one of these
 	// must not wedge a required check on a docs-only change.

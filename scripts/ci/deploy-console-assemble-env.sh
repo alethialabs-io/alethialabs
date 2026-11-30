@@ -418,14 +418,9 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "AUTH_EMAIL_FROM=$AUTH_FROM"
   echo "EMAIL_FROM=$GENERAL_FROM"
   echo "ALETHIA_IMAGE_TAG=$IMAGE_TAG"
-  # No ALETHIA_ADMIN_IMAGE_TAG here: this repo no longer builds the admin image. Its tag is
-  # whatever alethialabs-io/web last shipped, read from the box (see the REMOTE block below).
-  # The marketing and blog images' tags, the same way and for the same reason (#7969): both apps
-  # are moving to alethialabs-io/web, whose deploy records its tags in marketing.image.env and
-  # blog.image.env on the box. Until a file is there, this deploy's own tag stands, which is
-  # exactly what both services ran before they had a variable of their own.
-  echo "ALETHIA_MARKETING_IMAGE_TAG=$IMAGE_TAG"
-  echo "ALETHIA_BLOG_IMAGE_TAG=$IMAGE_TAG"
+  # No ALETHIA_ADMIN_IMAGE_TAG, ALETHIA_MARKETING_IMAGE_TAG or ALETHIA_BLOG_IMAGE_TAG here: this
+  # repo builds none of those images (admin left in #7944, marketing and blog in #7969). Each tag
+  # is whatever alethialabs-io/web last shipped, read from the box (see the REMOTE block below).
 } > env.deploy
 
 SSHOPTS="-i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
@@ -494,16 +489,15 @@ grep -v '^ALETHIA_ADMIN_IMAGE_TAG=' .env > .env.admin-tag && mv -f .env.admin-ta
 echo "$admin_line" >> .env
 echo "admin image tag from admin.image.env: ${admin_line#*=}"
 # marketing.image.env and blog.image.env: the same contract as admin.image.env, for the two
-# public-site services alethialabs-io/web is taking over (#7969). Each is untracked, written only by
-# that repo's deploy, one line <KEY>=<that repo's sha>, and anything else in it refuses the deploy.
-# One difference, on purpose: an ABSENT file is logged too. Until web's deploy writes them, absence
-# is the normal case, and this line is how an operator reads which image each service is about to
-# run. Rolling a service back to the console's own image is deleting its file and redeploying.
+# public-site services alethialabs-io/web builds and deploys (#7969). Each is untracked, written only
+# by that repo's deploy, one line <KEY>=<that repo's sha>, and REQUIRED: this repo no longer builds
+# either image, so there is no tag to fall back to, and compose would pull `<svc>:unset` and fail
+# half-way through `up`. Absent or malformed, the deploy refuses here, before any container changes.
 web_image_tag() {
   local svc="$1" key="$2" file="$1.image.env" line
   if [ ! -f "$file" ]; then
-    echo "$svc image tag: no $file, falling back to console tag $IMAGE_TAG"
-    return 0
+    echo "::error::/opt/alethia/$file is missing, so $svc has no image tag. Run the deploy in alethialabs-io/web (it writes the file), then re-run this deploy." >&2
+    exit 1
   fi
   line="$(grep -E "^${key}=[0-9a-f]{7,40}\$" "$file" || true)"
   if [ "$(grep -cv '^[[:space:]]*$' "$file")" != 1 ] || [ -z "$line" ]; then
@@ -587,20 +581,18 @@ docker compose $cf restart cloudflared
 docker image prune -f
 REMOTE
 
-# WHICH MARKETING BUILD IS LIVE NOW, for the smoke's `marketing-build-id` check. Once
-# marketing.image.env exists, marketing serves alethialabs-io/web's sha, not this deploy's, and
-# comparing it against IMAGE_TAG would red every console deploy for an image this deploy did not
-# ship. So the tag the box's .env actually holds goes out as the step output `marketing_image_tag`,
-# and deploy-console.yml hands it to the smoke. Only the one key's sha is read, never the .env
-# itself. An unreadable or malformed value writes NO output, and the smoke then falls back to its
-# old expectation, which can only fail loudly, never pass on a build nobody checked.
+# WHICH MARKETING BUILD IS LIVE NOW, for the smoke's `marketing-build-id` check. Marketing serves
+# alethialabs-io/web's sha (marketing.image.env), never this deploy's, so the tag the box's .env
+# actually holds goes out as the step output `marketing_image_tag`, and deploy-console.yml hands it
+# to the smoke. Only the one key's sha is read, never the .env itself. An unreadable or malformed
+# value writes NO output, and the smoke then reports the check as not asserted, with its reason.
 marketing_tag="$(ssh $SSHOPTS "root@${HOST}" \
   'sed -n "s/^ALETHIA_MARKETING_IMAGE_TAG=\([0-9a-f]\{7,40\}\)\$/\1/p" /opt/alethia/.env | head -n1' || true)"
 if [[ "$marketing_tag" =~ ^[0-9a-f]{7,40}$ ]]; then
   echo "marketing is serving image tag $marketing_tag"
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "marketing_image_tag=$marketing_tag" >> "$GITHUB_OUTPUT"
 else
-  echo "::warning::could not read ALETHIA_MARKETING_IMAGE_TAG back from the box; the smoke keeps its default expectation"
+  echo "::warning::could not read ALETHIA_MARKETING_IMAGE_TAG back from the box; the smoke will not assert the marketing build"
 fi
 
 # DID THE SITE COME BACK? Nothing above answers that.

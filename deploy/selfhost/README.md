@@ -46,11 +46,9 @@ What the overlay sets, relative to the base bundle:
 - The bundled runner is self-operated: `ALETHIA_RUNNER_OPERATOR: self`. It registers with the
   console using `ALETHIA_RUNNER_BOOTSTRAP_TOKEN`, which the overlay passes to both `app` and
   `runner`.
-- The `marketing` service is hosted-only. The overlay moves it to a profile it never enables, so
-  `COMPOSE_PROFILES=marketing` does not start it.
-- The `blog` service (News, the company's blog) is hosted-only too, in the same profile. The
-  self-host Caddyfile has no `/news` or `/blog` route, so both reach the console and answer
-  not-found.
+- The marketing site and News (the company's blog) are hosted-only. Neither is in the base
+  bundle, so neither runs here, and the self-host Caddyfile has no `/news` or `/blog` route, so
+  both reach the console and answer not-found.
 - Caddy serves `ALETHIA_DOMAIN` with automatic TLS, using `deploy/selfhost/Caddyfile`. With
   `ALETHIA_DOMAIN` empty it serves plain HTTP on port 80.
 - A one-shot `preflight` service runs `preflight.sh` in the `console-migrate` image before

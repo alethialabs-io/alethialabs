@@ -133,8 +133,8 @@ Set each value exactly. Paths are the dashboard's menu names; the URL follows in
 
 | Area | Dashboard path | Setting | Value |
 |---|---|---|---|
-| Branding | Settings → Business → Branding (`dashboard.stripe.com/settings/branding`) | Icon | PNG export of `apps/marketing/public/brand/alethia-app-icon.svg`, square, at least 128 × 128 px |
-| | | Logo | PNG export of `apps/marketing/public/brand/alethia-lockup-black.svg` |
+| Branding | Settings → Business → Branding (`dashboard.stripe.com/settings/branding`) | Icon | PNG export of alethialabs-io/web's `apps/marketing/public/brand/alethia-app-icon.svg`, square, at least 128 × 128 px |
+| | | Logo | PNG export of alethialabs-io/web's `apps/marketing/public/brand/alethia-lockup-black.svg` |
 | | | Brand colour | `#fafafa` (light background, `RAMP_THEME.light.background` in `packages/brand/src/ramp-srgb.ts`) |
 | | | Accent colour | `#171717` (ink, `RAMP_THEME.light.ink`: the console's `--primary`) |
 | Public business details | Settings → Business → Business details (`dashboard.stripe.com/settings/business-details`) | Statement descriptor | `ALETHIA LABS` |

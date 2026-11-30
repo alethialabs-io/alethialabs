@@ -123,7 +123,7 @@ grant requests (`early_access_request`, with the VIES result) today.
 ### A7. Marketing contact form
 
 The form at the marketing site sends one email to the sales inbox and stores nothing
-(`apps/marketing/app/server/actions/contact.ts`). Purpose: answer the enquiry. Basis: legitimate
+(alethialabs-io/web's `apps/marketing/app/server/actions/contact.ts`). Purpose: answer the enquiry. Basis: legitimate
 interests or pre-contract steps. **Open: maintainer to confirm** the basis. Recipients: Amazon SES, and
 the inbound mailbox in A4.
 

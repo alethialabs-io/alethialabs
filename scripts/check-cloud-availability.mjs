@@ -11,7 +11,8 @@
 // Go's `catalog.OfferedProviders()`). Before the switch the tree carried twenty hand-written cloud
 // lists, four of which silently omitted Hetzner; a list typed by hand is a list that does not move
 // when the field does. And "hidden" is a promise to users, so a hidden cloud's name in the docs or
-// on the marketing site breaks it whatever the code does.
+// on the marketing site breaks it whatever the code does. (The marketing site and the blog left this
+// repository for the private alethialabs-io/web repo in #7969, so this scan no longer reaches them.)
 //
 // THE DOMAIN, and what it ranges over. Both rules read their clouds from catalog.json at run time,
 // not from this file: rule 1's slugs are EVERY key of `live.providers` (today aws, gcp, azure,
@@ -36,12 +37,9 @@
 //
 // RULE 2 — hidden-name. A hidden-cloud term, case-insensitive, not touching a letter or digit on
 // either side (so `DIGITALOCEAN_ACCESS_TOKEN` and `alibaba-cloud` match; `civonia` does not), on:
-//   · apps/marketing/**   — `.ts .tsx .js .jsx .mjs .md .mdx .json .html .txt .xml .yaml .yml`,
-//                           minus tests as above; comments stripped from the script kinds;
 //   · apps/docs/content/** — `.md .mdx .json` (meta.json carries nav titles), minus a page whose
 //                           frontmatter says `availability: hidden` (apps/docs/lib/source.ts drops
 //                           such a page from the tree, search, llms-full.txt and the Markdown route);
-//   · apps/blog/content/** — same kinds as the docs content;
 //   · README.md at the repo root;
 //   · apps/console/app/**  — `.ts`/`.tsx` only, and only inside the string literal that is the value
 //                           of a `title:` or `description:` object property (a Next.js `metadata`
@@ -65,7 +63,7 @@
 //     the control for those, not this text scan;
 //   · a cloud named only by its service ("ACK", "RAM role", "DOKS"), or as "Digital Ocean" with a
 //     space; copy inside images, `.svg` diagrams (apps/docs/public/diagrams/concepts/) or video;
-//   · MDX/HTML comments in docs, blog and marketing content are read as text.
+//   · MDX/HTML comments in docs content are read as text.
 // The comment stripper is a tokenizer, not a parser: an apostrophe in JSX text can be misread as
 // a quote. A misread that opens a string keeps text, so it can only ADD a finding; a quote string
 // is closed at its line's end, so no misread outlives the line.
@@ -104,9 +102,7 @@ export const RULE_IDS = ["cloud-list", "hidden-name"];
 export const RULE1_ROOTS = ["apps/", "packages/", "ee/", "scripts/", "test/e2e/"];
 /** Rule 2's surfaces: a name, the path prefix, and whether only metadata strings are read. */
 export const RULE2_SURFACES = [
-	{ id: "marketing", prefix: "apps/marketing/" },
 	{ id: "docs-content", prefix: "apps/docs/content/" },
-	{ id: "blog-content", prefix: "apps/blog/content/" },
 	{ id: "readme", prefix: "README.md" },
 	{ id: "console-metadata", prefix: "apps/console/app/" },
 ];
@@ -122,15 +118,12 @@ export const FLOORS = {
 	"cloud-list:ee/": 10, // 15
 	"cloud-list:scripts/": 90, // 114
 	"cloud-list:test/e2e/": 50, // 65
-	"hidden-name:marketing": 50, // 65
 	"hidden-name:docs-content": 190, // 235
-	"hidden-name:blog-content": 10, // 14
 	"hidden-name:readme": 1, // 1
 	"hidden-name:console-metadata": 310, // 391
 };
 
 const RULE1_EXT = /\.(ts|tsx|mjs|go)$/;
-const MARKETING_EXT = /\.(ts|tsx|js|jsx|mjs|md|mdx|json|html|txt|xml|yaml|yml)$/;
 const CONTENT_EXT = /\.(md|mdx|json)$/;
 const SCRIPT_EXT = /\.(ts|tsx|js|jsx|mjs)$/;
 
@@ -151,9 +144,7 @@ export function rule1Root(path) {
 export function rule2Surface(path) {
 	if (isTestPath(path)) return null;
 	if (path === "README.md") return "readme";
-	if (path.startsWith("apps/marketing/")) return MARKETING_EXT.test(path) ? "marketing" : null;
 	if (path.startsWith("apps/docs/content/")) return CONTENT_EXT.test(path) ? "docs-content" : null;
-	if (path.startsWith("apps/blog/content/")) return CONTENT_EXT.test(path) ? "blog-content" : null;
 	if (path.startsWith("apps/console/app/")) return /\.(ts|tsx)$/.test(path) ? "console-metadata" : null;
 	return null;
 }
@@ -257,7 +248,7 @@ function termPattern(term) {
 	return new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, "gi");
 }
 
-/** Does this docs/blog page declare `availability: hidden` in its frontmatter? */
+/** Does this docs page declare `availability: hidden` in its frontmatter? */
 export function isHiddenPage(src) {
 	const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(src);
 	return !!fm && /^availability:\s*["']?hidden["']?\s*$/m.test(fm[1]);
@@ -271,7 +262,7 @@ const META_PROPERTY = /\b(?:title|description)\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^
  * `hidden` is `[{ slug, terms }]`.
  */
 export function findHiddenNames(surface, path, src, hidden) {
-	if ((surface === "docs-content" || surface === "blog-content") && isHiddenPage(src)) return [];
+	if (surface === "docs-content" && isHiddenPage(src)) return [];
 	const raw = src.split("\n");
 	let text = SCRIPT_EXT.test(path) ? stripComments(src) : src;
 	if (surface === "console-metadata") {
@@ -548,19 +539,17 @@ function selfTest() {
 
 	// Rule 2 — a planted hidden name is found on EVERY scanned surface.
 	const planted2 = {
-		marketing: ["apps/marketing/components/x.tsx", "<p>Runs on Zephyr Cloud.</p>"],
 		"docs-content": ["apps/docs/content/docs/x.mdx", "---\ntitle: X\n---\n\nConnect zephyr."],
-		"blog-content": ["apps/blog/content/x.mdx", "We added ZEPHYR."],
 		readme: ["README.md", "Clouds: AWS and Zephyr."],
 		"console-metadata": ["apps/console/app/x/page.tsx", 'export const metadata = { title: "Zephyr accounts" };'],
 	};
-	const want2 = { marketing: 1, "docs-content": 5, "blog-content": 1, readme: 1, "console-metadata": 1 };
+	const want2 = { "docs-content": 5, readme: 1, "console-metadata": 1 };
 	for (const s of RULE2_SURFACES) {
 		if (!planted2[s.id]) fail(`no planted name for rule-2 surface ${s.id}`);
 		else run(`planted name on ${s.id}`, [planted2[s.id]], [`hidden-name@${want2[s.id]}`]);
 	}
 	// Rule 2 — shapes.
-	const M = "apps/marketing/components/x.tsx";
+	const M = "apps/docs/content/docs/x.mdx";
 	run("an env-var spelling", [["apps/docs/content/docs/x.mdx", "| `ZEPHYR_TOKEN` | token |"]], ["hidden-name@1"]);
 	run("a meta.json nav entry", [["apps/docs/content/docs/meta.json", '{ "pages": ["aws", "zephyr"] }']], ["hidden-name@1"]);
 	run("two hidden clouds on one line", [[M, "<p>zephyr and nimbus</p>"]], ["hidden-name@1", "hidden-name@1"]);
@@ -568,13 +557,13 @@ function selfTest() {
 	// Rule 2 — clean controls.
 	run("an available cloud", [[M, "<p>AWS, GCP and Azure.</p>"]], []);
 	run("a word that contains the term", [[M, "<p>zephyrs blow; nimbuses form.</p>"]], []);
-	run("a comment in marketing code", [[M, "// zephyr was removed in #1\nconst a = 1;"]], []);
+	run("a comment in console code", [["apps/console/app/x/page.tsx", '// title: "zephyr" was removed in #1\nconst a = 1;']], []);
 	run("a page marked availability: hidden", [["apps/docs/content/docs/x.mdx", "---\ntitle: Zephyr\navailability: hidden\n---\n\nZephyr."]], []);
 	run("console copy outside metadata", [["apps/console/app/x/page.tsx", 'const a = "zephyr";\n<p>Zephyr</p>']], []);
 	run("console code that is not app/", [["apps/console/lib/x.ts", 'const m = { title: "Zephyr" };']], []);
-	run("a marketing test", [["apps/marketing/tests/x.test.ts", 'expect(html).not.toContain("Zephyr");']], []);
+	run("a console test", [["apps/console/app/x/page.test.tsx", 'const m = { title: "Zephyr" };']], []);
 	run("a docs file outside content/", [["apps/docs/lib/x.ts", 'const a = "zephyr";']], []);
-	run("an image is not read", [["apps/marketing/public/zephyr.svg", "<svg>zephyr</svg>"]], []);
+	run("an image is not read", [["apps/docs/content/docs/zephyr.svg", "<svg>zephyr</svg>"]], []);
 
 	// The real catalog's hidden cloud, so the rules are exercised on the value too — not only on it.
 	let real;
@@ -588,8 +577,8 @@ function selfTest() {
 		const available = real.slugs.filter((s) => !real.hidden.some((h) => h.slug === s));
 		if (hiddenSlug && available.length >= 2) {
 			run(`real catalog: a list with ${hiddenSlug}`, [[F, `const a = ["${available[0]}", "${available[1]}", "${hiddenSlug}"];`]], ["cloud-list@1"], real);
-			run(`real catalog: ${hiddenSlug} on marketing`, [[M, `<p>${hiddenSlug.toUpperCase()}</p>`]], ["hidden-name@1"], real);
-			run("real catalog: an available cloud on marketing", [[M, `<p>${available.join(", ")}</p>`]], [], real);
+			run(`real catalog: ${hiddenSlug} in docs content`, [[M, `<p>${hiddenSlug.toUpperCase()}</p>`]], ["hidden-name@1"], real);
+			run("real catalog: an available cloud in docs content", [[M, `<p>${available.join(", ")}</p>`]], [], real);
 		}
 		if (real.hidden.some((h) => h.terms.some((t) => t.length < 4))) fail("a hidden term shorter than four characters survived");
 	}

@@ -22,10 +22,11 @@
  *
  * What this script does NOT see, stated so nobody infers more:
  *
- *   - A public legal page that is neither linked from the `DOCUMENTS` index in
- *     `apps/marketing/components/legal/legal-shell.tsx`, nor declared in
- *     `packages/legal/src/documents.ts`, nor a `.md` file directly in `docs/legal/`. Coverage is
- *     derived from those three places and from nothing else.
+ *   - A public legal page that is neither declared in `packages/legal/src/documents.ts` nor a
+ *     `.md` file directly in `docs/legal/`. Coverage is derived from those two places and from
+ *     nothing else. The marketing site, its legal index and its other legal pages (DPA,
+ *     sub-processors, refunds, security, data act, …) left this repository for the private web
+ *     repository in #7969; this register covers only what this repository holds.
  *   - Whether a quote MEANS what its evidence shows. The script proves the words are still on the
  *     page and the pattern still matches the file. Choosing a pattern that actually carries the
  *     statement is the author's work and the reviewer's.
@@ -48,8 +49,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const REGISTER_PATH = "docs/legal/legal-set.json";
 const DOCUMENTS_TS = "packages/legal/src/documents.ts";
-const LEGAL_SHELL = "apps/marketing/components/legal/legal-shell.tsx";
-const MARKETING_APP = "apps/marketing/app";
 const LEGAL_DOCS_DIR = "docs/legal";
 /** The register's own explanation; it is not a legal document and is not registered in itself. */
 const LEGAL_DOCS_EXEMPT = new Set(["README.md"]);
@@ -135,15 +134,6 @@ export function parseSealedDocuments(src) {
 		});
 	}
 	return sealed;
-}
-
-/** Reads the routes the legal shell links to — the public index of legal pages. */
-export function parseShellIndex(src) {
-	const start = src.indexOf("const DOCUMENTS");
-	if (start < 0) return [];
-	const end = src.indexOf("];", start);
-	const body = src.slice(start, end < 0 ? undefined : end);
-	return [...body.matchAll(/href:\s*"([^"]+)"/g)].map((m) => m[1]);
 }
 
 /** The date a document shows its reader, as an ISO date, or null when it shows none. */
@@ -291,13 +281,6 @@ export function checkLegalSet(fs) {
 			`parsed no sealed documents out of ${DOCUMENTS_TS}; the parser has drifted from the file.`,
 		);
 	}
-	const shellRoutes = parseShellIndex(fs.read(LEGAL_SHELL) ?? "");
-	if (shellRoutes.length === 0) {
-		report(
-			"parser-blind",
-			`parsed no routes out of the DOCUMENTS index in ${LEGAL_SHELL}; the parser has drifted.`,
-		);
-	}
 	const legalDocs = fs
 		.list(LEGAL_DOCS_DIR)
 		.filter((name) => name.endsWith(".md") && !LEGAL_DOCS_EXEMPT.has(name))
@@ -415,27 +398,6 @@ export function checkLegalSet(fs) {
 	}
 
 	// ── coverage: everything that exists is registered ──────────────────────────────────────────
-	const byRoute = new Map(
-		documents.filter((d) => d && typeof d.route === "string").map((d) => [d.route, d]),
-	);
-	// A sealed document's route is rendered from its sealed source (packages/legal/src/pages/, #7969);
-	// every other linked route from its page in the marketing app.
-	const sealedByRoute = new Map([...sealed].map(([source, doc]) => [doc.path, source]));
-	for (const route of shellRoutes) {
-		const entry = byRoute.get(route);
-		const page = sealedByRoute.get(route) ?? `${MARKETING_APP}${route}/page.tsx`;
-		if (!entry) {
-			report(
-				"unregistered",
-				`${route} is linked from the legal index in ${LEGAL_SHELL} and is not in the register.`,
-			);
-		} else if (entry.source !== page) {
-			report(
-				"unregistered",
-				`documents: ${entry.id}: route ${route} is rendered by ${page}, not ${entry.source}.`,
-			);
-		}
-	}
 	for (const source of sealed.keys()) {
 		if (!bySource.has(source)) {
 			report("unregistered", `${source} is sealed in ${DOCUMENTS_TS} and is not in the register.`);
@@ -636,7 +598,7 @@ function fixtureTree() {
 				title: "Terms of Service",
 				kind: "public-page",
 				route: "/terms",
-				source: "apps/marketing/app/terms/page.tsx",
+				source: "packages/legal/src/pages/terms.tsx",
 				status: "current",
 				sealed: true,
 				version: "2026-08-24",
@@ -649,7 +611,7 @@ function fixtureTree() {
 				title: "Privacy Policy",
 				kind: "public-page",
 				route: "/privacy",
-				source: "apps/marketing/app/privacy/page.tsx",
+				source: "packages/legal/src/pages/privacy.tsx",
 				status: "current",
 				sealed: false,
 				version: "2026-08-12",
@@ -729,12 +691,10 @@ function fixtureTree() {
 		"docs/legal/legal-set.json": serialise(register),
 		"docs/legal/README.md": "# The register\n",
 		"docs/legal/ACCOUNTABILITY.md": "# Record\n\nEffective: 2026-08-12\n",
-		"apps/marketing/app/terms/page.tsx": terms,
-		"apps/marketing/app/privacy/page.tsx": privacy,
-		"apps/marketing/components/legal/legal-shell.tsx":
-			'const DOCUMENTS = [\n\t{ label: "Privacy", href: "/privacy" },\n\t{ label: "Terms", href: "/terms" },\n];\n',
+		"packages/legal/src/pages/terms.tsx": terms,
+		"packages/legal/src/pages/privacy.tsx": privacy,
 		"packages/legal/src/documents.ts":
-			`export const LEGAL_DOCUMENTS = [\n\t{\n\t\tid: "terms",\n\t\tversion: "2026-08-24",\n\t\tpath: "/terms",\n\t\tcontentHash:\n\t\t\t"${"a".repeat(64)}",\n\t\tsource: "apps/marketing/app/terms/page.tsx",\n\t},\n];\n`,
+			`export const LEGAL_DOCUMENTS = [\n\t{\n\t\tid: "terms",\n\t\tversion: "2026-08-24",\n\t\tpath: "/terms",\n\t\tcontentHash:\n\t\t\t"${"a".repeat(64)}",\n\t\tsource: "packages/legal/src/pages/terms.tsx",\n\t},\n];\n`,
 		"lib/retention.ts": "export const D = {\n\tjobLogs: 30,\n\tnoReplay: true,\n};\n",
 	};
 }
@@ -763,13 +723,6 @@ function editRegister(tree, edit) {
  */
 const SELF_TEST_CASES = [
 	{
-		name: "a page linked from the legal index that is not registered",
-		code: "unregistered",
-		mutate: (t) => {
-			t[LEGAL_SHELL] = t[LEGAL_SHELL].replace("];", '\t{ label: "Cookies", href: "/cookies" },\n];');
-		},
-	},
-	{
 		name: "a new file in docs/legal that is not registered",
 		code: "unregistered",
 		mutate: (t) => {
@@ -780,8 +733,6 @@ const SELF_TEST_CASES = [
 		name: "a sealed document that is not registered",
 		code: "unregistered",
 		mutate: (t) => {
-			// The index link goes too, so the registry is the only thing left that names the page.
-			t[LEGAL_SHELL] = t[LEGAL_SHELL].replace('\t{ label: "Terms", href: "/terms" },\n', "");
 			editRegister(t, (r) => {
 				r.documents = r.documents.filter((d) => d.id !== "terms");
 				r.claims = r.claims.filter((c) => c.document !== "terms");
@@ -825,7 +776,7 @@ const SELF_TEST_CASES = [
 		code: "draft-sealed",
 		mutate: (t) => {
 			t[DOCUMENTS_TS] = t[DOCUMENTS_TS].replace(
-				"apps/marketing/app/terms/page.tsx",
+				"packages/legal/src/pages/terms.tsx",
 				"docs/legal/DPIA.md",
 			);
 			t["docs/legal/DPIA.md"] = "# DPIA\n\nEffective: 2026-11-23\n";
@@ -881,7 +832,7 @@ const SELF_TEST_CASES = [
 		name: "a page date changed without the register",
 		code: "derived-stale",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("August 12, 2026", "December 1, 2026");
 		},
 	},
@@ -889,7 +840,7 @@ const SELF_TEST_CASES = [
 		name: "a claim whose quote has left the page",
 		code: "quote-gone",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("30 days by default", "90 days by default");
 		},
 	},
@@ -960,7 +911,7 @@ const SELF_TEST_CASES = [
 		name: "a finding whose page has been corrected",
 		code: "finding-stale",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("<p>You can change replay consent here.</p>", "");
 		},
 	},
@@ -1014,13 +965,6 @@ const SELF_TEST_CASES = [
 		},
 	},
 	{
-		name: "a legal index the parser can no longer read",
-		code: "parser-blind",
-		mutate: (t) => {
-			t[LEGAL_SHELL] = "export const LINKS = [];\n";
-		},
-	},
-	{
 		name: "a register that is not JSON",
 		code: "register-json",
 		mutate: (t) => {
@@ -1040,8 +984,8 @@ function selfTest() {
 	}
 	// A quote must survive re-wrapping, or every prettier run would red the ledger.
 	const rewrapped = fixtureTree();
-	rewrapped["apps/marketing/app/privacy/page.tsx"] = rewrapped[
-		"apps/marketing/app/privacy/page.tsx"
+	rewrapped["packages/legal/src/pages/privacy.tsx"] = rewrapped[
+		"packages/legal/src/pages/privacy.tsx"
 	].replace("Job logs: 30 days", "Job logs:\n\t\t\t30 days");
 	if (checkLegalSet(memoryFs(rewrapped)).length > 0) {
 		failed += 1;
