@@ -1,5 +1,12 @@
 # marketing
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [85f786b]
+  - @repo/email@0.1.2
+
 ## 0.1.9
 
 ### Patch Changes

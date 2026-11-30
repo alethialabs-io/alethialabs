@@ -1,5 +1,14 @@
 # console
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies [85f786b]
+  - @repo/email@0.1.2
+  - @repo/platform@0.6.1
+  - @repo/support@0.1.2
+
 ## 0.1.13
 
 ### Patch Changes
