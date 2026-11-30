@@ -23,6 +23,8 @@ on:
       - 'scripts/ci/deploy-console-assemble-env.sh'
       # …and the email-transport check it calls.
       - 'scripts/ci/check-email-provider-keys.sh'
+      # The rollback the smoke's failure triggers (#8213).
+      - 'scripts/ci/deploy-console-rollback.sh'
   workflow_dispatch:
 
 # SERIALIZE deploys; never cancel one. Two merges to `main` in quick succession currently run two
@@ -1078,6 +1080,11 @@ jobs:
       # alethialabs-io/web's once that repo's deploy writes marketing.image.env (#7969). The smoke
       # asserts the served marketing build against it. Empty when it could not be read.
       marketing_image_tag: ${{ steps.assemble.outputs.marketing_image_tag }}
+      # The tags the box ran BEFORE this deploy swapped them (#8213), read from its .env. The
+      # `rollback` job restores them if the smoke fails. Empty when none could be read.
+      previous_image_tag: ${{ steps.assemble.outputs.previous_image_tag }}
+      previous_marketing_image_tag: ${{ steps.assemble.outputs.previous_marketing_image_tag }}
+      previous_blog_image_tag: ${{ steps.assemble.outputs.previous_blog_image_tag }}
     env:
       IMAGE_TAG: ${{ github.sha }}
       # This job's own short-lived token, used only to log the box in to ghcr.io for the pull
@@ -1157,6 +1164,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      # Whether the smoke's CHECKS failed, as opposed to the job (a dead `playwright install` or the
+      # manifest floor is red too, and says nothing about production). Only `failure` here triggers
+      # the rollback (#8213).
+      checks: ${{ steps.smoke.outcome }}
     env:
       SMOKE_BASE_URL: ${{ vars.PUBLIC_APP_URL || 'https://alethialabs.io' }}
       SMOKE_EXPECTED_SHA: ${{ needs.changes.outputs.apps_build == 'true' && github.sha || '' }}
@@ -1215,6 +1227,100 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # ROLL BACK WHEN THE SMOKE FAILS (#8213). On 2026-11-29 the smoke went red after a green deploy,
+  # every console server route answered 500, and production stayed broken until it was rolled back by
+  # hand. Now: `deploy` records the image tags live before the swap; if the smoke's CHECKS fail (not
+  # its setup — `needs.smoke.outputs.checks`), this job puts those tags back in the box's .env and
+  # pulls and recreates (`up -d --no-deps`) only the services whose image differs, over the same SSH
+  # path as `deploy`. `rollback-smoke` then re-runs the same smoke against production.
+  #
+  # The run stays RED either way: `smoke` has already failed, and nothing here re-runs or masks it.
+  # `report-failure` files the outcome under its own title. No previous tag recorded, or nothing that
+  # differs (a redeploy of one tag, a retag-only run), is a GREEN job that touched nothing — its
+  # `outcome` output says which, and the report says so. The cases and their test:
+  # scripts/ci/deploy-console-rollback.sh (`--self-test`, run by deploy-failure-report.mjs's).
+  #
+  # Holds the SSH key, like `deploy`, so like `deploy` it checks out only its own script.
+  rollback:
+    name: Roll back to the previous image (the post-deploy smoke failed)
+    needs: [deploy, smoke]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # the same read-only vault role as `deploy`
+      packages: read # GHCR_PULL_TOKEN: the box pulls the previous images with it
+    outputs:
+      # rolled-back | nothing-changed | no-previous | failed — what deploy-failure-report.mjs reads.
+      outcome: ${{ steps.rollback.outputs.outcome }}
+      restored: ${{ steps.rollback.outputs.restored }}
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      PREVIOUS_IMAGE_TAG: ${{ needs.deploy.outputs.previous_image_tag }}
+      PREVIOUS_MARKETING_IMAGE_TAG: ${{ needs.deploy.outputs.previous_marketing_image_tag }}
+      PREVIOUS_BLOG_IMAGE_TAG: ${{ needs.deploy.outputs.previous_blog_image_tag }}
+      GHCR_PULL_TOKEN: ${{ github.token }}
+      ASM_SECRET_ID: alethia/prod/env
+      ASM_REGION: eu-central-1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/deploy-console-rollback.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Configure AWS credentials (OIDC)
+        if: ${{ env.PREVIOUS_IMAGE_TAG != '' }}
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.DEPLOY_READER_ROLE_ARN }}
+          aws-region: ${{ env.ASM_REGION }}
+      - name: Restore the previous image tags on the box
+        id: rollback
+        run: bash scripts/ci/deploy-console-rollback.sh
+
+  # THE SAME SMOKE, AFTER THE ROLLBACK. A separate job for the reason `smoke` is one: the job holding
+  # the SSH key does not also run Chromium. The build-id expectations are ABSENT on purpose: the
+  # previous image's build is not this run's sha, and a retagged previous image does not even carry
+  # its own tag as its build id, so they report "not asserted" with their reason. That the box runs
+  # the previous images is what `rollback` verified, container by container; this asks whether the
+  # public URL serves again. The artifact has its own name, so the `post-deploy-smoke` one that
+  # scripts/programme-fetch.sh reads stays the smoke of the release itself.
+  rollback-smoke:
+    name: Post-rollback smoke (the public URL, on the previous image)
+    needs: [rollback]
+    if: ${{ !cancelled() && needs.rollback.result == 'success' && needs.rollback.outputs.outcome == 'rolled-back' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SMOKE_BASE_URL: ${{ vars.PUBLIC_APP_URL || 'https://alethialabs.io' }}
+      # No SMOKE_EXPECTED_SHA: unset, both build-id checks report NOT ASSERTED (see the comment above).
+      # The marketing one is set EMPTY, because unset would fall back to SMOKE_EXPECTED_SHA's.
+      SMOKE_EXPECTED_MARKETING_SHA: ''
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/ci/playwright-install.sh
+      - name: Smoke the rolled-back site
+        id: smoke
+        run: pnpm -C apps/console run smoke:prod
+      - name: Upload the post-rollback smoke report
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: post-rollback-smoke
+          path: apps/console/smoke-results/
+          if-no-files-found: error
+          retention-days: 14
+
   # A red production deploy must never again be discovered by someone happening to read a buildx log.
   # It has happened three times: #2244 (ten days), #2485 (closed on half the diagnosis), and the
   # TS2307 underneath it that nothing ever named while main shipped nothing for 26 days.
@@ -1228,7 +1334,7 @@ jobs:
   report-failure:
     needs: [changes, build-amd64, runner-base-amd64, runner-base-arm64, merge-runner-base,
             build-runner-amd64, build-runner-arm64, merge-runner-images, runner-amd64,
-            runner-arm64, merge-runner, retag-unchanged, deploy, smoke]
+            runner-arm64, merge-runner, retag-unchanged, deploy, smoke, rollback, rollback-smoke]
     if: ${{ (failure() || cancelled()) && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1254,6 +1360,13 @@ jobs:
           SHA: ${{ github.sha }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
+          # What the rollback did after a red smoke (#8213): its job result, the outcome it wrote
+          # (rolled-back | nothing-changed | no-previous | failed), the tags it restored, and the
+          # result of the smoke re-run on the previous image. The title is chosen from these.
+          ROLLBACK_RESULT: ${{ needs.rollback.result }}
+          ROLLBACK_OUTCOME: ${{ needs.rollback.outputs.outcome }}
+          ROLLBACK_RESTORED: ${{ needs.rollback.outputs.restored }}
+          ROLLBACK_SMOKE_RESULT: ${{ needs.rollback-smoke.result }}
           # "true" only when the console was rebuilt in this run — the one case where `deploy`'s
           # provenance check proved the live console IS this commit. Otherwise it is a retag.
           APPS_BUILD: ${{ needs.changes.outputs.apps_build }}
