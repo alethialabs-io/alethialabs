@@ -180,6 +180,8 @@ const SWEPT: Record<string, string> = {
 	"components/auth/onboarding-form.tsx": "tests/components/onboarding-form-refusal.test.tsx",
 	// The staff test-organization switcher (#7985).
 	"components/test-org/test-org-toolbar.tsx": "tests/components/test-org/test-org-toolbar.test.tsx",
+	// The Talk to sales sheet's company size (#8255): found by its name, "Company size".
+	"components/enterprise/talk-to-sales-sheet.tsx": "tests/components/enterprise/talk-to-sales-sheet.test.tsx",
 };
 
 /**
