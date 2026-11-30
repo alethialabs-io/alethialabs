@@ -19,6 +19,7 @@ import {
 	completeOnboarding,
 	ensurePrimaryOrg,
 	getPrimaryOrg,
+	hasSettledMembership,
 	isOnboardingComplete,
 	provisionPrimaryOrg,
 } from "@/lib/auth/onboarding";
@@ -200,19 +201,66 @@ describe("getPrimaryOrg", () => {
 });
 
 describe("isOnboardingComplete", () => {
-	it("is true when onboarding_completed_at is set", async () => {
-		makeDb([[{ at: new Date("2026-01-01T00:00:00Z") }]]);
+	it("is true when onboarding_completed_at is set, without reading memberships", async () => {
+		const calls = makeDb([[{ at: new Date("2026-01-01T00:00:00Z") }]]);
+		expect(await isOnboardingComplete("u-1")).toBe(true);
+		expect(calls.selects).toHaveLength(1);
+		expect(calls.updateTargets).toEqual([]);
+	});
+
+	it("is false for a signup who holds only the org signup provisioned", async () => {
+		const calls = makeDb([[{ at: null }], [{ role: "owner" }]]);
+		expect(await isOnboardingComplete("u-1")).toBe(false);
+		expect(calls.updateTargets).toEqual([]);
+	});
+
+	it("is false for a user with no membership at all (/onboarding repairs the org)", async () => {
+		makeDb([[{ at: null }], []]);
+		expect(await isOnboardingComplete("u-1")).toBe(false);
+	});
+
+	it("is true for an invitee holding a second membership (#8270), and writes the marker once", async () => {
+		const calls = makeDb([[{ at: null }], [{ role: "owner" }, { role: "member" }], undefined]);
+		expect(await isOnboardingComplete("u-1")).toBe(true);
+		expect(calls.updateTargets).toEqual([user]);
+		const payload = calls.set[0] as { onboardingCompletedAt: unknown };
+		expect(payload.onboardingCompletedAt).toBeInstanceOf(Date);
+	});
+
+	it("is true for a member whose only membership is not an owner's", async () => {
+		makeDb([[{ at: null }], [{ role: "member" }], undefined]);
 		expect(await isOnboardingComplete("u-1")).toBe(true);
 	});
 
-	it("is false when onboarding_completed_at is null", async () => {
-		makeDb([[{ at: null }]]);
-		expect(await isOnboardingComplete("u-1")).toBe(false);
+	it("still answers true when the marker backfill fails", async () => {
+		const calls = makeDb([]);
+		const chain = vi.mocked(getServiceDb)();
+		const answers: unknown[] = [[{ at: null }], [{ role: "owner" }, { role: "admin" }]];
+		Object.assign(chain, {
+			then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) =>
+				answers.length > 0
+					? Promise.resolve(answers.shift()).then(resolve, reject)
+					: Promise.reject(new Error("db down")).then(resolve, reject),
+		});
+		expect(await isOnboardingComplete("u-1")).toBe(true);
+		expect(calls.updateTargets).toEqual([user]);
 	});
 
 	it("is false when the user row is missing", async () => {
 		makeDb([[]]);
 		expect(await isOnboardingComplete("ghost")).toBe(false);
+	});
+});
+
+describe("hasSettledMembership", () => {
+	it("is false with no membership, and for the sole owner membership signup provisions", () => {
+		expect(hasSettledMembership([])).toBe(false);
+		expect(hasSettledMembership([{ role: "owner" }])).toBe(false);
+	});
+
+	it("is true for a second membership or a non-owner one", () => {
+		expect(hasSettledMembership([{ role: "owner" }, { role: "owner" }])).toBe(true);
+		expect(hasSettledMembership([{ role: "member" }])).toBe(true);
 	});
 });
 
