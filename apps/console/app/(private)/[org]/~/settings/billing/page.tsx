@@ -25,8 +25,14 @@ export const metadata = pageMetadata({
  * decides which sections exist: a self-managed instance or a person with no organization renders
  * one card; a member without the billing permission never reads the billing-admin sections (they
  * would only be refused); and cards, charges and invoices exist only once a Stripe customer does.
- * A failed prefetch is not dehydrated; that section then reads in the browser and renders its own
- * error or refusal. `loading.tsx` covers the prefetch window.
+ *
+ * Only the summary is awaited (#7756). The other reads are STARTED with `void` and dehydrated while
+ * still pending (`lib/query/client.ts` dehydrates pending queries), so each streams to the browser
+ * and its section swaps its own skeleton for its answer when that read resolves; no section waits
+ * on another, and `loading.tsx` covers only the summary read. A streamed read that fails reaches the
+ * browser without its type, so it is never the section's final answer: the section asks once more
+ * from the browser (`useAwaitingBrowserAnswer`) and renders that answer — a refusal stays a refusal.
+ * See `lib/query/README.md`, "Streaming page sections".
  *
  * The consumer withdrawal section (#7221) follows the panel for a hosted org's billing admin — the
  * only viewer `getWithdrawalRight` answers — and renders nothing unless the org's order was a
@@ -41,26 +47,23 @@ export default async function BillingPage() {
 	if (summary?.hosted && summary.hasOrg) {
 		const admin = summary.canManageBilling;
 		const customer = admin && summary.canManage;
-		await Promise.all([
-			queryClient.prefetchQuery(rpc.usage.ai.queryOptions()),
-			admin ? queryClient.prefetchQuery(rpc.billing.planHistory.queryOptions()) : null,
-			customer ? queryClient.prefetchQuery(rpc.billing.paymentMethods.queryOptions()) : null,
+		// Started, not awaited: each read streams to its section (#7756).
+		void queryClient.prefetchQuery(rpc.usage.ai.queryOptions());
+		if (admin) void queryClient.prefetchQuery(rpc.billing.planHistory.queryOptions());
+		if (customer) {
+			void queryClient.prefetchQuery(rpc.billing.paymentMethods.queryOptions());
 			// The ledger's FIRST page, under the infinite key `useKeysetList` reads (#7493).
-			customer
-				? queryClient.prefetchInfiniteQuery(
-						rpc.billing.transactions.infiniteOptions({
-							input: (cursor: string | null) => (cursor === null ? {} : { cursor }),
-							initialPageParam: null,
-							getNextPageParam: (last) => last.nextCursor,
-						}),
-					)
-				: null,
-			customer
-				? queryClient.prefetchQuery(
-						rpc.billing.invoices.queryOptions({ input: RECENT_INVOICES_INPUT }),
-					)
-				: null,
-		]);
+			void queryClient.prefetchInfiniteQuery(
+				rpc.billing.transactions.infiniteOptions({
+					input: (cursor: string | null) => (cursor === null ? {} : { cursor }),
+					initialPageParam: null,
+					getNextPageParam: (last) => last.nextCursor,
+				}),
+			);
+			void queryClient.prefetchQuery(
+				rpc.billing.invoices.queryOptions({ input: RECENT_INVOICES_INPUT }),
+			);
+		}
 	}
 
 	const showWithdrawal = Boolean(summary?.hosted && summary.hasOrg && summary.canManageBilling);
