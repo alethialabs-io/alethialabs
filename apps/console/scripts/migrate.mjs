@@ -4,9 +4,12 @@
 // DB migrate runner — replaces the drizzle-kit CLI (whose spinner swallows
 // errors). Applies the generated schema migrations, then the idempotent
 // programmables (functions/triggers/RLS) via .unsafe(), then sets the app role's
-// login password. Prints full errors and exits non-zero on failure.
+// login password, then seals any plaintext linked-account OAuth token (the app
+// no longer reads one, #7278). Prints full errors and exits non-zero on failure.
 
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -51,6 +54,65 @@ const sql = postgres(url, {
 		console.log(`  notice: ${message}`);
 	},
 });
+
+/**
+ * The sealed-token prefix, as lib/auth/oauth-token-crypto.ts defines SEALED_TOKEN_PREFIX. This file is
+ * plain JavaScript and cannot import that module; tests/lib/auth/oauth-token-crypto-migrate.test.ts
+ * holds the two equal.
+ */
+const SEALED_TOKEN_PREFIX = "$aenc$1$";
+
+/** The OAuth token sealing pass, run with tsx (the migrate image is the full `build` install). */
+const sealingPassPath = join(here, "encrypt-oauth-tokens.ts");
+
+/** Counts `account` rows holding at least one token that is not in the sealed form. */
+async function countPlaintextTokenRows() {
+	const [row] = await sql`
+		select count(*)::int as n from account
+		 where (access_token <> '' and not starts_with(access_token, ${SEALED_TOKEN_PREFIX}))
+		    or (refresh_token <> '' and not starts_with(refresh_token, ${SEALED_TOKEN_PREFIX}))
+		    or (id_token <> '' and not starts_with(id_token, ${SEALED_TOKEN_PREFIX}))`;
+	return Number(row?.n ?? 0);
+}
+
+/**
+ * Seals every plaintext linked-account OAuth token before the app starts, because the app reads a
+ * plaintext token as "no token". A no-op (no key needed) when none exists, which is the steady state.
+ * Throws — failing the migrate — when plaintext exists and no credential key is configured, when the
+ * pass fails, or when plaintext is still there afterwards. Never prints a token: it prints counts.
+ */
+async function sealPlaintextOAuthTokens() {
+	const before = await countPlaintextTokenRows();
+	if (before === 0) {
+		console.log("→ OAuth tokens: none stored unencrypted, nothing to seal");
+		return;
+	}
+	if (!process.env.ALETHIA_CRED_ENCRYPTION_KEY) {
+		throw new Error(
+			`${before} linked account(s) still hold an unencrypted OAuth token, and ALETHIA_CRED_ENCRYPTION_KEY ` +
+				"is not set for the migrate step, so the sealing pass cannot run. Give the migrate service the " +
+				"same ALETHIA_CRED_ENCRYPTION_KEY (and ALETHIA_CRED_ENCRYPTION_KID) the app uses, then run it again. " +
+				"The app reads an unencrypted token as no token at all.",
+		);
+	}
+	console.log(`→ sealing the OAuth tokens of ${before} linked account(s) stored unencrypted…`);
+	const tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
+	const pass = spawnSync(process.execPath, [tsxCli, sealingPassPath, "--plaintext-only"], {
+		cwd: join(here, ".."),
+		env: process.env,
+		stdio: "inherit",
+	});
+	if (pass.status !== 0) {
+		throw new Error(`the OAuth token sealing pass failed (exit ${pass.status ?? pass.signal ?? "unknown"})`);
+	}
+	const after = await countPlaintextTokenRows();
+	if (after > 0) {
+		throw new Error(
+			`${after} linked account(s) still hold an unencrypted OAuth token after the sealing pass ` +
+				"(rewritten by a running app mid-pass). Run the migrate step again.",
+		);
+	}
+}
 
 // Postgres "already exists" error classes: duplicate_object (enum/type),
 // duplicate_table, duplicate_column. They mean the schema is already present but
@@ -129,6 +191,9 @@ try {
 			"⚠ ALETHIA_APP_DB_PASSWORD unset — alethia_app stays NOLOGIN (RLS-enforced app connection won't authenticate).",
 		);
 	}
+
+	phase = "oauth-token-sealing";
+	await sealPlaintextOAuthTokens();
 
 	console.log("✓ database migrated");
 	await sql.end();
