@@ -96,8 +96,8 @@ const NO_FILTER = {};
 /** The Transaction history section: every charge, paged, or its refused render. */
 export function TransactionsTable() {
 	const list = useKeysetList(orpc.billing.transactions, NO_FILTER);
-	// A streamed server error is asked once more from the browser before it is shown (#7756); while
-	// it is, the table keeps its skeleton.
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756); until then the table keeps its skeleton.
 	const awaiting = useAwaitingBrowserAnswer({
 		...list.query,
 		isFetching: list.query.isFetching ?? false,

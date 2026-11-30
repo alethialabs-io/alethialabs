@@ -12,7 +12,16 @@
 // section cannot tell a refusal from a failure by that error, so it must not render it. It asks
 // once more from the browser instead, where oRPC's client error path keeps the typed refusal, and
 // renders that answer.
+//
+// A streamed read's data is never the HYDRATING render's answer either. The server renders a
+// section while its read is still pending (its skeleton), but by the time the browser hydrates that
+// HTML the read's promise has usually resolved, and TanStack's `hydrate` reads a resolved promise
+// synchronously (`tryResolveSync`) — so the hydrating render would draw the data over the server's
+// skeleton, which React reports as #418 and answers by throwing the page's server HTML away. The
+// section therefore keeps its skeleton until it is past hydration (`useHydrated`, #5786), whatever
+// the cache holds by then; React re-renders straight after, so the data shows a commit later.
 
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { useEffect } from "react";
 import { isReadRouterAnswer } from "@/lib/rpc/refusal";
 
@@ -46,16 +55,21 @@ function awaitsBrowserAnswer(read: SectionRead): boolean {
 
 /**
  * Applies the console's rule for streamed sections to one read, and returns `true` while the
- * section must keep showing its skeleton rather than its error. The re-read happens at most once per
- * query: the second error is the final one, typed or not, so a browser that is offline still ends
- * on the section's error with a retry rather than asking forever. A typed answer (a refusal, a 500
- * from the router) is final the first time and is never asked again here.
+ * section must keep showing its skeleton rather than its data or its error: on the server, in the
+ * render that hydrates the server's HTML (whatever the cache holds by then), and while a streamed
+ * error is being asked again. A section renders neither `data` nor `error` while this is `true`.
+ *
+ * The re-read happens at most once per query: the second error is the final one, typed or not, so a
+ * browser that is offline still ends on the section's error with a retry rather than asking forever.
+ * A typed answer (a refusal, a 500 from the router) is final the first time and is never asked again
+ * here.
  */
 export function useAwaitingBrowserAnswer(read: SectionRead): boolean {
-	const awaiting = awaitsBrowserAnswer(read);
+	const hydrated = useHydrated();
+	const rereading = awaitsBrowserAnswer(read);
 	const { isFetching, refetch } = read;
 	useEffect(() => {
-		if (awaiting && !isFetching) void refetch();
-	}, [awaiting, isFetching, refetch]);
-	return awaiting;
+		if (rereading && !isFetching) void refetch();
+	}, [rereading, isFetching, refetch]);
+	return !hydrated || rereading;
 }

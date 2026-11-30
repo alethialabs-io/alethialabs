@@ -103,6 +103,15 @@ page (`app/(private)/[org]/~/settings/billing/page.tsx`) is the reference.
    its skeleton. The hook asks once more from the browser, where oRPC's client error path keeps the
    typed refusal, so the section renders the same refusal it renders today.
 
+5. **A streamed read's data is not the hydrating render's answer either.** The server renders the
+   section while its read is pending, and by the time the browser hydrates that HTML the read has
+   usually resolved — TanStack's `hydrate` reads a resolved streamed promise synchronously — so the
+   hydrating render would draw the data over the server's skeleton (React #418, which throws the
+   page's server HTML away). `useAwaitingBrowserAnswer` is therefore also `true` on the server and in
+   the hydrating render (`useHydrated`, #5786), and a section renders neither its data nor its error
+   while it is `true`. `tests/components/settings/billing/streamed-sections-hydration.test.tsx` locks
+   this.
+
 The hook asks again at most once per query. A second error is final, typed or not, so a browser
 that is offline ends on the section's error with a retry, not in a loop. A typed answer (a refusal,
 or a 500 from the router) is final the first time. `useKeysetList` exposes what the hook reads on

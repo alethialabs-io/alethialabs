@@ -134,9 +134,10 @@ function RowAction({
 export function PaymentMethodsCard() {
 	const queryClient = useQueryClient();
 	const read = useQuery(orpc.billing.paymentMethods.queryOptions({ retry: retryUnlessRefused }));
-	const cards = read.data ?? null;
-	// A streamed server error is asked once more from the browser before it is shown (#7756).
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
 	const awaiting = useAwaitingBrowserAnswer(read);
+	const cards = awaiting ? null : (read.data ?? null);
 	const [addOpen, setAddOpen] = useState(false);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
 	const [confirmRemove, setConfirmRemove] = useState<PaymentMethodInfo | null>(

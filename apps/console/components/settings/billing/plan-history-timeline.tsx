@@ -24,9 +24,10 @@ import { cn } from "@repo/ui/utils";
 /** The Plan history section: the timeline, or its pending / refused / failed render. */
 export function PlanHistoryTimeline() {
 	const history = useQuery(orpc.billing.planHistory.queryOptions({ retry: retryUnlessRefused }));
-	const entries = history.data;
-	// A streamed server error is asked once more from the browser before it is shown (#7756).
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
 	const awaiting = useAwaitingBrowserAnswer(history);
+	const entries = awaiting ? undefined : history.data;
 
 	if (entries === undefined && history.isError && !awaiting) {
 		const refusal = refusalOf(history.error);

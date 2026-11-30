@@ -565,11 +565,12 @@ function PastDueNotice({
 function AiPlanRow() {
 	const orgSlug = useActiveOrgSlug();
 	const ai = useQuery(orpc.usage.ai.queryOptions({ retry: retryUnlessRefused }));
-	// A streamed server error is asked once more from the browser before it is shown (#7756).
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
 	const awaiting = useAwaitingBrowserAnswer(ai);
 
 	let tier: ReactNode;
-	if (ai.data !== undefined) {
+	if (ai.data !== undefined && !awaiting) {
 		tier = <span className="text-text-primary">{aiPlanMeta(ai.data.tier).name}</span>;
 	} else if (ai.isError && !awaiting) {
 		tier = (

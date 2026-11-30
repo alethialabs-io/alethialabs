@@ -36,8 +36,10 @@ export function RecentInvoices() {
 			select: (page) => page.rows,
 		}),
 	);
-	// A streamed server error is asked once more from the browser before it is shown (#7756).
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
 	const awaiting = useAwaitingBrowserAnswer(rows);
+	const invoices = awaiting ? undefined : rows.data;
 	const failed = rows.isError && !awaiting;
 	const refusal = failed ? refusalOf(rows.error) : null;
 
@@ -63,11 +65,11 @@ export function RecentInvoices() {
 	return (
 		<SettingsSection
 			title="Invoices"
-			action={rows.data && rows.data.length > 0 ? viewAll : undefined}
+			action={invoices && invoices.length > 0 ? viewAll : undefined}
 		>
-			{rows.data !== undefined ? (
+			{invoices !== undefined ? (
 				<InvoicesTable
-					rows={rows.data}
+					rows={invoices}
 					onPreview={openPreview}
 					emptyMessage="No invoices yet — they appear here after your first payment."
 				/>
