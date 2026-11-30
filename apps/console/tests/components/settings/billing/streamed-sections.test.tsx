@@ -3,9 +3,11 @@
 
 // The billing page streams its sections (#7756): every read but the summary is started on the
 // server with `void` and dehydrated while pending, so it resolves in the browser. Locked here, over
-// a REAL dehydrate → HydrationBoundary round trip (TanStack's own redaction included):
+// a REAL round trip through the page's `dehydrateStreamed` → `StreamedHydrationBoundary` (#8281),
+// over TanStack's own dehydrate and redaction:
 //   · a streamed read that succeeds renders its section with no browser read at all;
-//   · a streamed read the server REFUSED arrives as `Error("redacted")`, which is not an answer:
+//   · a streamed read the server REFUSED crosses as a value, never a rejection, and settles in the
+//     browser as `Error("redacted")`, which is not an answer:
 //     the section asks once from the browser and renders the refusal that read returns — never the
 //     generic error, and never a second browser read;
 //   · the same holds under the console's real browser client (`getQueryClient`), whose hydration
@@ -13,13 +15,7 @@
 //   · the keyset form (Transaction history) follows the same rule;
 //   · a browser read that fails again is final: the section's error, with no third read.
 
-import {
-	HydrationBoundary,
-	QueryClient,
-	QueryClientProvider,
-	dehydrate,
-	type DehydratedState,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, type DehydratedState } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +26,8 @@ vi.mock("@/lib/rpc/client", async () => ({ orpc: (await import("../billing-rpc-f
 import { PlanHistoryTimeline } from "@/components/settings/billing/plan-history-timeline";
 import { TransactionsTable } from "@/components/settings/billing/transactions-table";
 import { getQueryClient } from "@/lib/query/client";
+import { StreamedHydrationBoundary } from "@/lib/query/streamed-hydration-boundary";
+import { dehydrateStreamed } from "@/lib/query/streamed-reads";
 import { failed, fakeOrpc, reads, refused, resetReads } from "../billing-rpc-fake";
 
 /** The server's request-scoped client, configured as `lib/query/client.ts` configures it. */
@@ -54,7 +52,7 @@ function browserClient(): QueryClient {
 function renderStreamed(ui: ReactElement, state: DehydratedState, client: QueryClient) {
 	return render(
 		<QueryClientProvider client={client}>
-			<HydrationBoundary state={state}>{ui}</HydrationBoundary>
+			<StreamedHydrationBoundary state={state}>{ui}</StreamedHydrationBoundary>
 		</QueryClientProvider>,
 	);
 }
@@ -63,7 +61,7 @@ function renderStreamed(ui: ReactElement, state: DehydratedState, client: QueryC
 function streamPlanHistory(answer: () => Promise<PlanHistoryEntry[]>): DehydratedState {
 	const server = serverClient();
 	void server.prefetchQuery({ queryKey: fakeOrpc.billing.planHistory.queryKey(), queryFn: answer });
-	return dehydrate(server);
+	return dehydrateStreamed(server);
 }
 
 const ENTRY: PlanHistoryEntry = {
@@ -124,7 +122,7 @@ describe("streamed billing sections (#7756)", () => {
 			}),
 		);
 		reads.transactions.mockRejectedValue(refused("FORBIDDEN"));
-		renderStreamed(<TransactionsTable />, dehydrate(server), browserClient());
+		renderStreamed(<TransactionsTable />, dehydrateStreamed(server), browserClient());
 
 		expect(await screen.findByText("Billing admins only")).toBeInTheDocument();
 		expect(reads.transactions).toHaveBeenCalledTimes(1);

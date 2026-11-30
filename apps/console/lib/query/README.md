@@ -90,13 +90,20 @@ page (`app/(private)/[org]/~/settings/billing/page.tsx`) is the reference.
    decides which sections exist. Rendering before it would draw sections that then disappear.
 2. **Start every other read with `void`, then dehydrate at once.** `void
    queryClient.prefetchQuery(…)`, never `await Promise.all([…])`. `lib/query/client.ts` dehydrates
-   pending queries, so each read streams to the browser and resolves there.
+   pending queries, so each read streams to the browser and resolves there. Dehydrate with
+   `dehydrateStreamed(queryClient)` and render through `StreamedHydrationBoundary`
+   (`lib/query/streamed-reads.ts`, #8281), not `dehydrate` and `HydrationBoundary`. React's Flight
+   server reports every promise in the payload that rejects to Next's `onRequestError`, even one
+   TanStack has already handled, so a plain `dehydrate` logs `uncaught request error` for each read
+   that fails on the server. A `.catch` on the prefetch does not help: `prefetchQuery` already
+   catches. `dehydrateStreamed` resolves a failed read to a marker instead, and the boundary turns
+   the marker back into a rejection in the browser before `hydrate` sees it.
 3. **Each section keeps `useQuery` and its own skeleton.** No `Suspense` boundary per section and no
    `useSuspenseQuery`: a refusal must never be thrown into an error boundary. `loading.tsx` now
    covers only the awaited read.
 4. **A streamed server error is never a section's final answer.** A streamed read that fails
-   crosses the RSC boundary without its type: in production TanStack replaces it with
-   `Error("redacted")`, and in development it is a plain `Error`. Either way it is not the read
+   crosses the RSC boundary without its type: it settles in the browser as `Error("redacted")`.
+   It is not the read
    router's `ORPCError`, so `readRefusalOf` cannot see a refusal in it. Call
    `useAwaitingBrowserAnswer(read)` (`lib/query/use-awaiting-browser-answer.ts`) in the section,
    and render the error only when it returns `false`. While it returns `true` the section keeps
