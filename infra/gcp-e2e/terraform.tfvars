@@ -11,13 +11,22 @@
 # environment has a single deployment-branch policy (`dev`). It ADDS a subject; it never replaces
 # the ref.
 #
-# project_id and billing_account_id stay REQUIRED and are deliberately NOT here — the first is the
-# throwaway project this must never be applied outside, and both already fail loudly when absent.
-# e2e_monthly_budget_usd is also absent: its default of 100 may or may not match the live ceiling,
-# and committing a number nobody has checked against the billing account would be worse than the
-# default, not better.
+# e2e_monthly_budget_usd is absent: its default of 100 is the ceiling the stack is planned with.
 
 e2e_github_environment = "e2e-dev"
+
+# ---- The project and its billing account (moved 2026-11-30) ----
+# Alethia's own GCP project (organization borislav-org), linked to the "Alethia Billing" account.
+# The founder ruled on 2026-11-30 that every cloud runs in an Alethia-owned account. The former e2e
+# project's billing account is closed, so nothing can be provisioned there any more.
+#
+# These two used to be kept out of this file and passed with -var. They are committed now for the
+# same reason as the two values around them: a bare apply reads ONLY this file, so a value that
+# lives elsewhere is a value the next operator can get wrong, and the wrong project here means broad
+# IAM minted into it. Neither value is a credential. The project number (used by
+# E2E_GCP_WIF_PROVIDER and the budget filter) is 1094805874500.
+project_id         = "alethia-labs-500416"
+billing_account_id = "0165DA-17F144-CD91F1"
 
 # ---- E2E assertion broker trust (#4226) ----
 # The broker's origin, chosen by the maintainer on 2026-09-23: the Cloudflare custom domain that
@@ -27,8 +36,9 @@ e2e_github_environment = "e2e-dev"
 # drift. Committed here, never passed with -var at apply time: the next bare apply would read the old
 # value and rewrite or REMOVE the trust.
 #
-# Committing it is inert until someone applies this stack, and that apply must come LAST — after the
-# issuer serves at this origin (infra/e2e-issuer/README.md, the runbook). Any apply of this stack from
-# here on creates the broker trust, so an unrelated apply must wait for the issuer too, or set this
-# back to null in the same reviewed PR. See docs/testing/e2e-federation-apply-runbook.md.
+# Any apply of this stack creates the broker trust, so it must come after the issuer serves at this
+# origin (infra/e2e-issuer/README.md). It does: `node scripts/ci/check-e2e-issuer-health.mjs
+# --expected-url https://e2e-issuer.alethialabs.io` passed every check on 2026-11-30, before the
+# move to the new project was planned. Re-run it before applying; if it fails, set this back to null
+# in a reviewed PR rather than with -var. See docs/testing/e2e-federation-apply-runbook.md.
 e2e_broker_issuer_url = "https://e2e-issuer.alethialabs.io"
