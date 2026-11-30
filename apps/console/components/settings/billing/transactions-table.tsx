@@ -19,6 +19,7 @@ import { DataTable } from "@/components/data-table";
 import { RegionRefusal, refusalOf } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { ClockText } from "@/components/settings/usage/clock-text";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import type { TransactionInfo } from "@/lib/rpc/procedures/billing";
@@ -95,14 +96,22 @@ const NO_FILTER = {};
 /** The Transaction history section: every charge, paged, or its refused render. */
 export function TransactionsTable() {
 	const list = useKeysetList(orpc.billing.transactions, NO_FILTER);
-	const refusal = list.query.isError ? refusalOf(list.query.error) : null;
+	// A streamed server error is asked once more from the browser before it is shown (#7756); while
+	// it is, the table keeps its skeleton.
+	const awaiting = useAwaitingBrowserAnswer({
+		...list.query,
+		isFetching: list.query.isFetching ?? false,
+		errorUpdateCount: list.query.errorUpdateCount ?? 0,
+	});
+	const refusal = list.query.isError && !awaiting ? refusalOf(list.query.error) : null;
+	const shown = awaiting ? { ...list, query: { ...list.query, isError: false, isLoading: true } } : list;
 
 	return (
 		<SettingsSection title="Transaction history">
 			{refusal ? (
 				<RegionRefusal refusal={refusal} />
 			) : (
-				<DataTable columns={columns} keyset={list} skeletonRows={4} emptyMessage="No transactions yet." />
+				<DataTable columns={columns} keyset={shown} skeletonRows={4} emptyMessage="No transactions yet." />
 			)}
 		</SettingsSection>
 	);

@@ -28,6 +28,17 @@ export function readRefusalOf(error: unknown): ReadRefusal | null {
 }
 
 /**
+ * Whether `error` is an answer from the read router as the browser's client received it — oRPC's
+ * client error path turns a response from the router into an `ORPCError`, typed refusal or not.
+ * False for an error that never went through that path: a server prefetch's error after it crossed
+ * the RSC boundary (redacted, or a plain `Error`), or a transport failure. The streamed-section rule
+ * (`lib/query/use-awaiting-browser-answer.ts`) asks those once more from the browser.
+ */
+export function isReadRouterAnswer(error: unknown): boolean {
+	return error instanceof ORPCError;
+}
+
+/**
  * A query's `retry` that retries a real failure once and an expected refusal never: a refusal
  * answers the same the second time, so retrying it only delays the refused render.
  */
