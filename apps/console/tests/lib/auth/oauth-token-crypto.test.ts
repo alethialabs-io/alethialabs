@@ -8,7 +8,8 @@
 // The flow tests run the REAL Better Auth (the installed version) against an in-memory adapter wrapped
 // exactly as lib/auth/index.ts wraps the drizzle one, and drive `auth.api.getAccessToken` — the call
 // every console caller makes (lib/auth/provider-token.ts). A mocked Better Auth could not show that its
-// refresh path receives the real refresh token, or that a row written before this change still reads.
+// refresh path receives the real refresh token, or that a row written before tokens were sealed is no
+// longer read as a token (#7278: the plaintext read path is gone; only the sealing pass reads one).
 // Only the provider's token endpoint is stubbed (`refreshAccessToken`).
 
 import { randomBytes } from "node:crypto";
@@ -21,6 +22,7 @@ import {
 	resealOAuthToken,
 	sealOAuthToken,
 	SEALED_TOKEN_PREFIX,
+	UnsealedOAuthTokenError,
 	withEncryptedOAuthTokens,
 } from "@/lib/auth/oauth-token-crypto";
 import { resetKeyringCache } from "@/lib/crypto/secrets";
@@ -122,9 +124,18 @@ describe("sealed token values", () => {
 		expect(openOAuthToken(sealed)).toBe("gho_secret_value");
 	});
 
-	it("reads a value without the prefix as a plaintext row, including a hex token", () => {
+	it("refuses a value without the prefix with an error that names the fix, not the value", () => {
 		expect(isSealedOAuthToken(HEX_ACCESS)).toBe(false);
-		expect(openOAuthToken(HEX_ACCESS)).toBe(HEX_ACCESS);
+		let thrown: unknown;
+		try {
+			openOAuthToken(HEX_ACCESS);
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown).toBeInstanceOf(UnsealedOAuthTokenError);
+		const message = thrown instanceof Error ? thrown.message : "";
+		expect(message).toMatch(/Run the OAuth token sealing pass/);
+		expect(message).not.toContain(HEX_ACCESS);
 	});
 
 	it("refuses a sealed value under a different key rather than returning ciphertext", () => {
@@ -177,10 +188,11 @@ describe("Better Auth over the encrypting adapter", () => {
 		expect(isSealedOAuthToken(storedString(row, "refreshToken"))).toBe(true);
 	});
 
-	it("keeps a link stored before encryption working, including its refresh", async () => {
+	it("reads a link stored before encryption as absent, logging the fix and never the value", async () => {
 		const h = harness();
+		const error = vi.spyOn(log, "error").mockImplementation(() => {});
 		const { ctx, user } = await linkedUser(h, { access: "gho_x", refresh: "ghr_x" });
-		// A row written by the previous release: plaintext hex tokens, straight into the table.
+		// A row the sealing pass never reached: plaintext hex tokens, straight into the table.
 		h.db.account.push({
 			id: "legacy-account",
 			userId: user.id,
@@ -193,21 +205,43 @@ describe("Better Auth over the encrypting adapter", () => {
 			updatedAt: new Date(),
 		});
 
-		const fresh = await h.auth.api.getAccessToken({
-			body: { accountId: "legacy-account", userId: user.id },
-		});
-		expect(fresh.accessToken).toBe(HEX_ACCESS);
+		const accounts = await ctx.internalAdapter.findAccounts(user.id);
+		const legacy = accounts.find((a) => a.id === "legacy-account");
+		expect([legacy?.accessToken, legacy?.refreshToken]).toEqual([null, null]);
+		const logged = JSON.stringify(error.mock.calls);
+		expect(logged).toMatch(/sealing pass/);
+		expect([HEX_ACCESS, HEX_REFRESH].filter((s) => logged.includes(s))).toEqual([]);
+		// The read never rewrote the stored row.
+		expect(storedString(storedRow(h, "legacy-account"), "accessToken")).toBe(HEX_ACCESS);
+		error.mockRestore();
+	});
 
-		await ctx.internalAdapter.updateAccount("legacy-account", {
+	it("a link the sealing pass sealed reads and refreshes as normal", async () => {
+		const h = harness();
+		const { user } = await linkedUser(h, { access: "gho_x", refresh: "ghr_x" });
+		const sealed = planRow({
+			id: "legacy-account",
+			access_token: HEX_ACCESS,
+			refresh_token: HEX_REFRESH,
+			id_token: null,
+		});
+		if (sealed === null) throw new Error("a plaintext row must be planned");
+		h.db.account.push({
+			id: "legacy-account",
+			userId: user.id,
+			providerId: "github",
+			accountId: "gh-legacy",
+			accessToken: sealed.access_token,
+			refreshToken: sealed.refresh_token,
 			accessTokenExpiresAt: new Date(Date.now() - HOUR),
+			createdAt: new Date(),
+			updatedAt: new Date(),
 		});
 		const refreshed = await h.auth.api.getAccessToken({
 			body: { accountId: "legacy-account", userId: user.id },
 		});
 		expect(h.refresh.mock.calls[0]?.[0]).toBe(HEX_REFRESH);
 		expect(refreshed.accessToken).toBe("gho_refreshed");
-		// The refresh rewrote the row, so it is sealed from here on.
-		expect(isSealedOAuthToken(storedString(storedRow(h, "legacy-account"), "refreshToken"))).toBe(true);
 	});
 
 	it("opens the accounts a user lookup joins", async () => {
@@ -285,6 +319,18 @@ describe("the encryption step (scripts/encrypt-oauth-tokens.ts)", () => {
 		// The key for kid "1" is gone from the ring, so the row cannot be moved to kid "2".
 		useKey(newKey(), "2");
 		expect(() => planRow(row)).toThrow();
+	});
+
+	it("with plaintextOnly, seals plaintext and leaves every sealed value alone, even an undecryptable one", () => {
+		useKey(newKey(), "1");
+		const sealedUnderOld = sealOAuthToken("gho_x");
+		useKey(newKey(), "2"); // kid "1" is gone from the ring
+		const row = { ...plainRow, access_token: sealedUnderOld };
+		const next = planRow(row, { plaintextOnly: true });
+		if (next === null) throw new Error("the plaintext refresh token must be planned");
+		expect(next.access_token).toBe(sealedUnderOld);
+		expect(next.refresh_token === null ? "" : openOAuthToken(next.refresh_token)).toBe(HEX_REFRESH);
+		expect(planRow(next, { plaintextOnly: true })).toBeNull();
 	});
 
 	it("passes empty and null values through untouched", () => {

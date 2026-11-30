@@ -16,9 +16,12 @@
 // ciphertext there and fails to decrypt, so existing links would break until a backfill ran. The
 // sealed form here carries an explicit prefix, so "encrypted" is a fact about the value, not a guess.
 //
-// TRANSITION: a value without the prefix is a plaintext row written before this change, and is
-// returned as-is. `scripts/encrypt-oauth-tokens.ts` seals every such row (and re-seals rows under a
-// retired key); once it has run everywhere the plaintext read path can be removed.
+// NO PLAINTEXT READ PATH (#7278): a value without the prefix is a row written before tokens were
+// sealed. The app no longer accepts one: reading it throws `UnsealedOAuthTokenError`, which the
+// adapter wrapper below treats as "no usable token". Such rows are sealed by the OAuth token sealing
+// pass, `scripts/encrypt-oauth-tokens.ts`; the console's migrate step (`scripts/migrate.mjs`) runs it
+// before the app starts, and `db:reencrypt` runs it too. That pass is the ONLY reader that accepts a
+// plaintext value (`resealOAuthToken`), because sealing one is its job.
 
 import type { DBAdapter, DBAdapterInstance, DBTransactionAdapter, JoinOption } from "better-auth";
 import { z } from "zod";
@@ -68,12 +71,26 @@ function parseSealed(stored: string): EncryptedSecret {
 }
 
 /**
- * Returns the token a stored value holds. A plaintext (pre-encryption) value is returned unchanged; a
- * sealed one is decrypted. Throws when a sealed value cannot be decrypted (tampered, or its key is
- * not in the ring) — it never returns ciphertext as if it were a token.
+ * Thrown when a stored token is not in the sealed form: a row from before tokens were encrypted at
+ * rest that the sealing pass has not reached. The message names the fix and never carries the value.
+ */
+export class UnsealedOAuthTokenError extends Error {
+	constructor() {
+		super(
+			"A stored OAuth token is not encrypted. Run the OAuth token sealing pass " +
+				"(the console's migrate step, or `pnpm -C apps/console exec tsx scripts/encrypt-oauth-tokens.ts`).",
+		);
+		this.name = "UnsealedOAuthTokenError";
+	}
+}
+
+/**
+ * Returns the token a sealed stored value holds. Throws `UnsealedOAuthTokenError` for a value that is
+ * not sealed (there is no plaintext read path), and throws when a sealed value cannot be decrypted
+ * (tampered, or its key is not in the ring) — it never returns stored text as if it were a token.
  */
 export function openOAuthToken(stored: string): string {
-	if (!isSealedOAuthToken(stored)) return stored;
+	if (!isSealedOAuthToken(stored)) throw new UnsealedOAuthTokenError();
 	const fields = decryptSecret(parseSealed(stored));
 	const token = fields[ENVELOPE_FIELD];
 	if (typeof token !== "string") throw new Error("sealed OAuth token envelope has no token");
@@ -81,9 +98,11 @@ export function openOAuthToken(stored: string): string {
 }
 
 /**
- * Brings one stored value to the sealed form under the ACTIVE key: plaintext is sealed, a value sealed
- * under a retired key is re-sealed, and a value already under the active key is left alone. Idempotent
- * by construction. Throws when a sealed value cannot be decrypted, so the caller never overwrites it.
+ * The sealing pass's reader — the one place a plaintext value is accepted, because sealing it is the
+ * point. Brings one stored value to the sealed form under the ACTIVE key: plaintext is sealed, a value
+ * sealed under a retired key is re-sealed, and a value already under the active key is left alone.
+ * Idempotent by construction. Throws when a sealed value cannot be decrypted, so the caller never
+ * overwrites it. App code reads through `openOAuthToken`, never this.
  */
 export function resealOAuthToken(stored: string | null): { value: string | null; changed: boolean } {
 	if (stored === null || stored === "") return { value: stored, changed: false };
@@ -107,24 +126,27 @@ function sealTokenFields<D extends object>(data: D): D {
 }
 
 /**
- * Opens the token fields of one account row in place. A sealed value that cannot be decrypted becomes
- * null — to every caller that is "no usable token", which asks the user to reconnect — and is logged
- * by field and row id only, never by value.
+ * Opens the token fields of one account row in place. A value that cannot be opened — not sealed, or
+ * sealed but undecryptable — becomes null: to every caller that is "no usable token", which asks the
+ * user to reconnect. It is logged by field and row id only, never by value; an unsealed one is logged
+ * with the fix.
  */
 function openTokenFields(row: unknown): void {
 	if (typeof row !== "object" || row === null) return;
 	for (const field of OAUTH_TOKEN_FIELDS) {
 		const value: unknown = Reflect.get(row, field);
-		if (typeof value !== "string") continue;
+		if (typeof value !== "string" || value === "") continue;
 		try {
 			Reflect.set(row, field, openOAuthToken(value));
-		} catch {
+		} catch (err) {
 			Reflect.set(row, field, null);
 			const id: unknown = Reflect.get(row, "id");
-			log.warn("[auth] a stored OAuth token could not be decrypted; treating it as absent", {
-				field,
-				accountId: typeof id === "string" ? id : undefined,
-			});
+			const context = { field, accountId: typeof id === "string" ? id : undefined };
+			if (err instanceof UnsealedOAuthTokenError) {
+				log.error(`[auth] ${err.message} Treating the token as absent.`, context);
+			} else {
+				log.warn("[auth] a stored OAuth token could not be decrypted; treating it as absent", context);
+			}
 		}
 	}
 }

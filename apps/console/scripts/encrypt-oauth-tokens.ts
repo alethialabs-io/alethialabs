@@ -17,13 +17,21 @@
 // `db:reencrypt` (scripts/reencrypt-secrets.ts) runs this same pass alongside every other credential
 // ciphertext, so a key rotation re-seals these tokens too; this entry point runs it on its own.
 //
-// Run: pnpm -C apps/console exec tsx scripts/encrypt-oauth-tokens.ts
+// This is the ONE reader that accepts a plaintext token (`resealOAuthToken`): the app's read path
+// refuses one (#7278), so a row this pass has not reached reads as "no token" in the app.
+//
+// `--plaintext-only` seals plaintext values and leaves every sealed value as it is, so it needs only
+// the active key, never a retired one. The console's migrate step (scripts/migrate.mjs) runs that mode
+// before the app starts whenever a plaintext token exists; re-sealing under a new key stays
+// `db:reencrypt`'s job.
+//
+// Run: pnpm -C apps/console exec tsx scripts/encrypt-oauth-tokens.ts [--plaintext-only]
 //      (needs ALETHIA_DATABASE_URL and the ALETHIA_CRED_ENCRYPTION_KEY keyring; batch size via
 //      OAUTH_TOKEN_BATCH, default 500). Exits non-zero if any row could not be processed.
 
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
-import { resealOAuthToken } from "@/lib/auth/oauth-token-crypto";
+import { isSealedOAuthToken, resealOAuthToken } from "@/lib/auth/oauth-token-crypto";
 import { getActiveKid, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 
 /** One `account` row's stored token values. */
@@ -48,14 +56,29 @@ export interface EncryptCounts {
 	failed: number;
 }
 
+/** How a pass treats values that are already sealed. */
+export interface PassOptions {
+	/** Seal plaintext only; leave every sealed value as it is (no retired key needed). */
+	plaintextOnly?: boolean;
+}
+
+/** One value's next stored form under `options`: a sealed value is kept as-is in plaintext-only mode. */
+function nextValue(stored: string | null, options: PassOptions): { value: string | null; changed: boolean } {
+	if (options.plaintextOnly && stored !== null && isSealedOAuthToken(stored)) {
+		return { value: stored, changed: false };
+	}
+	return resealOAuthToken(stored);
+}
+
 /**
- * The sealed values for one row, or null when every token is already sealed under the active key.
- * Throws when a sealed value cannot be decrypted, so the caller leaves that row untouched.
+ * The sealed values for one row, or null when nothing needs to change: every token is already sealed
+ * under the active key (or, with `plaintextOnly`, already sealed at all). Throws when a sealed value
+ * must be re-sealed but cannot be decrypted, so the caller leaves that row untouched.
  */
-export function planRow(row: AccountTokenRow): AccountTokenRow | null {
-	const access = resealOAuthToken(row.access_token);
-	const refresh = resealOAuthToken(row.refresh_token);
-	const id = resealOAuthToken(row.id_token);
+export function planRow(row: AccountTokenRow, options: PassOptions = {}): AccountTokenRow | null {
+	const access = nextValue(row.access_token, options);
+	const refresh = nextValue(row.refresh_token, options);
+	const id = nextValue(row.id_token, options);
 	if (!access.changed && !refresh.changed && !id.changed) return null;
 	return { id: row.id, access_token: access.value, refresh_token: refresh.value, id_token: id.value };
 }
@@ -66,7 +89,11 @@ type Sql = ReturnType<typeof postgres>;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 /** Seals every account row's tokens, batched by id (keyset pagination, so a re-run resumes). */
-export async function encryptAccountTokens(sql: Sql, batch: number): Promise<EncryptCounts> {
+export async function encryptAccountTokens(
+	sql: Sql,
+	batch: number,
+	options: PassOptions = {},
+): Promise<EncryptCounts> {
 	const counts: EncryptCounts = { scanned: 0, changed: 0, skipped: 0, raced: 0, failed: 0 };
 	let cursor = ZERO_UUID;
 	for (;;) {
@@ -81,7 +108,7 @@ export async function encryptAccountTokens(sql: Sql, batch: number): Promise<Enc
 			counts.scanned++;
 			let next: AccountTokenRow | null;
 			try {
-				next = planRow(row);
+				next = planRow(row, options);
 			} catch {
 				counts.failed++;
 				console.warn(`  ! account ${row.id}: a sealed token could not be decrypted (skipped)`);
@@ -120,10 +147,14 @@ async function main(): Promise<void> {
 		process.exit(1);
 	}
 	const batch = Number(process.env.OAUTH_TOKEN_BATCH || "500") || 500;
-	console.log(`→ encrypting account OAuth tokens under active kid "${getActiveKid()}" (batch ${batch})…`);
+	const plaintextOnly = process.argv.includes("--plaintext-only");
+	const mode = plaintextOnly ? "plaintext only" : "plaintext and retired keys";
+	console.log(
+		`→ encrypting account OAuth tokens under active kid "${getActiveKid()}" (${mode}, batch ${batch})…`,
+	);
 	const sql = postgres(url, { max: 1, onnotice: () => {} });
 	try {
-		const c = await encryptAccountTokens(sql, batch);
+		const c = await encryptAccountTokens(sql, batch, { plaintextOnly });
 		console.log(
 			`  account: scanned ${c.scanned}, changed ${c.changed}, skipped ${c.skipped}, ` +
 				`raced ${c.raced}, failed ${c.failed}`,
