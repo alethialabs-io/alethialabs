@@ -40,6 +40,12 @@ vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({
 	installationTokenForJob: (orgId: string, repoUrl: string) => installationTokenForJob(orgId, repoUrl),
 }));
 
+/** The OAuth-token fallback switch (#7011); on unless a test turns it off. */
+let oauthFallbackEnabled = true;
+vi.mock("@/lib/git/github-app/oauth-fallback", () => ({
+	githubOAuthRepoFallbackEnabled: () => oauthFallbackEnabled,
+}));
+
 vi.mock("@/lib/config/auth", () => ({
 	getGitlabBaseUrl: () => "https://code.acme.example",
 }));
@@ -99,6 +105,7 @@ async function post(repo?: string) {
 
 beforeEach(() => {
 	userAgent = "runner/0.10.0";
+	oauthFallbackEnabled = true;
 	vi.clearAllMocks();
 	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
 	resolveAccountId.mockResolvedValue("account-1");
@@ -493,6 +500,22 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			expect(res.status).toBe(200);
 			expect(await res.json()).toEqual({ token: TOKEN, provider: "github" });
 			expect(installationTokenForJob).toHaveBeenCalledOnce();
+		});
+
+		it("issues no token for a repo no installation lists once the OAuth fallback is off (#7011)", async () => {
+			oauthFallbackEnabled = false;
+			seedOrgJob("https://github.com/acme/apps");
+			const res = await post("https://github.com/acme/apps");
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ token: null });
+			expect(getAccessToken).not.toHaveBeenCalled();
+		});
+
+		it("keeps the OAuth link for other providers when the GitHub fallback is off", async () => {
+			oauthFallbackEnabled = false;
+			seedOrgJob("https://bitbucket.org/acme/apps");
+			const res = await post("https://bitbucket.org/acme/apps");
+			expect(await res.json()).toEqual({ token: TOKEN, provider: "bitbucket" });
 		});
 
 		it("never consults installations for a repo that is not on github.com", async () => {

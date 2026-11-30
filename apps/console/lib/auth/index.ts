@@ -19,6 +19,7 @@ import { getAuthPlugins } from "@/lib/auth/plugins";
 import { mcpResourceFromBaseUrl } from "@/lib/auth/mcp-resource";
 import { withEncryptedOAuthTokens } from "@/lib/auth/oauth-token-crypto";
 import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
+import { githubSignInProvider } from "@/lib/auth/github-provider";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
 import { assertNewAccountAllowed, signupChallengePlugins } from "@/lib/auth/signup-guard";
@@ -54,18 +55,8 @@ const cfg = getAuthConfig();
 // Native social providers (registered only when credentials are present).
 const socialProviders: SocialProviders = {};
 if (cfg.providers.github) {
-	socialProviders.github = {
-		clientId: cfg.providers.github.clientId,
-		clientSecret: cfg.providers.github.clientSecret,
-		// `repo` so the linked account's token can drive the git integrations
-		// (full consolidation — the login account token IS the integration token).
-		// Better Auth merges its read:user/user:email defaults, so only add repo.
-		scope: ["repo"],
-		// Capture the GitHub login (e.g. "bobikenobi12") → seeds the org slug.
-		mapProfileToUser: (profile: { login?: string }) => ({
-			username: profile.login,
-		}),
-	};
+	// Identity scopes only; repository access comes from the GitHub App (#7011).
+	socialProviders.github = githubSignInProvider(cfg.providers.github);
 }
 if (cfg.providers.google) {
 	socialProviders.google = {
