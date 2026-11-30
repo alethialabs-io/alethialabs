@@ -16,7 +16,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleCheck, Mail, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { sendContactSalesRequest } from "@/app/server/actions/enterprise";
@@ -57,11 +57,13 @@ function prefill(view: EnterpriseView | undefined): Partial<ContactSalesForm> {
 type SendError = keyof typeof ENTERPRISE.refusal | null;
 
 /** The sheet's header: title, one line, and who it is for. */
-function Header({ orgName, onClose }: { orgName: string | null; onClose: () => void }) {
+function Header({ titleId, orgName, onClose }: { titleId: string; orgName: string | null; onClose: () => void }) {
 	return (
 		<div className="flex items-start justify-between gap-3 border-b border-border px-[22px] py-5">
 			<div className="flex flex-col gap-2">
-				<SheetTitle className="font-display text-ui-xl font-semibold text-text-primary">{ENTERPRISE.sheetTitle}</SheetTitle>
+				<SheetTitle id={titleId} className="font-display text-ui-xl font-semibold text-text-primary">
+					{ENTERPRISE.sheetTitle}
+				</SheetTitle>
 				<SheetDescription className="text-ui-sm text-text-secondary">{ENTERPRISE.sheetBody}</SheetDescription>
 				{orgName ? (
 					<span className="inline-flex w-fit items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 text-ui-sm text-text-primary">
@@ -85,7 +87,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /** b2: the request is in; where the reply goes, and what happens next. */
-function SentState({ email, orgName, onDone }: { email: string; orgName: string | null; onDone: () => void }) {
+function SentState({ titleId, email, orgName, onDone }: { titleId: string; email: string; orgName: string | null; onDone: () => void }) {
 	return (
 		<div className="flex min-h-0 flex-1 flex-col" data-state="sent">
 			<div className="flex justify-end px-[22px] pt-4">
@@ -93,7 +95,9 @@ function SentState({ email, orgName, onDone }: { email: string; orgName: string 
 			</div>
 			<div className="flex flex-1 flex-col gap-4 overflow-y-auto px-[22px] pb-6">
 				<CircleCheck className="size-7 text-text-primary" aria-hidden />
-				<SheetTitle className="font-display text-ui-xl font-semibold text-text-primary">{ENTERPRISE.sentTitle}</SheetTitle>
+				<SheetTitle id={titleId} className="font-display text-ui-xl font-semibold text-text-primary">
+					{ENTERPRISE.sentTitle}
+				</SheetTitle>
 				<SheetDescription className="text-ui-md text-text-secondary">{ENTERPRISE.sentBody(email)}</SheetDescription>
 				<ol className="flex flex-col gap-3 border-t border-border pt-4">
 					{ENTERPRISE.sentSteps(orgName).map((step, i) => (
@@ -116,7 +120,17 @@ function SentState({ email, orgName, onDone }: { email: string; orgName: string 
 }
 
 /** b1: the form. */
-function RequestForm({ view, onCancel, onSent }: { view: EnterpriseView; onCancel: () => void; onSent: (replyTo: string) => void }) {
+function RequestForm({
+	titleId,
+	view,
+	onCancel,
+	onSent,
+}: {
+	titleId: string;
+	view: EnterpriseView;
+	onCancel: () => void;
+	onSent: (replyTo: string) => void;
+}) {
 	const form = useForm<ContactSalesForm>({ resolver: zodResolver(contactSalesInput), defaultValues: prefill(view) });
 	const need = useWatch({ control: form.control, name: "need" }) ?? "";
 	const [sendError, setSendError] = useState<SendError>(null);
@@ -149,7 +163,7 @@ function RequestForm({ view, onCancel, onSent }: { view: EnterpriseView; onCance
 	return (
 		<Form {...form}>
 			<form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-				<Header orgName={view.orgName} onClose={onCancel} />
+				<Header titleId={titleId} orgName={view.orgName} onClose={onCancel} />
 				<div className="flex flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-[18px]">
 					<FormField
 						control={form.control}
@@ -255,6 +269,8 @@ function ReplyLine({ children }: { children: ReactNode }) {
 export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
 	const view = useQuery({ ...orpc.billing.enterprise.queryOptions(), enabled: open });
 	const [sentTo, setSentTo] = useState<string | null>(null);
+	// Every state draws its own visible title under this id, so the dialog is named by what it shows.
+	const titleId = useId();
 	// A fresh form each time the sheet opens: the sent state is dropped as the sheet reopens, adjusted
 	// during render (not in an effect) so the old "Request sent" never paints first.
 	const [wasOpen, setWasOpen] = useState(open);
@@ -267,13 +283,13 @@ export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpen
 
 	let body: ReactNode;
 	if (sentTo !== null) {
-		body = <SentState email={sentTo} orgName={view.data?.orgName ?? null} onDone={close} />;
+		body = <SentState titleId={titleId} email={sentTo} orgName={view.data?.orgName ?? null} onDone={close} />;
 	} else if (view.data !== undefined) {
-		body = <RequestForm view={view.data} onCancel={close} onSent={setSentTo} />;
+		body = <RequestForm titleId={titleId} view={view.data} onCancel={close} onSent={setSentTo} />;
 	} else if (view.isError) {
 		body = (
 			<>
-				<Header orgName={null} onClose={close} />
+				<Header titleId={titleId} orgName={null} onClose={close} />
 				<div className="px-[22px] py-[18px]">
 					<RegionError title={ENTERPRISE.loadFailed} description={ENTERPRISE.loadFailedBody} onRetry={() => void view.refetch()} />
 				</div>
@@ -282,7 +298,7 @@ export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpen
 	} else {
 		body = (
 			<>
-				<Header orgName={null} onClose={close} />
+				<Header titleId={titleId} orgName={null} onClose={close} />
 				<div className="flex flex-col gap-4 px-[22px] py-[18px]" aria-busy="true">
 					<Skeleton className="h-14 w-full" />
 					<Skeleton className="h-14 w-full" />
@@ -295,7 +311,12 @@ export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpen
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
-			<SheetContent side="right" showCloseButton={false} className="w-[min(480px,92vw)] gap-0 p-0 sm:max-w-none">
+			<SheetContent
+				side="right"
+				showCloseButton={false}
+				aria-labelledby={titleId}
+				className="w-[min(480px,92vw)] gap-0 p-0 sm:max-w-none"
+			>
 				{body}
 			</SheetContent>
 		</Sheet>
