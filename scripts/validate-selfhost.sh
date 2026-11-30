@@ -213,6 +213,17 @@ check_selfhost_wiring() {
 	else
 		fail "self-host: images not pinned to ALETHIA_VERSION: ${stray}"
 	fi
+	# News is the company's blog and runs only on the hosted service (#7969): no service, no route.
+	if [ "$(selfhost_jq '.services | has("blog")')" = "false" ]; then
+		green "self-host: the hosted-only blog service does not run"
+	else
+		fail "self-host: the rendered stack runs the blog service, which is hosted-only"
+	fi
+	if grep -vE '^[[:space:]]*#' "${SELFHOST_CADDYFILE}" | grep -qE 'blog|/news'; then
+		fail "self-host: ${SELFHOST_CADDYFILE} routes /news or /blog; a self-hosted instance serves no News"
+	else
+		green "self-host: ${SELFHOST_CADDYFILE} has no /news or /blog route"
+	fi
 	if [ "$(selfhost_jq '[.services.caddy.volumes[] | select(.target == "/etc/caddy/Caddyfile") | .source | endswith("/deploy/selfhost/Caddyfile")] | any')" = "true" ]; then
 		green "self-host: caddy mounts ${SELFHOST_CADDYFILE}"
 	else
