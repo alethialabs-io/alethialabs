@@ -391,6 +391,16 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit PLATFORM_PROVISION_SECRET
   echo "PLATFORM_ADMIN_EMAILS=borislav@alethialabs.io"
   echo "PLATFORM_SYSTEM_USER_EMAIL=borislav@alethialabs.io"
+  # The public contact-sales form (#8257): the marketing page the confirmation link opens. A constant,
+  # not a secret; unset, the console's intake answers 503 (lib/enterprise-plan/README.md).
+  echo "ENTERPRISE_LEAD_CONFIRM_URL=https://alethialabs.io/contact/sales/confirm"
+  # Its Turnstile widget (hostname alethialabs.io, action contact-sales): the console verifies with the
+  # secret, the marketing page renders with the site key (both containers read this .env). OPTIONAL,
+  # deliberately not in required-vault-keys.txt: until the widget exists both are emitted empty, the
+  # secret falls back to TURNSTILE_SECRET_KEY, and with neither the intake answers 503 while the form
+  # says it is not taking requests and points at sales@.
+  emit CONTACT_SALES_TURNSTILE_SECRET_KEY
+  emit CONTACT_SALES_TURNSTILE_SITE_KEY
   emit STRIPE_ENTERPRISE_PRODUCT_ID
   # SENDER ADDRESSES COME FROM THE VAULT. They used to be hardcoded here, on two
   # SUBDOMAINS (no-reply@auth. and hello@mail.), and that silently broke every send:

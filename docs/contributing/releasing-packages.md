@@ -72,8 +72,9 @@ The staging script turns `packages/<name>` into `.release/packages/<name>`:
   `@repo/<x>` import becomes `@alethialabs/<x>`, and a relative import gets an explicit `.js`.
   Staging fails if a compiled file still imports an unpublished or undeclared package, or a
   relative path that names no file.
-- `src/` is shipped too for `shipSource` packages (`brand`, `privacy`, `ui`), so a consumer's
-  Tailwind can scan `node_modules/@alethialabs/ui/src`.
+- `src/` is shipped too for `shipSource` packages (`brand`, `legal`, `privacy`, `ui`), so a consumer's
+  Tailwind can scan `node_modules/@alethialabs/ui/src`, and so the sealed legal pages ship as the
+  exact bytes their `contentHash` names.
 - `package.json` gets the public name, the real version, `exports` that point at `dist/`, and
   `@repo/*` dependencies renamed to `@alethialabs/*` at `^<version>`.
 - The licence is AGPL-3.0-only, as everywhere in this repository outside `ee/`.

@@ -48,8 +48,15 @@ export interface KeysetCursorInput {
 export interface KeysetListQuery {
 	isLoading: boolean;
 	isError: boolean;
+	/** A read of the list is in flight (the first page or a refresh). Always set by `useKeysetList`. */
+	isFetching?: boolean;
 	data?: unknown;
 	error: unknown;
+	/**
+	 * How many times the read has settled in `error` (`useAwaitingBrowserAnswer` reads it). Always set
+	 * by `useKeysetList`; optional so a hand-built list in a test need not invent it.
+	 */
+	errorUpdateCount?: number;
 	refetch: () => unknown;
 }
 
@@ -143,8 +150,10 @@ export function useKeysetList<
 			isLoading: result.isLoading,
 			// A later page's failure is the footer's to tell; the rows above it are not stale.
 			isError: result.isError && !isFetchNextPageError,
+			isFetching: result.isFetching,
 			data,
 			error: result.error,
+			errorUpdateCount: result.errorUpdateCount,
 			refetch,
 		},
 		isPending: result.isPending,

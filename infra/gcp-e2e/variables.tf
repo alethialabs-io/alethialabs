@@ -3,7 +3,7 @@
 
 # ── The dedicated e2e GCP project ────────────────────────────────────────────
 variable "project_id" {
-  description = "The DEDICATED GCP project the e2e nightly provisions into. MUST be a throwaway e2e project — never a prod/shared project (the WIF SA gets broad container/compute/… admin here)."
+  description = "The GCP project the e2e nightly provisions into (committed in terraform.tfvars: Alethia's dedicated e2e project since 2026-11-30). Never a project that runs the product — the WIF SA gets broad project-wide container/compute/IAM/storage admin here, so everything else in it is within that SA's reach."
   type        = string
 }
 

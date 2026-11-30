@@ -23,7 +23,11 @@ vi.mock("@/lib/enterprise-plan/leads", async (importOriginal) => {
 	return {
 		...real,
 		createMarketingLead: vi.fn(async () => ({ ok: true, leadId: "33333333-3333-4333-8333-333333333333" })),
-		confirmMarketingLead: vi.fn(async () => ({ ok: true, alreadyConfirmed: false })),
+		confirmMarketingLead: vi.fn(async () => ({
+			ok: true,
+			alreadyConfirmed: false,
+			request: { email: "jordan@halden.eu", company: "Halden", message: "SSO" },
+		})),
 	};
 });
 vi.mock("@/lib/enterprise-plan/notice-sender", () => ({ sendLeadConfirmation: vi.fn(async () => "sent") }));
@@ -90,7 +94,13 @@ describe("POST /api/enterprise/leads", () => {
 describe("POST /api/enterprise/leads/confirm", () => {
 	it("confirms the lead the token in the body names", async () => {
 		const token = leadConfirmToken("33333333-3333-4333-8333-333333333333", "test-secret-at-least-32-characters-long");
-		expect((await confirm(call("/api/enterprise/leads/confirm", { token }))).status).toBe(200);
+		const res = await confirm(call("/api/enterprise/leads/confirm", { token }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
+			ok: true,
+			alreadyConfirmed: false,
+			request: { email: "jordan@halden.eu", company: "Halden", message: "SSO" },
+		});
 		expect(confirmMarketingLead).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", expect.any(Function));
 	});
 

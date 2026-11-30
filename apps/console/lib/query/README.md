@@ -81,6 +81,42 @@ instantly, then revalidates. Keep filter/selection UI state in a Zustand store.
 > The page prefetch key and the hook's `useQuery` key MUST be identical (both
 > `qk.foo(org)`) — that match is what makes hydration hit instead of refetching.
 
+## Streaming page sections (#7756)
+
+A page whose sections read independently does not have to wait for the slowest read. The billing
+page (`app/(private)/[org]/~/settings/billing/page.tsx`) is the reference.
+
+1. **Await only what decides the page's shape.** Billing awaits `billing.summary`, because it
+   decides which sections exist. Rendering before it would draw sections that then disappear.
+2. **Start every other read with `void`, then dehydrate at once.** `void
+   queryClient.prefetchQuery(…)`, never `await Promise.all([…])`. `lib/query/client.ts` dehydrates
+   pending queries, so each read streams to the browser and resolves there.
+3. **Each section keeps `useQuery` and its own skeleton.** No `Suspense` boundary per section and no
+   `useSuspenseQuery`: a refusal must never be thrown into an error boundary. `loading.tsx` now
+   covers only the awaited read.
+4. **A streamed server error is never a section's final answer.** A streamed read that fails
+   crosses the RSC boundary without its type: in production TanStack replaces it with
+   `Error("redacted")`, and in development it is a plain `Error`. Either way it is not the read
+   router's `ORPCError`, so `readRefusalOf` cannot see a refusal in it. Call
+   `useAwaitingBrowserAnswer(read)` (`lib/query/use-awaiting-browser-answer.ts`) in the section,
+   and render the error only when it returns `false`. While it returns `true` the section keeps
+   its skeleton. The hook asks once more from the browser, where oRPC's client error path keeps the
+   typed refusal, so the section renders the same refusal it renders today.
+
+5. **A streamed read's data is not the hydrating render's answer either.** The server renders the
+   section while its read is pending, and by the time the browser hydrates that HTML the read has
+   usually resolved — TanStack's `hydrate` reads a resolved streamed promise synchronously — so the
+   hydrating render would draw the data over the server's skeleton (React #418, which throws the
+   page's server HTML away). `useAwaitingBrowserAnswer` is therefore also `true` on the server and in
+   the hydrating render (`useHydrated`, #5786), and a section renders neither its data nor its error
+   while it is `true`. `tests/components/settings/billing/streamed-sections-hydration.test.tsx` locks
+   this.
+
+The hook asks again at most once per query. A second error is final, typed or not, so a browser
+that is offline ends on the section's error with a retry, not in a loop. A typed answer (a refusal,
+or a 500 from the router) is final the first time. `useKeysetList` exposes what the hook reads on
+`list.query`; `components/settings/billing/transactions-table.tsx` shows the keyset form.
+
 ## Live updates, not polling
 
 Data that can change without the viewer's own action is **live by default** (ADR 0005 §7 Q3,

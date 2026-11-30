@@ -22,7 +22,7 @@ This repository is **Alethia, the product**. A person who clones it should find 
 | `staff-app` | The staff admin app operates the hosted service | `alethialabs-io/web` |
 | `marketing-site` | The marketing site, blog and the site's own assets describe the company | `alethialabs-io/web` (copied at `cfc74bc6`, frozen) |
 | `marketing` | The status page and the brand skill describe the company | `alethialabs-io/web` (#7969 step 7) |
-| `company-finance` | Alethia Labs' own invoicing, VAT filing and legal facts | A private package behind a console billing interface |
+| `company-finance` | Alethia Labs' own invoicing, VAT filing and legal facts. Not `packages/legal/src/pages/`: the sealed legal page text ships in the public `@alethialabs/legal` | A private package behind a console billing interface |
 | `company-estate-infra` | Infrastructure for the company's own accounts, mail, backups and books | A private ops repo |
 | `hosted-prod-deploy` | The deploy of the hosted service | To be designed: the box runs compose from this checkout today |
 | `company-ops-notes` | The agents' programme ledger, coordination rules and credential broker | Private, per the harness curation |

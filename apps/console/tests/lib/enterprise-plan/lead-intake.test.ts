@@ -77,13 +77,14 @@ describe("a request from the public form", () => {
 				requesterEmail: "jordan@halden.eu",
 			},
 		]);
-		expect(await confirmMarketingLead(LEAD, confirmLinkUsable, NOW)).toEqual({ ok: true, alreadyConfirmed: false });
+		const request = { email: "jordan@halden.eu", company: "Halden", message: "SSO" };
+		expect(await confirmMarketingLead(LEAD, confirmLinkUsable, NOW)).toEqual({ ok: true, alreadyConfirmed: false, request });
 		const [lead] = fake.rows.get(enterpriseLead) ?? [];
 		expect(lead?.confirmedAt).toEqual(NOW);
 		expect(leadCounts({ source: "marketing", confirmedAt: NOW })).toBe(true);
 		expect(inserted(fake, enterpriseEvent).map((e) => e.kind)).toEqual(["lead_confirmed", "lead_received_notice"]);
 
-		expect(await confirmMarketingLead(LEAD, confirmLinkUsable, NOW)).toEqual({ ok: true, alreadyConfirmed: true });
+		expect(await confirmMarketingLead(LEAD, confirmLinkUsable, NOW)).toEqual({ ok: true, alreadyConfirmed: true, request });
 		expect(inserted(fake, enterpriseEvent)).toHaveLength(2);
 	});
 

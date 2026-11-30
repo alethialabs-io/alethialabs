@@ -47,11 +47,19 @@ import { KeepProDialog } from "@/components/gifts/billing/keep-pro-dialog";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import {
+	EnterpriseAlert,
+	EnterprisePlanCard,
+	EnterpriseSection,
+	enterpriseLayout,
+	PilotBasePlanCard,
+} from "@/components/enterprise/enterprise-billing";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { ClockText } from "@/components/settings/usage/clock-text";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
+import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
@@ -243,6 +251,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const pending = resume.isPending || cancel.isPending;
+	// Enterprise (#8255): where the org stands decides the alert above the plan, what the plan card is,
+	// and the card under it (components/enterprise/enterprise-billing.tsx). Until it loads, or if it
+	// fails, the page is the plain one: the Enterprise parts are additions, never in the way of billing.
+	const enterprise = useQuery(orpc.billing.enterprise.queryOptions({ retry: retryUnlessRefused }));
+	const enterpriseView = enterprise.data;
+	const layout = enterpriseView ? enterpriseLayout(enterpriseView.standing, summary.plan) : null;
 	// CON-L3 (R6 F-03): changing the plan is the billing permission's, the same `manage_billing` the
 	// write asks for. A viewer without it sees the control disabled with the reason, never an
 	// enabled button that the server then refuses.
@@ -254,6 +268,15 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		summary.state === "trialing" ||
 		summary.state === "canceling" ||
 		summary.state === "past_due";
+	// The plain plan card (no Enterprise or pilot card in its place) offers "Upgrade to Pro" whenever
+	// nothing holds the plan and no subscription exists. The page offers the upgrade ONCE (#8278): the
+	// Guest passes empty state used to repeat the same button under it, so a Hobby page carried two
+	// buttons with one name, ambiguous to a screen reader and to `getByRole`. The empty state keeps its
+	// own action only where the card above has none.
+	const enterpriseCard =
+		layout?.planCard === "enterprise" ||
+		(layout?.planCard === "pilot_base" && enterpriseView?.standing.kind === "pilot");
+	const planCardUpgrades = !enterpriseCard && !holding && !hasSub;
 
 	const meta = planMeta(summary.plan);
 	// The unit price is Stripe-authoritative (summary.unitAmount = the subscription's actual
@@ -297,8 +320,14 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					</Button>
 				}
 			/>
+			{enterpriseView && layout?.alert ? <EnterpriseAlert standing={enterpriseView.standing} /> : null}
 			{/* current plan */}
 			<SettingsSection title="Current plan">
+				{enterpriseView && layout?.planCard === "enterprise" ? (
+					<EnterprisePlanCard standing={enterpriseView.standing} aiRow={<AiPlanRow />} />
+				) : enterpriseView && layout?.planCard === "pilot_base" && enterpriseView.standing.kind === "pilot" ? (
+					<PilotBasePlanCard plan={enterpriseView.standing.returnsTo} aiRow={<AiPlanRow />} />
+				) : (
 				<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 					<div className="flex flex-wrap items-start justify-between gap-5 px-6 py-[22px]">
 						<div className="flex flex-col gap-[9px]">
@@ -409,6 +438,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 						</div>
 					</div>
 				</div>
+				)}
 			</SettingsSection>
 
 			{state === "past_due" && (
@@ -423,10 +453,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				/>
 			)}
 
+			{enterpriseView && layout ? <EnterpriseSection layout={layout} view={enterpriseView} /> : null}
+
 			{summary.canManageBilling ? (
 				<>
 					{/* guest passes — the billing permission's, like everything below */}
-					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding ? null : openUpgrade} />
+					<GuestPassesSection pastDue={state === "past_due"} onUpgrade={holding || planCardUpgrades ? null : openUpgrade} />
 					{holding ? (
 						<KeepProDialog
 							open={keepDialogOpen}
@@ -564,11 +596,14 @@ function PastDueNotice({
 function AiPlanRow() {
 	const orgSlug = useActiveOrgSlug();
 	const ai = useQuery(orpc.usage.ai.queryOptions({ retry: retryUnlessRefused }));
+	// A streamed read is shown only past hydration, and a streamed server error is asked once more
+	// from the browser before it is shown (#7756).
+	const awaiting = useAwaitingBrowserAnswer(ai);
 
 	let tier: ReactNode;
-	if (ai.data !== undefined) {
+	if (ai.data !== undefined && !awaiting) {
 		tier = <span className="text-text-primary">{aiPlanMeta(ai.data.tier).name}</span>;
-	} else if (ai.isError) {
+	} else if (ai.isError && !awaiting) {
 		tier = (
 			<span className="text-text-secondary">
 				{refusalOf(ai.error) ? "Not available to you" : "Couldn't load the AI plan"}

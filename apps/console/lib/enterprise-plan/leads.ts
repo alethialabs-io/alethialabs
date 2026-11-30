@@ -28,7 +28,6 @@ import { z } from "zod";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { enterpriseEvent, enterpriseLead, user } from "@/lib/db/schema";
 import {
-	ENTERPRISE_COMPANY_SIZES,
 	ENTERPRISE_LEAD_STATUSES,
 	ENTERPRISE_NEED_MAX,
 	type EnterpriseLead,
@@ -43,6 +42,7 @@ import {
 	keysetSortKey,
 } from "@/lib/queries/keyset";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { contactSalesInput, line } from "./contact-sales";
 import { leadConfirmDedupeKey } from "./lead-confirm";
 import type { EnterpriseEventPayload, EnterpriseLeadSnapshot } from "@/types/jsonb.types";
 
@@ -52,36 +52,8 @@ export const LEADS_PER_PERSON_PER_DAY = 5;
 /** The window `LEADS_PER_PERSON_PER_DAY` counts over. */
 const LEAD_WINDOW_MS = 24 * 60 * 60_000;
 
-/** Whether `value` holds a C0 control character or DEL (a line break among them). */
-export function hasControlCharacter(value: string): boolean {
-	for (let i = 0; i < value.length; i += 1) {
-		const code = value.charCodeAt(i);
-		if (code < 0x20 || code === 0x7f) return true;
-	}
-	return false;
-}
-
-/** A one-line text answer: trimmed, non-empty, at most 200 characters. */
-const line = (label: string) =>
-	z
-		.string()
-		.trim()
-		.min(1, `${label} is required.`)
-		.max(200, `${label} is at most 200 characters.`)
-		// No control characters: the value is shown in staff's table and in an email's subject line.
-		.refine((v) => !hasControlCharacter(v), `${label} has a character that cannot be used.`);
-
-/** What the contact-sales form sends. The reply address is not part of it: it is the account's. */
-export const contactSalesInput = z.object({
-	name: line("Name"),
-	company: line("Company"),
-	companySize: z.enum(ENTERPRISE_COMPANY_SIZES),
-	need: z
-		.string()
-		.trim()
-		.min(1, "Tell us what you need.")
-		.max(ENTERPRISE_NEED_MAX, `At most ${ENTERPRISE_NEED_MAX} characters.`),
-});
+// The form's schema lives in ./contact-sales.ts, which the console's sheet also imports.
+export { contactSalesInput, hasControlCharacter } from "./contact-sales";
 
 /** The person sending the form, as the server action established them. */
 export interface LeadRequester {
@@ -408,8 +380,25 @@ export async function createMarketingLead(
 	return { ok: true, leadId: lead.id };
 }
 
+/**
+ * What a confirmed request said, echoed to the confirmation page so it can repeat what arrived (design
+ * c3). Only the holder of the emailed link gets this, and it is what that person typed.
+ */
+export interface ConfirmedLeadSummary {
+	email: string;
+	company: string;
+	message: string;
+}
+
 /** What confirming answers. `expired` and `not_found` are told apart only so the page can say which. */
-export type ConfirmLeadResult = { ok: true; alreadyConfirmed: boolean } | { ok: false; reason: "not_found" | "expired" };
+export type ConfirmLeadResult =
+	| { ok: true; alreadyConfirmed: boolean; request: ConfirmedLeadSummary }
+	| { ok: false; reason: "not_found" | "expired" };
+
+/** The summary of a marketing lead row the confirmation page repeats. */
+function confirmedSummary(row: EnterpriseLead): ConfirmedLeadSummary {
+	return { email: row.requesterEmail, company: row.company, message: row.need };
+}
 
 /**
  * Confirms the marketing lead `leadId` (the caller has checked the link's MAC): it enters the staff queue
@@ -427,14 +416,14 @@ export async function confirmMarketingLead(
 			.where(and(eq(enterpriseLead.id, leadId), eq(enterpriseLead.source, "marketing")))
 			.for("update");
 		if (!row) return { ok: false, reason: "not_found" };
-		if (row.confirmedAt) return { ok: true, alreadyConfirmed: true };
+		if (row.confirmedAt) return { ok: true, alreadyConfirmed: true, request: confirmedSummary(row) };
 		if (!isUsable(row.createdAt, now)) return { ok: false, reason: "expired" };
 		const [confirmed] = await tx
 			.update(enterpriseLead)
 			.set({ confirmedAt: now, updatedAt: now })
 			.where(and(eq(enterpriseLead.id, leadId), isNull(enterpriseLead.confirmedAt)))
 			.returning();
-		if (!confirmed) return { ok: true, alreadyConfirmed: true };
+		if (!confirmed) return { ok: true, alreadyConfirmed: true, request: confirmedSummary(row) };
 		const snapshot = leadSnapshot(confirmed);
 		await tx.insert(enterpriseEvent).values([
 			{ kind: "lead_confirmed", leadId, payload: { kind: "lead_confirmed" }, createdAt: now },
@@ -446,6 +435,6 @@ export async function confirmMarketingLead(
 				createdAt: now,
 			},
 		]);
-		return { ok: true, alreadyConfirmed: false };
+		return { ok: true, alreadyConfirmed: false, request: confirmedSummary(confirmed) };
 	});
 }
