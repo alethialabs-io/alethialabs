@@ -135,6 +135,26 @@ def resolve(name: str, profile: dict) -> dict[str, str]:
         keys = profile.get("keys", "*")
         wanted = data.keys() if keys == "*" else keys
         return {k: str(data[k]) for k in wanted if k in data and data[k] not in (None, "")}
+    if source == "gcloud":
+        # A short-lived OAuth access token minted from the gcloud login of `account`. Nothing
+        # long-lived is stored: the login lives in gcloud's own credential store, and the token
+        # handed to the child expires within the hour. The google provider (tofu) and gcloud
+        # itself both read the variables below.
+        account = profile.get("account")
+        if not account:
+            die(f"profile '{name}': a gcloud profile needs an 'account'.")
+        res = subprocess.run(["gcloud", "auth", "print-access-token", "--account", account],
+                             capture_output=True, text=True)
+        if res.returncode != 0 or not res.stdout.strip():
+            die(
+                f"profile '{name}': gcloud could not mint a token for {account} "
+                f"(exit {res.returncode}). Ask the maintainer to run:  ! gcloud auth login {account}"
+            )
+        # Only the token is exported: every exported value is redacted from the child's output,
+        # and the project id or account would then vanish from plans and logs. Pass the project
+        # explicitly (`--project`, a tfvar); the profile's `project` field documents which one.
+        token = res.stdout.strip()
+        return {"GOOGLE_OAUTH_ACCESS_TOKEN": token, "CLOUDSDK_AUTH_ACCESS_TOKEN": token}
     die(f"profile '{name}' has unknown source {source!r}.")
     return {}
 
