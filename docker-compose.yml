@@ -204,32 +204,9 @@ services:
       HOSTNAME: 0.0.0.0
     restart: unless-stopped
 
-  # News, formerly the blog (Next.js + velite). Stateless; served at basePath /news.
-  blog:
-    build:
-      context: .
-      dockerfile: apps/blog/Dockerfile
-    environment:
-      NODE_ENV: production
-      PORT: "3000"
-      HOSTNAME: 0.0.0.0
-    restart: unless-stopped
-
-  # Marketing (Next.js public site). The Alethia-hosted deployment runs this image
-  # in the Hetzner Compose bundle. Self-hosters enable it with the `marketing` profile
-  # (e.g. `pnpm compose:up:site`) AND uncomment `import marketing*.caddy` in
-  # deploy/caddy/Caddyfile (copy marketing.caddy.example → marketing.caddy).
-  marketing:
-    profiles: ["marketing"]
-    build:
-      context: .
-      dockerfile: apps/marketing/Dockerfile
-    env_file: .env
-    environment:
-      NODE_ENV: production
-      PORT: "3000"
-      HOSTNAME: 0.0.0.0
-    restart: unless-stopped
+  # No marketing or blog (News) service here: both are hosted-only, and their source and images
+  # live in the private alethialabs-io/web repo (#7969). The hosted deploy defines them in
+  # deploy/prod/docker-compose.prod.yml, as it does the staff dashboard.
 
   # Runner (Go). Talks to the console over HTTP + S3 only; self-registers on
   # boot. Bundles Terraform/cloud CLIs, so the image is large to build.
@@ -261,15 +238,14 @@ services:
       - "443:443"
     volumes:
       # Mount the whole config dir (not just the Caddyfile) so the optional
-      # `import marketing*.caddy` can resolve deploy/caddy/marketing.caddy when the
-      # marketing profile is enabled (copy marketing.caddy.example → marketing.caddy).
+      # `import marketing*.caddy` can resolve deploy/caddy/marketing.caddy when an operator
+      # runs a marketing service of their own (copy marketing.caddy.example → marketing.caddy).
       - ./deploy/caddy:/etc/caddy:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
       - app
       - docs
-      - blog
     restart: unless-stopped
 
   # Optional scale-out only (SSE fan-out). Never starts in the default profile.

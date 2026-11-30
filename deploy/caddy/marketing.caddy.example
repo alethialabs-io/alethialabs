@@ -4,7 +4,7 @@
 # marketing behind Caddy. The OSS build ships no marketing by default, so this is
 # an opt-in template:
 #
-#   1. Run a `marketing` service (the apps/marketing image) in your compose stack.
+#   1. Run a `marketing` service (the marketing image, built in the private alethialabs-io/web repo) in your compose stack.
 #   2. Copy this file next to the active Caddyfile as `marketing.caddy`.
 #   3. Uncomment `import marketing*.caddy` in that Caddyfile (before the catch-all).
 #
