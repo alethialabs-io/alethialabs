@@ -185,6 +185,13 @@ const nextConfig: NextConfig = {
 	// no telemetry weight in the client/edge graphs).
 	serverExternalPackages: [
 		"@alethia/ee",
+		// The private hosted package (#8063), loaded by lib/hosted.ts exactly the way lib/enterprise.ts
+		// loads `@alethia/ee`. The first attempt (#8191) passed the specifier through a function
+		// parameter and was NOT listed here; the build could not resolve the require, emitted a stub
+		// that threw "Cannot find module as expression is too dynamic" from the instrumentation hook,
+		// and every production route answered 500 (#8209). Listed here, like ee, it stays a runtime
+		// require that simply misses when the package is absent (always, in the public image).
+		"@alethia/hosted",
 		"pino",
 		// Sentry error tracking is server-only (booted in instrumentation.ts, DSN-gated). Keep it
 		// external — like the OTel packages below — so it is not statically bundled into the
