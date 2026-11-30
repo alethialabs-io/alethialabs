@@ -1,5 +1,13 @@
 # console
 
+## 0.1.15
+
+### Patch Changes
+
+- Updated dependencies [fabd978]
+  - @repo/email@0.1.3
+  - @repo/support@0.1.3
+
 ## 0.1.14
 
 ### Patch Changes
