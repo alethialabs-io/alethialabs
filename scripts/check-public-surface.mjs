@@ -194,6 +194,10 @@ export function compare(tracked, ledger, classes = CLASSES) {
 		const id = classOf(f, classes);
 		if (!id) continue;
 		seen.add(`${id}\0${f}`);
+		// A CHANGELOG.md the release bot creates (it versions a classed package that depends on a
+		// bumped one) is not new company content: it is written by changesets, not by a person, and the
+		// freeze already exempts it the same way. Ledgered or not, it never fails as `fresh`.
+		if (f.split("/").pop() === "CHANGELOG.md") continue;
 		if (!(ledger[id] ?? []).includes(f)) fresh.push({ id, file: f });
 	}
 	const stale = [];
@@ -434,6 +438,11 @@ function selfTest() {
 		git("add", "-A");
 		expect("a new classed file fails", run(dir, { out: quiet }), 1);
 		git("rm", "-q", "-f", "apps/blog/post.mdx");
+
+		write("apps/marketing/CHANGELOG.md");
+		git("add", "-A");
+		expect("a new release-bot CHANGELOG.md in a class is not fresh", run(dir, { out: quiet }), 0);
+		git("rm", "-q", "-f", "apps/marketing/CHANGELOG.md");
 
 		write("packages/legal/facts.ts");
 		git("add", "-A");
