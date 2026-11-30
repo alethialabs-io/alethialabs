@@ -1,6 +1,6 @@
 {
   "name": "@repo/status-contract",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The contract between Alethia's /api/health route and the status page that polls it: probes, monitored hosts, verdicts and the public summary payload.",
   "private": true,
   "exports": {
