@@ -48,6 +48,10 @@ services:
     environment:
       ALETHIA_DATABASE_URL: "postgres://${ALETHIA_DB_USER:-alethia}:${ALETHIA_DB_PASSWORD:?ALETHIA_DB_PASSWORD is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}@postgres:5432/${ALETHIA_DB_NAME:-alethia}"
       ALETHIA_APP_DB_PASSWORD: "${ALETHIA_APP_DB_PASSWORD:?ALETHIA_APP_DB_PASSWORD is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}"
+      # migrate seals any linked-account OAuth token still stored unencrypted before `app` starts
+      # (apps/console/scripts/migrate.mjs), under the same active key and key id the app uses.
+      ALETHIA_CRED_ENCRYPTION_KEY: "${ALETHIA_CRED_ENCRYPTION_KEY:?ALETHIA_CRED_ENCRYPTION_KEY is not set in .env. Every instance secret is generated per install; see deploy/selfhost/secrets.manifest}"
+      ALETHIA_CRED_ENCRYPTION_KID: "${ALETHIA_CRED_ENCRYPTION_KID:-}"
 
   app:
     image: "ghcr.io/alethialabs-io/console:${ALETHIA_VERSION:?ALETHIA_VERSION is not set. Pin the release to run, see deploy/selfhost/README.md}"
