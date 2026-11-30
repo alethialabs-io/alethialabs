@@ -69,7 +69,8 @@ const LEDGER = "scripts/public-surface-ledger.json";
 
 /**
  * The classes of company content. A prefix ending in "/" names a directory; any other prefix
- * names a file, or a family of files that share the start of a name.
+ * names a file, or a family of files that share the start of a name. `except` narrows a class:
+ * a path under one of its prefixes is not in the class, whatever `prefixes` says.
  */
 export const CLASSES = [
 	{
@@ -120,6 +121,9 @@ export const CLASSES = [
 			"apps/console/scripts/nra-",
 			"apps/console/scripts/factura-",
 		],
+		// The sealed legal page text is the public site's terms, not the company's books: it ships in
+		// @alethialabs/legal, which stays public (founder, 2026-11-30, #7969), so it is not classed.
+		except: ["packages/legal/src/pages/"],
 	},
 	{
 		id: "company-estate-infra",
@@ -178,7 +182,7 @@ export const CLASSES = [
 /** The class a path belongs to, or null when none names it. */
 export function classOf(file, classes = CLASSES) {
 	for (const c of classes) {
-		if (c.prefixes.some((p) => file.startsWith(p))) return c.id;
+		if (c.prefixes.some((p) => file.startsWith(p)) && !(c.except ?? []).some((p) => file.startsWith(p))) return c.id;
 	}
 	return null;
 }
@@ -465,6 +469,15 @@ function selfTest() {
 	}
 	if (classOf("packages/status/src/worker.ts") !== "marketing") {
 		console.error("self-test FAILED: packages/status is the marketing class, but no class claims it");
+		process.exit(1);
+	}
+	// `except` narrows a class without un-classing its siblings.
+	if (classOf("packages/legal/src/pages/terms.tsx") !== null) {
+		console.error("self-test FAILED: the sealed legal pages are excepted from company-finance, but a class claims them");
+		process.exit(1);
+	}
+	if (classOf("packages/legal/src/entity.ts") !== "company-finance") {
+		console.error("self-test FAILED: packages/legal outside its excepted pages is company-finance, but no class claims it");
 		process.exit(1);
 	}
 	const fz = [{ id: "m", prefixes: ["apps/marketing/"], frozen: true }, { id: "b", prefixes: ["apps/blog/"], frozen: false }];

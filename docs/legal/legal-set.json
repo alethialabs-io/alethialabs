@@ -6,7 +6,7 @@
 			"title": "Terms of Service",
 			"kind": "public-page",
 			"route": "/terms",
-			"source": "apps/marketing/app/terms/page.tsx",
+			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
 			"version": "2026-11-24",
@@ -19,7 +19,7 @@
 			"title": "Privacy Policy",
 			"kind": "public-page",
 			"route": "/privacy",
-			"source": "apps/marketing/app/privacy/page.tsx",
+			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
 			"version": "2026-11-24",
@@ -45,7 +45,7 @@
 			"title": "Cookie Notice",
 			"kind": "public-page",
 			"route": "/cookies",
-			"source": "apps/marketing/app/cookies/page.tsx",
+			"source": "packages/legal/src/pages/cookies.tsx",
 			"status": "current",
 			"sealed": true,
 			"version": "2026-08-12",
@@ -58,7 +58,7 @@
 			"title": "Company information (imprint)",
 			"kind": "public-page",
 			"route": "/imprint",
-			"source": "apps/marketing/app/imprint/page.tsx",
+			"source": "packages/legal/src/pages/imprint.tsx",
 			"status": "current",
 			"sealed": true,
 			"version": "2026-08-12",
@@ -162,7 +162,7 @@
 			"title": "Consumer rights",
 			"kind": "public-page",
 			"route": "/consumer-rights",
-			"source": "apps/marketing/app/consumer-rights/page.tsx",
+			"source": "packages/legal/src/pages/consumer-rights.tsx",
 			"status": "current",
 			"sealed": true,
 			"version": "2026-11-24",
@@ -1656,7 +1656,7 @@
 					"shows": "No market is open."
 				},
 				{
-					"path": "apps/marketing/app/consumer-rights/page.tsx",
+					"path": "packages/legal/src/pages/consumer-rights.tsx",
 					"pattern": "PAID_MARKETS\\.some\\(\\(c\\) => c\\.capacity === \"consumer\"\\)",
 					"shows": "The sentence is shown only while no consumer cell exists."
 				}
