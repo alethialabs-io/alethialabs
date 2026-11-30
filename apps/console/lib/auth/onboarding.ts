@@ -6,7 +6,7 @@
 // user.create.after hook. The org plugin is EE-gated and not loaded at init, so we
 // write organization/member directly; resolveOrgScope reads these tables anyway.
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { PayerCapacity } from "@repo/legal/commerce";
 import { COUNTRY_OPTIONS } from "@repo/ui/countries";
 import { ensureMemberGrant } from "@/lib/authz/grants";
@@ -150,18 +150,62 @@ export async function ensurePrimaryOrg(
 	return getPrimaryOrg(userId);
 }
 
+/** One of the user's `member` rows, as {@link hasSettledMembership} reads it. */
+export interface MembershipEvidence {
+	readonly role: string;
+}
+
 /**
- * Whether the user has finished the post-signup /onboarding setup flow. Drives the
- * post-login gate: a NULL `onboarding_completed_at` (brand-new signup) routes the
- * user into /onboarding; pre-existing users are backfilled and skip it.
+ * Whether the user's memberships show they are past post-signup setup, with no marker to say so.
+ *
+ * Signup provisions exactly one org with the user as its owner, so that membership alone says
+ * nothing: a person who signed up a minute ago holds it too, and belongs in /onboarding. Anything
+ * beyond it came from somewhere other than signup: a second membership (an accepted invite, an org
+ * staff provisioned, one they created later), or a membership that is not an owner's (an invitee
+ * whose own org was never provisioned). A user with no membership is never settled: /onboarding is
+ * what repairs that. Members who predate this rule and hold only their own org were given the
+ * marker by `scripts/backfill-onboarding-marker.ts`.
+ */
+export function hasSettledMembership(memberships: readonly MembershipEvidence[]): boolean {
+	const [first] = memberships;
+	if (!first) return false;
+	return memberships.length > 1 || first.role !== "owner";
+}
+
+/**
+ * Whether the user has finished the post-signup /onboarding setup flow. The ONE answer every gate
+ * asks (/dashboard, /onboarding, the server actions), so they cannot disagree about a person.
+ *
+ * True when `onboarding_completed_at` is set, or when the user's memberships show they are past
+ * setup ({@link hasSettledMembership}) — a member whose org did not come through the flow (an
+ * invitee, a staff-provisioned org) must not be sent to "Create your organization". In that second
+ * case the marker is written here, once, so the next read is the one-row lookup; a failed write is
+ * logged and the answer stands.
  */
 export async function isOnboardingComplete(userId: string): Promise<boolean> {
-	const [row] = await getServiceDb()
+	const db = getServiceDb();
+	const [row] = await db
 		.select({ at: user.onboardingCompletedAt })
 		.from(user)
 		.where(eq(user.id, userId))
 		.limit(1);
-	return Boolean(row?.at);
+	if (!row) return false;
+	if (row.at) return true;
+	const memberships = await db
+		.select({ role: member.role })
+		.from(member)
+		.where(eq(member.userId, userId))
+		.limit(2);
+	if (!hasSettledMembership(memberships)) return false;
+	try {
+		await db
+			.update(user)
+			.set({ onboardingCompletedAt: new Date() })
+			.where(and(eq(user.id, userId), isNull(user.onboardingCompletedAt)));
+	} catch (err) {
+		log.warn("[onboarding] could not backfill the completion marker", { err });
+	}
+	return true;
 }
 
 /** Marks the current user's onboarding as finished (idempotent). */

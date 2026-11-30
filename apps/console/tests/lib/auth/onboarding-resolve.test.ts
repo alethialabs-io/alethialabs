@@ -22,6 +22,10 @@ import {
 import { getServiceDb } from "@/lib/db";
 
 const ORG_ROW = { id: "org-1", name: "Acme's Org", slug: "acme", logo: null, role: "owner" };
+/** A user row with no completion marker: a signup still in setup. */
+const FRESH_SIGNUP = { at: null };
+/** The one membership signup provisions: the owner of their own org. */
+const SIGNUP_MEMBERSHIP = [{ role: "owner" }];
 
 /**
  * A drizzle-ish db whose every awaited query takes the next answer off `answers`. An `Error` in the
@@ -37,6 +41,8 @@ function queueDb(answers: unknown[]) {
 		where: () => chain,
 		orderBy: () => chain,
 		limit: () => chain,
+		update: () => chain,
+		set: () => chain,
 		then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
 			const next = queue.shift();
 			if (next instanceof Error) reject(next);
@@ -56,39 +62,44 @@ describe("resolveOnboarding — one result per server state", () => {
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "complete" });
 	});
 
+	it("complete: an invitee holding a second membership skips org creation", async () => {
+		queueDb([[FRESH_SIGNUP], [{ role: "owner" }, { role: "member" }], undefined]);
+		expect(await resolveOnboarding("user-1")).toEqual({ kind: "complete" });
+	});
+
 	it("not-started: no plan and no open payment → the form", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], []]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], []]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "not-started", org: ORG_ROW });
 	});
 
 	it("not-started: a billing row with no subscription is still the form", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], [{ status: "none", stripeSubscriptionId: null }]]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], [{ status: "none", stripeSubscriptionId: null }]]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "not-started", org: ORG_ROW });
 	});
 
 	it("settled: the org is trialing → finish, never show the form again", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], [{ status: "trialing", stripeSubscriptionId: "sub_1" }]]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], [{ status: "trialing", stripeSubscriptionId: "sub_1" }]]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "settled", org: ORG_ROW });
 	});
 
 	it("settled: the org is active", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], [{ status: "active", stripeSubscriptionId: "sub_1" }]]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], [{ status: "active", stripeSubscriptionId: "sub_1" }]]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "settled", org: ORG_ROW });
 	});
 
 	it("in-flight: a subscription Stripe has not confirmed (stored as `none`)", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], [{ status: "none", stripeSubscriptionId: "sub_1" }]]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], [{ status: "none", stripeSubscriptionId: "sub_1" }]]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "in-flight", org: ORG_ROW });
 	});
 
 	it("no-org: the primary org is missing and cannot be repaired", async () => {
-		// Not complete; no membership; no user row to provision against.
-		queueDb([[{ at: null }], [], []]);
+		// Not complete; no membership; no membership to configure; no user row to provision against.
+		queueDb([[FRESH_SIGNUP], [], [], []]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "no-org" });
 	});
 
 	it("unknown: a failed read is never read as not-started", async () => {
-		queueDb([[{ at: null }], [ORG_ROW], new Error("connection refused")]);
+		queueDb([[FRESH_SIGNUP], SIGNUP_MEMBERSHIP, [ORG_ROW], new Error("connection refused")]);
 		expect(await resolveOnboarding("user-1")).toEqual({ kind: "unknown" });
 	});
 });
