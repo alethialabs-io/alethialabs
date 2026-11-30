@@ -39,7 +39,7 @@ import {
 import { splitPriceLabel } from "@/lib/billing/price-label";
 
 /** Every "talk to us" path on the site is the one contact form. */
-const CONTACT_ENTERPRISE = "/contact?topic=enterprise";
+const CONTACT_ENTERPRISE = "/contact/sales";
 const CONTACT_DEMO = "/contact?topic=demo";
 
 interface Cta {

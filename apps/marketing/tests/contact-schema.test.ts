@@ -32,7 +32,6 @@ function failedPaths(input: Partial<ContactLeadInput>): string[] {
 describe("parseContactTopic", () => {
 	it("accepts each known topic", () => {
 		expect(parseContactTopic("demo")).toBe("demo");
-		expect(parseContactTopic("enterprise")).toBe("enterprise");
 		expect(parseContactTopic("services")).toBe("services");
 		expect(parseContactTopic("other")).toBe("other");
 	});
@@ -41,7 +40,9 @@ describe("parseContactTopic", () => {
 		expect(parseContactTopic(undefined)).toBe("demo");
 		expect(parseContactTopic("sales")).toBe("demo");
 		expect(parseContactTopic("Services")).toBe("demo");
-		expect(parseContactTopic("nope", "enterprise")).toBe("enterprise");
+		expect(parseContactTopic("nope", "services")).toBe("services");
+		// Enterprise has its own form (/contact/sales), so it is no longer a topic here.
+		expect(parseContactTopic("enterprise")).toBe("demo");
 	});
 
 	it("reads the first value of a repeated parameter", () => {
@@ -59,13 +60,11 @@ describe("contactLeadSchema topic rules", () => {
 		expect(failedPaths(lead({ topic: "services", companySize: "11–50" }))).toEqual([]);
 	});
 
-	it("requires both company size and product interest for a demo or a trial", () => {
-		for (const topic of ["demo", "enterprise"] as const) {
-			expect(failedPaths(lead({ topic })).sort()).toEqual(["companySize", "interest"]);
-			expect(
-				failedPaths(lead({ topic, companySize: "51–200", interest: "Enterprise governance" })),
-			).toEqual([]);
-		}
+	it("requires both company size and product interest for a demo", () => {
+		expect(failedPaths(lead({ topic: "demo" })).sort()).toEqual(["companySize", "interest"]);
+		expect(
+			failedPaths(lead({ topic: "demo", companySize: "51–200", interest: "Enterprise governance" })),
+		).toEqual([]);
 	});
 
 	it("refuses an unknown topic", () => {

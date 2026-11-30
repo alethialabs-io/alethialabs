@@ -1,21 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { CONTACT_METADATA, ContactPage } from "@/components/contact/contact-page";
-import { parseContactTopic } from "@/lib/validations/contact.schema";
-
-export const metadata = CONTACT_METADATA;
+import { permanentRedirect } from "next/navigation";
 
 /**
- * The old "Enterprise trial" address, kept working for every link already out
- * there. It is the contact page with the topic preset to an Enterprise trial;
- * an explicit `?topic=` still wins.
+ * The old "Enterprise trial" address, kept working for every link already out there. Enterprise
+ * requests, trials included, go through the one contact-sales form now (#8257).
  */
-export default async function ContactEnterpriseRoute({
-	searchParams,
-}: {
-	searchParams: Promise<{ topic?: string | string[] }>;
-}) {
-	const { topic } = await searchParams;
-	return <ContactPage topic={parseContactTopic(topic, "enterprise")} />;
+export default function ContactEnterpriseRoute(): never {
+	permanentRedirect("/contact/sales");
 }

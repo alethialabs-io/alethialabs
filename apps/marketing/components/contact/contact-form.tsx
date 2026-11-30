@@ -41,7 +41,6 @@ import {
 /** The submit button's words for each topic, when the caller does not pass its own. */
 const SUBMIT_LABELS: Record<ContactTopic, string> = {
 	demo: "Request a demo",
-	enterprise: "Request your trial",
 	services: "Send project details",
 	other: "Send message",
 };
@@ -49,7 +48,6 @@ const SUBMIT_LABELS: Record<ContactTopic, string> = {
 /** The message box's prompt for each topic — what a useful first message contains. */
 const MESSAGE_PLACEHOLDERS: Record<ContactTopic, string> = {
 	demo: "Your stack — which clouds, how many clusters, how many teams.",
-	enterprise: "Your company needs — teams, identity provider, where your data has to live.",
 	services: "What you are running, and what you need built, audited or run.",
 	other: "What can we help with?",
 };
@@ -117,29 +115,15 @@ const FIELD_ORDER = [
 export interface ContactFormProps {
 	/** The topic the form opens on. */
 	topic?: ContactTopic;
-	/**
-	 * The preset the enterprise page's embedded form still passes (`type="enterprise"`).
-	 * It names a topic in the old two-value vocabulary and maps onto `topic`; `topic`
-	 * wins when both are given. Kept only because that page belongs to another change —
-	 * switch it to `topic="enterprise"` and delete this prop.
-	 */
-	type?: "sales" | "enterprise";
 	/** Overrides the topic's own submit label. */
 	submitLabel?: string;
 	/**
 	 * Show the topic picker. The contact page does; a form embedded in a page that is
-	 * already about one topic (the enterprise trial) does not, and posts its preset.
+	 * already about one topic does not, and posts its preset.
 	 */
 	showTopic?: boolean;
 	/** The ISO alpha-2 country the country and phone fields open on. Defaults to {@link DEFAULT_COUNTRY}. */
 	defaultCountry?: string;
-}
-
-/** The topic a legacy `type` preset names: the old "sales" page was the demo request. */
-function topicFromType(type: "sales" | "enterprise" | undefined): ContactTopic | undefined {
-	if (type === "enterprise") return "enterprise";
-	if (type === "sales") return "demo";
-	return undefined;
 }
 
 /**
@@ -148,7 +132,7 @@ function topicFromType(type: "sales" | "enterprise" | undefined): ContactTopic |
  * and swaps to a success card on success. The topic decides which of the
  * company-size and product-interest fields are asked, and what the button says.
  */
-export function ContactForm({ topic, type, submitLabel, showTopic = false, defaultCountry }: ContactFormProps) {
+export function ContactForm({ topic, submitLabel, showTopic = false, defaultCountry }: ContactFormProps) {
 	// The visitor's country when the phone field supports it, else the schema default.
 	const openingCountry = defaultCountry && isPhoneCountry(defaultCountry) ? defaultCountry : DEFAULT_COUNTRY;
 	const [sent, setSent] = useState(false);
@@ -156,7 +140,7 @@ export function ContactForm({ topic, type, submitLabel, showTopic = false, defau
 	const [pending, startTransition] = useTransition();
 	const formRef = useRef<HTMLFormElement>(null);
 	const thanksRef = useRef<HTMLHeadingElement>(null);
-	const initialTopic = topic ?? topicFromType(type) ?? DEFAULT_CONTACT_TOPIC;
+	const initialTopic = topic ?? DEFAULT_CONTACT_TOPIC;
 
 	const form = useForm<ContactLeadInput>({
 		resolver: zodResolver(contactLeadSchema),
@@ -374,7 +358,7 @@ export function ContactForm({ topic, type, submitLabel, showTopic = false, defau
 										<legend style={{ padding: 0, marginBottom: 8 }}>
 											<LabelText>What is this about?</LabelText>
 										</legend>
-										<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+										<div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
 											{CONTACT_TOPICS.map((option) => {
 												const checked = field.value === option;
 												return (
@@ -403,6 +387,16 @@ export function ContactForm({ topic, type, submitLabel, showTopic = false, defau
 											})}
 										</div>
 									</fieldset>
+									<p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
+										Asking about Enterprise or a pilot?{" "}
+										<Link
+											href="/contact/sales"
+											style={{ color: "var(--text-secondary)", textDecoration: "underline", textUnderlineOffset: 2 }}
+										>
+											Talk to sales
+										</Link>
+										.
+									</p>
 									<FormMessage className="text-[11px]" />
 								</FormItem>
 							)}

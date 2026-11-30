@@ -28,8 +28,8 @@ import {
  *   action. Successful reads are skipped.
  */
 
-/** The one contact form, with the enterprise topic preset. */
-const CONTACT = "/contact?topic=enterprise";
+/** The contact-sales form, the site's one Enterprise form. */
+const CONTACT = "/contact/sales";
 
 /** The four capabilities. Plain rows, not links: the docs link sits in the statement. */
 const CAPABILITIES: Row[] = [

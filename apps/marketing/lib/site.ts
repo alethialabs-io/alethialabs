@@ -22,6 +22,7 @@ export const MARKETING_SITEMAP_PATHS = [
 	"/about",
 	"/services",
 	"/contact",
+	"/contact/sales",
 	"/security",
 	"/legal",
 	"/terms",

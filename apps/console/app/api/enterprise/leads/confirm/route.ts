@@ -4,8 +4,10 @@
 // PUBLIC (#8227): confirm a contact-sales request. The emailed link opens the marketing site's page with
 // the token in its fragment; that page POSTs `{ token }` here (lib/enterprise-plan/lead-confirm.ts says
 // why the token never travels in a URL the server sees). A token whose MAC is right confirms its lead,
-// which then enters the staff queue and the sales inbox is told, once. Answers `{ ok: true }` (also for
-// a request confirmed before), 404 for a token that names nothing, 410 once the 7 days are over.
+// which then enters the staff queue and the sales inbox is told, once. Answers `{ ok: true,
+// alreadyConfirmed, request: { email, company, message } }` (also for a request confirmed before, with
+// `alreadyConfirmed: true`), 404 for a token that names nothing, 410 once the 7 days are over. The
+// `request` echo is what the link's holder typed; the marketing page repeats it (design c3).
 
 import { z } from "zod";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
@@ -43,5 +45,5 @@ export async function POST(req: Request): Promise<Response> {
 	if (!leadId) return intakeAnswer({ error: "not_found" }, 404, origin);
 	const result = await confirmMarketingLead(leadId, confirmLinkUsable);
 	if (!result.ok) return intakeAnswer({ error: result.reason }, result.reason === "expired" ? 410 : 404, origin);
-	return intakeAnswer({ ok: true }, 200, origin);
+	return intakeAnswer({ ok: true, alreadyConfirmed: result.alreadyConfirmed, request: result.request }, 200, origin);
 }

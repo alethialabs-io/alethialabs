@@ -58,15 +58,18 @@ export const INTERESTS = [
  * This replaced a `type: "sales" | "enterprise"` discriminator that only said
  * which of two pages the form sat on. There is one contact page now, and the
  * inbox needs to know the conversation, not the URL.
+ *
+ * Enterprise is not a topic here (#8257): Enterprise requests, trials included, go
+ * through the contact-sales form at `/contact/sales`, which feeds the sales queue
+ * in the console. `/contact?topic=enterprise` redirects there.
  */
-export const CONTACT_TOPICS = ["demo", "enterprise", "services", "other"] as const;
+export const CONTACT_TOPICS = ["demo", "services", "other"] as const;
 
 export type ContactTopic = (typeof CONTACT_TOPICS)[number];
 
 /** Human label for each topic — the form's option text and the lead email's subject prefix. */
 export const CONTACT_TOPIC_LABELS: Record<ContactTopic, string> = {
 	demo: "Product demo",
-	enterprise: "Enterprise trial",
 	services: "Services project",
 	other: "Something else",
 };
@@ -75,10 +78,10 @@ export const CONTACT_TOPIC_LABELS: Record<ContactTopic, string> = {
 export const DEFAULT_CONTACT_TOPIC: ContactTopic = "demo";
 
 /** The topics that are about the product, so the form asks about team size and product interest. */
-const PRODUCT_TOPICS: readonly ContactTopic[] = ["demo", "enterprise"];
+const PRODUCT_TOPICS: readonly ContactTopic[] = ["demo"];
 
 /** The topics that ask for a company size: the product ones plus a services project. */
-const SIZED_TOPICS: readonly ContactTopic[] = ["demo", "enterprise", "services"];
+const SIZED_TOPICS: readonly ContactTopic[] = ["demo", "services"];
 
 /** Whether the form shows (and the schema requires) the product-interest field for this topic. */
 export function topicAsksInterest(topic: ContactTopic): boolean {

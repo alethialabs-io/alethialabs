@@ -16,7 +16,7 @@ import { ContactForm } from "./contact-form";
  * same `LEGAL_ENTITY` record the legal pages read.
  */
 const DIRECT_ADDRESSES: { address: string; purpose: string }[] = [
-	{ address: SALES_MAIL, purpose: "Demos, trials and services projects" },
+	{ address: SALES_MAIL, purpose: "Demos, Enterprise and services projects" },
 	{ address: LEGAL_ENTITY.securityEmail, purpose: "Vulnerability reports" },
 	{ address: LEGAL_ENTITY.privacyEmail, purpose: "Data-protection requests" },
 ];
@@ -53,7 +53,11 @@ function LeftRail() {
 					maxWidth: 440,
 				}}
 			>
-				One form for demos, trials and projects. We reply by email.
+				Ask for a demo or tell us about a project. We reply by email. For Enterprise,{" "}
+				<a href="/contact/sales" style={{ color: "var(--text-primary)", textDecoration: "underline", textUnderlineOffset: 2 }}>
+					talk to sales
+				</a>
+				.
 			</p>
 			<p className="vx-eyebrow" style={{ margin: "0 0 4px" }}>
 				Or write directly
@@ -86,8 +90,7 @@ function LeftRail() {
 
 /**
  * The contact page body: the rail on the left and the sticky form on the right.
- * `topic` is the form's preset — from `?topic=`, or from the `/contact/sales`
- * and `/contact/enterprise` deep links. The form is keyed on it so a client-side
+ * `topic` is the form's preset, from `?topic=`. The form is keyed on it so a client-side
  * navigation between two presets re-seeds the form instead of keeping the old one.
  */
 export function ContactSection({ topic, country }: { topic: ContactTopic; country?: string }) {
@@ -106,18 +109,17 @@ export function ContactSection({ topic, country }: { topic: ContactTopic; countr
 	);
 }
 
-/** The metadata every contact route shares. The two deep links canonicalise to `/contact`. */
+/** The metadata of the contact page. */
 export const CONTACT_METADATA: Metadata = {
 	title: "Contact",
 	description:
-		"Ask for a product demo, start an Enterprise trial, or tell us about a platform, cloud or AI project. One form; we reply by email.",
+		"Ask for a product demo, or tell us about a platform, cloud or AI project. One form; we reply by email.",
 	alternates: { canonical: "/contact" },
 };
 
 /**
- * A whole contact route — the shared site chrome around {@link ContactSection}.
- * `/contact`, `/contact/sales` and `/contact/enterprise` all render this and
- * differ only in the topic they preset.
+ * The whole contact route — the shared site chrome around {@link ContactSection}.
+ * Enterprise has its own form at `/contact/sales` (#8257).
  */
 export async function ContactPage({ topic }: { topic: ContactTopic }) {
 	// Open the country field on the visitor's own country rather than on Bulgaria for everyone.
