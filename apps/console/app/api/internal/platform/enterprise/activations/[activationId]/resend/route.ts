@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 /** Sends a fresh link (the earlier one stops working), lasting 30 days from now. Answers `{ activation }`, or `{ error }`. */
 export async function POST(req: Request, { params }: { params: Promise<{ activationId: string }> }): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => ({}));
-	const caller = await enterpriseStaffCaller(req, body);
+	const caller = await enterpriseStaffCaller(req, body, "mutate");
 	if (caller.refused) return caller.refused;
 	const id = activationIdParam.safeParse((await params).activationId);
 	if (!id.success) return NextResponse.json({ error: "Not an activation id." }, { status: 400 });

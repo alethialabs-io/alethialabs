@@ -19,7 +19,7 @@ const REFUSAL_STATUS = { empty: 400, too_large: 413, not_pdf: 415 } as const;
  * the key is what a contract activation names.
  */
 export async function POST(req: Request): Promise<NextResponse> {
-	const caller = await enterpriseStaffCaller(req);
+	const caller = await enterpriseStaffCaller(req, undefined, "mutate");
 	if (caller.refused) return caller.refused;
 	const form = await req.formData().catch(() => null);
 	const file = form?.get("file");

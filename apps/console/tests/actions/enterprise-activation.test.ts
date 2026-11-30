@@ -21,7 +21,7 @@ vi.mock("@/lib/enterprise-plan/activate", async (importOriginal) => {
 		viewActivation: vi.fn(async () => null),
 		bindActivationOrg: vi.fn(async () => ({ ok: true })),
 		activateContract: vi.fn(async () => ({ ok: false, reason: "order_form_not_acknowledged" })),
-		startPilot: vi.fn(async () => ({ ok: false, reason: "org_pays_for_pro" })),
+		startPilot: vi.fn(async () => ({ ok: false, reason: "org_on_enterprise" })),
 	};
 });
 vi.mock("@/lib/db", () => ({ getServiceDb: () => ({}) }));

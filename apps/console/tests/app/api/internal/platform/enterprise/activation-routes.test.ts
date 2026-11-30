@@ -25,9 +25,11 @@ vi.mock("@/lib/enterprise-plan/activations", async (importOriginal) => {
 		resendActivation: vi.fn(async () => ({ ok: true, activation: VIEW })),
 		revokeActivation: vi.fn(async () => ({ ok: false, reason: "already_used" })),
 		extendPilot: vi.fn(async () => ({ ok: false, reason: "pilot_too_long" })),
+		retryProHandover: vi.fn(async () => ({ ok: true, outcome: "failed", activation: VIEW })),
 	};
 });
 
+import { POST as retryHandover } from "@/app/api/internal/platform/enterprise/activations/[activationId]/pro-handover/route";
 import { POST as extend } from "@/app/api/internal/platform/enterprise/activations/[activationId]/extend/route";
 import { POST as resend } from "@/app/api/internal/platform/enterprise/activations/[activationId]/resend/route";
 import { POST as revoke } from "@/app/api/internal/platform/enterprise/activations/[activationId]/revoke/route";
@@ -35,16 +37,27 @@ import { GET as readOne } from "@/app/api/internal/platform/enterprise/activatio
 import { GET as list, POST as create } from "@/app/api/internal/platform/enterprise/activations/route";
 import { POST as upload } from "@/app/api/internal/platform/enterprise/order-forms/route";
 import { verifiedStaffEmail } from "@/lib/auth/staff-access";
-import { createActivation, extendPilot, listActivations, resendActivation } from "@/lib/enterprise-plan/activations";
+import {
+	createActivation,
+	extendPilot,
+	listActivations,
+	readActivation,
+	resendActivation,
+	retryProHandover,
+	revokeActivation,
+} from "@/lib/enterprise-plan/activations";
 import { storage } from "@/lib/storage";
 
 const original = process.env.PLATFORM_PROVISION_SECRET;
+const originalAdmins = process.env.PLATFORM_ADMIN_EMAILS;
 beforeEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = "s3cret";
+	process.env.PLATFORM_ADMIN_EMAILS = "dana@alethialabs.io";
 	vi.mocked(verifiedStaffEmail).mockResolvedValue("dana@alethialabs.io");
 });
 afterEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = original;
+	process.env.PLATFORM_ADMIN_EMAILS = originalAdmins;
 	vi.clearAllMocks();
 });
 
@@ -108,10 +121,10 @@ describe("POST /activations", () => {
 	});
 
 	it("maps a refusal to its status", async () => {
-		vi.mocked(createActivation).mockResolvedValueOnce({ ok: false, reason: "org_pays_for_pro" });
+		vi.mocked(createActivation).mockResolvedValueOnce({ ok: false, reason: "org_on_enterprise" });
 		const res = await create(call("/activations", "s3cret", "POST", PILOT));
 		expect(res.status).toBe(409);
-		expect(await res.json()).toEqual({ error: "org_pays_for_pro" });
+		expect(await res.json()).toEqual({ error: "org_on_enterprise" });
 	});
 });
 
@@ -155,5 +168,52 @@ describe("POST /order-forms", () => {
 	it("refuses a file that is not a PDF", async () => {
 		expect((await upload(uploadOf(new TextEncoder().encode("<html>")))).status).toBe(415);
 		expect(storage.put).not.toHaveBeenCalled();
+	});
+});
+
+describe("staff roles (#8227)", () => {
+	beforeEach(() => {
+		vi.mocked(verifiedStaffEmail).mockResolvedValue("sam@alethialabs.io");
+	});
+
+	it("lets support read activations", async () => {
+		expect((await list(call("/activations", "s3cret"))).status).toBe(200);
+		expect((await readOne(call(`/activations/${ACT}`, "s3cret"), params(ACT))).status).toBe(200);
+		expect(listActivations).toHaveBeenCalled();
+		expect(readActivation).toHaveBeenCalled();
+	});
+
+	it("refuses support every mutation, before anything runs", async () => {
+		const answers = [
+			await create(call("/activations", "s3cret", "POST", PILOT)),
+			await resend(call(`/activations/${ACT}/resend`, "s3cret", "POST", {}), params(ACT)),
+			await revoke(call(`/activations/${ACT}/revoke`, "s3cret", "POST", {}), params(ACT)),
+			await extend(call(`/activations/${ACT}/extend`, "s3cret", "POST", { days: 7 }), params(ACT)),
+			await retryHandover(call(`/activations/${ACT}/pro-handover`, "s3cret", "POST", {}), params(ACT)),
+		];
+		for (const res of answers) {
+			expect(res.status).toBe(403);
+			expect(await res.json()).toMatchObject({ error: "admin_required" });
+		}
+		expect(createActivation).not.toHaveBeenCalled();
+		expect(resendActivation).not.toHaveBeenCalled();
+		expect(revokeActivation).not.toHaveBeenCalled();
+		expect(extendPilot).not.toHaveBeenCalled();
+		expect(retryProHandover).not.toHaveBeenCalled();
+	});
+
+	it("makes nobody an admin while PLATFORM_ADMIN_EMAILS is unset", async () => {
+		vi.mocked(verifiedStaffEmail).mockResolvedValue("dana@alethialabs.io");
+		delete process.env.PLATFORM_ADMIN_EMAILS;
+		expect((await create(call("/activations", "s3cret", "POST", PILOT))).status).toBe(403);
+		expect(createActivation).not.toHaveBeenCalled();
+	});
+
+	it("lets an admin retry a Pro handover, and answers a provider that still refuses as `failed`", async () => {
+		vi.mocked(verifiedStaffEmail).mockResolvedValue("dana@alethialabs.io");
+		const res = await retryHandover(call(`/activations/${ACT}/pro-handover`, "s3cret", "POST", {}), params(ACT));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ outcome: "failed" });
+		expect(retryProHandover).toHaveBeenCalledWith("dana@alethialabs.io", ACT);
 	});
 });

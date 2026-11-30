@@ -77,6 +77,21 @@ export function cancelPaddleSubscriptionAtPeriodEnd(
 }
 
 /**
+ * Cancels the subscription NOW (`effective_from: immediately`), with no refund: used when an Enterprise
+ * contract starts on an org paying for Pro (#8227), whose unused Pro time is credited on the first
+ * Enterprise invoice instead. A subscription Paddle already reports `canceled` is answered as it is, so
+ * a retry after a call whose answer was lost does not fail on the second try.
+ */
+export async function cancelPaddleSubscriptionNow(client: PaddleClient, subscriptionId: string): Promise<PaddleSubscription> {
+	const current = await getPaddleSubscription(client, subscriptionId);
+	if (current.status === "canceled") return current;
+	return client.request(
+		{ method: "POST", path: subPath(subscriptionId, "/cancel"), body: { effective_from: "immediately" } },
+		subscriptionSchema,
+	);
+}
+
+/**
  * Withdraws a scheduled cancellation: `PATCH` with `scheduled_change: null` (Paddle's `/resume` is for
  * a PAUSED subscription, which this product never creates). Refuses a subscription whose scheduled
  * change is not a cancellation, rather than silently dropping something else.

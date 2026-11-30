@@ -78,10 +78,29 @@ export const ENTERPRISE_EVENT_KINDS = [
 	"contract_ended_notice",
 	"contract_lapsed_notice",
 	"contract_lapsed",
+	// The Pro handover at a contract's start (#8227): the subscription was ended at the provider, or
+	// the provider call failed and the activation waits in the staff queue ("Pro still active").
+	"pro_handover_ended",
+	"pro_handover_failed",
+	// Outbox (#8227): the welcome email to the org's owners when Enterprise starts.
+	"activation_welcome_notice",
+	// The public contact-sales intake (#8227): the confirmation link to the address given, and the
+	// confirmation itself, which is when a marketing lead enters the queue.
+	"lead_confirmation_notice",
+	"lead_confirmed",
 ] as const;
 
 /** One of `ENTERPRISE_EVENT_KINDS`. */
 export type EnterpriseEventKind = (typeof ENTERPRISE_EVENT_KINDS)[number];
+
+/**
+ * Where a lead came from (#8227): the console's signed-in form (`in_app`), or the public form on the
+ * marketing site (`marketing`), which enters the queue only once its address is confirmed by a link.
+ */
+export const ENTERPRISE_LEAD_SOURCES = ["in_app", "marketing"] as const;
+
+/** One of `ENTERPRISE_LEAD_SOURCES`. */
+export type EnterpriseLeadSource = (typeof ENTERPRISE_LEAD_SOURCES)[number];
 
 /** The longest a free-text answer on the form may be. */
 export const ENTERPRISE_NEED_MAX = 2000;
@@ -126,13 +145,25 @@ export const enterpriseLead = pgTable(
 		id: uuid().primaryKey().defaultRandom(),
 		/** The person who sent the form. Kept as NULL, not deleted, if their account goes. */
 		requesterUserId: uuid().references(() => user.id, { onDelete: "set null" }),
-		/** Their account's verified address when they sent it: the reply goes here, never to a typed one. */
+		/**
+		 * In-app: their account's verified address when they sent it, never a typed one. Marketing: the
+		 * work address typed into the public form, which counts only once `confirmed_at` is set.
+		 */
 		requesterEmail: text().notNull(),
+		/** Which form it came from. */
+		source: text().$type<EnterpriseLeadSource>().default("in_app").notNull(),
+		/**
+		 * When a marketing lead's address was confirmed by the emailed link. NULL until then, and NULL for
+		 * an in-app lead, whose address was already verified on the account.
+		 */
+		confirmedAt: timestamp({ withTimezone: true }),
 		/** The organization they were in when they sent it, when it was not their personal scope. */
 		sourceOrgId: uuid().references(() => organization.id, { onDelete: "set null" }),
-		name: text().notNull(),
+		/** The person's name. The public form does not ask for it, so a marketing lead may have none. */
+		name: text(),
 		company: text().notNull(),
-		companySize: text().$type<EnterpriseCompanySize>().notNull(),
+		/** The company-size band. The public form does not ask for it either. */
+		companySize: text().$type<EnterpriseCompanySize>(),
 		need: text().notNull(),
 		status: text().$type<EnterpriseLeadStatus>().default("new").notNull(),
 		/** The staff member who owns it (their Access email); NULL while unassigned. */
@@ -143,7 +174,14 @@ export const enterpriseLead = pgTable(
 	(t) => [
 		index("enterprise_lead_created_idx").on(t.createdAt, t.id),
 		index("enterprise_lead_status_idx").on(t.status, t.createdAt),
-		check("enterprise_lead_size_known", sql.raw(`company_size IN (${sqlList(ENTERPRISE_COMPANY_SIZES)})`)),
+		index("enterprise_lead_requester_idx").on(t.requesterEmail, t.createdAt),
+		check(
+			"enterprise_lead_size_known",
+			sql.raw(`company_size IS NULL OR company_size IN (${sqlList(ENTERPRISE_COMPANY_SIZES)})`),
+		),
+		check("enterprise_lead_source_known", sql.raw(`source IN (${sqlList(ENTERPRISE_LEAD_SOURCES)})`)),
+		// The in-app form always asks for the name and the size band.
+		check("enterprise_lead_in_app_shape", sql`source <> 'in_app' OR (name IS NOT NULL AND company_size IS NOT NULL)`),
 		check("enterprise_lead_status_known", sql.raw(`status IN (${sqlList(ENTERPRISE_LEAD_STATUSES)})`)),
 		check("enterprise_lead_name_length", sql`char_length(name) BETWEEN 1 AND 200`),
 		check("enterprise_lead_company_length", sql`char_length(company) BETWEEN 1 AND 200`),
