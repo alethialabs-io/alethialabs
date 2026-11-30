@@ -39,7 +39,7 @@ import {
 import { sendWithdrawalAcknowledgementEmail } from "@/lib/email/withdrawal-email";
 
 const PAGE = fileURLToPath(
-	new URL("../../../../marketing/app/consumer-rights/page.tsx", import.meta.url),
+	new URL("../../../../../packages/legal/src/pages/consumer-rights.tsx", import.meta.url),
 );
 
 /** The sealed page's source with every whitespace run collapsed to one space. */

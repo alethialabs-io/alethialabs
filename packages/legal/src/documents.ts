@@ -25,7 +25,12 @@ export interface LegalDocumentVersion {
 	 * user never saw.
 	 */
 	readonly contentHash: string;
-	/** The source file the hash is over, repo-relative. */
+	/**
+	 * The source file the hash is over, repo-relative. For the five rendered pages this is the page
+	 * module in `packages/legal/src/pages/`, published as `@alethialabs/legal/pages/<id>` so every
+	 * site renders the sealed bytes rather than a copy of them (#7969). The file there is the one
+	 * that was hashed, byte for byte: moving it changed no hash and no version.
+	 */
 	readonly source: string;
 }
 
@@ -52,7 +57,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		acceptanceRequired: true,
 		contentHash:
 			"a49ffc8ddddf0f71883bb506b34266818b9cc996383c1ffded529a277eb020d6",
-		source: "apps/marketing/app/terms/page.tsx",
+		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
 		id: "privacy",
@@ -67,7 +72,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		acceptanceRequired: false,
 		contentHash:
 			"e2f514c86f06738f5d9c7fe8cb6d0c4e245ab1b62de0c9a3d97e5eeee9e6df06",
-		source: "apps/marketing/app/privacy/page.tsx",
+		source: "packages/legal/src/pages/privacy.tsx",
 	},
 	{
 		id: "cookies",
@@ -79,7 +84,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		acceptanceRequired: false,
 		contentHash:
 			"4281a0b6539953390d67beebf34ed615e5272ed9c0b211adba6e01cbb449dae1",
-		source: "apps/marketing/app/cookies/page.tsx",
+		source: "packages/legal/src/pages/cookies.tsx",
 	},
 	{
 		id: "imprint",
@@ -91,7 +96,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		acceptanceRequired: false,
 		contentHash:
 			"bad66ea9d9064452e50f981e12a2107a449137bdd3e118f215ea24b935d08402",
-		source: "apps/marketing/app/imprint/page.tsx",
+		source: "packages/legal/src/pages/imprint.tsx",
 	},
 	{
 		id: "consumer-rights",
@@ -110,7 +115,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		acceptanceRequired: false,
 		contentHash:
 			"eba08cf79c27a3609d2f4144f1f5234d11516b077c2538397692bcdfc4e9d3fb",
-		source: "apps/marketing/app/consumer-rights/page.tsx",
+		source: "packages/legal/src/pages/consumer-rights.tsx",
 	},
 ];
 
