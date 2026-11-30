@@ -58,6 +58,12 @@
       "aws_profile": "alethia-sso",
       "keys": "*",
       "description": "Every key of the production app secret (AWS Secrets Manager), as env vars."
+    },
+    "gcp-alethia": {
+      "source": "gcloud",
+      "account": "borislav@alethialabs.io",
+      "project": "alethia-labs-500416",
+      "description": "Alethia's own GCP project (org borislav-org, billing Alethia Billing). Exports only a short-lived token minted from the gcloud login of the account above, so nothing is stored. Pass the project explicitly. When the login lapses: ! gcloud auth login borislav@alethialabs.io"
     }
   }
 }
