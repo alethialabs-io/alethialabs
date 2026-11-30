@@ -10,7 +10,7 @@
 // the auth client would have sent; and once the signed link has expired, the form says to start the
 // connection again from the app instead of a generic send error.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
-	useSearchParams: () => new URLSearchParams(h.search),
+	useSearchParams: () => new URLSearchParams(window.location.search),
 	useRouter: () => ({ push: h.push, replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/client", () => ({
@@ -39,6 +39,8 @@ vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.hardNavigate }));
 
 import { AuthForm } from "@/components/auth/auth-form";
+import { clearSentCode } from "@/components/auth/sent-code";
+import { signedOAuthQuery } from "@/lib/auth/oauth-resume";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 
 /** A signature expiry far in the future (2100-01-01), in seconds. */
@@ -72,6 +74,8 @@ function withoutEmail(search: string): string {
 beforeEach(() => {
 	document.elementFromPoint = () => null;
 	localStorage.clear();
+	sessionStorage.clear();
+	clearSentCode();
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
 	visit(SIGNED);
 	for (const fn of [h.push, h.emailOtp, h.social, h.sendVerificationOtp, h.requestEmailCode, h.hardNavigate]) {
@@ -81,9 +85,15 @@ beforeEach(() => {
 	h.sendVerificationOtp.mockResolvedValue({ data: { success: true }, error: null });
 });
 
+/** Lets the wizard engine finish booting: it asks the email step's gate before it moves anywhere. */
+async function booted(): Promise<void> {
+	await act(async () => {});
+}
+
 /** Sends the code, then pastes a full one, which verifies it. */
 async function signInWithCode(): Promise<void> {
 	render(<AuthForm mode="login" />);
+	await booted();
 	fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 	await waitFor(() => expect(screen.getByText(/we sent a 6-digit code/i)).toBeTruthy());
 	const paste = new Event("paste", { bubbles: true, cancelable: true });
@@ -101,11 +111,16 @@ describe("email-OTP sign-in on an OAuth resume", () => {
 		expect(h.push).not.toHaveBeenCalled();
 	});
 
-	it("leaves the signed query in the address bar for the auth client to send", async () => {
+	it("leaves the signed query the auth client sends exactly as the provider wrote it", async () => {
+		// The step now lives in the URL (#6953), beside the provider's query. What the auth client
+		// and the SSO route send is only the SIGNED part (`ba_param`'s names, `ba_param`, `sig`), and
+		// neither `step` nor `email` is ever one of those names, so that part must not move.
+		const before = signedOAuthQuery(window.location.search);
 		h.emailOtp.mockResolvedValue({ data: { redirect: true, url: "https://claude.ai/cb?code=x" }, error: null });
 		await signInWithCode();
-		expect(new URLSearchParams(window.location.search).get("sig")).toBe("abc");
-		expect(new URLSearchParams(window.location.search).has("step")).toBe(false);
+		expect(new URLSearchParams(window.location.search).get("step")).toBe("code");
+		expect(before).not.toBeNull();
+		expect(signedOAuthQuery(window.location.search)).toBe(before);
 	});
 
 	it("says so, and goes nowhere, when the server did not continue", async () => {
@@ -126,6 +141,7 @@ describe("social sign-in on an OAuth resume", () => {
 		h.search = params.toString();
 		window.history.replaceState(null, "", `/login?${h.search}`);
 		render(<AuthForm mode="login" />);
+		await booted();
 		fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
 		await waitFor(() => expect(h.social).toHaveBeenCalled());
 		const [args] = h.social.mock.calls[0];
@@ -185,6 +201,7 @@ describe("an expired signed link (#8042)", () => {
 	it("says to start again from the app instead of the generic send error, and sends nothing", async () => {
 		visit(expired());
 		render(<AuthForm mode="login" />);
+		await booted();
 		fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/start the connection again from your app/i));
 		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn’t send the code/);

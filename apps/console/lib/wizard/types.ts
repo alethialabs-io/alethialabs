@@ -24,7 +24,16 @@ export type StepGate =
 	/** A round trip through another site. `returnParams` are the query params it comes back with. */
 	| { readonly kind: "external"; readonly returnParams: readonly string[] }
 	/** A step the user must never be asked to repeat. `settle` asks the server where it stands. */
-	| { readonly kind: "irreversible"; readonly settle: () => Promise<Settlement> };
+	| {
+			readonly kind: "irreversible";
+			readonly settle: () => Promise<Settlement>;
+			/**
+			 * `true`: once done, the step may still be gone back to. Its `next()` asks `settle` again, so
+			 * showing it again never repeats it — a done answer moves on to where it continues. Without
+			 * this, a done step is a floor the wizard never goes back past (a payment, a trial start).
+			 */
+			readonly revisitable?: boolean;
+	  };
 
 /** One step of a wizard. */
 export interface WizardStep<V extends FieldValues> {
