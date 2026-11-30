@@ -301,7 +301,8 @@ What one run does:
 
 `scripts/ops/restore-drill-launch.sh` holds every step of the workflow; the copy that runs is the one
 in `alethialabs-io/ops`. On a pull request there, the workflow runs only the three scripts' self-tests
-and launches nothing. The self-tests below can be run here by hand.
+and launches nothing. Here, `.github/workflows/restore-drill-selftest.yml` runs the same self-tests on
+any pull request that touches the drill scripts or `deploy/prod/backup/lib.sh`.
 
 ### What the drill script refuses and protects
 
