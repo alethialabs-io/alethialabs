@@ -1,5 +1,21 @@
 # console
 
+## 0.2.0
+
+### Minor Changes
+
+- 691f5e5: Self-hosted installs no longer run the company blog. The `blog` (News) service is hosted-only: the self-host overlay never starts it, and the self-host Caddyfile has no `/news` or `/blog` route, so both reach the console and answer not-found. An instance installed earlier can remove its old container with `dc rm --stop --force blog` (see Upgrade and back up) (#7969).
+
+### Patch Changes
+
+- Updated dependencies [fabd978]
+- Updated dependencies [d0d492d]
+  - @repo/email@0.1.3
+  - @repo/legal@0.2.0
+  - @repo/support@0.1.3
+  - @repo/brand@0.3.2
+  - @repo/nra@0.0.4
+
 ## 0.1.14
 
 ### Patch Changes

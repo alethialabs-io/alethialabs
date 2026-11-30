@@ -1,5 +1,12 @@
 # @repo/support
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [fabd978]
+  - @repo/email@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes
