@@ -6,21 +6,17 @@
 // via an explicit projects.org_id filter (RLS is bypassed here). This is the CLI's "what's
 // installed here" view — the console marketplace catalog browsing stays web-only.
 
-import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { disableAddon, enableAddon } from "@/app/server/actions/addons";
 import { ActionRefusal } from "@/lib/actions/result";
 import { getAddOn } from "@/lib/addons/catalog";
-import { addOnUpdateNotice } from "@/lib/addons/update-notice";
-import { storedAddonSettings } from "@/lib/cli/addon-catalog";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { ADDONS_LIST, listCliAddonsPage } from "@/lib/cli/project-reads";
 import {
 	type CursorScope,
 	MAX_PAGE_SIZE,
-	cursorKey,
-	paginate,
 	parsePageOpts,
 } from "@/lib/cli/paging";
 import {
@@ -29,13 +25,9 @@ import {
 	resolveDefaultEnvironmentId,
 } from "@/lib/cli/resolve-project";
 import { cliEnvironmentError, cliJson } from "@/lib/cli/respond";
-import { getServiceDb } from "@/lib/db";
-import { projectAddons, projects } from "@/lib/db/schema";
 import { cliAddonsResponse, cliOkResponse } from "@/lib/validations/cli-contract";
 import { loadStoredAddon, reconfigureInput } from "./reconfigure";
 import { disableAddonBody, enableAddonBody } from "@/lib/validations/cli-request-bodies";
-
-const ADDONS_LIST = "project-addons";
 
 export async function GET(
 	req: Request,
@@ -84,92 +76,17 @@ export async function GET(
 			return cliJson(cliAddonsResponse, { environment: environmentName, addons: [] });
 		}
 
-		const db = getServiceDb();
-		const { items, page } = await paginate({
-			db,
-			table: projectAddons,
-			createdAt: projectAddons.created_at,
-			id: projectAddons.id,
-			scope: [
-				eq(projectAddons.project_id, project.id),
-				eq(projectAddons.environment_id, environmentId),
-				eq(projectAddons.source, "catalog"),
-			],
-			cursor: cursorScope,
-			opts,
-			rows: (query) =>
-				db
-					.select({
-						id: projectAddons.id,
-						addon_id: projectAddons.addon_id,
-						enabled: projectAddons.enabled,
-						mode: projectAddons.mode,
-						version: projectAddons.version,
-						namespace: projectAddons.namespace,
-						status: projectAddons.status,
-						health: projectAddons.health,
-						sync_status: projectAddons.sync_status,
-						last_synced_at: projectAddons.last_synced_at,
-						values: projectAddons.values,
-						values_yaml: projectAddons.values_yaml,
-						cursor_key: cursorKey(projectAddons.created_at),
-					})
-					.from(projectAddons)
-					.innerJoin(projects, eq(projectAddons.project_id, projects.id))
-					.where(and(query.where, eq(projects.org_id, actor.orgId)))
-					.orderBy(...query.orderBy)
-					.limit(query.limit),
-			positionOf: (row) => ({ createdAt: row.cursor_key, id: row.id }),
-		});
-
-		return cliJson(cliAddonsResponse, {
-			environment: environmentName,
-			addons: items.map(({ id: _id, cursor_key: _cursor, ...r }) => ({
-				addon_id: r.addon_id,
-				// What the catalogue offers this install (#6537) — the same rule as the console card.
-				update: updateWire(r.addon_id, r.mode, r.version),
-				enabled: r.enabled,
-				mode: r.mode,
-				// The EFFECTIVE version — the pin, else the catalog's default — and which of the two it
-				// is (#5525). This is the same precedence the console's deploy-snapshot builder applies
-				// through resolveAddOnInstall (lib/addons/catalog.ts); the runner does no resolution of
-				// its own and only writes the snapshot's version into targetRevision.
-				version: r.version ?? getAddOn(r.addon_id)?.version ?? null,
-				version_pinned: r.version !== null,
-				namespace: r.namespace,
-				status: r.status,
-				health: r.health,
-				sync: r.sync_status,
-				last_synced_at: r.last_synced_at?.toISOString() ?? null,
-				// What `alethia plan` diffs an `alethia.yaml` add-on against (#5528). Secret settings
-				// are REMOVED here, not masked, and only their names travel — see storedAddonSettings.
-				...storedAddonSettings(r.addon_id, r.values),
-				values_yaml: r.values_yaml,
-			})),
-			page,
-		});
+		return cliJson(
+			cliAddonsResponse,
+			await listCliAddonsPage(
+				{ orgId: actor.orgId, projectId: project.id, environmentId, environmentName },
+				opts,
+			),
+		);
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
-}
-
-/**
- * The catalogue's update offer for one row, in wire shape, or null. An add-on that has left the
- * catalogue has nothing to offer.
- */
-function updateWire(addonId: string, mode: "managed" | "gitops", version: string | null) {
-	const def = getAddOn(addonId);
-	if (!def) return null;
-	const notice = addOnUpdateNotice(def, { mode, version });
-	if (!notice) return null;
-	return {
-		kind: notice.kind,
-		catalog_version: notice.catalogVersion,
-		security: notice.security !== null,
-		security_summary: notice.security?.summary ?? null,
-		advisory_url: notice.security?.advisoryUrl ?? null,
-	};
 }
 
 /**
