@@ -617,9 +617,10 @@ export function componentRevision(row: unknown): string | null {
  * - `STATE_SURGERY` repairs tofu state with the job it re-runs.
  * - `ANALYZE_REPO`, `DEPLOY_RUNNER`, `UPDATE_RUNNER` and `DESTROY_RUNNER` do not act on an
  *   environment's components.
- * - `DESIGN_FILE` is declared ahead of its executor, and nothing enqueues it. Its `sync` mode WILL
- *   write a git-managed environment's components, so the unit that first enqueues it (GIT-G4)
- *   must decide whether it holds them.
+ * - `DESIGN_FILE` renders or plans a design file from reads frozen into its snapshot (#6877) and
+ *   writes no component. Its `sync` mode WILL write a git-managed environment's components; the
+ *   runner refuses that mode today, so the unit that adds it (GIT-G6) must decide whether it holds
+ *   them.
  */
 export const COMPONENT_RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
 
