@@ -27,7 +27,9 @@ locals {
   spend_reporter_subjects = { for r in var.spend_reporter_github_repos : r => "repo:${r}:environment:${var.spend_reporter_github_environment}" }
   # EXACTLY one subject per binding — never the principalSet://…/attribute.repository/<repo> form,
   # which would admit every workflow on main.
-  spend_reporter_principals = { for r, sub in local.spend_reporter_subjects : r => "principal://iam.googleapis.com/${google_iam_workload_identity_pool.e2e.name}/subject/${sub}" }
+  # Built from the variables directly (not from the local above) so scripts/check-tfvars-safety.mjs,
+  # which follows one level of locals, can resolve it.
+  spend_reporter_principals = { for r in var.spend_reporter_github_repos : r => "principal://iam.googleapis.com/${google_iam_workload_identity_pool.e2e.name}/subject/repo:${r}:environment:${var.spend_reporter_github_environment}" }
   # The spend provider's whole gate: an OR of exact subject equalities, nothing else.
   spend_reporter_attr_condition = join(" || ", [for sub in values(local.spend_reporter_subjects) : "assertion.sub == \"${sub}\""])
 }
