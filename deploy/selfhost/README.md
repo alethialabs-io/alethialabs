@@ -11,7 +11,7 @@ layout in `deploy/prod/`; nothing here inherits from it.
 | File | What it is |
 |---|---|
 | `docker-compose.selfhost.yml` | The production overlay, layered on the repository's `docker-compose.yml` |
-| `Caddyfile` | The ingress the overlay mounts: automatic TLS for `ALETHIA_DOMAIN`, `/docs` and `/news` routing |
+| `Caddyfile` | The ingress the overlay mounts: automatic TLS for `ALETHIA_DOMAIN` and `/docs` routing |
 | `secrets.manifest` | Every secret the instance generates for itself: name, generator, presence, consumers |
 | `secrets.sh` | POSIX `sh` helpers that read the manifest: list, generate, fill missing, recognise a template placeholder |
 | `preflight.sh` | The check the `preflight` service runs before `migrate`: every instance secret set and not a placeholder |
@@ -48,6 +48,9 @@ What the overlay sets, relative to the base bundle:
   `runner`.
 - The `marketing` service is hosted-only. The overlay moves it to a profile it never enables, so
   `COMPOSE_PROFILES=marketing` does not start it.
+- The `blog` service (News, the company's blog) is hosted-only too, in the same profile. The
+  self-host Caddyfile has no `/news` or `/blog` route, so both reach the console and answer
+  not-found.
 - Caddy serves `ALETHIA_DOMAIN` with automatic TLS, using `deploy/selfhost/Caddyfile`. With
   `ALETHIA_DOMAIN` empty it serves plain HTTP on port 80.
 - A one-shot `preflight` service runs `preflight.sh` in the `console-migrate` image before
@@ -59,13 +62,13 @@ What the overlay sets, relative to the base bundle:
 
 ## `ALETHIA_VERSION`
 
-One tag pins every Alethia image the stack runs: `console`, `console-migrate`, `runner`, `docs` and
-`blog`. It has no default, so an instance always runs a version someone chose, and every container
-runs the same one.
+One tag pins every Alethia image the stack runs: `console`, `console-migrate`, `runner` and `docs`.
+It has no default, so an instance always runs a version someone chose, and every container runs the
+same one.
 
 | Today | After platform releases (lane H3) |
 |---|---|
-| Images are tagged `latest` and with the commit SHA of the `main` deploy that built them. A deploy builds only the images its change touched, so check that a SHA carries all five images before pinning it. `deploy/install.sh` records `latest` on a first install unless `ALETHIA_VERSION` is given; with `latest`, each `pull` can move the instance to a newer build. | A `platform` release produces `vX.Y.Z`, every image carries that tag, and `deploy/releases.json` records the set. `ALETHIA_VERSION=vX.Y.Z` selects it, and the installer defaults to the latest release. |
+| Images are tagged `latest` and with the commit SHA of the `main` deploy that built them. A deploy builds only the images its change touched, so check that a SHA carries all four images before pinning it. `deploy/install.sh` records `latest` on a first install unless `ALETHIA_VERSION` is given; with `latest`, each `pull` can move the instance to a newer build. | A `platform` release produces `vX.Y.Z`, every image carries that tag, and `deploy/releases.json` records the set. `ALETHIA_VERSION=vX.Y.Z` selects it, and the installer defaults to the latest release. |
 
 Upgrade policy: move one minor version at a time. The `migrate` service runs to completion before
 `app` starts, so the schema always moves first. Rollback means restoring from a backup taken before
