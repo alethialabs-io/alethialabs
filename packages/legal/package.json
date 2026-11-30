@@ -1,7 +1,7 @@
 {
 	"name": "@repo/legal",
 	"version": "0.1.2",
-	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents, and the markets and processing rules for selling.",
+	"description": "Alethia Labs legal facts shared by the Alethia web apps: the legal entity, its documents and their sealed page text, and the markets and processing rules for selling.",
 	"private": true,
 	"exports": {
 		".": "./src/index.ts",
@@ -11,6 +11,11 @@
 		"./launch": "./src/launch.ts",
 		"./mor-markets": "./src/mor-markets.ts",
 		"./paid-markets": "./src/paid-markets.ts",
+		"./pages/consumer-rights": "./src/pages/consumer-rights.tsx",
+		"./pages/cookies": "./src/pages/cookies.tsx",
+		"./pages/imprint": "./src/pages/imprint.tsx",
+		"./pages/privacy": "./src/pages/privacy.tsx",
+		"./pages/terms": "./src/pages/terms.tsx",
 		"./processing": "./src/processing.ts",
 		"./thresholds": "./src/thresholds.ts",
 		"./turnover": "./src/turnover.ts"
@@ -20,10 +25,22 @@
 		"check-types": "tsc --noEmit",
 		"test": "vitest run"
 	},
+	"dependencies": {
+		"@repo/privacy": "workspace:*"
+	},
+	"peerDependencies": {
+		"next": ">=15",
+		"react": "^19.3.1"
+	},
 	"devDependencies": {
 		"@repo/eslint-config": "workspace:*",
 		"@repo/typescript-config": "workspace:*",
+		"@types/node": "^20.19.43",
+		"@types/react": "19.3.0",
 		"eslint": "^9.39.5",
+		"next": "16.4.6",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
 		"typescript": "5.9.3",
 		"vitest": "^4.1.12"
 	}
