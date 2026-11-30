@@ -10,12 +10,18 @@
 //   A-09  an expired or exhausted code says so and points at Resend;
 //   A-13  SSO is a working entry that hands off to /sso/<slug>, not a disabled "Soon" tile.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-	search: "",
+	/** The page's query: written to the address bar, which the form's steps read and write. */
+	set search(value: string) {
+		window.history.replaceState(null, "", value ? `/login?${value}` : "/login");
+	},
+	get search(): string {
+		return window.location.search.replace(/^\?/, "");
+	},
 	push: vi.fn(),
 	sendVerificationOtp: vi.fn(),
 	signInEmailOtp: vi.fn(),
@@ -24,7 +30,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
-	useSearchParams: () => new URLSearchParams(h.search),
+	useSearchParams: () => new URLSearchParams(window.location.search),
 	useRouter: () => ({ push: h.push, replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/client", () => ({
@@ -38,11 +44,14 @@ vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 vi.mock("@/components/shell/hard-navigate", () => ({ hardNavigate: h.hardNavigate }));
 
 import { AuthForm, newAccountDestination, ssoSlugFrom } from "@/components/auth/auth-form";
+import { clearSentCode } from "@/components/auth/sent-code";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 
 beforeEach(() => {
 	document.elementFromPoint = () => null;
 	localStorage.clear();
+	sessionStorage.clear();
+	clearSentCode();
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
 	h.search = "email=ada@example.com";
 	h.push.mockReset();
@@ -54,14 +63,20 @@ beforeEach(() => {
 	h.signInEmailOtp.mockReset();
 });
 
+/** Lets the wizard engine finish booting: it asks the email step's gate before it moves anywhere. */
+async function booted(): Promise<void> {
+	await act(async () => {});
+}
+
 /** Submits the prefilled email step. */
-function submitEmail(): void {
+async function submitEmail(): Promise<void> {
+	await booted();
 	fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 }
 
 /** Sends the code and pastes a full one. */
 async function enterCode(code = "123456"): Promise<void> {
-	submitEmail();
+	await submitEmail();
 	await waitFor(() => expect(screen.getByText(/we sent a 6-digit code/i)).toBeTruthy());
 	fireEvent.paste(window, { clipboardData: { getData: () => code } });
 }
@@ -101,7 +116,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		h.requestEmailCode.mockRejectedValue(new Error(masked));
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		const alert = await screen.findByRole("alert");
 		expect(alert.textContent).toBe("We couldn’t send the code — try again.");
@@ -115,7 +130,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		});
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		const alert = await screen.findByRole("alert");
 		expect(alert.textContent).toBe("We couldn’t send the code — try again.");
@@ -129,7 +144,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		});
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		expect((await screen.findByRole("alert")).textContent).toBe(
 			"Too many attempts — wait a minute, then try again.",
@@ -140,7 +155,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		h.sendVerificationOtp.mockRejectedValue(new TypeError("Failed to fetch"));
 		render(<AuthForm mode="login" />);
 
-		submitEmail();
+		await submitEmail();
 
 		expect((await screen.findByRole("alert")).textContent).toBe(
 			"We couldn’t send the code — try again.",

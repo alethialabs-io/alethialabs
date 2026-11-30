@@ -5,8 +5,16 @@
 // The engine's two links to the page around it: the App Router, behind `WizardLocation`, and
 // the signed-in viewer. This is the only file in `lib/wizard/` that imports `next/navigation`,
 // which is what keeps the engine a file move away from a package.
+//
+// Two locations. `useWizardEnvironment` moves through the router, so a step change re-renders the
+// page's server components — right for a console page whose server half reads the step. The
+// SHALLOW one (`useShallowWizardLocation`) writes the address bar with `history.pushState` and
+// `replaceState`, which the App Router observes without fetching anything: for a page whose server
+// half has nothing to say per step, such as sign-in, where a round trip per step would only be a
+// delay. Back and Forward work the same for both.
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { useViewer } from "@/components/providers/viewer-provider";
 import {
 	hrefWithParamPatch,
@@ -40,6 +48,50 @@ export function useWizardEnvironment(): WizardEnvironment {
 		leave: (path) => router.replace(path),
 	};
 	return { location, viewerId: viewer !== null ? viewer.id : isPending ? undefined : null };
+}
+
+/** The event the shallow location fires after it writes the address bar, so its readers re-render. */
+const SHALLOW_WRITE_EVENT = "alethia:wizard-location";
+
+/** Calls `onChange` whenever the address bar's query may have changed: a write here, or Back/Forward. */
+function subscribeToSearch(onChange: () => void): () => void {
+	window.addEventListener("popstate", onChange);
+	window.addEventListener(SHALLOW_WRITE_EVENT, onChange);
+	return () => {
+		window.removeEventListener("popstate", onChange);
+		window.removeEventListener(SHALLOW_WRITE_EVENT, onChange);
+	};
+}
+
+/** The address bar's query, without the leading `?`. */
+function browserSearch(): string {
+	return window.location.search.replace(/^\?/, "");
+}
+
+/** Writes `patch` into the address bar: a new history entry for `push`, none for `replace`. */
+function writeSearch(mode: "push" | "replace", patch: Readonly<Record<string, string | null>>): void {
+	const href = hrefWithParamPatch(window.location.pathname, browserSearch(), patch);
+	if (mode === "push") window.history.pushState(null, "", href);
+	else window.history.replaceState(null, "", href);
+	window.dispatchEvent(new Event(SHALLOW_WRITE_EVENT));
+}
+
+/**
+ * A location that moves between steps without a navigation: it reads and writes the address bar
+ * directly (see the header). On the server, and while hydrating, it reads the request's query, so
+ * the first render matches the server's HTML. Leaving the wizard is still a router navigation.
+ */
+export function useShallowWizardLocation(): WizardLocation {
+	const router = useRouter();
+	const serverSearch = useSearchParams().toString();
+	const search = useSyncExternalStore(subscribeToSearch, browserSearch, () => serverSearch);
+	const params = new URLSearchParams(search);
+	return {
+		read: (name) => params.get(name),
+		push: (patch) => writeSearch("push", patch),
+		replace: (patch) => writeSearch("replace", patch),
+		leave: (path) => router.replace(path),
+	};
 }
 
 /**

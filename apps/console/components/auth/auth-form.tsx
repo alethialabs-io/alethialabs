@@ -43,7 +43,7 @@ import {
 import { ArrowRight, KeyRound, Lock } from "lucide-react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -51,8 +51,19 @@ import { env } from "next-runtime-env";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { isOrgSlug } from "@repo/org-slug";
 import { hardNavigate } from "@/components/shell/hard-navigate";
-
-type Step = "providers" | "email" | "code" | "no-account";
+import { clearSentCode, readSentCode, writeSentCode } from "@/components/auth/sent-code";
+import {
+	codeSchema,
+	defineSignInWizard,
+	emailStepSchema,
+	SIGN_IN_STEPS,
+	type SignInValues,
+} from "@/components/auth/sign-in.wizard";
+import { STEP_PARAM } from "@/lib/query/view-url-params";
+import { useShallowWizardLocation } from "@/lib/wizard/location";
+import { SETTLE_FAILED_MESSAGE } from "@/lib/wizard/steps";
+import type { Settlement, WizardLocation } from "@/lib/wizard/types";
+import { useWizardEngine } from "@/lib/wizard/use-wizard";
 
 export type AuthMode = "login" | "signup";
 
@@ -88,36 +99,38 @@ const COPY: Record<
 };
 
 /**
- * The query parameter that records "the code step is open" (R6 A-25). With `email` beside it, a
- * refresh on "Enter your code" reopens that step for that address instead of dropping the person
- * back on the provider grid with a code in their inbox and nowhere to type it.
+ * The sign-in page's location: the shallow one (`lib/wizard/location.ts`), with the URL that names
+ * no step read as naming one. A link that carries `?email=` opens on the email step with the address
+ * filled in, as it always has; any other opens on the sign-in options. Reading it as a step, rather
+ * than as "none", is what lets browser Back return to the address the page was opened on: the
+ * engine resumes a URL that names no step at the step the user last moved to.
+ *
+ * The code step's address (`?email=…&step=code`, R6 A-25) is the form's to write: it puts the
+ * address in the URL before it moves to that step, so a refresh there keeps both.
  */
-export const CODE_STEP_PARAM = "step";
-
-/**
- * The query string of `current` with the code step recorded for `email`, or cleared when `email` is
- * null. Every other parameter (`next`, an invitation's token, …) is kept as it was.
- */
-export function codeStepSearch(current: string, email: string | null): string {
-	const params = new URLSearchParams(current);
-	if (email === null) {
-		params.delete(CODE_STEP_PARAM);
-	} else {
-		params.set("email", email);
-		params.set(CODE_STEP_PARAM, "code");
-	}
-	const query = params.toString();
-	return query ? `?${query}` : "";
+function signInLocation(base: WizardLocation): WizardLocation {
+	return {
+		read: (name) => {
+			const value = base.read(name);
+			if (name !== STEP_PARAM || value !== null) return value;
+			return base.read("email") ? SIGN_IN_STEPS.email : SIGN_IN_STEPS.providers;
+		},
+		push: base.push,
+		replace: base.replace,
+		leave: base.leave,
+	};
 }
 
+/** The email step's gate of the form on screen, set by it (see `settleEmailStep`). */
+let mountedSettle: (() => Promise<Settlement>) | null = null;
+
 /**
- * Writes the code step into the address bar without a navigation: `history.replaceState`, which the
- * App Router observes, so nothing re-fetches and no history entry is added.
+ * The sign-in wizard, asking the mounted form's gate. With no form mounted it answers that the
+ * check failed — never "not started" — so nothing could send a code on its word.
  */
-function recordCodeStep(email: string | null): void {
-	const search = codeStepSearch(window.location.search, email);
-	window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}`);
-}
+const SIGN_IN_WIZARD = defineSignInWizard(
+	() => mountedSettle?.() ?? Promise.resolve({ kind: "unknown", message: SETTLE_FAILED_MESSAGE }),
+);
 
 /** Resend cooldown (seconds) — escalates with each resend (30s → 1m → 2m → 5m);
  *  the last value repeats. Guards against spamming the code-send endpoint. */
@@ -175,16 +188,6 @@ const VERIFY_FAILURES: Record<string, { message: string; clear: boolean }> = {
 
 /** The refusal for any other code the verify call answers with: never the server's own text. */
 const VERIFY_FAILED = { message: "That code didn’t work — try again.", clear: false };
-
-/** The email step's one field. `type="email"` and `required` stay on the input as well. */
-const emailSchema = z.object({
-	email: z.string().trim().email("Enter a valid email address."),
-});
-type EmailValues = z.infer<typeof emailSchema>;
-
-/** The code step's one field: exactly six digits. */
-const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
-type CodeValues = z.infer<typeof codeSchema>;
 
 /**
  * The organization name as typed into the SSO entry. A pasted sign-in URL
@@ -498,8 +501,9 @@ interface AuthFormProps {
 
 /**
  * Passwordless auth form for both `/login` and `/signup`. Three steps —
- * providers → email → code — keeping the email entry on its own card (Alethia's
- * variant of the design, which inlines it). On success a new account lands in
+ * providers → email → code, or "no account" in place of the code — keeping the email
+ * entry on its own card (Alethia's variant of the design, which inlines it). The steps
+ * run on the wizard engine (`sign-in.wizard.ts`). On success a new account lands in
  * the `/onboarding` flow; an existing sign-in resumes `next` / `/dashboard`.
  */
 export function AuthForm({ mode }: AuthFormProps) {
@@ -533,50 +537,77 @@ export function AuthForm({ mode }: AuthFormProps) {
 		return hinted && arrayIncludes(OAUTH_PROVIDERS, hinted) ? hinted : null;
 	});
 
-	// A recorded code step (`?email=…&step=code`, written when the code was sent) reopens on the code
-	// field, so a refresh there keeps the person where they were (A-25).
-	const [step, setStep] = useState<Step>(
-		prefillEmail && searchParams.get(CODE_STEP_PARAM) === "code"
-			? "code"
-			: prefillEmail
-				? "email"
-				: "providers",
-	);
 	const [isLoading, setIsLoading] = useState(hintedProvider !== null);
 	const [loadingProvider, setLoadingProvider] = useState<string | null>(hintedProvider);
 
-	// The two golden-path fields are react-hook-form + zod (A-18): the address on the email step
-	// and the six digits on the code step. `email` / `code` below are their watched values, for
-	// the copy and the disabled states that read them.
-	const emailForm = useForm<EmailValues>({
-		resolver: zodResolver(emailSchema),
-		defaultValues: { email: prefillEmail },
+	// The steps run on the wizard engine (`sign-in.wizard.ts`, #6953): the step is the URL's
+	// `?step=`, so browser Back moves between steps and a refresh stays put (A-25), and the address
+	// and the six digits are one react-hook-form (A-18). The person is signed out, so there is no
+	// viewer and no draft. The email step's gate is `settleEmailStep` below.
+	const baseLocation = useShallowWizardLocation();
+	const wizard = useWizardEngine<SignInValues, SignInValues>(
+		SIGN_IN_WIZARD,
+		{
+			defaultValues: { email: prefillEmail, code: "" },
+			scope: mode,
+			// Never called: verifying the code is the form's own call (`handleVerify`).
+			onSubmit: () => undefined,
+		},
+		{ location: signInLocation(baseLocation), viewerId: null },
+	);
+	const { form } = wizard;
+	const step = wizard.current.id;
+	// `email` / `code` are the watched values, for the copy and the disabled states that read them.
+	const email = useWatch({ control: form.control, name: "email" });
+	const code = useWatch({ control: form.control, name: "code" });
+
+	/**
+	 * The email step's gate: this tab's record of what the server last did for the address in the
+	 * field (`sent-code.ts`). A send it answered for is done, and continues at the code field — or at
+	 * "no account" — so nothing re-sends it.
+	 */
+	const settleEmailStep = async (): Promise<Settlement> => {
+		const sent = readSentCode(mode, email);
+		if (sent === null) return { kind: "not-started" };
+		return {
+			kind: "done",
+			continueAt: sent.route === "code" ? SIGN_IN_STEPS.code : SIGN_IN_STEPS.noAccount,
+		};
+	};
+	// Mounted as the gate in a layout effect, which runs before the engine's boot effect first asks it.
+	useLayoutEffect(() => {
+		mountedSettle = settleEmailStep;
+		return () => {
+			if (mountedSettle === settleEmailStep) mountedSettle = null;
+		};
 	});
-	const email = useWatch({ control: emailForm.control, name: "email" });
-	const codeForm = useForm<CodeValues>({
-		resolver: zodResolver(codeSchema),
-		defaultValues: { code: "" },
-	});
-	const code = useWatch({ control: codeForm.control, name: "code" });
+	/**
+	 * A user's move back to the sign-in options or the email step: a history entry, so the browser's
+	 * Back undoes it. Written straight to the URL rather than through `goTo`, which waits for the
+	 * engine's first answer from the gate; neither step is past the gate, so neither needs it, and
+	 * a click in the first instant after the page loads is not lost.
+	 */
+	const showStep = (id: typeof SIGN_IN_STEPS.providers | typeof SIGN_IN_STEPS.email) =>
+		baseLocation.push({ [STEP_PARAM]: id });
 	/** Replaces the code field's value (a paste, a reset). */
-	const setCode = (value: string) => codeForm.setValue("code", value);
+	const setCode = (value: string) => form.setValue("code", value);
 
 	// Pre-fill the remembered address once, after mount, and only when the field is
 	// still empty — a `?email=` param, or anything already typed, wins.
 	//
-	// The VALUE only. `step` is initialised from `prefillEmail`, and feeding remembered
-	// state into that would move a returning user off the provider tiles and onto the
-	// email form a beat after the page settled, which is a worse experience than the one
-	// this is meant to improve. The field is not on screen until the email step opens (a
-	// prefilled address opens on it, and then this never writes), so the write is not seen.
+	// The VALUE only. The step is the URL's, and feeding remembered state into it would
+	// move a returning user off the provider tiles and onto the email form a beat after the
+	// page settled, which is a worse experience than the one this is meant to improve. The
+	// field is not on screen until the email step opens (a prefilled address opens on it,
+	// and then this never writes), so the write is not seen.
 	const emailSeeded = useRef(false);
 	useEffect(() => {
 		if (!mounted || emailSeeded.current) return;
 		emailSeeded.current = true;
-		if (!prefillEmail && rememberedEmail && !emailForm.getValues("email")) {
-			emailForm.setValue("email", rememberedEmail);
+		if (!prefillEmail && rememberedEmail && !form.getValues("email")) {
+			form.setValue("email", rememberedEmail);
 		}
-	}, [mounted, prefillEmail, rememberedEmail, emailForm]);
+	}, [mounted, prefillEmail, rememberedEmail, form]);
 
 	// SSO entry (A-13): a slug field revealed under the provider tiles, which hands off to the
 	// SP-initiated route `/sso/<slug>` — the same address the SSO settings page gives out.
@@ -585,11 +616,18 @@ export function AuthForm({ mode }: AuthFormProps) {
 		resolver: zodResolver(ssoSchema),
 		defaultValues: { slug: "" },
 	});
-	const [error, setError] = useState<string | null>(() => {
+	// The banner, with the step it was raised on: a refusal belongs to the step that drew it, so going
+	// back or forward (a button, or the browser's Back) leaves it behind. A `?error=` banner from a
+	// redirect belongs to no step and stays until an action replaces it.
+	const [notice, setNotice] = useState<{ text: string; step: string | null } | null>(() => {
 		// An auto-started provider clears any banner, as a click on its tile does.
 		if (hintedProvider !== null) return null;
-		return bannerFor(new URLSearchParams(searchParams.toString()));
+		const text = bannerFor(new URLSearchParams(searchParams.toString()));
+		return text === null ? null : { text, step: null };
 	});
+	const error = notice !== null && (notice.step === null || notice.step === step) ? notice.text : null;
+	/** Shows `text` on the current step, or clears the banner for null. */
+	const setError = (text: string | null) => setNotice(text === null ? null : { text, step });
 
 	// The sign-up challenge on code issuance (REL-L10): on only when the deployment configured a
 	// Turnstile site key (lib/config/auth.ts `getSignupChallengeConfig`, which also needs the
@@ -747,7 +785,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 		// The server would refuse the send for the expired signature it carries; say what to do.
 		if (resumeExpired()) return CONNECTION_EXPIRED_MESSAGE;
 		const type: "sign-in" = "sign-in";
-		const body = { email: emailForm.getValues("email").trim(), type };
+		const body = { email: form.getValues("email").trim(), type };
 		// With the challenge on, the token rides in the header Better Auth's captcha plugin reads,
 		// and is spent whatever the answer — the next send needs a new one.
 		const token = challengeToken;
@@ -770,9 +808,32 @@ export function AuthForm({ mode }: AuthFormProps) {
 		}
 	};
 
-	/** The email step's submit, after its schema passed: the account check, then the send. */
-	const handleSendCode = async (values: EmailValues) => {
-		if (challengePending) return;
+	/**
+	 * The email step's Continue. It moves on only through the engine's gate (`sign-in.wizard.ts`),
+	 * which asks this tab's record of what the server last did for the address in the field. An
+	 * address the server already answered for moves straight on — so a refresh, Back, or a second
+	 * Continue never emails a second code (Resend is the one way to ask for one). Any other address
+	 * gets the account check, then the send, and the record of that send is what moves the form.
+	 */
+	const handleSendCode = async () => {
+		if (challengePending || isLoading || !wizard.ready) return;
+		const address = form.getValues("email").trim();
+		/** The next step, with the address in the URL beside it, so a refresh there keeps both (A-25). */
+		const moveOn = async () => {
+			baseLocation.replace({ email: address });
+			await wizard.next();
+		};
+		// An address that does not parse: the engine's `next()` puts the sentence under the field.
+		if (!emailStepSchema.safeParse({ email: address }).success) {
+			await wizard.next();
+			return;
+		}
+		if (readSentCode(mode, address) !== null) {
+			setError(null);
+			setCode("");
+			await moveOn();
+			return;
+		}
 		setIsLoading(true);
 		setLoadingProvider("email");
 		setError(null);
@@ -785,13 +846,14 @@ export function AuthForm({ mode }: AuthFormProps) {
 			// production sentence, so a throw here is "couldn't send", never its message.
 			let outcome: "send-otp" | "no-account";
 			try {
-				({ outcome } = await requestEmailCode({ email: values.email, mode }));
+				({ outcome } = await requestEmailCode({ email: address, mode }));
 			} catch {
 				setError(SEND_FAILED_MESSAGE);
 				return;
 			}
 			if (outcome === "no-account") {
-				setStep("no-account");
+				writeSentCode(mode, address, "no-account");
+				await moveOn();
 				return;
 			}
 			const failure = await sendCode();
@@ -800,14 +862,11 @@ export function AuthForm({ mode }: AuthFormProps) {
 				return;
 			}
 			track("signup_email_requested", { mode });
+			writeSentCode(mode, address, "code");
 			setCode("");
-			setStep("code");
-			// Not on an OAuth resume: there the query string is the provider's signed authorize
-			// request, which the auth client reads from the address bar on every sign-in call, so the
-			// form leaves it exactly as the provider wrote it.
-			if (!isOAuthResume) recordCodeStep(values.email.trim());
 			setResendCount(0);
 			armCooldown(0);
+			await moveOn();
 		} finally {
 			setIsLoading(false);
 			setLoadingProvider(null);
@@ -826,7 +885,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 		let data: unknown = null;
 		try {
 			({ data, error } = await authClient.signIn.emailOtp({
-				email: emailForm.getValues("email").trim(),
+				email: form.getValues("email").trim(),
 				otp: value,
 			}));
 		} catch {
@@ -851,6 +910,8 @@ export function AuthForm({ mode }: AuthFormProps) {
 			return;
 		}
 		track("login_succeeded", { method: "otp" });
+		// The sign-in is done; the record of its code has nothing left to guard.
+		clearSentCode();
 		// Verified, so this address is worth keeping — see the note on `lastEmail`.
 		remember("email", email);
 		// On an OAuth resume the verify's answer is the server's next step (the client's redirect_uri
@@ -877,7 +938,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	// event target, not activeElement, so a slot that is focused but not the target still
 	// resolves correctly), so a code is never applied twice.
 	useEffect(() => {
-		if (step !== "code") return;
+		if (step !== SIGN_IN_STEPS.code) return;
 		const onPaste = (e: ClipboardEvent) => {
 			const target = e.target;
 			if (target instanceof Node && otpRef.current?.contains(target)) return;
@@ -903,6 +964,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 				setError(failure);
 				return;
 			}
+			writeSentCode(mode, form.getValues("email"), "code");
 			setCode("");
 			const next = resendCount + 1;
 			setResendCount(next);
@@ -913,15 +975,18 @@ export function AuthForm({ mode }: AuthFormProps) {
 		}
 	};
 
-	/** Back to the email step, clearing the half-typed code and any stale error. */
+	/**
+	 * Back to the email step, clearing the half-typed code and any stale error. A step of its own in
+	 * the history, so the browser's Back returns to the code. The record of the sent code stays:
+	 * Continue with the same address comes back here without sending another.
+	 */
 	const backToEmail = () => {
-		setStep("email");
-		if (!isOAuthResume) recordCodeStep(null);
 		setCode("");
 		setError(null);
+		showStep(SIGN_IN_STEPS.email);
 	};
 
-	const emailError = emailForm.formState.errors.email?.message;
+	const emailError = form.formState.errors.email?.message;
 	const ssoError = ssoForm.formState.errors.slug?.message;
 
 	/** The SSO entry's submit: hands off to the organization's SP-initiated sign-in route. */
@@ -963,7 +1028,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	) : null;
 
 	// Step 3 — enter the 6-digit code.
-	if (step === "code") {
+	if (step === SIGN_IN_STEPS.code) {
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
@@ -992,7 +1057,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 					    node of its own to point at. */}
 					<div ref={otpRef}>
 						<Controller
-							control={codeForm.control}
+							control={form.control}
 							name="code"
 							render={({ field }) => (
 								<InputOTP
@@ -1065,7 +1130,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	}
 
 	// No account for this email (login only) — we emailed a sign-up prompt.
-	if (step === "no-account") {
+	if (step === SIGN_IN_STEPS.noAccount) {
 		const signupParams = new URLSearchParams();
 		if (email) signupParams.set("email", email);
 		if (next) signupParams.set("next", next);
@@ -1098,8 +1163,8 @@ export function AuthForm({ mode }: AuthFormProps) {
 					<button
 						type="button"
 						onClick={() => {
-							setStep("email");
 							setError(null);
+							showStep(SIGN_IN_STEPS.email);
 						}}
 						className="mx-auto block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
@@ -1111,7 +1176,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	}
 
 	// Step 2 — enter email.
-	if (step === "email") {
+	if (step === SIGN_IN_STEPS.email) {
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
@@ -1122,7 +1187,10 @@ export function AuthForm({ mode }: AuthFormProps) {
 				</div>
 
 				<form
-					onSubmit={emailForm.handleSubmit(handleSendCode)}
+					onSubmit={(event) => {
+						event.preventDefault();
+						void handleSendCode();
+					}}
 					className="flex flex-col gap-[9px]"
 				>
 					{errorBanner}
@@ -1144,7 +1212,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 								type="email"
 								placeholder="name@company.com"
 								autoComplete="email"
-								{...emailForm.register("email")}
+								{...form.register("email")}
 								required
 								// Read-only rather than disabled while sending: a disabled field
 								// drops focus, and the value is react-hook-form's either way.
@@ -1176,8 +1244,8 @@ export function AuthForm({ mode }: AuthFormProps) {
 					<button
 						type="button"
 						onClick={() => {
-							setStep("providers");
 							setError(null);
+							showStep(SIGN_IN_STEPS.providers);
 						}}
 						className="mx-auto mt-2 block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
@@ -1192,8 +1260,8 @@ export function AuthForm({ mode }: AuthFormProps) {
 	const layout = arrangeSignInMethods(lastMethod);
 	/** Opens the email step from either email button. */
 	const openEmailStep = () => {
-		setStep("email");
 		setError(null);
+		showStep(SIGN_IN_STEPS.email);
 	};
 	const orDivider = (
 		<div className="flex items-center gap-3.5 py-2">

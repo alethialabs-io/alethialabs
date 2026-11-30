@@ -7,13 +7,19 @@
 //   - a remembered address seeds the email field after hydration, unless `?email=` or anything
 //     typed already filled it.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ params: "", social: vi.fn() }));
+const h = vi.hoisted(() => ({
+	/** The page's query, in the address bar the form's steps read. */
+	set params(value: string) {
+		window.history.replaceState(null, "", value ? `/login?${value}` : "/login");
+	},
+	social: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-	useSearchParams: () => new URLSearchParams(h.params),
+	useSearchParams: () => new URLSearchParams(window.location.search),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/client", () => ({
