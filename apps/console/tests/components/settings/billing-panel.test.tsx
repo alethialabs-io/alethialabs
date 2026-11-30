@@ -46,6 +46,8 @@ vi.mock("@/app/server/actions/checkout", () => ({
 	resumeSubscriptionPlan: resumePlan,
 	openBillingPortal: vi.fn(),
 }));
+// The Talk to sales sheet's send (#8255); the sheet is tested in tests/components/enterprise/.
+vi.mock("@/app/server/actions/enterprise", () => ({ sendContactSalesRequest: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),

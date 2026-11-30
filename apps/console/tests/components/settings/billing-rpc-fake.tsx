@@ -42,6 +42,7 @@ export const reads = {
 	projectAi: read(),
 	projectOverTime: read(),
 	giftCredits: read(),
+	enterprise: read(),
 };
 
 /** Puts every read back to "never answers" (the pending state). */
@@ -63,6 +64,8 @@ const fakeClient = {
 		transactions: (input: unknown) => reads.transactions(input),
 		planHistory: (input: unknown) => reads.planHistory(input),
 		liveAiPrices: (input: unknown) => reads.liveAiPrices(input),
+		// The Enterprise parts (#8255): never answers unless a test says, so the page is the plain one.
+		enterprise: (input: unknown) => reads.enterprise(input),
 	},
 	// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance.
 	gifts: {

@@ -9,7 +9,7 @@ import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
-import { isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
+import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
@@ -23,7 +23,8 @@ import { readSubscription } from "@/lib/billing/subscription-cache";
 import { mapStatus } from "@/lib/billing/sync";
 import { getServiceDb } from "@/lib/db";
 import { giftHistoryEntries, giftHoldsPlan, readCreditFacts } from "@/lib/gifts/plan-history";
-import { type Invoice, member, type OrganizationBilling, organization, type PaddleTransaction } from "@/lib/db/schema";
+import { type Invoice, member, type OrganizationBilling, organization, type PaddleTransaction, user } from "@/lib/db/schema";
+import { type EnterpriseStanding, publicStanding, readEnterpriseStanding } from "@/lib/enterprise-plan/standing";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import {
@@ -606,6 +607,51 @@ function readSalesOpen(): { open: boolean } {
 	return { open: paidSalesOpen() };
 }
 
+/** The Enterprise screens' read (#8255): where the org stands, and who the contact-sales form is from. */
+export interface EnterpriseView {
+	/** Hosted only: a self-managed deployment has no Alethia sales queue. */
+	hosted: boolean;
+	standing: EnterpriseStanding;
+	/** The viewer holds the billing permission (the contract's private facts are theirs). */
+	canManageBilling: boolean;
+	/** The form's prefill and its reply address: the account's own, never typed. */
+	requester: { name: string; email: string; emailVerified: boolean };
+	/** The organization the form is for; null in the personal scope. */
+	orgName: string | null;
+}
+
+/**
+ * The Enterprise card, the contract section and the Talk to sales sheet's read, for the active org.
+ * Any member reads the standing; the order form and admin contact are the billing permission's.
+ */
+async function readEnterpriseView(): Promise<EnterpriseView> {
+	const actor = await currentActor();
+	const hasOrg = actor.orgId !== actor.userId;
+	const hosted = deploymentMode() === "hosted";
+	const db = getServiceDb();
+	const [person] = await db
+		.select({ name: user.name, email: user.email, emailVerified: user.emailVerified })
+		.from(user)
+		.where(eq(user.id, actor.userId))
+		.limit(1);
+	const [org] = hasOrg
+		? await db.select({ name: organization.name }).from(organization).where(eq(organization.id, actor.orgId)).limit(1)
+		: [];
+	const canManageBilling = hasOrg
+		? await authorizeQuiet("manage_billing", { type: "billing" })
+				.then(() => true)
+				.catch(() => false)
+		: false;
+	const standing: EnterpriseStanding = hosted && hasOrg ? await readEnterpriseStanding(actor.orgId) : { kind: "none" };
+	return {
+		hosted,
+		standing: canManageBilling ? standing : publicStanding(standing),
+		canManageBilling,
+		requester: { name: person?.name ?? "", email: person?.email ?? "", emailVerified: person?.emailVerified ?? false },
+		orgName: org?.name ?? null,
+	};
+}
+
 // ── Inputs + router ───────────────────────────────────────────────────────────────────────────────
 
 /** The invoices list's filters, as the page builds them (`normalizeInvoiceQuery`). */
@@ -640,4 +686,5 @@ export const billingRouter = {
 	planHistory: query.handler(() => getPlanHistory()),
 	liveAiPrices: query.handler(() => readLiveAiPrices()),
 	salesOpen: query.handler(() => readSalesOpen()),
+	enterprise: query.handler(() => readEnterpriseView()),
 };

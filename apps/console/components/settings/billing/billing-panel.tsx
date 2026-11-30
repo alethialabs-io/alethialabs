@@ -47,6 +47,13 @@ import { KeepProDialog } from "@/components/gifts/billing/keep-pro-dialog";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import {
+	EnterpriseAlert,
+	EnterprisePlanCard,
+	EnterpriseSection,
+	enterpriseLayout,
+	PilotBasePlanCard,
+} from "@/components/enterprise/enterprise-billing";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { ClockText } from "@/components/settings/usage/clock-text";
 import { SettingsSection } from "@/components/settings/settings-ui";
@@ -244,6 +251,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 		onSuccess: () => void fetchWorkspace(),
 	});
 	const pending = resume.isPending || cancel.isPending;
+	// Enterprise (#8255): where the org stands decides the alert above the plan, what the plan card is,
+	// and the card under it (components/enterprise/enterprise-billing.tsx). Until it loads, or if it
+	// fails, the page is the plain one: the Enterprise parts are additions, never in the way of billing.
+	const enterprise = useQuery(orpc.billing.enterprise.queryOptions({ retry: retryUnlessRefused }));
+	const enterpriseView = enterprise.data;
+	const layout = enterpriseView ? enterpriseLayout(enterpriseView.standing, summary.plan) : null;
 	// CON-L3 (R6 F-03): changing the plan is the billing permission's, the same `manage_billing` the
 	// write asks for. A viewer without it sees the control disabled with the reason, never an
 	// enabled button that the server then refuses.
@@ -298,8 +311,14 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					</Button>
 				}
 			/>
+			{enterpriseView && layout?.alert ? <EnterpriseAlert standing={enterpriseView.standing} /> : null}
 			{/* current plan */}
 			<SettingsSection title="Current plan">
+				{enterpriseView && layout?.planCard === "enterprise" ? (
+					<EnterprisePlanCard standing={enterpriseView.standing} aiRow={<AiPlanRow />} />
+				) : enterpriseView && layout?.planCard === "pilot_base" && enterpriseView.standing.kind === "pilot" ? (
+					<PilotBasePlanCard plan={enterpriseView.standing.returnsTo} aiRow={<AiPlanRow />} />
+				) : (
 				<div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
 					<div className="flex flex-wrap items-start justify-between gap-5 px-6 py-[22px]">
 						<div className="flex flex-col gap-[9px]">
@@ -410,6 +429,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 						</div>
 					</div>
 				</div>
+				)}
 			</SettingsSection>
 
 			{state === "past_due" && (
@@ -423,6 +443,8 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					}
 				/>
 			)}
+
+			{enterpriseView && layout ? <EnterpriseSection layout={layout} view={enterpriseView} /> : null}
 
 			{summary.canManageBilling ? (
 				<>
