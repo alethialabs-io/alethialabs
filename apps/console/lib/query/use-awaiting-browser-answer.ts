@@ -6,9 +6,9 @@
 // sections".
 //
 // A page that streams its sections starts their prefetches with `void` and dehydrates them while
-// they are still pending. When such a prefetch fails, its error crosses the RSC boundary and loses
-// its class on the way: in production TanStack replaces it with `Error("redacted")`, and even in
-// development it arrives as a plain `Error`, never as the read router's typed `ORPCError`. The
+// they are still pending. When such a prefetch fails, its error does not cross the RSC boundary at
+// all: `dehydrateStreamed` sends a marker, and `StreamedHydrationBoundary` settles the query in
+// `Error("redacted")` (`streamed-reads.ts`, #8281), never the read router's typed `ORPCError`. The
 // section cannot tell a refusal from a failure by that error, so it must not render it. It asks
 // once more from the browser instead, where oRPC's client error path keeps the typed refusal, and
 // renders that answer.
