@@ -2,17 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import type { Health } from "../src/probes";
-import {
-	FORCED_REFRESH_MS,
-	decideIncident,
-	shouldWriteSnapshot,
-	snapshotHash,
-	uptimeFraction,
-	type ComponentSummary,
-	type IncidentSummary,
-	type Summary,
-} from "../src/state";
+import { FORCED_REFRESH_MS, type ComponentSummary, type Health, type IncidentSummary, type Summary } from "@repo/status-contract";
+import { decideIncident, shouldWriteSnapshot, snapshotHash, uptimeFraction } from "../src/state";
 
 /** A component in a given health, with a response time that should never matter to the hash. */
 function component(id: string, health: Health, ms = 100, reason: string | null = null): ComponentSummary {

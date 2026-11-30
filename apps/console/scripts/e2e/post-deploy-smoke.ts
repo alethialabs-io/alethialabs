@@ -407,7 +407,7 @@ function browserBuildProbe(ctx: Ctx): BuildIdProbe {
 /**
  * One un-followed GET of a public host. Redirects are NOT followed: a 3xx is reported with its target,
  * because following one is how a probe ends up judging the sign-in page instead of the host it was
- * asked about (packages/status/src/probes.ts documents the instance). No credential is ever sent.
+ * asked about (packages/status-contract/src/probes.ts documents the instance). No credential is ever sent.
  */
 async function fetchHost(url: string): Promise<HostResponse> {
 	const res = await fetch(url, {

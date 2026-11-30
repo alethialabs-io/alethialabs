@@ -6,7 +6,7 @@
 // Each case below is a 200 that must still fail — a landing page where the install script should be,
 // a frozen status snapshot — because a status-code check passes every one of them. The installer
 // signature is also held against the REAL apps/console/public/install.sh and against the status page's
-// own Installer row (packages/status/src/probes.ts), so the smoke and the status page cannot come to
+// own Installer row (@repo/status-contract), so the smoke and the status page cannot come to
 // disagree about what the installer host must serve.
 
 import { readFileSync } from "node:fs";
@@ -22,14 +22,14 @@ import {
 	STATUS_MAX_AGE_MS,
 	type HostResponse,
 } from "../../scripts/e2e/public-hosts-check";
-// Relative imports into another workspace package, deliberately — the same choice as
-// tests/api/health/status-page-monitors.test.ts: this test exists to hold the two sides together.
+// The status page's side, from the contract both sides import: this test exists to hold the two
+// sides together.
 import {
 	assertInstaller as statusPageInstallerRow,
+	FORCED_REFRESH_MS,
 	INSTALLER_MARKERS as STATUS_PAGE_MARKERS,
 	INSTALLER_SHEBANG as STATUS_PAGE_SHEBANG,
-} from "../../../../packages/status/src/probes";
-import { FORCED_REFRESH_MS } from "../../../../packages/status/src/state";
+} from "@repo/status-contract";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INSTALL_SH = readFileSync(join(HERE, "../../public/install.sh"), "utf8");

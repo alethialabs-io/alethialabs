@@ -12,7 +12,7 @@
 // The defect class is unchanged: two sides of one contract, written in two places, that nothing compiles
 // against each other. So this test does not restate either side. It RUNS the real GET handler with the
 // status-probe credential (exactly as the Worker calls it), feeds the real Response into the Worker's
-// REAL assertions (imported from packages/status/src/probes.ts), and checks the verdicts per platform
+// REAL assertions (imported from @repo/status-contract, packages/status-contract/src/probes.ts), and checks the verdicts per platform
 // state. A field renamed on either side, a boolean that becomes a string, a status value one side does
 // not know — each turns a row here red instead of turning the public page wrong.
 //
@@ -21,18 +21,18 @@
 //
 // BOUNDARY — what this does NOT see, on purpose:
 //  - The page rows (Website, Docs, News, Installer) are status-code checks on pages no unit test serves;
-//    packages/status/tests/probes.test.ts pins their strictness (a redirect is down).
+//    packages/status-contract/tests/probes.test.ts pins their strictness (a redirect is down).
 //  - The deep compute is replaced by a fixed document per state; what is real is the route's audience
 //    selection, statusProbeView's projection, httpStatusFor's codes and the Worker's assertions. How a
 //    state is REACHED (DB down, schema missing, OpenFGA down) is health.test.ts's job.
 //
-// IT MUST RE-RUN WHEN ONLY THE WORKER CHANGES. Turbo's default inputs for console#test are the files
-// under apps/console, so apps/console/turbo.json adds packages/status/src/probes.ts to the task's inputs.
+// IT MUST RE-RUN WHEN ONLY THE CONTRACT CHANGES. Turbo's default inputs for console#test are the files
+// under apps/console, so apps/console/turbo.json adds packages/status-contract/src/*.ts to the task's inputs.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeepHealth, HealthStatus } from "@/lib/observability/health";
-// A relative import into another workspace package, deliberately: this test exists to compile the
-// Worker's side of the contract against the route's, and the Worker ships as a bundle, not as a library.
+// The Worker's side of the contract, compiled against the route's. It is its own published package
+// because the Worker is leaving this repository (#7969) and the route is not.
 import {
 	assertAuthorization,
 	assertConsole,
@@ -40,7 +40,7 @@ import {
 	type EndpointResult,
 	NO_CREDENTIAL,
 	type Verdict,
-} from "../../../../../packages/status/src/probes";
+} from "@repo/status-contract";
 
 /** The platform state the mocked deep compute reports. */
 interface World {
