@@ -65,4 +65,10 @@ and sends it in a request body. No route takes a token in its path.
 | `PLATFORM_ADMIN_EMAILS` | The staff members who are `admin`. Unset: nobody is, and every mutation is refused |
 | `CONTACT_SALES_TURNSTILE_SECRET_KEY` | The public form's Turnstile secret. Falls back to `TURNSTILE_SECRET_KEY`. Neither: the form answers 503 |
 | `ENTERPRISE_INTAKE_ORIGINS` | Browser origins allowed to post the public form. Default `https://alethialabs.io`, `https://www.alethialabs.io` |
-| `ENTERPRISE_LEAD_CONFIRM_URL` | The marketing page (https) the confirmation link opens; it POSTs the fragment's token to the confirm route. No default: unset, the intake answers 503 |
+| `ENTERPRISE_LEAD_CONFIRM_URL` | The marketing page (https) the confirmation link opens; it POSTs the fragment's token to the confirm route. No default: unset, the intake answers 503. Production sets it to `https://alethialabs.io/contact/sales/confirm` (`scripts/ci/deploy-console-assemble-env.sh`) |
+| `CONTACT_SALES_TURNSTILE_SITE_KEY` | Read by the marketing app, not here: the site key its form at `/contact/sales` renders the widget with. Falls back to `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
+
+The marketing side (the form at `/contact/sales`, the confirm page at `/contact/sales/confirm`) lives in
+the alethialabs-io/web repo with the rest of the marketing site (#7969). A
+confirmation answers `{ ok: true, alreadyConfirmed, request: { email, company, message } }`; the
+`request` echo lets the page repeat what arrived, and only the holder of the emailed link sees it.
