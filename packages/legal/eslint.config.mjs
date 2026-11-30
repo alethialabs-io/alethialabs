@@ -11,7 +11,19 @@ export default [
 		// change without a version bump that asks every user to re-accept. cookies.tsx carries an unused
 		// CONSENT_LABELS import from when it was sealed, so this one rule is off for those files only.
 		// Remove the override when that page is next re-sealed with the import dropped.
-		files: ["src/pages/*.tsx"],
+		files: [
+			"src/pages/consumer-rights.tsx",
+			"src/pages/cookies.tsx",
+			"src/pages/imprint.tsx",
+			"src/pages/privacy.tsx",
+			"src/pages/terms.tsx",
+		],
 		rules: { "@typescript-eslint/no-unused-vars": "off" },
+	},
+	{
+		// The source offer names the commit the RENDERING site was deployed from. Those variables are
+		// set by that site's deploy, not by any task of this package, so turbo cannot declare them here.
+		files: ["src/pages/source-offer.tsx"],
+		rules: { "turbo/no-undeclared-env-vars": "off" },
 	},
 ];
