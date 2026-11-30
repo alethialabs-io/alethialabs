@@ -14,7 +14,9 @@
 // THE ORGANIZATION. Staff may pre-bind it; otherwise the contact picks one they OWN, and the choice is
 // final (binding refuses an activation already bound). To activate, the contact must still own the org
 // they bound — or, for an org staff bound, be its owner or admin, since staff chose it for them.
-// A pilot is refused for an org that pays a Pro subscription or is already on Enterprise (./plan.ts).
+// A pilot is refused for an org already on Enterprise. On an org that pays a Pro subscription it is
+// allowed (ruling of 2026-11-30): it adds Enterprise for its window beside Pro, and never writes the
+// billing row (./overlay.ts), so Pro billing is untouched and the org is back on Pro when it ends.
 //
 // A CONTRACT records its `enterprise_contract` row (built by @repo/platform/contract, the staff app's
 // own builder) when the contact activates it, and starts at once when its start date has come
@@ -50,6 +52,7 @@ import { ENTERPRISE_PLAN, plusDays } from "./constants";
 import { hasControlCharacter } from "./leads";
 import { activationLinkMatches, parseActivationLink } from "./link";
 import { orderFormBytes } from "./order-forms";
+import { pilotOverlayRunning } from "./overlay";
 import {
 	type ActivationBillingRow,
 	livePlanSubscription,
@@ -58,7 +61,10 @@ import {
 	previousPlanOf,
 	writeEnterprisePlan,
 } from "./plan";
-import { type ActivationLinkState, activationSnapshot, linkState, planEndOf } from "./records";
+import { recordEnterpriseAudit } from "./audit";
+import { type ActivationLinkState, activationSnapshot, linkState, planEndOf, welcomeNoticeRow } from "./records";
+import { sendActivationWelcome } from "./notice-sender";
+import { settleProHandover } from "./pro-handover";
 import { startContractOnTx } from "./start";
 
 /** The person asking, as the caller established them from the browser session; null when signed out. */
@@ -91,7 +97,6 @@ export type ActivationRefusal =
 	| "org_not_bound"
 	| "org_already_bound"
 	| "not_org_owner"
-	| "org_pays_for_pro"
 	| "org_on_enterprise"
 	| "order_form_not_acknowledged"
 	| "vat_invalid";
@@ -317,9 +322,8 @@ export async function ownedOrgsForActivation(
 	);
 }
 
-/** Refuses a pilot for an org whose row a provider subscription owns, or that is on Enterprise already. */
+/** Refuses a pilot for an org that is on Enterprise already. A paid-Pro org may take one (./overlay.ts). */
 function refusePilotOrg(row: ActivationBillingRow | null, now: Date): void {
-	if (livePlanSubscription(row)) throw new Refused("org_pays_for_pro");
 	if (orgPlanLabel(row, now) === "enterprise") throw new Refused("org_on_enterprise");
 }
 
@@ -482,6 +486,11 @@ async function convertRunningPilot(tx: Tx, orgId: string, contract: EnterpriseAc
 		.update(enterpriseActivation)
 		.set({ state: "converted", endedAt: now, updatedAt: now })
 		.where(eq(enterpriseActivation.id, pilot.id));
+	// The contract names the pilot it converted, which is what keeps a pilot on a paid-Pro org running
+	// beside Pro up to the contract's start (./overlay.ts).
+	if (!contract.pilotId) {
+		await tx.update(enterpriseActivation).set({ pilotId: pilot.id, updatedAt: now }).where(eq(enterpriseActivation.id, contract.id));
+	}
 	await tx.insert(enterpriseEvent).values({
 		kind: "pilot_converted",
 		activationId: pilot.id,
@@ -510,10 +519,12 @@ export async function activateContract(
 	if (!pre.ok) return pre;
 	const vat = await vatOutcome(billing.country, billing.vatNumber);
 	if (!vat.ok) return { ok: false, reason: "vat_invalid" };
-	return refusable(() =>
+	const seen: { activationId: string | null } = { activationId: null };
+	const result = await refusable(() =>
 		getServiceDb().transaction(async (tx) => {
 			const { row, who: contact } = contactGate(await activationForToken(tx, token, true), who, now);
 			if (row.kind !== "contract" || !row.termStart || !row.termEnd) throw new Refused("wrong_kind");
+			seen.activationId = row.id;
 			const orgId = row.organizationId;
 			if (!orgId) throw new Refused("org_not_bound");
 			if (!row.orderFormAcknowledgedAt) throw new Refused("order_form_not_acknowledged");
@@ -579,6 +590,19 @@ export async function activateContract(
 				},
 				createdAt: now,
 			});
+			await recordEnterpriseAudit(tx, {
+				actor: contact.email.trim().toLowerCase(),
+				action: "enterprise_contract_activate",
+				orgId,
+				input: {
+					activationId: row.id,
+					activationKind: "contract",
+					plan: "enterprise",
+					seats: row.seats,
+					termStart: row.termStart.toISOString(),
+					termEnd: row.termEnd.toISOString(),
+				},
+			});
 			const start = await startContractOnTx(tx, activated, now);
 			const planEndsAt = planEndOf(activated) ?? row.termEnd;
 			return {
@@ -591,6 +615,30 @@ export async function activateContract(
 			};
 		}),
 	);
+	if (!result.ok || !seen.activationId) return result;
+	return afterActivation(seen.activationId, result, who?.email.trim().toLowerCase() ?? "", now);
+}
+
+/**
+ * After a contract's activation commits: ends the org's Pro at its provider when the start has come
+ * (./pro-handover.ts — a failure leaves the activation in place, in the staff queue), then sends the
+ * welcome when Enterprise is on. Neither can undo the activation; both are retried by the sweep.
+ */
+async function afterActivation(
+	activationId: string,
+	result: Extract<ActivateResult, { ok: true }>,
+	actor: string,
+	now: Date,
+): Promise<ActivateResult> {
+	let answer = result;
+	if (result.waitingOnProHandover) {
+		const settled = await settleProHandover(activationId, actor, now);
+		if (settled.outcome === "ended" && settled.start.started) {
+			answer = { ...result, state: "active", waitingOnProHandover: false };
+		}
+	}
+	if (answer.state === "active") await sendActivationWelcome(activationId);
+	return answer;
 }
 
 /** What starting a pilot answers. */
@@ -598,23 +646,31 @@ export type StartPilotResult =
 	| { ok: true; termStart: string; termEnd: string; planEndsAt: string }
 	| { ok: false; reason: ActivationRefusal };
 
-/** Starts a pilot on its bound org, now, for its length; the org's previous plan is kept to return to. */
+/**
+ * Starts a pilot on its bound org, now, for its length; the org's previous plan is kept to return to.
+ * On an org that pays a Pro subscription, the billing row is left as it is: the pilot's Enterprise is
+ * read beside it while the pilot runs (./overlay.ts), and Pro is what remains when it ends.
+ */
 export async function startPilot(token: string, who: ActivationViewer | null, now: Date = new Date()): Promise<StartPilotResult> {
-	return refusable(() =>
+	const seen: { activationId: string | null } = { activationId: null };
+	const result = await refusable(() =>
 		getServiceDb().transaction(async (tx) => {
 			const { row, who: contact } = contactGate(await activationForToken(tx, token, true), who, now);
 			if (row.kind !== "pilot" || !row.pilotDays) throw new Refused("wrong_kind");
+			seen.activationId = row.id;
 			const orgId = row.organizationId;
 			if (!orgId) throw new Refused("org_not_bound");
 			const userId = contact.userId;
 			if (!mayActivateFor(await roleIn(tx, orgId, userId), row.orgBoundBy)) throw new Refused("not_org_owner");
 			const billingRow = await lockBillingRow(tx, orgId);
 			refusePilotOrg(billingRow, now);
+			if (await pilotOverlayRunning(tx, orgId, now)) throw new Refused("org_on_enterprise");
 
 			const termEnd = plusDays(now, row.pilotDays);
 			const planEndsAt = planEndOf({ kind: "pilot", termEnd });
 			if (!planEndsAt) throw new Error("a pilot's plan end could not be computed");
-			await writeEnterprisePlan(tx, orgId, billingRow, row.seats, planEndsAt);
+			const besidePro = livePlanSubscription(billingRow) !== null;
+			if (!besidePro) await writeEnterprisePlan(tx, orgId, billingRow, row.seats, planEndsAt);
 			const [started] = await tx
 				.update(enterpriseActivation)
 				.set({
@@ -631,7 +687,21 @@ export async function startPilot(token: string, who: ActivationViewer | null, no
 				.returning();
 			if (!started) throw new Error("the pilot could not be started");
 			const snapshot = activationSnapshot(started);
+			await recordEnterpriseAudit(tx, {
+				actor: contact.email.trim().toLowerCase(),
+				action: "enterprise_pilot_start",
+				orgId,
+				input: {
+					activationId: row.id,
+					activationKind: "pilot",
+					plan: "enterprise",
+					seats: row.seats,
+					termStart: now.toISOString(),
+					termEnd: termEnd.toISOString(),
+				},
+			});
 			await tx.insert(enterpriseEvent).values([
+				welcomeNoticeRow(started, planEndsAt, now),
 				{
 					kind: "activation_activated",
 					activationId: row.id,
@@ -663,4 +733,6 @@ export async function startPilot(token: string, who: ActivationViewer | null, no
 			return { ok: true as const, termStart: now.toISOString(), termEnd: termEnd.toISOString(), planEndsAt: planEndsAt.toISOString() };
 		}),
 	);
+	if (result.ok && seen.activationId) await sendActivationWelcome(seen.activationId);
+	return result;
 }

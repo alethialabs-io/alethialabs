@@ -2029,11 +2029,15 @@ export type EnterpriseLeadState = "new" | "pilot" | "contract_sent" | "closed";
 /** What a lead said, as an outbox row carries it so the sender reads no other table. */
 export interface EnterpriseLeadSnapshot {
 	leadId: string;
-	name: string;
+	/** Null for a lead from the public form, which does not ask for it. */
+	name: string | null;
 	company: string;
-	companySize: EnterpriseCompanySizeBand;
+	/** Null for a lead from the public form, which does not ask for it. */
+	companySize: EnterpriseCompanySizeBand | null;
 	need: string;
 	requesterEmail: string;
+	/** Which form it came from (#8227). Absent on rows written before the public form existed: `in_app`. */
+	source?: "in_app" | "marketing";
 }
 
 /** An activation's kind. Mirrors `ENTERPRISE_ACTIVATION_KINDS` (lib/db/schema/enterprise.ts). */
@@ -2072,13 +2076,18 @@ export interface EnterprisePreviousPlan {
 }
 
 /**
- * The org's paid Pro subscription that ends when a contract starts (ruling of 2026-11-28: Pro ends on
- * the start date and its unused time is credited on the first Enterprise invoice). `waiting` from
- * activation until the start; `due` once the start has come and the subscription still has to be ended
- * at the provider (the sales inbox is told, with the credit); `settled` once the org's row no longer
- * holds it live and Enterprise is on. The credit is the unused share of the last paid Pro period, from
- * the start to that period's end, in that period's currency; `amountMinor` is null when no paid period
- * covering the start is mirrored (a Stripe subscription, or a mirror gap) — the days are still recorded.
+ * The org's paid Pro subscription that ends when a contract starts (ruling of 2026-11-28, revised
+ * 2026-11-30: Pro ends AT the contract's start, through the provider's API, and its unused time is
+ * credited on the first Enterprise invoice). `waiting` from activation until the start; `due` once the
+ * start has come and the subscription is being ended at the provider; `settled` once it is ended and
+ * Enterprise is on. The credit is the unused share of the last paid Pro period, from the start to that
+ * period's end, in that period's currency; `amountMinor` is null when no paid period covering the start
+ * is mirrored (a Stripe subscription, or a mirror gap) — the days are still recorded.
+ *
+ * The provider call (#8227): `providerEndedAt` is when the provider accepted the immediate cancellation.
+ * A failed call leaves the handover `due` with `attempts`, `lastAttemptAt` and `lastError`, which is
+ * the staff queue's "Pro still active" item; the org stays on the Pro it pays for until a retry works.
+ * The four are optional because rows written before the provider call existed have none.
  */
 export interface EnterpriseProHandover {
 	provider: "stripe" | "paddle";
@@ -2091,6 +2100,11 @@ export interface EnterpriseProHandover {
 		amountMinor: number | null;
 		currency: string | null;
 	} | null;
+	providerEndedAt?: string | null;
+	attempts?: number;
+	lastAttemptAt?: string | null;
+	/** The provider's error, cut to 500 characters. Never a credential: provider errors carry none. */
+	lastError?: string | null;
 }
 
 /** What an activation outbox row carries, so the sender reads no other table. */
@@ -2115,7 +2129,22 @@ export interface EnterpriseActivationSnapshot {
  * activation's `contactEmail`, with the sales owner in Cc where the notice says so.
  */
 export type EnterpriseEventPayload =
-	| { kind: "lead_created"; requesterUserId: string; companySize: EnterpriseCompanySizeBand }
+	| {
+			kind: "lead_created";
+			/** Null for a lead from the public form, which has no account behind it. */
+			requesterUserId: string | null;
+			companySize: EnterpriseCompanySizeBand | null;
+			source?: "in_app" | "marketing";
+	  }
+	| { kind: "lead_confirmed" }
+	| {
+			kind: "lead_confirmation_notice";
+			audience: "requester";
+			/** The link is rebuilt by the sender from the lead id (lib/enterprise-plan/lead-confirm.ts); it is never stored. */
+			leadId: string;
+			requesterEmail: string;
+			company: string;
+	  }
 	| {
 			kind: "lead_updated";
 			/** Each field is present only when that act changed it. */
@@ -2149,7 +2178,19 @@ export type EnterpriseEventPayload =
 	| ({ kind: "contract_ending_notice"; audience: "admin_contact"; ccSalesOwner: true; leadDays: 60 | 30 | 7; graceEnd: string } & EnterpriseActivationSnapshot)
 	| ({ kind: "contract_ended_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
 	| ({ kind: "contract_lapsed_notice"; audience: "admin_contact"; ccSalesOwner: true; graceEnd: string } & EnterpriseActivationSnapshot)
-	| { kind: "contract_lapsed"; droppedToHobby: boolean };
+	| { kind: "contract_lapsed"; droppedToHobby: boolean }
+	| {
+			kind: "pro_handover_ended";
+			provider: "stripe" | "paddle";
+			subscriptionId: string;
+			credit: EnterpriseProHandover["credit"];
+	  }
+	| { kind: "pro_handover_failed"; provider: "stripe" | "paddle"; subscriptionId: string; attempt: number; error: string }
+	| ({
+			kind: "activation_welcome_notice";
+			audience: "org_owners";
+			planEndsAt: string;
+	  } & EnterpriseActivationSnapshot);
 
 // ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ───────────────────────────────────
 

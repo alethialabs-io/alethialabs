@@ -79,6 +79,21 @@ REQ_CF_ACCESS_TEAM_DOMAIN="$(val CF_ACCESS_TEAM_DOMAIN)"
 REQ_CF_ACCESS_AUD="$(val CF_ACCESS_AUD)"
 [ -n "$REQ_CF_ACCESS_AUD" ] || { echo "::error::CF_ACCESS_AUD is required: the staff app (admin) refuses every request in production without it."; exit 1; }
 unset REQ_DB_PASSWORD REQ_APP_DB_PASSWORD REQ_CRED_ENCRYPTION_KEY REQ_OPENFGA_DB_PASSWORD REQ_STORAGE_ACCESS_KEY_ID REQ_STORAGE_SECRET_ACCESS_KEY REQ_CF_ACCESS_TEAM_DOMAIN REQ_CF_ACCESS_AUD
+# The hosted GitHub App (#7011). Sign-in no longer asks for the OAuth `repo` scope, so without the
+# App no new account can reach a repository. Presence only; no value is printed.
+REQ_GITHUB_APP_ID="$(val GITHUB_APP_ID)"
+[ -n "$REQ_GITHUB_APP_ID" ] || { echo "::error::GITHUB_APP_ID is required: repository access comes from the GitHub App."; exit 1; }
+REQ_GITHUB_APP_SLUG="$(val GITHUB_APP_SLUG)"
+[ -n "$REQ_GITHUB_APP_SLUG" ] || { echo "::error::GITHUB_APP_SLUG is required: repository access comes from the GitHub App."; exit 1; }
+REQ_GITHUB_APP_CLIENT_ID="$(val GITHUB_APP_CLIENT_ID)"
+[ -n "$REQ_GITHUB_APP_CLIENT_ID" ] || { echo "::error::GITHUB_APP_CLIENT_ID is required: repository access comes from the GitHub App."; exit 1; }
+REQ_GITHUB_APP_CLIENT_SECRET="$(val GITHUB_APP_CLIENT_SECRET)"
+[ -n "$REQ_GITHUB_APP_CLIENT_SECRET" ] || { echo "::error::GITHUB_APP_CLIENT_SECRET is required: repository access comes from the GitHub App."; exit 1; }
+REQ_GITHUB_APP_PRIVATE_KEY="$(val GITHUB_APP_PRIVATE_KEY)"
+[ -n "$REQ_GITHUB_APP_PRIVATE_KEY" ] || { echo "::error::GITHUB_APP_PRIVATE_KEY is required: repository access comes from the GitHub App."; exit 1; }
+REQ_GITHUB_APP_WEBHOOK_SECRET="$(val GITHUB_APP_WEBHOOK_SECRET)"
+[ -n "$REQ_GITHUB_APP_WEBHOOK_SECRET" ] || { echo "::error::GITHUB_APP_WEBHOOK_SECRET is required: repository access comes from the GitHub App."; exit 1; }
+unset REQ_GITHUB_APP_ID REQ_GITHUB_APP_SLUG REQ_GITHUB_APP_CLIENT_ID REQ_GITHUB_APP_CLIENT_SECRET REQ_GITHUB_APP_PRIVATE_KEY REQ_GITHUB_APP_WEBHOOK_SECRET
 # The transport, chosen in the VAULT so switching between SES and an SMTP relay is a vault edit and
 # a redeploy, not a PR (infra/email-ses-account/README.md, "Rollback"). Unset means ses: hosted
 # production sends from the alethia-email account. Hosted production accepts only ses and smtp;
@@ -235,6 +250,19 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit ALETHIA_RECEIPT_ANCHOR_KEY
   emit GITHUB_CLIENT_ID
   emit GITHUB_CLIENT_SECRET
+  # The hosted GitHub App, "Alethia Cloud" (apps/console/lib/git/github-app/credentials.ts, #7011).
+  # Repository access comes from its installations, so all six are required (gated above). The
+  # private key is stored with its line breaks written as `\n` and is written that way, on one
+  # line, so the .env stays one KEY=value per line; parseAppPrivateKey turns them back. A key stored
+  # with real line breaks is folded to `\n` here rather than breaking the file.
+  emit GITHUB_APP_ID
+  emit GITHUB_APP_SLUG
+  emit GITHUB_APP_CLIENT_ID
+  emit GITHUB_APP_CLIENT_SECRET
+  GH_APP_KEY="$(val GITHUB_APP_PRIVATE_KEY)"
+  printf 'GITHUB_APP_PRIVATE_KEY=%s\n' "${GH_APP_KEY//$'\n'/\\n}"
+  unset GH_APP_KEY
+  emit GITHUB_APP_WEBHOOK_SECRET
   emit GOOGLE_CLIENT_ID
   emit GOOGLE_CLIENT_SECRET
   # GitLab + Bitbucket go through the genericOAuth plugin; without these the

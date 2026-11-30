@@ -15,7 +15,8 @@ import {
 } from "@/lib/db/schema";
 import type { AiTier } from "@/lib/billing/ai-plan";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
-import { isBillingActive, type OrgPlanStanding, planStanding } from "./plan";
+import { pilotOverlayRunning } from "@/lib/enterprise-plan/overlay";
+import { hasPlanSubscription, isBillingActive, type OrgPlanStanding, planStanding } from "./plan";
 
 /**
  * Returns an org's billing record, or null if it has none (→ implicitly community).
@@ -41,9 +42,18 @@ export async function getOrgBilling(
  * An org's plan and whether it is in force, read from its billing record ({@link planStanding}).
  * This is the billing fact the ee/ plan ladder decides entitlements from, injected into ee/ as
  * `CoreContext.plans.standing`; core itself grants nothing from it. No row → community, not in force.
+ *
+ * A row that holds a provider subscription is also asked whether an Enterprise pilot runs beside it
+ * (#8227, lib/enterprise-plan/overlay.ts): a pilot on a paid-Pro org adds Enterprise for its window and
+ * never writes the row, so while one runs the answer is Enterprise, in force.
  */
-export async function getOrgPlanStanding(orgId: string): Promise<OrgPlanStanding> {
-	return planStanding(await getOrgBilling(orgId));
+export async function getOrgPlanStanding(orgId: string, now: Date = new Date()): Promise<OrgPlanStanding> {
+	const row = await getOrgBilling(orgId);
+	const standing = planStanding(row, now);
+	if (row && hasPlanSubscription(row) && standing.plan !== "enterprise") {
+		if (await pilotOverlayRunning(getServiceDb(), orgId, now)) return { plan: "enterprise", inForce: true };
+	}
+	return standing;
 }
 
 /** Fields the Stripe webhook writes onto an org's billing record. */

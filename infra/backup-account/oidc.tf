@@ -11,16 +11,17 @@
 #                   the ONE launch template in drill.tf, with nothing overridden; reads the drill's
 #                   evidence back; can terminate only an instance that carries the drill's tag.
 #
-# Both trust exactly one subject: repo:<github_repo>:ref:refs/heads/<github_branch> (main). A
-# `schedule` run and a `workflow_dispatch` from main both present it; a run from any other branch,
-# a pull request or a fork does not.
+# Both trust exactly one subject PER REPO in var.github_repos: repo:<repo>:ref:refs/heads/<github_branch>
+# (main). A `schedule` run and a `workflow_dispatch` from main both present it; a run from any other
+# branch, a pull request or a fork does not. #7970 cutover: the public repo and alethialabs-io/ops
+# both, until the second apply drops the public one (backup-status.yml must have moved by then too).
 
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
   # Built from plan-time values so the trust documents render on the first plan;
   # check.github_oidc_provider_arn_matches compares it with the real ARN.
   github_oidc_provider_arn = "arn:aws:iam::${var.backup_account_id}:oidc-provider/${local.github_oidc_host}"
-  github_subject           = "repo:${var.github_repo}:ref:refs/heads/${var.github_branch}"
+  github_subjects          = [for r in var.github_repos : "repo:${r}:ref:refs/heads/${var.github_branch}"]
 
   # Named once so checks.tf can read the run policy's actions while its condition is still unknown.
   launcher_run_actions = ["ec2:RunInstances"]
@@ -48,7 +49,7 @@ data "aws_iam_policy_document" "github_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
-      values   = [local.github_subject]
+      values   = local.github_subjects
     }
   }
 }

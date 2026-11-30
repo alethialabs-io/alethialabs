@@ -73,8 +73,8 @@ describe("the activation link", () => {
 		expect(activationLinkMatches(forged, 1, SECRET)).toBe(false);
 	});
 
-	it("opens under /enterprise/activate", () => {
-		expect(activationLinkPath(activationLinkToken(ID, 1, SECRET))).toMatch(/^\/enterprise\/activate\/[0-9a-f-]+\.[A-Za-z0-9_-]+$/);
+	it("opens /enterprise/activate with the token in the fragment, never the path", () => {
+		expect(activationLinkPath(activationLinkToken(ID, 1, SECRET))).toMatch(/^\/enterprise\/activate#token=[0-9a-f-]+\.[A-Za-z0-9_-]+$/);
 	});
 });
 

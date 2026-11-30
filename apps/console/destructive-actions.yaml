@@ -120,6 +120,9 @@ allow:
   - mutation: cancelPaddleSubscriptionAtPeriodEnd
     surface: apps/console/lib/billing/paddle/provider.ts
     reason: the Paddle adapter's `cancelAtPeriodEnd`, not a control a person clicks. It is reached only through `cancelSubscriptionPlan`, whose plan-card button carries the `billing.subscription.cancel` confirmation
+  - mutation: cancelPaddleSubscriptionNow
+    surface: apps/console/lib/enterprise-plan/pro-handover.ts
+    reason: not a control a person clicks. It ends an org's Pro subscription only when that org's signed Enterprise contract starts (ruling of 2026-11-30, #8227) — the admin contact confirmed the countersigned order form and activated it — and the unused Pro time is credited on the first Enterprise invoice. Retries come from the sweep, or from a platform admin in the staff app
   - mutation: cancelJob
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `cancel_job` tool, not a control a person clicks. It runs as the person under the token's plan scope, and cancelJob applies the same authorization the job page's Cancel does

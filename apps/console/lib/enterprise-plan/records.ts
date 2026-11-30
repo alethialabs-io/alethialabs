@@ -4,7 +4,7 @@
 // How an activation is read (#8081): its staff view, the snapshot an outbox row carries, and the
 // state of its link. Pure, so the views and the windows are tested without a database.
 
-import type { EnterpriseActivation, EnterpriseActivationState } from "@/lib/db/schema/enterprise";
+import type { EnterpriseActivation, EnterpriseActivationState, enterpriseEvent } from "@/lib/db/schema/enterprise";
 import type {
 	EnterpriseActivationSnapshot,
 	EnterpriseBillingDetails,
@@ -48,6 +48,32 @@ export function activationSnapshot(row: EnterpriseActivation): EnterpriseActivat
 	};
 }
 
+/**
+ * The welcome email's outbox row (#8227): to the org's owners, once per activation (the dedupe key names
+ * the activation, so a contract started twice, or a pilot and the contract it converts into, each
+ * welcome once).
+ */
+export function welcomeNoticeRow(row: EnterpriseActivation, planEndsAt: Date, now: Date): typeof enterpriseEvent.$inferInsert {
+	return {
+		kind: "activation_welcome_notice",
+		activationId: row.id,
+		organizationId: row.organizationId,
+		payload: {
+			kind: "activation_welcome_notice",
+			audience: "org_owners",
+			planEndsAt: planEndsAt.toISOString(),
+			...activationSnapshot(row),
+		},
+		dedupeKey: welcomeDedupeKey(row.id),
+		createdAt: now,
+	};
+}
+
+/** The dedupe key of an activation's welcome email. */
+export function welcomeDedupeKey(activationId: string): string {
+	return `activation:${activationId}:welcome`;
+}
+
 /** An activation as staff read it. The link itself is never part of it. */
 export interface StaffActivationView {
 	id: string;
@@ -74,6 +100,11 @@ export interface StaffActivationView {
 	orderFormAcknowledgedAt: string | null;
 	billing: EnterpriseBillingDetails | null;
 	proHandover: EnterpriseProHandover | null;
+	/**
+	 * The staff queue's "Pro still active" item (#8227): the contract's start has come, and the org's Pro
+	 * subscription has not been ended at the provider yet. An admin retries it from the staff API.
+	 */
+	proStillActive: boolean;
 	contractId: string | null;
 	activatedAt: string | null;
 	startedAt: string | null;
@@ -82,6 +113,11 @@ export interface StaffActivationView {
 	revokedByEmail: string | null;
 	createdByEmail: string;
 	createdAt: string;
+}
+
+/** Whether `row` is a "Pro still active" item: a due handover the provider has not ended yet. */
+export function proStillActive(row: Pick<EnterpriseActivation, "kind" | "state" | "proHandover">): boolean {
+	return row.kind === "contract" && row.state === "scheduled" && row.proHandover?.state === "due" && !row.proHandover.providerEndedAt;
 }
 
 /** `d` as ISO, or null. */
@@ -122,6 +158,7 @@ export function toStaffActivationView(row: EnterpriseActivation, now: Date): Sta
 		orderFormAcknowledgedAt: iso(row.orderFormAcknowledgedAt),
 		billing: row.billing,
 		proHandover: row.proHandover,
+		proStillActive: proStillActive(row),
 		contractId: row.contractId,
 		activatedAt: iso(row.activatedAt),
 		startedAt: iso(row.startedAt),

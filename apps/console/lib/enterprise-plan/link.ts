@@ -13,7 +13,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** The parts of a link, as read from the path. */
+/** The parts of a link token. */
 export interface ParsedActivationLink {
 	activationId: string;
 	mac: string;
@@ -26,14 +26,18 @@ function linkMac(activationId: string, generation: number, secret: string): stri
 	return createHmac("sha256", secret).update(`enterprise-activation|${activationId}|${generation}`).digest("base64url");
 }
 
-/** The link token for `activationId` at `generation`, as it goes into the URL. */
+/** The link token for `activationId` at `generation`, as it goes into the link's fragment. */
 export function activationLinkToken(activationId: string, generation: number, secret: string): string {
 	return `${activationId}.${linkMac(activationId, generation, secret)}`;
 }
 
-/** The console path a link token opens. */
+/**
+ * The console address a link token opens: the token rides in the FRAGMENT (#8227), which the browser
+ * never sends to a server, so it is in no access log and no Referer. The page reads it and passes it to
+ * the server in a request body (the server actions, the order-form POST).
+ */
 export function activationLinkPath(token: string): string {
-	return `/enterprise/activate/${encodeURIComponent(token)}`;
+	return `/enterprise/activate#token=${encodeURIComponent(token)}`;
 }
 
 /** Reads a token into its id and MAC; null for anything not shaped like one. */

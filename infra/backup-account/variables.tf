@@ -97,12 +97,22 @@ variable "backup_prefix" {
 # ── GitHub Actions (the freshness monitor and the drill launcher) ───────────────────────────────
 
 variable "github_repo" {
-  description = "owner/repo whose workflows may assume backup-reader and drill-launcher."
+  description = "owner/repo the drill instance clones (anonymously) to run scripts/ops/restore-drill.sh, at github_branch. It must be a PUBLIC repo. It no longer decides who may assume the roles: that is github_repos."
   type        = string
 
   validation {
     condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repo))
     error_message = "github_repo must be owner/repo."
+  }
+}
+
+variable "github_repos" {
+  description = "The repos whose workflows on github_branch may assume backup-reader and drill-launcher, each in the exact form its OIDC `sub` uses (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`): alethialabs-io/ops was created after GitHub's immutable-subject change, so it is keyed by owner and repo IDs."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.github_repos) > 0 && alltrue([for r in var.github_repos : can(regex("^[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", r))])
+    error_message = "github_repos must name at least one repo, each as owner/repo or owner@id/repo@id (no wildcard, no ':')."
   }
 }
 

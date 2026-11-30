@@ -76,6 +76,12 @@ The installer updates the compose files in `/opt/alethia`, adds any new instance
 and keeps every value already there. The `migrate` service applies the new schema before `app`
 starts. Move one minor version at a time.
 
+`migrate` also encrypts any sign-in token of a linked GitHub, GitLab, Bitbucket or Google account
+that an older release stored unencrypted. The console no longer reads an unencrypted token, so this
+step must finish before `app` starts, and it uses `ALETHIA_CRED_ENCRYPTION_KEY` from `.env`. If that
+key is missing, `migrate` stops and says so. Running it again is safe: it changes nothing the second
+time.
+
 ## Check that it worked
 
 ```bash

@@ -245,9 +245,9 @@ run "committed_posture_plans_the_protected_store" {
   assert {
     condition = alltrue([
       for p in [aws_iam_role.reader.assume_role_policy, aws_iam_role.launcher.assume_role_policy] :
-      strcontains(p, "repo:alethialabs-io/alethialabs:ref:refs/heads/main") && strcontains(p, "StringEquals") && !strcontains(p, "StringLike")
+      strcontains(p, "repo:alethialabs-io/alethialabs:ref:refs/heads/main") && strcontains(p, "repo:alethialabs-io@293964056/ops@1477720266:ref:refs/heads/main") && strcontains(p, "StringEquals") && !strcontains(p, "StringLike")
     ])
-    error_message = "both OIDC roles must trust exactly repo:alethialabs-io/alethialabs:ref:refs/heads/main, with StringEquals."
+    error_message = "both OIDC roles must trust exactly the main-branch subject of each repo in github_repos, with StringEquals."
   }
   assert {
     condition     = !strcontains(aws_iam_role_policy.reader.policy, ".age") && !strcontains(aws_iam_role_policy.reader.policy, "s3:PutObject") && strcontains(aws_iam_role_policy.reader.policy, "alethia-prod/latest.json")

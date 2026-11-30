@@ -2187,6 +2187,15 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-no-adhoc-spinner.mjs --self-test
+      # A multi-step form runs on the wizard engine (apps/console/lib/wizard/): the step in the URL,
+      # the values in one react-hook-form. This fails on a component that calls `useForm` and keeps
+      # a step in `useState`, which Back, a refresh and a link cannot see. No allowlist (#6953).
+      - name: No form keeps its step in useState (the wizard standard)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:wizard-standard
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-wizard-standard.mjs --self-test
       # `availability` in packages/core/catalog/catalog.json decides which clouds are offered, and
       # every offer list derives from it. This fails on a NEW hand-written list of three or more
       # cloud slugs, and on a hidden cloud named in marketing, docs, blog, README or console page

@@ -23,7 +23,6 @@ const REFUSAL_STATUS = {
 	term_out_of_order: 400,
 	order_form_not_pdf: 415,
 	org_on_enterprise: 409,
-	org_pays_for_pro: 409,
 } as const;
 
 /**
@@ -35,7 +34,7 @@ const REFUSAL_STATUS = {
  */
 export async function POST(req: Request): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
-	const caller = await enterpriseStaffCaller(req, body);
+	const caller = await enterpriseStaffCaller(req, body, "mutate");
 	if (caller.refused) return caller.refused;
 	const parsed = createActivationInput.safeParse(body);
 	if (!parsed.success) return badRequest(parsed.error.issues, "invalid request body");
@@ -44,9 +43,12 @@ export async function POST(req: Request): Promise<NextResponse> {
 	return fresh({ activation: result.activation }, 201);
 }
 
-/** Lists activations. Query: `kind`, `state`, `leadId`, `organizationId`, `cursor`, `limit`. */
+/**
+ * Lists activations. Query: `kind`, `state`, `leadId`, `organizationId`, `queue` (`pro_still_active`:
+ * contracts whose org's Pro subscription has not been ended yet), `cursor`, `limit`.
+ */
 export async function GET(req: Request): Promise<NextResponse> {
-	const caller = await enterpriseStaffCaller(req);
+	const caller = await enterpriseStaffCaller(req, undefined, "read");
 	if (caller.refused) return caller.refused;
 	const url = new URL(req.url);
 	const q = (k: string) => url.searchParams.get(k) ?? undefined;
@@ -56,6 +58,7 @@ export async function GET(req: Request): Promise<NextResponse> {
 		state: q("state"),
 		leadId: q("leadId"),
 		organizationId: q("organizationId"),
+		queue: q("queue"),
 		cursor: q("cursor"),
 		limit: limit === null ? undefined : Number(limit),
 	});

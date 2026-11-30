@@ -5,8 +5,12 @@
 // "Open PDF" of step 1. The person is the browser session's; lib/enterprise-plan/activate.ts decides
 // whether they are the activation's verified contact. Nobody else gets the bytes, and the answer is
 // never cached.
+//
+// THE TOKEN IS IN THE BODY (#8227): `POST { token }`, never a path segment, so the activation link is
+// not written to access logs or sent on in a Referer. The page fetches the PDF and shows it as a blob.
 
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getOwner } from "@/lib/auth/owner";
 import { deploymentMode } from "@/lib/billing/config";
 import { activationViewer, orderFormForContact } from "@/lib/enterprise-plan/activate";
@@ -21,12 +25,17 @@ function statusFor(reason: string): number {
 	return 404;
 }
 
-/** Answers the PDF, or `{ error }`. */
-export async function GET(_req: Request, { params }: { params: Promise<{ token: string }> }): Promise<NextResponse> {
+/** The body. */
+const orderFormRequest = z.object({ token: z.string().min(1).max(200) });
+
+/** Answers the PDF for `{ token }`, or `{ error }`. */
+export async function POST(req: Request): Promise<NextResponse> {
 	if (deploymentMode() !== "hosted") return NextResponse.json({ error: "not_found" }, { status: 404 });
+	const parsed = orderFormRequest.safeParse(await req.json().catch(() => null));
+	if (!parsed.success) return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } });
 	const userId = await getOwner();
 	const who = userId ? await activationViewer(userId) : null;
-	const result = await orderFormForContact((await params).token, who);
+	const result = await orderFormForContact(parsed.data.token, who);
 	if (!result.ok) {
 		return NextResponse.json({ error: result.reason }, { status: statusFor(result.reason), headers: { "cache-control": "no-store" } });
 	}

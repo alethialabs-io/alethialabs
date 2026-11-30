@@ -214,9 +214,9 @@ describe("emailOTP plugin", () => {
 });
 
 describe("social providers", () => {
-	it("registers github with repo scope and maps the login to username", () => {
+	it("registers github with no extra scope (#7011) and maps the login to username", () => {
 		expect(opts.socialProviders.github.clientId).toBe("gh-id");
-		expect(opts.socialProviders.github.scope).toEqual(["repo"]);
+		expect(opts.socialProviders.github.scope).toBeUndefined();
 		expect(opts.socialProviders.github.mapProfileToUser({ login: "bobikenobi12" })).toEqual({
 			username: "bobikenobi12",
 		});

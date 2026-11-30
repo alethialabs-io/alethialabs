@@ -1,13 +1,14 @@
 {
   "name": "@repo/email",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Transactional email for the Alethia web apps: templates and the send helper.",
   "private": true,
   "exports": {
     "./send": "./src/send.ts",
     "./config": "./src/config.ts",
     "./components/theme": "./src/components/theme.ts",
-    "./components/*": "./src/components/*.tsx"
+    "./components/*": "./src/components/*.tsx",
+    "./templates/*": "./src/templates/*.tsx"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

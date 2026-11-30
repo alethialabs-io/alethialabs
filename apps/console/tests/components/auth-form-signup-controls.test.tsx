@@ -6,18 +6,21 @@
 // from lib/auth/signup-guard/codes.ts, the module the server answers from. The challenge widget is
 // off here (no site key in the runtime env), which is also what every existing form test relies on.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-	search: "email=new@example.com",
+	/** The page's query, in the address bar the form's steps read. */
+	set search(value: string) {
+		window.history.replaceState(null, "", value ? `/signup?${value}` : "/signup");
+	},
 	sendVerificationOtp: vi.fn(),
 	signInEmailOtp: vi.fn(),
 	requestEmailCode: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
-	useSearchParams: () => new URLSearchParams(h.search),
+	useSearchParams: () => new URLSearchParams(window.location.search),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/client", () => ({
@@ -30,6 +33,7 @@ vi.mock("@/app/server/actions/auth", () => ({ requestEmailCode: h.requestEmailCo
 vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 
 import { AuthForm } from "@/components/auth/auth-form";
+import { clearSentCode } from "@/components/auth/sent-code";
 import {
 	CHALLENGE_REFUSED_MESSAGE,
 	SIGNUP_DISPOSABLE_EMAIL,
@@ -45,6 +49,8 @@ const REFUSALS: SignupRefusalCode[] = [SIGNUP_DISPOSABLE_EMAIL, SIGNUP_NETWORK_L
 beforeEach(() => {
 	document.elementFromPoint = () => null;
 	localStorage.clear();
+	sessionStorage.clear();
+	clearSentCode();
 	useAuthPrefsStore.setState({ lastMethod: null, lastEmail: null });
 	h.search = "email=new@example.com";
 	h.requestEmailCode.mockReset();
@@ -54,8 +60,14 @@ beforeEach(() => {
 	h.signInEmailOtp.mockReset();
 });
 
+/** Lets the wizard engine finish booting: it asks the email step's gate before it moves anywhere. */
+async function booted(): Promise<void> {
+	await act(async () => {});
+}
+
 /** Sends the code for the prefilled address and enters a full code. */
 async function enterCode(): Promise<void> {
+	await booted();
 	fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 	await waitFor(() => expect(screen.getByText(/we sent a 6-digit code/i)).toBeTruthy());
 	fireEvent.paste(window, { clipboardData: { getData: () => "123456" } });
@@ -114,6 +126,7 @@ describe("AuthForm — a refused new account (REL-L10)", () => {
 				error: { status: 400, statusText: "", code, message: "plugin text" },
 			});
 			render(<AuthForm mode="signup" />);
+			await booted();
 			fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 			expect((await screen.findByRole("alert")).textContent).toBe(CHALLENGE_REFUSED_MESSAGE);
 		},
