@@ -25,11 +25,13 @@ security model is **defense by guardrail**, and every guardrail is asserted in `
    `roles/container.admin`. **GKE self-admin works through `container.admin`** — no template RBAC
    change is needed (contrast the AWS EKS access-entry gap that blocked managed EKS). So the nightly
    proves exactly what a customer's connection would.
-3. **Dedicated project** — applied into a **throwaway `project_id`**, never a shared/prod project.
-   This is the clean GCP analogue of the "separate account for e2e" decision; combined with the
-   ref-bound trust it caps the blast radius far better than an AWS-shared-account permissions boundary.
+3. **Dedicated project** — applied into `alethia-labs-e2e` (see [The project](#the-project)), a
+   project that holds this stack and the e2e runs and nothing else. Keep it that way: the
+   provisioner's roles are project-wide (`iam.serviceAccountAdmin`/`serviceAccountUser`,
+   `storage.admin`, `secretmanager.admin`, …), so anything else placed in it is within the e2e SA's
+   reach, and its spend would count against this stack's budget.
 4. **Monthly Budget + Pub/Sub** (`e2e-budget.tf`) — a cost kill-signal at 50/80/100 % actual + 100 %
-   forecast of `e2e_monthly_budget_usd` (default \$100), scoped to the dedicated project, publishing
+   forecast of `e2e_monthly_budget_usd` (default \$100), scoped to the e2e project, publishing
    onto a Pub/Sub topic (hang an automated kill-switch off it later).
 
 ## Files (one component per file)
@@ -46,9 +48,29 @@ security model is **defense by guardrail**, and every guardrail is asserted in `
 | `outputs.tf` | `e2e_gcp_wif_provider`, `e2e_gcp_sa_email`, budget topic, project number. |
 | `checks.tf` | Invariant `check` blocks (ref-bound condition, `container.admin` bound, budget cost-capped + project-scoped, region ≠ prod). |
 
+## The project
+
+| | |
+|---|---|
+| Project | `alethia-labs-e2e` (number `966267209884`), organization `borislav-org` |
+| Billing account | `0165DA-17F144-CD91F1` ("Alethia Billing") |
+| State bucket | `alethia-tofu-state-alethia-labs-e2e` (+ `-logs`), created by `bootstrap/` |
+
+Both stacks read these from their **committed** `terraform.tfvars`. The stack moved here on
+2026-11-30, when the founder ruled that every cloud runs in an Alethia-owned account and that the
+e2e stack gets a DEDICATED project of its own; the former e2e project's billing account is closed,
+so nothing can be provisioned there.
+
+**The move starts from fresh state.** The old project's local `terraform.tfstate` (and the
+gitignored `backend_override.tf` beside it, in any checkout that still has them) describe the
+FORMER project. Never plan against it, and never `-migrate-state` it into the new bucket: every
+resource in it would be planned for replacement into the new project, and the destroys would run
+against a project whose billing is closed. Move both files out of the stack directory before the
+first `tofu init` against the new bucket.
+
 ## Remote state
 
-State lives in a **versioned GCS bucket** in the same dedicated e2e project as the identity it
+State lives in a **versioned GCS bucket** in the same e2e project as the identity it
 describes — the GCP analogue of `infra/aws-oidc`'s S3 backend, and for the same reason: what this
 stack owns (a WIF pool and provider, the provisioner SA and its project role bindings, a Pub/Sub
 topic, a **billing budget**) has to be imported back resource by resource if the state is lost, and
@@ -65,26 +87,37 @@ two-phase init. Migration of an existing local state is a maintainer act, writte
 
 ## Enable the GCP nightly (maintainer)
 
-**Real `tofu apply` is maintainer-gated** — agents never apply this (it mints broad IAM). Run it with
-an admin identity into a **dedicated e2e project**:
+**Apply only on the maintainer's instruction, from a plan that was read** — it mints broad IAM. Run
+it as a project owner of the e2e project. The provider and the GCS backend both accept a
+short-lived token in `GOOGLE_OAUTH_ACCESS_TOKEN`, which is what the `gcp-alethia` credential
+profile exports (`pnpm creds gcp-alethia -- <cmd>`; the token lives about an hour, so wrap each
+command). Both stacks' inputs are in their committed `terraform.tfvars` — do not copy the
+`.example` files over them.
 
 ```bash
 # 0. FIRST TIME ONLY — create the state bucket. This stack's state is remote (see "Remote state"),
 #    and a stack cannot keep its state in a bucket it has not created yet.
 cd infra/gcp-e2e/bootstrap
-cp terraform.tfvars.example terraform.tfvars   # project_id must match the parent stack's
 printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf   # FIRST apply only; `-backend=false` cannot plan
-tofu init && tofu plan -out=bootstrap.tfplan && tofu apply bootstrap.tfplan
+tofu init && tofu plan -out=bootstrap.tfplan    # expect 3 to add: the bucket, its -logs sink, the sink's writer
+tofu apply bootstrap.tfplan
 rm backend_override.tf bootstrap.tfplan                    # BEFORE the migrate init, or it stays on local
-cp backend.hcl.example backend.hcl && $EDITOR backend.hcl   # bucket = `tofu output -raw state_bucket`
-tofu init -backend-config=backend.hcl -migrate-state
+cp backend.hcl.example backend.hcl             # bucket = `tofu output -raw state_bucket`
+tofu init -backend-config=backend.hcl -migrate-state     # moves the BOOTSTRAP's own new state in
 
 cd infra/gcp-e2e
-cp terraform.tfvars.example terraform.tfvars   # set project_id + billing_account_id (+ repo/region)
+ls terraform.tfstate* backend_override.tf 2>/dev/null && echo 'OLD PROJECT STATE PRESENT — move it out first'
 cp backend.hcl.example backend.hcl             # same bucket, prefix gcp-e2e
 
-tofu init -backend-config=backend.hcl
-tofu apply    # creates the WIF pool/provider + SA + estate roles + budget in the dedicated project
+# A brand-new project does not have Cloud Resource Manager on, and the provider bills its plan-time
+# read of `data.google_project.this` to THIS project (user_project_override), so the very first plan
+# fails with SERVICE_DISABLED before apis.tf can enable anything. Turn that one API on by hand, once
+# (apis.tf then adopts it, with disable_on_destroy = false):
+gcloud services enable cloudresourcemanager.googleapis.com --project=alethia-labs-e2e
+
+tofu init -backend-config=backend.hcl          # NOT -migrate-state: this stack starts from empty state
+tofu plan -out=tfplan                          # expect 61 to add, 0 to change, 0 to destroy
+tofu apply tfplan    # WIF pools/providers + SAs + estate roles + budget + spend reporter
 
 # Publish the two repo Actions VARIABLES the nightly needs. Set the SA one FIRST: only the
 # provider var is the gate, so setting it first enables the leg and then fails it with an
@@ -92,6 +125,12 @@ tofu apply    # creates the WIF pool/provider + SA + estate roles + budget in th
 gh variable set E2E_GCP_SA_EMAIL     -b "$(tofu output -raw e2e_gcp_sa_email)"
 gh variable set E2E_GCP_WIF_PROVIDER -b "$(tofu output -raw e2e_gcp_wif_provider)"   # the gate — set LAST
 ```
+
+After a move to a new project, every variable that names the project or its number is stale, not
+only those two: `E2E_GCP_EXTERNAL_DNS_SA` (`e2e_gcp_external_dns_sa_email`),
+`E2E_KEYLESS_DB_GCP_APP_SA` (`e2e_gcp_keyless_app_db_sa_email`), `E2E_GCP_BROKER_WIF_AUDIENCE`
+(`e2e_broker_gcp_wif_audience`), and the spend report's `SPEND_GCP_*` set
+(`scripts/spend-report/README.md`, step 4) in every repo that runs it.
 
 The workflow reads exactly `vars.E2E_GCP_SA_EMAIL` and `vars.E2E_GCP_WIF_PROVIDER` (job `env:` and the
 `google-github-actions/auth` step). Full procedure — dispatch, kill-drill, then the gate — is in
@@ -102,9 +141,8 @@ Hetzner `HCLOUD_TOKEN` / AWS `E2E_AWS_ROLE_ARN` gates). `id-token: write` (used 
 OIDC token WIF exchanges) lives only on `e2e-nightly.yml`, which triggers **solely on `schedule` /
 `workflow_dispatch`** — never `pull_request` (program invariant 1).
 
-If budget Pub/Sub notifications don't arrive, grant the Cloud Billing budgets service agent publish
-rights on the topic (the stack sets this for `billing-budgets@system.gserviceaccount.com`; confirm
-the address for your org in the Cloud Billing → Budgets → *Manage notifications* docs).
+If budget Pub/Sub notifications don't arrive, check the publish grant on the topic: the stack sets
+it for `billing-budget-alert@system.gserviceaccount.com` (see the publisher-binding section below).
 
 ## Kick the tyres, then flip cron on
 
@@ -123,16 +161,16 @@ gcloud compute instances  list --filter="labels.alethia_project-id=e2e-<run_id>-
 #    owns that edit) — the gate var already in place means cron picks it up.
 ```
 
-## The budget publisher binding needs ONE import (#1871)
+## The budget publisher binding (#1871)
 
-`google_pubsub_topic_iam_member.e2e_budget_publisher` is real in the cloud and absent from state:
-the Cloud Console's budget UI created it out of band, through a privileged path that does not
-require the principal to pre-exist. An apply without the import COLLIDES rather than converges —
-refresh cannot see a resource that is not in state.
+On a fresh project the apply CREATES `google_pubsub_topic_iam_member.e2e_budget_publisher[0]`; no
+import is needed. The import below is only for a project where the Cloud Console's budget UI
+granted it out of band first (as on the former e2e project) — there the binding is real in the
+cloud and absent from state, and an apply without the import COLLIDES rather than converges.
 
 ```bash
 tofu import 'google_pubsub_topic_iam_member.e2e_budget_publisher[0]' \
-  "projects/${GCP_E2E_PROJECT_ID}/topics/alethia-e2e-nightly-budget-alerts roles/pubsub.publisher serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+  "projects/alethia-labs-e2e/topics/alethia-e2e-nightly-budget-alerts roles/pubsub.publisher serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 ```
 
 The `[0]` is not optional — the resource is `count`-gated on `budget_publisher_binding_enabled`.
@@ -144,7 +182,7 @@ uncreatable. It was unaddressable — that was the wrong name. Verify before imp
 
 ```bash
 gcloud pubsub topics get-iam-policy \
-  projects/${GCP_E2E_PROJECT_ID}/topics/alethia-e2e-nightly-budget-alerts
+  projects/alethia-labs-e2e/topics/alethia-e2e-nightly-budget-alerts
 ```
 
 **Why this matters more than a tidy state file:** gcp has NO pre-apply spend ceiling —
