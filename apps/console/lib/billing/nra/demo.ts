@@ -154,7 +154,7 @@ function demoOperatorInput(): NraInput {
 	const usd = (amount: string, netEur: string) => ({ currency: "USD", amount, eurRate: "0.95000000", netEur });
 	return {
 		version: 2,
-		filer: { vatNumber: "BG208913663", submitter: "0000000000 Примерен Подател" },
+		filer: { vatNumber: "BG208913663", submitter: "0000000000/Примерен Подател" },
 		registration: { basis: "chl100", effectiveDate: "2026-12-01" },
 		vies: {
 			declarant: {

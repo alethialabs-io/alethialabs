@@ -26,11 +26,14 @@ import {
 /** A stand-in renderer: the protocol number as bytes. */
 const stubRender: ProtocolRenderer = async (p) => new TextEncoder().encode(`%PDF-${p.number}`);
 
+/** A submitter that is not a sample name, for the runs that are not demos. Invented. */
+const FILED = { filer: { vatNumber: FILER_VAT, submitter: "0000000000/Иван Иванов" } };
+
 /** The full month: every treatment once. */
 function fullMonth() {
 	return {
 		sales: sales([domesticSale(), euSale(), euCreditNote(), paddleSale()]),
-		input: input([awsPurchase({ amount: "212.40", currency: "USD", eurRate: "0.95000000", netEur: "201.78" }), anthropicPurchase(), bgPurchase(), stripeFee()]),
+		input: input([awsPurchase({ amount: "212.40", currency: "USD", eurRate: "0.95000000", netEur: "201.78" }), anthropicPurchase(), bgPurchase(), stripeFee()], FILED),
 	};
 }
 
@@ -74,7 +77,7 @@ describe("buildNraPackage", () => {
 	});
 
 	it("summarises a nil month: nothing payable, empty journals, no VIES", async () => {
-		const pkg = await buildNraPackage(sales([]), input(), stubRender);
+		const pkg = await buildNraPackage(sales([]), input([], FILED), stubRender);
 		if (!pkg.ok) throw new Error(pkg.problems.join("; "));
 		const summary = new TextDecoder().decode(pkg.files.at(-1)?.data);
 		expect(summary).not.toContain("DEMO");
@@ -85,14 +88,22 @@ describe("buildNraPackage", () => {
 	});
 
 	it("returns a problem, not a file, when text cannot be written in cp-1251", async () => {
-		const pkg = await buildNraPackage(sales([]), input([awsPurchase({ description: "☃ snow service" })]), stubRender);
+		const pkg = await buildNraPackage(sales([]), input([awsPurchase({ description: "☃ snow service" })], FILED), stubRender);
 		expect(pkg).toEqual({ ok: false, problems: [expect.stringContaining("cannot be written in cp-1251")] });
 	});
 
 	it("returns the problems and no files when the month is refused", async () => {
-		const pkg = await buildNraPackage(sales([euSale()]), input([], { vies: undefined }), stubRender);
+		const pkg = await buildNraPackage(sales([euSale()]), input([], { ...FILED, vies: undefined }), stubRender);
 		expect(pkg.ok).toBe(false);
 		expect("files" in pkg).toBe(false);
+	});
+
+	it("refuses a sample submitter outside a demo run, and allows it in one", async () => {
+		const sample = input(); // the fixtures' "0000000000/Примерен Подател"
+		const refused = await buildNraPackage(sales([]), sample, stubRender, { demo: false });
+		expect(refused).toEqual({ ok: false, problems: [expect.stringContaining("is a sample name")] });
+		const demo = await buildNraPackage(sales([]), sample, stubRender, { demo: true });
+		expect(demo.ok).toBe(true);
 	});
 });
 
