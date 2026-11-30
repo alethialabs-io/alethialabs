@@ -12,7 +12,7 @@
 // WHERE EVERY WORD COMES FROM. The email states no legal consequence of its own:
 //
 //   · Every prose sentence is in {@link PAGE_SENTENCES} or {@link SUPPORT_SENTENCE}, copied verbatim
-//     from the sealed Consumer rights page (apps/marketing/app/consumer-rights/page.tsx): the English
+//     from the sealed Consumer rights page (packages/legal/src/pages/consumer-rights.tsx): the English
 //     sentences from its English half, the Bulgarian ones from its Bulgarian section (`#bg`).
 //     tests/lib/email/withdrawal-acknowledgement.test.ts fails if one stops appearing there. The
 //     contracting-party line is that page's "Who you are contracting with" sentence (or its

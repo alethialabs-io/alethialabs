@@ -18,7 +18,7 @@
 //     the sentence explaining the split is the `basis` that function returns.
 //
 // Every other sentence here is either a figure the server returned or a sentence taken from the
-// published Consumer rights page (apps/marketing/app/consumer-rights/page.tsx). Nothing in this
+// published Consumer rights page (packages/legal/src/pages/consumer-rights.tsx). Nothing in this
 // file states a legal consequence of its own — a new claim belongs in the sealed legal text first.
 //
 // NOT HERE, because it is server behaviour: the acknowledgement on a durable medium. The success

@@ -418,9 +418,12 @@ export function checkLegalSet(fs) {
 	const byRoute = new Map(
 		documents.filter((d) => d && typeof d.route === "string").map((d) => [d.route, d]),
 	);
+	// A sealed document's route is rendered from its sealed source (packages/legal/src/pages/, #7969);
+	// every other linked route from its page in the marketing app.
+	const sealedByRoute = new Map([...sealed].map(([source, doc]) => [doc.path, source]));
 	for (const route of shellRoutes) {
 		const entry = byRoute.get(route);
-		const page = `${MARKETING_APP}${route}/page.tsx`;
+		const page = sealedByRoute.get(route) ?? `${MARKETING_APP}${route}/page.tsx`;
 		if (!entry) {
 			report(
 				"unregistered",
