@@ -24,7 +24,14 @@
 //                                 provenance check, the Caddy reload, the served-URL poll), so what
 //                                 the box runs depends on where it stopped. The body says so.
 //   deploy success, smoke failure
-//                               → SMOKE. The body names the smoke's failing assertions.
+//                               → one of three, from what the `rollback` job did (#8213):
+//     nothing rolled back       → SMOKE. The rollback did not run (the smoke died in setup), had no
+//                                 previous tag, or found every service already on the previous image.
+//                                 Production is still on this release; the body says which.
+//     rolled back, re-smoke ok  → ROLLED_BACK: prod on the previous image, serving, NOT this commit.
+//     anything else             → ROLLBACK_FAILED: the rollback failed, its re-run smoke did not
+//                                 pass, or it wrote an outcome this script does not know. Prod down.
+//                                 The body names the failing assertions of BOTH smokes.
 //   deploy success, smoke cancelled | skipped | success
 //                               → DEPLOYED_UNFINISHED: the run was cancelled after the deploy (or the
 //                                 smoke job did not finish). The smoke never went red; for `success`
@@ -41,13 +48,13 @@
 //                                 asserted, a stale image is possible.
 //     anything else              unknown which path ran — said as unknown.
 //
-// The three kinds carry DIFFERENT titles and dedupe separately: a smoke-only red never comments on an
+// The five kinds carry DIFFERENT titles and dedupe separately: a smoke-only red never comments on an
 // open "not receiving new code" issue, nor the reverse. NOT_DEPLOYED keeps the exact title the inline
 // script used, so an issue already open under it keeps being updated rather than duplicated.
 //
 //   node scripts/deploy-failure-report.mjs               # live: reads the env the workflow sets
 //   node scripts/deploy-failure-report.mjs --self-test   # hermetic: fake `gh`, every case
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +74,14 @@ export const TITLE_SMOKE =
 /** The title of a run whose deploy succeeded and that was then cancelled or did not finish its smoke. */
 export const TITLE_DEPLOYED_UNFINISHED =
 	"prod: Deploy Console deployed main, then the run did not finish cleanly";
+
+/** The title of a red smoke after which the rollback restored the previous image and its smoke passed (#8213). */
+export const TITLE_ROLLED_BACK =
+	"prod: the post-deploy smoke failed on main — rolled back, prod on previous image";
+
+/** The title of a red smoke after which the rollback failed, or its re-run smoke did not pass (#8213). */
+export const TITLE_ROLLBACK_FAILED =
+	"prod: the post-deploy smoke failed on main — rollback also failed, prod down";
 
 /** The `needs.<job>.result` values GitHub Actions can produce. */
 const RESULTS = ["success", "failure", "cancelled", "skipped"];
@@ -135,6 +150,67 @@ export function liveConsole(appsBuild, consoleEquivalence) {
 }
 
 /**
+ * What the rollback did after a red smoke (#8213), as one of three verdicts and the sentence that
+ * says why. `none`: nothing was rolled back and production is still on this release (the job did not
+ * run, no previous tag was recorded, or nothing differed). `rolled-back`: the previous image was
+ * restored AND the smoke re-run on it passed. `rollback-failed`: everything else — the job failed, or
+ * it restored but the re-run did not pass, or it wrote an outcome this script does not know. The claim
+ * that needs proof ("production serves again") is the one never made by default.
+ * @param {object} input
+ * @param {string} input.rollbackResult `needs.rollback.result`
+ * @param {string} input.rollbackOutcome `needs.rollback.outputs.outcome`
+ * @param {string} input.rollbackRestored `needs.rollback.outputs.restored` (`KEY=sha …`)
+ * @param {string} input.rollbackSmokeResult `needs.rollback-smoke.result`
+ * @returns {{verdict: "none" | "rolled-back" | "rollback-failed", text: string}}
+ */
+export function rollbackVerdict({ rollbackResult, rollbackOutcome, rollbackRestored, rollbackSmokeResult }) {
+	const restored = rollbackRestored ? `\`${rollbackRestored}\`` : "(the restored tags were not reported)";
+	if (rollbackResult === "skipped") {
+		return {
+			verdict: "none",
+			text: "**No rollback was attempted** (`rollback: skipped`). It runs only when the smoke's checks themselves failed; a smoke " +
+				"that died in its setup says nothing about production. Production is still on this release.",
+		};
+	}
+	if (rollbackResult === "success" && rollbackOutcome === "no-previous") {
+		return {
+			verdict: "none",
+			text: "**No rollback: no image tag was recorded before the swap** (a first deploy, or the box's `.env` could not be read), so " +
+				"there was nothing known-good to return to. Production is still on this release.",
+		};
+	}
+	if (rollbackResult === "success" && rollbackOutcome === "nothing-changed") {
+		return {
+			verdict: "none",
+			text: "**No rollback: every running service already ran the previous image** — a redeploy of the tag that was live, or a " +
+				"retag-only run whose images are identical. Rolling back would have changed nothing. Production is still on this release.",
+		};
+	}
+	if (rollbackResult === "success" && rollbackOutcome === "rolled-back") {
+		if (rollbackSmokeResult === "success") {
+			return {
+				verdict: "rolled-back",
+				text: `**Production was rolled back to the previous image (${restored}), and the smoke re-run against it PASSED.** ` +
+					"Production is serving, but it is NOT running this commit.",
+			};
+		}
+		return {
+			verdict: "rollback-failed",
+			text: `**The rollback restored the previous image (${restored}), but the smoke re-run against it ended \`${rollbackSmokeResult}\`.** ` +
+				(rollbackSmokeResult === "failure"
+					? "The previous image does not serve either, so the defect is not (only) in this release's images. Treat production as down."
+					: "Nothing confirms production serves on the previous image. Treat production as down until a smoke passes."),
+		};
+	}
+	return {
+		verdict: "rollback-failed",
+		text: `**The rollback failed** (\`rollback: ${rollbackResult}\`, outcome ${JSON.stringify(rollbackOutcome)}). Production may be on ` +
+			"this release, on the previous image, or between the two. Treat production as down. The `rollback` job's log names each " +
+			"service's image before and after, and the box keeps the failed release's `.env` as `.env.before-rollback`.",
+	};
+}
+
+/**
  * THE WHOLE DECISION: the issue title and body for one red run. Pure, so every case is testable.
  *
  * @param {object} input
@@ -143,16 +219,34 @@ export function liveConsole(appsBuild, consoleEquivalence) {
  * @param {string} input.appsBuild `needs.changes.outputs.apps_build` — "true" only when the apps
  *   group (console included) was rebuilt in this run
  * @param {string} input.consoleEquivalence `needs.retag-unchanged.outputs.console_equivalence`
+ * @param {string} [input.rollbackResult] `needs.rollback.result` (default `skipped`)
+ * @param {string} [input.rollbackOutcome] `needs.rollback.outputs.outcome`
+ * @param {string} [input.rollbackRestored] `needs.rollback.outputs.restored`
+ * @param {string} [input.rollbackSmokeResult] `needs.rollback-smoke.result` (default `skipped`)
  * @param {string} input.sha the commit the run deployed (`github.sha`)
  * @param {string} input.runUrl
  * @param {{name: string, conclusion: string, errors: string[]}[]} input.failingJobs
- * @returns {{kind: "not-deployed" | "smoke" | "deployed-unfinished", title: string, body: string}}
+ * @returns {{kind: "not-deployed" | "smoke" | "rolled-back" | "rollback-failed" | "deployed-unfinished", title: string, body: string}}
  * @throws on a result value Actions cannot produce — an unread input is not a case to guess at.
  */
-export function composeReport({ deployResult, smokeResult, appsBuild, consoleEquivalence = "", sha, runUrl, failingJobs }) {
+export function composeReport({
+	deployResult,
+	smokeResult,
+	appsBuild,
+	consoleEquivalence = "",
+	rollbackResult = "skipped",
+	rollbackOutcome = "",
+	rollbackRestored = "",
+	rollbackSmokeResult = "skipped",
+	sha,
+	runUrl,
+	failingJobs,
+}) {
 	for (const [k, v] of [
 		["deploy", deployResult],
 		["smoke", smokeResult],
+		["rollback", rollbackResult],
+		["rollback-smoke", rollbackSmokeResult],
 	]) {
 		if (!RESULTS.includes(v)) {
 			throw new Error(
@@ -199,28 +293,48 @@ export function composeReport({ deployResult, smokeResult, appsBuild, consoleEqu
 		const assertions = smokeJob && smokeJob.errors.length > 0
 			? smokeJob.errors.map((e) => `- ${e.replace(/\s+/g, " ").slice(0, 300)}`).join("\n")
 			: "- (the smoke job emitted no error annotations — read its log, and the `post-deploy-smoke` artifact if it uploaded one)";
+		const rb = rollbackVerdict({ rollbackResult, rollbackOutcome, rollbackRestored, rollbackSmokeResult });
+		const reSmokeJob = failingJobs.find((j) => j.name.startsWith("Post-rollback smoke"));
+		const reAssertions = reSmokeJob && reSmokeJob.errors.length > 0
+			? ["", "Failing assertions of the smoke re-run on the previous image:", ...reSmokeJob.errors.map((e) => `- ${e.replace(/\s+/g, " ").slice(0, 300)}`)]
+			: [];
+		const close = {
+			none:
+				"Close this when a `Deploy Console` run on main reaches `smoke: success`. If the failing assertion turns out to be a defect in the smoke " +
+				"rather than in the release, fix the smoke and link the fix here before closing.",
+			"rolled-back":
+				"Close this when a `Deploy Console` run on main reaches `smoke: success`: the fix for what the smoke caught ships as a new commit, and " +
+				"production stays on the previous image until then. The rollback restored image tags only — the migrations this deploy ran stay " +
+				"applied, and the box's checkout (compose files, Caddyfile) stays at this commit.",
+			"rollback-failed":
+				"Restore service first. Close this when a `Deploy Console` run on main reaches `smoke: success`.",
+		}[rb.verdict];
 		const body = [
 			"`Deploy Console` was deployed from `main` at commit:",
 			sha,
 			"",
-			live,
+			// What production runs: this release when nothing was rolled back; otherwise the rollback's own verdict.
+			rb.verdict === "none" ? live : rb.text,
 			"",
 			"What failed is the post-deploy smoke (`smoke: failure`), which runs after the deploy and checks the public URL from the outside. " +
 				"`deploy` had already seen the public URL answer 2xx/3xx; the smoke asks more than that, so a red smoke means something about what " +
-				"the public URL serves now is wrong.",
+				"the public URL served after the deploy was wrong.",
+			...(rb.verdict === "none" ? ["", rb.text] : []),
 			"",
 			"Failing smoke assertions:",
 			assertions,
+			...reAssertions,
 			"",
 			"Failing jobs:",
 			jobs,
 			"",
 			`Run: ${runUrl}`,
 			"",
-			"Close this when a `Deploy Console` run on main reaches `smoke: success`. If the failing assertion turns out to be a defect in the smoke " +
-				"rather than in the release, fix the smoke and link the fix here before closing.",
+			close,
 			"",
 		].join("\n");
+		if (rb.verdict === "rolled-back") return { kind: "rolled-back", title: TITLE_ROLLED_BACK, body };
+		if (rb.verdict === "rollback-failed") return { kind: "rollback-failed", title: TITLE_ROLLBACK_FAILED, body };
 		return { kind: "smoke", title: TITLE_SMOKE, body };
 	}
 
@@ -341,6 +455,12 @@ function live() {
 		appsBuild: process.env.APPS_BUILD ?? "",
 		// Empty when retag-unchanged was skipped; liveConsole says "unknown" rather than guessing.
 		consoleEquivalence: process.env.CONSOLE_EQUIVALENCE ?? "",
+		rollbackResult: need("ROLLBACK_RESULT"),
+		// Empty when the rollback job did not run, or failed before writing it; rollbackVerdict reads
+		// anything it does not know as a failed rollback.
+		rollbackOutcome: process.env.ROLLBACK_OUTCOME ?? "",
+		rollbackRestored: process.env.ROLLBACK_RESTORED ?? "",
+		rollbackSmokeResult: need("ROLLBACK_SMOKE_RESULT"),
 		sha: need("SHA"),
 		runUrl: need("RUN_URL"),
 		failingJobs: failingJobs(gh, repo, need("RUN_ID")),
@@ -399,7 +519,7 @@ export function wiringProblems(text) {
 		}
 	}
 	const needs = (needsText.match(/\[([^\]]*)\]/)?.[1] ?? "").split(",").map((s) => s.trim());
-	for (const j of ["changes", "retag-unchanged", "deploy", "smoke"]) {
+	for (const j of ["changes", "retag-unchanged", "deploy", "smoke", "rollback", "rollback-smoke"]) {
 		if (!needs.includes(j)) problems.push(`report-failure does not directly need \`${j}\`, so needs.${j}.result is empty`);
 	}
 	if (!/^    if: \$\{\{ \(failure\(\) \|\| cancelled\(\)\) && github\.ref == 'refs\/heads\/main' \}\}$/m.test(src)) {
@@ -410,6 +530,10 @@ export function wiringProblems(text) {
 		"SMOKE_RESULT: ${{ needs.smoke.result }}",
 		"APPS_BUILD: ${{ needs.changes.outputs.apps_build }}",
 		"CONSOLE_EQUIVALENCE: ${{ needs.retag-unchanged.outputs.console_equivalence }}",
+		"ROLLBACK_RESULT: ${{ needs.rollback.result }}",
+		"ROLLBACK_OUTCOME: ${{ needs.rollback.outputs.outcome }}",
+		"ROLLBACK_RESTORED: ${{ needs.rollback.outputs.restored }}",
+		"ROLLBACK_SMOKE_RESULT: ${{ needs.rollback-smoke.result }}",
 		"run: node scripts/deploy-failure-report.mjs",
 	]) {
 		if (!src.includes(want)) problems.push(`report-failure is missing \`${want}\``);
@@ -423,6 +547,29 @@ export function wiringProblems(text) {
 	}
 	if (!jobLines(text, "retag-unchanged").includes("      console_equivalence: ${{ steps.retag.outputs.console_equivalence }}")) {
 		problems.push("`retag-unchanged` no longer exports `console_equivalence` from step `retag` — the alert's retag wording reads it");
+	}
+	// The rollback's halves (#8213): it fires on the smoke's CHECKS failing (not its setup), reads the
+	// tags `deploy` recorded, runs the script whose outcome this file reads, and its smoke is found by
+	// name like the first one.
+	const rollback = jobLines(text, "rollback").join("\n");
+	if (!jobLines(text, "smoke").includes("      checks: ${{ steps.smoke.outcome }}")) {
+		problems.push("`smoke` no longer exports `checks: ${{ steps.smoke.outcome }}` — the rollback fires on it");
+	}
+	if (!rollback.includes("    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.smoke.outputs.checks == 'failure' && github.ref == 'refs/heads/main' }}")) {
+		problems.push("`rollback`'s `if:` no longer fires on a green deploy whose smoke checks failed, on main");
+	}
+	for (const want of [
+		"PREVIOUS_IMAGE_TAG: ${{ needs.deploy.outputs.previous_image_tag }}",
+		"outcome: ${{ steps.rollback.outputs.outcome }}",
+		"run: bash scripts/ci/deploy-console-rollback.sh",
+	]) {
+		if (!rollback.includes(want)) problems.push(`\`rollback\` is missing \`${want}\``);
+	}
+	if (!jobLines(text, "deploy").includes("      previous_image_tag: ${{ steps.assemble.outputs.previous_image_tag }}")) {
+		problems.push("`deploy` no longer exports `previous_image_tag` — the rollback has nothing to restore");
+	}
+	if (!/^  rollback-smoke:\n    name: Post-rollback smoke/m.test(text)) {
+		problems.push("the `rollback-smoke` job's `name:` no longer starts with `Post-rollback smoke`, which is how composeReport finds its assertions");
 	}
 	// composeReport finds the smoke's assertions by this job-name prefix.
 	if (!/^  smoke:\n    name: Post-deploy smoke/m.test(text)) {
@@ -505,8 +652,56 @@ function selfTest() {
 		ok(`deploy ${r} is NOT_DEPLOYED`, ran.kind === "not-deployed" && ran.title === TITLE_NOT_DEPLOYED);
 		ok(`...and does not claim production is untouched (deploy can fail after compose up)`, !/did NOT receive/.test(ran.body) && ran.body.includes(`ended \`${r}\``), ran.body);
 	}
-	const titles = [TITLE_NOT_DEPLOYED, TITLE_SMOKE, TITLE_DEPLOYED_UNFINISHED];
-	ok("the three kinds have different titles", new Set(titles).size === 3);
+	// ── the rollback after a red smoke (#8213) ────────────────────────────────────────────────────
+	const OLD = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+	const red = { ...base, deployResult: "success", smokeResult: "failure", appsBuild: "true" };
+	const reSmokeJob = {
+		name: "Post-rollback smoke (the public URL, on the previous image)",
+		conclusion: "failure",
+		errors: ["home: / answered 500"],
+	};
+	const back = composeReport({ ...red, rollbackResult: "success", rollbackOutcome: "rolled-back", rollbackRestored: `ALETHIA_IMAGE_TAG=${OLD}`, rollbackSmokeResult: "success", failingJobs: [smokeJob] });
+	ok("rolled back + re-smoke green is ROLLED_BACK, under its own title", back.kind === "rolled-back" && back.title === TITLE_ROLLED_BACK, back.title);
+	ok("...names the restored tag and says prod is NOT on this commit", back.body.includes(OLD) && /NOT running this commit/.test(back.body) && !NO_THIS_COMMIT.test(back.body), back.body);
+	ok("...still names the release's failing assertion, and closes on `smoke: success`", back.body.includes(smokeJob.errors[0]) && /reaches `smoke: success`/.test(back.body));
+	ok("...and says migrations and the checkout are NOT rolled back", /migrations this deploy ran stay applied/.test(back.body) && /checkout/.test(back.body));
+
+	for (const reSmoke of ["failure", "cancelled", "skipped"]) {
+		const half = composeReport({ ...red, rollbackResult: "success", rollbackOutcome: "rolled-back", rollbackRestored: `ALETHIA_IMAGE_TAG=${OLD}`, rollbackSmokeResult: reSmoke, failingJobs: [smokeJob, reSmokeJob] });
+		ok(`rolled back but re-smoke ${reSmoke} is ROLLBACK_FAILED, never "rolled back"`, half.kind === "rollback-failed" && half.title === TITLE_ROLLBACK_FAILED && !/PASSED/.test(half.body), half.body);
+		ok("...says to treat production as down, and makes no \"IS running this commit\" claim", /Treat production as down/.test(half.body) && !NO_THIS_COMMIT.test(half.body), half.body);
+	}
+	const bothRed = composeReport({ ...red, rollbackResult: "success", rollbackOutcome: "rolled-back", rollbackRestored: `ALETHIA_IMAGE_TAG=${OLD}`, rollbackSmokeResult: "failure", failingJobs: [smokeJob, reSmokeJob] });
+	ok("...and quotes the failing assertions of BOTH smokes", bothRed.body.includes(smokeJob.errors[0]) && bothRed.body.includes(reSmokeJob.errors[0]), bothRed.body);
+
+	for (const [rollbackResult, rollbackOutcome] of [["failure", "failed"], ["failure", ""], ["cancelled", ""], ["success", ""], ["success", "garbage"]]) {
+		const failedRb = composeReport({ ...red, rollbackResult, rollbackOutcome, rollbackSmokeResult: "skipped", failingJobs: [smokeJob] });
+		ok(`rollback ${rollbackResult} / outcome ${JSON.stringify(rollbackOutcome)} is ROLLBACK_FAILED`, failedRb.kind === "rollback-failed" && failedRb.title === TITLE_ROLLBACK_FAILED && /The rollback failed/.test(failedRb.body) && !NO_THIS_COMMIT.test(failedRb.body), failedRb.body);
+	}
+
+	for (const [rollbackResult, rollbackOutcome, says] of [
+		["skipped", "", /No rollback was attempted/],
+		["success", "no-previous", /no image tag was recorded before the swap/],
+		["success", "nothing-changed", /already ran the previous image/],
+	]) {
+		const none = composeReport({ ...red, rollbackResult, rollbackOutcome, rollbackSmokeResult: "skipped", failingJobs: [smokeJob] });
+		ok(`rollback ${rollbackResult} / ${rollbackOutcome || "(none)"} keeps the SMOKE title and says why nothing was rolled back`, none.kind === "smoke" && none.title === TITLE_SMOKE && says.test(none.body) && /still on this release/.test(none.body), none.body);
+		ok("...and still says production IS running this commit (it was rebuilt and nothing moved it)", /production IS running this commit/.test(none.body));
+	}
+	let threwRb = false;
+	try {
+		composeReport({ ...red, rollbackResult: "", failingJobs: [] });
+	} catch {
+		threwRb = true;
+	}
+	ok("an empty needs.rollback.result is refused, not guessed at", threwRb);
+
+	// The rollback script's own case table (stub docker, every edge) — run here so CI exercises it.
+	const rb = spawnSync("bash", [join(ROOT, "scripts/ci/deploy-console-rollback.sh"), "--self-test"], { encoding: "utf8" });
+	ok("scripts/ci/deploy-console-rollback.sh --self-test passes", rb.status === 0, `${rb.stdout}${rb.stderr}`.trim().split("\n").filter((l) => /FAIL|failed|error/i.test(l)).join("\n       "));
+
+	const titles = [TITLE_NOT_DEPLOYED, TITLE_SMOKE, TITLE_DEPLOYED_UNFINISHED, TITLE_ROLLED_BACK, TITLE_ROLLBACK_FAILED];
+	ok("the five kinds have different titles", new Set(titles).size === 5);
 	ok("no title contains another (the search is a phrase match)", titles.every((t) => titles.every((u) => t === u || !t.includes(u))));
 
 	let threw = false;
@@ -570,7 +765,7 @@ function selfTest() {
 	const problems = wiringProblems(live);
 	ok(`${WORKFLOW} wires report-failure to this script with both results`, problems.length === 0, problems.join("\n       "));
 	// Mutation controls: the wiring check must go red on each way the wiring can break.
-	ok("control: dropping `smoke` from needs is caught", wiringProblems(live.replace(/retag-unchanged, deploy, smoke\]/, "retag-unchanged, deploy]")).some((p) => /directly need `smoke`/.test(p)));
+	ok("control: dropping `smoke` from needs is caught", wiringProblems(live.replace(/retag-unchanged, deploy, smoke, rollback/, "retag-unchanged, deploy, rollback")).some((p) => /directly need `smoke`/.test(p)));
 	ok("control: dropping CONSOLE_EQUIVALENCE is caught", wiringProblems(live.replace("CONSOLE_EQUIVALENCE: ${{ needs.retag-unchanged.outputs.console_equivalence }}", "")).some((p) => /CONSOLE_EQUIVALENCE/.test(p)));
 	ok("control: pointing deploy's APPS_BUILT at another output is caught", wiringProblems(live.replace("      APPS_BUILT: ${{ needs.changes.outputs.apps_build }}", "      APPS_BUILT: ${{ needs.changes.outputs.apps }}")).some((p) => /APPS_BUILT/.test(p)));
 	ok("control: dropping retag-unchanged's console_equivalence output is caught", wiringProblems(live.replace("      console_equivalence: ${{ steps.retag.outputs.console_equivalence }}", "")).some((p) => /console_equivalence/.test(p)));
@@ -578,6 +773,10 @@ function selfTest() {
 	ok("control: dropping DEPLOY_RESULT is caught", wiringProblems(live.replace("DEPLOY_RESULT: ${{ needs.deploy.result }}", "")).some((p) => /DEPLOY_RESULT/.test(p)));
 	ok("control: an `always()` condition is caught", wiringProblems(live.replace("(failure() || cancelled()) && github.ref == 'refs/heads/main'", "always() && github.ref == 'refs/heads/main'")).some((p) => /`if:`/.test(p)));
 	ok("control: a missing job is caught", wiringProblems("jobs:\n  deploy:\n").length === 1);
+	ok("control: dropping rollback-smoke from needs is caught", wiringProblems(live.replace(/smoke, rollback, rollback-smoke\]/, "smoke, rollback]")).some((p) => /directly need `rollback-smoke`/.test(p)));
+	ok("control: a rollback that fires on the smoke JOB's result is caught", wiringProblems(live.replace("needs.smoke.outputs.checks == 'failure'", "needs.smoke.result == 'failure'")).some((p) => /`rollback`'s `if:`/.test(p)));
+	ok("control: dropping deploy's previous_image_tag output is caught", wiringProblems(live.replace("      previous_image_tag: ${{ steps.assemble.outputs.previous_image_tag }}", "")).some((p) => /previous_image_tag/.test(p)));
+	ok("control: dropping ROLLBACK_SMOKE_RESULT is caught", wiringProblems(live.replace("ROLLBACK_SMOKE_RESULT: ${{ needs.rollback-smoke.result }}", "")).some((p) => /ROLLBACK_SMOKE_RESULT/.test(p)));
 
 	if (failed > 0) {
 		console.error(`\nself-test: ${failed} check(s) failed`);
