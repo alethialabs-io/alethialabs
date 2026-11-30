@@ -100,6 +100,20 @@ function fakeDb() {
 }
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb() }));
 
+/** The design file bundles the object store holds, by key (#6877). */
+const storedBundles = new Map<string, Uint8Array>();
+vi.mock("@/lib/storage", () => ({
+	storage: {
+		get: (_bucket: string, key: string) => Promise.resolve(storedBundles.get(key) ?? null),
+		put: () => Promise.resolve(),
+		del: () => Promise.resolve(),
+	},
+}));
+const recordJobFailed = vi.fn();
+vi.mock("@/lib/jobs/job-failed", () => ({
+	recordJobFailed: (...args: unknown[]) => recordJobFailed(...args),
+}));
+
 /** The connector-referencing snapshot a DEPLOY wrote and a MINT_KUBECONFIG reuses. */
 const SNAPSHOT = {
 	provider: "hetzner",
@@ -108,7 +122,7 @@ const SNAPSHOT = {
 };
 
 /** Seeds the claimed job (of `jobType`), its Hetzner identity and the two connector credentials. */
-function seed(jobType: string, jobOrgId: string | null = "org-1") {
+function seed(jobType: string, jobOrgId: string | null = "org-1", snapshot: unknown = SNAPSHOT) {
 	rowsByTable = new Map<unknown, unknown[]>([
 		[runners, [{ cloud_identity_id: null }]],
 		[
@@ -121,7 +135,7 @@ function seed(jobType: string, jobOrgId: string | null = "org-1") {
 					user_id: "user-1",
 					org_id: jobOrgId,
 					cloud_identity_id: "ci-1",
-					config_snapshot: SNAPSHOT,
+					config_snapshot: snapshot,
 					config_snapshot_sig: null,
 					traceparent: null,
 					created_at: new Date(),
@@ -332,5 +346,63 @@ describe("CLAIM_GRANTS", () => {
 		expect(claimGrantFor("SOME_FUTURE_JOB")).toEqual(NO_GRANT);
 		expect(claimGrantFor("")).toEqual(NO_GRANT);
 		expect(claimGrantFor("constructor")).toEqual(NO_GRANT);
+	});
+});
+
+describe("POST /api/jobs/claim — DESIGN_FILE (#6877)", () => {
+	/** Claims a DESIGN_FILE job whose snapshot is `snapshot`; returns the response. */
+	async function claimDesignFile(snapshot: unknown) {
+		seed("DESIGN_FILE", "org-1", snapshot);
+		const { POST } = await import("@/app/api/jobs/claim/route");
+		return POST(new Request("https://console.local/api/jobs/claim", { method: "POST" }));
+	}
+
+	const bundleBytes = new TextEncoder().encode('{"inputs":{"project_id":"p1"}}');
+	const bundledSnapshot = {
+		design_file: {
+			version: 1,
+			mode: "render",
+			project_id: "p1",
+			bundle: { ref: "bundles/abc.json", sha256: "abc", size: bundleBytes.byteLength },
+		},
+	};
+
+	it("hands it no cloud identity, no connector credential and, inline, no bundle", async () => {
+		const res = await claimDesignFile({ design_file: { version: 1, mode: "render", project_id: "p1", payload: {} } });
+		expect(res.status).toBe(200);
+		const text = await res.text();
+		const body = ClaimBody.parse(JSON.parse(text));
+		expect(body.cloud_identity).toBeNull();
+		expect(body.connector_credentials).toEqual([]);
+		expect(text).not.toContain("design_file_bundle");
+		expect(tablesRead).not.toContain(cloudIdentities);
+		expect(tablesRead).not.toContain(connectorCredentials);
+	});
+
+	it("hands it the bundle its snapshot references, base64", async () => {
+		storedBundles.set("bundles/abc.json", bundleBytes);
+		const res = await claimDesignFile(bundledSnapshot);
+		expect(res.status).toBe(200);
+		const body = z.object({ design_file_bundle: z.string() }).parse(await res.json());
+		expect(Buffer.from(body.design_file_bundle, "base64").toString("utf8")).toBe(
+			'{"inputs":{"project_id":"p1"}}',
+		);
+	});
+
+	it("fails the job when the store does not hold the bundle", async () => {
+		storedBundles.clear();
+		const res = await claimDesignFile(bundledSnapshot);
+		expect(res.status).toBe(409);
+		expect(recordJobFailed).toHaveBeenCalledOnce();
+	});
+
+	it("is the only job type granted a design file bundle", () => {
+		const granted = provisionJobType.enumValues.filter((t) => claimGrantFor(t).designFileBundle);
+		expect(granted).toEqual(["DESIGN_FILE"]);
+		expect(claimGrantFor("DESIGN_FILE")).toMatchObject({
+			cloudIdentity: false,
+			objectStorageKeys: false,
+			connectorCredentials: false,
+		});
 	});
 });
