@@ -116,7 +116,7 @@ async function issuedFor(providerInvoiceId: string): Promise<(InvoiceDocument & 
 /** One sweep pass: the фактури it retried, and the operator pages it raised. */
 async function sweep(now: Date): Promise<SweepResult> {
 	const report = await runFacturaSweep(now);
-	return { retried: report.retried, paged: report.alerted };
+	return { retried: report.retried, paged: report.alerted + report.viesInvalid };
 }
 
 /** The in-tree фактура module as an `InvoiceDocumentPort`. */
