@@ -223,7 +223,7 @@ function BlockFixAction({
 						disabled={review.operationsPending}
 						onClick={review.applyOperations}
 					>
-						{review.operationsPending ? "Applying…" : "Apply now"}
+						{review.operationsPending ? "Deploying…" : "Deploy now"}
 					</Button>
 				</>
 			);

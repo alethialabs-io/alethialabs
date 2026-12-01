@@ -40,7 +40,7 @@ export const SCOPE_LEVEL: Record<string, string> = {
 	org: "Org-wide",
 	project: "Project",
 	runner: "Runner",
-	cloud_identity: "Cloud identity",
+	cloud_identity: "Cloud account",
 };
 
 /** The effect facet's options. */
@@ -59,7 +59,7 @@ export function reachLabel(resourceType: string): string {
 		case "runner":
 			return "This runner";
 		case "cloud_identity":
-			return "This identity";
+			return "This cloud account";
 		default:
 			return "—";
 	}

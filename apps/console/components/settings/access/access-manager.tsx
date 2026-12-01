@@ -95,7 +95,7 @@ const SCOPE_OPTIONS = [
   { value: "org", label: "Entire organization" },
   { value: "project", label: "A Project" },
   { value: "runner", label: "A runner" },
-  { value: "cloud_identity", label: "A cloud identity" },
+  { value: "cloud_identity", label: "A cloud account" },
 ];
 
 /**

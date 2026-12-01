@@ -54,7 +54,7 @@ export const FEATURE_UPSELLS: Record<GatedFeature, FeatureUpsellMeta> = {
 		icon: KeyRound,
 		title: "Fine-grained access",
 		blurb:
-			"Grant scoped access to projects, runners and cloud identities with custom roles — least privilege by default.",
+			"Grant scoped access to projects, runners and cloud accounts with custom roles — least privilege by default.",
 		learnMoreHref: "/docs/guides/access/access-portal",
 	},
 	roles: {

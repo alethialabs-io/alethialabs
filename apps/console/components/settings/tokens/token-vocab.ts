@@ -12,7 +12,7 @@ import type { StatusTier } from "@repo/ui/status-badge";
 /** Each scope's name and the sentence under its checkbox, in the order the sheet lists them. */
 export const SCOPE_TEXT: Record<AgentScope, { label: string; description: string }> = {
 	read: { label: "Read", description: "See projects, environments, jobs and logs." },
-	design: { label: "Design", description: "Change infrastructure designs. Nothing is created in your cloud." },
+	design: { label: "Design", description: "Change projects. Nothing is created in your cloud." },
 	plan: { label: "Plan", description: "Run plans and repository scans." },
 	apply: { label: "Deploy", description: "Ask to deploy. A person approves, unless you choose environments below." },
 	destroy: { label: "Destroy", description: "Ask to destroy. A person always approves." },

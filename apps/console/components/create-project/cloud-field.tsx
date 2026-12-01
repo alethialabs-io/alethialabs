@@ -153,7 +153,7 @@ export function CloudField({
 						{broken[0]
 							? `${accountText(broken[0])} could not be verified.`
 							: `No ${name} account connected.`}{" "}
-						{accountRequired ? "" : "You can create the project now and connect one on the canvas."}
+						{accountRequired ? "" : "You can create the project now and connect one in Architecture."}
 					</p>
 					{connect ? (
 						<DisabledReason reason={connectReason}>

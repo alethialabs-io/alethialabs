@@ -156,11 +156,11 @@ test.describe("Onboarding negatives — create-org sheet", () => {
 		await owner.page.getByRole("button", { name: /switch organization/i }).click();
 		await owner.page.getByRole("button", { name: /create organization/i }).click();
 		await expect(
-			owner.page.getByRole("heading", { level: 1, name: /create a team/i }),
+			owner.page.getByRole("heading", { level: 1, name: /create an organization/i }),
 		).toBeVisible();
 		// Leave the name blank and submit the name step.
 		await owner.page.getByRole("button", { name: /^continue$/i }).click();
-		await expect(owner.page.getByText(/give your team a name/i)).toBeVisible({ timeout: 15_000 });
+		await expect(owner.page.getByText(/give your organization a name/i)).toBeVisible({ timeout: 15_000 });
 	});
 });
 

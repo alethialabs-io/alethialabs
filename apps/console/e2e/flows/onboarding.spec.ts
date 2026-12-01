@@ -127,7 +127,7 @@ function isNewProjectScreen(url: URL): boolean {
  */
 async function throughToNewProject(page: Page, timeoutMs: number): Promise<void> {
 	await page.waitForURL((url) => isNewProjectScreen(url), { timeout: timeoutMs });
-	await expect(page.getByRole("heading", { name: /provision the future/i })).toBeVisible({
+	await expect(page.getByRole("heading", { name: /deploy the future/i })).toBeVisible({
 		timeout: timeoutMs,
 	});
 	await expect(page).not.toHaveURL(/\/accept-terms/);
@@ -310,7 +310,7 @@ test.describe("Onboarding — org switcher + create-org sheet", () => {
 		await owner.page.getByRole("button", { name: /switch organization/i }).click();
 		await owner.page.getByRole("button", { name: /create organization/i }).click();
 		await expect(
-			owner.page.getByRole("heading", { level: 1, name: /create a team/i }),
+			owner.page.getByRole("heading", { level: 1, name: /create an organization/i }),
 		).toBeVisible();
 		await expect(owner.page.getByPlaceholder(/acme cloud/i)).toBeVisible();
 	});

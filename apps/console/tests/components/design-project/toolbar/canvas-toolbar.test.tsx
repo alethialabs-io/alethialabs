@@ -86,12 +86,12 @@ function renderToolbar(overrides: Partial<CanvasToolbarProps> = {}) {
 
 /** The toolbar's tool with this accessible name. */
 function tool(name: string): HTMLElement {
-	return within(screen.getByRole("toolbar", { name: "Canvas tools" })).getByRole("button", { name });
+	return within(screen.getByRole("toolbar", { name: "Architecture tools" })).getByRole("button", { name });
 }
 
 /** The accessible names of the toolbar's buttons, in the order they are drawn. */
 function toolNames(): string[] {
-	return within(screen.getByRole("toolbar", { name: "Canvas tools" }))
+	return within(screen.getByRole("toolbar", { name: "Architecture tools" }))
 		.getAllByRole("button")
 		.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "");
 }

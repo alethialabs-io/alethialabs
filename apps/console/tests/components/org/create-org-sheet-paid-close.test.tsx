@@ -213,7 +213,7 @@ function deferred<T>() {
 /** Name → declare → pay, stopping as soon as the charge is confirmed (the steps may still be running). */
 async function pay(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
 	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -231,7 +231,7 @@ function stored(): { createdOrgId: string | null; linked: boolean; declaration: 
 /** Name → declare → pay, ending on whichever retry screen the mocked create/link leads to. */
 async function payAndFail(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
 	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -284,13 +284,13 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 
 		await user.click(screen.getByRole("button", { name: "Close" }));
 
-		expect(screen.getByText(/close before your team is set up/i)).toBeInTheDocument();
+		expect(screen.getByText(/close before your organization is set up/i)).toBeInTheDocument();
 		// ADR 0002 C32: the close confirmation does not promise "you won't be charged again".
 		expect(screen.queryByText(/charged (again|twice)/i)).not.toBeInTheDocument();
 		expect(onOpenChange).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: /finish setup now/i }));
-		expect(screen.getByLabelText("Team URL")).toHaveValue("acme-cloud");
+		expect(screen.getByLabelText("Organization URL")).toHaveValue("acme-cloud");
 		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 
@@ -309,7 +309,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 
 		expect(await screen.findByText(/your payment went through/i)).toBeInTheDocument();
-		const field = screen.getByLabelText("Team URL");
+		const field = screen.getByLabelText("Organization URL");
 		expect(field).toHaveValue("acme-cloud");
 		await user.clear(field);
 		await user.type(field, "acmecloud");
@@ -383,7 +383,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 	it("a stored record that does not parse, with nothing unfinished on the server, starts at the name step — and says so", async () => {
 		window.sessionStorage.setItem(KEY, JSON.stringify({ subscriptionId: "sub_x" }));
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		expect(await screen.findByLabelText(/team name/i)).toBeInTheDocument();
+		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		expect(screen.queryByText(/your payment went through/i)).not.toBeInTheDocument();
 		await vi.waitFor(() =>
 			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t read/i)),
@@ -550,7 +550,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 			expect.objectContaining({ orgId: "org-first", subscriptionId: "sub_1" }),
 		);
 		expect(declarePayer).toHaveBeenCalledWith(expect.anything(), { orgId: "org-first" });
-		expect(screen.queryByLabelText("Team URL")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("Organization URL")).not.toBeInTheDocument();
 		expect(stored()).toBeNull();
 	});
 
@@ -581,7 +581,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		expect(linkSubscription).toHaveBeenCalledWith(
 			expect.objectContaining({ orgId: "org-first" }),
 		);
-		expect(screen.queryByLabelText("Team URL")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("Organization URL")).not.toBeInTheDocument();
 	});
 
 	it("a link whose Stripe writes landed but whose response was lost is retried, and the retry completes", async () => {
@@ -723,7 +723,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 
-		expect(await screen.findByLabelText("Team URL")).toHaveValue("acme-hq");
+		expect(await screen.findByLabelText("Organization URL")).toHaveValue("acme-hq");
 		expect(screen.queryByText(/tax id from checkout didn.t reach us/i)).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
 
@@ -763,7 +763,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		expect(await screen.findByText(/that slug is taken/i)).toBeInTheDocument();
 		expect(createOrg).not.toHaveBeenCalled();
 
-		const field = screen.getByLabelText("Team URL");
+		const field = screen.getByLabelText("Organization URL");
 		await user.clear(field);
 		await user.type(field, "acme2");
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
@@ -816,7 +816,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	it("Back → declare again, and the server says the prior was PAID: the setup finishes on that charge — no second payment", async () => {
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
 		await user.click(cont);
@@ -864,7 +864,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	it("a paid prior is finished under the SERVER's name for it, not the form's", async () => {
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
 		await user.click(cont);
@@ -900,7 +900,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	it("the server refuses to start a purchase beside a payment that may be under way: the reason is shown, nothing is paid or created", async () => {
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
 		await user.click(cont);

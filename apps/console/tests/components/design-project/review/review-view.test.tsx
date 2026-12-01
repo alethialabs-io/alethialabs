@@ -522,7 +522,7 @@ describe("ReviewView: design changes", () => {
 });
 
 describe("ReviewView: staged operations", () => {
-	it("lists one, blocks Deploy with the reason, and Apply now runs it through the one hook", async () => {
+	it("lists one, blocks Deploy with the reason, and Deploy now runs it through the one hook", async () => {
 		const operation: StagedOperation = {
 			id: "addon:grafana",
 			target: "addon",
@@ -541,7 +541,7 @@ describe("ReviewView: staged operations", () => {
 		);
 		expect(deployButton()).toBeDisabled();
 
-		await userEvent.setup().click(screen.getByRole("button", { name: "Apply now" }));
+		await userEvent.setup().click(screen.getByRole("button", { name: "Deploy now" }));
 		expect(m.applyOperations).toHaveBeenCalledWith([operation]);
 	});
 

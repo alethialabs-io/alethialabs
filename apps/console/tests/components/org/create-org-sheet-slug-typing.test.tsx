@@ -96,7 +96,7 @@ import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-
 /** Renders the open sheet, names the team, and opens the URL editor. Returns the URL field. */
 async function openUrlEditor(user: ReturnType<typeof userEvent.setup>) {
 	render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme");
 	await user.click(screen.getByRole("button", { name: "Customize URL" }));
 	const field = screen.getByRole("textbox", { name: "URL slug" });
 	await user.clear(field);
