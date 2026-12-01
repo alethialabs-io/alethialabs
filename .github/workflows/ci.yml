@@ -5133,10 +5133,14 @@ jobs:
       # open-source gitleaks binary directly (MIT). Scan only the PR/push diff — the
       # .gitleaks.toml is authored for diff-only scanning so pre-existing history findings
       # don't block new PRs (see that file's header).
+      # Release-asset downloads from runners flake (#8364): retry, land in a file (a pipe into tar
+      # hides a truncated body), and check the sha256 from the release's published checksums file.
       - name: Install gitleaks
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
-            | sudo tar -xz -C /usr/local/bin gitleaks
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
           gitleaks version
       - name: Scan new commits for secrets
         env:
@@ -5251,19 +5255,32 @@ jobs:
       - name: Install the MDX preprocessor
         if: needs.detect-changes.outputs.docs == 'true'
         run: npm i -g mdx2vast
-      # Vale is a single Go binary — install the pinned release, mirroring the gitleaks job.
+      # Vale is a single Go binary — install the pinned release, mirroring the gitleaks job
+      # (retried, downloaded to a file, sha256 from the release's checksums file — #8364).
       - name: Install Vale
         if: needs.detect-changes.outputs.docs == 'true'
         run: |
-          curl -sSfL https://github.com/errata-ai/vale/releases/download/v3.15.1/vale_3.15.1_Linux_64-bit.tar.gz \
-            | sudo tar -xz -C /usr/local/bin vale
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/vale.tar.gz" \
+            https://github.com/errata-ai/vale/releases/download/v3.15.1/vale_3.15.1_Linux_64-bit.tar.gz
+          echo "c024d9c157874fb043d4f24a055d60050d1bb18755251f590593eed5bace1857  $RUNNER_TEMP/vale.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/vale.tar.gz" -C /usr/local/bin vale
           vale --version
       # Downloads the Google style package into styles/ (gitignored); the Alethia style + vocab
-      # are vendored in the repo.
+      # are vendored in the repo. The fetch flakes on runners (`E100 [download] Runtime error`,
+      # #8364), so it gets four attempts; the last failure still reds the job.
       - name: Sync Vale packages
         if: needs.detect-changes.outputs.docs == 'true'
         working-directory: apps/docs
-        run: vale sync
+        run: |
+          for attempt in 1 2 3 4; do
+            if vale sync; then exit 0; fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::vale sync failed after 4 attempts"
+              exit 1
+            fi
+            echo "::warning::vale sync attempt $attempt failed (package fetch flake); retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
       # `vale` exits non-zero ONLY on error-level alerts (the Alethia.Terminology rule). Warnings
       # (plain-language swaps, long sentences) and suggestions print for visibility but never red
       # the build — matches the green-CI / self-merge flow.
