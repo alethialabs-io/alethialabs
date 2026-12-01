@@ -39,8 +39,10 @@
 # Self-test (hermetic — stub ssh, stub Keychain, no box): bash scripts/lib/env-set-test.sh
 
 # Key names that may be set. Provider billing configuration and nothing else: a widening here is
-# a reviewed diff, which is the point of keeping it a single regex.
-ENV_SET_NAME_RE='^(PADDLE_[A-Z0-9_]+|NEXT_PUBLIC_PADDLE_[A-Z0-9_]+|STRIPE_[A-Z0-9_]+|NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY|BILLING_PROVIDER|NRA_ESHOP_NUMBER|ALETHIA_BILLING_TEST_MARKET)$'
+# a reviewed diff, which is the point of keeping it a single regex. The release gate's market
+# waiver flag is deliberately NOT here: scripts/check-billing-test-market-flag.mjs allows it to be
+# set in release-gate.yml only (#5443), and a branch env runs on exactly the test key it waives.
+ENV_SET_NAME_RE='^(PADDLE_[A-Z0-9_]+|NEXT_PUBLIC_PADDLE_[A-Z0-9_]+|STRIPE_[A-Z0-9_]+|NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY|BILLING_PROVIDER|NRA_ESHOP_NUMBER)$'
 
 # A value is written unquoted into a file the boot SOURCES, so it is held to characters a shell
 # reads literally. Every real test key, webhook secret, price id and flag fits this.
