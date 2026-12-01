@@ -105,7 +105,7 @@ seed_decision() { # <requested: ''|empty|seed|keep> <recorded: ''|empty|demo> <f
 # ── Which EDITION is the running console actually serving? ───────────────────────
 #
 # An env boots, serves, and looks completely healthy while resolving COMMUNITY
-# entitlements. Nothing prints, nothing 500s: a `team`/`active` subscription row is read
+# entitlements. Nothing prints, nothing 500s: a `pro`/`active` subscription row is read
 # correctly and the API still answers `invite-member` with 403, because the paid
 # `organizations` entitlement is not there to grant. Every "I verified it on a branch env"
 # claim about an enterprise-scoped surface is then a claim about the community build

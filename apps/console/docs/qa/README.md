@@ -47,7 +47,7 @@ is shared by the whole install, not per client.
 - **ownerHobby** — free-tier org owner (default surface for read/nav specs).
 - **ownerTeam** — Pro org owner (billing/seats/paid surfaces). Onboarding takes the card-less trial
   where Stripe is configured and falls back to Hobby where it is not, so the org is granted a
-  `team`/`active` billing record explicitly (see below).
+  `pro`/`active` billing record explicitly (see below).
 - **member** — invited into ownerTeam's org with the built-in `member` role, through the product's
   own `organization/invite-member` → `accept-invitation` endpoints. **Built as of #3633.**
 
@@ -56,7 +56,7 @@ is shared by the whole install, not per client.
 1. **Inviting is a paid feature enforced at the endpoint.** `app/api/auth/[...all]/route.ts` gates
    `invite-member` on the `organizations` entitlement, so an org resolving community entitlements
    gets `403 upgrade_required` — from the API, not from the dialog. `global-setup` therefore writes
-   ownerTeam's org a `team`/`active` `organization_billing` row before inviting. That is a fixture,
+   ownerTeam's org a `pro`/`active` `organization_billing` row before inviting. That is a fixture,
    not a bypass: ownerHobby's org is untouched, so `rbac.spec.ts`'s community-vs-Pro ladder still
    measures the real refusal.
 2. **A member with no access renders the org's 404 on every route** — and every negative asserting
@@ -135,7 +135,7 @@ ssh root@<box> "
   `--reporter=list,./e2e/reporters/qa-reporter.ts`. Without that flag the file this directory's
   performance numbers come from is never produced.
 
-**The console must be serving `enterprise`.** A community-scoped console refuses a `team`/`active`
+**The console must be serving `enterprise`.** A community-scoped console refuses a `pro`/`active`
 billing row with `403 upgrade_required`, so the member persona cannot be built and every
 paid-entitlement assertion goes vacuous rather than failing. `pnpm env:status` measures the running
 process, not `ee/dist` on disk — those two have come apart before (#3632).

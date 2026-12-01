@@ -108,7 +108,7 @@ const NO_STANDING: OrgPlanStanding = { plan: "community", inForce: false };
 /** The standing of an organization on a live enterprise subscription. */
 const ENTERPRISE_STANDING: OrgPlanStanding = { plan: "enterprise", inForce: true };
 /** The standing of an organization on a live team subscription. */
-const TEAM_STANDING: OrgPlanStanding = { plan: "team", inForce: true };
+const PRO_STANDING: OrgPlanStanding = { plan: "pro", inForce: true };
 
 /** The enterprise plan's grant: what a hosted organization on that plan has. */
 const ENTERPRISE_PLAN: Entitlements = {
@@ -618,7 +618,7 @@ describe("register(core) — creating a team and registering single sign-on, per
 
   it.each([
     ["with no plan", NO_STANDING],
-    ["on a paid plan that carries neither", TEAM_STANDING],
+    ["on a paid plan that carries neither", PRO_STANDING],
   ])("hosted, organization %s: both are refused", async (_label, plan) => {
     billing.standing.mockResolvedValue(plan);
     const { db, post, orgId } = await mount();
@@ -748,7 +748,7 @@ describe("register(core) — the agent policy follows the licence", () => {
   });
 
   it("answers as core for an organization on the team plan", async () => {
-    billing.standing.mockResolvedValue(TEAM_STANDING);
+    billing.standing.mockResolvedValue(PRO_STANDING);
     expect(await answers(register(stubCore()))).toEqual({ secondPerson: false, selfApproval: null, otherClient: null });
   });
 });

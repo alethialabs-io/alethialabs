@@ -29,7 +29,7 @@ const COMMUNITY: Entitlements = {
   quotas: { maxConcurrentJobs: 2, priorityLevel: 0, includedRunnerMinutes: 200, activityRetentionDays: 7 },
 };
 
-const TEAM: Entitlements = {
+const PRO: Entitlements = {
   ...COMMUNITY,
   organizations: true,
   alerting: true,
@@ -57,7 +57,7 @@ describe("planEntitlements — the ladder", () => {
   });
 
   it("team adds organizations, alerting and bring-your-own runners, and the team allowances", () => {
-    expect(planEntitlements("team", PLANS)).toEqual(TEAM);
+    expect(planEntitlements("pro", PLANS)).toEqual(PRO);
   });
 
   it("enterprise grants every capability and the enterprise allowances", () => {
@@ -65,7 +65,7 @@ describe("planEntitlements — the ladder", () => {
   });
 
   it("carries no AI budget: AI is a standalone product, not a plan entitlement", () => {
-    for (const plan of ["community", "team", "enterprise"] as const) {
+    for (const plan of ["community", "pro", "enterprise"] as const) {
       expect("ai" in planEntitlements(plan, PLANS)).toBe(false);
     }
   });
@@ -74,8 +74,8 @@ describe("planEntitlements — the ladder", () => {
     const community: Entitlements = { ...COMMUNITY, quotas: { ...COMMUNITY.quotas, priorityLevel: 1 } };
     const quotas = vi.fn<(plan: BillingPlan) => PlanQuotas>(() => ({ ...COMMUNITY.quotas, includedRunnerMinutes: 7 }));
     expect(planEntitlements("community", { community, quotas })).toBe(community);
-    expect(planEntitlements("team", { community, quotas }).quotas.includedRunnerMinutes).toBe(7);
-    expect(quotas).toHaveBeenCalledWith("team");
+    expect(planEntitlements("pro", { community, quotas }).quotas.includedRunnerMinutes).toBe(7);
+    expect(quotas).toHaveBeenCalledWith("pro");
   });
 });
 
@@ -89,7 +89,7 @@ describe("resolveOrgEntitlements — from the billing record's standing", () => 
     const inputs = withStanding({ plan: "enterprise", inForce: true });
     expect(await resolveOrgEntitlements("org_1", inputs)).toEqual(ENTERPRISE);
     expect(inputs.standing).toHaveBeenCalledWith("org_1");
-    expect(await resolveOrgEntitlements("org_1", withStanding({ plan: "team", inForce: true }))).toEqual(TEAM);
+    expect(await resolveOrgEntitlements("org_1", withStanding({ plan: "pro", inForce: true }))).toEqual(PRO);
   });
 
   it("answers the baseline when the plan is not in force (lapsed, canceled, or no record)", async () => {

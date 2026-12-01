@@ -33,7 +33,7 @@ export interface KeepProRow {
  * only shape gifted time takes. Its end is the candidate first-charge date; null when it is not one.
  */
 export function ownProPeriodEnd(row: KeepProRow | null, now: Date): Date | null {
-	if (!row || row.plan !== "team") return null;
+	if (!row || row.plan !== "pro") return null;
 	if (row.stripeSubscriptionId !== null || row.paddleSubscriptionId !== null) return null;
 	if (row.status !== "active" && row.status !== "trialing") return null;
 	if (!row.currentPeriodEnd || row.currentPeriodEnd.getTime() <= now.getTime()) return null;

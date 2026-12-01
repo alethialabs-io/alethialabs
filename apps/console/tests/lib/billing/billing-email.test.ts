@@ -123,7 +123,7 @@ function sub(
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	// Only the LICENSED price maps to a plan, and it maps to a plan that is NOT the `"team"`
+	// Only the LICENSED price maps to a plan, and it maps to a plan that is NOT the `"pro"`
 	// default the email falls back to. That is deliberate: a meter price maps to nothing, so a
 	// site that reads the meter resolves `null` and renders the default — which would COINCIDE
 	// with the right answer if the licensed price were a Team price, and the test would pass
@@ -195,7 +195,7 @@ describe("no licensed line at all", () => {
 
 	it("does not warn for a subscription that carries no items at all", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		await sendSubscriptionCanceledEmail(sub([], { metadata: { plan: "team" } }));
+		await sendSubscriptionCanceledEmail(sub([], { metadata: { plan: "pro" } }));
 		expect(warn).not.toHaveBeenCalled();
 		warn.mockRestore();
 	});

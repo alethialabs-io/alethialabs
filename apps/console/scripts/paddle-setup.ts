@@ -195,8 +195,8 @@ function amountsLabel(usd: number, eur: number | null): string {
 	return eur === null ? formatPriceLabel(usd, "usd") : `${formatPriceLabel(usd, "usd")} / ${formatPriceLabel(eur, "eur")}`;
 }
 
-const PRO_USD = planUnitAmountCents("team");
-const PRO_EUR = planUnitAmountCents("team", "eur");
+const PRO_USD = planUnitAmountCents("pro");
+const PRO_EUR = planUnitAmountCents("pro", "eur");
 const AI_PLUS_USD = aiPlanUnitAmountCents("ai_plus");
 const AI_PLUS_EUR = aiPlanUnitAmountCents("ai_plus", "eur");
 const AI_MAX_USD = aiPlanUnitAmountCents("ai_max");
@@ -205,7 +205,7 @@ const AI_MAX_EUR = aiPlanUnitAmountCents("ai_max", "eur");
 export const DESIRED_PRICES: DesiredPrice[] = [
 	{
 		key: "alethia_pro_monthly",
-		slot: "team",
+		slot: "pro",
 		productTag: "pro",
 		name: "Alethia Pro (per seat, monthly)",
 		description: `Alethia Pro, ${amountsLabel(PRO_USD, PRO_EUR)} per seat per month`,

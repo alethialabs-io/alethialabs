@@ -19,7 +19,7 @@
 import { cloudListLabel } from "@repo/cloud-catalog";
 
 /** The billing plan tiers, matching the `billing_plan` pgEnum in the console schema. */
-export type PlanId = "community" | "team" | "enterprise";
+export type PlanId = "community" | "pro" | "enterprise";
 
 /**
  * Every currency we present + charge in. USD is the default; EU customers are billed in EUR.
@@ -133,7 +133,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		],
 	},
 	{
-		id: "team",
+		id: "pro",
 		name: "Pro",
 		priceLabel: "$20 / seat / mo",
 		priceMonthly: { usd: 2000, eur: 1800 },
@@ -196,7 +196,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		priceLabel: "Let's talk",
 		tagline: "Governance, security & scale for the whole org.",
 		paid: true,
-		inheritsFrom: "team",
+		inheritsFrom: "pro",
 		highlights: [
 			"Everything in Pro",
 			"Custom roles (granular RBAC)",
@@ -652,7 +652,7 @@ export function releaseStageLine(wording: LaunchWording): string {
  *   since the date is a calendar day and not an instant.
  */
 export function notOnSaleCopy(state: PaidUnavailability, formatDay: FormatDay): NotOnSaleCopy {
-	const pro = planMeta("team").name;
+	const pro = planMeta("pro").name;
 	const free = planMeta("community").name;
 	const proBilling = `${pro} will be billed per active member of your organization, monthly.`;
 	const aiBilling = "AI plans will be billed monthly, separately from your workspace plan.";
@@ -694,7 +694,7 @@ export function paidAvailabilityCopy(
 	wording: LaunchWording,
 ): PaidAvailabilityCopy {
 	if (state.status !== "open") return notOnSaleCopy(state, formatDay);
-	const pro = planMeta("team").name;
+	const pro = planMeta("pro").name;
 	return {
 		onSale: true,
 		notice: openStageLine(wording),

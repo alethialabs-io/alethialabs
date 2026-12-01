@@ -6,14 +6,13 @@
 // same lists. Plan and AI-tier names come from @repo/plan-catalog, the copy every billing surface
 // uses; nothing here restates a price or a limit.
 //
-// There are THREE org plans, not four: the catalog's `team` plan is the one sold as "Pro". A
-// "Team" choice would name a plan the billing schema does not have.
+// There are THREE org plans, not four: Hobby (`community`), Pro (`pro`) and Enterprise.
 
 import { aiPlanMeta, planMeta, type AiPlanId, type PlanId } from "@repo/plan-catalog";
 import type { TestOrgUsagePreset } from "./usage-presets";
 
 /** The org plans, in upgrade order. Kept structurally equal to the `billing_plan` enum. */
-export const PLAN_IDS = ["community", "team", "enterprise"] as const satisfies readonly PlanId[];
+export const PLAN_IDS = ["community", "pro", "enterprise"] as const satisfies readonly PlanId[];
 
 /** The AI tiers, in upgrade order. Kept structurally equal to lib/billing/ai-plan.ts `AiTier`. */
 export const AI_TIER_IDS = ["ai_free", "ai_plus", "ai_max"] as const satisfies readonly AiPlanId[];

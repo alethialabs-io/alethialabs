@@ -40,7 +40,7 @@ const CONTEXT: WorkspaceContext = {
 	activeOrgId: "org-acme",
 	organizations: [
 		{ id: "org-beta", name: "Beta", slug: "beta", logo: null, role: "owner", plan: "community", status: "none" },
-		{ id: "org-acme", name: "Acme", slug: "acme", logo: null, role: "admin", plan: "team", status: "active" },
+		{ id: "org-acme", name: "Acme", slug: "acme", logo: null, role: "admin", plan: "pro", status: "active" },
 	],
 	entitlements: { ...COMMUNITY_ENTITLEMENTS, byoRunners: true },
 	isHosted: true,
@@ -75,7 +75,7 @@ describe("the org switcher on first paint (F002)", () => {
 	it("names the addressed org and its plan from the seed — never \"Personal\"", () => {
 		const html = renderToString(within(client(true), <OrgSwitcher />));
 		expect(html).toContain("Acme");
-		expect(html).toContain(">Pro<"); // the `team` plan's display name
+		expect(html).toContain(">Pro<"); // the `pro` plan's display name
 		expect(html).not.toContain("Personal");
 		expect(html).not.toContain("Hobby"); // the community plan's display name
 		expect(readContext).not.toHaveBeenCalled();

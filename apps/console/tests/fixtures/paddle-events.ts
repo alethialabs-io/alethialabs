@@ -15,7 +15,7 @@ export const PRICE_AI_MAX = "pri_01aimaxtest";
 
 /** The catalog the fixtures' price ids belong to. */
 export const CATALOG: PaddleCatalog = {
-	prices: { team: PRICE_TEAM, enterprise: PRICE_ENTERPRISE, aiPlus: PRICE_AI_PLUS, aiMax: PRICE_AI_MAX },
+	prices: { pro: PRICE_TEAM, enterprise: PRICE_ENTERPRISE, aiPlus: PRICE_AI_PLUS, aiMax: PRICE_AI_MAX },
 };
 
 type Json = Record<string, unknown>;

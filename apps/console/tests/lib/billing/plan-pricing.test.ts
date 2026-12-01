@@ -33,13 +33,13 @@ describe("getAllPlanPrices", () => {
 	it("answers every plan from the catalog without touching Stripe when it is unconfigured", async () => {
 		isStripeConfigured.mockReturnValue(false);
 		const map = await getAllPlanPrices();
-		expect(Object.keys(map).sort()).toEqual(["community", "enterprise", "team"]);
+		expect(Object.keys(map).sort()).toEqual(["community", "enterprise", "pro"]);
 		expect(retrieve).not.toHaveBeenCalled();
-		expect(map.team.currency).toBe("usd");
-		expect(map.team.interval).toBe("month");
+		expect(map.pro.currency).toBe("usd");
+		expect(map.pro.interval).toBe("month");
 	});
 
-	it("reads team and enterprise from Stripe (never community) once it is configured", async () => {
+	it("reads pro and enterprise from Stripe (never community) once it is configured", async () => {
 		isStripeConfigured.mockReturnValue(true);
 		retrieve.mockResolvedValue({
 			unit_amount: 2500,
@@ -50,14 +50,14 @@ describe("getAllPlanPrices", () => {
 		const map = await getAllPlanPrices();
 		expect(retrieve).toHaveBeenCalledTimes(2);
 		expect(retrieve).not.toHaveBeenCalledWith("price_community", expect.anything());
-		expect(map.team.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
-		expect(map.team.amounts.eur).toEqual({ minor: 2300, currency: "eur" });
-		expect(map.team.currency).toBe("usd");
+		expect(map.pro.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
+		expect(map.pro.amounts.eur).toEqual({ minor: 2300, currency: "eur" });
+		expect(map.pro.currency).toBe("usd");
 	});
 
 	it("falls back to the catalog when Stripe has no unit amount, an unsupported currency, or throws", async () => {
 		isStripeConfigured.mockReturnValue(false);
-		const catalog = await getPlanPrice("team");
+		const catalog = await getPlanPrice("pro");
 		isStripeConfigured.mockReturnValue(true);
 
 		for (const answer of [
@@ -68,7 +68,7 @@ describe("getAllPlanPrices", () => {
 			answer.catch(() => {});
 			retrieve.mockReturnValueOnce(answer).mockReturnValueOnce(answer);
 			const map = await getAllPlanPrices();
-			expect(map.team).toEqual(catalog);
+			expect(map.pro).toEqual(catalog);
 		}
 	});
 });

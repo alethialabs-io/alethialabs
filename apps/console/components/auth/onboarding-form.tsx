@@ -131,7 +131,7 @@ export function onboardingSubmission(
 				: [],
 		clientTimestamp,
 		payer:
-			values.plan === "team"
+			values.plan === "pro"
 				? {
 						capacity: business ? "organization" : "consumer",
 						billingCountry: values.billingCountry.trim().toUpperCase(),
@@ -204,7 +204,7 @@ export function OnboardingForm({
 	const { form } = wizard;
 	const { errors } = useFormState({ control: form.control });
 	const values = form.getValues();
-	const plan = values.plan === "team" && trialAvailable ? "team" : "community";
+	const plan = values.plan === "pro" && trialAvailable ? "pro" : "community";
 	const [customizing, setCustomizing] = useState(false);
 	// The URL editor opens by itself when the slug is what failed (on submit, and on a server refusal),
 	// so the sentence and the field it is about are on screen together — and stays open while the
@@ -230,7 +230,7 @@ export function OnboardingForm({
 		onSuccess: (data, variables) => {
 			wizard.complete();
 			track("org_created", { plan: variables.plan });
-			if (variables.plan === "team") track("trial_started", { plan: "team" });
+			if (variables.plan === "pro") track("trial_started", { plan: "pro" });
 			const slug = data.slug || variables.slug;
 			router.replace(destination ?? `/${slug}/~/new`);
 		},
@@ -251,7 +251,7 @@ export function OnboardingForm({
 	// is disabled, so the value goes back to Hobby rather than failing a check nobody can see.
 	const restoredPlan = values.plan;
 	useEffect(() => {
-		if (!trialAvailable && restoredPlan === "team") form.setValue("plan", "community");
+		if (!trialAvailable && restoredPlan === "pro") form.setValue("plan", "community");
 	}, [trialAvailable, restoredPlan, form]);
 
 	const pending = finish.isPending || finish.isSuccess;
@@ -382,7 +382,7 @@ export function OnboardingForm({
 				) : null}
 			</div>
 
-			{plan === "team" ? <PayerFacts form={form} country={country} capacity={capacity} disabled={pending} /> : null}
+			{plan === "pro" ? <PayerFacts form={form} country={country} capacity={capacity} disabled={pending} /> : null}
 
 			{terms.length > 0 ? <TermsBox form={form} documents={terms} disabled={pending} /> : null}
 
@@ -396,7 +396,7 @@ export function OnboardingForm({
 					)}
 				</Button>
 				<p className="text-center font-mono text-ui-2xs text-text-tertiary">
-					{plan === "team" && trial.kind === "available"
+					{plan === "pro" && trial.kind === "available"
 						? `${trial.days}-day Pro trial · no card required · cancel anytime`
 						: "Free forever · upgrade whenever you’re ready"}
 				</p>
@@ -428,10 +428,10 @@ function PlanChoice({
 	trial,
 	onChange,
 }: {
-	value: "community" | "team";
+	value: "community" | "pro";
 	disabled: boolean;
 	trial: OnboardingTrial;
-	onChange: (plan: "community" | "team") => void;
+	onChange: (plan: "community" | "pro") => void;
 }) {
 	const labelId = useId();
 	const name = useId();
@@ -454,9 +454,9 @@ function PlanChoice({
 				/>
 				<PlanTile
 					name={name}
-					checked={value === "team"}
+					checked={value === "pro"}
 					disabled={disabled || trial.kind === "unavailable"}
-					onSelect={() => onChange("team")}
+					onSelect={() => onChange("pro")}
 					icon={<Building2 className="size-4" />}
 					useCase="Commercial projects"
 					planName="Pro"

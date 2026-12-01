@@ -416,7 +416,7 @@ function documentsInForce(): CommerceDocumentVersions {
 
 /** What was charged, for the order row. */
 export interface PaidOrderCharge {
-	/** The plan or product, as the product names it (`team`, `ai_plus`, `ai_credits:<pack>`). */
+	/** The plan or product, as the product names it (`pro`, `ai_plus`, `ai_credits:<pack>`). */
 	readonly productId: string;
 	/** The first invoice's total, tax-inclusive, in minor units. */
 	readonly totalMinorUnits: number;

@@ -1399,8 +1399,8 @@ export async function runRpcTenancySuite(opts: {
 			// #6118: both orgs on a live Team plan, so `overview.alerts` (which answers no rows to a
 			// plan without alerting) has rows to mark, and one delivery in each org's ledger.
 			await db.insert(organizationBilling).values([
-				{ organizationId: ORG_X, plan: "team", status: "active" },
-				{ organizationId: ORG_Y, plan: "team", status: "active" },
+				{ organizationId: ORG_X, plan: "pro", status: "active" },
+				{ organizationId: ORG_Y, plan: "pro", status: "active" },
 			]);
 			const deliveries = await db
 				.insert(alertDeliveries)

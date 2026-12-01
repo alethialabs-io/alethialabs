@@ -24,7 +24,7 @@ import {
 describe("planMeta", () => {
 	it("resolves each known plan to its display entry", () => {
 		expect(planMeta("community").name).toBe("Hobby");
-		expect(planMeta("team").name).toBe("Pro");
+		expect(planMeta("pro").name).toBe("Pro");
 		expect(planMeta("enterprise").name).toBe("Enterprise");
 	});
 
@@ -50,14 +50,14 @@ describe("PLAN_CATALOG invariants", () => {
 	});
 
 	it("marks Pro as per-seat with an included usage credit", () => {
-		const team = planMeta("team");
+		const team = planMeta("pro");
 		expect(team.perSeat).toBe(true);
 		expect(team.priceMonthly?.usd).toBeGreaterThan(0);
 		expect(team.includedCredit?.usd).toBeGreaterThan(0);
 	});
 
 	it("prices Pro in both USD and EUR", () => {
-		const team = planMeta("team");
+		const team = planMeta("pro");
 		expect(team.priceMonthly?.eur).toBeGreaterThan(0);
 		// EUR is FX-adjusted, not parity.
 		expect(team.priceMonthly?.eur).not.toBe(team.priceMonthly?.usd);
@@ -78,9 +78,9 @@ describe("planUnitAmountCents", () => {
 	it("returns the per-currency amount in cents (default USD)", () => {
 		// `priceMonthly` is MINOR units since #4176 part (b), so this is a LOOKUP and the
 		// `* 100` both sides of it used to carry is gone.
-		expect(planUnitAmountCents("team")).toBe(planMeta("team").priceMonthly?.usd);
-		expect(planUnitAmountCents("team", "usd")).toBe(planUnitAmountCents("team"));
-		expect(planUnitAmountCents("team", "eur")).toBe(planMeta("team").priceMonthly?.eur);
+		expect(planUnitAmountCents("pro")).toBe(planMeta("pro").priceMonthly?.usd);
+		expect(planUnitAmountCents("pro", "usd")).toBe(planUnitAmountCents("pro"));
+		expect(planUnitAmountCents("pro", "eur")).toBe(planMeta("pro").priceMonthly?.eur);
 	});
 
 	// THE UNIT IS THE THING THIS PINS, and an identity against the catalog cannot: if every
@@ -88,10 +88,10 @@ describe("planUnitAmountCents", () => {
 	// still pass and Stripe would be told to charge 20 cents a seat. A literal is the only
 	// assertion that fails on that, and it fails at the place the amount is SENT.
 	it("hands Stripe minor units — $20 / seat is 2000, not 20", () => {
-		expect(planUnitAmountCents("team")).toBe(2000);
-		expect(planUnitAmountCents("team", "eur")).toBe(1800);
-		expect(planIncludedCreditCents("team")).toBe(2000);
-		expect(planIncludedCreditCents("team", "eur")).toBe(1800);
+		expect(planUnitAmountCents("pro")).toBe(2000);
+		expect(planUnitAmountCents("pro", "eur")).toBe(1800);
+		expect(planIncludedCreditCents("pro")).toBe(2000);
+		expect(planIncludedCreditCents("pro", "eur")).toBe(1800);
 		expect(planIncludedCreditCents("community")).toBe(0);
 	});
 

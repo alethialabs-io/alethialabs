@@ -6,7 +6,7 @@ import { SiteShell } from "@repo/brand/site-shell";
 import { headers } from "next/headers";
 import { resolveCurrency } from "@repo/plan-catalog";
 import { Pricing } from "@/components/landing/pricing";
-import { getTeamPrice } from "@/lib/billing/pricing-display";
+import { getProPrice } from "@/lib/billing/pricing-display";
 
 export const metadata: Metadata = {
 	title: "Pricing",
@@ -20,12 +20,12 @@ export const metadata: Metadata = {
  * billing picker. The Pricing body renders its own hero. Served at /pricing.
  */
 export default async function PricingPage() {
-	const [teamPrice, headerList] = await Promise.all([getTeamPrice(), headers()]);
+	const [proPrice, headerList] = await Promise.all([getProPrice(), headers()]);
 	// Default the currency from the visitor's region (Cloudflare geo); the toggle overrides.
 	const initialCurrency = resolveCurrency(headerList.get("cf-ipcountry"));
 	return (
 		<SiteShell>
-			<Pricing teamPrice={teamPrice} initialCurrency={initialCurrency} />
+			<Pricing proPrice={proPrice} initialCurrency={initialCurrency} />
 		</SiteShell>
 	);
 }
