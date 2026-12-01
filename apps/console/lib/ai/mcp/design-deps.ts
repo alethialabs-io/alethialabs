@@ -9,7 +9,10 @@ import "server-only";
 import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { authorize } from "@/lib/authz/guard";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import type { DesignDeps } from "./design";
 import { designKeyHash, findKeyedDesignWrite, findProjectByName, readDesignRevision } from "./design-store";
 
@@ -25,12 +28,20 @@ export const defaultDesignDeps: DesignDeps = {
 		const target = await resolveCliWriteEnvironment(projectId, environmentId);
 		if (!target.ok) return { ok: false, error: "That environment was not found in this project." };
 		try {
+			// A git-managed project's components are written by its sync alone (decision M18). Asked as
+			// an editor, as the write below is, so the refusal's repository name reaches only an editor.
+			const actor = await authorize("edit", { type: "project", id: projectId });
+			await guardComponentWrite(actor, projectId, "edit");
 			await updateProjectDesign(projectId, target.id, design, { idempotencyKey: keyHash });
 			return { ok: true, value: null };
 		} catch (err) {
-			// The two refusals a caller can act on name the component and key, or where in the design,
-			// and never a secret value. Anything else is a fault, not advice.
-			if (err instanceof CredentialKnobRefusedError || err instanceof CloudIdentityRefusedError) {
+			// The refusals a caller can act on name the component and key, where in the design, or the
+			// file that owns it, and never a secret value. Anything else is a fault, not advice.
+			if (
+				err instanceof CredentialKnobRefusedError ||
+				err instanceof CloudIdentityRefusedError ||
+				err instanceof GitManagedWriteRefusedError
+			) {
 				return { ok: false, error: err.message };
 			}
 			throw err;
