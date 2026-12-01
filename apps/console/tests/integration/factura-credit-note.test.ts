@@ -71,7 +71,9 @@ describeIfDb("credit notes: one per refund, in the фактура series", () =>
 				customer_tax_ids: [{ type: "eu_vat", value: "DE123456789" }],
 				total: 1000,
 				total_excluding_tax: 1000,
-				status_transitions: { paid_at: 1_800_000_000, finalized_at: null, marked_uncollectible_at: null, voided_at: null },
+				// paid 2026-09-21, before the VAT registration (2026-12-01): the pre-registration rules apply, so no
+				// e-shop number or VIES check is involved — this file is about numbering, not VAT treatment.
+				status_transitions: { paid_at: 1_790_000_000, finalized_at: null, marked_uncollectible_at: null, voided_at: null },
 				lines: { data: [{ description: "Alethia Pro", amount: 1000, quantity: 1, period: null }] },
 			},
 			ORG,

@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 
-import { buildCreditNoteSnapshot } from "@/lib/billing/factura/credit-note-snapshot";
+import { buildCreditNoteSnapshot, splitGross } from "@/lib/billing/factura/credit-note-snapshot";
 import {
 	type CreditNoteDeps,
 	type CreditNoteStore,
@@ -28,7 +28,7 @@ import {
 import { renderFacturaPdf } from "@/lib/billing/factura/document";
 import type { FacturaPdfStorage } from "@/lib/billing/factura/issue";
 import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
-import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
+import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { alertOperator } from "@/lib/billing/operator-alert";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
@@ -69,6 +69,10 @@ function rowOf(id: string, insert: FacturaInsert): Factura {
 		organizationId: insert.organizationId ?? null,
 		source: insert.source ?? "stripe",
 		manualKey: insert.manualKey ?? null,
+		orderNumber: insert.orderNumber ?? null,
+		transactionReference: insert.transactionReference ?? null,
+		paymentMethod: insert.paymentMethod ?? null,
+		viesEvidence: insert.viesEvidence ?? null,
 		number: insert.number,
 		kind: insert.kind,
 		originalFacturaId: insert.originalFacturaId ?? null,
@@ -333,5 +337,97 @@ describe("issueCreditNotesForCharge", () => {
 		await expect(
 			issueCreditNotesForCharge({ id: "ch_1", payment_intent: "pi_1" }, stripeWith([refund()]), deps(store)),
 		).rejects.toThrow("store_failed");
+	});
+});
+
+// ── A registered supplier's фактура with VAT (from 2026-12-01) ─────────────────────────────────
+
+/** A Bulgarian consumer's EUR фактура 0000000001: net 5500, VAT 1100, paid by card (the чл. 52о block). */
+function vatOriginalSnapshot(): FacturaSnapshot {
+	const inv = paidInvoice({
+		customer_name: "Jane Doe",
+		customer_address: { line1: null, line2: null, city: null, postal_code: "1000", state: null, country: "BG" },
+		customer_tax_ids: [],
+		total: 6600,
+		total_excluding_tax: 5500,
+	});
+	return buildFacturaSnapshot(inv, {
+		number: "0000000001",
+		issueDate: "2027-01-15",
+		chargeableDate: "2027-01-15",
+		noVatGround: "",
+		eurRate: null,
+		registered: {
+			vat: { treatment: "domestic", ratePercent: 20, ground: null },
+			supplierVatNumber: "BG208913663",
+			vatMinor: 1100,
+			eshop: buildEshopDocument({
+				eshopNumber: "RF0001234",
+				orderNumber: "in_test_1",
+				payment: { transactionReference: "pi_test_1", methodType: "card", cardBrand: "visa", cardLast4: "4242" },
+				paidAt: new Date(Date.UTC(2027, 0, 15, 9, 0, 0)),
+				totalEurMinor: 6600,
+			}),
+		},
+	});
+}
+
+/** A store holding the VAT фактура as issued, with its e-shop columns. */
+function vatStore() {
+	const store = memoryStore(false);
+	store.last = 1;
+	store.rows.push(
+		rowOf("f1", {
+			organizationId: "org_1",
+			number: "0000000001",
+			kind: "invoice",
+			stripeInvoiceId: "in_test_1",
+			issueDate: "2027-01-15",
+			chargeableDate: "2027-01-15",
+			orderNumber: "in_test_1",
+			transactionReference: "pi_test_1",
+			paymentMethod: "card",
+			snapshot: vatOriginalSnapshot(),
+		}),
+	);
+	return store;
+}
+
+describe("a credit note against a фактура with VAT", () => {
+	it("a full refund negates the base and the VAT exactly, line by line, and records the refund", async () => {
+		const store = vatStore();
+		const out = await requestCreditNote("in_test_1", refund({ id: "re_full", amount: 6600, currency: "eur" }), deps(store));
+		expect(out.ok).toBe(true);
+		const row = store.rows[1];
+		expect(row.snapshot).toMatchObject({ taxBaseMinor: -5500, vatMinor: -1100, totalMinor: -6600, vatRatePercent: 20 });
+		expect(row.snapshot.lines).toEqual([expect.objectContaining({ amountMinor: -5500, vatMinor: -1100, taxGroup: "Б" })]);
+		expect(row.snapshot.refundReference).toBe("re_full");
+		expect(row.snapshot.eshop).toBeUndefined();
+		expect(row).toMatchObject({ orderNumber: "in_test_1", transactionReference: "re_full", paymentMethod: "card" });
+		const text = layoutText(facturaLayout(row.snapshot));
+		expect(text).toContain("Референтен номер на възстановяването / Refund reference: re_full");
+	});
+
+	it("a partial refund is split into base and VAT at 20%, adding up to exactly what was refunded", async () => {
+		const store = vatStore();
+		await requestCreditNote("in_test_1", refund({ id: "re_part", amount: 1201, currency: "eur" }), deps(store));
+		const s = store.rows[1].snapshot;
+		// 1201 × 20/120 = 200.17 → 200 VAT, 1001 base.
+		expect(s).toMatchObject({ taxBaseMinor: -1001, vatMinor: -200, totalMinor: -1201 });
+		expect(s.lines).toEqual([expect.objectContaining({ amountMinor: -1001, vatMinor: -200, taxGroup: "Б", vatRatePercent: 20 })]);
+	});
+
+	it("refuses a refund past the gross total once it has been credited", async () => {
+		const store = vatStore();
+		await requestCreditNote("in_test_1", refund({ id: "re_a", amount: 6000, currency: "eur" }), deps(store));
+		expect(
+			await requestCreditNote("in_test_1", refund({ id: "re_b", amount: 601, currency: "eur" }), deps(store)),
+		).toMatchObject({ ok: false, reason: "over_credit" });
+	});
+
+	it("splitGross: no VAT leaves the gross as the base; 20% takes 1/6 of it", () => {
+		expect(splitGross(5500, 0)).toEqual({ baseMinor: 5500, vatMinor: 0 });
+		expect(splitGross(6600, 20)).toEqual({ baseMinor: 5500, vatMinor: 1100 });
+		expect(splitGross(1, 20)).toEqual({ baseMinor: 1, vatMinor: 0 });
 	});
 });
