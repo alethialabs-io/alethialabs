@@ -51,7 +51,11 @@ alethia
 ├── teams                             # alias: team
 │   ├── list
 │   ├── create [name]
-│   └── delete [team_id] [--name <n>] [-y/--yes]
+│   ├── delete [team_id] [--name <n>] [-y/--yes]
+│   └── members                       # alias: member
+│       ├── list [--team <n>]
+│       ├── add [user_id] [--team <n>] [--email <e>]
+│       └── remove [user_id] [--team <n>] [--email <e>] [-y/--yes]
 ├── connector                        # manage cloud identities (credential anchors)
 │   ├── gcp [--project <id>] [--manual] [--wif-config <f>]
 │   ├── aws [--region <r>] [--role-name <n>] [--manual] [--script] [--role-arn <arn>]
@@ -342,6 +346,9 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia teams create` | Create a team in the active organization | Changes, `--dry-run` |
 | `alethia teams delete` | Delete a team from the active organization | Removes, `--dry-run` |
 | `alethia teams list` | List teams in the active organization | Reads only |
+| `alethia teams members add` | Add a member of the organization to a team | Changes, `--dry-run` |
+| `alethia teams members list` | List the people on a team | Reads only |
+| `alethia teams members remove` | Remove someone from a team | Removes, `--dry-run` |
 | `alethia token create` | Mint a service-account token (shown ONCE) | Changes, `--dry-run` |
 | `alethia token list` | List this organization's service-account tokens | Reads only |
 | `alethia token revoke` | Revoke a service-account token | Removes, `--dry-run` |

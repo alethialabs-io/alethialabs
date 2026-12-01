@@ -87,6 +87,27 @@ var metaGovernance = []cmdmeta.Meta{
 			{Cmd: "alethia teams delete --name platform --yes", Note: "Delete a team from a script"},
 		},
 	},
+	{
+		Path: "alethia teams members list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members list --team platform", Note: "Everyone on the platform team"},
+			{Cmd: "alethia teams members list --team platform --output json"},
+		},
+	},
+	{
+		Path: "alethia teams members add", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members add --team platform --email ada@example.com", Note: "Put a member on a team"},
+			{Cmd: "alethia teams members add", Note: "Pick the team, then the member"},
+		},
+	},
+	{
+		Path: "alethia teams members remove", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members remove --team platform --email ada@example.com", Note: "Take someone off a team; you type their email to confirm"},
+			{Cmd: "alethia teams members remove --team platform --email ada@example.com --yes", Note: "Take someone off a team from a script"},
+		},
+	},
 	{Path: "alethia roles", Group: groupOrganization},
 	{
 		Path: "alethia roles list", Idempotent: true, Output: cmdmeta.OutputTable,

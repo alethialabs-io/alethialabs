@@ -126,9 +126,11 @@ type orgFormPayloads struct {
 	orgs    []map[string]any
 	members []map[string]any
 	teams   []map[string]any
-	roles   []map[string]any
-	grants  []map[string]any
-	sso     []map[string]any
+	// teamMembers is the roster every team answers with (GET /orgs/:id/teams/:teamId/members).
+	teamMembers []map[string]any
+	roles       []map[string]any
+	grants      []map[string]any
+	sso         []map[string]any
 }
 
 // orgFormDefaultPayloads is one org with one of everything, plus the four built-in role templates
@@ -146,6 +148,9 @@ func orgFormDefaultPayloads() orgFormPayloads {
 		}},
 		teams: []map[string]any{{
 			"id": orgFormTeamID, "name": "platform", "member_count": 3,
+		}},
+		teamMembers: []map[string]any{{
+			"user_id": orgFormUserID, "email": "ada@example.com", "name": "Ada Lovelace",
 		}},
 		roles: []map[string]any{
 			{
@@ -202,6 +207,13 @@ func orgFormEnv(t *testing.T, p orgFormPayloads) (*orgFormServer, func(args ...s
 		enc := json.NewEncoder(w)
 		path := r.URL.Path
 		switch {
+		// A team's roster first: its path also ends in /members, and it is not the org's.
+		case strings.Contains(path, "/teams/") && strings.HasSuffix(path, "/members") && r.Method == http.MethodGet:
+			_ = enc.Encode(map[string]any{"members": p.teamMembers})
+		case strings.Contains(path, "/teams/") && strings.HasSuffix(path, "/members") && r.Method == http.MethodPost:
+			_ = enc.Encode(map[string]any{"member": map[string]any{
+				"user_id": orgFormUserID, "email": "ada@example.com", "name": "Ada Lovelace",
+			}, "added": true})
 		case strings.HasSuffix(path, "/members") && r.Method == http.MethodGet:
 			_ = enc.Encode(map[string]any{"members": p.members})
 		case strings.HasSuffix(path, "/members") && r.Method == http.MethodPost:
@@ -411,25 +423,28 @@ func TestHygCliOrgForm_EveryFieldNamesARealFlagOrPositional(t *testing.T) {
 // value the command exists to take. The fields that would be unanswered without a person are the
 // ones this table calls input.
 var orgFormLeafTakesInput = map[string]bool{
-	"alethia whoami":         false,
-	"alethia org list":       false,
-	"alethia org switch":     true,
-	"alethia org settings":   false,
-	"alethia members list":   false,
-	"alethia members add":    true,
-	"alethia members remove": true,
-	"alethia teams list":     false,
-	"alethia teams create":   true,
-	"alethia teams delete":   true,
-	"alethia roles list":     false,
-	"alethia roles create":   true,
-	"alethia roles update":   true,
-	"alethia roles delete":   true,
-	"alethia grants list":    false,
-	"alethia grants add":     true,
-	"alethia grants remove":  true,
-	"alethia sso list":       false,
-	"alethia sso get":        true,
+	"alethia whoami":               false,
+	"alethia org list":             false,
+	"alethia org switch":           true,
+	"alethia org settings":         false,
+	"alethia members list":         false,
+	"alethia members add":          true,
+	"alethia members remove":       true,
+	"alethia teams list":           false,
+	"alethia teams create":         true,
+	"alethia teams delete":         true,
+	"alethia teams members list":   true,
+	"alethia teams members add":    true,
+	"alethia teams members remove": true,
+	"alethia roles list":           false,
+	"alethia roles create":         true,
+	"alethia roles update":         true,
+	"alethia roles delete":         true,
+	"alethia grants list":          false,
+	"alethia grants add":           true,
+	"alethia grants remove":        true,
+	"alethia sso list":             false,
+	"alethia sso get":              true,
 }
 
 // TestHygCliOrgForm_EveryGroupLeafIsClassified closes the gap between "the group has a field spec"
@@ -612,17 +627,20 @@ func TestHygCliOrgForm_DocsShowNoCopiedId(t *testing.T) {
 // nothing can derive those. What is avoidable is the table also deciding the SET: the set is derived
 // below from the spec and the live flag defaults, and a gap names the missing command.
 var orgFormRefusalArgs = map[string][]string{
-	"alethia org switch":     {"org", "switch"},
-	"alethia members add":    {"members", "add"},
-	"alethia members remove": {"members", "remove"},
-	"alethia teams create":   {"teams", "create"},
-	"alethia teams delete":   {"teams", "delete"},
-	"alethia roles create":   {"roles", "create"},
-	"alethia roles update":   {"roles", "update"},
-	"alethia roles delete":   {"roles", "delete"},
-	"alethia grants add":     {"grants", "add"},
-	"alethia grants remove":  {"grants", "remove"},
-	"alethia sso get":        {"sso", "get"},
+	"alethia org switch":           {"org", "switch"},
+	"alethia members add":          {"members", "add"},
+	"alethia members remove":       {"members", "remove"},
+	"alethia teams create":         {"teams", "create"},
+	"alethia teams delete":         {"teams", "delete"},
+	"alethia teams members list":   {"teams", "members", "list"},
+	"alethia teams members add":    {"teams", "members", "add"},
+	"alethia teams members remove": {"teams", "members", "remove"},
+	"alethia roles create":         {"roles", "create"},
+	"alethia roles update":         {"roles", "update"},
+	"alethia roles delete":         {"roles", "delete"},
+	"alethia grants add":           {"grants", "add"},
+	"alethia grants remove":        {"grants", "remove"},
+	"alethia sso get":              {"sso", "get"},
 }
 
 // orgFormUnanswerable returns the fields of one command that NOTHING answers when the caller types
@@ -743,6 +761,12 @@ func TestHygCliOrgForm_ScriptedSelectorAnswersTheRefusal(t *testing.T) {
 			http.MethodPut, "/api/cli/roles/" + orgFormRoleID},
 		{"sso get --domain", []string{"sso", "get", "--domain", "example.com"},
 			http.MethodGet, "/api/cli/sso/" + orgFormSsoID},
+		{"teams members list --team", []string{"teams", "members", "list", "--team", "platform"},
+			http.MethodGet, "/api/cli/orgs/o1/teams/" + orgFormTeamID + "/members"},
+		{"teams members add --team --email", []string{"teams", "members", "add", "--team", "platform", "--email", "ada@example.com"},
+			http.MethodPost, "/api/cli/orgs/o1/teams/" + orgFormTeamID + "/members"},
+		{"teams members remove --team --email", []string{"teams", "members", "remove", "--team", "platform", "--email", "ada@example.com", "--yes"},
+			http.MethodDelete, "/api/cli/orgs/o1/teams/" + orgFormTeamID + "/members/" + orgFormUserID},
 		{"grants add --principal <email>", []string{"grants", "add", "--principal", "ada@example.com", "--role", "deployers"},
 			http.MethodPost, "/api/cli/grants"},
 	}

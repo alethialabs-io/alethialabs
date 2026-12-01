@@ -20,6 +20,9 @@ type apiClient interface {
 	ListTeams(orgID string) ([]api.Team, error)
 	CreateTeam(orgID, name string) (*api.Team, error)
 	DeleteTeam(orgID, teamID string) error
+	ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error)
+	AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error)
+	RemoveTeamMember(orgID, teamID, userID string) error
 	GetRunners() ([]api.Runner, error)
 	RegisterRunner(name, cloudIdentityID string) (*api.RunnerRegistration, error)
 	ApplyDesign(p api.ApplyDesignParams) (*api.DesignApplyResult, error)
