@@ -25,8 +25,8 @@ config JSON are never returned by the API.
 </Callout>
 
 <Callout type="info">
-No command here asks you to copy an id out of another one. `roles delete` takes `--name`, `sso get`
-takes `--domain`, `grants add` takes an email or a role name wherever it takes an id, and
+No command here asks you to copy an id out of another one. `roles update` and `roles delete` take
+`--name`, `sso get` takes `--domain`, `grants add` takes an email or a role name wherever it takes an id, and
 `grants remove` offers a picker — so `--no-input` always has a flag to reach for.
 </Callout>
 
@@ -67,6 +67,38 @@ alethia roles create
 A role with no permissions is accepted, so `--no-input` without `--permission` is not an error — it
 creates a role that grants nothing yet. `--dry-run` prints the role that would be created and
 creates nothing.
+
+## `alethia roles update`
+
+Changes a custom role. `--rename` gives it a new name; `--permission`, repeated for each
+`resource:action` key, gives it a new set of permissions. `--permission` **replaces** the role's
+keys: the role carries exactly the keys you pass. What you do not pass stays as it is, so a rename
+keeps the permissions and a new key set keeps the name. Every grant that binds the role picks up the
+new permissions.
+
+Name the role with `--name`, or pick from the org's custom roles. With neither `--rename` nor
+`--permission` on a terminal, a form asks for both, starting from the role's current name and with
+its current keys ticked.
+
+```bash
+alethia roles update --name deployers --permission project:plan --permission project:deploy
+alethia roles update --name deployers --rename release-managers
+alethia roles update
+```
+
+{/* fieldspec: alethia roles update */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Role | Which custom role to change; built-in templates cannot be changed | `[role_id]` | `--name` |
+| New name | What the role is called from now on; unchanged when not given | `--rename` | — |
+| Permissions | The role's whole new set of resource:action keys, offered with the current ones ticked; unchanged when not given | `--permission` | — |
+
+The four built-in templates cannot be changed. They are not offered in the picker, and naming one
+is refused. A key you do not hold yourself is refused with `403`: a role may not be given a
+permission its editor does not have. With `--no-input`, pass `--rename`, `--permission` or both;
+with neither, the command exits `9` and changes nothing. `--dry-run` prints the role as it would be
+saved and changes nothing.
 
 ## `alethia roles delete`
 

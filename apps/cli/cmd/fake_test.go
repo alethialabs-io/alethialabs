@@ -112,6 +112,10 @@ type fakeClient struct {
 	createdRoleN      string
 	createdRoleKey    []string
 	deletedRole       string
+	updatedRoleID     string
+	updatedRoleN      string
+	updatedRoleDesc   string
+	updatedRoleKeys   []string
 	addedGrant        api.AddGrantParams
 	removedGrant      string
 	ssoGetID          string
@@ -329,6 +333,14 @@ func (f *fakeClient) CreateRole(name string, permissionKeys []string) (*api.Role
 		return f.createdRole, nil
 	}
 	return &api.Role{ID: "role1", Name: name, PermissionKeys: permissionKeys}, nil
+}
+
+func (f *fakeClient) UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error) {
+	f.updatedRoleID, f.updatedRoleN, f.updatedRoleDesc, f.updatedRoleKeys = roleID, name, description, permissionKeys
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &api.Role{ID: roleID, Name: name, Description: description, PermissionKeys: permissionKeys}, nil
 }
 
 func (f *fakeClient) DeleteRole(roleID string) error {
