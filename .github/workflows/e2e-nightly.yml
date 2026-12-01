@@ -1077,12 +1077,18 @@ jobs:
           # while HCLOUD_TOKEN was unset, so the pin was never exercised until the gate opened.
           HCLOUD_CLI_VERSION: v1.67.0
         run: |
-          # pipefail is load-bearing: without it `curl | tar` reports TAR's status, so a 404
-          # surfaced as "gzip: stdin: unexpected end of file" instead of the HTTP error.
+          # Downloaded to a file, not piped: `curl | tar` once reported TAR's status, so a 404
+          # surfaced as "gzip: stdin: unexpected end of file" instead of the HTTP error. Retried
+          # (release downloads flake, #8399) and checked against the release's checksums.txt.
           set -euo pipefail
-          curl -fsSL "https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}/hcloud-linux-amd64.tar.gz" \
-            | tar -xz hcloud
-          sudo mv hcloud /usr/local/bin/hcloud
+          tmp="$(mktemp -d)"
+          base="https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/hcloud-linux-amd64.tar.gz" "$base/hcloud-linux-amd64.tar.gz"
+          dl -o "$tmp/checksums.txt" "$base/checksums.txt"
+          (cd "$tmp" && grep ' hcloud-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          tar -xzf "$tmp/hcloud-linux-amd64.tar.gz" -C "$tmp" hcloud
+          sudo mv "$tmp/hcloud" /usr/local/bin/hcloud
           hcloud version
 
       - name: Install workspace deps
@@ -1329,9 +1335,16 @@ jobs:
           ROLE_ARN: ${{ vars.E2E_ALIBABA_ROLE_ARN }}
           OIDC_PROVIDER_ARN: ${{ vars.E2E_ALIBABA_OIDC_PROVIDER_ARN }}
         run: |
-          curl -fsSL "https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}/aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz" \
-            | tar -xz aliyun
-          sudo mv aliyun /usr/local/bin/aliyun
+          # Retried, downloaded to a file and checked against the release's published SHASUMS256.txt.
+          tmp="$(mktemp -d)"
+          asset="aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz"
+          base="https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/$asset" "$base/$asset"
+          dl -o "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"
+          (cd "$tmp" && grep " ${asset}\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xzf "$tmp/$asset" -C "$tmp" aliyun
+          sudo mv "$tmp/aliyun" /usr/local/bin/aliyun
           aliyun version
           # Fetch the GitHub OIDC token (RAM audience) to a file the CLI + tofu provider both read.
           TOKEN_FILE="${RUNNER_TEMP}/alibaba-oidc-token"
