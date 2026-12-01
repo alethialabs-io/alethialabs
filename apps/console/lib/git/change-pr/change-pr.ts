@@ -22,8 +22,16 @@
 //   - overwrite a design file it did not render from. The stored design IS the file at
 //     `last_synced_sha`, so that file's blob is the commit's precondition: when the design branch holds
 //     anything else (a push not yet synced, a sync since the render), nothing is written and the
-//     outcome is `base_moved`. Reconciling that is GIT-G9b's (lib/git/change-conflict/**), which sets
-//     the other conflict statuses declared here.
+//     outcome is `base_moved`.
+//   - follow a moved target. While a change pull request is open on one repository, branch and path,
+//     a render for another is refused `target_moved` (GIT-G9b).
+//
+// WHEN THE FILE MOVED (GIT-G9b, lib/git/change-conflict/**). A sync after the change was opened makes
+// its branch stale. The reconcile that follows a sync either re-renders the staged rows over the new
+// synced design — and this end then moves the SAME branch onto the design branch's head and commits
+// there, so the same pull request is updated — or marks the pull request `component_conflict`, naming
+// the components both changed, and writes nothing. A start is refused while that conflict stands and
+// the staged rows of those components are as they were. The outcomes live in outcome.ts.
 //   - queue anything but a DESIGN_FILE render, through the loop's one job insert
 //     (lib/git/pr-loop/design-file-job.ts, `never` in the job-insert census): it applies nothing.
 //
@@ -35,99 +43,27 @@ import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { gitInstallationRepos, gitInstallations, jobs, projectChanges, projects } from "@/lib/db/schema";
+import { type ChangeHost, githubChangeHost } from "@/lib/git/change-conflict/branch";
+import { conflictRowsDigest } from "@/lib/git/change-conflict/identity";
 import type { FetchLike } from "@/lib/git/github-app/api";
 import { mintPullRequestLoopToken } from "@/lib/git/github-app/app-client";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import { insertDesignFileJob } from "@/lib/git/pr-loop/design-file-job";
-import { githubProposeHost, type ProposalHost } from "@/lib/git/pr-loop/github-host";
 import { upsertPullRequest } from "@/lib/git/pr-loop/store";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { type DesignFileInputs, packDesignFileSnapshot, readDesignFileInputs } from "@/lib/jobs/design-file-snapshot";
 import { log } from "@/lib/observability/log";
 import { changeBranch, changeJobKey, changeJobKeyProjectPrefix, changeJobKeyStem, parseChangeJobKey } from "./keys";
+import { type ChangeHistory, type OpenChange, type OpenChangeTarget, readOpenChange } from "./open-change";
+import {
+	type ChangeOutcome,
+	type ChangePullRequestRefusal,
+	OUTCOME_KEY,
+	readChangeOutcome,
+	refused,
+	type TargetPart,
+} from "./outcome";
 import { overlayStagedChanges, type StagedRow, stagedDigest } from "./overlay";
-
-/** Why a change pull request was not started, or not opened. Closed: a client branches on it. */
-export const CHANGE_PULL_REQUEST_REFUSALS = [
-	/** The project does not exist, or the actor may not see it. */
-	"not_found",
-	/** The project is UI-managed: its staged rows are applied, not proposed. */
-	"not_git_managed",
-	/** The design repository is gone, or its installation is not active. */
-	"repository_not_available",
-	/** The project has never synced its file, so there is no rendered-from file to change. */
-	"not_synced",
-	/** Nothing is staged. */
-	"nothing_staged",
-	/** A staged row is of a kind the design file has no section for. */
-	"unsupported_component",
-	/** A staged row targets an environment the project no longer has. */
-	"unknown_environment",
-	/** A staged row of a named kind carries no name. */
-	"invalid_staged_row",
-	/** The design file moved since the stored design was synced from it. See {@link ChangeConflictStatus}. */
-	"base_moved",
-	/** The render job failed, or posted no file. */
-	"render_failed",
-	/** GitHub could not be reached, refused the token, or refused the commit for another reason. */
-	"github_unavailable",
-] as const;
-
-/** One of {@link CHANGE_PULL_REQUEST_REFUSALS}. */
-export type ChangePullRequestRefusal = (typeof CHANGE_PULL_REQUEST_REFUSALS)[number];
-
-/**
- * Where a change pull request stands against the design file it changes. GIT-G9 sets `none` and
- * `base_moved`; the rest are DECLARED here for GIT-G9b (#6884), which resolves a moved base:
- *
- *   - `none`               — the change was rendered from the file the design branch holds.
- *   - `base_moved`         — the design branch's file is not the one the change was rendered from;
- *                            nothing was written.
- *   - `component_conflict` — (G9b) the change and the moved file change the same component; the
- *                            staged rows are kept and nothing is overwritten.
- *   - `target_moved`       — (G9b) the project's design path or branch changed; not followed silently.
- */
-export const CHANGE_CONFLICT_STATUSES = ["none", "base_moved", "component_conflict", "target_moved"] as const;
-
-/** One of {@link CHANGE_CONFLICT_STATUSES}. */
-export type ChangeConflictStatus = (typeof CHANGE_CONFLICT_STATUSES)[number];
-
-/** What one render's end came to, as recorded on the render job. */
-const changeOutcomeSchema = z.discriminatedUnion("status", [
-	z.object({
-		status: z.literal("opened"),
-		number: z.number().int().positive(),
-		url: z.string(),
-		branch: z.string(),
-		head_sha: z.string(),
-		created: z.boolean(),
-		conflict: z.enum(CHANGE_CONFLICT_STATUSES),
-	}),
-	z.object({
-		status: z.literal("refused"),
-		reason: z.enum(CHANGE_PULL_REQUEST_REFUSALS),
-		conflict: z.enum(CHANGE_CONFLICT_STATUSES),
-	}),
-]);
-
-/** What one render's end came to: the pull request opened or updated, or why not. */
-export type ChangeOutcome = z.infer<typeof changeOutcomeSchema>;
-
-/** The `execution_metadata` key the outcome is recorded under. */
-const OUTCOME_KEY = "change_pull_request";
-
-/** The outcome recorded in a render job's `execution_metadata`, or null when none (yet) is. */
-export function readChangeOutcome(executionMetadata: unknown): ChangeOutcome | null {
-	if (typeof executionMetadata !== "object" || executionMetadata === null) return null;
-	if (!(OUTCOME_KEY in executionMetadata)) return null;
-	const parsed = changeOutcomeSchema.safeParse(executionMetadata[OUTCOME_KEY]);
-	return parsed.success ? parsed.data : null;
-}
-
-/** A refused outcome, with the conflict status the reason implies. */
-function refused(reason: ChangePullRequestRefusal): ChangeOutcome {
-	return { status: "refused", reason, conflict: reason === "base_moved" ? "base_moved" : "none" };
-}
 
 // ── starting ────────────────────────────────────────────────────────────────────────────────
 
@@ -228,6 +164,7 @@ export interface ChangeStartDeps {
 	pack: (inputs: DesignFileInputs) => Promise<Record<string, unknown>>;
 	latestAttempt: (actor: Actor, projectId: string, stem: string) => Promise<Attempt | null>;
 	insertJob: (actor: Actor, projectId: string, snapshot: Record<string, unknown>, key: string) => Promise<{ jobId: string; created: boolean }>;
+	readOpenChange: (actor: Actor, projectId: string) => Promise<ChangeHistory>;
 }
 
 const defaultStartDeps: ChangeStartDeps = {
@@ -237,7 +174,24 @@ const defaultStartDeps: ChangeStartDeps = {
 	pack: async (inputs) => ({ ...(await packDesignFileSnapshot({ mode: "render", all: true }, inputs)) }),
 	latestAttempt,
 	insertJob: insertDesignFileJob,
+	readOpenChange: (actor, projectId) => readOpenChange(projectId, actor.orgId),
 };
+
+/**
+ * Why the open change pull request `open` stops a new start, or null when it does not: it is marked
+ * `target_moved`, or `component_conflict` while the staged rows of the conflicting components are
+ * exactly as they were when the conflict was found. Re-staging (or discarding) those rows is the
+ * person's answer to the conflict, and lifts it.
+ */
+function openChangeBlock(open: OpenChange | null, rows: readonly StagedRow[]): { reason: ChangePullRequestRefusal; kinds: string[] } | null {
+	if (!open) return null;
+	const { outcome } = open;
+	if (outcome.conflict === "target_moved") return { reason: "target_moved", kinds: outcome.moved ?? [] };
+	if (outcome.conflict !== "component_conflict") return null;
+	const keys = outcome.conflict_keys ?? [];
+	if (outcome.conflict_rows !== undefined && conflictRowsDigest(rows, keys) !== outcome.conflict_rows) return null;
+	return { reason: "component_conflict", kinds: outcome.conflicts ?? [] };
+}
 
 /**
  * True when a new attempt must be queued rather than the latest one reused: the latest render failed
@@ -265,6 +219,8 @@ export async function startChangePullRequest(
 	if (typeof target === "string") return { ok: false, reason: target };
 	const rows = await deps.readStagedRows(actor, projectId);
 	if (rows.length === 0) return { ok: false, reason: "nothing_staged" };
+	const blocked = openChangeBlock((await deps.readOpenChange(actor, projectId)).open, rows);
+	if (blocked) return { ok: false, reason: blocked.reason, kinds: blocked.kinds };
 
 	const branch = changeBranch(projectId, target.lastSyncedSha);
 	const digest = stagedDigest(target.lastSyncedSha, rows);
@@ -296,7 +252,8 @@ const renderResultSchema = z.object({
 });
 
 /** What the end needs about the project and where its file lives. */
-interface ChangeTarget {
+export interface ChangeTarget {
+	orgId: string | null;
 	projectName: string;
 	branch: string;
 	path: string;
@@ -311,10 +268,11 @@ interface ChangeTarget {
  * installation bound to the project's own org; the refusal otherwise. Service role: this runs from the
  * job-status route, and the org match is in the query.
  */
-async function readChangeTarget(projectId: string): Promise<ChangeTarget | ChangePullRequestRefusal> {
+export async function readChangeTarget(projectId: string): Promise<ChangeTarget | ChangePullRequestRefusal> {
 	const [row] = await getServiceDb()
 		.select({
 			mode: projects.management_mode,
+			orgId: projects.org_id,
 			projectName: projects.project_name,
 			branch: projects.design_branch,
 			path: projects.design_path,
@@ -351,6 +309,7 @@ async function readChangeTarget(projectId: string): Promise<ChangeTarget | Chang
 	}
 	const [owner, name] = row.fullName.split("/");
 	return {
+		orgId: row.orgId,
 		projectName: row.projectName,
 		branch: row.branch,
 		path: row.path,
@@ -361,8 +320,8 @@ async function readChangeTarget(projectId: string): Promise<ChangeTarget | Chang
 	};
 }
 
-/** A `propose` host for `repo`, or null (and logged) when no token could be minted. */
-async function proposeHostFor(app: GitHubAppCredentials, repo: GitRepoRef, fetchImpl?: FetchLike): Promise<ProposalHost | null> {
+/** A change host for `repo` with a `propose` token, or null (and logged) when no token could be minted. */
+export async function changeHostFor(app: GitHubAppCredentials, repo: GitRepoRef, fetchImpl?: FetchLike): Promise<ChangeHost | null> {
 	const minted = await mintPullRequestLoopToken(
 		app,
 		{ installationId: repo.installationId, repositoryId: repo.repositoryId, access: "propose" },
@@ -372,11 +331,11 @@ async function proposeHostFor(app: GitHubAppCredentials, repo: GitRepoRef, fetch
 		log.warn("[change-pr] minting a change token failed", { reason: minted.reason, repository: repo.repositoryId });
 		return null;
 	}
-	return githubProposeHost(app.apiBaseUrl, minted.value.token, fetchImpl);
+	return githubChangeHost(app.apiBaseUrl, minted.value.token, fetchImpl);
 }
 
-/** Records `outcome` on render job `jobId`, beside what the runner posted. */
-async function recordOutcome(jobId: string, outcome: ChangeOutcome): Promise<void> {
+/** Records `outcome` on render job `jobId`, beside what the runner posted (replacing an earlier one). */
+export async function recordOutcome(jobId: string, outcome: ChangeOutcome): Promise<void> {
 	await getServiceDb()
 		.update(jobs)
 		.set({
@@ -389,18 +348,30 @@ async function recordOutcome(jobId: string, outcome: ChangeOutcome): Promise<voi
 export interface ChangeEndDeps {
 	readChangeTarget: (projectId: string) => Promise<ChangeTarget | ChangePullRequestRefusal>;
 	loadApp: (registrationId: string | null) => Promise<GitHubAppCredentials | null>;
-	host: (app: GitHubAppCredentials, repo: GitRepoRef) => Promise<ProposalHost | null>;
+	host: (app: GitHubAppCredentials, repo: GitRepoRef) => Promise<ChangeHost | null>;
 	upsertPullRequest: typeof upsertPullRequest;
 	recordOutcome: (jobId: string, outcome: ChangeOutcome) => Promise<void>;
+	/** The project's open change pull request, not counting render `excludeJobId`. */
+	readOpenChange: (projectId: string, excludeJobId: string) => Promise<ChangeHistory>;
 }
 
 const defaultEndDeps: ChangeEndDeps = {
 	readChangeTarget,
 	loadApp: loadAppCredentialsFor,
-	host: (app, repo) => proposeHostFor(app, repo),
+	host: (app, repo) => changeHostFor(app, repo),
 	upsertPullRequest,
 	recordOutcome,
+	readOpenChange: (projectId, excludeJobId) => readOpenChange(projectId, null, excludeJobId),
 };
+
+/** The parts of `before` that `after` no longer matches. A path recorded before G9b is not compared. */
+export function movedTargetParts(before: OpenChangeTarget, after: { repoRowId: string; branch: string; path: string }): TargetPart[] {
+	const moved: TargetPart[] = [];
+	if (before.repoRowId !== after.repoRowId) moved.push("repository");
+	if (before.branch !== after.branch) moved.push("branch");
+	if (before.path !== null && before.path !== after.path) moved.push("path");
+	return moved;
+}
 
 /** The fields of an ended job the end reads. */
 interface ChangeJobFields {
@@ -435,13 +406,14 @@ export async function advanceAfterChangeRender(
 	if (job.job_type !== "DESIGN_FILE") return null;
 	const key = parseChangeJobKey(job.idempotency_key);
 	if (!key) return null;
-	const outcome = await openChange(key.projectId, key.baseSha, job, status, deps);
+	const outcome = await openChange(jobId, key.projectId, key.baseSha, job, status, deps);
 	await deps.recordOutcome(jobId, outcome);
 	return outcome;
 }
 
 /** The body of {@link advanceAfterChangeRender}: everything but recording the outcome. */
 async function openChange(
+	jobId: string,
 	projectId: string,
 	baseSha: string,
 	job: ChangeJobFields,
@@ -471,8 +443,29 @@ async function openChange(
 	// still hold exactly it, or nothing is written.
 	const synced = await host.readFile({ repo: target.repo, path: target.path, ref: baseSha });
 	if (!synced.ok) return refused("github_unavailable");
+	const syncedBlob = synced.value?.blobSha ?? null;
 
-	const branch = changeBranch(projectId, baseSha);
+	// An open change pull request is carried forward: its branch is the one written, so an edit after a
+	// sync updates the same pull request. One open on another target is never followed (G9b).
+	const prior = (await deps.readOpenChange(projectId, jobId)).open;
+	const here = { repoRowId: target.repoRowId, branch: target.branch, path: target.path };
+	if (prior) {
+		const moved = movedTargetParts(prior.target, here);
+		if (moved.length > 0) return refused("target_moved", moved);
+	}
+	const branch = prior?.outcome.branch ?? changeBranch(projectId, baseSha);
+	if (prior && prior.baseSha !== baseSha) {
+		// A rebase: the branch was cut from an older design. Move it onto the design branch's head —
+		// only once that head holds exactly the file this render started from — then commit on top.
+		const head = await host.readFile({ repo: target.repo, path: target.path, ref: target.branch });
+		if (!head.ok) return refused("github_unavailable");
+		if ((head.value?.blobSha ?? null) !== syncedBlob) return refused("base_moved");
+		const reset = await host.resetBranch({ repo: target.repo, branch, toBranch: target.branch });
+		if (!reset.ok) {
+			log.warn("[change-pr] moving the change branch onto the design branch failed", { reason: reset.reason, projectId });
+			return refused("github_unavailable");
+		}
+	}
 	const opened = await host.openChangeRequest({
 		repo: target.repo,
 		baseBranch: target.branch,
@@ -480,7 +473,7 @@ async function openChange(
 		title: `Change ${target.projectName}: update ${target.path}`,
 		body: changeBody(target, baseSha),
 		commitMessage: `chore(alethia): update ${target.path}`,
-		files: [{ path: target.path, content: rendered.data.file, expectedBlobSha: synced.value?.blobSha ?? null }],
+		files: [{ path: target.path, content: rendered.data.file, expectedBlobSha: syncedBlob }],
 	});
 	if (!opened.ok) {
 		if (opened.reason === "conflict") return refused("base_moved");
@@ -510,6 +503,7 @@ async function openChange(
 		head_sha: opened.value.headSha,
 		created: opened.value.created,
 		conflict: "none",
+		target: { repo_row_id: target.repoRowId, branch: target.branch, path: target.path },
 	};
 }
 
