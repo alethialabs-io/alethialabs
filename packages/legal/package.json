@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./commerce": "./src/commerce.ts",
+		"./commerce-direct": "./src/commerce-direct.ts",
 		"./documents": "./src/documents.ts",
 		"./entity": "./src/entity.ts",
 		"./launch": "./src/launch.ts",

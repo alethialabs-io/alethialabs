@@ -31,6 +31,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON for these tests: they drive
+// the Stripe purchase actions past it, and its own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	assertDirectCardCheckoutEnabled: vi.fn(),
+}));
 vi.mock("@/lib/authz/guard", () => ({
 	currentActor: vi.fn(),
 	authorize: vi.fn(),
