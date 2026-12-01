@@ -3782,8 +3782,8 @@ export async function createCreditPackIntent(
 		currency: "usd",
 		description,
 		metadata,
-		// An EU buyer's pack amount includes the VAT; anyone else's excludes it (and is untaxed).
-		...creditPackLineTaxParams(order.billingCountry),
+		// The pack amount excludes tax for every buyer; Stripe Tax adds VAT on top where it is due.
+		...creditPackLineTaxParams(),
 	});
 	const invoice = await stripe.invoices.finalizeInvoice(draft.id, {
 		expand: ["confirmation_secret"],

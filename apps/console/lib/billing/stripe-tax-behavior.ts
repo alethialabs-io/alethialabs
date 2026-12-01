@@ -8,20 +8,25 @@
 import type Stripe from "stripe";
 
 /**
- * A price's tax behaviour per currency, and the reason for each. Stripe lets every currency option of
- * a price carry its own `tax_behavior`, and Stripe Tax's own default (`inferred_by_currency`) is this
- * same split, so a line with no explicit behaviour lands on the same answer.
+ * A price's tax behaviour per currency: EXCLUSIVE in every currency. Stripe lets every currency
+ * option of a price carry its own `tax_behavior`; both carry the same one, and the tax settings'
+ * default (scripts/stripe-setup.ts DEFAULT_TAX_BEHAVIOR) is the same, so a line with no explicit
+ * behaviour lands on the same answer.
  *
- *  · EUR is INCLUSIVE. EUR is what an EU buyer is billed in, and an EU consumer must be shown the
- *    price they pay, taxes included (Directive 2011/83/EU art. 6(1)(e)). With inclusive pricing the
- *    catalog's EUR amount IS the consumer's total: Stripe takes the 20% out of it, not on top of it.
- *    The cost of one price for both kinds of buyer: an EU business under reverse charge pays the same
- *    sticker amount with 0% VAT, so Alethia nets the full amount there and amount/1.2 from a consumer.
- *  · USD is EXCLUSIVE. USD buyers are non-EU businesses (non-EU consumers are refused), where no EU VAT
- *    is due, so the behaviour changes no amount today. Exclusive is the US convention, and keeps any
- *    future US sales tax added on top rather than carved out of the list price.
+ * Founder ruling 2026-12-01: follow Anthropic and OpenAI, whose pricing pages state that prices
+ * exclude applicable tax. A list price is the price before VAT; Stripe Checkout computes the VAT and
+ * shows it, with the total, before the buyer pays, which is where a consumer is shown the price
+ * they pay, taxes included (Directive 2011/83/EU art. 6(1)(e)).
+ *
+ * The consequence, per buyer:
+ *  · An EU consumer pays the list price plus 20% Bulgarian VAT (the small-seller scheme places the
+ *    sale in Bulgaria), so the EUR total is list × 1.2 and Alethia nets the list price.
+ *  · An EU business under reverse charge pays the list price, with 0% VAT.
+ *  · A USD buyer is a non-EU business (non-EU consumers are refused): no EU VAT is due, so the
+ *    behaviour changes no amount today, and any future US sales tax is added on top of the list
+ *    price rather than carved out of it.
  */
 export const TAX_BEHAVIOR_BY_CURRENCY = {
 	usd: "exclusive",
-	eur: "inclusive",
+	eur: "exclusive",
 } as const satisfies Record<string, Stripe.PriceCreateParams.TaxBehavior>;
