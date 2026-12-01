@@ -170,6 +170,12 @@ const world = vi.hoisted(() => {
 	return { state, stripe };
 });
 
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON for these tests: they drive
+// the Stripe purchase actions past it, and its own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	assertDirectCardCheckoutEnabled: vi.fn(),
+}));
 vi.mock("@/lib/authz/guard", () => ({
 	currentActor: vi.fn(async () => ({ orgId: "org-1", userId: "user-1" })),
 	authorize: vi.fn(async () => ({ orgId: "org-1", userId: "user-1" })),
