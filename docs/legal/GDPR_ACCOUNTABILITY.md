@@ -236,7 +236,7 @@ for the maintainer to work through. There is no counsel: by the decision of
 | There is no session replay, and no choice that could enable one | `disable_session_recording` pinned in `analytics-provider.tsx`; no replay provider ships; `processing.test.ts` asserts the register describes no replay purpose |
 | The public register lists only active parties plus conditional customer-directed categories | `publicProcessingParties()`; asserted in `packages/legal/src/processing.test.ts` |
 | The disclosed consent-cookie name is the one the browser receives | `CONSENT_COOKIE_NAME` is consumed by the cookie notice and asserted equal to `CONSENT_COOKIE` |
-| Contact submissions are used only to reply | `apps/marketing/app/server/actions/contact.ts` sends one email to the sales inbox and persists nothing |
+| Contact submissions are used only to reply | alethialabs-io/web's `apps/marketing/app/server/actions/contact.ts` sends one email to the sales inbox and persists nothing |
 | Server-side third-party product analytics is disabled | `apps/console/lib/analytics/server.ts` is a deliberate no-op |
 
 ### NOT ESTABLISHED — required before the corresponding claim may be made

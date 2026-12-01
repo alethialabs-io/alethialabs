@@ -402,9 +402,7 @@ jobs:
             # Informational surfaces (job outputs, for anything that wants to key on them).
             ts:
               - 'apps/console/**'
-              - 'apps/marketing/**'
               - 'apps/docs/**'
-              - 'apps/blog/**'
               - 'apps/e2e-issuer/**'
               - 'ee/**'
               - 'packages/!(core)/**'
@@ -462,9 +460,7 @@ jobs:
             # lockfile, plus the workflow that holds the build steps so an edit to them self-tests).
             console_images:
               - 'apps/console/**'
-              - 'apps/marketing/**'
               - 'apps/docs/**'
-              - 'apps/blog/**'
               - 'packages/**'
               - 'ee/**'
               - 'pnpm-lock.yaml'
@@ -487,8 +483,6 @@ jobs:
             not_go_free:
               - '**'
               - '!**/*.md'
-              - '!apps/marketing/**'
-              - '!apps/blog/**'
               - '!ee/**'
               - '!packages/assets/**'
               - '!packages/brand/**'
@@ -513,8 +507,6 @@ jobs:
               - '!apps/cli/**'
               - '!apps/docs/**'
               - '!packages/format/**'
-              - '!apps/marketing/**'
-              - '!apps/blog/**'
               - '!ee/**'
               - '!packages/assets/**'
               - '!packages/brand/**'
@@ -538,9 +530,7 @@ jobs:
               - '!**/*.md'
               - '!**/*.mdx'
               - '!apps/console/**'
-              - '!apps/marketing/**'
               - '!apps/docs/**'
-              - '!apps/blog/**'
               - '!apps/cli/**'
               - '!apps/e2e-issuer/**'
               - '!ee/**'
@@ -1037,21 +1027,17 @@ jobs:
         # cause. `!cancelled()` keeps it off a cancelled run.
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: node scripts/ts-coverage.mjs --project packages/plan-catalog
-      # apps/marketing and ee join the gate here. Both emitted NO coverage at all until now — they
-      # ran `vitest run` with no `--coverage`, so there was no artefact and nothing for the ratchet
-      # to hold. `ee/` is the LICENSED tier: the code customers pay for was the least measured
-      # surface in the repository.
+      # ee joins the gate here. It emitted NO coverage at all until then — it ran `vitest run` with
+      # no `--coverage`, so there was no artefact and nothing for the ratchet to hold. `ee/` is the
+      # LICENSED tier: the code customers pay for was the least measured surface in the repository.
+      # (apps/marketing joined with it, and left the repository in #7969.)
       #
-      # Both land INERT: no floors file yet, so F1 fires and each exits 0. Arming follows once the
-      # determinism probe has recorded numbers from CI. Same two-step bootstrap the other three
-      # projects used, for the same reason — floors recorded on a laptop are not comparable to CI.
+      # It landed INERT: no floors file yet, so F1 fires and it exits 0. Arming follows once the
+      # determinism probe has recorded numbers from CI. Same two-step bootstrap the other projects
+      # used, for the same reason — floors recorded on a laptop are not comparable to CI.
       #
-      # These steps are not optional bookkeeping: `--self-test` FAILS while a project declares a
-      # coverage block and has no step here, which is exactly how this change was caught mid-edit
-      # ("no coverage-emitting vitest project lacks a ratchet step in ci.yml — apps/marketing, ee").
-      - name: Coverage ratchet — apps/marketing
-        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
-        run: node scripts/ts-coverage.mjs --project apps/marketing
+      # This step is not optional bookkeeping: `--self-test` FAILS while a project declares a
+      # coverage block and has no step here.
       - name: Coverage ratchet — ee
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: node scripts/ts-coverage.mjs --project ee
@@ -1123,16 +1109,16 @@ jobs:
       # NARROWED ON AN ORDINARY PR: `<app>...[HEAD^1]` selects the app only when it OR one of its
       # dependencies changed in this PR (turbo's documented meaning of a trailing `...` with a git
       # range). A build depends only on what it imports, so an app none of whose inputs moved is
-      # not rebuilt. Unfiltered (all three) on every other event and on a root-config change.
-      - name: App build smoke (console · marketing · docs — those a PR affects; all three otherwise)
+      # not rebuilt. Unfiltered (both) on every other event and on a root-config change.
+      - name: App build smoke (console · docs — those a PR affects; both otherwise)
         run: |
           set -euo pipefail
           if [ "$TS_FILTER" = affected ]; then
             echo "affected-only: each app built only if it or a dependency changed since HEAD^1"
-            pnpm exec turbo run build --filter='console...[HEAD^1]' --filter='marketing...[HEAD^1]' --filter='docs...[HEAD^1]'
+            pnpm exec turbo run build --filter='console...[HEAD^1]' --filter='docs...[HEAD^1]'
           else
             echo "full run (ts_filter='${TS_FILTER}')"
-            pnpm exec turbo run build --filter=console --filter=marketing --filter=docs
+            pnpm exec turbo run build --filter=console --filter=docs
           fi
         env:
           TS_FILTER: ${{ needs.detect-changes.outputs.ts_filter }}
@@ -2574,7 +2560,7 @@ jobs:
       - name: ...and that guard is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node apps/console/scripts/check-action-boundary.mjs --self-test
-      - name: Marketing routes ⇄ reservation ⇄ Caddy in sync
+      - name: Marketing zone ⇄ reservation ⇄ Caddy in sync
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm -C apps/console run check:marketing-routes
       - name: tsconfig.build.json excludes every un-shipped file (pruned-image type-check)
@@ -5440,7 +5426,7 @@ jobs:
           VERSION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # Reclaim the two loaded images first: six Next.js images do not fit on a hosted runner.
+          # Reclaim the two loaded images first: several Next.js images do not fit on a hosted runner.
           docker image rm validate-console-runner:pr validate-console-migrate:pr >/dev/null 2>&1 || true
           build() {
             local name="$1" file="$2"
@@ -5451,9 +5437,7 @@ jobs:
           }
 
           build console-community apps/console/Dockerfile.community
-          build marketing        apps/marketing/Dockerfile
           build docs             apps/docs/Dockerfile
-          build blog             apps/blog/Dockerfile
 
   # ── CI required — THE ONE CI CONTEXT THE RULESETS AND THE QUEUE REQUIRE (2026-11-22) ──
   #

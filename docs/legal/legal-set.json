@@ -1393,18 +1393,18 @@
 			"quote": "<code>better-auth.session_token</code> and secure-prefixed variants",
 			"evidence": [
 				{
-					"path": "apps/marketing/proxy.ts",
-					"pattern": "const SESSION_COOKIE = \"better-auth\\.session_token\";",
+					"path": "apps/console/app/api/session/reset/route.ts",
+					"pattern": "\"better-auth\\.session_token\",",
 					"shows": "The session cookie's name."
 				},
 				{
-					"path": "apps/marketing/proxy.ts",
-					"pattern": "const SESSION_COOKIE_SECURE = \"__Secure-better-auth\\.session_token\";",
+					"path": "apps/console/app/api/session/reset/route.ts",
+					"pattern": "\"__Secure-better-auth\\.session_token\",",
 					"shows": "Its secure-prefixed variant."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "cookies.posthog-eu-after-consent",

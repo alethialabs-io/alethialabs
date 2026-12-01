@@ -19,9 +19,7 @@ x-dev-volumes: &dev-volumes
   # bind-mounted host (darwin) copies. Add a line when a new package is created.
   - dev-nm-root:/app/node_modules
   - dev-nm-console:/app/apps/console/node_modules
-  - dev-nm-marketing:/app/apps/marketing/node_modules
   - dev-nm-docs:/app/apps/docs/node_modules
-  - dev-nm-blog:/app/apps/blog/node_modules
   - dev-nm-assets:/app/packages/assets/node_modules
   - dev-nm-brand:/app/packages/brand/node_modules
   - dev-nm-email:/app/packages/email/node_modules
@@ -32,9 +30,7 @@ x-dev-volumes: &dev-volumes
   - dev-nm-ee:/app/ee/node_modules
   # Per-app .next as container-local volumes (fast, never touch the host).
   - dev-next-console:/app/apps/console/.next
-  - dev-next-marketing:/app/apps/marketing/.next
   - dev-next-docs:/app/apps/docs/.next
-  - dev-next-blog:/app/apps/blog/.next
 
 x-dev-env: &dev-env
   NODE_ENV: development
@@ -189,24 +185,10 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  marketing:
-    <<: *dev-app
-    # marketing's dev script binds :3010 (and 0.0.0.0 by default).
-    command: ["pnpm", "--filter", "marketing", "dev"]
-    environment:
-      <<: *dev-env
-      NEXT_PUBLIC_APP_URL: "${ALETHIA_PUBLIC_URL:-}"
-      NEXT_PUBLIC_SITE_URL: "${ALETHIA_PUBLIC_URL:-}"
-
   docs:
     <<: *dev-app
     # Drop the app's `--experimental-https` (Caddy reverse-proxies plain HTTP).
     command: ["pnpm", "--filter", "docs", "exec", "next", "dev", "-p", "3000", "-H", "0.0.0.0"]
-
-  blog:
-    <<: *dev-app
-    # blog's dev script runs velite then `next dev --port 3002`.
-    command: ["pnpm", "--filter", "blog", "dev"]
 
   # ── Ingress: stitch the zones (mirrors apps/console/marketing-zones.json) ──
   caddy:
@@ -220,9 +202,7 @@ services:
       - caddy-config:/config
     depends_on:
       - app
-      - marketing
       - docs
-      - blog
     restart: unless-stopped
 
   # ── Cloudflare quick tunnel → the stitched site ──
@@ -251,9 +231,7 @@ volumes:
   caddy-config:
   dev-nm-root:
   dev-nm-console:
-  dev-nm-marketing:
   dev-nm-docs:
-  dev-nm-blog:
   dev-nm-assets:
   dev-nm-brand:
   dev-nm-email:
@@ -263,9 +241,7 @@ volumes:
   dev-nm-ui:
   dev-nm-ee:
   dev-next-console:
-  dev-next-marketing:
   dev-next-docs:
-  dev-next-blog:
 
 configs:
   # The bundled object store's identity. Both keys are required instance secrets, generated per
