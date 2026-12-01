@@ -237,3 +237,40 @@ export async function listInstallationRepositories(
 	}
 	return gitFailure("unavailable", `the installation lists more than ${MAX_LIST_PAGES * LIST_PAGE_SIZE} repositories`);
 }
+
+/**
+ * What the pull-request loop does on a repository with a console-held token (spec §4.4):
+ *   - `check`   — read the design file and report the plan check: `contents: read`, `checks: write`.
+ *   - `propose` — commit `alethia.yaml` to a branch and open the pull request: `contents: write`,
+ *                 `pull_requests: write`.
+ * Both add `metadata: read`, and both are minted for ONE repository.
+ */
+export type PullRequestLoopAccess = "check" | "propose";
+
+/** The permissions each {@link PullRequestLoopAccess} asks for, beside `metadata: read`. */
+const LOOP_PERMISSIONS: Record<PullRequestLoopAccess, Record<string, "read" | "write">> = {
+	check: { contents: "read", checks: "write" },
+	propose: { contents: "write", pull_requests: "write" },
+};
+
+/**
+ * A token the CONSOLE uses for the pull-request loop on one repository of an installation, checked
+ * like every token here to be no wider than asked. It is used for the calls of one webhook delivery or
+ * one job's end and dropped — never stored, never logged, and never handed to a job (a job's token is
+ * {@link mintRepositoryToken}'s).
+ */
+export async function mintPullRequestLoopToken(
+	app: GitHubAppCredentials,
+	input: { installationId: string; repositoryId: string; access: PullRequestLoopAccess },
+	fetchImpl?: FetchLike,
+): Promise<GitProviderResult<RepoToken>> {
+	return mintAccessToken(
+		app,
+		{
+			installationId: input.installationId,
+			repositoryId: input.repositoryId,
+			permissions: { ...LOOP_PERMISSIONS[input.access], metadata: "read" },
+		},
+		fetchImpl,
+	);
+}

@@ -10,6 +10,8 @@ import { receiveGitHubWebhook } from "@/lib/git/webhooks/receive";
 // Registers the installation lifecycle handlers with the dispatcher. Each handler module registers
 // itself on import, so the route's bundle holds every handler it dispatches to.
 import "@/lib/git/webhooks/installation-events";
+// Registers the pull-request loop's `pull_request` handler (GIT-G5).
+import "@/lib/git/pr-loop/webhook";
 
 // node:crypto HMAC verification needs the Node runtime, not edge.
 export const runtime = "nodejs";
