@@ -1363,6 +1363,19 @@ describe("startProTrial", () => {
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
+	// The gate asks the market of the seller the trial starts on: a Paddle org's trial is a local grant
+	// that converts through Paddle (the merchant of record), so it is judged by Paddle's market — the
+	// one `trialSalesOpen` (= `paidSalesOpen`) offered it under on a Paddle instance.
+	it("asks Paddle's market for an org whose billing routes to Paddle", async () => {
+		orgBilling.mockResolvedValue({ billingProvider: "paddle", status: "none" } as never);
+		vi.mocked(assertOrgPaidConversionAllowed).mockRejectedValueOnce(
+			new Error("Alethia is not yet able to sell to customers in this country"),
+		);
+		await expect(startProTrial()).rejects.toThrow(/not yet able to sell/);
+		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1", null, "paddle");
+		expect(reserveTrial).not.toHaveBeenCalled();
+	});
+
 	it("reserves the ceilings for the org and the person before the mint", async () => {
 		db.queue.push([{ proTrialConsumedAt: null, email: "ada@example.test" }]);
 		db.queue.push([]);
