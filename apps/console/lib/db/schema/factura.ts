@@ -11,6 +11,10 @@
 // INSIDE the transaction that inserts the `factura` row. The row lock serialises concurrent issuers,
 // and a rollback returns the number with everything else, so no number is ever skipped. A Postgres
 // SEQUENCE would not do: `nextval` is not rolled back, so a failed issue would leave a gap.
+// The same number is the Наредба Н-18 чл. 52о, ал. 1, т. 1 document number ("10-разряден, да нараства
+// възходящо със стъпка 1 … уникален за цялата дейност"): a registered supplier's Stripe фактура IS the
+// e-shop's per-payment document (чл. 52о, ал. 3), so фактури and credit notes keep sharing the one
+// series, as the research recommends pending the accountant's confirmation.
 //
 // THE DOCUMENT. One `factura` row per issued фактура or credit note (кредитно известие, Art. 115,
 // one per Stripe refund: lib/billing/factura/credit-note.ts). A `manual` row (L6b,
@@ -43,9 +47,10 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
-import type { FacturaSnapshot } from "@/types/jsonb.types";
+import type { FacturaSnapshot, FacturaViesEvidence } from "@/types/jsonb.types";
 
 /** The kinds of document in the series: a фактура, or a credit note correcting one (Art. 115). */
 export const FACTURA_KINDS = ["invoice", "credit_note"] as const;
@@ -133,6 +138,26 @@ export const factura = pgTable(
 		 * exactly on a `manual` document, and unique across both kinds.
 		 */
 		manualKey: text(),
+		/**
+		 * Наредба Н-18 чл. 52о, ал. 1, т. 3: the unique customer order number of the sale this document
+		 * is the e-shop document for (lib/billing/factura/eshop.ts `orderNumberOf`, the Stripe invoice
+		 * id). Set on a registered supplier's Stripe фактура for a card payment, and on its credit notes
+		 * (the order the refund belongs to), so the Прил. 38 monthly file reads orders and refunds from
+		 * columns. NULL on every earlier row and on a manual document.
+		 */
+		orderNumber: text(),
+		/**
+		 * т. 4: the reference of the financial transaction. On a фактура the Stripe PaymentIntent id;
+		 * on a credit note the Stripe refund id. Set exactly when `order_number` is.
+		 */
+		transactionReference: text(),
+		/** The Stripe payment method type the order was paid with (`card`), with `order_number`. */
+		paymentMethod: text(),
+		/**
+		 * What VIES said about the recipient's VAT number when a reverse-charge фактура was issued
+		 * (the evidence for Art. 21(2)); NULL on every other document.
+		 */
+		viesEvidence: jsonb().$type<FacturaViesEvidence>(),
 		/** The rendered PDF's object-storage key (lib/storage/invoice-pdf.ts). Set once. */
 		pdfKey: text(),
 		/** The SHA-256 of the stored PDF, lower-case hex. Set once, with `pdfKey`. */
@@ -149,6 +174,17 @@ export const factura = pgTable(
 			.nullsNotDistinct(),
 		// One manual document per operator key, whatever its kind (NULLs distinct: Stripe rows).
 		unique("factura_manual_key").on(t.manualKey),
+		// One фактура per e-shop order (Н-18 чл. 52о, ал. 4: each sale is uniquely identifiable); its
+		// credit notes repeat the order number, so the index is over фактури only.
+		uniqueIndex("factura_order_number_invoice")
+			.on(t.orderNumber)
+			.where(sql`kind = 'invoice' AND order_number IS NOT NULL`),
+		// The e-shop columns arrive together.
+		check(
+			"factura_eshop_columns_together",
+			sql`(order_number IS NULL) = (transaction_reference IS NULL)`,
+		),
+		check("factura_eshop_stripe_only", sql`order_number IS NULL OR source = 'stripe'`),
 		index("factura_org_idx").on(t.organizationId),
 		index("factura_issue_date_idx").on(t.issueDate),
 		// A Stripe credit note names the refund it records; a Stripe фактура names none. A manual

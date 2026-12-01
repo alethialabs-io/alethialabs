@@ -22,9 +22,10 @@
 // Server-only.
 
 import { join } from "node:path";
-import { Document, Font, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Font, Page, Path, renderToBuffer, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { type FacturaLayout, facturaLayout, type LayoutPair } from "./layout";
+import { QR_PRINT_SIZE_PT, qrMatrix, qrPath } from "./qr";
 
 /** Where the vendored fonts live, relative to the console's root. */
 const FACTURA_FONT_DIR = "lib/billing/factura/fonts";
@@ -70,6 +71,16 @@ const styles = StyleSheet.create({
 	pairLabel: { paddingRight: 8 },
 	pairValue: { width: 90, textAlign: "right", fontWeight: 700 },
 	notes: { marginTop: 14 },
+	// The seven-column table of a registered supplier's document (tax group and VAT per line).
+	vNo: { width: "5%" },
+	vService: { width: "33%", paddingRight: 6 },
+	vQty: { width: "7%", textAlign: "right" },
+	vUnit: { width: "15%", textAlign: "right" },
+	vGroup: { width: "11%", textAlign: "right" },
+	vVat: { width: "13%", textAlign: "right" },
+	vAmount: { width: "16%", textAlign: "right" },
+	eshop: { marginTop: 14, flexDirection: "row" },
+	eshopText: { flex: 1, paddingRight: 12 },
 });
 
 /** A right-aligned label and value. */
@@ -83,9 +94,21 @@ function Pair({ p }: { p: LayoutPair }) {
 }
 
 const CELLS = [styles.cellNo, styles.cellService, styles.cellQty, styles.cellMoney, styles.cellMoney];
+const VAT_CELLS = [styles.vNo, styles.vService, styles.vQty, styles.vUnit, styles.vGroup, styles.vVat, styles.vAmount];
+
+/** The QR code of an e-shop document (Прил. 18а), drawn as vector modules. */
+function QrCode({ payload }: { payload: string }) {
+	const matrix = qrMatrix(payload);
+	return (
+		<Svg width={QR_PRINT_SIZE_PT} height={QR_PRINT_SIZE_PT} viewBox={`0 0 ${matrix.length} ${matrix.length}`}>
+			<Path d={qrPath(matrix)} fill="#000000" />
+		</Svg>
+	);
+}
 
 /** The фактура page for a computed layout. */
 function FacturaPage({ l }: { l: FacturaLayout }) {
+	const cells = l.table.header.length === VAT_CELLS.length ? VAT_CELLS : CELLS;
 	return (
 		<Page size="A4" style={styles.page}>
 			<Text style={styles.title}>{l.title}</Text>
@@ -107,7 +130,7 @@ function FacturaPage({ l }: { l: FacturaLayout }) {
 			</View>
 			<View style={styles.tableHeader}>
 				{l.table.header.map((h, i) => (
-					<Text key={h} style={CELLS[i]}>
+					<Text key={h} style={cells[i]}>
 						{h}
 					</Text>
 				))}
@@ -115,7 +138,7 @@ function FacturaPage({ l }: { l: FacturaLayout }) {
 			{l.table.rows.map((r) => (
 				<View key={r[0]} style={styles.tableRow} wrap={false}>
 					{r.map((c, i) => (
-						<Text key={`${l.table.header[i]}:${c}`} style={CELLS[i]}>
+						<Text key={`${l.table.header[i]}:${c}`} style={cells[i]}>
 							{c}
 						</Text>
 					))}
@@ -135,6 +158,17 @@ function FacturaPage({ l }: { l: FacturaLayout }) {
 					<Text key={n}>{n}</Text>
 				))}
 			</View>
+			{l.eshop ? (
+				<View style={styles.eshop} wrap={false}>
+					<View style={styles.eshopText}>
+						<Text style={styles.heading}>{l.eshop.qrCaption}</Text>
+						{l.eshop.lines.map((line) => (
+							<Text key={line}>{line}</Text>
+						))}
+					</View>
+					<QrCode payload={l.eshop.qrPayload} />
+				</View>
+			) : null}
 		</Page>
 	);
 }

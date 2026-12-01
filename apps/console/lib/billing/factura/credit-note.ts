@@ -12,7 +12,12 @@
 //  - the lines: a full refund negates every line of the фактура; a partial one is a single line for
 //    the refunded amount, naming the фактура it is against;
 //  - the amounts: negative, the refunded amount (Stripe refunds in the charge's currency, which is
-//    the invoice's); VAT 0 with the same no-VAT ground as the фактура;
+//    the invoice's). A refund is GROSS: on a фактура without VAT it is the taxable amount, with the
+//    same no-VAT ground; on a registered supplier's фактура with VAT a full refund negates its base
+//    and VAT exactly and a partial one is split into base and VAT at its rate
+//    (credit-note-snapshot.ts `buildRefundCreditNoteSnapshot`);
+//  - for a фактура that was the e-shop document (Н-18 чл. 52о), the order number it was issued for
+//    and the Stripe refund id, on the row (for the Прил. 38 refunds block) and printed;
 //  - the EUR equivalent of a non-EUR credit note (Art. 114(5)): at the ORIGINAL фактура's recorded
 //    rate, so a full refund nets the EUR amounts to exactly zero. Whether the accountant wants the
 //    rate of the refund date instead is an open question recorded on the PR;
@@ -37,7 +42,7 @@ import { log } from "@/lib/observability/log";
 import { storage } from "@/lib/storage";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { isLegalInvoiceNumber } from "./checks";
-import { buildCreditNoteSnapshot } from "./credit-note-snapshot";
+import { buildRefundCreditNoteSnapshot } from "./credit-note-snapshot";
 import { renderFacturaPdf } from "./render-pdf";
 import {
 	dbFacturaStore,
@@ -169,6 +174,7 @@ async function issueFor(stripeInvoiceId: string, refund: RefundSource, deps: Cre
 
 	const chargeableDate = sofiaDay(new Date(refund.created * 1000));
 	const issueDate = sofiaDay(deps.now());
+	const orderNumber = original.orderNumber;
 	const row =
 		(await deps.store.issue((number) => ({
 			organizationId: original.organizationId,
@@ -179,7 +185,15 @@ async function issueFor(stripeInvoiceId: string, refund: RefundSource, deps: Cre
 			stripeRefundId: refund.id,
 			issueDate,
 			chargeableDate,
-			snapshot: buildCreditNoteSnapshot(original.snapshot, refund.amount, { number, issueDate, chargeableDate }),
+			...(orderNumber
+				? { orderNumber, transactionReference: refund.id, paymentMethod: original.paymentMethod }
+				: {}),
+			snapshot: buildRefundCreditNoteSnapshot(original.snapshot, refund.amount, {
+				number,
+				issueDate,
+				chargeableDate,
+				refundReference: original.snapshot.eshop ? refund.id : null,
+			}),
 		}))) ?? (await deps.store.findCreditNote(refund.id));
 	if (!row || !isLegalInvoiceNumber(row.number)) {
 		return fail("store_failed", "the issued credit note could not be read back");

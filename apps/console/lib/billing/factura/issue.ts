@@ -15,6 +15,18 @@
 //     that fails, the фактура still exists (number and snapshot are committed), the outcome says
 //     `pdf_failed`, and a replay of the event renders it again from the same snapshot.
 //
+// FROM THE REGISTRATION (registration.ts: a payment on or after `vatRegisteredFrom`, 2026-12-01) the
+// checks in step 1 are the registered supplier's: the buyer's VAT treatment (vat-treatment.ts
+// `decideStripeVatTreatment`: BG and EU consumers 20%, an EU business reverse charge, a business
+// outside the EU out of scope), the tax Stripe charged checked against it (`vat_mismatch`), VIES asked
+// about a reverse-charge buyer's number (its answer kept on the row as evidence), and, for a card
+// payment, the Наредба Н-18 чл. 52о data (eshop.ts): the e-shop's NRA number and Stripe's transaction
+// reference. The фактура then IS the e-shop's per-payment document (чл. 52о, ал. 3), and it reaches
+// the customer at the time of payment because the same `invoice.payment_succeeded` handler that
+// issues it here sends the receipt with it attached (lib/billing/webhook-handler.ts → invoices.ts,
+// then lib/email/billing-email.ts `sendReceiptEmail`). A payment dated before the registration
+// keeps the чл. 113, ал. 9 checks, unchanged.
+//
 // IDEMPOTENT on (Stripe invoice id, kind, refund id, manual key), the refund id and the manual key NULL
 // for a Stripe фактура: a replay finds the issued row and returns it. Two
 // concurrent issuers for one invoice race on that unique key; the loser's insert does nothing, its
@@ -25,10 +37,11 @@
 // Server-only.
 
 import { createHash } from "node:crypto";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { deploymentMode } from "@/lib/billing/config";
-import { ecbEurRate, type EurRate, type EurRateLookup } from "@/lib/billing/ecb-rate";
+import { ecbEurRate, type EurRate, type EurRateLookup, toEurMinor } from "@/lib/billing/ecb-rate";
+import { getStripe } from "@/lib/billing/stripe";
+import { checkVatNumber, type ViesResult } from "@/lib/billing/vies";
 import { getServiceDb } from "@/lib/db";
 import {
 	FACTURA_SERIES_BG,
@@ -45,17 +58,29 @@ import {
 	invoicePdfKey,
 	manualFacturaPdfKey,
 } from "@/lib/storage/invoice-pdf";
+import type { FacturaEshopDocument, FacturaViesEvidence } from "@/types/jsonb.types";
 import {
 	type FacturaFailure,
 	type FacturaSource,
 	isLegalInvoiceNumber,
 	missingRecipientDetails,
 	noVatGround,
-	type SupplierVatStatus,
+	stripeTaxMinor,
 	vatCharged,
+	vatMatches,
 } from "./checks";
+import {
+	buildEshopDocument,
+	eshopNumber,
+	orderNumberOf,
+	type PaymentFacts,
+	type PaymentLookup,
+	stripePaymentLookup,
+} from "./eshop";
+import { registeredOn, type SupplierVatProfile, supplierFactsOn, supplierVatProfile } from "./registration";
 import { renderFacturaPdf } from "./render-pdf";
-import { buildFacturaSnapshot } from "./snapshot";
+import { buildFacturaSnapshot, type RegisteredInputs } from "./snapshot";
+import { decideStripeVatTreatment, type VatTreatment, vatAmountMinor } from "./vat-treatment";
 
 /** The issued фактура: what the invoice mirror records and the receipt attaches. */
 export interface IssuedFactura {
@@ -102,7 +127,14 @@ export interface IssueDeps {
 	pdfStorage: FacturaPdfStorage;
 	rateLookup: EurRateLookup;
 	render: typeof renderFacturaPdf;
-	supplier: SupplierVatStatus;
+	/** The supplier's VAT profile; its status on the payment's date decides the rules (registration.ts). */
+	supplier: SupplierVatProfile;
+	/** The payment of a paid Stripe invoice (eshop.ts), for the чл. 52о data. */
+	payments: PaymentLookup;
+	/** VIES, for a reverse-charge buyer's VAT number (lib/billing/vies.ts). */
+	vies: (country: string, vatNumber: string) => Promise<ViesResult>;
+	/** The e-shop's NRA number, or null when none is configured (eshop.ts). */
+	eshopNumber: () => string | null;
 	now: () => Date;
 }
 
@@ -185,7 +217,10 @@ const defaultDeps: IssueDeps = {
 	pdfStorage: storage,
 	rateLookup: ecbEurRate,
 	render: renderFacturaPdf,
-	supplier: LEGAL_ENTITY,
+	supplier: supplierVatProfile(),
+	payments: (id) => stripePaymentLookup(getStripe())(id),
+	vies: (country, vatNumber) => checkVatNumber(country, vatNumber),
+	eshopNumber: () => eshopNumber(),
 	now: () => new Date(),
 };
 
@@ -272,21 +307,145 @@ export async function documentFor(
 	}
 }
 
+/** The registered supplier's additions to a фактура, decided before a number is taken. */
+interface RegisteredDecision {
+	registered: Omit<RegisteredInputs, "eshop">;
+	payment: PaymentFacts | null;
+	eshopNumber: string | null;
+	vies: FacturaViesEvidence | null;
+}
+
+/** The buyer's tax id that may carry the reverse charge: an `eu_vat` one first, else the first given. */
+function buyerVatNumber(inv: FacturaSource): string | null {
+	const ids = (inv.customer_tax_ids ?? []).filter((t) => Boolean(t.value?.trim()));
+	const vat = ids.find((t) => t.type === "eu_vat") ?? ids[0];
+	return vat?.value?.trim() ?? null;
+}
+
+/** VIES's answer as the evidence kept on the row. */
+function viesEvidence(country: string, vatNumber: string, r: ViesResult): FacturaViesEvidence {
+	return {
+		country,
+		vatNumber,
+		verdict: r.status,
+		checkedAt: r.status === "unavailable" ? null : r.checkedAt.toISOString(),
+		requestIdentifier: r.status === "valid" ? r.requestIdentifier : null,
+		name: r.status === "valid" ? r.name : null,
+		reason: r.status === "unavailable" ? r.reason : null,
+	};
+}
+
+/** True when the invoice was paid with money (by card), so the чл. 52о data is owed. */
+function paidByCard(inv: FacturaSource): boolean {
+	return (inv.amount_paid ?? inv.total) > 0;
+}
+
+/**
+ * The checks of a supplier registered on `day`, in the order that spends nothing first: the buyer's
+ * treatment and the tax Stripe charged (pure), the e-shop number (config), then the two calls out:
+ * VIES for a reverse charge, and Stripe for the payment. A failure takes no number.
+ */
+async function decideRegistered(
+	inv: FacturaSource & { id: string },
+	day: string,
+	deps: IssueDeps,
+): Promise<{ ok: true; decision: RegisteredDecision } | { ok: false; outcome: FacturaOutcome }> {
+	const supplier = supplierFactsOn(deps.supplier, day);
+	const vatNumber = buyerVatNumber(inv);
+	const business = vatNumber !== null;
+	const missing = missingRecipientDetails(inv, { consumer: !business });
+	if (missing.length) {
+		const what = `the recipient's ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing (Art. 114(1))`;
+		return { ok: false, outcome: fail("recipient_incomplete", what) };
+	}
+	const country = (inv.customer_address?.country ?? "").trim().toUpperCase();
+	const decided = decideStripeVatTreatment(supplier, { country, vatNumber, business });
+	if (!decided.ok) return { ok: false, outcome: fail("no_vat_treatment", decided.detail) };
+	const vat: VatTreatment = decided.vat;
+
+	const stripeTax = stripeTaxMinor(inv);
+	const net = inv.total_excluding_tax ?? inv.total;
+	const expected = vatAmountMinor(net, vat.ratePercent);
+	const lineCount = Math.max(1, inv.lines?.data.length ?? 1);
+	if (!vatMatches(stripeTax, expected, vat.ratePercent, lineCount)) {
+		return {
+			ok: false,
+			outcome: fail(
+				"vat_mismatch",
+				`Stripe charged ${stripeTax} in tax on a net of ${net}, but the ${vat.treatment} treatment owes ${expected} (${vat.ratePercent}%)`,
+			),
+		};
+	}
+
+	const card = paidByCard(inv);
+	const shop = card ? deps.eshopNumber() : null;
+	if (card && !shop) {
+		return {
+			ok: false,
+			outcome: fail(
+				"no_eshop_number",
+				"a card payment needs the Наредба Н-18 чл. 52о data, and no NRA e-shop number is configured (NRA_ESHOP_NUMBER)",
+			),
+		};
+	}
+
+	let evidence: FacturaViesEvidence | null = null;
+	if (vat.treatment === "eu_reverse_charge" && vatNumber) {
+		const answer = await deps.vies(country, vatNumber);
+		evidence = viesEvidence(country, vatNumber, answer);
+		if (answer.status === "invalid") {
+			return {
+				ok: false,
+				outcome: fail("vies_invalid", `VIES says ${vatNumber} is not a valid VAT number, so the reverse charge does not apply`),
+			};
+		}
+	}
+
+	let payment: PaymentFacts | null = null;
+	if (card) {
+		try {
+			payment = await deps.payments(inv.id);
+		} catch (err) {
+			log.error("[factura] payment lookup failed", { err, invoice: inv.id });
+			payment = null;
+		}
+		if (!payment) {
+			return {
+				ok: false,
+				outcome: fail("no_payment_reference", "Stripe gave no paid payment for the invoice, so the чл. 52о transaction reference is unknown"),
+			};
+		}
+	}
+	const supplierVatNumber = supplier.vatNumber ?? "";
+	return {
+		ok: true,
+		decision: { registered: { vat, supplierVatNumber, vatMinor: stripeTax }, payment, eshopNumber: shop, vies: evidence },
+	};
+}
+
 /** Issues (or finds) the фактура and its PDF. The body of `requestFactura`, after the dedupe. */
 async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps: IssueDeps): Promise<FacturaOutcome> {
-	const missing = missingRecipientDetails(inv);
-	if (missing.length) {
-		return fail(
-			"recipient_incomplete",
-			`the recipient's ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing (Art. 114(1))`,
-		);
-	}
-	const ground = noVatGround(deps.supplier);
-	if (!ground) {
-		return fail("no_ground_ruling", "the supplier is VAT-registered and no per-cell invoice ground is ruled for that");
-	}
-	if (vatCharged(inv)) {
-		return fail("vat_charged", "the Stripe invoice carries tax, which a supplier not registered for VAT may not show (Art. 113(9))");
+	const paidAt = inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : deps.now();
+	const chargeableDate = sofiaDay(paidAt);
+	const registered = registeredOn(deps.supplier, chargeableDate);
+
+	let ground: string | null = null;
+	if (!registered) {
+		const missing = missingRecipientDetails(inv);
+		if (missing.length) {
+			return fail(
+				"recipient_incomplete",
+				`the recipient's ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing (Art. 114(1))`,
+			);
+		}
+		ground = noVatGround({ vatRegistered: false });
+		if (!ground) return fail("no_ground_ruling", "no ground is ruled for an unregistered supplier");
+		if (vatCharged(inv)) {
+			return fail(
+				"vat_charged",
+				`the Stripe invoice carries tax, but the payment (${chargeableDate}) predates the supplier's VAT registration (Art. 113(9))`,
+			);
+		}
 	}
 
 	let existing: Factura | null;
@@ -298,8 +457,13 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 	}
 	if (existing) return documentFor(existing, deps);
 
-	const paidAt = inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : deps.now();
-	const chargeableDate = sofiaDay(paidAt);
+	let decision: RegisteredDecision | null = null;
+	if (registered) {
+		const decided = await decideRegistered(inv, chargeableDate, deps);
+		if (!decided.ok) return decided.outcome;
+		decision = decided.decision;
+	}
+
 	let rate: EurRate | null = null;
 	if (inv.currency.toLowerCase() !== "eur") {
 		rate = await deps.rateLookup(inv.currency, paidAt);
@@ -311,6 +475,19 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 		}
 	}
 	const issueDate = sofiaDay(deps.now());
+	const orderNumber = orderNumberOf(inv);
+
+	let eshop: FacturaEshopDocument | null = null;
+	if (decision?.payment && decision.eshopNumber) {
+		const totalEurMinor = rate ? toEurMinor(inv.total, inv.currency, rate) : inv.total;
+		eshop = buildEshopDocument({
+			eshopNumber: decision.eshopNumber,
+			orderNumber,
+			payment: decision.payment,
+			paidAt,
+			totalEurMinor,
+		});
+	}
 
 	let row: Factura | null;
 	try {
@@ -321,7 +498,22 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 			stripeInvoiceId: inv.id,
 			issueDate,
 			chargeableDate,
-			snapshot: buildFacturaSnapshot(inv, { number, issueDate, chargeableDate, noVatGround: ground, eurRate: rate }),
+			...(eshop && decision?.payment
+				? {
+						orderNumber,
+						transactionReference: decision.payment.transactionReference,
+						paymentMethod: decision.payment.methodType,
+					}
+				: {}),
+			viesEvidence: decision?.vies ?? null,
+			snapshot: buildFacturaSnapshot(inv, {
+				number,
+				issueDate,
+				chargeableDate,
+				noVatGround: ground ?? "",
+				eurRate: rate,
+				...(decision ? { registered: { ...decision.registered, eshop } } : {}),
+			}),
 		}));
 		row ??= await deps.store.findIssued(inv.id);
 	} catch (err) {

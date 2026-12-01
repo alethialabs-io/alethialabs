@@ -1859,6 +1859,62 @@ export interface FacturaLine {
 	/** The service period the line covers (YYYY-MM-DD), when it has one. */
 	periodStart: string | null;
 	periodEnd: string | null;
+	/**
+	 * The Н-18 tax group of the line (Наредба Н-18 чл. 27, ал. 1; lib/billing/factura/vat-treatment.ts
+	 * `taxGroupOf`). Present on a registered supplier's Stripe document, absent on every earlier row.
+	 */
+	taxGroup?: FacturaTaxGroup;
+	/** The line's VAT rate in percent, with `taxGroup`. */
+	vatRatePercent?: number;
+	/** The line's VAT in the currency's minor unit, with `taxGroup`. The lines' VAT adds up to `vatMinor`. */
+	vatMinor?: number;
+}
+
+/** A Наредба Н-18 tax group: "А" no VAT charged, "Б" the standard 20% (чл. 27, ал. 1). */
+export type FacturaTaxGroup = "А" | "Б";
+
+/**
+ * The Наредба Н-18 чл. 52о, ал. 1, т. 3-6 data a фактура carries so that it replaces the e-shop's
+ * per-payment document (чл. 52о, ал. 3): the shop, the order, the payment and its QR code
+ * (lib/billing/factura/eshop.ts). The lines' tax groups (т. 5) are on the lines.
+ */
+export interface FacturaEshopDocument {
+	/** The e-shop's unique number, as the NRA assigned it on registration (Прил. 33). */
+	eshopNumber: string;
+	/** The unique customer order number (т. 3). */
+	orderNumber: string;
+	/** The reference number of the financial transaction (т. 4): the Stripe PaymentIntent id. */
+	transactionReference: string;
+	/** The payment method (т. 5): a stable code and the printed label. */
+	paymentMethod: { type: string; label: string };
+	/** The moment of payment in Sofia: YYYY-MM-DD and HH:MM:SS, as the QR code encodes it. */
+	paidOn: { date: string; time: string };
+	/** The sale's total in EUR, two decimals with a dot, as the QR code encodes it. */
+	totalEur: string;
+	/** The exact text the QR code encodes (Прил. 18а), ASCII. */
+	qrPayload: string;
+}
+
+/**
+ * `factura.vies_evidence`: what VIES said about the recipient's VAT number when a reverse-charge
+ * фактура was issued (lib/billing/factura/issue.ts). The evidence for Art. 21(2): the number, its
+ * state, the verdict and when it was asked.
+ */
+export interface FacturaViesEvidence {
+	/** ISO 3166-1 alpha-2 of the recipient. */
+	country: string;
+	/** The VAT number checked, with its prefix. */
+	vatNumber: string;
+	/** VIES's answer; `unavailable` when no answer could be had (the document was still issued). */
+	verdict: "valid" | "invalid" | "unavailable";
+	/** When VIES answered (ISO 8601); null when it did not. */
+	checkedAt: string | null;
+	/** VIES's consultation number, when it gave one. */
+	requestIdentifier: string | null;
+	/** The registered name VIES disclosed, when it did. */
+	name: string | null;
+	/** Why no answer could be had, for `unavailable`. */
+	reason: string | null;
 }
 
 /**
@@ -1930,17 +1986,26 @@ export interface FacturaSnapshot {
 	vatRatePercent?: number | null;
 	/** The operator's reference for a manual document (a contract or payout id), printed as such. */
 	reference?: string | null;
+	/**
+	 * The Н-18 чл. 52о data of a Stripe фактура that is the e-shop's per-payment document (чл. 52о,
+	 * ал. 3). Present on a registered supplier's Stripe фактура for a card payment; absent otherwise.
+	 */
+	eshop?: FacturaEshopDocument | null;
+	/** For a Stripe credit note issued by a registered supplier: the Stripe refund it records. */
+	refundReference?: string | null;
 }
 
 /**
  * The VAT treatment of a фактура (lib/billing/factura/vat-treatment.ts):
  *  - `unregistered`: the supplier is not VAT-registered; no VAT, Art. 113(9);
  *  - `domestic`: a supply in Bulgaria by a registered supplier; VAT at the standard rate;
+ *  - `eu_consumer`: a service to a consumer in another member state, under the EU-wide EUR 10,000
+ *    threshold; Bulgarian VAT at the standard rate (the Stripe checkout only);
  *  - `eu_reverse_charge`: a service to a business in another member state; no VAT, Art. 21(2), the
  *    recipient accounts for it (reverse charge);
  *  - `outside_scope`: a service to a business outside the EU; no VAT, Art. 21(2).
  */
-export type FacturaVatTreatment = "unregistered" | "domestic" | "eu_reverse_charge" | "outside_scope";
+export type FacturaVatTreatment = "unregistered" | "domestic" | "eu_consumer" | "eu_reverse_charge" | "outside_scope";
 
 // ── Paddle Billing (L1) ───────────────────────────────────────────────────────
 
