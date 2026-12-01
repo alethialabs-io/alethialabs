@@ -127,6 +127,13 @@ async function expireUnclaimedLifecycleJobs(db: Db): Promise<ExpiredJob[]> {
 			env_id: j.environment_id,
 			job_type: j.job_type,
 		});
+		// A pull request's candidate PLAN moves its pull request's check, which no runner will report
+		// to (#8417). Loaded on demand, so this loop does not carry the pull-request loop's server actions.
+		if (j.job_type === "PLAN") {
+			await import("@/lib/git/pr-loop/job-ended")
+				.then((m) => m.settleLoopJobById(j.job_id, "CANCELLED"))
+				.catch((err) => clog.error("settle pull request loop job error", { err, job_id: j.job_id }));
+		}
 		if (j.org_id) {
 			emitAlertEventSafe(j.org_id, "system.job.cancelled", {
 				title: `Job cancelled: ${j.job_type}`,
