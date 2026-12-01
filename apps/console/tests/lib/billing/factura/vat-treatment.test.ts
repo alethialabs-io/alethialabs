@@ -8,9 +8,11 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	decideStripeVatTreatment,
 	decideVatTreatment,
 	GROUND_EU_REVERSE_CHARGE,
 	GROUND_OUTSIDE_SCOPE,
+	taxGroupOf,
 	vatAmountMinor,
 } from "@/lib/billing/factura/vat-treatment";
 
@@ -79,5 +81,60 @@ describe("vatAmountMinor", () => {
 		expect(vatAmountMinor(10002, 20)).toBe(2000);
 		expect(vatAmountMinor(-10003, 20)).toBe(-2001);
 		expect(Object.is(vatAmountMinor(-500, 0), 0)).toBe(true);
+	});
+});
+
+describe("decideStripeVatTreatment (the checkout's buyers)", () => {
+	it("a consumer in Bulgaria: domestic, 20%", () => {
+		expect(decideStripeVatTreatment(REGISTERED, { country: "BG", vatNumber: null, business: false })).toEqual({
+			ok: true,
+			vat: { treatment: "domestic", ratePercent: 20, ground: null },
+		});
+	});
+
+	it("a consumer in another member state, or a buyer there with no VAT number of its state: 20% Bulgarian VAT", () => {
+		for (const buyer of [
+			{ country: "FR", vatNumber: null, business: false },
+			{ country: "FR", vatNumber: "DE123456789", business: true },
+		]) {
+			expect(decideStripeVatTreatment(REGISTERED, buyer)).toEqual({
+				ok: true,
+				vat: { treatment: "eu_consumer", ratePercent: 20, ground: null },
+			});
+		}
+	});
+
+	it("an EU business with its state's VAT number: reverse charge; a business outside the EU: outside scope", () => {
+		expect(decideStripeVatTreatment(REGISTERED, { country: "DE", vatNumber: "DE123456789", business: true })).toMatchObject({
+			ok: true,
+			vat: { treatment: "eu_reverse_charge", ground: GROUND_EU_REVERSE_CHARGE },
+		});
+		expect(decideStripeVatTreatment(REGISTERED, { country: "US", vatNumber: "12-3456789", business: true })).toMatchObject({
+			ok: true,
+			vat: { treatment: "outside_scope", ground: GROUND_OUTSIDE_SCOPE },
+		});
+	});
+
+	it("a consumer outside the EU is refused", () => {
+		expect(decideStripeVatTreatment(REGISTERED, { country: "US", vatNumber: null, business: false })).toMatchObject({
+			ok: false,
+			reason: "consumer_outside_eu",
+		});
+	});
+
+	it("defers to the unregistered ground, and refuses a registered supplier with no VAT number", () => {
+		expect(
+			decideStripeVatTreatment({ vatRegistered: false, vatNumber: null }, { country: "BG", vatNumber: null, business: false }),
+		).toMatchObject({ ok: true, vat: { treatment: "unregistered" } });
+		expect(
+			decideStripeVatTreatment({ vatRegistered: true, vatNumber: null }, { country: "FR", vatNumber: null, business: false }),
+		).toMatchObject({ ok: false, reason: "supplier_vat_number_missing" });
+	});
+});
+
+describe("taxGroupOf (Наредба Н-18 чл. 27)", () => {
+	it("Б for 20%, А for no VAT charged", () => {
+		expect(taxGroupOf(20)).toBe("Б");
+		expect(taxGroupOf(0)).toBe("А");
 	});
 });
