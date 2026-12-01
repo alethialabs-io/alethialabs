@@ -136,3 +136,39 @@ func TestDeleteSsoProvider(t *testing.T) {
 		t.Errorf("want a wrapped refusal, got %v", err)
 	}
 }
+
+func TestDoPatch_RefusesWhatItCannotSend(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("nothing should be sent, got %s %s", r.Method, r.URL.Path)
+	}))
+	if err := client.doPatch(client.baseURL+"/cli/sso/s1", make(chan int), nil); err == nil ||
+		!strings.Contains(err.Error(), "marshal") {
+		t.Errorf("an unmarshalable payload: err = %v", err)
+	}
+	if err := client.doPatch("http://bad host\x7f/x", SsoProviderChange{}, nil); err == nil ||
+		!strings.Contains(err.Error(), "create request") {
+		t.Errorf("a malformed endpoint: err = %v", err)
+	}
+}
+
+func TestDoPatch_AnswerWithNoResultWanted(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	if err := client.doPatch(client.baseURL+"/cli/sso/s1", SsoProviderChange{Domain: "x.io"}, nil); err != nil {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTeamMembers_WrapTheRefusal(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Team not found."})
+	}))
+	if _, err := client.ListTeamMembers("o1", "t1"); err == nil || !strings.Contains(err.Error(), "failed to list team members") {
+		t.Errorf("list: err = %v", err)
+	}
+	if err := client.RemoveTeamMember("o1", "t1", "u1"); err == nil || !strings.Contains(err.Error(), "failed to remove team member") {
+		t.Errorf("remove: err = %v", err)
+	}
+}
