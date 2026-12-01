@@ -11,7 +11,7 @@
 			"sealed": true,
 			"version": "2026-12-31",
 			"displayedDate": "2026-12-31",
-			"contentHash": "5674a8e1e66ec979cb98cac8e3bcb4ce79122e8947af0b6fe964e836ad5bfd8a",
+			"contentHash": "476f90d6beaad45b722a29e0a8cf1c0e61dd816c931abac8f2bdcebc57bebe09",
 			"owner": "LEG-L2"
 		},
 		{
@@ -63,7 +63,7 @@
 			"sealed": true,
 			"version": "2026-12-31",
 			"displayedDate": "2026-12-31",
-			"contentHash": "aa3e00df652a810fd5d75a8946fddb82e7313c022b8e6353b955ea09d585c047",
+			"contentHash": "5f77318caac45360df6509a82fcc833b9883690f2109613ac21d353adc544411",
 			"owner": "LEG-L1"
 		},
 		{
@@ -167,7 +167,7 @@
 			"sealed": true,
 			"version": "2026-12-31",
 			"displayedDate": "2026-12-31",
-			"contentHash": "e10500996d8e0712b71e9a20d0eb713b84450432e5dc4ce38b0779329bfcb23b",
+			"contentHash": "08587970325a5fe47bc3987072766346e641c1a0774b63ded41cd55ac7dfad5c",
 			"owner": "LEG-L1"
 		},
 		{
@@ -1224,7 +1224,7 @@
 			"status": "outside-repo",
 			"quote": "If we change the price of your plan, we tell you at least 30 days before the new price applies to a renewal",
 			"evidence": [],
-			"requires": "A procedure: nothing in the repository sends a price-change notice. Founder to confirm the 30-day commitment (PR body, founder questions); settled by a notice sent before any price change.",
+			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
 			"owner": "LEG-L2",
 			"verifiedOn": "2026-12-01"
 		},
@@ -1250,16 +1250,21 @@
 			"verifiedOn": "2026-12-01"
 		},
 		{
-			"id": "imprint.eshop-number-pending",
+			"id": "imprint.eshop-number-hidden-until-issued",
 			"document": "imprint",
 			"kind": "entity",
 			"status": "tied",
-			"quote": "{LEGAL_ENTITY.eShopRegistrationNumber ?? \"set after NRA registration\"}",
+			"quote": "E-shop registration number (NRA, Наредба Н-18): {eShopNumber}",
 			"evidence": [
+				{
+					"path": "packages/legal/src/pages/imprint.tsx",
+					"pattern": "\\{eShopNumber \\? \\(",
+					"shows": "The line renders only when a number is set; with none it renders nothing, not a placeholder."
+				},
 				{
 					"path": "packages/legal/src/entity.ts",
 					"pattern": "eShopRegistrationNumber: null,",
-					"shows": "No e-shop number has been issued yet, so the imprint says it is pending rather than printing one."
+					"shows": "No e-shop number has been issued yet, so the imprint shows no e-shop line (explainer item 22)."
 				}
 			],
 			"owner": "LEG-L1",
@@ -2049,6 +2054,296 @@
 			"requires": "The staff side, held in the private alethialabs-io/web repository: apps/admin/app/privacy/actions.ts, where openEmailedPrivacyCase and fulfilPrivacyErasure each begin with assertPlatformAdmin(). Read it there; this repository can no longer see it (tied here until 2026-11-27, when the staff app moved).",
 			"owner": "LEG-L1",
 			"verifiedOn": "2026-11-27"
+		},
+		{
+			"id": "terms.consumer-vat-inclusive-price",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.consumer-vat-inclusive-price",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "до всяка цена показваме и цената с включен ДДС, която плаща потребител в Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.consumer-vat-inclusive-price",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Next to each price we also show the price including VAT that you pay as a consumer in the European Union.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.consumer-vat-inclusive-price",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "До всяка цена показваме и цената с включен ДДС, която плащате като потребител в Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bulgarian-version",
+			"document": "terms",
+			"kind": "other",
+			"status": "tied",
+			"quote": "The contract is concluded in English; the Bulgarian version of these Terms below has the same force, and a consumer may rely on either.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/documents.ts",
+					"pattern": "path: \"/terms\",\\n\\t\\tlocales: \\[\"en\", \"bg-BG\"\\],",
+					"shows": "The Terms are registered in both languages under one version and one hash, so an acceptance names both texts."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.services-basis",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Everything we sell — a subscription, usage, or an AI credit pack — is a service, so these are the rules for services.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "The MANDATORY proportional accounting for a consumer exercising the statutory withdrawal right\\n \\* \\(CRD art\\. 14\\(3\\)\\)",
+					"shows": "Withdrawal is computed under the services rule (CRD art. 14(3)) for every order, credit packs included; there is no digital-content branch. Recording the request and acknowledgement at checkout is the separate finding consumer-rights.immediate-start-not-captured."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.model-withdrawal-form",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "— To: {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.registeredAddress}, email",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "contactEmail: \"legal@alethialabs\\.io\",",
+					"shows": "The form is addressed from LEGAL_ENTITY, the same registered name, address and mailbox the imprint publishes; withdrawals sent there are the ones the page tells consumers to send."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.model-withdrawal-form",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "— До: {LEGAL_ENTITY.legalNameBulgarian},{\" \"} {LEGAL_ENTITY.registeredAddressBulgarian}, електронна поща",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "registeredAddressBulgarian:\\n\\t\\t\"гр\\. София 1111",
+					"shows": "The Bulgarian form is addressed from LEGAL_ENTITY's Bulgarian name and registered address."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.alethia-seller",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "{LEGAL_ENTITY.legalNameBulgarian} продава всеки платен план, всяка такса за използване и всеки пакет кредити за AI, закупени чрез Услугата, и е другата страна по този договор.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.who-can-buy",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Не продаваме на потребители извън Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "a CONSUMER outside the EU {13}→ REFUSED",
+					"shows": "The direct-sale rule refuses a consumer outside the EU and opens an EU business outside Bulgaria only with a VAT number."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.prices-exclude-vat",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Цените на нашия уебсайт и в конзолата са посочени{\" \"} <strong>без ДДС</strong>. ДДС се добавя при плащането",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/stripe-tax-behavior.ts",
+					"pattern": "usd: \"exclusive\",\\n\\teur: \"exclusive\",",
+					"shows": "Every catalog price is tax-exclusive in both currencies; Stripe adds the VAT at checkout."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.factura-eshop-document",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "затова съдържа регистрационния номер на електронния ни магазин и QR код. Изпращаме Ви я по имейл, когато плащането бъде извършено",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/document.tsx",
+					"pattern": "export function qrMatrix\\(payload: string\\)",
+					"shows": "The фактура PDF draws the Н-18 QR code."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/snapshot.ts",
+					"pattern": "export function eshopNumber\\(",
+					"shows": "The фактура snapshot carries the e-shop's NRA number."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/issue.ts",
+					"pattern": "sends the receipt with it attached",
+					"shows": "The payment-succeeded handler that issues the фактура sends the receipt email with it attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.refund-credit-note",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Връщаме парите по картата, с която сте платили, и издаваме кредитно известие към фактурата.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "Issues the credit note \\(кредитно известие, Art\\. 115 ЗДДС\\) for a Stripe refund",
+					"shows": "A Stripe refund produces a credit note against the фактура."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.vat-number",
+			"document": "terms",
+			"kind": "entity",
+			"status": "tied",
+			"quote": "Идентификационният му номер по ДДС е {LEGAL_ENTITY.vatNumber}.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "vatNumber: \"BG208913663\",",
+					"shows": "The entity record carries the VAT number, BG + the ЕИК."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.price-change-notice",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "Ако променим цената на плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се приложи за подновяване",
+			"evidence": [],
+			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
 		}
 	],
 	"findings": [
@@ -2238,6 +2533,112 @@
 				}
 			],
 			"owner": "LEG-L1",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "terms.credit-note-emailed",
+			"document": "terms",
+			"quote": "We email you the credit note when we issue it.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L2",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.credit-note-emailed",
+			"document": "terms",
+			"quote": "Изпращаме Ви кредитното известие по имейл, когато го издадем.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L2",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.credit-note-emailed",
+			"document": "consumer-rights",
+			"quote": "credit note (кредитно известие) for it, which we email to you.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L1",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.credit-note-emailed",
+			"document": "consumer-rights",
+			"quote": "и издаваме кредитно известие за нея, което Ви изпращаме по имейл.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L1",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.credit-note-emailed",
+			"document": "refunds",
+			"quote": "the payment, and we email it to you when we issue it.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L2",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.bg.credit-note-emailed",
+			"document": "refunds",
+			"quote": "и Ви го изпращаме по имейл, когато го издадем.",
+			"says": "The page says the credit note is emailed to the buyer when it is issued.",
+			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"absent": "[eE]mail[A-Za-z]*",
+					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
+				}
+			],
+			"owner": "LEG-L2",
+			"foundOn": "2026-12-01"
+		},
+		{
+			"id": "terms.consumer-price-on-website",
+			"document": "terms",
+			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
+			"says": "The Terms say every price, on the website as well as in the console, has the consumer's VAT-inclusive price beside it.",
+			"actually": "The console renders it (consumerPriceLabel in @repo/legal/commerce). The public pricing page lives in the private alethialabs-io/web repo, which must render consumerPriceLabel beside each plan and credit-pack price before these Terms take effect; nothing in this repository can show that it does.",
+			"evidence": [],
+			"owner": "LEG-L2",
 			"foundOn": "2026-12-01"
 		}
 	]

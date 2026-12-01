@@ -32,6 +32,11 @@ export const metadata: Metadata = {
  * in this one file, so the hash in `LEGAL_DOCUMENTS` covers both, and the withdrawal acknowledgement
  * email quotes sentences from each verbatim (tests/lib/email/withdrawal-acknowledgement.test.ts in
  * the console).
+ *
+ * THE MODEL WITHDRAWAL FORM (Directive 2011/83/EU Annex I(B); ЗЗП Приложение № 6) is reproduced in
+ * both languages with our name, registered address and email filled in from `LEGAL_ENTITY`, so a
+ * change of address reaches the form without an edit here. The Terms link to it at
+ * `#withdrawal-form`.
  */
 export default function ConsumerRightsPage() {
 	const sellsToConsumers = PAID_MARKETS.some((c) => c.capacity === "consumer");
@@ -65,7 +70,9 @@ export default function ConsumerRightsPage() {
 
 			<h2>Before you order</h2>
 			<p>
-				Our price lists show prices excluding VAT. Before you order, the
+				Our price lists show prices for business buyers, excluding VAT. Next
+				to each price we also show the price including VAT that you
+				pay as a consumer in the European Union. Before you order, the
 				checkout adds the VAT and shows the total price you will pay, including
 				VAT, next to the button that places the order. We tell you whether the
 				subscription renews, when, and how to stop it. The button that places the
@@ -96,7 +103,9 @@ export default function ConsumerRightsPage() {
 				That depends on one choice you make at checkout — whether the service
 				should start straight away, or wait until the {WITHDRAWAL_PERIOD_DAYS}{" "}
 				days are up. To start straight away, you ask for it expressly and
-				confirm that you understand the consequence below.
+				confirm that you understand the consequence below. Everything we sell —
+				a subscription, usage, or an AI credit pack — is a service, so these are
+				the rules for services.
 			</p>
 			<ul>
 				<li>
@@ -123,8 +132,34 @@ export default function ConsumerRightsPage() {
 				automatically, for example because there was no card payment to refund
 				against, we contact you within 14 days to arrange it.
 				We issue the refund through Stripe, our payment processor, and issue a
-				credit note (кредитно известие) for it.
+				credit note (кредитно известие) for it, which we email to you.
 			</p>
+
+			<h3 id="withdrawal-form">Model withdrawal form</h3>
+			<p>
+				You may use this form, but you do not have to: any clear statement that
+				you withdraw is enough, by email or from the console. Complete and
+				return it only if you wish to withdraw from the contract.
+			</p>
+			<blockquote>
+				<p>
+					— To: {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.registeredAddress},
+					email{" "}
+					<a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>
+						{LEGAL_ENTITY.contactEmail}
+					</a>
+					<br />— I/We (*) hereby give notice that I/We (*) withdraw from my/our
+					(*) contract of sale of the following goods (*)/for the provision of
+					the following service (*),
+					<br />— Ordered on (*)/received on (*),
+					<br />— Name of consumer(s),
+					<br />— Address of consumer(s),
+					<br />— Signature of consumer(s) (only if this form is notified on
+					paper),
+					<br />— Date
+				</p>
+				<p>(*) Delete as appropriate.</p>
+			</blockquote>
 
 			<h2>Cancelling is a different thing</h2>
 			<p>
@@ -216,7 +251,9 @@ export default function ConsumerRightsPage() {
 
 				<h3>Преди да поръчате</h3>
 				<p>
-					Цените в ценоразписа ни са без ДДС. Преди да поръчате, при плащането
+					Цените в ценоразписа ни са посочени за бизнес клиенти, без ДДС. До
+					всяка цена показваме и цената с включен ДДС, която
+					плащате като потребител в Европейския съюз. Преди да поръчате, при плащането
 					добавяме ДДС и Ви показваме общата цена, която ще платите, с
 					включен ДДС, до бутона, с който се прави поръчката. Казваме Ви дали абонаментът се подновява, кога и как да го
 					спрете. Бутонът, с който се прави поръчката, гласи „
@@ -250,6 +287,8 @@ export default function ConsumerRightsPage() {
 					да започне веднага, или да изчака изтичането на{" "}
 					{WITHDRAWAL_PERIOD_DAYS}-те дни. За да започне веднага, изрично го
 					поисквате и потвърждавате, че разбирате описаната по-долу последица.
+					Всичко, което продаваме — абонамент, използване или пакет кредити за
+					AI — е услуга, затова за него се прилагат правилата за услугите.
 				</p>
 				<ul>
 					<li>
@@ -278,8 +317,37 @@ export default function ConsumerRightsPage() {
 					с карта, срещу което да я възстановим, се свързваме с Вас в срок от 14
 					дни, за да уредим възстановяването.
 					Възстановяваме сумата чрез Stripe, нашия доставчик на платежни услуги,
-					и издаваме кредитно известие за нея.
+					и издаваме кредитно известие за нея, което Ви изпращаме по имейл.
 				</p>
+
+				<h4 id="bg-withdrawal-form">
+					Стандартен формуляр за упражняване на правото на отказ
+				</h4>
+				<p>
+					Можете да използвате този формуляр, но не сте длъжни: достатъчно е
+					всяко ясно изявление, че се отказвате, по имейл или от конзолата.
+					Попълнете и изпратете този формуляр единствено ако желаете да се
+					откажете от договора.
+				</p>
+				<blockquote>
+					<p>
+						— До: {LEGAL_ENTITY.legalNameBulgarian},{" "}
+						{LEGAL_ENTITY.registeredAddressBulgarian}, електронна поща{" "}
+						<a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>
+							{LEGAL_ENTITY.contactEmail}
+						</a>
+						<br />— С настоящото уведомявам/уведомяваме (*), че се
+						отказвам/отказваме (*) от сключения от мен/нас (*) договор за покупка
+						на следните стоки (*)/за предоставяне на следната услуга (*)
+						<br />— Поръчано на (*)/получено на (*)
+						<br />— Име на потребителя/потребителите
+						<br />— Адрес на потребителя/потребителите
+						<br />— Подпис на потребителя/потребителите (само в случай че този
+						формуляр е на хартия)
+						<br />— Дата
+					</p>
+					<p>(*) Ненужното се зачертава.</p>
+				</blockquote>
 
 				<h3>Прекратяването е нещо различно</h3>
 				<p>

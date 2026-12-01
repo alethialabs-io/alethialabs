@@ -608,7 +608,9 @@ export interface NotOnSaleCopy extends BillingLines {
  * The sentences for the open state: a notice naming the stage and the open markets, no heading, and
  * billing lines that say the price excludes VAT and the VAT is added at checkout (founder decision
  * 2026-12-01: Alethia sells directly by card through Stripe; list prices are exclusive of VAT,
- * console `lib/billing/stripe-tax-behavior.ts`).
+ * console `lib/billing/stripe-tax-behavior.ts`), and that EU consumers see the VAT-inclusive price
+ * beside each one — `consumerPriceLabel` in `@repo/legal/commerce` writes that figure (explainer
+ * item 15, accepted 2026-12-01).
  */
 export interface OnSaleCopy extends BillingLines {
 	readonly onSale: true;
@@ -728,7 +730,7 @@ export function paidAvailabilityCopy(
 		notice: openStageLine(wording),
 		heading: null,
 		body: null,
-		proBilling: `${pro} is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout.`,
-		aiBilling: "AI plans are billed monthly by card, separately from your workspace plan. Prices exclude VAT; any VAT due is added at checkout.",
+		proBilling: `${pro} is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.`,
+		aiBilling: "AI plans are billed monthly by card, separately from your workspace plan. Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.",
 	};
 }

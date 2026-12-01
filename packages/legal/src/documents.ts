@@ -60,13 +60,19 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// a 30-day notice of a price change. Section 13 states the immediate-performance request and
 		// acknowledgement. That changes what a reader agrees to and who they contract with, so it is a
 		// NEW version and every user re-accepts.
+		// Still 2026-12-31, re-sealed before it took effect (explainer items 15-25, accepted
+		// 2026-12-01): the Bulgarian version (#bg) is added in the same file, so this one version and
+		// hash cover both languages; section 5 adds the VAT-inclusive consumer price shown beside each
+		// list price, that the contract's Bulgarian text has the same force, and that credit notes are
+		// emailed; section 13 links the model withdrawal form. No user has accepted 2026-12-31 yet —
+		// it is not deployed before 2026-12-31 — so no acceptance points at the earlier bytes.
 		version: "2026-12-31",
 		effectiveDate: "2027-01-01",
 		path: "/terms",
-		locales: ["en"],
+		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"5674a8e1e66ec979cb98cac8e3bcb4ce79122e8947af0b6fe964e836ad5bfd8a",
+			"476f90d6beaad45b722a29e0a8cf1c0e61dd816c931abac8f2bdcebc57bebe09",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -104,14 +110,15 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		id: "imprint",
 		title: "Company information",
 		// 2026-12-31: adds the NRA e-shop registration number (Наредба Н-18), rendered from
-		// LEGAL_ENTITY.eShopRegistrationNumber, which says it is pending until the NRA issues it.
+		// LEGAL_ENTITY.eShopRegistrationNumber. While that is null the line is not rendered at all
+		// (explainer item 22); it appears when the launch change sets the number.
 		version: "2026-12-31",
 		effectiveDate: "2027-01-01",
 		path: "/imprint",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"aa3e00df652a810fd5d75a8946fddb82e7313c022b8e6353b955ea09d585c047",
+			"5f77318caac45360df6509a82fcc833b9883690f2109613ac21d353adc544411",
 		source: "packages/legal/src/pages/imprint.tsx",
 	},
 	{
@@ -129,13 +136,17 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// confirmation carries the фактура, the immediate-start request is described, and the
 		// refund is issued through Stripe with a credit note. MOR_MARKETS is no longer a route to
 		// consumers; a `consumer` direct-sale cell needs this seal.
+		// Re-sealed under the same 2026-12-31 before it took effect (explainer items 15-25): both
+		// languages add the model withdrawal form (Directive 2011/83/EU Annex I(B)) with our details
+		// filled in, the VAT-inclusive consumer price shown beside each list price, that plans, usage
+		// and AI credit packs are services, and that the credit note is emailed.
 		version: "2026-12-31",
 		effectiveDate: "2027-01-01",
 		path: "/consumer-rights",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"e10500996d8e0712b71e9a20d0eb713b84450432e5dc4ce38b0779329bfcb23b",
+			"08587970325a5fe47bc3987072766346e641c1a0774b63ded41cd55ac7dfad5c",
 		source: "packages/legal/src/pages/consumer-rights.tsx",
 	},
 ];

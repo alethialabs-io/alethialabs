@@ -12,9 +12,17 @@ export const metadata: Metadata = {
 	description: "Registered company and contact information for Alethia Labs.",
 };
 
-/** Publishes the registered operator details required for the hosted service. */
+/**
+ * Publishes the registered operator details required for the hosted service.
+ *
+ * The NRA e-shop registration number (Наредба Н-18) is shown only once it exists: while
+ * `LEGAL_ENTITY.eShopRegistrationNumber` is null the line is not rendered at all, rather than
+ * saying it is pending (explainer item 22, accepted 2026-12-01). The launch change that sets it is
+ * the one that switches direct card checkout on, so the line appears with the first sale.
+ */
 export default function ImprintPage() {
 	const publicPhone = process.env[LEGAL_ENTITY.publicPhoneEnvironmentVariable];
+	const eShopNumber: string | null = LEGAL_ENTITY.eShopRegistrationNumber;
 
 	return (
 		<LegalShell title="Company information" lastUpdated="December 31, 2026">
@@ -30,9 +38,12 @@ export default function ImprintPage() {
 				<br />
 				VAT number: {LEGAL_ENTITY.vatNumber}
 				<br />
-				E-shop registration number (NRA, Наредба Н-18):{" "}
-				{LEGAL_ENTITY.eShopRegistrationNumber ?? "set after NRA registration"}
-				<br />
+				{eShopNumber ? (
+					<>
+						E-shop registration number (NRA, Наредба Н-18): {eShopNumber}
+						<br />
+					</>
+				) : null}
 				Manager: {LEGAL_ENTITY.manager} ({LEGAL_ENTITY.managerBulgarian})
 			</p>
 

@@ -166,6 +166,11 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 								{meta.name}
 							</span>
 							<span className="font-mono text-ui-xs text-text-secondary">· {aiPrice.label}</span>
+							{aiPrice.consumerLabel && (
+								<span className="font-mono text-ui-2xs text-text-tertiary">
+									({aiPrice.consumerLabel})
+								</span>
+							)}
 						</div>
 						<span className="text-ui-xs text-text-tertiary">{meta.tagline}</span>
 					</div>

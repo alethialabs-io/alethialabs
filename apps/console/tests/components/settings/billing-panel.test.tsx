@@ -341,6 +341,8 @@ describe("BillingPanel", () => {
 		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
 		const { container } = renderWithReads(<BillingPanel />);
 		expect(await screen.findByText("excl. VAT")).toBeInTheDocument();
+		// Beside the net price, the price an EU consumer pays with Bulgarian VAT (explainer #15).
+		expect(screen.getByText("€18.00 incl. 20% VAT for EU consumers")).toBeInTheDocument();
 		expect(container.textContent).toMatch(/€15\.00\/seat · 1 seat/);
 		expect(container.textContent).not.toMatch(/\$20\.00\/seat/);
 	});

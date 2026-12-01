@@ -25,8 +25,8 @@ export const LEGAL_ENTITY = {
 	vatRegisteredFrom: "2026-12-01",
 	/**
 	 * The NRA registration number of the e-shop (Наредба Н-18, Прил. 33), shown on the
-	 * imprint. NULL UNTIL THE NRA ISSUES IT: the imprint then says it is pending, never a guessed
-	 * number. Once issued it must equal the deploy's `NRA_ESHOP_NUMBER` (the console's
+	 * imprint. NULL UNTIL THE NRA ISSUES IT: the imprint then omits the line entirely (explainer
+	 * item 22), never a guessed number or a "pending" placeholder. Once issued it must equal the deploy's `NRA_ESHOP_NUMBER` (the console's
 	 * lib/billing/provider/direct-card.ts), which is what the фактура prints and what switches direct
 	 * card checkout on.
 	 */

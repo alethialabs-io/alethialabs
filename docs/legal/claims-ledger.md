@@ -159,10 +159,26 @@ the imprint; the Refund Policy and the subprocessors page are unsealed and chang
 | Prices exclude VAT, VAT added at checkout | claim `terms.prices-exclude-vat` |
 | The фактура is the Н-18 document, with the e-shop number and QR code, emailed at payment | claim `terms.factura-eshop-document` |
 | Refund to the card, with a credit note | claim `terms.refund-credit-note` |
-| 30 days' notice of a price change | claim `terms.price-change-notice` (outside-repo: a procedure, for the founder to confirm) |
+| 30 days' notice of a price change | claim `terms.price-change-notice` (outside-repo: a procedure; the founder confirmed 30 days on 2026-12-01) |
 | Stripe is the processor and computes the VAT | claim `privacy.subprocessor.stripe`, re-quoted |
-| The e-shop number is pending | claim `imprint.eshop-number-pending` |
+| The e-shop number is shown once issued, and the line is absent until then | claim `imprint.eshop-number-hidden-until-issued` (replaces `imprint.eshop-number-pending`) |
 | The checkout records the immediate-start request and acknowledgement | finding `consumer-rights.immediate-start-not-captured` (LEG-L1): no checkout writes them yet |
+
+#### Same date: the founder's acceptance of the explainer's legal items (15–25)
+
+The founder accepted all of the stripe-direct explainer's recommendations on 2026-12-01. The
+sealed pages were re-sealed under the same 2026-12-31 version, which no user has accepted yet
+(it is not deployed before 2026-12-31).
+
+| Item | Statement | Result |
+| --- | --- | --- |
+| 15 | Next to each list price (excl. VAT) the VAT-inclusive EU consumer price is shown | claims `terms.consumer-vat-inclusive-price`, `consumer-rights.consumer-vat-inclusive-price` and their `.bg.` twins (one helper, `consumerPriceLabel` in `@repo/legal/commerce`; the console's plan cards render it); finding `terms.consumer-price-on-website` (LEG-L2): the pricing page is in the private web repo |
+| 16 | The Terms, the Consumer rights page and the Refund Policy in Bulgarian (`#bg`), one version and hash per page | claim `terms.bulgarian-version`; the Terms' commerce claims have `terms.bg.*` twins quoting the Bulgarian text |
+| 17 | The model withdrawal form (Directive 2011/83/EU Annex I(B)) in English and Bulgarian, with our name, address and email | claims `consumer-rights.model-withdrawal-form`, `consumer-rights.bg.model-withdrawal-form`; the Terms link it from section 13 |
+| 18 | Plans, usage and AI credit packs are services (art. 14(3)) | claim `consumer-rights.services-basis`; the checkout capture stays finding `consumer-rights.immediate-start-not-captured` |
+| 19, 20, 21, 23 | 30 days' notice; "the rate that applies to the sale"; 10 years from 1 January of the following year; Stripe as processor and independent controller | kept as drafted (claims `terms.price-change-notice`, `privacy.factura-retention-ten-years`, `privacy.subprocessor.stripe`) |
+| 22 | The imprint hides the e-shop line while no number is issued | claim `imprint.eshop-number-hidden-until-issued` |
+| 25 | Credit notes are emailed when issued | findings `terms.credit-note-emailed`, `consumer-rights.credit-note-emailed`, `refunds.credit-note-emailed` and their `.bg.` twins: the emailing is being built in another lane |
 
 Removed with Paddle: `privacy.card-fields-paddle-checkout`, `privacy.paddle-independent-controller`,
 `terms.paddle-reseller`, `consumer-rights.paddle-seller`, and the `paddle` party in `processing.ts`.

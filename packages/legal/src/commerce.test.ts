@@ -18,6 +18,8 @@ import {
 	WITHDRAWAL_BASIS,
 	WITHDRAWAL_PERIOD_DAYS,
 	complimentaryGrantEligible,
+	consumerGrossPrice,
+	consumerPriceLabel,
 	consumerLocaleFor,
 	directSaleCell,
 	directSaleMarketOpen,
@@ -546,5 +548,24 @@ describe("marketOpenFor", () => {
 			expect(marketOpenFor(provider, null, "consumer")).toBe(false);
 			expect(marketOpenFor(provider, "DE", null)).toBe(false);
 		}
+	});
+});
+
+describe("the consumer price shown beside a list price", () => {
+	it("adds Bulgarian VAT at the standard rate, in the list price's currency", () => {
+		expect(BG_STANDARD_VAT_RATE_PERCENT).toBe(20);
+		expect(consumerGrossPrice({ minor: 1500, currency: "eur" })).toEqual({ minor: 1800, currency: "eur" });
+		expect(consumerGrossPrice({ minor: 2000, currency: "usd" })).toEqual({ minor: 2400, currency: "usd" });
+	});
+
+	it("rounds the VAT to a whole minor unit", () => {
+		// 20% of 1999 is 399.8, so the VAT is 400 and the total 2399.
+		expect(consumerGrossPrice({ minor: 1999, currency: "eur" }).minor).toBe(2399);
+	});
+
+	it("says the gross price, the rate and who pays it", () => {
+		expect(consumerPriceLabel({ minor: 1500, currency: "eur" })).toBe(
+			"€18.00 incl. 20% VAT for EU consumers",
+		);
 	});
 });

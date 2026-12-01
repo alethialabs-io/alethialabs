@@ -46,9 +46,9 @@ describe("paidAvailabilityCopy — open", () => {
 		expect(copy.heading).toBeNull();
 		expect(copy.body).toBeNull();
 		expect(copy.proBilling).toBe(
-			"Pro is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout.",
+			"Pro is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.",
 		);
-		expect(copy.aiBilling).toContain("Prices exclude VAT; any VAT due is added at checkout.");
+		expect(copy.aiBilling).toContain("Prices exclude VAT; any VAT due is added at checkout. EU consumers see the price including VAT next to each price.");
 		expect(`${copy.proBilling} ${copy.aiBilling}`).not.toMatch(/paddle|reseller/i);
 	});
 
