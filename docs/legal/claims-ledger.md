@@ -162,7 +162,7 @@ the imprint; the Refund Policy and the subprocessors page are unsealed and chang
 | 30 days' notice of a price change | claim `terms.price-change-notice` (outside-repo: a procedure; the founder confirmed 30 days on 2026-12-01) |
 | Stripe is the processor and computes the VAT | claim `privacy.subprocessor.stripe`, re-quoted |
 | The e-shop number is shown once issued, and the line is absent until then | claim `imprint.eshop-number-hidden-until-issued` (replaces `imprint.eshop-number-pending`) |
-| The checkout records the immediate-start request and acknowledgement | finding `consumer-rights.immediate-start-not-captured` (LEG-L1): no checkout writes them yet |
+| The checkout records the immediate-start request and acknowledgement | resolved below ("Same date, later"): claims `consumer-rights.immediate-start-required` and `terms.immediate-start-requested` |
 
 #### Same date: the founder's acceptance of the explainer's legal items (15–25)
 
@@ -172,13 +172,29 @@ sealed pages were re-sealed under the same 2026-12-31 version, which no user has
 
 | Item | Statement | Result |
 | --- | --- | --- |
-| 15 | Next to each list price (excl. VAT) the VAT-inclusive EU consumer price is shown | claims `terms.consumer-vat-inclusive-price`, `consumer-rights.consumer-vat-inclusive-price` and their `.bg.` twins (one helper, `consumerPriceLabel` in `@repo/legal/commerce`; the console's plan cards render it); finding `terms.consumer-price-on-website` (LEG-L2): the pricing page is in the private web repo |
+| 15 | Next to each list price (excl. VAT) the VAT-inclusive EU consumer price is shown | claims `terms.consumer-vat-inclusive-price`, `consumer-rights.consumer-vat-inclusive-price` and their `.bg.` twins (one helper, `consumerPriceLabel` in `@repo/legal/commerce`; the console's plan cards render it); claim `terms.consumer-price-on-website` (outside-repo, LEG-L2): the pricing page is in the private web repo, see below |
 | 16 | The Terms, the Consumer rights page and the Refund Policy in Bulgarian (`#bg`), one version and hash per page | claim `terms.bulgarian-version`; the Terms' commerce claims have `terms.bg.*` twins quoting the Bulgarian text |
 | 17 | The model withdrawal form (Directive 2011/83/EU Annex I(B)) in English and Bulgarian, with our name, address and email | claims `consumer-rights.model-withdrawal-form`, `consumer-rights.bg.model-withdrawal-form`; the Terms link it from section 13 |
-| 18 | Plans, usage and AI credit packs are services (art. 14(3)) | claim `consumer-rights.services-basis`; the checkout capture stays finding `consumer-rights.immediate-start-not-captured` |
+| 18 | Plans, usage and AI credit packs are services (art. 14(3)) | claim `consumer-rights.services-basis`; the checkout capture is claim `consumer-rights.immediate-start-required` (below) |
 | 19, 20, 21, 23 | 30 days' notice; "the rate that applies to the sale"; 10 years from 1 January of the following year; Stripe as processor and independent controller | kept as drafted (claims `terms.price-change-notice`, `privacy.factura-retention-ten-years`, `privacy.subprocessor.stripe`) |
 | 22 | The imprint hides the e-shop line while no number is issued | claim `imprint.eshop-number-hidden-until-issued` |
-| 25 | Credit notes are emailed when issued | findings `terms.credit-note-emailed`, `consumer-rights.credit-note-emailed`, `refunds.credit-note-emailed` and their `.bg.` twins: the emailing is being built in another lane |
+| 25 | Credit notes are emailed when issued | claims `terms.credit-note-emailed`, `consumer-rights.credit-note-emailed`, `refunds.credit-note-emailed` and their `.bg.` twins (were findings until #8420, below) |
+
+#### Same date, later: the checkout and the credit-note email landed (#8434, #8420)
+
+Two dev changes made the open findings above false; the pages were re-read against them and the
+Terms and the Consumer rights page re-sealed again under the same undeployed 2026-12-31 version.
+
+| Statement | Result |
+| --- | --- |
+| The service starts as soon as a consumer orders; the checkout asks for that start and the acknowledgement of the proportional charge, and takes no consumer order without them; the 14-day right remains, and on withdrawal the consumer pays only for the part provided | claims `consumer-rights.immediate-start-required`, `terms.immediate-start-requested` and their `.bg.` twins (`requireOrderPerformance` before every mint; `recordPaidOrder` writes `performance_start`, `proportional_charge_acknowledged_at`, `withdrawal_period_ends_at`). Replaces finding `consumer-rights.immediate-start-not-captured`. The pages no longer present "start now or wait 14 days" as a checkout choice: there is no deferred start |
+| The order button reads „Поръчка със задължение за плащане“ for a Bulgarian consumer | claim `consumer-rights.bg-payment-obligation-label` now also points at `orderLabelFor`, which the purchase surfaces render |
+| Credit notes are emailed when issued | claims `*.credit-note-emailed` and their `.bg.` twins, tied to `emailCreditNote` → `sendCreditNoteEmail` (PDF attached) |
+| The VAT-inclusive consumer price is shown on the public pricing page | claim `terms.consumer-price-on-website`, `outside-repo`: alethialabs-io/web PR #33 renders it and ships with this change on 2026-12-31; settled by reading the production pricing page |
+
+The sentences the withdrawal-acknowledgement email quotes from the Consumer rights page
+(`PAGE_SENTENCES`, `SUPPORT_SENTENCE` in `apps/console/emails/withdrawal-acknowledgement.tsx`) were
+left word for word.
 
 Removed with Paddle: `privacy.card-fields-paddle-checkout`, `privacy.paddle-independent-controller`,
 `terms.paddle-reseller`, `consumer-rights.paddle-seller`, and the `paddle` party in `processing.ts`.

@@ -11,7 +11,7 @@
 			"sealed": true,
 			"version": "2026-12-31",
 			"displayedDate": "2026-12-31",
-			"contentHash": "476f90d6beaad45b722a29e0a8cf1c0e61dd816c931abac8f2bdcebc57bebe09",
+			"contentHash": "34c179842f0b0b42013f5aa0904db02dd9e1eebbc2d806df7a8f363bd2029a81",
 			"owner": "LEG-L2"
 		},
 		{
@@ -167,7 +167,7 @@
 			"sealed": true,
 			"version": "2026-12-31",
 			"displayedDate": "2026-12-31",
-			"contentHash": "08587970325a5fe47bc3987072766346e641c1a0774b63ded41cd55ac7dfad5c",
+			"contentHash": "5e60e228fa9aba7f77631cf90a3e2e88d917af993669d71cce503edabafe6fe6",
 			"owner": "LEG-L1"
 		},
 		{
@@ -1879,11 +1879,16 @@
 				{
 					"path": "packages/legal/src/commerce.ts",
 					"pattern": "if \\(locale === \"bg-BG\"\\) \\{\\n\\t\\treturn capacity === \"consumer\"\\n\\t\\t\\t\\? CONSUMER_PAYMENT_OBLIGATION_LABEL_BG",
-					"shows": "orderButtonLabel returns it for a consumer addressed in Bulgarian. No checkout renders orderButtonLabel yet; the consumer checkout that will is not built."
+					"shows": "orderButtonLabel returns it for a consumer addressed in Bulgarian."
+				},
+				{
+					"path": "apps/console/components/billing/immediate-start-consent.tsx",
+					"pattern": "return ask \\? orderButtonLabel\\(\"consumer\", ask\\.locale\\) : organizationLabel;",
+					"shows": "The purchase surfaces label the order button through orderLabelFor, which gives a consumer orderButtonLabel in their language (Bulgarian for a buyer billed in BG, consumerLocaleFor)."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-23"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "security.token-clouds-encrypted",
@@ -2180,12 +2185,12 @@
 			"document": "consumer-rights",
 			"kind": "commerce",
 			"status": "tied",
-			"quote": "Everything we sell — a subscription, usage, or an AI credit pack — is a service, so these are the rules for services.",
+			"quote": "Everything we sell — a subscription, usage, or an AI credit pack — is a service, and it starts as soon as you order",
 			"evidence": [
 				{
 					"path": "packages/legal/src/commerce.ts",
 					"pattern": "The MANDATORY proportional accounting for a consumer exercising the statutory withdrawal right\\n \\* \\(CRD art\\. 14\\(3\\)\\)",
-					"shows": "Withdrawal is computed under the services rule (CRD art. 14(3)) for every order, credit packs included; there is no digital-content branch. Recording the request and acknowledgement at checkout is the separate finding consumer-rights.immediate-start-not-captured."
+					"shows": "Withdrawal is computed under the services rule (CRD art. 14(3)) for every order, credit packs included; there is no digital-content branch. That the service starts at the order, requested at checkout, is claim consumer-rights.immediate-start-required."
 				}
 			],
 			"owner": "LEG-L1",
@@ -2342,6 +2347,358 @@
 			"quote": "Ако променим цената на плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се приложи за подновяване",
 			"evidence": [],
 			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.immediate-start-required",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "The checkout does not take a consumer order without it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.immediate-start-required",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Без това поръчка от потребител не се приема.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.immediate-start-requested",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "at checkout you request that expressly and confirm that you understand you will pay for the part supplied before you withdraw.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.immediate-start-requested",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "при плащането изрично поисквате това и потвърждавате, че разбирате, че ще платите за частта, предоставена преди отказа.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.credit-note-emailed",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We email you the credit note when we issue it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.credit-note-emailed",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Изпращаме Ви кредитното известие по имейл, когато го издадем.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.credit-note-emailed",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "credit note (кредитно известие) for it, which we email to you.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.credit-note-emailed",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "и издаваме кредитно известие за нея, което Ви изпращаме по имейл.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.credit-note-emailed",
+			"document": "refunds",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "the payment, and we email it to you when we issue it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.bg.credit-note-emailed",
+			"document": "refunds",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "и Ви го изпращаме по имейл, когато го издадем.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.consumer-price-on-website",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{",
+					"shows": "The consumer's VAT-inclusive price label the website and the console both render."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The console renders it beside the plan price."
+				}
+			],
+			"requires": "The public pricing page lives in the private alethialabs-io/web repo. alethialabs-io/web PR #33 renders consumerPriceLabel under each self-serve plan and credit-pack price; it must be merged and deployed before these Terms take effect on 2026-12-31 (it ships with alethialabs-io/alethialabs #8411). Settled by reading alethialabs.io/pricing in production.",
 			"owner": "LEG-L2",
 			"verifiedOn": "2026-12-01"
 		}
@@ -2518,128 +2875,6 @@
 			],
 			"owner": "LEG-L1",
 			"foundOn": "2026-11-22"
-		},
-		{
-			"id": "consumer-rights.immediate-start-not-captured",
-			"document": "consumer-rights",
-			"quote": "To start straight away, you ask for it expressly and confirm that you understand the consequence below.",
-			"says": "The page and the Terms say the checkout asks a consumer to choose an immediate start, to request it expressly and to acknowledge the proportional charge.",
-			"actually": "The order record has the fields (commerce_order.performance_start, proportional_charge_acknowledged_at) and the withdrawal accounting reads them, but no checkout writes them: nothing outside the schema and the withdrawal action names performanceStart. Consumer cells must stay closed until the direct checkout captures both acts.",
-			"evidence": [
-				{
-					"path": "apps/console/app/server/actions/checkout.ts",
-					"absent": "performanceStart",
-					"shows": "The checkout action never records the consumer's immediate-start request."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "terms.credit-note-emailed",
-			"document": "terms",
-			"quote": "We email you the credit note when we issue it.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "terms.bg.credit-note-emailed",
-			"document": "terms",
-			"quote": "Изпращаме Ви кредитното известие по имейл, когато го издадем.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "consumer-rights.credit-note-emailed",
-			"document": "consumer-rights",
-			"quote": "credit note (кредитно известие) for it, which we email to you.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "consumer-rights.bg.credit-note-emailed",
-			"document": "consumer-rights",
-			"quote": "и издаваме кредитно известие за нея, което Ви изпращаме по имейл.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "refunds.credit-note-emailed",
-			"document": "refunds",
-			"quote": "the payment, and we email it to you when we issue it.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "refunds.bg.credit-note-emailed",
-			"document": "refunds",
-			"quote": "и Ви го изпращаме по имейл, когато го издадем.",
-			"says": "The page says the credit note is emailed to the buyer when it is issued.",
-			"actually": "Credit notes are issued on a Stripe refund (lib/billing/factura/credit-note.ts) but not emailed; the emailing is being built in another lane (explainer item 25, accepted 2026-12-01). Remove this finding when that lands.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/billing/factura/credit-note.ts",
-					"absent": "[eE]mail[A-Za-z]*",
-					"shows": "The credit-note issuer sends nothing: no email is built or sent when a credit note is issued."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-12-01"
-		},
-		{
-			"id": "terms.consumer-price-on-website",
-			"document": "terms",
-			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
-			"says": "The Terms say every price, on the website as well as in the console, has the consumer's VAT-inclusive price beside it.",
-			"actually": "The console renders it (consumerPriceLabel in @repo/legal/commerce). The public pricing page lives in the private alethialabs-io/web repo, which must render consumerPriceLabel beside each plan and credit-pack price before these Terms take effect; nothing in this repository can show that it does.",
-			"evidence": [],
-			"owner": "LEG-L2",
-			"foundOn": "2026-12-01"
 		}
 	]
 }

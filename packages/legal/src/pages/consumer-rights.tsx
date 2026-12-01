@@ -100,30 +100,29 @@ export default function ConsumerRightsPage() {
 
 			<h3>What withdrawing costs you</h3>
 			<p>
-				That depends on one choice you make at checkout — whether the service
-				should start straight away, or wait until the {WITHDRAWAL_PERIOD_DAYS}{" "}
-				days are up. To start straight away, you ask for it expressly and
-				confirm that you understand the consequence below. Everything we sell —
-				a subscription, usage, or an AI credit pack — is a service, so these are
-				the rules for services.
+				Everything we sell — a subscription, usage, or an AI credit pack — is a
+				service, and it starts as soon as you order: a plan unlocks, and a credit
+				pack can be spent, the moment you pay. That is how the service is
+				provided, so the checkout asks you to request it. Before you order, you
+				tick a box asking for the service to start straight away, within the{" "}
+				{WITHDRAWAL_PERIOD_DAYS}-day withdrawal period, and confirming that you
+				understand what withdrawing then costs. The checkout does not take a
+				consumer order without it. Starting straight away does not take away
+				your right to withdraw: you keep it for the full{" "}
+				{WITHDRAWAL_PERIOD_DAYS} days.
 			</p>
 			<ul>
 				<li>
-					<strong>If you asked us to wait</strong>, nothing was supplied, and you
-					get the whole amount back.
+					<strong>If you withdraw</strong>, you pay only for the part of the
+					service we provided before you withdrew — worked out day by day against
+					the period you paid for — and we refund the rest. Any fraction of a
+					cent goes to you, not to us.
 				</li>
 				<li>
-					<strong>If you asked us to start straight away</strong> and confirmed
-					you understood the consequence, you pay for the part you actually used
-					— worked out day by day against the period you paid for — and we refund
-					the rest. Any fraction of a cent goes to you, not to us.
-				</li>
-				<li>
-					<strong>If you asked us to start straight away but were never asked to
-					confirm that consequence</strong>, you owe nothing at all, even though
-					the service ran. That is the law’s sanction on us for not asking
-					properly, and we apply it to ourselves rather than making you argue
-					for it.
+					<strong>If we ever failed to ask you to confirm that
+					consequence</strong>, you owe nothing at all, even though the service
+					ran. That is the law’s sanction on us for not asking properly, and we
+					apply it to ourselves rather than making you argue for it.
 				</li>
 			</ul>
 			<p>
@@ -283,31 +282,30 @@ export default function ConsumerRightsPage() {
 
 				<h4>Какво Ви струва отказът</h4>
 				<p>
-					Това зависи от един избор, който правите при поръчката — дали услугата
-					да започне веднага, или да изчака изтичането на{" "}
-					{WITHDRAWAL_PERIOD_DAYS}-те дни. За да започне веднага, изрично го
-					поисквате и потвърждавате, че разбирате описаната по-долу последица.
 					Всичко, което продаваме — абонамент, използване или пакет кредити за
-					AI — е услуга, затова за него се прилагат правилата за услугите.
+					AI — е услуга и тя започва веднага щом поръчате: планът се отключва, а
+					пакетът кредити може да се използва, в момента на плащането. Така се
+					предоставя услугата, затова при поръчката Ви молим да го поискате.
+					Преди да поръчате, отбелязвате поле, с което искате услугата да
+					започне веднага, в рамките на {WITHDRAWAL_PERIOD_DAYS}-дневния срок за
+					отказ, и потвърждавате, че разбирате какво Ви струва отказът тогава.
+					Без това поръчка от потребител не се приема. Започването веднага не
+					отнема правото Ви на отказ: запазвате го за всичките{" "}
+					{WITHDRAWAL_PERIOD_DAYS} дни.
 				</p>
 				<ul>
 					<li>
-						<strong>Ако сте поискали да изчакаме</strong>, нищо не е
-						предоставено и получавате обратно цялата сума.
-					</li>
-					<li>
-						<strong>Ако сте поискали да започнем веднага</strong> и сте
-						потвърдили, че разбирате последицата, заплащате частта, която
-						действително сте използвали — изчислена ден по ден спрямо платения
+						<strong>Ако се откажете</strong>, заплащате само частта от услугата,
+						предоставена преди отказа — изчислена ден по ден спрямо платения
 						период — а останалото Ви възстановяваме. Всяка част от цент остава
 						за Вас, а не за нас.
 					</li>
 					<li>
-						<strong>Ако сте поискали да започнем веднага, но никога не сте
-						били помолени да потвърдите тази последица</strong>, не дължите
-						нищо, въпреки че услугата е била предоставяна. Това е санкцията,
-						която законът налага на нас, задето не сме попитали както трябва, и
-						ние я прилагаме сами, вместо да Ви караме да я отстоявате.
+						<strong>Ако някога не сме Ви помолили да потвърдите тази
+						последица</strong>, не дължите нищо, въпреки че услугата е била
+						предоставяна. Това е санкцията, която законът налага на нас, задето
+						не сме попитали както трябва, и ние я прилагаме сами, вместо да Ви
+						караме да я отстоявате.
 					</li>
 				</ul>
 				<p>

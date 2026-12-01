@@ -72,7 +72,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"476f90d6beaad45b722a29e0a8cf1c0e61dd816c931abac8f2bdcebc57bebe09",
+			"34c179842f0b0b42013f5aa0904db02dd9e1eebbc2d806df7a8f363bd2029a81",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -146,7 +146,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"08587970325a5fe47bc3987072766346e641c1a0774b63ded41cd55ac7dfad5c",
+			"5e60e228fa9aba7f77631cf90a3e2e88d917af993669d71cce503edabafe6fe6",
 		source: "packages/legal/src/pages/consumer-rights.tsx",
 	},
 ];

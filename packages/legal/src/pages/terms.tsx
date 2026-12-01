@@ -270,12 +270,13 @@ export default function TermsPage() {
 			</p>
 			<p>
 				If you order as a consumer, you have a statutory right to withdraw from
-				the contract within 14 days without giving a reason. At checkout you
-				choose whether the service starts straight away or after those 14 days.
-				If you choose to start straight away, we ask you to request it expressly
-				and to confirm that you understand you will pay for the part supplied
-				before you withdraw. If you then withdraw, you pay only for that part; if
-				we did not ask you to confirm it, you owe nothing. You can withdraw by
+				the contract within 14 days without giving a reason. The service starts
+				as soon as you order: at checkout you request that expressly and confirm
+				that you understand you will pay for the part supplied before you
+				withdraw. Starting straight away does not end your right to withdraw. If
+				you withdraw within the 14 days, you pay only for the part supplied and
+				we refund the rest; if we did not ask you to confirm it, you owe nothing.
+				You can withdraw by
 				writing to us, from the billing settings in the console, or with the{" "}
 				<Link href="/consumer-rights#withdrawal-form">model withdrawal form</Link>
 				. Full details, including where to take a dispute, are on the{" "}
@@ -572,12 +573,13 @@ export default function TermsPage() {
 				</p>
 				<p>
 					Ако поръчвате като потребител, имате законово право да се откажете от
-					договора в срок от 14 дни, без да посочвате причина. При плащането
-					избирате дали услугата да започне веднага, или след изтичането на тези
-					14 дни. Ако изберете да започне веднага, Ви молим изрично да поискате
-					това и да потвърдите, че разбирате, че ще платите за частта,
-					предоставена преди отказа. Ако след това се откажете, плащате само тази
-					част; ако не сме Ви помолили да потвърдите това, не дължите нищо.
+					договора в срок от 14 дни, без да посочвате причина. Услугата започва
+					веднага щом поръчате: при плащането изрично поисквате това и
+					потвърждавате, че разбирате, че ще платите за частта, предоставена
+					преди отказа. Започването веднага не отнема правото Ви на отказ. Ако се
+					откажете в срока от 14 дни, плащате само предоставената част, а
+					останалото Ви възстановяваме; ако не сме Ви помолили да потвърдите
+					това, не дължите нищо.
 					Можете да се откажете, като ни пишете, от настройките за плащане в
 					конзолата или със{" "}
 					<Link href="/consumer-rights#bg-withdrawal-form">

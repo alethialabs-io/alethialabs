@@ -662,8 +662,8 @@ export function orderButtonLabel(
  * The checkout renders it beside an UNTICKED checkbox and takes no consumer order without it.
  *
  * Kept here, beside the order button's label, for the same reason: it is the text the Consumer rights
- * page promises ("To start straight away, you ask for it expressly and confirm that you understand the
- * consequence"), and the withdrawal accounting (`withdrawalOutcome`) retains a proportion only when it
+ * page promises ("Before you order, you tick a box asking for the service to start straight away … and
+ * confirming that you understand what withdrawing then costs"), and the withdrawal accounting (`withdrawalOutcome`) retains a proportion only when it
  * was given. `periodic` is a subscription, whose proportion is counted day by day against the period
  * paid for; a one-time purchase (an AI credit pack) has no period, so its sentence does not mention one.
  */
