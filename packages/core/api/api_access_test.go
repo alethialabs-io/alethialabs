@@ -6,6 +6,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +68,67 @@ func TestCreateRole_Success(t *testing.T) {
 	}
 	if role.ID != "r9" || role.IsBuiltin {
 		t.Errorf("unexpected role: %+v", role)
+	}
+}
+
+func TestUpdateRole_SendsTheWholeRole(t *testing.T) {
+	var body map[string]any
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.Method != "PUT" || r.URL.Path != "/api/cli/roles/r9" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"role": map[string]any{
+				"id": "r9", "name": "release", "description": "Ship it",
+				"is_builtin": false, "permission_keys": []string{"project:deploy", "project:read"},
+			},
+		})
+	}))
+	role, err := client.UpdateRole("r9", "release", "Ship it", []string{"project:deploy", "project:read"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if role.ID != "r9" || role.Name != "release" || len(role.PermissionKeys) != 2 {
+		t.Errorf("unexpected role: %+v", role)
+	}
+	if body["name"] != "release" || body["description"] != "Ship it" {
+		t.Errorf("unexpected body: %+v", body)
+	}
+	keys, ok := body["permission_keys"].([]any)
+	if !ok || len(keys) != 2 || keys[0] != "project:deploy" || keys[1] != "project:read" {
+		t.Errorf("permission_keys = %#v, want the whole new set", body["permission_keys"])
+	}
+}
+
+// TestUpdateRole_EmptyKeysAndNoDescription asserts an emptied role sends `[]` (the route requires
+// the key set; `null` would be a 400) and that an empty description is left out rather than sent.
+func TestUpdateRole_EmptyKeysAndNoDescription(t *testing.T) {
+	var body map[string]any
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		json.NewEncoder(w).Encode(map[string]any{
+			"role": map[string]any{"id": "r9", "name": "parked", "description": nil, "is_builtin": false, "permission_keys": []string{}},
+		})
+	}))
+	if _, err := client.UpdateRole("r9", "parked", "", nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if keys, ok := body["permission_keys"].([]any); !ok || len(keys) != 0 {
+		t.Errorf("permission_keys = %#v, want []", body["permission_keys"])
+	}
+	if _, present := body["description"]; present {
+		t.Errorf("description sent although empty: %+v", body)
+	}
+}
+
+// TestUpdateRole_NamesItselfOnFailure asserts the wrapper's error says what failed.
+func TestUpdateRole_NamesItselfOnFailure(t *testing.T) {
+	_, err := newRefusingClient(t).UpdateRole("r9", "release", "", nil)
+	if err == nil || !strings.Contains(err.Error(), "failed to update role") {
+		t.Fatalf("err = %v, want it to name the role update", err)
 	}
 }
 

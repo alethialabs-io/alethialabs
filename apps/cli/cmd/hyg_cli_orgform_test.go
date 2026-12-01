@@ -221,6 +221,11 @@ func orgFormEnv(t *testing.T, p orgFormPayloads) (*orgFormServer, func(args ...s
 				"id": orgFormRoleID, "name": "deployers", "description": "",
 				"is_builtin": false, "permission_keys": []string{"project:deploy"},
 			}})
+		case strings.HasPrefix(path, "/api/cli/roles/") && r.Method == http.MethodPut:
+			_ = enc.Encode(map[string]any{"role": map[string]any{
+				"id": orgFormRoleID, "name": "release", "description": "",
+				"is_builtin": false, "permission_keys": []string{"project:deploy"},
+			}})
 		case path == "/api/cli/grants" && r.Method == http.MethodGet:
 			_ = enc.Encode(map[string]any{"grants": p.grants})
 		case path == "/api/cli/grants" && r.Method == http.MethodPost:
@@ -418,6 +423,7 @@ var orgFormLeafTakesInput = map[string]bool{
 	"alethia teams delete":   true,
 	"alethia roles list":     false,
 	"alethia roles create":   true,
+	"alethia roles update":   true,
 	"alethia roles delete":   true,
 	"alethia grants list":    false,
 	"alethia grants add":     true,
@@ -612,6 +618,7 @@ var orgFormRefusalArgs = map[string][]string{
 	"alethia teams create":   {"teams", "create"},
 	"alethia teams delete":   {"teams", "delete"},
 	"alethia roles create":   {"roles", "create"},
+	"alethia roles update":   {"roles", "update"},
 	"alethia roles delete":   {"roles", "delete"},
 	"alethia grants add":     {"grants", "add"},
 	"alethia grants remove":  {"grants", "remove"},
@@ -732,6 +739,8 @@ func TestHygCliOrgForm_ScriptedSelectorAnswersTheRefusal(t *testing.T) {
 			http.MethodDelete, "/api/cli/orgs/o1/teams/" + orgFormTeamID},
 		{"roles delete --name", []string{"roles", "delete", "--name", "deployers", "--yes"},
 			http.MethodDelete, "/api/cli/roles/" + orgFormRoleID},
+		{"roles update --name", []string{"roles", "update", "--name", "deployers", "--rename", "release"},
+			http.MethodPut, "/api/cli/roles/" + orgFormRoleID},
 		{"sso get --domain", []string{"sso", "get", "--domain", "example.com"},
 			http.MethodGet, "/api/cli/sso/" + orgFormSsoID},
 		{"grants add --principal <email>", []string{"grants", "add", "--principal", "ada@example.com", "--role", "deployers"},

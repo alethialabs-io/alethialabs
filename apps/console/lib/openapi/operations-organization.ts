@@ -44,6 +44,7 @@ import {
 	createTeamBody,
 	createTokenSchema,
 	inviteBody,
+	updateRoleBody,
 } from "@/lib/validations/cli-request-bodies";
 
 /**
@@ -262,6 +263,26 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "manage_members", resource: "member" },
 		body: createRoleBody,
 		responses: [ok(cliRoleResponse, "The created role.", 201), badRequest, planRequired("Custom roles need an Enterprise licence."), serverError],
+	},
+	{
+		method: "put",
+		path: "/api/cli/roles/{id}",
+		operationId: "updateRole",
+		tag: "Access",
+		summary: "Update a custom role",
+		description:
+			"Replaces the role's name, description and whole permission-key set. Unknown permission keys are dropped, not refused. Every grant on the role picks up the new permissions. A built-in role, or a role of another organization, is answered with 404.",
+		permission: { action: "manage_members", resource: "member" },
+		pathParameters: { id: "The custom role id." },
+		body: updateRoleBody,
+		responses: [
+			ok(cliRoleResponse, "The updated role."),
+			badRequest,
+			planRequired("Custom roles need an Enterprise licence."),
+			{ status: 403, description: "The role would carry a permission the caller does not hold." },
+			notFound,
+			serverError,
+		],
 	},
 	{
 		method: "delete",
