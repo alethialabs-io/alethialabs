@@ -5,8 +5,37 @@
 // DEKLAR.TXT, PRODAGBI.TXT, POKUPKI.TXT, VIES.TXT (ППЗДДС Приложения № 12 и № 15), the чл. 117
 // protocols and SUMMARY.md — from two JSON inputs (input.ts). Pure: no database, no network, no
 // secrets, no PDF library (a protocol renderer is injected). Specification:
-// docs/legal/NRA_FILE_FORMATS.md.
+// docs/legal/NRA_FILE_FORMATS.md. Also the monthly Наредба Н-18 Приложение № 38 audit file of the
+// e-shop (audit.ts, audit-input.ts); its XSD check is the separate entry `@repo/nra/xsd`.
 
+export {
+	AUDIT_OPEN_QUESTIONS,
+	AUDIT_PAYMENT_METHODS,
+	type AuditDocument,
+	type AuditInput,
+	type AuditInputFile,
+	type AuditLine,
+	type AuditRefund,
+	auditInputSchema,
+	checkAuditInput,
+	type PaymCode,
+	type ParsedAudit,
+	parseAuditInput,
+	REFUND_METHODS,
+	TAX_GROUP_RATE,
+	TAX_GROUPS,
+	type TaxGroup,
+} from "./audit-input";
+export {
+	type AuditBuildOptions,
+	type AuditEncoding,
+	type AuditFileResult,
+	type AuditTotals,
+	auditDueDate,
+	auditTaxGroupOf,
+	buildAuditFile,
+	type TaxGroupTotal,
+} from "./audit";
 export {
 	checkNraInput,
 	checkSalesFile,
