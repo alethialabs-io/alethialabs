@@ -10,6 +10,9 @@
 // A failed read falls through to the declaration — the gate behind it is still the authority.
 //
 // F031: a refusal names the declaration it judged. Changing a declared fact must drop it.
+//
+// CRD art. 14(3): a consumer's address step carries the unticked immediate-start box; the intent is
+// opened only once it is ticked, carries the consent, and the order button says the payment obligation.
 
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -57,9 +60,11 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: v
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/billing/billing-checkout-form", () => ({
 	billingAddressFrom: vi.fn(),
-	BillingCheckoutForm: () => null,
+	BillingCheckoutForm: ({ submitLabel }: { submitLabel?: string }) => <p>order button: {submitLabel}</p>,
 }));
-vi.mock("@/components/billing/stripe-elements", () => ({ StripeElementsProvider: () => null }));
+vi.mock("@/components/billing/stripe-elements", () => ({
+	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => null }));
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: () => ({ unitAmount: null, label: "$20" }),
@@ -76,6 +81,8 @@ vi.mock("@repo/ui/country-select", () => ({
 	),
 }));
 
+import type React from "react";
+import { immediateStartRequest } from "@repo/legal/commerce";
 import { SALES_CLOSED_COPY, UpgradeOrgSheet } from "@/components/org/upgrade-org-sheet";
 
 const REFUSAL = "Alethia is not yet able to sell to customers in this country in this capacity.";
@@ -151,5 +158,42 @@ describe("UpgradeOrgSheet — a refusal about a previous answer (F031)", () => {
 		await user.click(screen.getByRole("radio", { name: /An organization/ }));
 		expect(screen.queryByText(REFUSAL)).toBeNull();
 		expect(createSubscriptionIntent).not.toHaveBeenCalled();
+	});
+});
+
+describe("UpgradeOrgSheet — a consumer's immediate-start consent", () => {
+	it("asks a consumer on the address step, opens the intent only once it is ticked, and carries it", async () => {
+		salesOpen.mockResolvedValue({ open: true });
+		payerConversionStatus.mockResolvedValue({ allowed: true });
+		createSubscriptionIntent.mockResolvedValue({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "eur", quote: null });
+		const user = userEvent.setup();
+		renderOpen();
+
+		await user.click(await screen.findByRole("radio", { name: /An individual/ }));
+		await user.selectOptions(screen.getByRole("combobox", { name: "Billing country" }), "DE");
+		await user.click(screen.getByRole("button", { name: /Continue to payment/ }));
+
+		await user.type(await screen.findByRole("textbox", { name: /Billing name/ }), "Jane Doe");
+		await user.type(screen.getByRole("textbox", { name: /Address line 1/ }), "Hauptstr. 1");
+		await user.type(screen.getByRole("textbox", { name: /City/ }), "Berlin");
+		await user.type(screen.getByRole("textbox", { name: /Postal code/ }), "10115");
+		const box = screen.getByRole("checkbox", { name: immediateStartRequest("en", "periodic") });
+		expect(box).not.toBeChecked();
+		expect(screen.getByRole("button", { name: /Continue to payment/ })).toBeDisabled();
+		expect(createSubscriptionIntent).not.toHaveBeenCalled();
+
+		await user.click(box);
+		await user.click(screen.getByRole("button", { name: /Continue to payment/ }));
+
+		await vi.waitFor(() =>
+			expect(createSubscriptionIntent).toHaveBeenCalledWith(
+				"pro",
+				expect.objectContaining({
+					billingAddress: expect.objectContaining({ name: "Jane Doe", country: "DE" }),
+					immediateStart: { startNow: true, proportionalChargeAcknowledged: true },
+				}),
+			),
+		);
+		expect(await screen.findByText("order button: Order with an obligation to pay")).toBeInTheDocument();
 	});
 });
