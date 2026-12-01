@@ -1,12 +1,36 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash) guard: a merge lands in `dev`, or is a GREEN promotion — nothing else.
+# PreToolUse(Bash) guard: in the PUBLIC repo a merge is a GREEN promotion and nothing else; in
+# any other repository it is a green, head-pinned merge.
 #
 # WHY THIS IS A HOOK AND NOT A PERMISSION RULE:
-#   `gh pr merge 1535` does not say what it merges INTO. A permission rule matches command
-#   text, so it can only choose between "block every merge" and "block none" — neither of
-#   which is the policy. This resolves the PR's base AND head branches first, then decides.
+#   `gh pr merge 1535` does not say what it merges INTO, nor in which repository. A permission
+#   rule matches command text, so it can only choose between "block every merge" and "block
+#   none" — neither of which is the policy. This resolves the PR's repository, base AND head
+#   branches first, then decides.
 #
-# THE POLICY (maintainer ruling 2026-11-06: agents run the promotions when they are green):
+# WHICH REPOSITORY (maintainer ruling 2026-12-01: "merge to main on web, books, management"):
+#   The promotion flow below exists only because of the PUBLIC repo, alethialabs-io/alethialabs
+#   (feature → dev → release/<sha> → main, dev merged only by Mergify). Everywhere else — web,
+#   books, management, ops, hosted, harness, any other repo — `main` is just the trunk. The
+#   repository is read from the `url` gh returns for the PR, so it is the one gh itself resolved:
+#   from a PR URL argument, else `-R/--repo` (before or after the subcommand), else `GH_REPO=` on
+#   the command or exported earlier in it, else the checkout the command `cd`s into, else the
+#   hook's own working directory. A `cd` this guard cannot read (`cd "$X"`, `cd -`) and a URL it
+#   cannot parse are refused: fail CLOSED, like every other unreadable target.
+#
+#   repo alethialabs-io/alethialabs   the table below, unchanged
+#   any other repository             allow   a merge into ANY base, any method (--squash, --merge,
+#                                            --rebase), when ALL hold, read from the API:
+#                                              · --match-head-commit <sha> equals the PR's head;
+#                                              · every check on that head passed or was skipped
+#                                                (neutral is skipped) and none is failing,
+#                                                pending or cancelled; at least one exists;
+#                                              · the PR is not a draft, and is not CONFLICTING;
+#                                              · no --auto (and --admin is refused everywhere).
+#   The --match-head-commit pin is also what makes a mis-resolved repository harmless: GitHub
+#   refuses the merge unless the PR it actually merges has exactly the head read here.
+#
+# THE POLICY FOR alethialabs-io/alethialabs (maintainer ruling 2026-11-06: agents run the promotions when they are green):
 #   base=dev                      block   MERGIFY ONLY (maintainer ruling 2026-11-23). Every dev PR is
 #                                         auto-queued (.mergify.yml pull_request_rules) and merged by
 #                                         app/mergify after the queue's speculative run of the PR ON TOP
@@ -19,7 +43,7 @@
 #   base=main,    head=release-please--branches--main--components--<c>
 #                                 allow   a RELEASE PR — the same conditions, plus the three below
 #   any other base, or any other head into main
-#                                 block   a hotfix is the maintainer's. That includes `staging`, in
+#                                 block   a hotfix to the PUBLIC repo's main is the maintainer's. That includes `staging`, in
 #                                         either direction: the staging hop was retired on 2026-11-22
 #   --admin                       block   bypasses the merge queue and the rules, whatever the base
 #   more than one `gh pr merge`   block   one command, one merge, one verdict
@@ -81,7 +105,7 @@
 #     same release PR.
 #
 # Fail-closed matters here. The failure modes for resolving a PR are "offline", "not a PR
-# number" and "wrong repo", and in every one the safe answer is to refuse: an irreversible
+# number", "wrong repo" and "no repository at all", and in every one the safe answer is to refuse: an irreversible
 # merge into main is exactly what we cannot undo. Without jq the command cannot be read, and a
 # payload mentioning `pr merge` is refused rather than waved through.
 #
@@ -91,7 +115,7 @@
 # gh's global flags before the subcommand are parsed by lib/cmdline.sh, the parser the spend and
 # deletion guards share, and the PR is looked up in the repository they name.
 #
-# Maintainer escape for anything else (a hotfix straight to main): ALETHIA_ALLOW_PROMOTION=1,
+# Maintainer escape for anything else (a hotfix straight to the public main): ALETHIA_ALLOW_PROMOTION=1,
 # exported before `claude` starts. Promotions no longer need it.
 #
 # BOUNDARY: it matches `gh pr merge` in the command text. A merge through `gh api` (PUT
@@ -130,6 +154,45 @@ RELEASE_AUTHOR='app/alethia-labs-ci'
 PINNED_HEAD_RE='^release/'
 # @mut-sub pinned-re-end s/\$'/'/
 PINNED_HEAD_RE+='[0-9a-f]{7,40}$'
+
+# The one repository the promotion flow governs. Compared case-insensitively with the owner/repo
+# the PR's own url names.
+# @mut-sub public-repo s/alethialabs'/elsewhere'/
+PUBLIC_REPO='alethialabs-io/alethialabs'
+
+# deny_other <message> — refuse a merge in a repository OTHER than the public one, with the rule
+# that applies there rather than the public promotion flow.
+deny_other() {
+	echo "BLOCKED: $1" >&2
+	echo "" >&2
+	echo "  Outside $PUBLIC_REPO, \`main\` is the trunk and agents merge green PRs into it:" >&2
+	echo "    gh pr merge <n> -R <owner/repo> --squash|--merge|--rebase --match-head-commit <head sha>" >&2
+	echo "  — every check on exactly that head passed or was skipped, the PR is not a draft and has" >&2
+	echo "  no conflicts. Never --admin, never --auto, one merge per command." >&2
+	exit 2
+}
+
+# norm_repo <repo or URL> — print OWNER/REPO from `OWNER/REPO`, `HOST/OWNER/REPO`, or a URL
+# (`https://github.com/OWNER/REPO[.git][/…]`). Prints nothing for anything else.
+norm_repo() {
+	local r="${1#*://}" a b c
+	r="${r%/}"
+	IFS=/ read -r a b c _ <<<"$r"
+	case "$1" in *://*) r="$b/$c" ;; *) if [ -n "$c" ]; then r="$b/$c"; else r="$a/$b"; fi ;; esac
+	r="${r%.git}"
+	case "$r" in /* | */ | *[!A-Za-z0-9._/-]* | */*/*) return 0 ;; esac
+	printf '%s' "$r"
+}
+
+# ghq <gh args…> — run gh in the directory the command `cd`s into before the merge (lookup_dir),
+# so `{owner}/{repo}` and an unflagged PR number resolve against the checkout the merge runs in.
+ghq() {
+	if [ -n "${lookup_dir:-}" ]; then
+		(cd "$lookup_dir" 2>/dev/null && gh "$@")
+	else
+		gh "$@"
+	fi
+}
 
 # merge_args_from_words <raw segment> — set margs from the segment's quote-aware words: skip to
 # the `gh`, past gh's global flags, past `pr merge`. Leaves margs alone when that shape is not found.
@@ -171,14 +234,37 @@ main() {
 	case "$CMD" in *merge*) ;; *) exit 0 ;; esac
 
 	# Find every `gh pr merge` segment. Inspection (`echo gh pr merge …`) is data.
-	local raw merges=0 margs=() repo=""
+	local raw merges=0 margs=() repo="" lookup_dir="" lookup_bad="" envrepo="" line
 	cmdline_split "$CMD"
 	for raw in "${SEGS[@]}"; do
 		cmdline_normalise "$raw"
 		[ ${#TOK[@]} -gt 0 ] || continue
+		# Where the merge will run, and which GH_REPO it will see: a `cd`/`pushd` or an
+		# `export GH_REPO=` BEFORE the merge changes the repository gh resolves the PR in.
+		if [ "$merges" = 0 ]; then
+			case "${TOK[0]}" in
+			cd | pushd)
+				case "${TOK[1]:-~}" in
+				-) lookup_bad="${TOK[1]}" ;;
+				*)
+					cmdline_abspath "${TOK[1]:-~}" "${lookup_dir:-$PWD}"
+					case "$ABSPATH" in *'$'* | *'`'*) lookup_bad="${TOK[1]}" ;; *) lookup_dir="$ABSPATH" ;; esac
+					;;
+				esac
+				continue
+				;;
+			export)
+				case "${TOK[1]:-}" in GH_REPO=*) envrepo="${TOK[1]#GH_REPO=}" ;; esac
+				continue
+				;;
+			esac
+		fi
 		cmdline_is_inspect && continue
 		[ "${TOK[0]##*/}" = gh ] && [ "${TOK[1]:-}" = pr ] && [ "${TOK[2]:-}" = merge ] || continue
 		merges=$((merges + 1))
+		while IFS= read -r line; do
+			case "$line" in GH_REPO=*) envrepo="${line#GH_REPO=}" ;; esac
+		done <<<"$SEG_ENV"
 		repo="$CMDLINE_GH_REPO"
 		# The arguments, read as shell WORDS so a quoted option value is one word. Falls back to
 		# TOK only when the segment's own words cannot be lined up (a `bash -c "…"` body).
@@ -241,21 +327,44 @@ main() {
 		deny "cannot tell which PR (and so which base branch) this merges${sel:+ — '$sel' is not a PR number or URL}."
 	fi
 
+	# Which repository gh will merge in: a PR URL names its own (gh ignores -R for one), else
+	# -R/--repo, else GH_REPO. With none of them, gh uses the checkout it runs in.
+	envrepo="${envrepo//\"/}"
+	envrepo="${envrepo//\'/}"
+	case "$sel" in */pull/[0-9]*) repo="${sel%/pull/*}" ;; esac
+	[ -n "$repo" ] || repo="$envrepo"
+	if [ -n "$repo" ] && [ -n "$(norm_repo "$repo")" ]; then repo="$(norm_repo "$repo")"; fi
+	if [ -z "$repo" ] && [ -n "$lookup_bad" ]; then
+		# @mut merge-cd-unreadable
+		deny "cannot tell which repository PR #$pr is in: the command changes directory to '$lookup_bad' first, which this guard cannot resolve. Name the repository with -R <owner/repo>."
+	fi
+
 	local rargs=()
 	if [ -n "$repo" ]; then
 		# @mut merge-repo
 		repo_args "$repo"
 	fi
-	local refs base head sha
-	refs="$(gh pr view "$pr" "${rargs[@]}" --json baseRefName,headRefName,headRefOid -q '.baseRefName + " " + .headRefName + " " + .headRefOid' 2>/dev/null)"
-	read -r base head sha <<<"$refs"
+	local refs base head sha url draft mergeable prrepo
+	refs="$(ghq pr view "$pr" "${rargs[@]}" --json url,baseRefName,headRefName,headRefOid,isDraft,mergeable -q '.baseRefName + " " + .headRefName + " " + .headRefOid + " " + .url + " " + (.isDraft | tostring) + " " + .mergeable' 2>/dev/null)"
+	read -r base head sha url draft mergeable <<<"$refs"
+
+	[ -n "$base" ] || deny "could not resolve the base branch of PR #$pr${repo:+ in $repo} (offline, or not a PR in that repo)."
+	# The repository is the one gh resolved, read from the PR's own url — never from the command.
+	if [[ "$url" =~ ^https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+$ ]]; then prrepo="${BASH_REMATCH[1]}"; fi
+	if [ -z "$prrepo" ]; then
+		# @mut merge-repo-unknown
+		deny "could not determine which repository PR #$pr belongs to (gh returned url '${url:-}'), so it cannot tell which merge rules apply."
+	fi
+	if [ "$(printf '%s' "$prrepo" | tr '[:upper:]' '[:lower:]')" != "$PUBLIC_REPO" ]; then
+		# @mut merge-repo-scope
+		other_repo_merge
+	fi
 
 	case "$base" in
 	dev)
 		# @mut merge-dev-queue
 		deny "PR #$pr targets \`dev\`, and dev PRs are merged by the Mergify queue, never by hand. It queues itself once \`CI required\` and \`contribution-legal\` pass with no open review threads. If it is green and has not queued, find out why (scripts/pr-threads.sh $pr; the Mergify Merge Queue check's text) rather than merging around the queue."
 		;;
-	"") deny "could not resolve the base branch of PR #$pr${repo:+ in $repo} (offline, or not a PR in that repo)." ;;
 	main) ;;
 	staging)
 		# @mut merge-staging-retired
@@ -336,7 +445,7 @@ require_pinned_promotion() {
 		# @mut pinned-sha
 		deny "promotion PR #$pr: its branch names $short but its head is $sha — a release branch must point at the commit it is named for."
 	fi
-	author="$(gh pr view "$pr" "${rargs[@]}" --json author 2>/dev/null | jq -r '.author.login // empty' 2>/dev/null)"
+	author="$(ghq pr view "$pr" "${rargs[@]}" --json author 2>/dev/null | jq -r '.author.login // empty' 2>/dev/null)"
 	if [ "$author" != "$RELEASE_AUTHOR" ]; then
 		# @mut pinned-author
 		deny "promotion PR #$pr was not opened by \`$RELEASE_AUTHOR\` (it was by \`${author:-?}\`) — open promotions with the Promote workflow (promote.yml)."
@@ -345,7 +454,7 @@ require_pinned_promotion() {
 	path='repos/{owner}/{repo}'
 	[ -z "$repo" ] || path="repos/$repo"
 	path="$path/compare/dev...$sha"
-	status="$(gh api "$path" --jq .status 2>/dev/null)"
+	status="$(ghq api "$path" --jq .status 2>/dev/null)"
 	case "$status" in
 	identical | behind) ;;
 	*)
@@ -374,7 +483,7 @@ release_allowlist() {
 # files release-please writes. Both are read from the API (reads main's locals).
 require_release_pr() {
 	local info allowed bad
-	info="$(gh pr view "$pr" "${rargs[@]}" --json author,files,changedFiles 2>/dev/null)"
+	info="$(ghq pr view "$pr" "${rargs[@]}" --json author,files,changedFiles 2>/dev/null)"
 	printf '%s' "$info" | jq -e 'type == "object" and (.files | type == "array")' >/dev/null 2>&1 ||
 		deny "could not read the author and files of release PR #$pr (offline, or gh failed)."
 	if ! printf '%s' "$info" | jq -e --arg a "$RELEASE_AUTHOR" '.author.login == $a' >/dev/null 2>&1; then
@@ -415,13 +524,13 @@ require_release_cursor() {
 	fi
 	base_path='repos/{owner}/{repo}'
 	[ -z "$repo" ] || base_path="repos/$repo"
-	if ! shas="$(gh api "$base_path/commits?sha=dev&path=$pkg&per_page=$RELEASE_CURSOR_DEPTH" --jq '.[].sha' 2>/dev/null)"; then
+	if ! shas="$(ghq api "$base_path/commits?sha=dev&path=$pkg&per_page=$RELEASE_CURSOR_DEPTH" --jq '.[].sha' 2>/dev/null)"; then
 		# @mut release-cursor-list
 		deny "release PR #$pr: could not list dev's commits under $pkg (offline, or gh failed)."
 	fi
 	for sha in $shas; do
 		n=$((n + 1))
-		status="$(gh api "$base_path/compare/main...$sha" --jq .status 2>/dev/null)"
+		status="$(ghq api "$base_path/compare/main...$sha" --jq .status 2>/dev/null)"
 		case "$status" in
 		identical | behind) break ;;
 		ahead | diverged) pending="$pending ${sha:0:9}" ;;
@@ -441,24 +550,73 @@ require_release_cursor() {
 	fi
 }
 
-# require_green — every check passed and every release-gate leg passed for the PR's head (reads
-# main's locals). The one copy, for a promotion and a release PR alike.
-require_green() {
+# require_checks_green <refuse fn> — every check on the PR's head passed or was skipped, and at
+# least one exists (reads main's locals; leaves the JSON in `checks` for the caller). The one
+# copy, for the public repo's promotions and for every other repository's merges; <refuse fn> is
+# deny or deny_other, so each refusal carries the rule of the repository it was made in.
+require_checks_green() {
+	local refuse="$1" notgreen
 	# gh exits 8 while checks are pending and 1 when one failed, printing the JSON either way, so
 	# the exit code is not the signal: the JSON is, and an unparseable answer fails closed.
-	local checks notgreen gate_yml legs missing
-	checks="$(gh pr checks "$pr" "${rargs[@]}" --json name,bucket,workflow 2>/dev/null)"
+	checks="$(ghq pr checks "$pr" "${rargs[@]}" --json name,bucket,workflow 2>/dev/null)"
 	printf '%s' "$checks" | jq -e 'type == "array"' >/dev/null 2>&1 ||
-		deny "could not read the checks of $kind PR #$pr (offline, or gh failed)."
+		"$refuse" "could not read the checks of $kind PR #$pr (offline, or gh failed)."
 	# Subsumed by the leg check below (an empty list has no passing leg) — kept for the message.
 	printf '%s' "$checks" | jq -e 'length > 0' >/dev/null 2>&1 ||
-		deny "$kind PR #$pr reports no checks at all — nothing has proven it green."
+		"$refuse" "$kind PR #$pr reports no checks at all — nothing has proven it green."
 
 	notgreen="$(printf '%s' "$checks" | jq -r '[.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.name) (\(.bucket))"] | join(", ")')"
 	if [ -n "$notgreen" ]; then
 		# @mut merge-notgreen
-		deny "$kind PR #$pr is not green: $notgreen."
+		"$refuse" "$kind PR #$pr is not green: $notgreen."
 	fi
+}
+
+# other_repo_merge — the whole rule outside the public repo (reads main's locals; exits): any
+# base, any method, head pinned, checks green, not a draft, not conflicting, not --auto.
+other_repo_merge() {
+	kind="$prrepo"
+	repo="$prrepo"
+	rargs=(-R "$prrepo")
+	local method="--squash"
+	[ "$merge" = 1 ] && method="--merge"
+	[ "$rebase" = 1 ] && method="--rebase"
+	local exact="gh pr merge $pr -R $prrepo $method --match-head-commit ${sha:-<head sha>}"
+	if [ "$auto" = 1 ]; then
+		# @mut other-auto
+		deny_other "\`--auto\` on $prrepo PR #$pr would land it later, on whatever $base requires then — not on the state this guard checks. Merge it once it is green."
+	fi
+	[ -n "$sha" ] || deny_other "could not read the head commit of $prrepo PR #$pr, so the checks cannot be tied to what lands."
+	if [ -z "$mhc" ]; then
+		# @mut other-mhc-missing
+		deny_other "$prrepo PR #$pr must name the head its checks were verified for. Run:  $exact"
+	fi
+	if [ "$mhc" != "$sha" ]; then
+		# @mut other-mhc-mismatch
+		deny_other "$prrepo PR #$pr: --match-head-commit $mhc is not its head ($sha) — the head moved, and the new one is what the checks below describe. Re-check, then run:  $exact"
+	fi
+	if [ "$draft" != false ]; then
+		# @mut other-draft
+		deny_other "$prrepo PR #$pr is a draft${draft:+ (isDraft=$draft)} — mark it ready for review first (gh pr ready $pr -R $prrepo)."
+	fi
+	case "$mergeable" in
+	MERGEABLE | UNKNOWN) ;;
+	*)
+		# @mut other-conflicting
+		deny_other "$prrepo PR #$pr cannot merge cleanly (mergeable=${mergeable:-unreadable}) — rebase it onto $base and let its checks run again."
+		;;
+	esac
+	# @mut other-green
+	require_checks_green deny_other
+	exit 0
+}
+
+# require_green — every check passed and every release-gate leg passed for the PR's head (reads
+# main's locals). The one copy, for a promotion and a release PR alike.
+require_green() {
+	local checks gate_yml legs missing
+	require_checks_green deny
+
 
 	# Every release-gate leg the gate's own table names must have PASSED (skipping is not
 	# passing), and so must any extra `Release gate (…)` check the PR carries.
@@ -492,7 +650,7 @@ self_test() {
 	local self="$1" stub pass=0 fail=0
 	stub="$(mktemp -d)"
 	trap 'rm -rf "$stub"' EXIT
-	mkdir -p "$stub/root/.github/workflows" "$stub/bin" "$stub/nojq"
+	mkdir -p "$stub/root/.github/workflows" "$stub/bin" "$stub/nojq" "$stub/webrepo"
 	cat >"$stub/root/.github/workflows/release-gate.yml" <<'YML'
           const legs = [
             { project: "hero",      args: "--project=hero" },
@@ -563,6 +721,19 @@ JSON
 1908	[$C,$G]
 1909	[$C,$G,$Q]
 1911	[$C,$G,$Q]
+1602	[$C,$S,$G,$Q]
+2000	[$C,$S]
+2001	[{"name":"CI / Build","bucket":"fail","workflow":"CI"},$S]
+2002	[$C,{"name":"CI / e2e","bucket":"pending","workflow":"CI"}]
+2003	[$C]
+2004	[$C]
+2005	[$C]
+2006	[$C]
+2007	[]
+2009	[$C,{"name":"CI / x","bucket":"cancel","workflow":"CI"}]
+2010	[$C]
+2011	[$C]
+2012	[$C]
 EOF
 	# Release PRs: `gh pr view N --json author,files,changedFiles` prints that PR's row (1813: the
 	# lookup fails). A is the release automation, M/L a release PR's two ordinary files.
@@ -676,7 +847,8 @@ if [ "\$1" = api ]; then
 		printf '%s\n' "\${line#*	}"
 		exit 0
 		;;
-	'repos/{owner}/{repo}/compare/dev...'* | repos/o/other/compare/dev...*) ;;
+	'repos/{owner}/{repo}/compare/dev...aaa1700') exit 1 ;;
+	'repos/{owner}/{repo}/compare/dev...'* | repos/alethialabs-io/alethialabs/compare/dev...aaa1700 | repos/alethialabs-io/alethialabs/compare/dev...aaa1610) ;;
 	*) exit 1 ;;
 	esac
 	line="\$(grep "^\${2##*...}	" "$stub/compare.tsv")" || exit 1
@@ -684,9 +856,21 @@ if [ "\$1" = api ]; then
 	exit 0
 fi
 n=""
-other=0
-for a in "\$@"; do case "\$a" in [0-9]*) n="\$a" ;; o/other) other=1 ;; esac; done
-if [ "\$n" = 1700 ] && [ "\$other" != 1 ]; then exit 1; fi
+named=""
+prev=""
+for a in "\$@"; do
+	case "\$a" in [0-9]*) n="\$a" ;; esac
+	[ "\$prev" = -R ] && named="\$a"
+	prev="\$a"
+done
+# The repository gh resolved: the one named with -R, else the checkout gh runs in (webrepo is a
+# checkout of alethialabs-io/web; anywhere else is the public repo).
+case "\$PWD" in */webrepo) cwdrepo=alethialabs-io/web ;; *) cwdrepo=alethialabs-io/alethialabs ;; esac
+ghrepo="\${named:-\$cwdrepo}"
+# PR 1700 exists ONLY when the public repo is NAMED — the cwd stands for another checkout of it.
+if [ "\$n" = 1700 ] && [ "\$named" != alethialabs-io/alethialabs ]; then exit 1; fi
+# PRs 2000-2099 exist only in alethialabs-io/web.
+case "\$n" in 20[0-9][0-9]) [ "\$ghrepo" = alethialabs-io/web ] || exit 1 ;; esac
 if [ "\$2" = view ] && [[ "\$*" == *author* ]]; then
 	[ "\$n" = 1813 ] && exit 1
 	line="\$(grep "^\$n	" "$stub/release.tsv")" || exit 1
@@ -695,32 +879,49 @@ if [ "\$2" = view ] && [[ "\$*" == *author* ]]; then
 fi
 if [ "\$2" = view ]; then
 	R=release-please--branches--main--components--
+	url="https://github.com/\$ghrepo/pull/\$n"
+	draft=false
+	mergeable=MERGEABLE
 	case "\$n" in
-	1800 | 1801 | 1805 | 1806 | 1807 | 1808 | 1809 | 1812 | 1813 | 1814 | 1815) echo "main \${R}cli aaa\$n" ;;
-	1802) echo "main \${R}cli/evil aaa1802" ;;
-	1803) echo "main x\${R}cli aaa1803" ;;
-	1804) echo "main release-please--branches--staging--components--cli aaa1804" ;;
-	1810) echo "staging \${R}cli aaa1810" ;;
-	1811) echo "main \${R}runner aaa1811" ;;
-	1816) echo "main \${R}edge aaa1816" ;;
-	1817) echo "main \${R}nolist aaa1817" ;;
-	1818) echo "main \${R}nocmp aaa1818" ;;
-	1819) echo "main \${R}deep aaa1819" ;;
-	1820) echo "main \${R}fresh aaa1820" ;;
-	1821) echo "main \${R}dup aaa1821" ;;
-	1535) echo "dev feat/x 1535aaa" ;;
-	1600) echo "staging feat/x 1600aaa" ;;
-	1601) echo "main feat/x 1601aaa" ;;
-	1610 | 1612 | 1613 | 1614 | 1615 | 1616 | 1618 | 1619 | 1620 | 1621 | 1622 | 1623 | 1624) echo "main release/aaa\$n aaa\$n" ;;
-	1611) echo "main staging aaa1611" ;;
-	1625) echo "staging dev aaa1625" ;;
-	1900 | 1901 | 1903 | 1904 | 1905 | 1907 | 1908 | 1909) echo "main release/aaa\$n aaa\$n" ;;
-	1902) echo "main release/bbb1902 aaa1902" ;;
-	1906) echo "main release/aaa1906/x aaa1906" ;;
-	1910) echo "main release/AAA1910 aaa1910" ;;
-	1911) echo "staging release/aaa1911 aaa1911" ;;
-	1617) echo "main dev aaa1617" ;;
-	1700) echo "main release/aaa1700 aaa1700" ;;
+	2000 | 2001 | 2002 | 2007 | 2008 | 2009) out="main feat/web bbb\$n" ;;
+	2003) out="main feat/web bbb2003"; draft=true ;;
+	2004) out="main feat/web bbb2004"; mergeable=CONFLICTING ;;
+	2005) out="develop feat/web bbb2005" ;;
+	2006) out="dev feat/web bbb2006" ;;
+	2010) out="main feat/web bbb2010"; url="not-a-url" ;;
+	2011) out="main feat/web bbb2011"; mergeable=UNKNOWN ;;
+	2012) out="main feat/web bbb2012"; mergeable="" ;;
+	*) out="" ;;
+	esac
+	if [ -n "\$out" ]; then echo "\$out \$url \$draft \$mergeable"; exit 0; fi
+	U="\$url \$draft \$mergeable"
+	case "\$n" in
+	1800 | 1801 | 1805 | 1806 | 1807 | 1808 | 1809 | 1812 | 1813 | 1814 | 1815) echo "main \${R}cli aaa\$n \$U" ;;
+	1802) echo "main \${R}cli/evil aaa1802 \$U" ;;
+	1803) echo "main x\${R}cli aaa1803 \$U" ;;
+	1804) echo "main release-please--branches--staging--components--cli aaa1804 \$U" ;;
+	1810) echo "staging \${R}cli aaa1810 \$U" ;;
+	1811) echo "main \${R}runner aaa1811 \$U" ;;
+	1816) echo "main \${R}edge aaa1816 \$U" ;;
+	1817) echo "main \${R}nolist aaa1817 \$U" ;;
+	1818) echo "main \${R}nocmp aaa1818 \$U" ;;
+	1819) echo "main \${R}deep aaa1819 \$U" ;;
+	1820) echo "main \${R}fresh aaa1820 \$U" ;;
+	1821) echo "main \${R}dup aaa1821 \$U" ;;
+	1535) echo "dev feat/x 1535aaa \$U" ;;
+	1600) echo "staging feat/x 1600aaa \$U" ;;
+	1601) echo "main feat/x 1601aaa \$U" ;;
+	1602) echo "main feat/x aaa1602 \$U" ;;
+	1610 | 1612 | 1613 | 1614 | 1615 | 1616 | 1618 | 1619 | 1620 | 1621 | 1622 | 1623 | 1624) echo "main release/aaa\$n aaa\$n \$U" ;;
+	1611) echo "main staging aaa1611 \$U" ;;
+	1625) echo "staging dev aaa1625 \$U" ;;
+	1900 | 1901 | 1903 | 1904 | 1905 | 1907 | 1908 | 1909) echo "main release/aaa\$n aaa\$n \$U" ;;
+	1902) echo "main release/bbb1902 aaa1902 \$U" ;;
+	1906) echo "main release/aaa1906/x aaa1906 \$U" ;;
+	1910) echo "main release/AAA1910 aaa1910 \$U" ;;
+	1911) echo "staging release/aaa1911 aaa1911 \$U" ;;
+	1617) echo "main dev aaa1617 \$U" ;;
+	1700) echo "main release/aaa1700 aaa1700 \$U" ;;
 	*) exit 1 ;;
 	esac
 	exit 0
@@ -780,7 +981,7 @@ STUB
 	says 'Only a release/<sha> promotion and a release-please PR' 'staging → main is refused as a head'
 	t block 'gh pr merge 1625 --merge --match-head-commit aaa1625'  # dev → staging
 	says 'staging hop was retired' 'dev → staging is refused as a base'
-	t allow 'gh pr merge https://github.com/o/r/pull/1610 --merge --match-head-commit aaa1610'
+	t allow 'gh pr merge https://github.com/alethialabs-io/alethialabs/pull/1610 --merge --match-head-commit aaa1610'   # the URL names the repo the lookups ask
 	t block 'gh pr merge 1610 --merge'       # no --match-head-commit: refused WITH the command to run
 	says 'must name the head its checks were verified for' 'a missing --match-head-commit is its own refusal'
 	says 'gh pr merge 1610 --merge --match-head-commit aaa1610' 'the refusal names the exact command'
@@ -878,15 +1079,69 @@ STUB
 	t block 'gh pr merge 1900 --merge --auto --match-head-commit aaa1900'
 	t block 'gh pr merge 1900 --merge --admin --match-head-commit aaa1900'
 	t block 'gh pr merge 1900 --merge --delete-branch --match-head-commit aaa1900'
-	t block 'gh -R o/r pr merge 1900 --merge --match-head-commit aaa1900'   # compare must ask the named repo
+	t block 'gh -R alethialabs-io/alethialabs pr merge 1900 --merge --match-head-commit aaa1900'   # compare must ask the named repo (which lacks it)
 
 	# ── gh's global flags before the subcommand, and the repository they name ──
-	t block 'gh -R o/r pr merge 1601 --merge'
-	t block 'gh --repo o/r pr merge 1612 --merge --match-head-commit aaa1612'
-	t block 'gh -R o/r pr merge 1535 --squash'
-	t allow 'gh -R o/other pr merge 1700 --merge --match-head-commit aaa1700'
-	t allow 'gh pr merge 1700 --merge --match-head-commit aaa1700 -R o/other'
+	t block 'gh -R alethialabs-io/alethialabs pr merge 1601 --merge'
+	t block 'gh --repo alethialabs-io/alethialabs pr merge 1612 --merge --match-head-commit aaa1612'
+	t block 'gh -R alethialabs-io/alethialabs pr merge 1535 --squash'
+	t allow 'gh -R alethialabs-io/alethialabs pr merge 1700 --merge --match-head-commit aaa1700'
+	t allow 'gh pr merge 1700 --merge --match-head-commit aaa1700 -R alethialabs-io/alethialabs'
 	t block 'gh pr merge 1700 --merge --match-head-commit aaa1700'   # not in the cwd's repo → unresolvable
+
+	# ── the public repo's main is still promotion-only (e): green, pinned, --merge — and refused ──
+	t block 'gh pr merge 1602 --merge --match-head-commit aaa1602'
+	says 'Only a release/<sha> promotion and a release-please PR' 'a green feature PR into the public main is refused'
+	t block 'gh -R alethialabs-io/alethialabs pr merge 1602 --squash --match-head-commit aaa1602'
+	t block 'gh -R ALETHIALABS-IO/Alethialabs pr merge 1535 --squash --match-head-commit 1535aaa'   # the repo match ignores case
+	says 'merged by the Mergify queue' 'an upper-cased public repo is still the public repo'
+
+	# ── any OTHER repository (maintainer ruling 2026-12-01): main is the trunk, green merges are agents' ──
+	W=alethialabs-io/web
+	t allow "gh pr merge 2000 -R $W --squash --match-head-commit bbb2000"          # (a) green, pinned
+	t allow "gh -R $W pr merge 2000 --merge --match-head-commit bbb2000"           # any method
+	t allow "gh pr merge 2000 -R $W --rebase --match-head-commit=bbb2000"
+	t allow "gh pr merge 2000 -R $W --squash --delete-branch --match-head-commit bbb2000"
+	t allow "gh pr merge https://github.com/$W/pull/2000 --squash --match-head-commit bbb2000"   # the URL names the repo
+	t allow "gh pr merge 2000 -R https://github.com/$W --squash --match-head-commit bbb2000"     # -R as a URL
+	t allow "GH_REPO=$W gh pr merge 2000 --squash --match-head-commit bbb2000"     # GH_REPO on the command
+	t allow "export GH_REPO=$W; gh pr merge 2000 --squash --match-head-commit bbb2000"
+	t allow "cd $stub/webrepo && gh pr merge 2000 --squash --match-head-commit bbb2000"   # the checkout it cds into
+	t allow "gh pr merge 2005 -R $W --squash --match-head-commit bbb2005"          # any base
+	t allow "gh pr merge 2006 -R $W --squash --match-head-commit bbb2006"          # even one named dev: no queue rule there
+	t allow "gh pr merge 2011 -R $W --squash --match-head-commit bbb2011"          # mergeable not computed yet: GitHub decides
+	t block "gh pr merge 2001 -R $W --squash --match-head-commit bbb2001"          # (b) a failing check
+	says "$W PR #2001 is not green: CI / Build (fail)" 'the failing check is named'
+	says 'Outside alethialabs-io/alethialabs' 'the other-repo refusal states the other-repo rule'
+	t block "gh pr merge 2002 -R $W --squash --match-head-commit bbb2002"          # (b) a pending check
+	says 'CI / e2e (pending)' 'the pending check is named'
+	t block "gh pr merge 2009 -R $W --squash --match-head-commit bbb2009"          # a cancelled check
+	t block "gh pr merge 2007 -R $W --squash --match-head-commit bbb2007"          # no checks at all
+	says 'reports no checks at all' 'an unchecked PR is refused for that reason'
+	t block "gh pr merge 2008 -R $W --squash --match-head-commit bbb2008"          # checks lookup failed → fail closed
+	t block "gh pr merge 2000 -R $W --squash"                                      # (c) no --match-head-commit
+	says "must name the head its checks were verified for. Run:  gh pr merge 2000 -R $W --squash --match-head-commit bbb2000" 'the refusal names the exact command'
+	t block "gh pr merge 2000 -R $W --squash --match-head-commit ccc999"           # the head moved
+	says 'is not its head (bbb2000)' 'a mismatched head is named'
+	t block "gh pr merge 2000 -R $W --squash --admin --match-head-commit bbb2000"  # (d) --admin
+	says 'bypasses the Mergify queue' 'admin is refused in every repository'
+	t block "gh pr merge 2000 -R $W --squash --auto --match-head-commit bbb2000"   # --auto
+	says 'would land it later' 'auto is refused outside the public repo too'
+	t block "gh pr merge 2003 -R $W --squash --match-head-commit bbb2003"          # a draft
+	says 'is a draft' 'a draft is named'
+	t block "gh pr merge 2004 -R $W --squash --match-head-commit bbb2004"          # conflicting
+	says 'mergeable=CONFLICTING' 'a conflicting PR is named'
+	t block "gh pr merge 2012 -R $W --squash --match-head-commit bbb2012"          # mergeable unreadable → fail closed
+	t block "gh pr merge 2000 -R $W --squash --match-head-commit bbb2000 && gh pr merge 2011 -R $W --squash --match-head-commit bbb2011"
+	says 'one at a time' 'one merge per command, in any repository'
+	# (f) a repository that cannot be determined is refused
+	t block "gh pr merge 2010 -R $W --squash --match-head-commit bbb2010"          # gh's url is unreadable
+	says 'could not determine which repository PR #2010 belongs to' 'an unreadable url is refused'
+	t block 'cd "$W" && gh pr merge 2000 --squash --match-head-commit bbb2000'      # a cd the guard cannot read
+	says 'cannot tell which repository PR #2000 is in' 'an unreadable cd is named'
+	t block 'cd - && gh pr merge 2000 --squash --match-head-commit bbb2000'
+	t block "cd $stub/no-such-dir && gh pr merge 2000 --squash --match-head-commit bbb2000"   # the lookup cannot run there
+	t block 'gh pr merge 2000 --squash --match-head-commit bbb2000'                # the cwd is the public repo: not this PR
 
 	# ── the PR is the first POSITIONAL word; a number inside an option value is not it ──
 	t allow 'gh pr merge --merge --subject "release 1535" --match-head-commit aaa1610 1610'
