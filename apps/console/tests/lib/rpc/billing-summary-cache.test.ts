@@ -50,6 +50,7 @@ import { getBillingSummary } from "@/lib/rpc/procedures/billing";
 function subscription(cancelAtPeriodEnd: boolean) {
 	return {
 		status: "active",
+		currency: "usd",
 		cancel_at_period_end: cancelAtPeriodEnd,
 		items: {
 			data: [
