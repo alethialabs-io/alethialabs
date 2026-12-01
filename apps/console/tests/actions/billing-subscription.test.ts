@@ -639,7 +639,7 @@ describe("createCheckoutSession", () => {
 				orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 				stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-				await createCheckoutSession("team" as never);
+				await createCheckoutSession("pro" as never);
 
 				const args = stripe.checkout.sessions.create.mock.calls[0][0];
 				expect(args.automatic_tax).toEqual({ enabled: true });
@@ -653,7 +653,7 @@ describe("createCheckoutSession", () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-			await createCheckoutSession("team" as never);
+			await createCheckoutSession("pro" as never);
 
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
 			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update"]) {
@@ -744,11 +744,11 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		await createSubscriptionIntent("team" as never);
+		await createSubscriptionIntent("pro" as never);
 		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
 
 		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
-		await createSubscriptionIntent("team" as never);
+		await createSubscriptionIntent("pro" as never);
 		expect(stripe.subscriptions.create.mock.calls[1][0].automatic_tax).toEqual({ enabled: true });
 	});
 

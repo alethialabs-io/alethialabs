@@ -201,9 +201,9 @@ describe("startCheckout — routing", () => {
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "");
 		vi.stubEnv("NRA_ESHOP_NUMBER", "");
 		h.providerForOrg.mockReturnValue("stripe");
-		const off = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const off = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
-		const noNumber = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const noNumber = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		vi.unstubAllEnvs();
 		expect(off).toMatchObject({
 			ok: false,
