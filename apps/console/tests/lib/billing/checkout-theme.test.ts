@@ -88,8 +88,8 @@ describe("PADDLE_CHECKOUT_STYLE", () => {
 		const colours = leaves.filter((l) => l.path.startsWith("modes."));
 		expect(colours.length).toBeGreaterThan(40);
 		for (const leaf of colours) {
-			expect(leaf.value, leaf.path).toMatch(HEX_REQUEST);
-			expect(neutral(String(leaf.value)), leaf.path).toBe(true);
+			expect(leaf.value).toMatch(HEX_REQUEST);
+			expect(neutral(String(leaf.value))).toBe(true);
 		}
 	});
 
@@ -112,8 +112,8 @@ describe("stripeTokenAppearance", () => {
 		const v = stripeTokenAppearance(dark).variables ?? {};
 		for (const key of ["colorPrimary", "colorBackground", "colorText", "colorDanger"] as const) {
 			const value = v[key] ?? "";
-			expect(value, key).toMatch(/^#[0-9a-f]{6}$/);
-			expect(neutral(value), key).toBe(true);
+			expect(value).toMatch(/^#[0-9a-f]{6}$/);
+			expect(neutral(value)).toBe(true);
 		}
 		expect(v.borderRadius).toBe("0px");
 		expect(v.fontFamily).toMatch(/^Geist,/);
