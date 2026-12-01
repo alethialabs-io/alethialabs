@@ -6,8 +6,9 @@
 // it was renamed off the Vercel-magic microfrontends filename (c44b00793) because turbo
 // auto-parses that name and rejects its assetPrefix key. Everything else derives from it. RESERVED_SLUGS (lib/routing.ts) is computed from here, so a
 // path added to marketing-zones.json is reserved automatically — it can never drift from
-// the routing. The Caddy mirror (deploy/caddy/marketing.caddy.example) and the
-// filesystem (apps/marketing/app/) are kept honest by scripts/check-marketing-routes.mjs.
+// the routing. The Caddy mirrors (deploy/caddy/marketing.caddy.example and its twins) are
+// kept honest by scripts/check-marketing-routes.mjs. The marketing site itself is built from
+// the private web repository (#7969); this map is what the console knows of it.
 
 import { ORG_SLUG_PATTERN } from "@repo/org-slug";
 import microfrontends from "@/marketing-zones.json";

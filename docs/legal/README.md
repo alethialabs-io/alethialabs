@@ -1,7 +1,11 @@
 # The legal set
 
-This directory holds Alethia's internal legal records. The public legal pages live in
-`apps/marketing/app/`, and the constants they render from live in `packages/legal/src/`.
+This directory holds Alethia's internal legal records. The five sealed public pages (Terms,
+Privacy, Cookies, Imprint, Consumer rights) live in `packages/legal/src/pages/`, and the constants
+they render from in `packages/legal/src/`. The marketing site that serves them, and its other legal
+pages (DPA, sub-processors, acceptable use, refunds, security, data act, AI transparency, the
+source offer, privacy requests), live in the private `alethialabs-io/web` repo since #7969, so
+this register does not cover those pages.
 
 **No lawyer has reviewed any of it.** By the maintainer's decision of 2026-11-17, agents write and
 audit the whole legal set. That is why the register below exists: where nobody outside checks the
@@ -61,17 +65,16 @@ have their own seal in `cla/DOCUMENTS.json` and their own check.
 
 ### What must be registered
 
-The check derives what exists from three places, and fails when any of it is missing from the
+The check derives what exists from two places, and fails when any of it is missing from the
 register:
 
-1. every route in the `DOCUMENTS` index of `apps/marketing/components/legal/legal-shell.tsx`;
-2. every document in `LEGAL_DOCUMENTS`;
-3. every `.md` file directly in this directory, except this one.
+1. every document in `LEGAL_DOCUMENTS`;
+2. every `.md` file directly in this directory, except this one.
 
 It fails in the other direction too: a `current` entry whose file is gone, and a `planned` entry
 whose file now exists.
 
-A legal page that is in none of those three places is not seen. Entries of kind `repository-file`
+A legal page that is in neither of those places is not seen. Entries of kind `repository-file`
 and `source-module` were added by hand, so that list is as complete as its author's search and no
 more.
 

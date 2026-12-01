@@ -9,9 +9,7 @@ on:
     branches: [main]
     paths:
       - 'apps/console/**'
-      - 'apps/marketing/**'
       - 'apps/docs/**'
-      - 'apps/blog/**'
       - 'apps/runner/**'
       - 'packages/**'
       - 'docker-compose.yml'
@@ -384,9 +382,7 @@ jobs:
           filters: |
             apps:
               - 'apps/console/**'
-              - 'apps/marketing/**'
               - 'apps/docs/**'
-              - 'apps/blog/**'
               - 'packages/**'
               # apps/console declares @alethia/ee (workspace:*, optionalDependencies) and resolves
               # EE scope from ee/dist at runtime, so an ee/-only change genuinely changes the
@@ -450,15 +446,10 @@ jobs:
           - image: docs
             file: apps/docs/Dockerfile
             target: ""
-          - image: blog
-            file: apps/blog/Dockerfile
-            target: ""
-          # Marketing public site — hosted alethialabs.io serves this behind the tunnel.
-          - image: marketing
-            file: apps/marketing/Dockerfile
-            target: ""
-          # No `admin`: the staff dashboard is built and shipped by the private alethialabs-io/web
-          # repo, which records its tag on the box (admin.image.env). This deploy only pulls it.
+          # No `admin`, `marketing` or `blog`: the staff dashboard, the public site and News are
+          # built and shipped by the private alethialabs-io/web repo, which records each tag on the
+          # box (admin.image.env, marketing.image.env, blog.image.env; #7944, #7969). This deploy
+          # only pulls them.
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -1005,7 +996,7 @@ jobs:
           #
           # The correct question is per group: did anything THIS image is built from move since
           # the commit its latest was built at?
-          APPS_PATHS="apps/console apps/marketing apps/docs apps/blog packages/ ee/ pnpm-lock.yaml docker-compose.yml deploy/prod/"
+          APPS_PATHS="apps/console apps/docs packages/ ee/ pnpm-lock.yaml docker-compose.yml deploy/prod/"
           RUNNER_PATHS="apps/runner packages/core infra/templates"
 
           stale_check() {
@@ -1050,7 +1041,7 @@ jobs:
           rc=0
           CONSOLE_EQUIVALENCE=not-retagged
           if [ "${APPS_CHANGED}" != "true" ]; then
-            for img in console console-migrate docs blog marketing; do retag "$img" "$APPS_PATHS" || rc=1; done
+            for img in console console-migrate docs; do retag "$img" "$APPS_PATHS" || rc=1; done
           fi
           if [ "${RUNNER_CHANGED}" != "true" ]; then
             for img in runner runner-aws runner-gcp runner-azure runner-alibaba runner-hetzner; do retag "$img" "$RUNNER_PATHS" || rc=1; done
@@ -1076,9 +1067,9 @@ jobs:
       id-token: write # assume the read-only vault role via GitHub OIDC — no stored secrets
       packages: read # GHCR_PULL_TOKEN below: the box pulls the (private) admin image, built by alethialabs-io/web, with it
     outputs:
-      # The marketing image tag the box's .env holds after the roll — this run's sha, or
-      # alethialabs-io/web's once that repo's deploy writes marketing.image.env (#7969). The smoke
-      # asserts the served marketing build against it. Empty when it could not be read.
+      # The marketing image tag the box's .env holds after the roll: alethialabs-io/web's sha, copied
+      # from marketing.image.env (#7969). The smoke asserts the served marketing build against it.
+      # Empty when it could not be read.
       marketing_image_tag: ${{ steps.assemble.outputs.marketing_image_tag }}
       # The tags the box ran BEFORE this deploy swapped them (#8213), read from its .env. The
       # `rollback` job restores them if the smoke fails. Empty when none could be read.
@@ -1143,13 +1134,9 @@ jobs:
   # and asserting equality would red every runner-only deploy. Empty means "do not compare", which
   # the smoke script reads as a skip with its reason, never as a pass.
   #
-  # The `marketing-build-id` check reads the SAME value (#5697). Marketing is in the apps group with
-  # the console: `build-amd64` builds both at `github.sha` when `apps_build` is true, and
-  # `retag-unchanged` retags both (the apps loop) when it is false. So marketing never carries the
-  # deploy SHA without the console carrying it too, and a retagged-unchanged marketing image is
-  # NOT ASSERTED exactly as the console is — never compared against a SHA it was not built at.
-  # The exception is SMOKE_EXPECTED_MARKETING_SHA below: once the box holds marketing.image.env
-  # (#7969), marketing runs alethialabs-io/web's image, and the smoke asserts web's sha instead.
+  # The `marketing-build-id` check reads SMOKE_EXPECTED_MARKETING_SHA instead (#5697, #7969). This
+  # repo no longer builds the marketing image: the box runs alethialabs-io/web's, at the sha web's
+  # deploy wrote into marketing.image.env, so that sha is what `/` must serve.
   smoke:
     name: Post-deploy smoke (the public URL, and the build it serves)
     needs: [changes, deploy]
@@ -1172,11 +1159,10 @@ jobs:
     env:
       SMOKE_BASE_URL: ${{ vars.PUBLIC_APP_URL || 'https://alethialabs.io' }}
       SMOKE_EXPECTED_SHA: ${{ needs.changes.outputs.apps_build == 'true' && github.sha || '' }}
-      # Marketing's own expectation (#7969). When the box's marketing tag is NOT this run's sha, the
-      # image is alethialabs-io/web's, built at that sha, so that sha is what `/` must serve whatever
-      # this run rebuilt. Otherwise it is exactly SMOKE_EXPECTED_SHA: rebuilt here, or retagged and
-      # not asserted. An empty output (read-back failed) also lands on SMOKE_EXPECTED_SHA.
-      SMOKE_EXPECTED_MARKETING_SHA: ${{ (needs.deploy.outputs.marketing_image_tag != '' && needs.deploy.outputs.marketing_image_tag != github.sha) && needs.deploy.outputs.marketing_image_tag || (needs.changes.outputs.apps_build == 'true' && github.sha || '') }}
+      # Marketing's own expectation (#7969): the sha of alethialabs-io/web's image the box now runs,
+      # read back from its .env by the deploy. Empty when that read-back failed, which the smoke
+      # reports as not asserted, with its reason, never as a pass.
+      SMOKE_EXPECTED_MARKETING_SHA: ${{ needs.deploy.outputs.marketing_image_tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

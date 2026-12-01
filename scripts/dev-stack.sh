@@ -81,8 +81,8 @@ else
 fi
 export OPENFGA_STORE_ID="$STORE_ID"
 
-echo "→ starting zones (console, marketing, docs, blog) + caddy…"
-"${DC[@]}" up -d app marketing docs blog caddy
+echo "→ starting zones (console, docs) + caddy…"
+"${DC[@]}" up -d app docs caddy
 
 echo "→ starting Cloudflare tunnel…"
 "${DC[@]}" up -d cloudflared
@@ -111,9 +111,9 @@ if [[ -n "${STRIPE_SECRET_KEY:-}" ]]; then
     echo "⚠ couldn't read the Stripe listen secret — webhook signatures may fail."; fi
 fi
 
-# Re-create the auth-bearing zones with the public origin (+ Stripe secret) now known.
+# Re-create the auth-bearing zone with the public origin (+ Stripe secret) now known.
 echo "→ binding auth origin to $PUBLIC_URL …"
-"${DC[@]}" up -d --no-deps --force-recreate app marketing
+"${DC[@]}" up -d --no-deps --force-recreate app
 
 echo ""
 echo "✓ dev:stack up — open:  $PUBLIC_URL"

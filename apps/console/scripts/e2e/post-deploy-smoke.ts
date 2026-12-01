@@ -289,19 +289,12 @@ const CHECKS: Check[] = [
 		name: "the marketing site's served build id equals the promoted SHA",
 		// The same assertion against the OTHER app on the public host (#5697). An anonymous `/` is the
 		// marketing container (Caddyfile.tunnel `@marketing`), whose runner stage sets
-		// `NEXT_PUBLIC_APP_VERSION` from the deploy SHA since #5697 — the dockerfile-runtime-public-env
-		// test fails if it stops — and whose app/layout.tsx renders `<PublicEnvScript />` too.
+		// `NEXT_PUBLIC_APP_VERSION` from its build SHA and whose layout renders `<PublicEnvScript />`.
 		//
-		// The SAME expected SHA as `build-id`, deliberately: marketing is built in the apps group
-		// alongside the console (`build-amd64`'s matrix) and retagged alongside it
-		// (`retag-unchanged`'s apps loop). `changes.outputs.apps_build` is the one verdict for both, so
-		// a deploy that retagged marketing unchanged also retagged the console, and both report
-		// NOT ASSERTED rather than comparing an older image to the deploy SHA.
-		//
-		// UNLESS marketing is no longer this deploy's image (#7969). alethialabs-io/web now ships it on
-		// its own schedule and records its tag on the box; deploy-console.yml reads that tag back and
-		// passes SMOKE_EXPECTED_MARKETING_SHA, which is then web's sha. When the variable is UNSET (a
-		// hand run of this script) the console's expectation stands, as before.
+		// Marketing is not this repository's image (#7969): alethialabs-io/web builds it, ships it on
+		// its own schedule and records its tag on the box. deploy-console.yml reads that tag back and
+		// passes it as SMOKE_EXPECTED_MARKETING_SHA; EMPTY (the read-back failed) reports NOT ASSERTED.
+		// When the variable is UNSET (a hand run of this script) the console's expectation stands.
 		async run(ctx) {
 			const marketing = process.env.SMOKE_EXPECTED_MARKETING_SHA;
 			await assertServedBuild(
