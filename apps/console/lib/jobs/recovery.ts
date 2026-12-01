@@ -82,7 +82,19 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 		sql`select * from recover_stale_jobs()`,
 	);
 	for (const j of failed) {
-		const ctx = envFailContextFor(j.job_type);
+		// A pull-request loop job moves its pull request's check, which no runner will now report to; a
+		// candidate PLAN is not the environment's plan, so it leaves the environment alone (#8417). Loaded
+		// on demand, so this boot-time loop does not carry the loop's server actions for every other job.
+		const loop =
+			j.job_type === "PLAN" || j.job_type === "DESIGN_FILE"
+				? await import("@/lib/git/pr-loop/job-ended")
+						.then((m) => m.settleLoopJobById(j.job_id, "FAILED"))
+						.catch((err) => {
+							rlog.error("settle pull request loop job error", { err, job_id: j.job_id });
+							return { pullRequestPlan: false };
+						})
+				: { pullRequestPlan: false };
+		const ctx = loop.pullRequestPlan ? null : envFailContextFor(j.job_type);
 		if (ctx && j.environment_id) {
 			await transitionEnv(db, j.environment_id, ctx, j.job_id, {
 				orgId: j.org_id,

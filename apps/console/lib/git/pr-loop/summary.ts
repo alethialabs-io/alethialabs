@@ -40,12 +40,23 @@ const notPlannedReason = z.enum([
 	"refused",
 ]);
 
+/**
+ * How a loop job that did not succeed ended, as the check may name it (#8417). Read from the job row,
+ * never from its error text:
+ *
+ *   - `not_started` — the job ended before a runner started it (`jobs.started_at` is unset): refused
+ *     at claim, failed by the stale-job sweep before it began, cancelled or expired while queued.
+ *   - `failed`      — a runner started the job and it failed.
+ */
+const jobFailure = z.enum(["not_started", "failed"]);
+
 /** One environment's line. */
 const environmentLine = z
 	.object({
 		name: z.string(),
 		state: z.enum(["planning", "planned", "failed", "not_planned"]),
 		reason: notPlannedReason.optional(),
+		failure: jobFailure.optional(),
 		verdict: z.enum(["pass", "fail", "warn", "not_evaluable"]).optional(),
 		digest: z
 			.string()
@@ -71,7 +82,8 @@ const designCounts = z
  *   - `fork`           — the head is in another repository; nothing is planned (§4.6).
  *   - `file_removed`   — the head deletes the design file; nothing is planned, nothing is removed.
  *   - `no_actor`       — the installation's installer can no longer plan this project.
- *   - `design_failed`  — the design file could not be read or planned.
+ *   - `design_failed`  — the design file could not be read or planned; `failure` says how its job
+ *                        ended when the job itself did not succeed.
  *   - `design_refused` — the design file plans with problems (`problems` counts them).
  *   - `no_change`      — the file plans as no change.
  *   - `planning`       — the plans of the changed environments are running.
@@ -91,6 +103,7 @@ const checkSummaryInput = z
 		]),
 		counts: designCounts.optional(),
 		problems: z.number().int().nonnegative().optional(),
+		failure: jobFailure.optional(),
 		environments: z.array(environmentLine).optional(),
 		new_environments: z.array(z.string()).optional(),
 	})
@@ -140,6 +153,13 @@ const REASON_WORDS: Record<z.infer<typeof notPlannedReason>, string> = {
 	refused: "the plan was refused — see the project in the console",
 };
 
+/** The summary of a `design_failed` check, by how the design-file plan job ended. */
+const DESIGN_FAILED_WORDS: Record<z.infer<typeof jobFailure> | "unknown", string> = {
+	not_started: "The design-file plan job ended before a runner started it. See the project in the console.",
+	failed: "The design-file plan job failed. See the project in the console.",
+	unknown: "The design file could not be read or planned. See the project in the console.",
+};
+
 /** The line of one environment. */
 function environmentLineText(line: CheckEnvironmentLine): string {
 	const name = `**${safeName(line.name)}**`;
@@ -147,7 +167,9 @@ function environmentLineText(line: CheckEnvironmentLine): string {
 		case "planning":
 			return `- ${name}: planning`;
 		case "failed":
-			return `- ${name}: the plan failed — see the project in the console`;
+			return line.failure === "not_started"
+				? `- ${name}: the candidate plan job ended before a runner started it — see the project in the console`
+				: `- ${name}: the candidate plan job failed — see the project in the console`;
 		case "not_planned":
 			return `- ${name}: not planned — ${REASON_WORDS[line.reason ?? "refused"]}`;
 		case "planned": {
@@ -213,7 +235,7 @@ export function renderCheckOutput(input: unknown): CheckOutput {
 		case "design_failed":
 			return {
 				title: "The design file could not be planned",
-				summary: "The design file could not be read or planned. See the project in the console.",
+				summary: DESIGN_FAILED_WORDS[s.failure ?? "unknown"],
 				conclusion: "failure",
 			};
 		case "design_refused":

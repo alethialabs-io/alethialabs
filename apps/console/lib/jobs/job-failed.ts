@@ -29,6 +29,16 @@ export type FailedJob = Pick<
 >;
 
 /**
+ * Moves the pull request check of loop job `job`, which ended FAILED. The loop is loaded on demand, so
+ * the claim route does not carry its server actions for every other job. Logs and never throws.
+ */
+async function advanceLoop(job: FailedJob, jlog: Logger): Promise<void> {
+	await import("@/lib/git/pr-loop/advance")
+		.then((m) => m.advanceAfterLoopJobEnded(job, "FAILED"))
+		.catch((err) => jlog.error("advance pull request check error", { err }));
+}
+
+/**
  * Runs the side effects of `job` (id `jobId`) ending FAILED with `errorMessage`. The caller has already
  * written `jobs.status = FAILED`. In order:
  *
@@ -38,7 +48,11 @@ export type FailedJob = Pick<
  *     PLAN `planFailed` — plus the BYO IaC source's FAILED status for DEPLOY/DESTROY; a pull
  *     request's candidate PLAN instead records its row's outcome and leaves the environment alone;
  *  3. the promotion this job backs, for DEPLOY and PLAN (`failPromotionForJob`; a no-op otherwise);
- *  4. a chart or IaC scan's result row (`finalizeChartScan` / `finalizeIacScan`).
+ *  4. a chart or IaC scan's result row (`finalizeChartScan` / `finalizeIacScan`);
+ *  5. a pull-request loop job moves its pull request's "Alethia plan" check (`advanceAfterLoopJobEnded`)
+ *     — a candidate PLAN right after step 2 records its row, a DESIGN_FILE job here — so a job refused
+ *     at claim, which never reaches the job-status route, still completes the check (#8417). The status
+ *     route leaves a FAILED job's advance to this.
  *
  * Best-effort throughout, as the status route was: each step logs its own error and never throws, so
  * one failing write does not skip the rest.
@@ -89,6 +103,7 @@ export async function recordJobFailed(
 		await recordPullRequestPlanOutcome(jobId, job, "FAILED", null).catch((err) =>
 			jlog.error("record pull request plan outcome error", { err }),
 		);
+		await advanceLoop(job, jlog);
 	} else if (job.project_id && job.environment_id) {
 		const environmentId = job.environment_id;
 		const projectId = job.project_id;
@@ -121,5 +136,8 @@ export async function recordJobFailed(
 		await finalizeChartScan(jobId).catch((err) => jlog.error("finalize chart scan error", { err }));
 	} else if (job.job_type === "IAC_SCAN") {
 		await finalizeIacScan(jobId).catch((err) => jlog.error("finalize IaC scan error", { err }));
+	} else if (job.job_type === "DESIGN_FILE") {
+		// A DESIGN_FILE job that is not the loop's (no loop key) changes nothing in there.
+		await advanceLoop(job, jlog);
 	}
 }

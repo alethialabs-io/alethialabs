@@ -267,6 +267,8 @@ export interface HeadPlanRow {
 	status: GitPrPlanStatus;
 	planSha256: string | null;
 	verdict: string | null;
+	/** True when the row's PLAN job exists and a runner never started it (`jobs.started_at` unset). */
+	jobNotStarted: boolean;
 }
 
 /** Every plan row of pull request `pullRequestId` at `headSha`, with its environment's name and verdict. */
@@ -279,6 +281,8 @@ export async function planRowsForHead(pullRequestId: string, headSha: string): P
 			status: gitPrPlans.status,
 			planSha256: gitPrPlans.plan_sha256,
 			executionMetadata: jobs.execution_metadata,
+			jobId: jobs.id,
+			jobStartedAt: jobs.started_at,
 		})
 		.from(gitPrPlans)
 		.innerJoin(projectEnvironments, eq(projectEnvironments.id, gitPrPlans.environment_id))
@@ -292,16 +296,20 @@ export async function planRowsForHead(pullRequestId: string, headSha: string): P
 		status: r.status,
 		planSha256: r.planSha256,
 		verdict: r.executionMetadata?.verify_result?.verdict ?? null,
+		jobNotStarted: r.jobId !== null && r.jobStartedAt === null,
 	}));
 }
 
-/** The design-file job of a pull request head, by its key: its status and posted metadata. */
+/**
+ * The design-file job of a pull request head, by its key: its status, posted metadata and whether a
+ * runner ever started it.
+ */
 export async function designFileJobFor(
 	projectId: string,
 	key: string,
-): Promise<{ status: string; executionMetadata: unknown } | null> {
+): Promise<{ status: string; executionMetadata: unknown; startedAt: Date | null } | null> {
 	const [row] = await getServiceDb()
-		.select({ status: jobs.status, executionMetadata: jobs.execution_metadata })
+		.select({ status: jobs.status, executionMetadata: jobs.execution_metadata, startedAt: jobs.started_at })
 		.from(jobs)
 		.where(and(eq(jobs.project_id, projectId), eq(jobs.job_type, "DESIGN_FILE"), eq(jobs.idempotency_key, key)))
 		.limit(1);
@@ -326,4 +334,20 @@ export async function installationInstaller(gitInstallationId: string): Promise<
 		.where(eq(gitInstallations.id, gitInstallationId))
 		.limit(1);
 	return row?.installedBy ?? null;
+}
+
+/** The fields of a job the loop reads to settle it, by id, or null when the job is gone. */
+export async function loopJobById(
+	jobId: string,
+): Promise<Pick<typeof jobs.$inferSelect, "job_type" | "idempotency_key" | "execution_metadata"> | null> {
+	const [row] = await getServiceDb()
+		.select({
+			job_type: jobs.job_type,
+			idempotency_key: jobs.idempotency_key,
+			execution_metadata: jobs.execution_metadata,
+		})
+		.from(jobs)
+		.where(eq(jobs.id, jobId))
+		.limit(1);
+	return row ?? null;
 }

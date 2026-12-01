@@ -49,9 +49,11 @@ vi.mock("@/lib/git/pr-loop/plan-outcome", async (importOriginal) => {
 
 const advanceAfterPlan = vi.fn().mockResolvedValue(undefined);
 const advanceAfterDesignFile = vi.fn().mockResolvedValue(undefined);
+const advanceAfterLoopJobEnded = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/git/pr-loop/advance", () => ({
 	advanceAfterPlan: (...a: unknown[]) => advanceAfterPlan(...a),
 	advanceAfterDesignFile: (...a: unknown[]) => advanceAfterDesignFile(...a),
+	advanceAfterLoopJobEnded: (...a: unknown[]) => advanceAfterLoopJobEnded(...a),
 }));
 
 const PLAN_ROW = "0b6c7f5e-1f4a-4c55-9a51-6f5b2c0e9d11";
@@ -136,5 +138,16 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		expect(advanceAfterPlan).not.toHaveBeenCalled();
 		expect(transitionEnv).toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
 		expect(recordEnvironmentCost).toHaveBeenCalled();
+	});
+
+	it("advances a FAILED candidate once, through recordJobFailed — the path claim-time refusals share (#8417)", async () => {
+		mockDb(planJob(`git-pr-plan:${PLAN_ROW}`));
+		const res = await put({ status: "FAILED", error_message: "tofu plan failed" });
+		expect(res.status).toBe(200);
+		expect(recordPullRequestPlanOutcome).toHaveBeenCalledWith("job-1", expect.anything(), "FAILED", null);
+		expect(advanceAfterLoopJobEnded).toHaveBeenCalledOnce();
+		expect(advanceAfterLoopJobEnded).toHaveBeenCalledWith(expect.objectContaining({ job_type: "PLAN" }), "FAILED");
+		expect(advanceAfterPlan).not.toHaveBeenCalled();
+		expect(transitionEnv).not.toHaveBeenCalled();
 	});
 });
