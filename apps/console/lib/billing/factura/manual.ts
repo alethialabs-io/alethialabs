@@ -181,7 +181,7 @@ export const manualCreditNoteInputSchema = z.object({
 	originalNumber: z.string().trim().regex(/^[0-9]{10}$/, "the original is a ten-digit фактура number"),
 	/** The reduction of the TAXABLE amount, in the original's currency; omitted, the whole фактура. */
 	amount: amountSchema.optional(),
-	/** Why (Art. 115(3)), printed on the document. */
+	/** The ground for issuing the credit note (ЗДДС чл. 115, ал. 4, т. 2), printed on the document. */
 	reason: z.string().trim().min(3).max(300),
 	/** The date of the event that reduced the tax base. */
 	chargeableDate: daySchema,
@@ -259,8 +259,8 @@ export interface ManualFacturaStore {
 	findByNumber(number: string): Promise<Factura | null>;
 	/** `issueInSeries` keyed by the manual key: the new row, or null when the key won a race first. */
 	issue(build: (number: string) => FacturaInsert): Promise<Factura | null>;
-	/** Attaches the PDF to a row that has none yet. */
-	attachPdf(id: string, pdfKey: string, pdfSha256: string): Promise<void>;
+	/** Attaches the PDF to a row that has none yet; true when this call attached it. */
+	attachPdf(id: string, pdfKey: string, pdfSha256: string): Promise<boolean>;
 	/** The sum, as a positive amount in minor units, of the taxable amounts credited against a фактура. */
 	creditedBaseMinor(originalFacturaId: string): Promise<number>;
 }

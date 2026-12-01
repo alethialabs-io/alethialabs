@@ -21,7 +21,10 @@ import {
 	runFacturaSweep,
 	type SweepDeps,
 	type SweepStore,
+	type ViesRecheckCandidate,
 } from "@/lib/billing/factura/sweeper";
+import type { ViesResult } from "@/lib/billing/vies";
+import type { FacturaViesEvidence } from "@/types/jsonb.types";
 import type { Factura } from "@/lib/db/schema";
 import { paidInvoice } from "./fixtures";
 
@@ -50,15 +53,26 @@ function pending(id: string, daysAgo: number): PendingInvoice {
 }
 
 /** A store over `rows`, recording what was marked and claimed; a claim succeeds once per row. */
-function store(rows: PendingInvoice[], notes: Factura[] = []): SweepStore & {
+function store(rows: PendingInvoice[], notes: Factura[] = [], rechecks: ViesRecheckCandidate[] = []): SweepStore & {
 	marked: Map<string, IssuedDocument>;
 	claims: string[];
+	rechecked: Map<string, FacturaViesEvidence>;
 } {
 	const marked = new Map<string, IssuedDocument>();
 	const claims: string[] = [];
+	const rechecked = new Map<string, FacturaViesEvidence>();
 	return {
 		marked,
 		claims,
+		rechecked,
+		async viesRecheckCandidates() {
+			return rechecks.filter((c) => !rechecked.has(c.invoiceRowId));
+		},
+		async recordViesRecheck(id, evidence) {
+			if (rechecked.has(id)) return false;
+			rechecked.set(id, evidence);
+			return true;
+		},
 		async pendingInvoices() {
 			return rows.filter((r) => !marked.has(r.id));
 		},
@@ -137,7 +151,16 @@ describe("runFacturaSweep", () => {
 		const document = vi.fn(async () => ISSUED);
 		const alert = vi.fn(async () => true);
 		const report = await runFacturaSweep(NOW, { store: s, stripe: st, request, document, alert });
-		expect(report).toEqual({ retried: 0, issued: 0, delivered: 0, alerted: 0, pdfsRendered: 0, failures: 0 });
+		expect(report).toEqual({
+			retried: 0,
+			issued: 0,
+			delivered: 0,
+			alerted: 0,
+			viesRechecked: 0,
+			viesInvalid: 0,
+			pdfsRendered: 0,
+			failures: 0,
+		});
 		expect(st.invoices.retrieve).not.toHaveBeenCalled();
 		expect(request).not.toHaveBeenCalled();
 		expect(document).not.toHaveBeenCalled();
@@ -236,6 +259,68 @@ describe("runFacturaSweep", () => {
 			expect(s.marked.has("a")).toBe(true);
 			await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
 			expect(deliver).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	// Research §11: a reverse charge issued while VIES was down, on an earlier confirmation.
+	describe("the VIES re-check (step 2b)", () => {
+		/** A фактура issued on an `unavailable` answer with an earlier confirmation. */
+		const candidate: ViesRecheckCandidate = {
+			invoiceRowId: "inv_rc",
+			organizationId: "org_1",
+			stripeInvoiceId: "in_rc",
+			stripeCustomerId: "cus_rc",
+			number: "0000000011",
+			evidence: {
+				country: "DE",
+				vatNumber: "DE123456789",
+				verdict: "unavailable",
+				checkedAt: null,
+				requestIdentifier: null,
+				name: null,
+				reason: "MS_UNAVAILABLE",
+				prior: { source: "factura", reference: "0000000003", checkedAt: null, requestIdentifier: null },
+			},
+		};
+		/** An operator-alert double that keeps what it was asked to say. */
+		const alertDouble = () => vi.fn(async (_input: { summary: string }) => true);
+		const run = (s: SweepStore, vies: (c: string, v: string) => Promise<ViesResult>, alert = alertDouble()) =>
+			runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, document: async () => ISSUED, alert, vies });
+
+		it("keeps a valid answer on the invoice row and pages nobody", async () => {
+			const s = store([], [], [candidate]);
+			const alert = alertDouble();
+			const vies = vi.fn(async (): Promise<ViesResult> => ({ status: "valid", name: "ACME", address: null, requestIdentifier: "WAPI9", checkedAt: NOW }));
+			const report = await run(s, vies, alert);
+			expect(vies).toHaveBeenCalledWith("DE", "DE123456789");
+			expect(s.rechecked.get("inv_rc")).toMatchObject({ verdict: "valid", requestIdentifier: "WAPI9" });
+			expect(report).toMatchObject({ viesRechecked: 1, viesInvalid: 0 });
+			expect(alert).not.toHaveBeenCalled();
+		});
+
+		it("pages the operator ONCE for an invalid answer: credit note + 20% фактура, the company bears the VAT", async () => {
+			const s = store([], [], [candidate]);
+			const alert = alertDouble();
+			const vies = vi.fn(async (): Promise<ViesResult> => ({ status: "invalid", checkedAt: NOW }));
+			const report = await run(s, vies, alert);
+			await run(s, vies, alert);
+			expect(report).toMatchObject({ viesRechecked: 1, viesInvalid: 1 });
+			expect(s.rechecked.get("inv_rc")).toMatchObject({ verdict: "invalid" });
+			expect(alert).toHaveBeenCalledTimes(1);
+			const summary = alert.mock.calls[0]?.[0]?.summary ?? "";
+			expect(summary).toContain("credit note for фактура 0000000011");
+			expect(summary).toContain("20% Bulgarian VAT");
+			expect(summary).toContain("company bears it");
+		});
+
+		it("keeps asking while VIES is still unavailable, and records nothing", async () => {
+			const s = store([], [], [candidate]);
+			const vies = vi.fn(async (): Promise<ViesResult> => ({ status: "unavailable", reason: "timeout" }));
+			const report = await run(s, vies);
+			await run(s, vies);
+			expect(vies).toHaveBeenCalledTimes(2);
+			expect(s.rechecked.size).toBe(0);
+			expect(report.viesRechecked).toBe(0);
 		});
 	});
 });

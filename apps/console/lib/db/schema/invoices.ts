@@ -14,12 +14,14 @@ import {
 	boolean,
 	check,
 	integer,
+	jsonb,
 	numeric,
 	pgTable,
 	text,
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+import type { FacturaViesEvidence } from "@/types/jsonb.types";
 import { invoiceStatus, payerCapacity } from "./enums";
 import { organization } from "./organizations";
 
@@ -92,6 +94,14 @@ export const invoice = pgTable("invoice", {
 	 * фактура is near its Art. 113(4) deadline. It alerts at most once a day per invoice.
 	 */
 	facturaAlertedAt: timestamp({ withTimezone: true }),
+	/**
+	 * VIES's answer when the фактура sweeper asked AGAIN about a reverse-charge buyer's VAT number,
+	 * after the фактура was issued on an earlier confirmation because VIES gave no answer at payment
+	 * (lib/billing/factura/issue.ts, VIES UNAVAILABLE; sweeper.ts step 2b). It lives here, not on the
+	 * `factura` row, because an issued фактура is immutable. NULL until VIES answers `valid` or
+	 * `invalid`, and on every row that needed no re-check.
+	 */
+	viesRecheck: jsonb().$type<FacturaViesEvidence>(),
 	createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 }, () => [

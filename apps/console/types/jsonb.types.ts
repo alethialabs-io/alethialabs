@@ -1891,6 +1891,12 @@ export interface FacturaEshopDocument {
 	paidOn: { date: string; time: string };
 	/** The sale's total in EUR, two decimals with a dot, as the QR code encodes it. */
 	totalEur: string;
+	/**
+	 * The discount Stripe applied to the order, net of VAT, in EUR with two decimals: the Прил. 38
+	 * `ord_disc` of this order (packages/nra audit-input.ts `discountEur`). Absent when there was none,
+	 * and on every document issued before it was recorded.
+	 */
+	discountEur?: string;
 	/** The exact text the QR code encodes (Прил. 18а), ASCII. */
 	qrPayload: string;
 }
@@ -1905,7 +1911,10 @@ export interface FacturaViesEvidence {
 	country: string;
 	/** The VAT number checked, with its prefix. */
 	vatNumber: string;
-	/** VIES's answer; `unavailable` when no answer could be had (the document was still issued). */
+	/**
+	 * VIES's answer; `unavailable` when no answer could be had. A reverse-charge фактура is issued on an
+	 * `unavailable` answer only with `prior` (lib/billing/factura/issue.ts); without one it is held.
+	 */
 	verdict: "valid" | "invalid" | "unavailable";
 	/** When VIES answered (ISO 8601); null when it did not. */
 	checkedAt: string | null;
@@ -1915,6 +1924,28 @@ export interface FacturaViesEvidence {
 	name: string | null;
 	/** Why no answer could be had, for `unavailable`. */
 	reason: string | null;
+	/**
+	 * For an `unavailable` answer: the EARLIER confirmation that the same number was valid, on which
+	 * the reverse charge was applied (research stripe-direct-open-questions-2026-12.md §11). Absent on
+	 * every other evidence.
+	 */
+	prior?: FacturaViesPrior;
+}
+
+/** An earlier confirmation that a VAT number was VIES-valid (`FacturaViesEvidence.prior`). */
+export interface FacturaViesPrior {
+	/**
+	 * Where it was found: `factura`, an earlier фактура whose own VIES answer was `valid`;
+	 * `stripe_tax_id`, Stripe's verification of the customer's tax id (`verification.status = verified`,
+	 * which Stripe checks against VIES when the id is entered).
+	 */
+	source: "factura" | "stripe_tax_id";
+	/** The earlier фактура's number, or the Stripe tax id (`txi_…`). */
+	reference: string;
+	/** When VIES confirmed it (ISO 8601), when known. */
+	checkedAt: string | null;
+	/** VIES's consultation number of that confirmation, when known. */
+	requestIdentifier: string | null;
 }
 
 /**

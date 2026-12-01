@@ -97,18 +97,39 @@ function paymentNote(s: FacturaSnapshot): string {
 	return s.original ? "Възстановено чрез Stripe / Refunded via Stripe" : "Платено чрез Stripe / Paid via Stripe";
 }
 
-/** The tax-group cell of a line: the Н-18 group and its rate, e.g. "Б (20%)". */
-function taxGroupCell(l: FacturaLine): string {
+/** What a document prints where a rate or a VAT amount would stand when it may print neither. */
+const NO_VAT_STATED = "—";
+
+/**
+ * True when the document may state neither a VAT rate nor a VAT amount. ЗДДС чл. 114, ал. 4: when the
+ * tax is due by the RECIPIENT, "във фактурата не се посочват размерът на данъка и данъчната ставка";
+ * the document says "обратно начисляване" and its ground instead (both are in the ground text,
+ * vat-treatment.ts `GROUND_EU_REVERSE_CHARGE`). A service whose place of supply is outside Bulgaria
+ * (`outside_scope`) carries no Bulgarian tax either, and is printed the same way so it does not read as
+ * a zero-rated supply (research: stripe-direct-open-questions-2026-12.md §12).
+ */
+export function statesNoVat(s: Pick<FacturaSnapshot, "vatTreatment">): boolean {
+	return s.vatTreatment === "eu_reverse_charge" || s.vatTreatment === "outside_scope";
+}
+
+/**
+ * The tax-group cell of a line: the Н-18 group and its rate, e.g. "Б (20%)"; the group alone on a
+ * document that may state no rate (`statesNoVat`), e.g. "А".
+ */
+function taxGroupCell(l: FacturaLine, noVat: boolean): string {
+	if (noVat) return l.taxGroup ?? "";
 	return `${l.taxGroup ?? ""} (${l.vatRatePercent ?? 0}%)`;
 }
 
 /**
  * The line table. A registered supplier's document (its lines carry a tax group) prints the Н-18 tax
- * group and the VAT of every line (чл. 52о, ал. 1, т. 5; Art. 114(1), points 10-11); every earlier
- * document keeps its five columns, so it renders exactly as it was issued.
+ * group and the VAT of every line (чл. 52о, ал. 1, т. 5; Art. 114(1), points 10-11), except that a
+ * reverse-charge or outside-scope document prints the group alone and no VAT (`statesNoVat`); every
+ * earlier document keeps its five columns, so it renders exactly as it was issued.
  */
 function lineTable(s: FacturaSnapshot): FacturaLayout["table"] {
 	const withVat = s.lines.some((l) => l.taxGroup);
+	const noVat = statesNoVat(s);
 	if (!withVat) {
 		return {
 			header: ["№", "Вид на услугата / Service", "Кол. / Qty", "Ед. цена / Unit price", "Стойност / Amount"],
@@ -136,8 +157,8 @@ function lineTable(s: FacturaSnapshot): FacturaLayout["table"] {
 			describe(l.description, l.periodStart, l.periodEnd),
 			String(l.quantity),
 			amount(l.unitAmountMinor, s.currency),
-			taxGroupCell(l),
-			amount(l.vatMinor ?? 0, s.currency),
+			taxGroupCell(l, noVat),
+			noVat ? NO_VAT_STATED : amount(l.vatMinor ?? 0, s.currency),
 			amount(l.amountMinor, s.currency),
 		]),
 	};
@@ -163,6 +184,7 @@ function eshopBlock(s: FacturaSnapshot): FacturaLayout["eshop"] {
 /** The printed content of the фактура or credit note `s` (a credit note has `original` set). */
 export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 	const eur = s.eurEquivalent;
+	const noVat = statesNoVat(s);
 	return {
 		title: `${s.documentName} / ${s.original ? "Credit note" : "Invoice"}`,
 		number: `№ ${s.number}`,
@@ -178,7 +200,7 @@ export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 		table: lineTable(s),
 		totals: [
 			{ label: "Данъчна основа / Taxable amount", value: amount(s.taxBaseMinor, s.currency) },
-			{ label: vatLabel(s.vatRatePercent), value: amount(s.vatMinor, s.currency) },
+			{ label: vatLabel(s.vatRatePercent), value: noVat ? NO_VAT_STATED : amount(s.vatMinor, s.currency) },
 			{
 				label: s.original ? "Сума за възстановяване / Amount refunded" : "Сума за плащане / Amount payable",
 				value: amount(s.totalMinor, s.currency),
@@ -188,7 +210,7 @@ export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 			? {
 					totals: [
 						{ label: "Данъчна основа в EUR / Taxable amount in EUR", value: amount(eur.taxBaseEurMinor, "EUR") },
-						{ label: "ДДС в EUR / VAT in EUR", value: amount(eur.vatEurMinor, "EUR") },
+						{ label: "ДДС в EUR / VAT in EUR", value: noVat ? NO_VAT_STATED : amount(eur.vatEurMinor, "EUR") },
 					],
 					rate: `Курс / Rate: 1 ${s.currency} = ${eur.rate} EUR (${eur.source.split(":")[0]}, ${bgDate(eur.rateDate)})`,
 				}

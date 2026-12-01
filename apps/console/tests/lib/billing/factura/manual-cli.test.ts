@@ -64,7 +64,9 @@ function store() {
 		},
 		async attachPdf(id, key, sha) {
 			const row = rows.find((r) => r.id === id);
-			if (row) Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			if (!row) return false;
+			Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			return true;
 		},
 		async creditedBaseMinor() {
 			return 0;

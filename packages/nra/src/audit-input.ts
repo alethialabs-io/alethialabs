@@ -6,9 +6,16 @@
 // number of the same series used in the month, and every refund paid in the month. Nothing here
 // reads a database or a secret; whoever runs `nra:audit` hands the file over.
 //
-// Three values are OPEN QUESTIONS for the accountant (AUDIT_OPEN_QUESTIONS). They are config the
-// operator must state, never defaults the code picks, except the tax group of a line on which no VAT
-// is charged, which defaults to "А" as the research suggests and stays overridable.
+// The configuration defaults are the rulings of the primary-source research (management
+// spec/features/beta-2027-01-31/research/stripe-direct-open-questions-2026-12.md, §1, §3, §6, §7):
+// a Stripe card payment is PAYM 4 (доставчик на платежни услуги) with PROC_ID naming the acquiring
+// payment institution (`STRIPE_PROC_ID`), `trans_n` the PaymentIntent id, no `pos_n`; a line with no
+// VAT is tax group "А"; the file is windows-1251 (audit.ts); every amount is in euro. Each stays
+// overridable in audit-M.json. What is still open is listed in AUDIT_OPEN_QUESTIONS.
+//
+// Discounts (research §8): a line is reported at its LIST price ("Единична цена (без отстъпка)"), with
+// its pre-discount VAT, and the order's discount in `discountEur` (ord_disc); ord_vat is the VAT
+// actually charged on the discounted base and ord_total2 = ord_total1 − ord_disc + ord_vat.
 //
 // Amounts are decimal strings in euro, parsed exactly to cents; never floats. Objects are strict: an
 // unknown key is refused, not ignored.
@@ -41,13 +48,35 @@ export const TAX_GROUP_RATE: Readonly<Record<TaxGroup, number>> = { А: 0, Б: 2
  * A PAYM code of the XSD (`paym`): 1 exempt under чл. 3 without a postal money transfer, 2 virtual
  * POS terminal, 3 cash on delivery with a postal money transfer, 4 payment-service provider, 5 other,
  * 6 reflected with a fiscal receipt (in the enumeration, not in the annotation). This builder writes
- * 1 (a bank transfer) and the configured Stripe code (2 or 4).
+ * 1 (a bank transfer) and the configured Stripe code (4 by default; 2 stays selectable).
  */
 export type PaymCode = 1 | 2 | 4;
 
+/**
+ * The PAYM code of a Stripe card payment: 4, "доставчик на платежни услуги". Code 2 (виртуален ПОС) is
+ * built around a POS terminal NUMBER, which Stripe does not issue; card money settles first to the PSP
+ * (Н-18 чл. 52п, ал. 2), the case code 4 plus PROC_ID names. Research §1.
+ */
+export const STRIPE_PAYM = 4;
+
+/**
+ * PROC_ID of a Stripe card payment: the payment-service provider that acquires the card payment and
+ * holds the funds. Прил. 38 asks for "ЕИК, а за чуждестранни лица - ДДС номер, номер от търговски
+ * регистър, идентификационен номер за данъчни цели или друг, както и наименование на доставчика".
+ *
+ * Stripe Technology Europe, Limited (STEL) is the e-money institution authorised by the Central Bank
+ * of Ireland under reference C187865 to "acquire payment transactions" (stripe.com/legal/stel); Stripe
+ * Payments Europe, Limited (SPEL, CRO 513174) is the commercial counterparty of the services agreement.
+ * The CBI reference is the only STEL identifier Stripe itself publishes, so it is the "или друг"
+ * identifier here. UNCONFIRMED: STEL's Irish company (CRO) number; a third party gives 599050, which
+ * nobody has checked against the CRO register. If it is confirmed, it may be added; the CBI reference
+ * stays valid either way. The Прил. 33 registration names both SPEL and STEL (research §1, §14).
+ */
+export const STRIPE_PROC_ID = "Stripe Technology Europe, Limited, IE, Central Bank of Ireland ref. C187865";
+
 /** How the buyer paid one order. */
 export const AUDIT_PAYMENT_METHODS = [
-	/** Through Stripe: written with `stripe.paym` (an open question) and `stripe.procId`. */
+	/** Through Stripe: written with `stripe.paym` and `stripe.procId` (defaults `STRIPE_PAYM`, `STRIPE_PROC_ID`). */
 	"stripe",
 	/** A bank transfer the shop software recorded: PAYM 1. */
 	"bank_transfer",
@@ -61,11 +90,11 @@ const lineSchema = z.strictObject({
 	/** What was sold, as on the document ("Alethia Pro, monthly"). Cut to the XSD's 200 characters. */
 	name: z.string().min(1),
 	quantity,
-	/** The unit price before VAT (and before any discount), in euro. */
+	/** The LIST unit price before VAT and before any discount ("без отстъпка"), in euro; the discount is the document's `discountEur`. */
 	unitPriceEur: eur,
-	/** quantity × unitPriceEur, before VAT; checked to the cent. */
+	/** quantity × unitPriceEur, before VAT and discount; checked to the cent. */
 	netEur: eur,
-	/** The VAT on the line; checked against the tax group's rate to the cent. */
+	/** The VAT on the line's list net (before the discount); checked against the tax group's rate to the cent. */
 	vatEur: eur,
 	/** The Н-18 tax group printed on the document. Derived from the document's treatment when absent; refused when it disagrees. */
 	taxGroup: z.enum(TAX_GROUPS).optional(),
@@ -87,7 +116,19 @@ const documentSchema = z.strictObject({
 	/** The VAT treatment, as in facturi-M.json; decides the default tax group of every line. */
 	treatment: z.enum(SALE_TREATMENTS),
 	lines: z.array(lineSchema).min(1),
-	/** What the buyer paid, VAT included; must equal the sum of the lines (`ord_total2`). */
+	/**
+	 * The order's discount, net of VAT (`ord_disc`): for a Stripe invoice, the sum of its
+	 * `total_discount_amounts` (the console records it on the фактура's чл. 52о block as `discountEur`).
+	 * "0" when there was none.
+	 */
+	discountEur: eur.default("0"),
+	/**
+	 * The VAT actually charged on the order (`ord_vat`), on the discounted base. Optional: without a
+	 * discount it is the sum of the lines' VAT; with one it defaults to the group's rate on the
+	 * discounted net, and when given (Stripe rounds per line) must be within a cent per line of that.
+	 */
+	vatEur: eur.optional(),
+	/** What the buyer paid, VAT included (`ord_total2`): the lines' list net − discountEur + the VAT charged. */
 	totalEur: eur,
 });
 
@@ -129,21 +170,23 @@ export const auditInputSchema = z.strictObject({
 		type: z.union([z.literal(1), z.literal(2)]).default(1),
 	}),
 	/**
-	 * How Stripe payments are coded. OPEN QUESTION (AUDIT_OPEN_QUESTIONS): the accountant picks once
-	 * and the value is kept. Required: there is no default.
+	 * How Stripe payments are coded. Defaults to the research's ruling (§1): PAYM 4 with
+	 * `STRIPE_PROC_ID` and no POS number; `trans_n` is each document's `transactionRef` (`pi_…`).
 	 */
-	stripe: z.strictObject({
-		/** OPEN QUESTION: 4 (доставчик на платежни услуги) or 2 (виртуален ПОС). The research leans to 4. */
-		paym: z.union([z.literal(2), z.literal(4)]),
-		/** OPEN QUESTION: the PSP's identifier (`proc_id`, max 200): its foreign registration or VAT number and name. Required with PAYM 4. */
-		procId: z.string().min(1).max(200).nullable(),
-		/** The virtual POS terminal's number (`pos_n`, max 200), written with PAYM 2 when known. */
-		posNumber: z.string().min(1).max(200).nullable().default(null),
-	}),
-	/** Tax groups. OPEN QUESTION: the group of a line on which no VAT is charged (reverse charge, place of supply outside Bulgaria). */
+	stripe: z
+		.strictObject({
+			/** 4 (доставчик на платежни услуги), the default, or 2 (виртуален ПОС). */
+			paym: z.union([z.literal(2), z.literal(4)]).default(STRIPE_PAYM),
+			/** The PSP's identifier and name (`proc_id`, max 200). Required with PAYM 4. */
+			procId: z.string().min(1).max(200).nullable().default(STRIPE_PROC_ID),
+			/** The virtual POS terminal's number (`pos_n`, max 200), written only with PAYM 2. Stripe issues none. */
+			posNumber: z.string().min(1).max(200).nullable().default(null),
+		})
+		.default({ paym: STRIPE_PAYM, procId: STRIPE_PROC_ID, posNumber: null }),
+	/** Tax groups: the group of a line on which no VAT is charged (reverse charge, place of supply outside Bulgaria). */
 	taxGroups: z
 		.strictObject({
-			/** Default "А" (Н-18 чл. 27, ал. 1: "продажби, за които не се начислява ДДС"), per the research. */
+			/** Default "А" (Н-18 чл. 27, ал. 1: "продажби, за които не се начислява ДДС"), research §3. */
 			noVatCharged: z.enum(TAX_GROUPS).default("А"),
 		})
 		.default({ noVatCharged: "А" }),
@@ -171,14 +214,15 @@ export function paymOf(method: (typeof AUDIT_PAYMENT_METHODS)[number], stripe: A
 	return method === "stripe" ? stripe.paym : 1;
 }
 
-/** The questions the accountant must answer before the first real file; each is a config value above. */
+/**
+ * What is still unconfirmed before the first real file. The configuration questions (PAYM, PROC_ID,
+ * the no-VAT tax group, the encoding, discounts) are ruled by the research and are the defaults above;
+ * what remains has no primary source.
+ */
 export const AUDIT_OPEN_QUESTIONS: readonly string[] = [
-	"stripe.paym: is a Stripe card payment PAYM 4 (доставчик на платежни услуги) or PAYM 2 (виртуален ПОС)? The research leans to 4.",
-	"stripe.procId: which identifier of Stripe goes in PROC_ID (Stripe Payments Europe, Limited's Irish registration or VAT number, with its name)?",
-	'taxGroups.noVatCharged: is a reverse-charge or outside-scope line tax group "А"? The research says yes; it is the default.',
-	"A month with no orders: the XSD requires at least one order, so no file can be built. Is no file due (the research's reading), or must the NRA be asked?",
-	"Discounts: lines are reported at the price actually charged and ord_disc is always 0.00; confirm, or say how a coupon must be reported.",
-	"Encoding: the file declares windows-1251, as the public plugins write it; confirm with a real upload that the portal accepts it (UTF-8 is the alternative).",
+	"A month with no orders: the XSD requires at least one order, so no file can be built. The research reads this as no file being due; ask the NRA once in writing before the first empty month.",
+	"stripe.procId: STEL's Irish company (CRO) number is unconfirmed; the default names STEL by its Central Bank of Ireland reference C187865, which Stripe publishes.",
+	"Encoding: windows-1251 is what the NRA's own XSD and sample declare; whether the portal also accepts UTF-8 is unverified (and not needed).",
 ];
 
 /** The result of parsing audit-M.json: the value, or every problem with its path. */
