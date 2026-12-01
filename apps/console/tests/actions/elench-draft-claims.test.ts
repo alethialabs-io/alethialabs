@@ -40,7 +40,8 @@ import { getOwner, getOwnerScope } from "@/lib/auth/owner";
 import { authorizeQuiet, currentActor, resolveTurnActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
-import { claimOf, endClaim } from "@/lib/elench/draft-claims";
+import { CLAIM_LEASE_SECONDS, claimOf, endClaim } from "@/lib/elench/draft-claims";
+import { CLAIM_LEASE_MS, CLAIM_RECHECK_MS } from "@/lib/stores/elench-drafts/store";
 import type { DraftContent } from "@/lib/elench/draft-content";
 import type { ElenchDraft } from "@/lib/db/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -560,6 +561,11 @@ describe("endClaim's token fence", () => {
 // ── S5: the lease settle ────────────────────────────────────────────────────────────────────────
 
 describe("the lease settle (S5)", () => {
+	it("is the lease the drafts store re-lists after (#7006): its one timed read lands past it", () => {
+		expect(CLAIM_LEASE_MS).toBe(CLAIM_LEASE_SECONDS * 1000);
+		expect(CLAIM_RECHECK_MS).toBeGreaterThan(CLAIM_LEASE_MS);
+	});
+
 	it("a first-turn claim silent for 120 s is released by the next listDrafts with its text intact", async () => {
 		tables.elench_drafts?.push(sendingRow({ claim_kind: "first", ageSeconds: 121 }));
 		const out = await listDrafts({ projectId: null });

@@ -74,6 +74,23 @@ export const AGENT_WIDGET_KEY = ["agent-widget"] as const;
  */
 export const NEW_ORG_PLAN_WAIT_KEY = ["new-org-plan-wait"] as const;
 
+/**
+ * The wake entry of the Elench conversation's "Being answered in another tab or device" wait
+ * (`components/agent/elench/elench-conversation.tsx`, ADR 0001 D20, #7005). A fetcher-less entry
+ * (`lib/query/invalidation-watch.ts`): re-reading the thread on its invalidation is the wait, so the
+ * `turns` topic maps onto it. Declared here, not with the conversation, so this map imports no
+ * component (#6119).
+ */
+export const ELENCH_TURN_WAKE_KEY = ["elench-turn-wake"] as const;
+
+/**
+ * The wake entry of the Elench drafts store (`lib/stores/elench-drafts/store.ts`, ADR 0001 §6.4,
+ * #7006). The store is not a query (its `listDrafts` answer feeds a reducer), so the drafts root
+ * watches this fetcher-less entry and asks the store to re-list on its invalidation; the `drafts`
+ * topic maps onto it.
+ */
+export const ELENCH_DRAFTS_WAKE_KEY = ["elench-drafts-wake"] as const;
+
 /** The key prefix of the agent widgets whose source data a `topic` hint announces. */
 export function agentWidgetKey(topic: Topic): QueryKey {
 	return [...AGENT_WIDGET_KEY, topic];
@@ -273,4 +290,10 @@ export const TOPIC_KEYS = {
 	// `view_activity` holders (lib/realtime/routing.ts). The permission read is NOT refreshed by it —
 	// a recorded entry never changes who may read the log.
 	activity: (): QueryKey[] => [orpc.activity.page.key()],
+	// A chat turn's claim started or ended (#7005): the conversation's "Being answered" wait re-reads
+	// its thread. Delivered only to the claim's owner (`own:`, lib/realtime/routing.ts).
+	turns: (): QueryKey[] => [[...ELENCH_TURN_WAKE_KEY]],
+	// An Elench draft row changed (#7006): the drafts store re-lists its scope. Delivered only to the
+	// draft's owner in the draft's org (`ou:`, lib/realtime/routing.ts).
+	drafts: (): QueryKey[] => [[...ELENCH_DRAFTS_WAKE_KEY]],
 } satisfies Record<Topic, () => QueryKey[]>;

@@ -71,7 +71,7 @@ const threadReads = vi.hoisted(() => ({ inFlight: [] as boolean[] }));
 // What the stubbed approval card resolves with.
 const card = vi.hoisted(() => ({ output: { status: "rejected" } as Record<string, unknown> }));
 vi.mock("@/app/server/actions/agent", () => ({
-	// "Being answered" polls this until the running claim is gone.
+	// "Being answered" re-reads this, on each `turns` hint, until the running claim is gone.
 	getThread: vi.fn(async () => ({
 		inFlight: threadReads.inFlight.shift() ? { turnId: "u1", since: new Date() } : null,
 	})),
@@ -149,6 +149,8 @@ import { turnOf, useAgentChat } from "@/components/agent/use-agent-chat";
 import { classifyTurn } from "@/lib/agent/turn-key";
 import { selectDraft } from "@/lib/stores/elench-drafts/selectors";
 import { useElenchStore } from "@/lib/stores/use-elench-store";
+import { getQueryClient } from "@/lib/query/client";
+import { TOPIC_KEYS } from "@/lib/query/topics";
 import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
 
 beforeAll(() => {
@@ -379,6 +381,16 @@ async function pressEnter() {
 /** Click the error card's Retry. */
 async function clickRetry() {
 	await userEvent.click(screen.getByRole("button", { name: /^retry$/i }));
+}
+
+/**
+ * A `turns` hint, as the org's change stream delivers one: the topic's keys are invalidated in the
+ * org's QueryClient (the coalescer's flush), which wakes the conversation's "Being answered" wait.
+ */
+async function turnsHint() {
+	await act(async () => {
+		for (const queryKey of TOPIC_KEYS.turns()) await getQueryClient("acme").invalidateQueries({ queryKey });
+	});
 }
 
 const ERROR_CARD = "The assistant hit an error";
@@ -635,33 +647,32 @@ describe("onTurnRefused", () => {
 		expect(screen.queryByText(ERROR_CARD)).toBeNull();
 	});
 
-	it("turn-in-progress shows Being answered and reloads when inFlight clears", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	it("turn-in-progress shows Being answered and reloads when a `turns` hint finds inFlight cleared (#7005)", async () => {
 		await renderConversation([user("u1", "plan api")], 2);
+		threadReads.inFlight = [true, true, false];
+		vi.mocked(getThread).mockClear();
 		answers.push({ refusal: refusal("turn-in-progress", { turnId: "u1", revision: 2 }), status: 409 });
 		await clickRetry();
 
 		expect(await screen.findByText("Being answered in another tab or device")).toBeTruthy();
 		expect(screen.queryByText("No reply arrived")).toBeNull();
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1)); // read at once: still running
 		const before = reloads.mock.calls.length;
-		threadReads.inFlight = [true, false];
 		stored.messages = [user("u1", "plan api"), { id: "a1", role: "assistant", parts: [{ type: "text", text: "the other tab's answer" }] }];
 		stored.revision = 3;
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(5_000);
-		});
-		expect(reloads.mock.calls.length).toBe(before);
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(5_000);
-		});
+		await turnsHint();
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(2));
+		expect(reloads.mock.calls.length).toBe(before); // still in flight: read, not loaded
+		await turnsHint();
 		await waitFor(() => expect(reloads.mock.calls.length).toBe(before + 1));
 		expect(await screen.findByText("the other tab's answer")).toBeTruthy();
 		expect(screen.queryByText("Being answered in another tab or device")).toBeNull();
 	});
 
-	it("turn-in-progress of a store-owned send consumes the draft, shows Being answered, polls getThread.inFlight, and reloads when it clears", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	it("turn-in-progress of a store-owned send consumes the draft, shows Being answered, re-reads getThread.inFlight on each `turns` hint, and reloads when it clears", async () => {
 		await renderConversation([user("u0", "hi"), { id: "a0", role: "assistant", parts: [{ type: "text", text: "hello" }] }], 3);
+		threadReads.inFlight = [true, true, false];
+		vi.mocked(getThread).mockClear();
 		answers.push({ refusal: refusal("turn-in-progress", { revision: 4 }), status: 409 });
 		fill("plan api");
 		await pressEnter();
@@ -673,59 +684,92 @@ describe("onTurnRefused", () => {
 		expect(said.closest('[data-testid="elench-draft-status"]')).not.toBeNull();
 		expect(screen.queryByText(ERROR_CARD)).toBeNull();
 		expect(drafts.server.callsOf("releaseClaim")).toHaveLength(0);
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1));
 		const before = reloads.mock.calls.length;
-		threadReads.inFlight = [true, false];
 		stored.messages = [...stored.messages, { id: "a9", role: "assistant", parts: [{ type: "text", text: "the other tab's answer" }] }];
 		stored.revision = 5;
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(5_000);
-		});
-		expect(reloads.mock.calls.length).toBe(before); // still in flight: polled, not loaded
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(5_000);
-		});
+		await turnsHint();
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(2));
+		expect(reloads.mock.calls.length).toBe(before); // still in flight: read, not loaded
+		await turnsHint();
 		await waitFor(() => expect(reloads.mock.calls.length).toBe(before + 1));
 		expect(await screen.findByText("the other tab's answer")).toBeTruthy();
 		expect(screen.queryByText("Being answered in another tab or device")).toBeNull();
 	});
 
-	it("the Being-answered poll stops once inFlight clears: no further getThread reads", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	it("a turn that keeps running with no hint is read once at once and once per lease, never on a 5 s cadence", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true });
 		await renderConversation([user("u0", "hi"), { id: "a0", role: "assistant", parts: [{ type: "text", text: "hello" }] }], 3);
+		threadReads.inFlight = Array.from({ length: 100 }, () => true);
+		vi.mocked(getThread).mockClear();
 		answers.push({ refusal: refusal("turn-in-progress", { revision: 4 }), status: 409 });
 		fill("plan api");
 		await pressEnter();
 		await screen.findByText("Being answered in another tab or device");
-		threadReads.inFlight = [false];
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1));
 		await act(async () => {
-			await vi.advanceTimersByTimeAsync(5_000);
+			await vi.advanceTimersByTimeAsync(60_000);
 		});
+		expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1); // the old 5 s poll would have read 12 times
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(40_000);
+		});
+		expect(vi.mocked(getThread)).toHaveBeenCalledTimes(2); // the lease's end (95 s): a live answerer renewed it
+	});
+
+	it("an answerer that dies sends no hint: the read at its lease's end finds no claim and ends the wait", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true });
+		await renderConversation([user("u0", "hi"), { id: "a0", role: "assistant", parts: [{ type: "text", text: "hello" }] }], 3);
+		threadReads.inFlight = [true, false];
+		vi.mocked(getThread).mockClear();
+		answers.push({ refusal: refusal("turn-in-progress", { revision: 4 }), status: 409 });
+		fill("plan api");
+		await pressEnter();
+		await screen.findByText("Being answered in another tab or device");
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1));
+		const loads = reloads.mock.calls.length;
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(95_000);
+		});
+		await waitFor(() => expect(reloads.mock.calls.length).toBe(loads + 1));
+		expect(screen.queryByText("Being answered in another tab or device")).toBeNull();
+	});
+
+	it("the Being-answered wait stops once inFlight clears: later hints read nothing", async () => {
+		await renderConversation([user("u0", "hi"), { id: "a0", role: "assistant", parts: [{ type: "text", text: "hello" }] }], 3);
+		threadReads.inFlight = [true, false];
+		vi.mocked(getThread).mockClear();
+		answers.push({ refusal: refusal("turn-in-progress", { revision: 4 }), status: 409 });
+		fill("plan api");
+		await pressEnter();
+		await screen.findByText("Being answered in another tab or device");
+		await turnsHint();
 		await waitFor(() => expect(screen.queryByText("Being answered in another tab or device")).toBeNull());
 		const reads = vi.mocked(getThread).mock.calls.length;
 		const loads = reloads.mock.calls.length;
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(30_000);
-		});
+		await turnsHint();
+		await turnsHint();
 		expect(vi.mocked(getThread).mock.calls.length).toBe(reads);
 		expect(reloads.mock.calls.length).toBe(loads);
 	});
 
-	it("a switch to another conversation drops the poll: when the first one's turn finishes, the view stays where the user went", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	it("a switch to another conversation drops the wait: when the first one's turn finishes, the view stays where the user went", async () => {
 		await renderConversation([user("u0", "hi"), { id: "a0", role: "assistant", parts: [{ type: "text", text: "hello" }] }], 3);
+		threadReads.inFlight = [true];
+		vi.mocked(getThread).mockClear();
 		answers.push({ refusal: refusal("turn-in-progress", { revision: 4 }), status: 409 });
 		fill("plan api");
 		await pressEnter();
 		await screen.findByText("Being answered in another tab or device");
+		await waitFor(() => expect(vi.mocked(getThread)).toHaveBeenCalledTimes(1));
 		const other = crypto.randomUUID();
 		act(() => useElenchStore.setState({ conversationId: other, threadId: other }));
 		const reads = vi.mocked(getThread).mock.calls.length;
 		const loads = reloads.mock.calls.length;
 		threadReads.inFlight = [false, false, false];
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(15_000);
-		});
-		expect(vi.mocked(getThread).mock.calls.length).toBe(reads); // nothing polls A any more
+		await turnsHint();
+		await turnsHint();
+		expect(vi.mocked(getThread).mock.calls.length).toBe(reads); // nothing reads A any more
 		expect(reloads.mock.calls.length).toBe(loads); // A is never loaded over B
 		expect(useElenchStore.getState().conversationId).toBe(other);
 		expect(useElenchStore.getState().threadId).toBe(other);
