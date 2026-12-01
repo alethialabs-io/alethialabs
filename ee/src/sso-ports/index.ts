@@ -251,10 +251,10 @@ export function ssoPort(deps: SsoPortDeps): SsoPort {
       if (refused) return { ok: false, refusal: refused };
       return registerProvider(deps.db, input, ctx, SSO_DOMAIN_TOKEN_PREFIX);
     },
-    update: async (input) => {
+    update: async (input, ctx) => {
       const refused = await ownedRefusal(input.providerId, input.organizationId);
       if (refused) return { ok: false, refusal: refused };
-      return updateProvider(deps.db, input);
+      return updateProvider(deps.db, input, ctx);
     },
     delete: async (input) => {
       const refused = await ownedRefusal(input.providerId, input.organizationId);
