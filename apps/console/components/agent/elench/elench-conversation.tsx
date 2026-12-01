@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isToolUIPart, type UIMessage } from "ai";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
 	useCallback,
 	useEffect,
@@ -56,8 +56,10 @@ import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
 import { elenchChatId, useElenchStore } from "@/lib/stores/use-elench-store";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { globalHref } from "@/lib/routing";
-import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { getQueryClient } from "@/lib/query/client";
+import { watchInvalidation } from "@/lib/query/invalidation-watch";
 import { ELENCH_TURN_WAKE_KEY } from "@/lib/query/topics";
+import { tenantSegment } from "@/lib/rpc/client";
 import { ElenchComposer, type ElenchComposerHandle } from "./elench-composer";
 import { type DraftsTab, useDraftsTab } from "./elench-drafts-root";
 import {
@@ -736,9 +738,7 @@ export function ElenchConversation({
 	// but only while it is still the conversation on screen: the load never moves the view. The thread
 	// is read once at once, again on every `turns` hint of the org's change stream (a claim started or
 	// ended, #7005), and once more {@link TURN_RECHECK_MS} after a read that still found it running.
-	const waitingOnTurn = beingAnswered !== null && beingAnswered.conversationId === conversationId;
-	const recheckTurn = useRef<(() => void) | null>(null);
-	useInvalidationWatch(ELENCH_TURN_WAKE_KEY, () => recheckTurn.current?.(), waitingOnTurn);
+	const tenant = tenantSegment(usePathname());
 	useEffect(() => {
 		if (beingAnswered === null || beingAnswered.conversationId !== conversationId) return;
 		const { threadId: waited } = beingAnswered;
@@ -791,14 +791,15 @@ export function ElenchConversation({
 				() => settle(),
 			);
 		}
-		recheckTurn.current = check;
+		// Watching first, then the first read: a hint that lands during it is one more read, not lost.
+		const unwatch = watchInvalidation(getQueryClient(tenant), ELENCH_TURN_WAKE_KEY, check);
 		check();
 		return () => {
 			done = true;
 			clearTimeout(deadline);
-			if (recheckTurn.current === check) recheckTurn.current = null;
+			unwatch();
 		};
-	}, [beingAnswered, conversationId, binding, reloadThread]);
+	}, [beingAnswered, conversationId, binding, reloadThread, tenant]);
 
 	// A resumed transcript that ENDS on a user turn is a turn whose reply never landed — most
 	// often a first send whose answer failed (AI not configured, budget, provider error):
