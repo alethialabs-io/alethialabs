@@ -88,6 +88,11 @@ RUN apk add --no-cache \
     helm \
     && rm -rf /var/cache/apk/*
 
+# Every release-asset fetch below retries (`--retry 5 --retry-all-errors --retry-delay 5`). GitHub's
+# release CDN fails transiently, and one bare `curl -fsSL` failed a production Deploy Console run on
+# 2026-12-01 until a manual re-run (#8357, #8393). `--retry-all-errors` needs curl >= 7.71; alpine:3.21
+# ships curl 8.x. Retrying is safe because each asset is still sha256-verified before use.
+
 # OpenTofu (MPL-2.0) — the IaC engine. Baked in so the runner never downloads it at provision time.
 # SHA256-verified against the published SHA256SUMS.
 # SSOT: packages/core/compat/matrix.json static_couplings[tofu].value must equal this ARG and the
@@ -96,8 +101,8 @@ ARG TOFU_VERSION=1.9.0
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     ASSET="tofu_${TOFU_VERSION}_linux_${ARCH}.zip" && \
     cd /tmp && \
-    curl -fsSL "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/${ASSET}" -o "${ASSET}" && \
-    curl -fsSL "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_SHA256SUMS" -o SHA256SUMS && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/${ASSET}" -o "${ASSET}" && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_SHA256SUMS" -o SHA256SUMS && \
     grep " ${ASSET}\$" SHA256SUMS | sha256sum -c - && \
     unzip "${ASSET}" -d /usr/local/bin tofu && \
     rm -f "${ASSET}" SHA256SUMS && \
@@ -112,8 +117,8 @@ ARG INFRACOST_VERSION=0.10.39
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     ASSET="infracost-linux-${ARCH}.tar.gz" && \
     cd /tmp && \
-    curl -fsSL "https://github.com/infracost/infracost/releases/download/v${INFRACOST_VERSION}/${ASSET}" -o "${ASSET}" && \
-    curl -fsSL "https://github.com/infracost/infracost/releases/download/v${INFRACOST_VERSION}/${ASSET}.sha256" -o "${ASSET}.sha256" && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/infracost/infracost/releases/download/v${INFRACOST_VERSION}/${ASSET}" -o "${ASSET}" && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/infracost/infracost/releases/download/v${INFRACOST_VERSION}/${ASSET}.sha256" -o "${ASSET}.sha256" && \
     echo "$(awk '{print $1}' ${ASSET}.sha256)  ${ASSET}" | sha256sum -c - && \
     tar -xz -C /usr/local/bin -f "${ASSET}" && \
     mv /usr/local/bin/infracost-linux-${ARCH} /usr/local/bin/infracost && \
