@@ -19,7 +19,7 @@ func TestGetBilling_Success(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"billing": map[string]any{
-				"plan": "team", "status": "active", "seats": 5,
+				"plan": "pro", "status": "active", "seats": 5,
 				"stripe_subscription_id": "sub_123", "trial_ends_at": nil,
 				"current_period_end": "2026-02-01T00:00:00.000Z",
 			},
@@ -29,7 +29,7 @@ func TestGetBilling_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if billing.Plan != "team" || billing.Status != "active" {
+	if billing.Plan != "pro" || billing.Status != "active" {
 		t.Errorf("unexpected billing: %+v", billing)
 	}
 	if billing.Seats == nil || *billing.Seats != 5 {

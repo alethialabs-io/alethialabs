@@ -332,8 +332,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	/** Set once the sheet has asked to close; see `leave`. */
 	const leaving = useRef(false);
 
-	const meta = planMeta("team");
-	const teamPrice = useLivePlanPrice("team", currency);
+	const meta = planMeta("pro");
+	const proPrice = useLivePlanPrice("pro", currency);
 
 	// Resolve the account's Pro offer (trial vs pay) when the sheet opens.
 	useEffect(() => {
@@ -703,7 +703,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				await checkoutPaddleNewOrg(next);
 				return;
 			}
-			const intent = await createNewOrgSubscriptionIntent("team", {
+			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
 				priorSubscriptionId: subscriptionId ?? undefined,
@@ -762,7 +762,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			await fetchWorkspace();
 		}
 		await declarePayer(declaredPayerFacts(next), { orgId });
-		const started = await startCheckout({ orgId, item: { kind: "plan", plan: "team" } });
+		const started = await startCheckout({ orgId, item: { kind: "plan", plan: "pro" } });
 		if (!started.ok) {
 			dispatch({ type: "refusal-set", message: checkoutErrorMessage(started.error) });
 			return;
@@ -794,7 +794,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (next === currency || switchingCurrency || !checkoutOrgName || !declaration) return;
 		dispatch({ type: "currency-switch-started" });
 		try {
-			const intent = await createNewOrgSubscriptionIntent("team", {
+			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
 				priorSubscriptionId: subscriptionId ?? undefined,
@@ -855,7 +855,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
 				await startProTrial({ orgId: org.id });
-				track("trial_started", { plan: "team", context: "create_org" });
+				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.
 				await authClient.organization
@@ -1181,7 +1181,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							viewerId={viewerId}
 							ownerEmail={ownerEmail}
 							meta={meta}
-							teamPrice={teamPrice}
+							proPrice={proPrice}
 							clearRefusal={clearRefusal}
 							onClose={() => handleOpenChange(false)}
 							onContinue={() => void continueToCheckout()}
@@ -1239,7 +1239,7 @@ function PurchasePanel({
 	viewerId,
 	ownerEmail,
 	meta,
-	teamPrice,
+	proPrice,
 	clearRefusal,
 	onClose,
 	onContinue,
@@ -1265,7 +1265,7 @@ function PurchasePanel({
 	viewerId: string;
 	ownerEmail: string;
 	meta: ReturnType<typeof planMeta>;
-	teamPrice: ReturnType<typeof useLivePlanPrice>;
+	proPrice: ReturnType<typeof useLivePlanPrice>;
 	clearRefusal: () => void;
 	onClose: () => void;
 	onContinue: () => void;
@@ -1355,7 +1355,7 @@ function PurchasePanel({
 			return (
 				<TrialPanel
 					busy={state.busy}
-					priceLabel={teamPrice.label}
+					priceLabel={proPrice.label}
 					trialDays={state.offer?.trialDays ?? 30}
 					onBack={() => dispatch({ type: "back-to-name" })}
 					onStart={onStartTrial}
@@ -1392,7 +1392,7 @@ function PurchasePanel({
 						<BillingCheckoutForm
 							clientSecret={screen.clientSecret}
 							meta={meta}
-							unitAmount={teamPrice.unitAmount}
+							unitAmount={proPrice.unitAmount}
 							currency={state.currency}
 							ownerEmail={ownerEmail}
 							submitLabel="Create"

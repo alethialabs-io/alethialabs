@@ -20,7 +20,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/auth/client", () => ({ authClient: { organization: {} } }));
 vi.mock("@/app/server/actions/members", () => ({ setMemberSuspended: vi.fn() }));
 vi.mock("@/lib/query/use-members-query", () => ({
-	useMembersGateQuery: () => ({ data: { canManage: false, canInvite: false, plan: "team", inviteBlockedReason: "x" } }),
+	useMembersGateQuery: () => ({ data: { canManage: false, canInvite: false, plan: "pro", inviteBlockedReason: "x" } }),
 }));
 vi.mock("@/lib/query/use-classification-query", () => ({ useAssignmentsForKind: () => ({ data: undefined }) }));
 vi.mock("@/components/classification/classification-control", () => ({ ClassificationControl: () => null }));

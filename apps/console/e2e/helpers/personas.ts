@@ -235,7 +235,7 @@ export async function signUpHobby(
  * account still holds its one account-wide trial). Lands on the org overview. Returns the org slug.
  * Falls back to Hobby if the Pro tile is unavailable (Stripe unconfigured on this deployment).
  */
-export async function signUpTeamTrial(page: Page, email: string): Promise<{ orgSlug: string; plan: "team" | "community" }> {
+export async function signUpTeamTrial(page: Page, email: string): Promise<{ orgSlug: string; plan: "pro" | "community" }> {
 	await emailOtpSignIn(page, email, "signup");
 	await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
 	await page.locator("#org-name").fill(orgNameFor("Team", email));
@@ -258,7 +258,7 @@ export async function signUpTeamTrial(page: Page, email: string): Promise<{ orgS
 	await tickOnboardingTerms(page);
 	await createBtn.click();
 	const orgSlug = await waitForOrgLanding(page);
-	return { orgSlug, plan: "team" };
+	return { orgSlug, plan: "pro" };
 }
 
 /**
@@ -298,8 +298,8 @@ export async function organizationApi(
 export async function grantOrganizationsEntitlement(orgId: string): Promise<{ plan: string; status: string }> {
 	await db()`
 		insert into organization_billing (organization_id, plan, status)
-		values (${orgId}, 'team', 'active')
-		on conflict (organization_id) do update set plan = 'team', status = 'active'`;
+		values (${orgId}, 'pro', 'active')
+		on conflict (organization_id) do update set plan = 'pro', status = 'active'`;
 	const rows = await db()<{ plan: string; status: string }[]>`
 		select plan, status from organization_billing where organization_id = ${orgId}`;
 	const row = rows[0];

@@ -181,7 +181,7 @@ replacement plugin, `FOSS_ONLY`).
 - **Found while reading:**
   - The community scope is single-tenant: `orgId = userId` without `ee/` (`apps/console/lib/auth/scope.ts:26-31`).
   - The multi-org `organization()` plugin is in `ee/`, but `organizations` is granted on the **Pro**
-    ("team") plan (`apps/console/lib/billing/plan.ts:44-50`). So `ee/` today means *commercial
+    ("pro") plan (`apps/console/lib/billing/plan.ts:44-50`). So `ee/` today means *commercial
     code*, not *Enterprise tier*.
   - The SSO engine's third-party core, `@better-auth/sso`, is **MIT** (its `package.json`; 1.7.1
     installed in the main checkout, while `ee/package.json` declares peer `1.7.25`). Alethia's own SSO

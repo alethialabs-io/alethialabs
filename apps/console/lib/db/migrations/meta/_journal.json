@@ -1359,6 +1359,13 @@
       "when": 1796043224760,
       "tag": "0193_greedy_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796115897475,
+      "tag": "0194_rename_plan_team_to_pro",
+      "breakpoints": true
     }
   ]
 }

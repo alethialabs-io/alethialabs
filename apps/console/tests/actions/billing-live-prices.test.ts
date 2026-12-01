@@ -50,7 +50,7 @@ const price = (label: string): LivePlanPrice => ({ amounts: {}, currency: "usd",
 
 const PLAN_PRICES: LivePlanPriceMap = {
 	community: price("Free"),
-	team: price("$18 / seat / mo"),
+	pro: price("$18 / seat / mo"),
 	enterprise: price("Custom"),
 };
 

@@ -307,7 +307,7 @@ describe("OnboardingForm — the Pro trial's payer facts", () => {
 
 		await vi.waitFor(() => expect(finishOnboarding).toHaveBeenCalled());
 		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({
-			plan: "team",
+			plan: "pro",
 			payer: {
 				capacity: "organization",
 				billingCountry: "DE",

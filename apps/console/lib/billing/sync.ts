@@ -21,7 +21,7 @@ import {
 	writeSubscriptionToBilling,
 } from "@/lib/billing/queries";
 import { sendPlanWelcomeEmail } from "@/lib/email/billing-email";
-import { billingPlan } from "@/lib/db/schema/enums";
+import { providerPlanId } from "@/lib/billing/legacy-plan-id";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
 
@@ -29,17 +29,18 @@ import { log } from "@/lib/observability/log";
  * Resolves the org plan a subscription grants. The platform stamps `metadata.plan` when it
  * creates the subscription; we trust it for the same reason we already trust
  * `metadata.organization_id` — the platform is its sole writer — but validate it against the
- * billing_plan enum so a malformed value can never widen entitlements. This is what lets an
+ * billing_plan enum (through `providerPlanId`, which also maps the pre-#7989 Pro id `team` to
+ * `pro` for subscriptions created before the rename) so a malformed value can never widen entitlements. This is what lets an
  * Enterprise subscription work: Enterprise is sold on a CUSTOM negotiated price, so its price id
  * is not one of the STRIPE_PRICE_* env prices and `planForPriceId` returns null (which would
  * otherwise silently write the org back to community). Falls back to the price-id map for
- * self-serve Team, whose subscription carries no `metadata.plan`.
+ * self-serve Pro, whose subscription carries no `metadata.plan`.
  */
 export function planFromSubscription(
 	sub: Stripe.Subscription,
 	priceId: string | undefined,
 ): BillingPlan | null {
-	const validated = billingPlan.enumValues.find((p) => p === sub.metadata?.plan);
+	const validated = providerPlanId(sub.metadata?.plan);
 	if (validated) return validated;
 	return priceId ? planForPriceId(priceId) : null;
 }

@@ -85,7 +85,7 @@ const personalActor: Actor = { credential: "session", userId: "u1", orgId: "u1" 
 const teamRow: OrganizationBilling = {
 	id: "b1",
 	organizationId: "o1",
-	plan: "team",
+	plan: "pro",
 	status: "active",
 	stripeCustomerId: null,
 	stripeSubscriptionId: null,
@@ -138,7 +138,7 @@ beforeEach(() => {
 		overLimit: false,
 		periodStart: "2026-10-03T14:00:00.000Z",
 		periodEnd: "2026-11-03T14:00:00.000Z",
-		plan: "team",
+		plan: "pro",
 		hardCap: false,
 		runningJobs: 2,
 		maxConcurrentJobs: 8,
@@ -166,7 +166,7 @@ describe("overview.usage", () => {
 		const out = await readOverviewUsage(orgActor);
 		expect(out).toMatchObject({
 			hosted: true,
-			plan: "team",
+			plan: "pro",
 			memberCount: 3,
 			canInvite: true,
 			runner: { usedMinutes: 12.5, includedMinutes: 500, periodStart: "2026-10-03T14:00:00.000Z" },

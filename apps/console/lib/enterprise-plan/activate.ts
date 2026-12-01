@@ -204,7 +204,7 @@ async function orgViews(db: Tx, orgIds: string[], now: Date): Promise<Activation
 			name: org.name,
 			slug: org.slug ?? "",
 			plan: orgPlanLabel(billing, now),
-			paysForPro: live !== null && billing?.plan === "team",
+			paysForPro: live !== null && billing?.plan === "pro",
 		});
 	}
 	return views;

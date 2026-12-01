@@ -61,7 +61,7 @@
 //   · **Inviting is a PAID feature, enforced at the endpoint.** `app/api/auth/[...all]/route.ts`
 //     gates `invite-member` on the `organizations` entitlement, so a fresh Hobby org gets
 //     `403 upgrade_required` — not from the dialog, from the API. So the fixture grants this org's
-//     billing record `plan=team, status=active` first. That is a fixture, not a bypass: the gate
+//     billing record `plan=pro, status=active` first. That is a fixture, not a bypass: the gate
 //     itself is exercised (an unentitled org really is refused, which is how this was found), and
 //     the audit's own org is untouched — T7 works in an org of its OWN, created here, so the
 //     empty-org pass in `routes.spec.ts` cannot be disturbed by a plan change or by a second member.
@@ -208,8 +208,8 @@ test.beforeAll(async ({ browser }, testInfo) => {
 		// endpoint returning 403 and T7 unmeasurable.
 		await db()`
 			insert into organization_billing (organization_id, plan, status)
-			values (${orgId}, 'team', 'active')
-			on conflict (organization_id) do update set plan = 'team', status = 'active'`;
+			values (${orgId}, 'pro', 'active')
+			on conflict (organization_id) do update set plan = 'pro', status = 'active'`;
 		const granted = await db()<{ plan: string; status: string }[]>`
 			select plan, status from organization_billing where organization_id = ${orgId}`;
 		expect(granted[0], `no organization_billing row for ${orgId} after the grant`).toBeTruthy();

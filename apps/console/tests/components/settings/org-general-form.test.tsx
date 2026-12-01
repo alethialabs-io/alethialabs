@@ -56,7 +56,7 @@ function CONTEXT(role: string): WorkspaceContext {
 	return {
 		activeOrgId: "org-1",
 		organizations: [
-			{ id: "org-1", name: "Acme", slug: "acme", logo: null, role, plan: "team", status: "active" },
+			{ id: "org-1", name: "Acme", slug: "acme", logo: null, role, plan: "pro", status: "active" },
 		],
 		entitlements: COMMUNITY_ENTITLEMENTS,
 		isHosted: true,

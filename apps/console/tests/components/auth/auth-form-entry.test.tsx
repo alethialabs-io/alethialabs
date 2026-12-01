@@ -84,8 +84,8 @@ async function enterCode(code = "123456"): Promise<void> {
 describe("newAccountDestination (A-03)", () => {
 	it("sends a new account through onboarding, carrying next", () => {
 		expect(newAccountDestination(null)).toBe("/onboarding");
-		expect(newAccountDestination("/start?plan=team&trial=1")).toBe(
-			"/onboarding?next=%2Fstart%3Fplan%3Dteam%26trial%3D1",
+		expect(newAccountDestination("/start?plan=pro&trial=1")).toBe(
+			"/onboarding?next=%2Fstart%3Fplan%3Dpro%26trial%3D1",
 		);
 	});
 
@@ -98,14 +98,14 @@ describe("newAccountDestination (A-03)", () => {
 	});
 
 	it("lands an emailed-code sign-up on the same destination a provider sign-up gets", async () => {
-		h.search = `email=ada@example.com&next=${encodeURIComponent("/start?plan=team&trial=1")}`;
+		h.search = `email=ada@example.com&next=${encodeURIComponent("/start?plan=pro&trial=1")}`;
 		h.signInEmailOtp.mockResolvedValue({ data: { user: {} }, error: null });
 		render(<AuthForm mode="signup" />);
 
 		await enterCode();
 
 		await waitFor(() => expect(h.push).toHaveBeenCalledTimes(1));
-		expect(h.push).toHaveBeenCalledWith(newAccountDestination("/start?plan=team&trial=1"));
+		expect(h.push).toHaveBeenCalledWith(newAccountDestination("/start?plan=pro&trial=1"));
 	});
 });
 

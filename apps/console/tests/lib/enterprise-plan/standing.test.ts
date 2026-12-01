@@ -42,7 +42,7 @@ const pilot = (over: Partial<StandingRow> = {}) =>
 		termEnd: at(18),
 		pilotDays: 30,
 		orderFormReference: null,
-		previousPlan: { hadRow: true, plan: "team", status: "active", seats: 12, currentPeriodEnd: null },
+		previousPlan: { hadRow: true, plan: "pro", status: "active", seats: 12, currentPeriodEnd: null },
 		...over,
 	});
 
@@ -98,7 +98,7 @@ describe("standingOf", () => {
 			days: 30,
 			endsAt: at(18).toISOString(),
 			graceEndsAt: at(25).toISOString(),
-			returnsTo: "team",
+			returnsTo: "pro",
 		});
 	});
 

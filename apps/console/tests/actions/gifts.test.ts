@@ -151,7 +151,7 @@ describe("discardChooserOrganization — removing the chooser's new organization
 		["with a project", emptyOrg({ projects: 1 }), "has_projects"],
 		["with plan credit", emptyOrg({ credits: 1 }), "has_credits"],
 		["with a payment record", emptyOrg({ payments: 1 }), "has_billing"],
-		["on a paid plan", emptyOrg({ billing: { plan: "team", stripeSubscriptionId: null, paddleSubscriptionId: null } }), "has_billing"],
+		["on a paid plan", emptyOrg({ billing: { plan: "pro", stripeSubscriptionId: null, paddleSubscriptionId: null } }), "has_billing"],
 		["with a subscription", emptyOrg({ billing: { plan: "community", stripeSubscriptionId: null, paddleSubscriptionId: "sub_1" } }), "has_billing"],
 	])("leaves an organization %s alone", async (_case, facts, reason) => {
 		vi.mocked(currentActor).mockResolvedValue(actor());

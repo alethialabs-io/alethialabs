@@ -43,8 +43,8 @@ describe("planQuotas", () => {
 		});
 	});
 
-	it("team raises concurrency, priority, included minutes and retention", () => {
-		expect(planQuotas("team")).toEqual({
+	it("pro raises concurrency, priority, included minutes and retention", () => {
+		expect(planQuotas("pro")).toEqual({
 			maxConcurrentJobs: 8,
 			priorityLevel: 10,
 			includedRunnerMinutes: 500,
@@ -77,15 +77,15 @@ describe("isBillingActive", () => {
 
 describe("resolvePlanQuotas", () => {
 	it("meters against the plan's allowances while the subscription is live", () => {
-		expect(resolvePlanQuotas("team", "active").includedRunnerMinutes).toBe(500);
+		expect(resolvePlanQuotas("pro", "active").includedRunnerMinutes).toBe(500);
 		expect(resolvePlanQuotas("enterprise", "trialing").includedRunnerMinutes).toBe(20_000);
 	});
 
 	it("falls back to the community allowances when not live", () => {
 		for (const [plan, status] of [
-			["team", "canceled"],
+			["pro", "canceled"],
 			["enterprise", "past_due"],
-			["team", "none"],
+			["pro", "none"],
 		] as const) {
 			expect(resolvePlanQuotas(plan, status).includedRunnerMinutes).toBe(200);
 		}
@@ -95,7 +95,7 @@ describe("resolvePlanQuotas", () => {
 describe("planStanding", () => {
 	const now = new Date("2026-07-13T00:00:00Z");
 	const row = {
-		plan: "team" as const,
+		plan: "pro" as const,
 		status: "active" as const,
 		billingProvider: null,
 		currentPeriodStart: null,
@@ -109,13 +109,13 @@ describe("planStanding", () => {
 	});
 
 	it("a live subscription is in force", () => {
-		expect(planStanding(row, now)).toEqual({ plan: "team", inForce: true });
-		expect(planStanding({ ...row, status: "trialing" }, now)).toEqual({ plan: "team", inForce: true });
+		expect(planStanding(row, now)).toEqual({ plan: "pro", inForce: true });
+		expect(planStanding({ ...row, status: "trialing" }, now)).toEqual({ plan: "pro", inForce: true });
 	});
 
 	it("a subscription that is not live is not in force", () => {
-		expect(planStanding({ ...row, status: "canceled" }, now)).toEqual({ plan: "team", inForce: false });
-		expect(planStanding({ ...row, status: "past_due" }, now)).toEqual({ plan: "team", inForce: false });
+		expect(planStanding({ ...row, status: "canceled" }, now)).toEqual({ plan: "pro", inForce: false });
+		expect(planStanding({ ...row, status: "past_due" }, now)).toEqual({ plan: "pro", inForce: false });
 	});
 
 	it("a Paddle renewal that failed stays in force for the grace period, then drops", () => {

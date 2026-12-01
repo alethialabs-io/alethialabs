@@ -86,7 +86,7 @@ const ENDING: PlanCreditEventPayload = {
 	leadDays: 7,
 	creditId: "c1",
 	source: "gift",
-	plan: "team",
+	plan: "pro",
 	applied: "granted",
 	endsAt: "2027-02-28T12:00:00.000Z",
 	fallsTo: "hobby",

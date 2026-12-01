@@ -50,9 +50,9 @@ const schema = z
 		apiKey: z.string().min(1),
 		webhookSecret: z.string().min(1),
 		clientToken: z.string().min(1),
-		/** Paddle price ids per self-serve product. `team` (Pro) is the one plan that must exist. */
+		/** Paddle price ids per self-serve product. `pro` is the one plan that must exist. */
 		prices: z.object({
-			team: priceId,
+			pro: priceId,
 			enterprise: optional(priceId),
 			aiPlus: optional(priceId),
 			aiMax: optional(priceId),
@@ -109,7 +109,7 @@ export function parsePaddleConfig(
 		clientToken: env[PADDLE_CLIENT_TOKEN_ENV]?.trim(),
 		// The names come from env-names.ts, which scripts/paddle-setup.ts prints from too.
 		prices: {
-			team: env[PADDLE_PRICE_ENV.team]?.trim(),
+			pro: env[PADDLE_PRICE_ENV.pro]?.trim(),
 			enterprise: env[PADDLE_PRICE_ENV.enterprise],
 			aiPlus: env[PADDLE_PRICE_ENV.aiPlus],
 			aiMax: env[PADDLE_PRICE_ENV.aiMax],

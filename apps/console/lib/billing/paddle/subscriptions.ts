@@ -109,7 +109,7 @@ export async function resumePaddleSubscription(client: PaddleClient, subscriptio
 }
 
 /** Rank of each plan and tier, low to high — what decides upgrade vs downgrade. */
-const PLAN_RANK: { readonly [P in PaidPlan]: number } = { team: 1, enterprise: 2 };
+const PLAN_RANK: { readonly [P in PaidPlan]: number } = { pro: 1, enterprise: 2 };
 const TIER_RANK: { readonly [T in PaidAiTier]: number } = { ai_plus: 1, ai_max: 2 };
 
 /** One subscription line as the proration rule reads it. */
@@ -170,7 +170,7 @@ function periodEndOf(sub: PaddleSubscription): Date | null {
 function sideOfItem(item: PurchaseItem): ProrationSide {
 	switch (item.kind) {
 		case "plan":
-			return { rank: PLAN_RANK[item.plan], quantity: item.plan === "team" ? Math.max(1, item.seats ?? 1) : 1 };
+			return { rank: PLAN_RANK[item.plan], quantity: item.plan === "pro" ? Math.max(1, item.seats ?? 1) : 1 };
 		case "ai_tier":
 			return { rank: TIER_RANK[item.tier], quantity: 1 };
 		case "credit_pack":
@@ -183,8 +183,8 @@ function priceIdOf(item: PurchaseItem, config: Pick<PaddleConfig, "prices">): st
 	const { prices } = config;
 	const id =
 		item.kind === "plan"
-			? item.plan === "team"
-				? prices.team
+			? item.plan === "pro"
+				? prices.pro
 				: prices.enterprise
 			: item.kind === "ai_tier"
 				? item.tier === "ai_plus"
@@ -313,7 +313,7 @@ export async function paddleLivePrices(
 	client: PaddleClient,
 	config: Pick<PaddleConfig, "prices">,
 ): Promise<LivePriceList> {
-	const configured = [config.prices.team, config.prices.enterprise, config.prices.aiPlus, config.prices.aiMax].filter(
+	const configured = [config.prices.pro, config.prices.enterprise, config.prices.aiPlus, config.prices.aiMax].filter(
 		(id): id is string => Boolean(id),
 	);
 	const plans: { [P in PaidPlan]?: { [C in SupportedCurrency]?: Money } } = {};
