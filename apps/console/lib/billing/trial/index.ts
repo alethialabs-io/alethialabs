@@ -3,10 +3,13 @@
 
 // The card-less Pro trial's server seams (REL-L19, #6907; decision M12):
 //
-//   - trialSalesOpen()      whether the trial may be OFFERED at all. It reads the launch state
-//                           (`paidLaunchState`, REL-S2), whose trial state is the paid state by
-//                           construction, plus the console's test-mode waiver — the same two inputs
-//                           `paidSalesOpen` reads. While no paid market is open, no trial is offered.
+//   - trialSalesOpen()      whether the trial may be OFFERED at all. It IS `paidSalesOpen` — the
+//                           seller-aware "is Pro on sale" the upgrade sheet asks (lib/billing/
+//                           eligibility.ts) — so the trial is offered exactly where paid checkout is
+//                           open: the provider's market table, a configured live Stripe direct sale,
+//                           and the Stripe test-mode and Paddle sandbox waivers. One predicate, not a
+//                           copy: it used to read PAID_MARKETS and the Stripe waiver only, so a
+//                           live direct sale or a Paddle sandbox opened checkout but offered no trial.
 //   - personTrialAvailable  whether this person still has a trial under the per-person ceiling.
 //   - reserveTrial()        spends one trial against the organization, the person and the network,
 //                           or throws TrialNotAllowedError naming the first ceiling that is full.
@@ -17,9 +20,8 @@
 // These ceilings are checked after it, only for a start the gate allowed.
 
 import { headers } from "next/headers";
-import { paidLaunchState } from "@repo/legal/launch";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
-import { testModeMarketOpen } from "@/lib/billing/eligibility";
+import { paidSalesOpen } from "@/lib/billing/eligibility";
 import {
 	personCounter,
 	TRIAL_REFUSAL_MESSAGES,
@@ -48,12 +50,13 @@ export interface TrialReservation {
 }
 
 /**
- * Whether the trial may be offered: the launch state's trial is open somewhere, or this console is a
- * Stripe test-mode console carrying the release gate's waiver. Global, not per payer — the purchase
- * gate stays the authority for each declared payer.
+ * Whether the trial may be offered: exactly when paid checkout is open (`paidSalesOpen`, for the
+ * instance's sales provider). Decision M12 puts the trial behind the same gate as paid, so the offer
+ * asks the same question the upgrade sheet does rather than a copy of it. Global, not per payer —
+ * `startProTrial` runs the purchase gate, which stays the authority for each declared payer.
  */
 export function trialSalesOpen(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-	return paidLaunchState().trial.status === "open" || testModeMarketOpen(env);
+	return paidSalesOpen(env);
 }
 
 /**

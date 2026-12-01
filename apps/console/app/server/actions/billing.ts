@@ -78,6 +78,7 @@ import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from
 import { startLocalTrial } from "@/lib/billing/trial/local";
 import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 import { providerForOrg } from "@/lib/billing/provider/select";
+import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { getOrgInvoice, listOrgInvoices } from "@/lib/billing/invoices";
@@ -1269,11 +1270,13 @@ async function gatePaidConversion(
 		orgId: string;
 	},
 	sale?: SaleAmount | null,
+	provider: BillingProviderId = "stripe",
 ): Promise<void> {
-	// Every action in this file sells through Stripe, so the gate judges Stripe's market (Alethia as the
-	// seller) whatever the instance's BILLING_PROVIDER says. The sale is passed only when known, so a
-	// trial (no charge) asks without one.
-	await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale ?? null, "stripe");
+	// Every purchase in this file sells through Stripe, so the gate judges Stripe's market (Alethia as
+	// the seller) whatever the instance's BILLING_PROVIDER says. The one exception is the trial, which a
+	// Paddle org starts as a local grant and later converts through Paddle: `startProTrial` passes the
+	// rail it starts on. The sale is passed only when known, so a trial (no charge) asks without one.
+	await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale ?? null, provider);
 }
 
 /**
@@ -1828,8 +1831,14 @@ export async function startProTrial(opts?: {
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before starting a trial.");
 	}
+	// The rail the trial starts on: a LOCAL grant for an org whose billing routes to Paddle, a Stripe
+	// trial for every other org. It decides whose market the gate asks, so the trial is judged by the
+	// same seller that will take the money when it converts — and by the same rule `trialSalesOpen`
+	// offered it under, which follows `paidSalesOpen`.
+	const row = await getOrgBilling(actor.orgId);
+	const rail: BillingProviderId = providerForOrg(row) === "paddle" ? "paddle" : "stripe";
 	// Decision M12 (#6907): the trial passes the purchase gate, and is refused for the same reasons.
-	await gatePaidConversion(actor);
+	await gatePaidConversion(actor, null, rail);
 	// One trial per ACCOUNT (not per org) — so spinning up extra orgs grants no extra
 	// trials. The ledger lives on the user row; getProOffer reads the same flag. The per-person
 	// ceiling below (lib/billing/trial) carries the same rule past the account: it is keyed on the
@@ -1842,7 +1851,6 @@ export async function startProTrial(opts?: {
 	if (u?.proTrialConsumedAt) {
 		throw new Error("Your account has already used its free Pro trial.");
 	}
-	const row = await getOrgBilling(actor.orgId);
 	// A live grant org's own row would make `accountHasLiveSubscription` below answer "already used its
 	// free Pro trial" to its owner, which is false for a grant that never trialled: the contract copy
 	// (ADR 0004 D5, C29) refuses first. Every other row reaches the account check as before.
@@ -1862,7 +1870,7 @@ export async function startProTrial(opts?: {
 	const reservation = await reserveTrial({ orgId: actor.orgId, email: u?.email });
 	// A merchant-of-record org (Paddle): the trial is a local grant with no provider object, so there is
 	// no mint to lease. Every check above has run exactly as for a Stripe trial.
-	if (providerForOrg(row) === "paddle") {
+	if (rail === "paddle") {
 		await startLocalTrial({ orgId: actor.orgId, userId: actor.userId, reservation });
 		return;
 	}
@@ -2004,8 +2012,8 @@ export interface ProOffer {
 export async function getProOffer(): Promise<ProOffer> {
 	// Offered on either rail: a Stripe trial, or a Paddle org's local grant (`startProTrial`).
 	if (!isStripeConfigured() && !isBillingConfigured()) return { kind: "none" };
-	// Decision M12 (#6907): no trial is offered where no purchase could be made — the launch state's
-	// trial is the paid state, so while every market is closed the CTA is not shown.
+	// Decision M12 (#6907): no trial is offered where no purchase could be made — `trialSalesOpen` is
+	// `paidSalesOpen`, so the CTA shows exactly where the upgrade sheet would open checkout.
 	if (!trialSalesOpen()) return { kind: "none" };
 	const actor = await currentActor();
 	const [u] = await getServiceDb()
