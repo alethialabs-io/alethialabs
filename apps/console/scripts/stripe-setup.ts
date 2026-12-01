@@ -17,12 +17,20 @@
 //   • Products "Alethia Pro", "Alethia runner minutes", "Alethia AI Plus", "Alethia AI Max", found by
 //     their `metadata.alethia` tag, each with the hosted-software tax code SAAS_TAX_CODE.
 //   • Prices, found by lookup key, at the catalog's planned amounts (@repo/plan-catalog, USD + EUR,
-//     no discounts), each `tax_behavior: exclusive`. A price is immutable, so a price that differs is
-//     REPLACED: a new one takes the lookup key and the old one is archived. Existing subscriptions
-//     keep the old price.
+//     no discounts), each currency with the tax behaviour of TAX_BEHAVIOR_BY_CURRENCY (USD exclusive,
+//     EUR inclusive: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
+//     that differs is REPLACED: a new one takes the lookup key and the old one is archived. Existing
+//     subscriptions keep the old price.
 //   • The runner-minutes Billing Meter (`alethia_runner_minutes`).
-//   • Tax settings: head office from LEGAL_ENTITY, default tax code and `exclusive` behaviour. This
-//     does not turn Stripe Tax on; that stays `STRIPE_TAX_ENABLED` and a dashboard decision.
+//   • Stripe Tax ON: tax settings with the head office from LEGAL_ENTITY, the default tax code and the
+//     `inferred_by_currency` default behaviour, and a status of `active`.
+//   • One active tax registration in Bulgaria: a domestic (`standard`) registration under the
+//     SMALL-SELLER place-of-supply scheme (DESIRED_TAX_REGISTRATION), so EU consumers are charged BG
+//     VAT while EU cross-border B2C stays under EUR 10,000 a year. A registration cannot be edited, so
+//     one with another type or scheme is a blocking error for a person, never replaced by this tool.
+//   • The account tax ID SELLER_VAT_ID (BG208913663) as an `eu_vat` tax ID of the account. Making it
+//     the account's DEFAULT on invoices is a dashboard step (below); this tool reports it until done.
+//   Whether the console SENDS `automatic_tax` is still `STRIPE_TAX_ENABLED` (lib/billing/stripe-tax.ts).
 //   • The DEFAULT Customer Portal configuration: no tax-ID edit, no address (so no country) change,
 //     no plan change, no Stripe invoice history (Stripe's PDF is not the invoice of record), and its
 //     business profile: a headline and the privacy and terms links.
@@ -36,6 +44,9 @@
 // account's default invoice footer and memo. Those are a checklist in
 // apps/console/docs/stripe-prod-runbook.md §3. The invoice footer is set per customer instead, where
 // the console creates the customer (STRIPE_INVOICE_FOOTER in lib/billing/receipt-footer.ts).
+// One of them IS checked: the account's default invoice tax IDs (`settings.invoices.default_account_tax_ids`)
+// must include SELLER_VAT_ID. The plan lists it under "by hand" (Dashboard → Settings → Billing →
+// Invoices → Default account tax IDs); it does not block `--apply`, and `stripe:check` fails until done.
 //
 // Secrets: the key is read from the environment (STRIPE_API_KEY, which `pnpm creds` sets, or
 // STRIPE_SECRET_KEY) and never printed. A new endpoint's signing secret is written to a 0600 file
@@ -55,6 +66,7 @@ import {
 	planUnitAmountCents,
 } from "@repo/plan-catalog";
 import Stripe from "stripe";
+import { TAX_BEHAVIOR_BY_CURRENCY } from "../lib/billing/stripe-tax-behavior";
 
 // ── Desired state ─────────────────────────────────────────────────────────────────────────────
 
@@ -65,8 +77,50 @@ import Stripe from "stripe";
  */
 export const SAAS_TAX_CODE = "txcd_10103001";
 
-/** The tax behaviour every price carries: amounts exclude any tax. */
-export const TAX_BEHAVIOR = "exclusive";
+/** The tax behaviour of each price's USD amount (the price's own `tax_behavior`). */
+export const USD_TAX_BEHAVIOR = TAX_BEHAVIOR_BY_CURRENCY.usd;
+
+/** The tax behaviour of each price's EUR currency option. */
+export const EUR_TAX_BEHAVIOR = TAX_BEHAVIOR_BY_CURRENCY.eur;
+
+/**
+ * The tax settings' default behaviour, for a line whose price names none (the credit pack's ad-hoc
+ * invoice item when it is sent without one): Stripe's `inferred_by_currency` is exclusive for USD and
+ * inclusive for EUR, the same split as TAX_BEHAVIOR_BY_CURRENCY.
+ */
+export const DEFAULT_TAX_BEHAVIOR = "inferred_by_currency";
+
+/**
+ * The account's Stripe Tax registration (research: stripe-direct-n18-2026-12 §4.1). Bulgaria, domestic
+ * (`standard`), under the SMALL-SELLER scheme: Alethia's EU cross-border sales to consumers stay under
+ * EUR 10,000 a year, so Stripe charges them Bulgarian VAT (the origin country's rate) instead of the
+ * buyer's country's, and no OSS registration is needed. Without a registration Stripe Tax returns zero
+ * tax everywhere, so this is what makes the 20% appear.
+ *
+ * Crossing EUR 10,000 is a TAX decision, not drift: expire this registration in the dashboard, change
+ * `placeOfSupplyScheme` to "standard" here, and register for OSS. This tool never expires one.
+ */
+export const DESIRED_TAX_REGISTRATION = {
+	country: "BG",
+	type: "standard",
+	placeOfSupplyScheme: "small_seller",
+} as const;
+
+/**
+ * The VAT number of a Bulgarian company: "BG" followed by its ЕИК (Bulgarian VAT law gives a
+ * registered legal person its UIC as its VAT identification number, with the country prefix). Derived
+ * rather than typed twice, and checked against LEGAL_ENTITY.vatNumber once that carries one.
+ */
+export function sellerVatId(entity: { registrationNumber: string; vatNumber: string | null }): string {
+	const derived = `BG${entity.registrationNumber}`;
+	if (entity.vatNumber !== null && entity.vatNumber !== derived) {
+		throw new Error(`LEGAL_ENTITY.vatNumber ${entity.vatNumber} is not BG + its ЕИК (${derived}).`);
+	}
+	return derived;
+}
+
+/** The account tax ID shown in the header of every Stripe invoice (BG208913663). */
+export const SELLER_VAT_ID = sellerVatId(LEGAL_ENTITY);
 
 /**
  * The events `lib/billing/webhook-handler.ts` handles, and only those (ADR 0002 Q6). The endpoint is
@@ -351,8 +405,29 @@ export interface AccountView {
 	payouts_enabled: boolean;
 	details_submitted: boolean;
 	business_profile?: { name?: string | null } | null;
-	settings?: { dashboard: { display_name: string | null } } | null;
+	settings?: {
+		dashboard: { display_name: string | null };
+		/** Absent when Stripe does not return invoice settings for this account. */
+		invoices?: { default_account_tax_ids: (string | { id: string })[] | null } | null;
+	} | null;
 	company?: { name?: string | null } | null;
+}
+
+/** The tax registration fields compared. */
+export interface TaxRegistrationView {
+	id: string;
+	country: string;
+	status: string;
+	country_options: {
+		bg?: { type: string; standard?: { place_of_supply_scheme: string } | null } | null;
+	};
+}
+
+/** The account tax ID fields compared. */
+export interface TaxIdView {
+	id: string;
+	type: string;
+	value: string;
 }
 
 /** The product fields compared. */
@@ -479,6 +554,14 @@ export interface StripeClient {
 			retrieve(): Promise<TaxSettingsView>;
 			update(params: Stripe.Tax.SettingsUpdateParams): Promise<TaxSettingsView>;
 		};
+		registrations: {
+			list(params: Stripe.Tax.RegistrationListParams): Promise<ListPage<TaxRegistrationView>>;
+			create(params: Stripe.Tax.RegistrationCreateParams): Promise<TaxRegistrationView>;
+		};
+	};
+	taxIds: {
+		list(params: Stripe.TaxIdListParams): Promise<ListPage<TaxIdView>>;
+		create(params: Stripe.TaxIdCreateParams): Promise<TaxIdView>;
 	};
 	billingPortal: {
 		configurations: {
@@ -578,6 +661,12 @@ export interface Observed {
 	/** The price holding each lookup key (active or not), or null. */
 	prices: Map<string, PriceView | null>;
 	tax: TaxSettingsView;
+	/** The account's registrations that are active or scheduled (not expired). */
+	taxRegistrations: TaxRegistrationView[];
+	/** The account's own tax IDs (owner `self`). */
+	accountTaxIds: TaxIdView[];
+	/** The account's default invoice tax IDs, or undefined when Stripe did not return them. */
+	defaultInvoiceTaxIds: string[] | undefined;
 	portal: PortalView | null;
 	/** The account's default payment method configuration, or null. */
 	paymentMethods: PaymentMethodConfigView | null;
@@ -588,6 +677,11 @@ export interface Observed {
 
 /** Reads the current state of everything in the desired state. Makes no change. */
 export async function readState(client: StripeClient, webhookUrl: string | undefined): Promise<Observed> {
+	const account = await client.accounts.retrieveCurrent();
+	const invoiceSettings = account.settings?.invoices;
+	const defaultInvoiceTaxIds = invoiceSettings
+		? (invoiceSettings.default_account_tax_ids ?? []).map((t) => (typeof t === "string" ? t : t.id))
+		: undefined;
 	const products = new Map<string, ProductView[]>();
 	const allProducts = await listAll((after) =>
 		client.products.list({ active: true, limit: 100, ...(after ? { starting_after: after } : {}) }),
@@ -614,6 +708,13 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 	}
 
 	const tax = await client.tax.settings.retrieve();
+	const registrations = await listAll((after) =>
+		client.tax.registrations.list({ status: "all", limit: 100, ...(after ? { starting_after: after } : {}) }),
+	);
+	const taxRegistrations = registrations.filter((r) => r.status === "active" || r.status === "scheduled");
+	const accountTaxIds = await listAll((after) =>
+		client.taxIds.list({ owner: { type: "self" }, limit: 100, ...(after ? { starting_after: after } : {}) }),
+	);
 	const portals = await client.billingPortal.configurations.list({ is_default: true, limit: 1 });
 	const portal = portals.data.find((c) => c.is_default) ?? null;
 
@@ -630,7 +731,19 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 		);
 		webhooks = all.filter((w) => w.url === webhookUrl);
 	}
-	return { products, meter, prices, tax, portal, paymentMethods, webhooks, webhookUrl };
+	return {
+		products,
+		meter,
+		prices,
+		tax,
+		taxRegistrations,
+		accountTaxIds,
+		defaultInvoiceTaxIds,
+		portal,
+		paymentMethods,
+		webhooks,
+		webhookUrl,
+	};
 }
 
 // ── The plan ──────────────────────────────────────────────────────────────────────────────────
@@ -642,6 +755,8 @@ export type Action =
 	| { kind: "meter.create"; summary: string }
 	| { kind: "price.create"; lookupKey: string; replaces: PriceView | null; summary: string }
 	| { kind: "tax.update"; summary: string }
+	| { kind: "tax_registration.create"; summary: string }
+	| { kind: "tax_id.create"; summary: string }
 	| { kind: "portal.update"; id: string; summary: string }
 	| {
 			kind: "payment_methods.update";
@@ -652,11 +767,15 @@ export type Action =
 	| { kind: "webhook.create"; url: string; summary: string }
 	| { kind: "webhook.update"; id: string; summary: string };
 
-/** The full difference: what changes, what already matches, and what blocks an apply. */
+/**
+ * The full difference: what changes, what already matches, what blocks an apply, and what only a
+ * person can do in the dashboard (`manual`: it does not block `--apply`, but `stripe:check` fails on it).
+ */
 export interface Plan {
 	actions: Action[];
 	ok: string[];
 	errors: string[];
+	manual: string[];
 }
 
 /** The id of a field Stripe returns as either an id or an expanded object. */
@@ -682,6 +801,17 @@ export function eurTierFingerprint(desired: DesiredMeterPrice): string {
 	return `${desired.included}:0|inf:${desired.overageEur}`;
 }
 
+/** Why a price's USD or EUR tax behaviour differs from TAX_BEHAVIOR_BY_CURRENCY (empty when it matches). */
+function taxBehaviorDrift(p: PriceView): string[] {
+	const out: string[] = [];
+	const eur = p.currency_options?.eur;
+	if (p.tax_behavior !== USD_TAX_BEHAVIOR) out.push(`tax_behavior ${show(p.tax_behavior)} → ${USD_TAX_BEHAVIOR}`);
+	if (eur && eur.tax_behavior !== EUR_TAX_BEHAVIOR) {
+		out.push(`EUR tax_behavior ${show(eur.tax_behavior)} → ${EUR_TAX_BEHAVIOR}`);
+	}
+	return out;
+}
+
 /** Why an existing flat price differs from the desired one (empty when it matches). */
 function flatPriceDrift(p: PriceView, d: DesiredFlatPrice, productId: string | null): string[] {
 	const out: string[] = [];
@@ -694,10 +824,7 @@ function flatPriceDrift(p: PriceView, d: DesiredFlatPrice, productId: string | n
 	if (p.recurring?.interval !== "month" || p.recurring.usage_type !== "licensed") {
 		out.push("recurring → monthly licensed");
 	}
-	if (p.tax_behavior !== TAX_BEHAVIOR) out.push(`tax_behavior ${show(p.tax_behavior)} → ${TAX_BEHAVIOR}`);
-	if (eur && eur.tax_behavior !== TAX_BEHAVIOR) {
-		out.push(`EUR tax_behavior ${show(eur.tax_behavior)} → ${TAX_BEHAVIOR}`);
-	}
+	out.push(...taxBehaviorDrift(p));
 	return out;
 }
 
@@ -731,10 +858,7 @@ function meterPriceDrift(
 	if (p.metadata.alethia_eur_tiers !== eurTierFingerprint(d)) {
 		out.push(`EUR tiers ${show(p.metadata.alethia_eur_tiers)} → ${eurTierFingerprint(d)}`);
 	}
-	if (p.tax_behavior !== TAX_BEHAVIOR) out.push(`tax_behavior ${show(p.tax_behavior)} → ${TAX_BEHAVIOR}`);
-	if (eur && eur.tax_behavior !== TAX_BEHAVIOR) {
-		out.push(`EUR tax_behavior ${show(eur.tax_behavior)} → ${TAX_BEHAVIOR}`);
-	}
+	out.push(...taxBehaviorDrift(p));
 	return out;
 }
 
@@ -827,9 +951,58 @@ export function paymentMethodUpdateParams(
 	return params;
 }
 
+/** A one-line description of a registration, for the plan. */
+function describeRegistration(r: TaxRegistrationView): string {
+	const bg = r.country_options.bg;
+	const scheme = bg?.standard?.place_of_supply_scheme;
+	return `${r.id} (${r.country} ${bg?.type ?? "?"}${scheme ? `, ${scheme}` : ""}, ${r.status})`;
+}
+
+/** The registration part of the plan: exactly one live BG registration of DESIRED_TAX_REGISTRATION's shape. */
+function planTaxRegistration(obs: Observed, plan: Plan): void {
+	const want = DESIRED_TAX_REGISTRATION;
+	const label = `${want.country} ${want.type}, ${want.placeOfSupplyScheme}`;
+	const inCountry = obs.taxRegistrations.filter((r) => r.country === want.country);
+	if (!inCountry.length) {
+		plan.actions.push({ kind: "tax_registration.create", summary: `+ tax registration ${label}, active from now` });
+		return;
+	}
+	const matching = inCountry.filter(
+		(r) =>
+			r.country_options.bg?.type === want.type &&
+			r.country_options.bg.standard?.place_of_supply_scheme === want.placeOfSupplyScheme,
+	);
+	const first = inCountry[0];
+	if (inCountry.length === 1 && matching.length === 1 && first) {
+		plan.ok.push(`tax registration ${describeRegistration(first)}`);
+		return;
+	}
+	plan.errors.push(
+		`tax registrations in ${want.country} are ${inCountry.map(describeRegistration).join(", ")}; want exactly one ${label}. A registration cannot be edited: if the difference is a tax decision (leaving the small-seller scheme), change DESIRED_TAX_REGISTRATION; otherwise expire the wrong one under Tax → Registrations.`,
+	);
+}
+
+/** The account-tax-ID part of the plan: SELLER_VAT_ID exists, and is a default on invoices (by hand). */
+function planAccountTaxId(obs: Observed, plan: Plan): void {
+	const taxId = obs.accountTaxIds.find((t) => t.type === "eu_vat" && t.value === SELLER_VAT_ID);
+	if (!taxId) {
+		plan.actions.push({ kind: "tax_id.create", summary: `+ account tax ID eu_vat ${SELLER_VAT_ID}` });
+	} else {
+		plan.ok.push(`account tax ID ${taxId.id} (eu_vat ${SELLER_VAT_ID})`);
+	}
+	const howTo = `Dashboard → Settings → Billing → Invoices → default account tax IDs: add ${SELLER_VAT_ID}`;
+	if (obs.defaultInvoiceTaxIds === undefined) {
+		plan.manual.push(`invoice default tax IDs could not be read from the account; confirm by hand (${howTo}).`);
+	} else if (!taxId || !obs.defaultInvoiceTaxIds.includes(taxId.id)) {
+		plan.manual.push(`${SELLER_VAT_ID} is not a default tax ID on invoices (${howTo}).`);
+	} else {
+		plan.ok.push(`invoices carry ${SELLER_VAT_ID} by default (${taxId.id})`);
+	}
+}
+
 /** The difference between the observed account and the desired state. Pure: reads nothing. */
 export function computePlan(obs: Observed): Plan {
-	const plan: Plan = { actions: [], ok: [], errors: [] };
+	const plan: Plan = { actions: [], ok: [], errors: [], manual: [] };
 	const productIds = new Map<string, string | null>();
 
 	for (const d of DESIRED_PRODUCTS) {
@@ -900,7 +1073,7 @@ export function computePlan(obs: Observed): Plan {
 				kind: "price.create",
 				lookupKey: d.lookupKey,
 				replaces: null,
-				summary: `+ price ${d.lookupKey} (${label}, tax_behavior ${TAX_BEHAVIOR})`,
+				summary: `+ price ${d.lookupKey} (${label}, tax_behavior USD ${USD_TAX_BEHAVIOR} / EUR ${EUR_TAX_BEHAVIOR})`,
 			});
 			continue;
 		}
@@ -924,15 +1097,24 @@ export function computePlan(obs: Observed): Plan {
 	if (obs.tax.defaults.tax_code !== SAAS_TAX_CODE) {
 		taxChanges.push(`defaults.tax_code ${show(obs.tax.defaults.tax_code)} → ${SAAS_TAX_CODE}`);
 	}
-	if (obs.tax.defaults.tax_behavior !== TAX_BEHAVIOR) {
-		taxChanges.push(`defaults.tax_behavior ${show(obs.tax.defaults.tax_behavior)} → ${TAX_BEHAVIOR}`);
+	if (obs.tax.defaults.tax_behavior !== DEFAULT_TAX_BEHAVIOR) {
+		taxChanges.push(`defaults.tax_behavior ${show(obs.tax.defaults.tax_behavior)} → ${DEFAULT_TAX_BEHAVIOR}`);
 	}
 	taxChanges.push(...addressDrift(obs.tax.head_office?.address));
 	if (taxChanges.length) {
 		plan.actions.push({ kind: "tax.update", summary: `~ tax settings: ${taxChanges.join("; ")}` });
+	} else if (obs.tax.status !== "active") {
+		// Every field this tool sets already matches, so what keeps Stripe Tax off is something else.
+		const missing = obs.tax.status_details.pending?.missing_fields ?? [];
+		plan.errors.push(
+			`Stripe Tax is ${obs.tax.status}, not active${missing.length ? ` (missing: ${missing.join(", ")})` : ""}; finish it under Tax → Settings.`,
+		);
 	} else {
-		plan.ok.push(`tax settings (head office ${HEAD_OFFICE.city} ${HEAD_OFFICE.country}, ${SAAS_TAX_CODE})`);
+		plan.ok.push(`tax settings active (head office ${HEAD_OFFICE.city} ${HEAD_OFFICE.country}, ${SAAS_TAX_CODE})`);
 	}
+
+	planTaxRegistration(obs, plan);
+	planAccountTaxId(obs, plan);
 
 	if (!obs.portal) {
 		plan.errors.push(
@@ -1020,11 +1202,12 @@ export function formatPlan(plan: Plan): string[] {
 	const lines: string[] = [];
 	const n = (k: string) => plan.actions.filter((a) => a.summary.startsWith(k)).length;
 	lines.push(
-		`Plan: ${n("+")} to create, ${n("~")} to update, ${n("±")} to replace, ${plan.ok.length} unchanged, ${plan.errors.length} blocking.`,
+		`Plan: ${n("+")} to create, ${n("~")} to update, ${n("±")} to replace, ${plan.ok.length} unchanged, ${plan.errors.length} blocking, ${plan.manual.length} by hand.`,
 	);
 	for (const a of plan.actions) lines.push(`  ${a.summary}`);
 	for (const ok of plan.ok) lines.push(`  ✓ ${ok}`);
 	for (const e of plan.errors) lines.push(`  ✗ ${e}`);
+	for (const m of plan.manual) lines.push(`  ✋ by hand: ${m}`);
 	return lines;
 }
 
@@ -1049,8 +1232,8 @@ export function priceCreateParams(
 			product: productId,
 			currency: "usd",
 			unit_amount: d.usd,
-			tax_behavior: TAX_BEHAVIOR,
-			currency_options: { eur: { unit_amount: d.eur, tax_behavior: TAX_BEHAVIOR } },
+			tax_behavior: USD_TAX_BEHAVIOR,
+			currency_options: { eur: { unit_amount: d.eur, tax_behavior: EUR_TAX_BEHAVIOR } },
 			recurring: { interval: "month", usage_type: "licensed" },
 			nickname: d.nickname,
 			lookup_key: d.lookupKey,
@@ -1068,13 +1251,27 @@ export function priceCreateParams(
 		billing_scheme: "tiered",
 		tiers_mode: "graduated",
 		tiers: tiers(d.overageUsd),
-		tax_behavior: TAX_BEHAVIOR,
-		currency_options: { eur: { tiers: tiers(d.overageEur), tax_behavior: TAX_BEHAVIOR } },
+		tax_behavior: USD_TAX_BEHAVIOR,
+		currency_options: { eur: { tiers: tiers(d.overageEur), tax_behavior: EUR_TAX_BEHAVIOR } },
 		recurring: { interval: "month", usage_type: "metered", meter: meterId },
 		nickname: d.nickname,
 		lookup_key: d.lookupKey,
 		transfer_lookup_key: transfer,
 		metadata: { alethia_eur_tiers: eurTierFingerprint(d) },
+	};
+}
+
+/** The create params of DESIRED_TAX_REGISTRATION, active from the moment it is created. */
+export function taxRegistrationCreateParams(): Stripe.Tax.RegistrationCreateParams {
+	return {
+		country: DESIRED_TAX_REGISTRATION.country,
+		active_from: "now",
+		country_options: {
+			bg: {
+				type: DESIRED_TAX_REGISTRATION.type,
+				standard: { place_of_supply_scheme: DESIRED_TAX_REGISTRATION.placeOfSupplyScheme },
+			},
+		},
 	};
 }
 
@@ -1165,10 +1362,19 @@ export async function applyPlan(
 
 	if (plan.actions.some((a) => a.kind === "tax.update")) {
 		await client.tax.settings.update({
-			defaults: { tax_code: SAAS_TAX_CODE, tax_behavior: TAX_BEHAVIOR },
+			defaults: { tax_code: SAAS_TAX_CODE, tax_behavior: DEFAULT_TAX_BEHAVIOR },
 			head_office: { address: { ...HEAD_OFFICE } },
 		});
 		ctx.log("  ~ tax settings");
+	}
+	// After the head office: Stripe needs the origin before a registration means anything.
+	if (plan.actions.some((a) => a.kind === "tax_registration.create")) {
+		const r = await client.tax.registrations.create(taxRegistrationCreateParams());
+		ctx.log(`  + tax registration ${r.id}`);
+	}
+	if (plan.actions.some((a) => a.kind === "tax_id.create")) {
+		const t = await client.taxIds.create({ type: "eu_vat", value: SELLER_VAT_ID });
+		ctx.log(`  + account tax ID ${t.id}`);
 	}
 
 	for (const a of plan.actions) {
@@ -1293,6 +1499,7 @@ export async function runSetup(
 		return 1;
 	}
 	log("✓ Converged: a second plan is empty.");
+	for (const m of again.manual) log(`✋ Still to do by hand: ${m}`);
 	log(`── ${key.mode} price ids (not secrets) ──`);
 	for (const line of priceEnvLines(after)) log(line);
 	if (result.webhookSecretPath) {
