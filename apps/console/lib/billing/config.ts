@@ -22,6 +22,7 @@
 
 import { isSalesProviderConfigured } from "@/lib/billing/provider/select";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
+import { stripeTaxEnabled } from "@/lib/billing/stripe-tax-switch";
 import { typedEntries } from "@/lib/typed-object";
 import { z } from "zod";
 import type { AiTier } from "@/lib/billing/ai-plan";
@@ -121,7 +122,7 @@ export function getPublishableKey(): string {
  * Stripe Tax is set up in the dashboard.
  */
 export function isStripeTaxEnabled(): boolean {
-	return process.env.STRIPE_TAX_ENABLED === "true";
+	return stripeTaxEnabled();
 }
 
 let cached: StripeConfig | null = null;

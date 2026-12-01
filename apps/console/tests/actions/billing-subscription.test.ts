@@ -1263,7 +1263,7 @@ describe("startProTrial", () => {
 			new Error("Alethia is not yet able to sell to customers in this country"),
 		);
 		await expect(startProTrial()).rejects.toThrow(/not yet able to sell/);
-		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1");
+		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1", null, "stripe");
 		expect(reserveTrial).not.toHaveBeenCalled();
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});

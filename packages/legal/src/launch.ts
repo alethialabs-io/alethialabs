@@ -4,10 +4,13 @@
 // Whether paid plans, and the card-less Pro trial, are open, announced or closed — for the product
 // as a whole and for each country × capacity cell (#6774, REL-S2).
 //
-// This module DESCRIBES the gate; it does not move it. `PAID_MARKETS` in commerce.ts stays the only
-// thing that opens a cell and `paidMarketEnabled` stays the reader the purchase gate calls. Nothing
-// here can open a sale: a cell reads `open` exactly when it is in the cell list it was given, and
-// every other input can only change WHY a closed cell is closed or WHEN it is announced for.
+// This module DESCRIBES the PAID_MARKETS half of the gate; it does not move it. What it describes is
+// the Stripe-era table (`PAID_MARKETS`, read by `paidMarketEnabled`). The purchase gate
+// (apps/console/lib/billing/eligibility.ts `marketOpen`) also opens a cell through the seller-specific
+// tables — MOR_MARKETS for a sale through Paddle, the direct-sale cells for a configured live Stripe
+// direct sale — and this module does not see those. Nothing here can open a sale: a cell reads `open`
+// exactly when it is in the cell list it was given, and every other input can only change WHY a closed
+// cell is closed or WHEN it is announced for.
 //
 // It is pure data and pure functions, like the rest of the package: no database, no Stripe, no
 // environment. That leaves one thing outside it on purpose — the console's test-mode waiver

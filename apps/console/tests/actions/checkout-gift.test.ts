@@ -178,7 +178,7 @@ describe("Keep Pro on the Paddle rail", () => {
 		);
 		// The gate judges the whole recurring sale, per seat — the price the first charge will be.
 		const amountMinor = planUnitAmountCents("pro", "usd") * 4;
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor, currency: "usd" });
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor, currency: "usd" }, "paddle");
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(
 			ORDER,
 			expect.objectContaining({ productId: "pro", totalMinorUnits: amountMinor, periodDays: 30, renewsAutomatically: true }),

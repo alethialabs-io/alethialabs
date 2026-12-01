@@ -241,7 +241,7 @@ describe("startCheckout — Paddle", () => {
 			data: { provider: "paddle", transactionId: "txn_01abc", clientToken: "test_tok", environment: "sandbox" },
 		});
 		// Pro is per seat: the gate judges the whole sale.
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" });
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" }, "paddle");
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", provider: "paddle" }));
 		const gateOrder = h.assertGate.mock.invocationCallOrder[0];
 		const orderOrder = h.recordPaidOrder.mock.invocationCallOrder[0];
