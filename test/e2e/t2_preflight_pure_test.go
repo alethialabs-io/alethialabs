@@ -653,3 +653,73 @@ func TestAzureSKURestrictedInEveryZone(t *testing.T) {
 		}
 	})
 }
+
+// TestAzureSKUListURLFiltersByLocation pins the REST read to ONE location (#8384). The unfiltered
+// list is every region's SKUs; reading it is what a location filter exists to avoid. The quotes
+// and spaces must be escaped, and `{subscriptionId}` must stay literal for `az rest` to fill.
+func TestAzureSKUListURLFiltersByLocation(t *testing.T) {
+	got := azureSKUListURL("swedencentral")
+	for _, want := range []string{
+		"https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.Compute/skus?",
+		"api-version=" + azureSKUsAPIVersion,
+		"&$filter=location%20eq%20%27swedencentral%27",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("azureSKUListURL = %q, missing %q", got, want)
+		}
+	}
+}
+
+// TestDecodeAzureSKUPage covers the pure decoder: it keeps virtualMachines only, carries
+// locationInfo (the old list-skus projection dropped it), returns nextLink, and keeps the
+// nil/empty distinction — an unreadable or value-less body is an ERROR, never an empty region.
+func TestDecodeAzureSKUPage(t *testing.T) {
+	body := []byte(`{"value":[
+		{"resourceType":"disks","name":"Premium_LRS"},
+		{"resourceType":"virtualMachines","name":"Standard_D2s_v5",
+		 "locationInfo":[{"location":"swedencentral","zones":["1","2","3"]}],
+		 "restrictions":[{"type":"Zone","reasonCode":"NotAvailableForSubscription","values":["swedencentral"],
+		   "restrictionInfo":{"locations":["swedencentral"],"zones":["1","2","3"]}}]},
+		{"resourceType":"virtualMachines","name":"Standard_E2s_v5","restrictions":[]}
+	],"nextLink":"https://management.azure.com/next"}`)
+	vms, next, err := decodeAzureSKUPage(body)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(vms) != 2 || vms[0].Name != "Standard_D2s_v5" || vms[1].Name != "Standard_E2s_v5" {
+		t.Fatalf("kept %+v, want exactly the two virtualMachines entries", vms)
+	}
+	if next != "https://management.azure.com/next" {
+		t.Errorf("nextLink = %q", next)
+	}
+	// locationInfo now reaches azureSKUUsable, so a SKU zoned out of every offered zone REFUSES.
+	if ok, why, _ := azureSKUUsable(vms[0], "swedencentral"); ok {
+		t.Error("a SKU restricted in every offered zone must be unusable once locationInfo is read")
+	} else if !strings.Contains(why, "EVERY zone") {
+		t.Errorf("why = %q, want the every-zone reason", why)
+	}
+
+	t.Run("empty value is a real empty answer", func(t *testing.T) {
+		vms, next, err := decodeAzureSKUPage([]byte(`{"value":[]}`))
+		if err != nil || vms == nil || len(vms) != 0 || next != "" {
+			t.Errorf("got vms=%v next=%q err=%v, want a non-nil empty list", vms, next, err)
+		}
+	})
+	t.Run("no virtualMachines is a real empty answer", func(t *testing.T) {
+		vms, _, err := decodeAzureSKUPage([]byte(`{"value":[{"resourceType":"disks","name":"x"}]}`))
+		if err != nil || vms == nil || len(vms) != 0 {
+			t.Errorf("got vms=%v err=%v, want a non-nil empty list", vms, err)
+		}
+	})
+	for name, bad := range map[string]string{
+		"missing value": `{"nextLink":""}`,
+		"null value":    `{"value":null}`,
+		"not json":      `az: error`,
+	} {
+		t.Run(name+" is an error, not an empty region", func(t *testing.T) {
+			if vms, _, err := decodeAzureSKUPage([]byte(bad)); err == nil {
+				t.Errorf("decoded %q to %v with no error — an empty list here would REFUSE a run on an unreadable answer", bad, vms)
+			}
+		})
+	}
+}
