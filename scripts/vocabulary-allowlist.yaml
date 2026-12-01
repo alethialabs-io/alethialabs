@@ -48,10 +48,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/(list)/page.tsx
-    phrase: "Provision"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
     phrase: "configuration"
     count: 1
@@ -64,10 +60,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/jobs/[id]/layout.tsx
-    phrase: "Provisioning"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/app/(private)/[org]/~/new/page.tsx
     phrase: "infrastructure"
     count: 1
@@ -80,10 +72,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "Alethia's trust & safety team: people, not tenancy"
-  - file: apps/console/app/(private)/dashboard/loading.tsx
-    phrase: "workspace"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/app/layout.tsx
     phrase: "infrastructure"
     count: 1
@@ -109,17 +97,9 @@ entries:
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/agent/elench/elench-suggestions.tsx
-    phrase: "Provision"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/agent/elench/elench-suggestions.tsx
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/agent/render-tool-parts/org-tool-parts.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/alerts/channel-form.ts
     phrase: "integration"
     count: 1
@@ -164,10 +144,6 @@ entries:
     phrase: "identity"
     count: 1
     reason: "an OAuth app's identity, not a cloud account"
-  - file: apps/console/components/auth/consent/consent-copy.ts
-    phrase: "workspace"
-    count: 2
-    lifts: "#8396"
   - file: apps/console/components/auth/onboarding-form.tsx
     phrase: "team"
     count: 2
@@ -176,10 +152,6 @@ entries:
     phrase: "Processing"
     count: 1
     reason: "a payment being processed, not a job's in-flight state"
-  - file: apps/console/components/billing/billing-checkout-form.tsx
-    phrase: "team"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/billing/early-access-request-panel.tsx
     phrase: "team"
     count: 1
@@ -188,10 +160,6 @@ entries:
     phrase: "Processing"
     count: 1
     reason: "a payment being processed, not a job's in-flight state"
-  - file: apps/console/components/billing/upgrade-ai-sheet.tsx
-    phrase: "workspace"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/classification/classification-templates.ts
     phrase: "infrastructure"
     count: 1
@@ -208,10 +176,6 @@ entries:
     phrase: "team"
     count: 2
     reason: "an owning team as a classification axis: the customer's own org chart"
-  - file: apps/console/components/classification/resource-kind-labels.ts
-    phrase: "identity"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
     phrase: "identity"
     count: 2
@@ -280,34 +244,10 @@ entries:
     phrase: "team"
     count: 1
     reason: "teams that manage infrastructure as code: people, not tenancy"
-  - file: apps/console/components/create-project/cloud-field.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/create-project/create-project-form.tsx
-    phrase: "Provision"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/create-project/create-project-form.tsx
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/create-project/create-project-screen.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/create-project/scan-status.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/create-project/source-options.ts
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/create-project/templates.ts
-    phrase: "canvas"
-    count: 2
-    lifts: "#8396"
   - file: apps/console/components/design-project/byo/iac-node.tsx
     phrase: "infrastructure"
     count: 2
@@ -336,22 +276,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/design-project/canvas/inspector-shell/staged-operations-strip.tsx
-    phrase: "Apply"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
-    phrase: "Provision"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
-    phrase: "Provisioning"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
     phrase: "identity"
     count: 2
@@ -361,10 +285,6 @@ entries:
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
     phrase: "configuration"
     count: 1
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
@@ -372,18 +292,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/design-project/canvas/review/review-deploy.tsx
-    phrase: "Apply"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/shortcuts.ts
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/design-project/canvas/toolbar/canvas-toolbar.tsx
-    phrase: "canvas"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/enterprise/enterprise-copy.ts
     phrase: "team"
     count: 3
@@ -408,10 +316,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/gifts/redeem/redeem-copy.ts
-    phrase: "workspace"
-    count: 2
-    lifts: "#8396"
   - file: apps/console/components/onboarding/setup-guide.tsx
     phrase: "infrastructure"
     count: 1
@@ -420,62 +324,26 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/org/create-org-machine.ts
-    phrase: "team"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/org/create-org-sheet.tsx
     phrase: "team"
-    count: 25
-    lifts: "#8396"
-  - file: apps/console/components/org/create-org.wizard.ts
-    phrase: "team"
-    count: 2
-    lifts: "#8396"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/org/org-purchase-ui.tsx
     phrase: "team"
-    count: 2
-    lifts: "#8396"
-  - file: apps/console/components/org/pending-paid-setup.ts
-    phrase: "team"
-    count: 9
-    lifts: "#8396"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/org/upgrade-org-sheet.tsx
     phrase: "team"
     count: 2
     reason: "invite your team: the people to invite, not tenancy"
-  - file: apps/console/components/overview/usage-card.tsx
-    phrase: "Provisioning"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/runners/add-runner-dialog.tsx
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/runners/runner-actions.tsx
-    phrase: "Provisioning"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/runners/runner-actions.tsx
-    phrase: "workspace"
-    count: 1
-    lifts: "#8396"
-  - file: apps/console/components/settings/access/access-filters.ts
-    phrase: "identity"
-    count: 2
-    lifts: "#8396"
-  - file: apps/console/components/settings/access/access-manager.tsx
-    phrase: "identity"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/settings/access/access-manager.tsx
     phrase: "team"
     count: 9
     reason: "the Teams object, a grant subject"
-  - file: apps/console/components/settings/activity/humanize-event.ts
-    phrase: "identity"
-    count: 5
-    lifts: "#8396"
   - file: apps/console/components/settings/activity/humanize-event.ts
     phrase: "infrastructure"
     count: 1
@@ -492,18 +360,10 @@ entries:
     phrase: "identity"
     count: 1
     reason: "a connected agent's identity, not a cloud account"
-  - file: apps/console/components/settings/connected/connected-agents-board.ts
-    phrase: "infrastructure"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/settings/connected/manage-agent-sheet.tsx
     phrase: "identity"
     count: 1
     reason: "a connected app's identity, not a cloud account"
-  - file: apps/console/components/settings/general/org-general.tsx
-    phrase: "workspace"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/settings/general/project-general.tsx
     phrase: "team"
     count: 1
@@ -516,10 +376,6 @@ entries:
     phrase: "identity"
     count: 1
     reason: "the role's own name and description (a form section), not a cloud account"
-  - file: apps/console/components/settings/roles/roles-parts.ts
-    phrase: "identity"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/settings/settings-nav-items.ts
     phrase: "team"
     count: 1
@@ -556,14 +412,10 @@ entries:
     phrase: "team"
     count: 16
     reason: "the Teams object"
-  - file: apps/console/components/settings/tokens/token-vocab.ts
-    phrase: "infrastructure"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/settings/upgrade/feature-catalog.ts
     phrase: "identity"
-    count: 3
-    lifts: "#8396"
+    count: 2
+    reason: "an identity provider (SSO) and its sign-in events, not a cloud account"
   - file: apps/console/components/settings/upgrade/feature-catalog.ts
     phrase: "team"
     count: 4
@@ -576,10 +428,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "the right team at Alethia: people, not tenancy"
-  - file: apps/console/components/support/support-topics.tsx
-    phrase: "Provisioning"
-    count: 1
-    lifts: "#8396"
   - file: apps/console/components/support/support-topics.tsx
     phrase: "configuration"
     count: 1

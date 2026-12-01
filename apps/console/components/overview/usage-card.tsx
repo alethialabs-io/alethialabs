@@ -116,7 +116,7 @@ function usageRows(
 			used: data.concurrency.running,
 			limit: data.concurrency.max,
 			unit: "",
-			tip: "Provisioning jobs running at once vs your plan's concurrency limit.",
+			tip: "Jobs running at once vs your plan's concurrency limit.",
 		});
 	}
 	if (data.ai.enabled) {

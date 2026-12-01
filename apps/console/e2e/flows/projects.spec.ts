@@ -8,7 +8,7 @@
 //
 // WHAT `/{org}/~/new` IS NOW (#6843). It was a two-step flow — a chooser, then a "Configure your
 // project" screen reached by `?scratch=<kind>` or `?scan=<jobId>` — and before that one manual form.
-// It is ONE SCREEN now: the "Provision the future." composer that hands its prompt to the Elench
+// It is ONE SCREEN now: the "Deploy the future." composer that hands its prompt to the Elench
 // modal, then the create form — "Start from" (Import a repository, Standard, AI workloads, Blank,
 // Cluster only, and the BYO options behind their flags, as one radio group), Cloud and Region (only
 // for a starting point that creates a cluster), and Name. Every value is filled in where it can be
@@ -71,7 +71,7 @@ test.describe("Projects — the create front door (/~/new)", () => {
 	}) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
 		await expect(
-			owner.page.getByRole("heading", { name: /provision the future/i }),
+			owner.page.getByRole("heading", { name: /deploy the future/i }),
 		).toBeVisible({ timeout: 15_000 });
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		// The composer and its submit control.
@@ -134,7 +134,7 @@ test.describe("Projects — the create front door (/~/new)", () => {
 	test("the scratch tiles are named by their titles", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
 		await expect(
-			owner.page.getByRole("heading", { name: /provision the future/i }),
+			owner.page.getByRole("heading", { name: /deploy the future/i }),
 		).toBeVisible({ timeout: 15_000 });
 		// `exact` is the point of the assertion. Before #4269 a tile's accessible name was its
 		// title and its description run together, so it changed with the copy and no exact name
@@ -150,7 +150,7 @@ test.describe("Projects — the create front door (/~/new)", () => {
 
 	test("the front door has no serious a11y violations", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
-		await owner.page.getByRole("heading", { name: /provision the future/i }).waitFor();
+		await owner.page.getByRole("heading", { name: /deploy the future/i }).waitFor();
 		await owner.page.getByRole("button", { name: "Create project" }).waitFor({ timeout: 45_000 });
 		const violations = await scanA11y(owner.page);
 		// axe is optional locally (no-ops to []); only fail when it actually finds serious issues.
@@ -318,7 +318,7 @@ test.describe("Projects — org overview grid", () => {
 		// flaked once and passed on the retry, which is a cost the ratchet forgives and a reader
 		// does not: an intermittent red here reads as "the Create menu stopped working".
 		await expect(
-			owner.page.getByRole("heading", { name: /provision the future/i }),
+			owner.page.getByRole("heading", { name: /deploy the future/i }),
 		).toBeVisible({ timeout: 60_000 });
 	});
 });

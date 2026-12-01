@@ -319,7 +319,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 								? "Tell us who this purchase is for, then add a payment method."
 								: view === "pay"
 									? "Add a payment method to raise your session and weekly limits."
-							: "AI is billed separately from your workspace plan. A paid plan raises your session and weekly limits and deepens what Elench can do."}
+							: "AI is billed separately from your organization's plan. A paid plan raises your session and weekly limits and deepens what Elench can do."}
 					</SheetDescription>
 				</SheetHeader>
 

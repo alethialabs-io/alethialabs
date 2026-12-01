@@ -29,7 +29,7 @@ export interface ShortcutRow {
 }
 
 /** The pan gesture, which React Flow handles itself and the registry therefore does not hold. */
-const PAN_GESTURE: ShortcutRow = { label: "Pan the canvas", keys: "Space-drag" };
+const PAN_GESTURE: ShortcutRow = { label: "Pan Architecture", keys: "Space-drag" };
 
 /**
  * Registry rows as sheet lines, in the order given. Rows with the same label are one line whose

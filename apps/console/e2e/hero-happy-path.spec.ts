@@ -61,7 +61,7 @@ test.describe("Hero happy-path", () => {
 		//    canvas) — which keeps this step hermetic and lands us on the design canvas.
 		await page.goto(`/${orgSlug}/~/new`);
 		await expect(
-			page.getByRole("heading", { name: /provision the future/i }),
+			page.getByRole("heading", { name: /deploy the future/i }),
 		).toBeVisible();
 		await page
 			.locator("label")

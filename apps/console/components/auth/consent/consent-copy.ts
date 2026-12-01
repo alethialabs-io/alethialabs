@@ -48,8 +48,8 @@ export const COPY = {
 	yourRole: (role: string) => `Your role: ${role}`,
 	notAllowed: "Not allowed",
 	personalLabel: "Where it works",
-	personalTitle: "Your personal workspace",
-	personalBody: (app: string) => `You aren't in an organization. ${app} works in your personal workspace.`,
+	personalTitle: "Your personal organization",
+	personalBody: (app: string) => `You aren't in a shared organization. ${app} works in your personal organization.`,
 
 	offTitle: (org: string) => `Agents are turned off in ${org}`,
 	offBody: (org: string) =>
@@ -83,7 +83,7 @@ export const COPY = {
 	projectsChosen: (n: number, names: string) => `${n} chosen: ${names}`,
 	noneChosenYet: "None chosen yet.",
 	noProjects: (org: string, app: string) => `${org} has no projects yet. ${app} will see the ones you create.`,
-	noProjectsPersonal: "Your workspace",
+	noProjectsPersonal: "Your personal organization",
 	noProject: "Choose at least one project, or allow all.",
 	currently: (projects: string) => `Currently: ${projects}.`,
 	noChange: "No change.",

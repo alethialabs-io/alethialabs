@@ -82,10 +82,10 @@ export const TEMPLATE_OPTIONS: readonly TemplateOption[] = [
 		id: "custom",
 		title: "Custom",
 		description:
-			"The same cluster and no starter repository. You attach your own repositories on the canvas.",
+			"The same cluster and no starter repository. You attach your own repositories in Architecture.",
 		features: ["No starter repository", "Your own apps repository or chart", "Full control"],
 		starter: null,
-		nextStep: "Attach your own apps repository or Helm chart from the canvas after you create the project.",
+		nextStep: "Attach your own apps repository or Helm chart in Architecture after you create the project.",
 	},
 ];
 

@@ -189,7 +189,7 @@ interface CreateOrgSheetProps {
 
 /** What the sheet says when the server could not be asked about an unfinished paid setup. */
 const RECOVERY_UNAVAILABLE =
-	"We couldn't check whether you have a team setup to finish. If you just paid for a team, don't pay again — reopen Create a team in a moment, or contact support.";
+	"We couldn't check whether you have an organization setup to finish. If you just paid for an organization, don't pay again — reopen Create an organization in a moment, or contact support.";
 
 /**
  * The gate of the flow that is mounted — one at a time, see "Which sheet answers" below. Set by
@@ -668,7 +668,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			dispatch({ type: "name-accepted", name: data.name, trial: offer?.kind === "trial" });
 			accepted = true;
 		} catch {
-			toast.error("Couldn't check that team URL — try again.");
+			toast.error("Couldn't check that organization URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 			if (fromUrl && !accepted) env.location.replace(wizardStepPatch(CREATE_ORG_URL, "name"));
@@ -898,7 +898,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// steps would run with no resumable copy. The server still knows the charge, and the sheet
 			// asks it on open (`recoverUnfinishedPaidSetup`) — so a reload is the way back.
 			toast.error(
-				"Your payment went through, but this page hasn't finished loading your account. Reload, then open Create a team to finish.",
+				"Your payment went through, but this page hasn't finished loading your account. Reload, then open Create an organization to finish.",
 				{ duration: Number.POSITIVE_INFINITY },
 			);
 			return;
@@ -971,7 +971,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		try {
 			data = await validate();
 		} catch {
-			toast.error("Couldn't check that team URL — try again.");
+			toast.error("Couldn't check that organization URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -988,7 +988,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (!createdOrgId) {
 			// Never fall back to the session's active org: that is the team the customer was in
 			// before, not the one just made.
-			toast.error("Couldn't tell which team to invite into — open the team and invite from Members.");
+			toast.error("Couldn't tell which organization to invite into — open the organization and invite from Members.");
 			return;
 		}
 		const sent = await viaAuth(() =>
@@ -1007,7 +1007,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	}
 
 	const heading =
-		view === "pay" || view === "declare" ? `Create ${name || "team"}` : "Create a team";
+		view === "pay" || view === "declare" ? `Create ${name || "organization"}` : "Create an organization";
 
 	// The resume effect: the record's form values (an external store) and the run it attaches to, or
 	// restarts when an earlier run stopped it for support. That sentence may no longer be true (support
@@ -1072,7 +1072,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Unreadable, and the server has nothing unfinished under it. Said, not dropped: the
 			// customer may still hold a receipt for it.
 			toast.error(
-				"We found an unfinished team setup in this tab that we couldn't read. If you were charged for a team that doesn't exist, contact support with the time of the payment.",
+				"We found an unfinished organization setup in this tab that we couldn't read. If you were charged for an organization that doesn't exist, contact support with the time of the payment.",
 			);
 		}
 		return { kind: "not-started" };
@@ -1152,9 +1152,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				showCloseButton={false}
 				className="w-[92vw] gap-0 overflow-hidden p-0 sm:max-w-3xl"
 			>
-				<SheetTitle className="sr-only">Create a team</SheetTitle>
+				<SheetTitle className="sr-only">Create an organization</SheetTitle>
 				<SheetDescription className="sr-only">
-					Create a Pro team, pay, and invite your teammates.
+					Create a Pro organization, pay, and invite your teammates.
 				</SheetDescription>
 
 				{screen.kind !== "invite" && (
@@ -1170,7 +1170,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 						) : null}
 						{!wizard.ready && screen.kind !== "name" ? (
 							<div role="status" className="text-ui-sm text-text-tertiary">
-								Checking for a team setup to finish…
+								Checking for an organization setup to finish…
 							</div>
 						) : (
 						<PurchasePanel
@@ -1304,10 +1304,10 @@ function PurchasePanel({
 			return (
 				<div className="space-y-3">
 					<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-						We found a payment for a team that isn&apos;t set up yet. Confirm who is
+						We found a payment for an organization that isn&apos;t set up yet. Confirm who is
 						paying to finish setting it up.
 						{screen.recovered.billing === null &&
-							" The tax ID from checkout didn't reach us — add it in the team's billing settings once it is set up."}
+							" The tax ID from checkout didn't reach us — add it in the organization's billing settings once it is set up."}
 					</p>
 					{!screen.recovered.org && <TeamUrlField form={form} slug={slug} />}
 					<PayerDeclarationForm
@@ -1448,7 +1448,7 @@ function NamePanel({
 			}}
 			className="flex flex-col gap-4"
 		>
-			<Field label="Team name" required error={form.formState.errors.name?.message}>
+			<Field label="Organization name" required error={form.formState.errors.name?.message}>
 				{(id) => (
 					<>
 						<Input
@@ -1600,7 +1600,7 @@ function RetryWithNewSlug({
 			}}
 		>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-				Your payment went through, but your team couldn&apos;t be created at that URL — the
+				Your payment went through, but your organization couldn&apos;t be created at that URL — the
 				reason is below. Choose a different URL to finish setting up.
 			</p>
 			<TeamUrlField form={form} slug={slug} />
@@ -1620,7 +1620,7 @@ function TeamUrlField({ form, slug }: { form: CreateOrgForm; slug: string }) {
 	return (
 		<div className="space-y-3">
 			<label htmlFor={inputId} className="block text-ui-md font-medium text-text-primary">
-				Team URL
+				Organization URL
 			</label>
 			<div className="flex h-9 items-center overflow-hidden rounded-sm border border-input bg-transparent focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
 				<span className="whitespace-nowrap pl-3 pr-0.5 font-mono text-ui-sm text-text-tertiary">
@@ -1673,13 +1673,13 @@ function ConfirmCloseUnfinished({
 	return (
 		<div className="space-y-3">
 			<p className="text-ui-md font-medium text-text-primary">
-				Close before your team is set up?
+				Close before your organization is set up?
 			</p>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
 				{running
 					? "Your payment went through and setup is still running — closing this panel does not stop it. "
-					: "Your payment went through and is kept for this team. "}
-				To finish later, open Create a team again — it picks up at the step that has not
+					: "Your payment went through and is kept for this organization. "}
+				To finish later, open Create an organization again — it picks up at the step that has not
 				finished.{" "}
 				{inPageOnly
 					? "This browser isn't letting the page keep a copy, so after a reload or in another tab it will ask you again who is paying."
@@ -1730,8 +1730,8 @@ function RetrySetup({
 		<div className="space-y-3">
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
 				{failed
-					? "Your payment went through, but we couldn't finish setting up the team. Retry to complete setup."
-					: "Your payment went through — setting up your team now."}
+					? "Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup."
+					: "Your payment went through — setting up your organization now."}
 			</p>
 			<Button className="w-full" disabled={busy} onClick={onRetry}>
 				{busy ? "Finishing…" : "Complete setup"}
