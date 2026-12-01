@@ -35,8 +35,11 @@ const COMMENT_BODY_MAX = 65_536;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
 
-/** A comment key: what the marker is built from. */
-const KEY_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
+/**
+ * The comment keys this host keeps, a closed set: the key is written into an HTML comment, so it is
+ * never taken from anywhere but this list.
+ */
+const COMMENT_KEYS: ReadonlySet<string> = new Set(["plan-summary"]);
 
 /** A GitHub comment id. */
 const COMMENT_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
@@ -114,7 +117,7 @@ export function githubCommentHost(
 
 	return {
 		async upsertComment(input: UpsertCommentInput): Promise<GitProviderResult<CommentRef>> {
-			if (!KEY_PATTERN.test(input.key)) return gitFailure("unsupported", "the comment key is not a plain name");
+			if (!COMMENT_KEYS.has(input.key)) return gitFailure("unsupported", "the comment key is not one this host keeps");
 			if (!Number.isInteger(input.changeRequestNumber) || input.changeRequestNumber <= 0) {
 				return gitFailure("not_found", "the pull request number is not a GitHub number");
 			}
