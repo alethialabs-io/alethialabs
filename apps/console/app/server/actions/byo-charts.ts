@@ -22,6 +22,7 @@ import { refuseProjectOfAnotherOrg } from "@/lib/projects/refuse-other-org";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { authorize } from "@/lib/authz/guard";
 import { type Tx, withActorScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { lockProjectPreviewNamespaces } from "@/lib/projects/preview-namespace-lock";
 import {
 	type ChartWorkloadKind,
@@ -148,6 +149,7 @@ export async function attachByoChart(
 	const values: AddOnValues = parsed.values ?? {};
 
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, parsed.projectId, "edit");
 		// The preview- and placement-namespace checks and the write share one transaction under the
 		// project's lock, so a concurrent preview-prefix save (#6494) or namespace-placement create
 		// (#6575, lib/projects/placement-namespace-claim.ts) cannot slip a conflicting row in between.
@@ -277,6 +279,7 @@ export async function detachByoChart(input: {
 	const actor = await authorize("edit", { type: "project", id: input.projectId });
 	const envId = await resolveActiveEnvironmentId(input.projectId, input.environmentId);
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, input.projectId, "edit");
 		await tx
 			.delete(projectAddons)
 			.where(
@@ -320,6 +323,7 @@ async function updateChartWorkloadOverlay(
 	assertByoHelmEnabled();
 	const actor = await authorize("edit", { type: "project", id: projectId });
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, projectId, "edit");
 		const [row] = await tx
 			.update(projectChartWorkloads)
 			.set({ ...patch, updated_at: new Date() })
@@ -384,6 +388,7 @@ export async function setChartWorkloadBindings(input: {
 	});
 	const bindings = chartWorkloadBindingsSchema.parse(input.bindings);
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, input.projectId, "edit");
 		const [row] = await tx
 			.select({
 				rendered: projectChartWorkloads.rendered,

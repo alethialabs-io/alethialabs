@@ -20,6 +20,13 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+
+// The management-mode gate is not this file's subject (tests/lib/management-mode/ drives it): every
+// project here is UI-managed, so the gate lets each write through.
+vi.mock("@/lib/management-mode/gate", () => ({
+	assertComponentWritable: vi.fn(async () => {}),
+	guardComponentWrite: vi.fn(async () => {}),
+}));
 import type { Action, Resource } from "@/lib/authz/registry";
 import type { Actor, ResourceRef } from "@/lib/authz/types";
 
