@@ -66,7 +66,7 @@ beforeEach(() => {
 
 describe("ProviderSheet — a refused save", () => {
 	it("cannot save an edit that changes nothing", () => {
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage />);
 		expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 	});
 
@@ -77,7 +77,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -107,7 +107,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -121,7 +121,7 @@ describe("ProviderSheet — a refused save", () => {
 		updateSsoProvider.mockResolvedValue({ ok: true, data: { updated: true } });
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));

@@ -9,6 +9,11 @@
 // body. Every other operation names a provider, and the organization is the one that owns that
 // provider's row. The port answers a refusal as a value; the guard answers it as a 403.
 //
+// Registering, editing and deleting a provider are performed by the port itself
+// (./provider-writes.ts), not through the plugin's endpoints, which sit behind its session
+// middleware and so cannot serve a CLI token (#8317). The console's auth route answers those three
+// endpoints 410; the guard still covers them, so nothing reaches them ungated either way.
+//
 // The guard's path list is DERIVED from the plugin as mounted (`ssoAdministrationPaths`): every
 // endpoint that does not only read, minus the sign-in and sign-out flows. A new administration
 // endpoint in a later plugin version is therefore guarded the day it appears, and one this module
@@ -27,6 +32,7 @@ import type { Entitlements } from "@/lib/authz/types";
 import type { ScopeQueryRunner } from "../scope";
 import type { EnterpriseAuthPlugin } from "../sso-provisioning";
 import { runConnectionTest, type StoredSsoProvider } from "./connection-test";
+import { deleteProvider, registerProvider, type SsoWriteDb, updateProvider } from "./provider-writes";
 
 /** The entitlement every operation of the port requires. */
 export const SSO_CAPABILITY = "sso";
@@ -45,8 +51,8 @@ export const SSO_ENTITLEMENT_GUARD_PLUGIN_ID = "alethia-sso-entitlement-guard";
 
 /** What the port and the guard need from the enterprise module. */
 export interface SsoPortDeps {
-  /** A tagged-SQL runner over the service connection. */
-  db: ScopeQueryRunner;
+  /** The service connection: tagged SQL, and transactions for the provider writes. */
+  db: SsoWriteDb;
   /** The entitlements an organization holds: the instance licence when it grants, else its plan. */
   resolveEntitlements: (orgId: string) => Promise<Entitlements>;
 }
@@ -64,8 +70,16 @@ export interface SsoRoute {
 }
 
 /**
- * The endpoint behind each port operation. `test` reaches no endpoint: the port performs it
- * itself. Typed over every operation, so a new operation does not compile until it is given one.
+ * The operations the port performs by writing the rows itself (./provider-writes.ts) rather than
+ * through the plugin's endpoint. Their endpoints are retired by the console's auth route; the
+ * routes below still name them, so the guard in front of the plugin decides them the same way.
+ */
+export const SSO_WRITE_OPERATIONS = ["register", "update", "delete"] as const satisfies readonly SsoPortOperation[];
+
+/**
+ * The endpoint behind each port operation — for the provider writes, the plugin endpoint they
+ * replace. `test` reaches no endpoint: the port performs it itself. Typed over every operation, so a
+ * new operation does not compile until it is given one.
  */
 export const SSO_OPERATION_ROUTES: { readonly [K in SsoPortOperation]: SsoRoute | null } = {
   register: { path: "/sso/register", target: "organization" },
@@ -189,13 +203,6 @@ function ok<T>(value: T): PortResult<T> {
   return { ok: true, value };
 }
 
-/** A body for the endpoint: `fields` with the members that are undefined left out. */
-function body(fields: { [field: string]: unknown }): SsoConfigFields {
-  const out: { [field: string]: unknown } = {};
-  for (const [key, value] of Object.entries(fields)) if (value !== undefined) out[key] = value;
-  return out;
-}
-
 /** The route of an operation that is performed through an endpoint. */
 function routeOf(operation: Exclude<SsoPortOperation, "test">): SsoRoute {
   const route = SSO_OPERATION_ROUTES[operation];
@@ -226,38 +233,34 @@ async function performed<T>(
  * @param deps the database and the entitlement resolver of the enterprise module
  */
 export function ssoPort(deps: SsoPortDeps): SsoPort {
+  /**
+   * The refusal for a write to the provider `providerId` that `organizationId` believes it owns:
+   * not-found for a provider no row has, the entitlement of the provider's ACTUAL owner, and
+   * not-found again for a provider another organization owns.
+   */
+  const ownedRefusal = async (providerId: string, organizationId: string): Promise<PortRefusal | null> => {
+    const provider = await storedProvider(deps.db, providerId);
+    if (provider === null) return refusal("not-found");
+    const refused = await entitlementRefusal(deps, provider.organizationId);
+    if (refused) return refused;
+    return provider.organizationId === organizationId ? null : refusal("not-found");
+  };
   return {
-    register: (input, ctx) =>
-      performed(
-        deps,
-        "register",
-        body({
-          organizationId: input.organizationId,
-          providerId: input.providerId,
-          issuer: input.issuer,
-          domain: input.domain,
-          oidcConfig: input.oidcConfig,
-          samlConfig: input.samlConfig,
-        }),
-        ctx.transport,
-        () => ({ registered: true as const }),
-      ),
-    update: (input, ctx) =>
-      performed(
-        deps,
-        "update",
-        body({
-          providerId: input.providerId,
-          domain: input.domain,
-          issuer: input.issuer,
-          oidcConfig: input.oidcConfig,
-          samlConfig: input.samlConfig,
-        }),
-        ctx.transport,
-        () => ({ updated: true as const }),
-      ),
-    delete: (input, ctx) =>
-      performed(deps, "delete", { providerId: input.providerId }, ctx.transport, () => ({ deleted: true as const })),
+    register: async (input, ctx) => {
+      const refused = await entitlementRefusal(deps, input.organizationId);
+      if (refused) return { ok: false, refusal: refused };
+      return registerProvider(deps.db, input, ctx, SSO_DOMAIN_TOKEN_PREFIX);
+    },
+    update: async (input) => {
+      const refused = await ownedRefusal(input.providerId, input.organizationId);
+      if (refused) return { ok: false, refusal: refused };
+      return updateProvider(deps.db, input);
+    },
+    delete: async (input) => {
+      const refused = await ownedRefusal(input.providerId, input.organizationId);
+      if (refused) return { ok: false, refusal: refused };
+      return deleteProvider(deps.db, input);
+    },
     requestDomainVerification: (input, ctx) =>
       performed(deps, "requestDomainVerification", { providerId: input.providerId }, ctx.transport, (answer) => {
         const token = stringField(answer, "domainVerificationToken");

@@ -4,6 +4,7 @@
 import { z } from "zod";
 import {
 	badRequest,
+	conflict,
 	forbidden,
 	notFound,
 	type OpenApiOperation,
@@ -30,6 +31,7 @@ import {
 	cliRoleResponse,
 	cliRolesResponse,
 	cliSigningKeysResponse,
+	cliSsoProviderCreatedResponse,
 	cliSsoProviderResponse,
 	cliSsoProvidersResponse,
 	cliTeamMemberResponse,
@@ -44,10 +46,12 @@ import {
 	assignBody,
 	createGrantBody,
 	createRoleBody,
+	createSsoProviderBody,
 	createTeamBody,
 	createTokenSchema,
 	inviteBody,
 	updateRoleBody,
+	updateSsoProviderBody,
 } from "@/lib/validations/cli-request-bodies";
 
 /**
@@ -384,7 +388,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "listSsoProviders",
 		tag: "Access",
 		summary: "List SSO identity providers",
-		description: "Read-only. A build without the enterprise SSO plugin has none.",
+		description: "A build without the enterprise SSO plugin has none.",
 		permission: { action: "view", resource: "org" },
 		responses: [ok(cliSsoProvidersResponse, "The organization's SSO providers."), serverError],
 	},
@@ -397,6 +401,49 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "view", resource: "org" },
 		pathParameters: { id: "The SSO provider id." },
 		responses: [ok(cliSsoProviderResponse, "The SSO provider."), notFound, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/sso",
+		operationId: "createSsoProvider",
+		tag: "Access",
+		summary: "Register an SSO identity provider",
+		description:
+			"The same write the console's SSO settings make. The caller must be an active owner or admin, the organization must hold the Enterprise SSO entitlement (403 otherwise), and the configuration must pass the identity provider's own checks: an OIDC issuer's discovery document is read and validated, and a SAML provider needs a sign-on URL, a signing certificate and an IdP entity id (400 otherwise). A taken or reserved provider id, or an organization at its provider limit, is answered with 409. The provider starts unverified: publish the returned DNS TXT record and verify the domain in the console before anyone can sign in through it. The client secret and the certificate are never returned.",
+		permission: { action: "manage_members", resource: "member" },
+		body: createSsoProviderBody,
+		responses: [
+			ok(cliSsoProviderCreatedResponse, "Registered; the domain is not verified yet.", 201),
+			badRequest,
+			forbidden,
+			conflict,
+			serverError,
+		],
+	},
+	{
+		method: "patch",
+		path: "/api/cli/sso/{id}",
+		operationId: "updateSsoProvider",
+		tag: "Access",
+		summary: "Change an SSO identity provider",
+		description:
+			"The same write the console's SSO settings make. Only the fields sent change; an omitted secret keeps its stored value, and a claim mapping sent replaces the stored one. A changed domain must be verified again. Changing who the provider's identities are (the issuer, the OIDC client id, the SAML IdP entity id or sign-on URL) is answered with 409 while any account signs in through it. A provider of another organization is answered with 404.",
+		permission: { action: "manage_members", resource: "member" },
+		pathParameters: { id: "The SSO provider id." },
+		body: updateSsoProviderBody,
+		responses: [ok(cliSsoProviderResponse, "The provider as saved."), badRequest, forbidden, notFound, conflict, serverError],
+	},
+	{
+		method: "delete",
+		path: "/api/cli/sso/{id}",
+		operationId: "deleteSsoProvider",
+		tag: "Access",
+		summary: "Remove an SSO identity provider",
+		description:
+			"The same write the console's SSO settings make. The provider and the sign-in accounts linked through it are removed; people who signed in through it can no longer do so. A provider of another organization is answered with 404.",
+		permission: { action: "manage_members", resource: "member" },
+		pathParameters: { id: "The SSO provider id." },
+		responses: [ok(cliOkResponse, "Removed."), forbidden, notFound, serverError],
 	},
 	{
 		method: "get",

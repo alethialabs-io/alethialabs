@@ -212,6 +212,83 @@ export const updateComponentBody = z
 /** Body of POST /api/cli/orgs/:id/teams — create a team. */
 export const createTeamBody = z.object({ name: z.string().min(1) });
 
+/** The fields both SSO provider bodies share, each optional here; the create body requires its own. */
+const ssoProviderFields = {
+	/** The email domain the provider is authoritative for. */
+	domain: z.string().trim().min(1).max(253),
+	/** OIDC: the issuer URL its discovery document is read from. SAML: the issuer (by default also the IdP entity id). */
+	issuer: z.string().trim().min(1).max(2048),
+	/** OIDC client id. */
+	client_id: z.string().trim().min(1).max(512),
+	/** OIDC client secret. Never returned by any route. */
+	client_secret: z.string().trim().min(1).max(4096),
+	/** SAML sign-on URL. */
+	entry_point: z.string().trim().min(1).max(2048),
+	/** SAML signing certificate (PEM or bare base64). */
+	cert: z.string().trim().min(1).max(20_000),
+	/** SAML IdP entity id. Defaults to the issuer on create. */
+	idp_entity_id: z.string().trim().min(1).max(2048),
+	/** The IdP claim that carries the email (the protocol's default when absent). */
+	mapping_email: z.string().trim().min(1).max(256),
+	/** The IdP claim that carries the name (the protocol's default when absent). */
+	mapping_name: z.string().trim().min(1).max(256),
+};
+
+/**
+ * Body of POST /api/cli/sso — register an identity provider for the active organization. OIDC needs
+ * `client_id` and `client_secret`; SAML needs `entry_point` and `cert`. A field of the other protocol
+ * is refused rather than ignored.
+ */
+export const createSsoProviderBody = z
+	.object({
+		type: z.enum(["oidc", "saml"]),
+		provider_id: z
+			.string()
+			.trim()
+			.min(1)
+			.max(64)
+			.regex(/^[a-z0-9-]+$/, "Lowercase letters, numbers and dashes only"),
+		domain: ssoProviderFields.domain,
+		issuer: ssoProviderFields.issuer,
+		client_id: ssoProviderFields.client_id.optional(),
+		client_secret: ssoProviderFields.client_secret.optional(),
+		entry_point: ssoProviderFields.entry_point.optional(),
+		cert: ssoProviderFields.cert.optional(),
+		idp_entity_id: ssoProviderFields.idp_entity_id.optional(),
+		mapping_email: ssoProviderFields.mapping_email.optional(),
+		mapping_name: ssoProviderFields.mapping_name.optional(),
+	})
+	.superRefine((body, ctx) => {
+		const own = body.type === "oidc" ? (["client_id", "client_secret"] as const) : (["entry_point", "cert"] as const);
+		const other =
+			body.type === "oidc" ? (["entry_point", "cert", "idp_entity_id"] as const) : (["client_id", "client_secret"] as const);
+		for (const field of own) {
+			if (body[field] === undefined) ctx.addIssue({ code: "custom", path: [field], message: `${field} is required for ${body.type}` });
+		}
+		for (const field of other) {
+			if (body[field] !== undefined) ctx.addIssue({ code: "custom", path: [field], message: `${field} does not apply to ${body.type}` });
+		}
+	});
+
+/**
+ * Body of PATCH /api/cli/sso/:id — change an identity provider. Every field is optional and an
+ * omitted one keeps its stored value, a secret included. A field of the other protocol is refused by
+ * the write path.
+ */
+export const updateSsoProviderBody = z
+	.object({
+		domain: ssoProviderFields.domain.optional(),
+		issuer: ssoProviderFields.issuer.optional(),
+		client_id: ssoProviderFields.client_id.optional(),
+		client_secret: ssoProviderFields.client_secret.optional(),
+		entry_point: ssoProviderFields.entry_point.optional(),
+		cert: ssoProviderFields.cert.optional(),
+		idp_entity_id: ssoProviderFields.idp_entity_id.optional(),
+		mapping_email: ssoProviderFields.mapping_email.optional(),
+		mapping_name: ssoProviderFields.mapping_name.optional(),
+	})
+	.strict();
+
 /** Body of POST /api/cli/orgs/:id/teams/:teamId/members — put one person on the team, by USER id
  * (the `user_id` of `alethia members list`, not the member id). */
 export const addTeamMemberBody = z.object({ user_id: z.uuid() });
