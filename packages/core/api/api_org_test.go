@@ -6,6 +6,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
@@ -190,6 +191,77 @@ func TestDeleteTeam_Success(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 	}))
 	if err := client.DeleteTeam("o1", "t9"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// --- Team members ---
+
+func TestListTeamMembers_Success(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.Method != "GET" || r.URL.Path != "/api/cli/orgs/o1/teams/t1/members" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"members": []map[string]any{{"user_id": "u1", "email": "ada@example.com", "name": nil}},
+		})
+	}))
+	members, err := client.ListTeamMembers("o1", "t1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(members) != 1 || members[0].UserID != "u1" || members[0].Name != "" {
+		t.Errorf("unexpected members: %+v", members)
+	}
+}
+
+func TestAddTeamMember_SendsTheUserIdAndReadsAdded(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.Method != "POST" || r.URL.Path != "/api/cli/orgs/o1/teams/t1/members" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["user_id"] != "u1" || len(body) != 1 {
+			t.Errorf("unexpected body: %+v", body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{
+			"member": map[string]any{"user_id": "u1", "email": "ada@example.com", "name": "Ada"},
+			"added":  true,
+		})
+	}))
+	member, added, err := client.AddTeamMember("o1", "t1", "u1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !added || member == nil || member.Email != "ada@example.com" {
+		t.Errorf("unexpected result: %+v added=%v", member, added)
+	}
+}
+
+func TestAddTeamMember_Refused(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Only an active member of the organization can be added to a team."})
+	}))
+	if _, _, err := client.AddTeamMember("o1", "t1", "u1"); err == nil ||
+		!strings.Contains(err.Error(), "active member") {
+		t.Fatalf("err = %v, want the route's sentence", err)
+	}
+}
+
+func TestRemoveTeamMember_Success(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		if r.Method != "DELETE" || r.URL.Path != "/api/cli/orgs/o1/teams/t1/members/u1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	}))
+	if err := client.RemoveTeamMember("o1", "t1", "u1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

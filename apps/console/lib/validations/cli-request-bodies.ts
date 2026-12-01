@@ -212,6 +212,10 @@ export const updateComponentBody = z
 /** Body of POST /api/cli/orgs/:id/teams — create a team. */
 export const createTeamBody = z.object({ name: z.string().min(1) });
 
+/** Body of POST /api/cli/orgs/:id/teams/:teamId/members — put one person on the team, by USER id
+ * (the `user_id` of `alethia members list`, not the member id). */
+export const addTeamMemberBody = z.object({ user_id: z.uuid() });
+
 /** Body of POST /api/cli/orgs/:id/members — invite a user by email. */
 export const inviteBody = z.object({
 	email: z.string().email(),

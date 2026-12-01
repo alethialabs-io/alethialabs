@@ -20,7 +20,8 @@ Every command here also accepts the global `--org <id>`,
 
 <Callout type="info">
 Nothing on this page asks you to copy an id out of a previous command. `members remove` takes
-`--email`, `teams delete` takes `--name`, and both offer a picker when you name nothing — so
+`--email`, `teams delete` takes `--name`, `teams members` takes `--team` and `--email`, and each
+offers a picker when you name nothing — so
 `--no-input` always has a flag to reach for, and a terminal never needs one.
 </Callout>
 
@@ -207,6 +208,66 @@ confirms: you type the team's name. `--yes` skips the prompt and is required wit
 without it the command exits `9` and deletes nothing. `--dry-run` names the team that would be
 deleted and deletes nothing.
 
+## `alethia teams members list`
+
+List the people on a team: user id, email, and name. Name the team with `--team`, or pick it from
+the org's teams.
+
+```bash
+alethia teams members list --team platform
+alethia teams members list --team platform -o json
+```
+
+{/* fieldspec: alethia teams members list */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Team | Which team's members to show; its name | `--team` | — |
+
+## `alethia teams members add`
+
+Add a member of the organization to a team. They get what the team's grants give. Name the team
+with `--team` and the person with `--email`; with either missing, the form asks — the team first,
+then the member, offering only the active members who are not on the team yet.
+
+```bash
+alethia teams members add --team platform --email teammate@example.com
+alethia teams members add
+```
+
+{/* fieldspec: alethia teams members add */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Team | Which team to add them to; its name | `--team` | — |
+| Member | Who to add, from the organization's active members; name them by email rather than copying a user id | `[user_id]` | `--email` |
+
+This is the same change the console's team settings make, under the same rules: you need to be an
+organization owner or admin, and only an active member can be added. A refusal is printed in the
+control plane's own words. Adding someone already on the team changes nothing: the result's `action` is
+`unchanged`. `--dry-run` names who would be added and sends nothing.
+
+## `alethia teams members remove`
+
+Remove someone from a team. They stay in the organization with their role, and lose what the
+team's grants gave them.
+
+```bash
+alethia teams members remove --team platform --email teammate@example.com --yes
+alethia teams members remove
+```
+
+{/* fieldspec: alethia teams members remove */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Team | Which team to remove them from; its name | `--team` | — |
+| Member | Who to remove, from the people on the team; name them by email rather than copying a user id | `[user_id]` | `--email` |
+
+It confirms first: you type the person's email. `--yes` skips the prompt and is required with
+`--no-input`; without it the command exits `9` and removes nobody. `--dry-run` names who would be
+removed and removes nobody.
+
 ## Flags
 
 | Flag | Where | Description |
@@ -215,5 +276,7 @@ deleted and deletes nothing.
 | `--role <role>` | `members add` | Role for the invited member. Default `member`. |
 | `--email <email>` | `members remove` | Name the member by address instead of a member id. |
 | `--name <name>` | `teams delete` | Name the team instead of a team id. |
-| `-y, --yes` | `members remove`, `teams delete` | Skip the confirmation prompt. Required with `--no-input`. |
-| `--dry-run` | `members add`, `members remove`, `teams create`, `teams delete` | Check the input and print what would be sent, without sending it. |
+| `--team <name>` | `teams members list`, `teams members add`, `teams members remove` | Name the team the command acts on. |
+| `--email <email>` | `teams members add`, `teams members remove` | Name the person by address instead of a user id. |
+| `-y, --yes` | `members remove`, `teams delete`, `teams members remove` | Skip the confirmation prompt. Required with `--no-input`. |
+| `--dry-run` | `members add`, `members remove`, `teams create`, `teams delete`, `teams members add`, `teams members remove` | Check the input and print what would be sent, without sending it. |

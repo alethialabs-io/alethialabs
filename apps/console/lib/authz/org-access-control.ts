@@ -66,6 +66,34 @@ export function membershipMayManageTeams(storedRole: string, action: TeamAction)
 	});
 }
 
+/** A change to a team's roster: putting a member on it, or taking one off. */
+export type TeamRosterChange = "add" | "remove";
+
+/**
+ * The organization plugin's own permission for each roster change: its add-team-member endpoint
+ * asks `member: ["update"]` and its remove-team-member endpoint `member: ["delete"]` (better-auth
+ * 1.7 `routes/crud-team.mjs`). Kept as the plugin's pair so a role table that ever splits them
+ * answers the console and the CLI the same way the plugin would have.
+ */
+const ROSTER_PERMISSION = {
+	add: "update",
+	remove: "delete",
+} as const satisfies { readonly [C in TeamRosterChange]: (typeof statement.member)[number] };
+
+/**
+ * Whether a stored membership role may make `change` to a team's roster, decided as
+ * {@link membershipMayManageTeams} decides team actions: split on commas, untrimmed, any defined
+ * role that authorizes the plugin's permission for the change. Owners and admins may; operators and
+ * viewers may not.
+ */
+export function membershipMayChangeTeamRoster(storedRole: string, change: TeamRosterChange): boolean {
+	const permission = ROSTER_PERMISSION[change];
+	return storedRole.split(",").some((part) => {
+		const role = toOrgRole(part);
+		return role !== null && orgRoles[role].authorize({ member: [permission] }).success;
+	});
+}
+
 /** Narrows a free-form string to an OrgRole (no unsafe cast). */
 export function toOrgRole(value: string): OrgRole | null {
 	switch (value) {

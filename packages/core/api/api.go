@@ -1302,6 +1302,14 @@ type Team struct {
 	MemberCount int    `json:"member_count"`
 }
 
+// TeamMember is one person on a team. UserID is the USER id (what a grant's principal and the team
+// roster routes take), not a member id. Name is empty when the person has none.
+type TeamMember struct {
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+	Name   string `json:"name"`
+}
+
 // Whoami resolves the authenticated user and active org context.
 func (c *Client) Whoami() (*WhoAmI, error) {
 	endpoint := fmt.Sprintf("%s/cli/whoami", c.baseURL)
@@ -1388,6 +1396,45 @@ func (c *Client) DeleteTeam(orgID, teamID string) error {
 	endpoint := fmt.Sprintf("%s/cli/orgs/%s/teams/%s", c.baseURL, url.PathEscape(orgID), url.PathEscape(teamID))
 	if err := c.doDelete(endpoint); err != nil {
 		return fmt.Errorf("failed to delete team: %w", err)
+	}
+	return nil
+}
+
+// teamMembersEndpoint is the roster collection of one team.
+func (c *Client) teamMembersEndpoint(orgID, teamID string) string {
+	return fmt.Sprintf("%s/cli/orgs/%s/teams/%s/members", c.baseURL, url.PathEscape(orgID), url.PathEscape(teamID))
+}
+
+// ListTeamMembers returns the people on one team of the organization.
+func (c *Client) ListTeamMembers(orgID, teamID string) ([]TeamMember, error) {
+	var successResp struct {
+		Members []TeamMember `json:"members"`
+	}
+	if err := c.doGet(c.teamMembersEndpoint(orgID, teamID), &successResp); err != nil {
+		return nil, fmt.Errorf("failed to list team members: %w", err)
+	}
+	return successResp.Members, nil
+}
+
+// AddTeamMember puts one organization member (by user id) on a team. added is false when they were
+// already on it, in which case nothing changed.
+func (c *Client) AddTeamMember(orgID, teamID, userID string) (member *TeamMember, added bool, err error) {
+	payload := map[string]string{"user_id": userID}
+	var successResp struct {
+		Member *TeamMember `json:"member"`
+		Added  bool        `json:"added"`
+	}
+	if err := c.doPost(c.teamMembersEndpoint(orgID, teamID), payload, &successResp); err != nil {
+		return nil, false, fmt.Errorf("failed to add team member: %w", err)
+	}
+	return successResp.Member, successResp.Added, nil
+}
+
+// RemoveTeamMember takes one person (by user id) off a team. Their organization membership stays.
+func (c *Client) RemoveTeamMember(orgID, teamID, userID string) error {
+	endpoint := c.teamMembersEndpoint(orgID, teamID) + "/" + url.PathEscape(userID)
+	if err := c.doDelete(endpoint); err != nil {
+		return fmt.Errorf("failed to remove team member: %w", err)
 	}
 	return nil
 }
