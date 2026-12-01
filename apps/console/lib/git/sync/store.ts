@@ -10,21 +10,25 @@
 // same repository row. The WRITES of the sync are not here: they run as the loop's actor, through
 // the management-mode gate (writes.ts).
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
+	applyApprovals,
 	gitInstallationRepos,
 	gitInstallations,
 	gitPrPlans,
 	gitPullRequests,
+	type Job,
 	jobs,
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
+import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { findManagedProject, type ManagedProject } from "@/lib/git/pr-loop/store";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import type { ReviewedPlanFacts } from "./conditions";
+import { syncDeployStoredKey, syncJobKey, syncPlanStoredKey } from "./keys";
 
 /** A merged pull request of a git-managed project, with everything the sync acts on. */
 export interface MergedPullRequest {
@@ -192,4 +196,165 @@ export async function pullRequestOfLastSync(projectId: string): Promise<string |
 		.where(and(eq(projects.id, projectId), eq(projects.management_mode, "git")))
 		.limit(1);
 	return row?.pullRequestId ?? null;
+}
+
+/** A decided (or pending) deploy approval, with the facts that say whether a sync asked for it. */
+export interface SyncApprovalFacts {
+	approvalId: string;
+	status: ApplyApproval["status"];
+	operation: ApplyApproval["operation"];
+	projectId: string;
+	environmentId: string;
+	planJobId: string;
+	requesterUserId: string;
+	requesterCredential: ApplyApproval["requester_credential"];
+	consumed: boolean;
+	/** The plan job's `idempotency_key` and owner: how a sync's own fallback PLAN is recognised. */
+	planJobKey: string | null;
+	planJobUserId: string | null;
+}
+
+/** Approval `approvalId` with its plan job's key and owner, or null when it is gone. */
+export async function loadSyncApproval(approvalId: string): Promise<SyncApprovalFacts | null> {
+	const [row] = await getServiceDb()
+		.select({
+			approvalId: applyApprovals.id,
+			status: applyApprovals.status,
+			operation: applyApprovals.operation,
+			projectId: applyApprovals.project_id,
+			environmentId: applyApprovals.environment_id,
+			planJobId: applyApprovals.plan_job_id,
+			requesterUserId: applyApprovals.requester_user_id,
+			requesterCredential: applyApprovals.requester_credential,
+			consumedAt: applyApprovals.consumed_at,
+			planJobKey: jobs.idempotency_key,
+			planJobUserId: jobs.user_id,
+		})
+		.from(applyApprovals)
+		.leftJoin(jobs, eq(jobs.id, applyApprovals.plan_job_id))
+		.where(eq(applyApprovals.id, approvalId))
+		.limit(1);
+	if (!row) return null;
+	const { consumedAt, ...facts } = row;
+	return { ...facts, consumed: consumedAt !== null || row.status === "consumed" };
+}
+
+/**
+ * The `design_file_result` metadata of the DESIGN_FILE job that synced pull request `pullRequestId`'s
+ * merge commit `mergeSha` into project `projectId`, or null when there is no such job.
+ */
+export async function syncDesignFileMetadata(pullRequestId: string, mergeSha: string, projectId: string): Promise<unknown> {
+	const [row] = await getServiceDb()
+		.select({ metadata: jobs.execution_metadata })
+		.from(jobs)
+		.where(
+			and(
+				eq(jobs.project_id, projectId),
+				eq(jobs.job_type, "DESIGN_FILE"),
+				eq(jobs.idempotency_key, syncJobKey(pullRequestId, mergeSha)),
+			),
+		)
+		.limit(1);
+	return row?.metadata ?? null;
+}
+
+/** A job the sync queued for one environment: its id and where it stands. */
+export interface SyncJobState {
+	id: string;
+	status: Job["status"];
+}
+
+/** An approval the sync's actor requested for one environment's deploy. */
+export interface SyncApprovalState {
+	status: ApplyApproval["status"];
+	consumed: boolean;
+	/** True when a person decided it in a console session (not the merger, through the merge). */
+	decidedInConsole: boolean;
+}
+
+/** What one environment's deploy after a merge stands at, read from the jobs and approvals. */
+export interface SyncEnvironmentState {
+	/** The fallback PLAN of the synced design, when one was queued. */
+	plan: SyncJobState | null;
+	/** The DEPLOY after the merge (either road), when one was queued. */
+	deploy: SyncJobState | null;
+	/** The newest approval of the fallback plan when there is one, else of the reviewed plan. */
+	approval: SyncApprovalState | null;
+}
+
+/**
+ * The state of each of `environmentIds` after merge commit `mergeSha` of project `projectId`: the jobs
+ * the sync's actor `actorUserId` queued under the merge's approval keys, and the newest deploy approval
+ * that actor requested for the fallback plan (or, without one, for `reviewedPlanJobIds`' plan).
+ */
+export async function syncEnvironmentStates(input: {
+	projectId: string;
+	actorUserId: string;
+	mergeSha: string;
+	environmentIds: readonly string[];
+	reviewedPlanJobIds: ReadonlyMap<string, string>;
+}): Promise<Map<string, SyncEnvironmentState>> {
+	const keyOwner = new Map<string, { environmentId: string; kind: "plan" | "deploy" }>();
+	for (const environmentId of input.environmentIds) {
+		keyOwner.set(syncPlanStoredKey(input.mergeSha, environmentId), { environmentId, kind: "plan" });
+		keyOwner.set(syncDeployStoredKey(input.mergeSha, environmentId), { environmentId, kind: "deploy" });
+	}
+	const states = new Map<string, SyncEnvironmentState>(
+		input.environmentIds.map((id) => [id, { plan: null, deploy: null, approval: null }]),
+	);
+	if (keyOwner.size === 0) return states;
+	const db = getServiceDb();
+	const jobRows = await db
+		.select({ id: jobs.id, status: jobs.status, key: jobs.idempotency_key })
+		.from(jobs)
+		.where(
+			and(
+				eq(jobs.project_id, input.projectId),
+				eq(jobs.user_id, input.actorUserId),
+				inArray(jobs.idempotency_key, [...keyOwner.keys()]),
+			),
+		);
+	for (const row of jobRows) {
+		const owner = row.key ? keyOwner.get(row.key) : undefined;
+		const state = owner ? states.get(owner.environmentId) : undefined;
+		if (!owner || !state) continue;
+		state[owner.kind] = { id: row.id, status: row.status };
+	}
+	// The plan each environment's approval was asked for: the fallback's when it ran, else the reviewed one.
+	const approvalPlan = new Map<string, string>();
+	for (const [environmentId, state] of states) {
+		const planJobId = state.plan?.id ?? input.reviewedPlanJobIds.get(environmentId);
+		if (planJobId) approvalPlan.set(planJobId, environmentId);
+	}
+	if (approvalPlan.size === 0) return states;
+	const approvalRows = await db
+		.select({
+			planJobId: applyApprovals.plan_job_id,
+			status: applyApprovals.status,
+			consumedAt: applyApprovals.consumed_at,
+			approverSessionId: applyApprovals.approver_session_id,
+		})
+		.from(applyApprovals)
+		.where(
+			and(
+				eq(applyApprovals.project_id, input.projectId),
+				eq(applyApprovals.operation, "deploy"),
+				eq(applyApprovals.requester_user_id, input.actorUserId),
+				eq(applyApprovals.requester_credential, "cli_session"),
+				inArray(applyApprovals.plan_job_id, [...approvalPlan.keys()]),
+			),
+		)
+		.orderBy(desc(applyApprovals.created_at));
+	for (const row of approvalRows) {
+		const environmentId = approvalPlan.get(row.planJobId);
+		const state = environmentId ? states.get(environmentId) : undefined;
+		// Newest first: the first row of each plan is its current request.
+		if (!state || state.approval) continue;
+		state.approval = {
+			status: row.status,
+			consumed: row.consumedAt !== null || row.status === "consumed",
+			decidedInConsole: row.approverSessionId !== null,
+		};
+	}
+	return states;
 }

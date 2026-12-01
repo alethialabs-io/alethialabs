@@ -50,5 +50,19 @@ export function syncApprovalKey(mergeSha: string, environmentId: string): string
  * {@link syncApprovalKey}`(mergeSha, environmentId)`: the same hash `approvalKeyScope` stores.
  */
 export function syncPlanStoredKey(mergeSha: string, environmentId: string): string {
-	return createHash("sha256").update(`plan\n${syncApprovalKey(mergeSha, environmentId)}`).digest("hex");
+	return syncStoredKey("plan", mergeSha, environmentId);
+}
+
+/**
+ * What `jobs.idempotency_key` holds for the DEPLOY `provisionProject` queued under
+ * {@link syncApprovalKey}`(mergeSha, environmentId)` — the merge-as-approval deploy and the deploy of
+ * an approved fallback request share it, so an environment gets at most one DEPLOY per merge commit.
+ */
+export function syncDeployStoredKey(mergeSha: string, environmentId: string): string {
+	return syncStoredKey("deploy", mergeSha, environmentId);
+}
+
+/** `approvalKeyScope`'s hash of {@link syncApprovalKey} for `operation`. */
+function syncStoredKey(operation: "plan" | "deploy", mergeSha: string, environmentId: string): string {
+	return createHash("sha256").update(`${operation}\n${syncApprovalKey(mergeSha, environmentId)}`).digest("hex");
 }
