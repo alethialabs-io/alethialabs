@@ -1,5 +1,13 @@
 # marketing
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies [8487ae5]
+  - @repo/legal@0.4.0
+  - @repo/brand@0.3.4
+
 ## 0.1.12
 
 ### Patch Changes
