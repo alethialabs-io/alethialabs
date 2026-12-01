@@ -44,8 +44,10 @@ import {
 	type PaidConversionRefusal,
 	paddleSandboxMarketOpen,
 	paidSalesOpen,
+	stripeTestModeSaleOpen,
 	TEST_MODE_MARKET_FLAG,
 } from "@/lib/billing/eligibility";
+import { directCardCheckoutStatus } from "@/lib/billing/provider/direct-card";
 
 /** A complete, coherent Paddle SANDBOX configuration (fake values of the right shapes). */
 const PADDLE_SANDBOX: Readonly<Record<string, string>> = {
@@ -240,6 +242,60 @@ describe("Stripe: the direct-sale cells, only while a live direct sale is config
 	});
 });
 
+describe("Stripe: a Stripe-direct TEST deployment opens the direct-sale cells without the flag", () => {
+	const stripe: PaidConversionContext = { ...BG_CONSUMER, provider: "stripe" };
+
+	it.each(["sk_test_example", "rk_test_example"])(
+		"%s with BILLING_PROVIDER=stripe opens exactly the cells a live direct sale opens",
+		async (key) => {
+			setEnv({ STRIPE_SECRET_KEY: key, BILLING_PROVIDER: "stripe" });
+			expect(stripeTestModeSaleOpen()).toBe(true);
+			expect(await verdict(stripe)).toBe("allowed");
+			expect(await verdict({ ...stripe, billingCountry: "DE" })).toBe("allowed");
+			// The direct-sale rule's refusals stand: no consumer outside the EU, no EU business that
+			// declared no VAT number outside Bulgaria. Only the flag opens those.
+			expect(await verdict({ ...stripe, billingCountry: "CH" })).toBe("market_closed");
+			expect(await verdict({ ...stripe, billingCountry: "US", billingState: "CA" })).toBe("market_closed");
+			const org: PaidConversionContext = { ...stripe, capacity: "organization" };
+			expect(await verdict(org)).toBe("allowed");
+			expect(await verdict({ ...org, billingCountry: "DE", vatIdGiven: false })).toBe("market_closed");
+		},
+	);
+
+	it("never with a live key, whatever the provider says", async () => {
+		setEnv({ STRIPE_SECRET_KEY: "sk_live_example", BILLING_PROVIDER: "stripe" });
+		expect(stripeTestModeSaleOpen()).toBe(false);
+		expect(await verdict(stripe)).toBe("market_closed");
+		setEnv({ STRIPE_SECRET_KEY: "rk_live_example", BILLING_PROVIDER: "stripe" });
+		expect(await verdict(stripe)).toBe("market_closed");
+	});
+
+	it("not without BILLING_PROVIDER=stripe: a test key alone is every developer's .env", async () => {
+		setEnv({ STRIPE_SECRET_KEY: "sk_test_example" });
+		expect(stripeTestModeSaleOpen()).toBe(false);
+		expect(await verdict(stripe)).toBe("market_closed");
+		setEnv({ STRIPE_SECRET_KEY: "sk_test_example", BILLING_PROVIDER: "paddle" });
+		expect(stripeTestModeSaleOpen()).toBe(false);
+		expect(await verdict(stripe)).toBe("market_closed");
+	});
+
+	it("still counts the thresholds", async () => {
+		setEnv({ STRIPE_SECRET_KEY: "sk_test_example", BILLING_PROVIDER: "stripe" });
+		crossed.value = [{ counter: { id: "eu_cross_border_no_vat_id" } }];
+		expect(await verdict(stripe)).toBe("threshold_reached");
+	});
+
+	// One reading of "a key that moves no money": the direct-card switch's test basis and this waiver.
+	it("agrees with the direct-card switch's test-mode basis about which keys are test keys", () => {
+		for (const key of ["sk_test_x", "rk_test_x", "sk_live_x", "rk_live_x", "pk_test_x", ""]) {
+			setEnv({ STRIPE_SECRET_KEY: key, BILLING_PROVIDER: "stripe" });
+			const status = directCardCheckoutStatus();
+			const testBasis = status.enabled && status.basis === "test_mode";
+			expect(stripeTestModeSaleOpen()).toBe(testBasis);
+		}
+	});
+});
+
 describe("the provider defaults to BILLING_PROVIDER", () => {
 	it("reads the sales provider when the context names none", async () => {
 		setEnv({ ...PADDLE_SANDBOX, BILLING_PROVIDER: "paddle" });
@@ -270,6 +326,9 @@ describe("paidSalesOpen agrees with the provider's market", () => {
 		["stripe, live key, not configured", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_live_x" }, false],
 		["stripe, direct sale configured", { ...STRIPE_DIRECT_LIVE, BILLING_PROVIDER: "stripe" }, true],
 		["stripe, test key + flag", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" }, true],
+		["stripe, test key, no flag", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x" }, true],
+		["stripe, restricted test key", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "rk_test_x" }, true],
+		["paddle, a Stripe test key", { BILLING_PROVIDER: "paddle", STRIPE_SECRET_KEY: "sk_test_x" }, false],
 		["stripe, paddle sandbox set", { ...PADDLE_SANDBOX, BILLING_PROVIDER: "stripe" }, false],
 	])("%s → %s", async (_label, env, open) => {
 		setEnv(env);

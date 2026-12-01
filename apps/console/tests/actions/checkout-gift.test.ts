@@ -11,6 +11,7 @@
 import { formatDate } from "@repo/format";
 import { planUnitAmountCents } from "@repo/plan-catalog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_CONSUMER_PERFORMANCE } from "@/lib/billing/immediate-start";
 
 const h = vi.hoisted(() => {
 	/** A drizzle-shaped chain: every call returns the chain; awaiting it yields `rows`. */
@@ -182,6 +183,7 @@ describe("Keep Pro on the Paddle rail", () => {
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(
 			ORDER,
 			expect.objectContaining({ productId: "pro", totalMinorUnits: amountMinor, periodDays: 30, renewsAutomatically: true }),
+			NO_CONSUMER_PERFORMANCE,
 		);
 		expect(h.attachPaddleTransaction).toHaveBeenCalledWith(ORDER_ID, "txn_keep", "pri_keep_copy");
 	});

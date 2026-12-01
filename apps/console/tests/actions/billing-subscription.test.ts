@@ -368,7 +368,14 @@ import {
 	unlinkedPendingOrgSetupCustomers,
 } from "@/lib/billing/pending-org-setup";
 import { countBillableSeats } from "@/lib/billing/seats";
-import { PaidOrderRefusedError, type PreparedOrder, preparePaidOrder, requireCustomerBillingAddress } from "@/lib/billing/paid-order";
+import {
+	PaidOrderRefusedError,
+	type PreparedOrder,
+	preparePaidOrder,
+	recordPaidOrder,
+	requireCustomerBillingAddress,
+} from "@/lib/billing/paid-order";
+import { IMMEDIATE_START_CONSENT, IMMEDIATE_START_REQUIRED_MESSAGE } from "@/lib/billing/immediate-start";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { canOrgInvite } from "@/lib/billing/collaboration";
 import {
@@ -644,7 +651,8 @@ describe("createCheckoutSession", () => {
 				orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 				stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-				await createCheckoutSession("pro" as never);
+				// A consumer cell needs the immediate-start consent (lib/billing/immediate-start.ts).
+				await createCheckoutSession("pro" as never, { immediateStart: IMMEDIATE_START_CONSENT });
 
 				const args = stripe.checkout.sessions.create.mock.calls[0][0];
 				expect(args.automatic_tax).toEqual({ enabled: true });
@@ -796,7 +804,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		const r = await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		const r = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
 
 		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("eur");
 		expect(r).toMatchObject({ currency: "eur" });
@@ -811,7 +819,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
 		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("usd");
 
 		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
@@ -2949,7 +2957,7 @@ describe("createCreditPackIntent", () => {
 			capacity: "consumer",
 			billingCountry: "BG",
 		});
-		await createCreditPackIntent("m");
+		await createCreditPackIntent("m", { immediateStart: IMMEDIATE_START_CONSENT });
 		expect(stripe.invoices.create.mock.calls[1][0]).toMatchObject({ automatic_tax: { enabled: true } });
 		expect(stripe.invoiceItems.create.mock.calls[1][0]).toMatchObject({ tax_behavior: "exclusive" });
 	});
@@ -6181,5 +6189,131 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			await expect(createCheckoutSession("pro")).rejects.toThrow(PURCHASE_STOPPED);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 		});
+	});
+});
+
+// ── A consumer's immediate-start consent (CRD art. 14(3), lib/billing/immediate-start.ts) ──────────
+// Every Stripe purchase action refuses a consumer order without the request and the acknowledgement,
+// BEFORE anything payable exists, and writes both on the order in the same action that mints.
+describe("a consumer's immediate-start consent", () => {
+	const CONSUMER: PreparedOrder = {
+		...US_BUSINESS_PAYER,
+		capacity: "consumer",
+		authorityAttestation: null,
+		billingCountry: "DE",
+		billingState: null,
+	};
+	const RECORDED = expect.objectContaining({
+		performanceStart: "immediate",
+		proportionalChargeAcknowledgedAt: expect.any(Date),
+		withdrawalPeriodEndsAt: expect.any(Date),
+	});
+
+	beforeEach(() => {
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_c",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_c" } },
+		} as never);
+	});
+
+	it("the org-plan intent: refused without it, before the mint", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await expect(createSubscriptionIntent("pro" as never)).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		expect(recordPaidOrder).not.toHaveBeenCalled();
+	});
+
+	it("the org-plan intent: recorded on the order with it", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await createSubscriptionIntent("pro" as never, { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(CONSUMER, expect.objectContaining({ productId: "pro" }), RECORDED);
+	});
+
+	it("an organization's org-plan order records none of it", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await createSubscriptionIntent("pro" as never);
+		expect(recordPaidOrder).toHaveBeenCalledWith(
+			US_BUSINESS_PAYER,
+			expect.objectContaining({ productId: "pro" }),
+			{ performanceStart: null, proportionalChargeAcknowledgedAt: null, withdrawalPeriodEndsAt: null },
+		);
+	});
+
+	it("the AI intent: refused without it, recorded with it", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await expect(createAiSubscriptionIntent("ai_plus")).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await createAiSubscriptionIntent("ai_plus", { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(CONSUMER, expect.objectContaining({ productId: "ai_plus" }), RECORDED);
+	});
+
+	it("the credit pack: refused without it before the invoice, recorded with it", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+		} as never);
+		stripe.invoices.create.mockResolvedValue({ id: "in_c" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({
+			id: "in_c",
+			confirmation_secret: { client_secret: "ics_c" },
+		} as never);
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await expect(createCreditPackIntent("m")).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.invoices.create).not.toHaveBeenCalled();
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await createCreditPackIntent("m", { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(
+			CONSUMER,
+			expect.objectContaining({ productId: "ai_credits:m", periodDays: 0 }),
+			RECORDED,
+		);
+	});
+
+	it("hosted Checkout: refused without it, before the session", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await expect(createCheckoutSession("pro" as never)).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+
+	it("create-a-team: a consumer is refused without it, and nothing is minted", async () => {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
+			orgName: "NewCo",
+			payer: { capacity: "consumer", billingCountry: "DE" },
+		});
+
+		expect(r).toEqual({ kind: "refused", message: IMMEDIATE_START_REQUIRED_MESSAGE });
+		expect(stripe.customers.create).not.toHaveBeenCalled();
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("create-a-team: with it, the consent is stamped on the subscription (no order row exists yet)", async () => {
+		db.queue.push([{ email: "owner@test.io", name: "Owner" }]);
+		stripe.customers.create.mockResolvedValue({ id: "cus_new" } as never);
+
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
+			orgName: "NewCo",
+			payer: { capacity: "consumer", billingCountry: "DE" },
+			immediateStart: IMMEDIATE_START_CONSENT,
+		});
+
+		expect(r).toMatchObject({ kind: "intent" });
+		const metadata = stripe.subscriptions.create.mock.calls[0][0].metadata;
+		expect(metadata).toMatchObject({ created_by: "user-1", performance_start: "immediate" });
+		expect(Number.isNaN(Date.parse(metadata.proportional_charge_acknowledged_at))).toBe(false);
 	});
 });
