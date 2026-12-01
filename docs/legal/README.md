@@ -1,7 +1,11 @@
 # The legal set
 
 This directory holds Alethia's internal legal records. The public legal pages live in
-`apps/marketing/app/`, and the constants they render from live in `packages/legal/src/`.
+`packages/legal/src/pages/` (one `<id>.tsx` per page, or `<id>-text.ts` for a page whose layout
+stays with the site and ships only its words), and the constants they render from live in
+`packages/legal/src/`. The marketing site that serves them lives in the private
+`alethialabs-io/web` repo since #7969 and reads them from `@alethialabs/legal`, so this register
+still covers every public page.
 
 **No lawyer has reviewed any of it.** By the maintainer's decision of 2026-11-17, agents write and
 audit the whole legal set. That is why the register below exists: where nobody outside checks the
@@ -64,12 +68,15 @@ have their own seal in `cla/DOCUMENTS.json` and their own check.
 The check derives what exists from three places, and fails when any of it is missing from the
 register:
 
-1. every route in the `DOCUMENTS` index of `apps/marketing/components/legal/legal-shell.tsx`;
+1. every page module in `packages/legal/src/pages/` (`*.tsx` or `*-text.ts`);
 2. every document in `LEGAL_DOCUMENTS`;
 3. every `.md` file directly in this directory, except this one.
 
 It fails in the other direction too: a `current` entry whose file is gone, and a `planned` entry
-whose file now exists.
+whose file now exists. And every registered public route that is not `planned` must resolve to
+its sealed source, then `packages/legal/src/pages/<id>.tsx`, then `<id>-text.ts`, then
+`packages/legal/static/<route>`; a route that resolves to none of them is reported
+(`route-unresolved`), never skipped.
 
 A legal page that is in none of those three places is not seen. Entries of kind `repository-file`
 and `source-module` were added by hand, so that list is as complete as its author's search and no

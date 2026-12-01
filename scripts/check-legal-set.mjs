@@ -22,10 +22,11 @@
  *
  * What this script does NOT see, stated so nobody infers more:
  *
- *   - A public legal page that is neither linked from the `DOCUMENTS` index in
- *     `apps/marketing/components/legal/legal-shell.tsx`, nor declared in
- *     `packages/legal/src/documents.ts`, nor a `.md` file directly in `docs/legal/`. Coverage is
- *     derived from those three places and from nothing else.
+ *   - A public legal page that is neither a page module in `packages/legal/src/pages/`, nor
+ *     declared in `packages/legal/src/documents.ts`, nor a `.md` file directly in `docs/legal/`.
+ *     Coverage is derived from those three places and from nothing else. The marketing site that
+ *     renders the public pages left this repository for the private web repository in #7969; it
+ *     reads them from @alethialabs/legal, so the package is where the words live and are checked.
  *   - Whether a quote MEANS what its evidence shows. The script proves the words are still on the
  *     page and the pattern still matches the file. Choosing a pattern that actually carries the
  *     statement is the author's work and the reviewer's.
@@ -48,13 +49,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const REGISTER_PATH = "docs/legal/legal-set.json";
 const DOCUMENTS_TS = "packages/legal/src/documents.ts";
-const LEGAL_SHELL = "apps/marketing/components/legal/legal-shell.tsx";
-const MARKETING_APP = "apps/marketing/app";
 /**
  * Where the public page text ships in @alethialabs/legal (#7969): one `<document id>.tsx` per page,
  * or `<document id>-text.ts` for a page whose layout stays with the site and ships only its words.
  */
 const PACKAGE_PAGES = "packages/legal/src/pages";
+/** A page module in PACKAGE_PAGES: a `.tsx` page or a `-text.ts` words-only module (not a `.d.ts`). */
+const PAGE_MODULE = /^(?!.*\.d\.ts$).+(\.tsx|-text\.ts)$/;
+/** Where a public file served verbatim at its route ships in the package (e.g. security.txt). */
+const PACKAGE_STATIC = "packages/legal/static";
 const LEGAL_DOCS_DIR = "docs/legal";
 /** The register's own explanation; it is not a legal document and is not registered in itself. */
 const LEGAL_DOCS_EXEMPT = new Set(["README.md"]);
@@ -140,15 +143,6 @@ export function parseSealedDocuments(src) {
 		});
 	}
 	return sealed;
-}
-
-/** Reads the routes the legal shell links to — the public index of legal pages. */
-export function parseShellIndex(src) {
-	const start = src.indexOf("const DOCUMENTS");
-	if (start < 0) return [];
-	const end = src.indexOf("];", start);
-	const body = src.slice(start, end < 0 ? undefined : end);
-	return [...body.matchAll(/href:\s*"([^"]+)"/g)].map((m) => m[1]);
 }
 
 /** The date a document shows its reader, as an ISO date, or null when it shows none. */
@@ -296,12 +290,12 @@ export function checkLegalSet(fs) {
 			`parsed no sealed documents out of ${DOCUMENTS_TS}; the parser has drifted from the file.`,
 		);
 	}
-	const shellRoutes = parseShellIndex(fs.read(LEGAL_SHELL) ?? "");
-	if (shellRoutes.length === 0) {
-		report(
-			"parser-blind",
-			`parsed no routes out of the DOCUMENTS index in ${LEGAL_SHELL}; the parser has drifted.`,
-		);
+	const packagePages = fs
+		.list(PACKAGE_PAGES)
+		.filter((name) => PAGE_MODULE.test(name))
+		.map((name) => `${PACKAGE_PAGES}/${name}`);
+	if (packagePages.length === 0) {
+		report("parser-blind", `listed no page modules in ${PACKAGE_PAGES}/; the layout has drifted.`);
 	}
 	const legalDocs = fs
 		.list(LEGAL_DOCS_DIR)
@@ -420,35 +414,42 @@ export function checkLegalSet(fs) {
 	}
 
 	// ── coverage: everything that exists is registered ──────────────────────────────────────────
-	const byRoute = new Map(
-		documents.filter((d) => d && typeof d.route === "string").map((d) => [d.route, d]),
-	);
-	// A sealed document's route is rendered from its sealed source (packages/legal/src/pages/, #7969);
-	// an unsealed one from its page in the package when `<PACKAGE_PAGES>/<id>.tsx` exists; then from
-	// its text in the package when `<PACKAGE_PAGES>/<id>-text.ts` exists — a page whose layout must
-	// stay with the site (security: it renders through @repo/brand, which depends on this package)
-	// ships only its words, and the words are what the claims quote; and otherwise from its page in
-	// the marketing app. The package copy is matched by the register id, so a page or its text moved
-	// into the package while the register still names the app copy is reported.
+	// Every registered public route must resolve to what renders it in @alethialabs/legal: the sealed
+	// source for a sealed document (#7969); otherwise `<PACKAGE_PAGES>/<id>.tsx`; otherwise
+	// `<PACKAGE_PAGES>/<id>-text.ts` — a page whose layout stays with the site (security: it renders
+	// through @repo/brand, which depends on this package) ships only its words, and the words are what
+	// the claims quote; otherwise `<PACKAGE_STATIC><route>` for a file served verbatim. The site that
+	// once held these pages is no longer in this repository, so a route that resolves to none of them
+	// has no source here at all and is reported — it is never skipped. A planned document has no file
+	// yet by definition and is left to the status checks above.
 	const sealedByRoute = new Map([...sealed].map(([source, doc]) => [doc.path, source]));
-	for (const route of shellRoutes) {
-		const entry = byRoute.get(route);
-		const packaged = entry
-			? [`${PACKAGE_PAGES}/${entry.id}.tsx`, `${PACKAGE_PAGES}/${entry.id}-text.ts`].find(
-					(candidate) => fs.read(candidate) !== null,
-				)
-			: undefined;
-		const page = sealedByRoute.get(route) ?? packaged ?? `${MARKETING_APP}${route}/page.tsx`;
-		if (!entry) {
+	for (const entry of documents) {
+		if (!entry || entry.kind !== "public-page" || typeof entry.route !== "string") continue;
+		if (entry.status === "planned") continue;
+		const route = entry.route;
+		const page =
+			sealedByRoute.get(route) ??
+			[
+				`${PACKAGE_PAGES}/${entry.id}.tsx`,
+				`${PACKAGE_PAGES}/${entry.id}-text.ts`,
+				`${PACKAGE_STATIC}${route}`,
+			].find((candidate) => fs.read(candidate) !== null);
+		if (page === undefined) {
 			report(
-				"unregistered",
-				`${route} is linked from the legal index in ${LEGAL_SHELL} and is not in the register.`,
+				"route-unresolved",
+				`documents: ${entry.id}: route ${route} resolves to no page in @alethialabs/legal ` +
+					`(${PACKAGE_PAGES}/${entry.id}.tsx or ${entry.id}-text.ts, or ${PACKAGE_STATIC}${route}).`,
 			);
 		} else if (entry.source !== page) {
 			report(
 				"unregistered",
 				`documents: ${entry.id}: route ${route} is rendered by ${page}, not ${entry.source}.`,
 			);
+		}
+	}
+	for (const source of packagePages) {
+		if (!bySource.has(source)) {
+			report("unregistered", `${source} is a page in ${PACKAGE_PAGES}/ and is not in the register.`);
 		}
 	}
 	for (const source of sealed.keys()) {
@@ -651,7 +652,7 @@ function fixtureTree() {
 				title: "Terms of Service",
 				kind: "public-page",
 				route: "/terms",
-				source: "apps/marketing/app/terms/page.tsx",
+				source: "packages/legal/src/pages/terms.tsx",
 				status: "current",
 				sealed: true,
 				version: "2026-08-24",
@@ -664,7 +665,7 @@ function fixtureTree() {
 				title: "Privacy Policy",
 				kind: "public-page",
 				route: "/privacy",
-				source: "apps/marketing/app/privacy/page.tsx",
+				source: "packages/legal/src/pages/privacy.tsx",
 				status: "current",
 				sealed: false,
 				version: "2026-08-12",
@@ -744,12 +745,10 @@ function fixtureTree() {
 		"docs/legal/legal-set.json": serialise(register),
 		"docs/legal/README.md": "# The register\n",
 		"docs/legal/ACCOUNTABILITY.md": "# Record\n\nEffective: 2026-08-12\n",
-		"apps/marketing/app/terms/page.tsx": terms,
-		"apps/marketing/app/privacy/page.tsx": privacy,
-		"apps/marketing/components/legal/legal-shell.tsx":
-			'const DOCUMENTS = [\n\t{ label: "Privacy", href: "/privacy" },\n\t{ label: "Terms", href: "/terms" },\n];\n',
+		"packages/legal/src/pages/terms.tsx": terms,
+		"packages/legal/src/pages/privacy.tsx": privacy,
 		"packages/legal/src/documents.ts":
-			`export const LEGAL_DOCUMENTS = [\n\t{\n\t\tid: "terms",\n\t\tversion: "2026-08-24",\n\t\tpath: "/terms",\n\t\tcontentHash:\n\t\t\t"${"a".repeat(64)}",\n\t\tsource: "apps/marketing/app/terms/page.tsx",\n\t},\n];\n`,
+			`export const LEGAL_DOCUMENTS = [\n\t{\n\t\tid: "terms",\n\t\tversion: "2026-08-24",\n\t\tpath: "/terms",\n\t\tcontentHash:\n\t\t\t"${"a".repeat(64)}",\n\t\tsource: "packages/legal/src/pages/terms.tsx",\n\t},\n];\n`,
 		"lib/retention.ts": "export const D = {\n\tjobLogs: 30,\n\tnoReplay: true,\n};\n",
 	};
 }
@@ -778,24 +777,43 @@ function editRegister(tree, edit) {
  */
 const SELF_TEST_CASES = [
 	{
-		name: "a page linked from the legal index that is not registered",
+		name: "a page in the package that is not registered",
 		code: "unregistered",
 		mutate: (t) => {
-			t[LEGAL_SHELL] = t[LEGAL_SHELL].replace("];", '\t{ label: "Cookies", href: "/cookies" },\n];');
+			t[`${PACKAGE_PAGES}/cookies.tsx`] = '<LegalShell title="Cookies" lastUpdated="August 12, 2026">\n';
 		},
 	},
 	{
-		name: "a page moved into the package while the register still names the app copy",
+		name: "a route rendered by a package page while the register names another file",
 		code: "unregistered",
 		mutate: (t) => {
-			t[`${PACKAGE_PAGES}/privacy.tsx`] = t["apps/marketing/app/privacy/page.tsx"];
+			t["packages/legal/src/privacy-copy.tsx"] = t[`${PACKAGE_PAGES}/privacy.tsx`];
+			editRegister(t, (r) => {
+				r.documents[1].source = "packages/legal/src/privacy-copy.tsx";
+			});
 		},
 	},
 	{
-		name: "a page's text moved into the package while the register still names the app copy",
+		name: "a page's text moved into a -text module while the register still names the page",
 		code: "unregistered",
 		mutate: (t) => {
-			t[`${PACKAGE_PAGES}/privacy-text.ts`] = 'const LAST_UPDATED = "Last updated · August 12, 2026";\n';
+			t[`${PACKAGE_PAGES}/privacy-text.ts`] = t[`${PACKAGE_PAGES}/privacy.tsx`];
+			delete t[`${PACKAGE_PAGES}/privacy.tsx`];
+		},
+	},
+	{
+		// The rule that replaced the marketing-copy fallback (#7969): a registered route with no page,
+		// no -text module and no static file in the package. The page is moved OUT of the pages
+		// directory and the register follows it, so every other check is satisfied and this rule is
+		// the only thing that can report it.
+		name: "a registered route that resolves to no page in the package",
+		code: "route-unresolved",
+		mutate: (t) => {
+			t["packages/legal/src/privacy-page.tsx"] = t[`${PACKAGE_PAGES}/privacy.tsx`];
+			delete t[`${PACKAGE_PAGES}/privacy.tsx`];
+			editRegister(t, (r) => {
+				r.documents[1].source = "packages/legal/src/privacy-page.tsx";
+			});
 		},
 	},
 	{
@@ -809,8 +827,6 @@ const SELF_TEST_CASES = [
 		name: "a sealed document that is not registered",
 		code: "unregistered",
 		mutate: (t) => {
-			// The index link goes too, so the registry is the only thing left that names the page.
-			t[LEGAL_SHELL] = t[LEGAL_SHELL].replace('\t{ label: "Terms", href: "/terms" },\n', "");
 			editRegister(t, (r) => {
 				r.documents = r.documents.filter((d) => d.id !== "terms");
 				r.claims = r.claims.filter((c) => c.document !== "terms");
@@ -854,7 +870,7 @@ const SELF_TEST_CASES = [
 		code: "draft-sealed",
 		mutate: (t) => {
 			t[DOCUMENTS_TS] = t[DOCUMENTS_TS].replace(
-				"apps/marketing/app/terms/page.tsx",
+				"packages/legal/src/pages/terms.tsx",
 				"docs/legal/DPIA.md",
 			);
 			t["docs/legal/DPIA.md"] = "# DPIA\n\nEffective: 2026-11-23\n";
@@ -910,7 +926,7 @@ const SELF_TEST_CASES = [
 		name: "a page date changed without the register",
 		code: "derived-stale",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("August 12, 2026", "December 1, 2026");
 		},
 	},
@@ -918,7 +934,7 @@ const SELF_TEST_CASES = [
 		name: "a claim whose quote has left the page",
 		code: "quote-gone",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("30 days by default", "90 days by default");
 		},
 	},
@@ -989,7 +1005,7 @@ const SELF_TEST_CASES = [
 		name: "a finding whose page has been corrected",
 		code: "finding-stale",
 		mutate: (t) => {
-			const p = "apps/marketing/app/privacy/page.tsx";
+			const p = "packages/legal/src/pages/privacy.tsx";
 			t[p] = t[p].replace("<p>You can change replay consent here.</p>", "");
 		},
 	},
@@ -1043,10 +1059,15 @@ const SELF_TEST_CASES = [
 		},
 	},
 	{
-		name: "a legal index the parser can no longer read",
+		name: "a pages directory that lists no page modules",
 		code: "parser-blind",
 		mutate: (t) => {
-			t[LEGAL_SHELL] = "export const LINKS = [];\n";
+			for (const p of Object.keys(t)) if (p.startsWith(`${PACKAGE_PAGES}/`)) delete t[p];
+			editRegister(t, (r) => {
+				r.documents = r.documents.filter((d) => d.kind !== "public-page");
+				r.claims = [];
+				r.findings = [];
+			});
 		},
 	},
 	{
@@ -1069,8 +1090,8 @@ function selfTest() {
 	}
 	// A quote must survive re-wrapping, or every prettier run would red the ledger.
 	const rewrapped = fixtureTree();
-	rewrapped["apps/marketing/app/privacy/page.tsx"] = rewrapped[
-		"apps/marketing/app/privacy/page.tsx"
+	rewrapped["packages/legal/src/pages/privacy.tsx"] = rewrapped[
+		"packages/legal/src/pages/privacy.tsx"
 	].replace("Job logs: 30 days", "Job logs:\n\t\t\t30 days");
 	if (checkLegalSet(memoryFs(rewrapped)).length > 0) {
 		failed += 1;

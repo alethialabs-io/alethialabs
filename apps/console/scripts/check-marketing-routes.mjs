@@ -4,24 +4,24 @@
 // Marketing path-list drift guard. apps/console/marketing-zones.json (MF_PATH) is the single source
 // of truth for the paths the marketing zone owns. RESERVED_SLUGS (lib/routing.ts) is
 // DERIVED from it (lib/marketing-zone.ts), so the org-slug reservation can never drift —
-// no check needed there. This guard keeps the other two encodings honest:
-//   1. every marketing app/ route is registered in marketing-zones.json (so a new page
-//      can't ship unrouted / unreserved), and
-//   2. the Caddy mirror's @marketing path list matches marketing-zones.json.
-// Plus a cheap asset-prefix consistency check across the three. Run from apps/console
-// (the `check:marketing-routes` script): cwd is apps/console.
+// no check needed there. This guard keeps the Caddy mirror's @marketing path list equal to
+// marketing-zones.json, checks the asset prefix has its route, resolves static first-party
+// navigation targets, and checks every top-level console route is a reserved org slug.
+//
+// The marketing site and the blog are not in this repository (#7969): they are built and
+// deployed from the private web repository. So a marketing route is known here only by its
+// entry in marketing-zones.json, and the check that the marketing app's own routes were all
+// registered there lives with that app now. Run from apps/console (the
+// `check:marketing-routes` script): cwd is apps/console.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, sep } from "node:path";
 
 const MF_PATH = "marketing-zones.json";
-const MARKETING_APP = "../marketing/app";
 const CADDY_FILES = [
 	"../../deploy/caddy/marketing.caddy.example",
-	"../../deploy/caddy/Caddyfile.dev",
 	"../../deploy/prod/Caddyfile.tunnel",
 ];
-const MARKETING_NEXT_CONFIG = "../marketing/next.config.ts";
 const REPO_ROOT = "../..";
 
 const failures = [];
@@ -43,7 +43,7 @@ const mfCanon = new Set(mfPaths.map(canon));
 const firstSeg = (p) => p.replace(/^\//, "").split("/")[0];
 const mfSegments = new Set(mfPaths.map(firstSeg));
 
-// ── Check 1: every marketing app/ route is registered in marketing-zones.json ────────
+// ── Route-tree helpers (check 5 reads the console's app/ with them) ─────────────────
 /** Does this route subtree produce a page/route handler? */
 function hasRoute(dir) {
 	for (const e of readdirSync(dir)) {
@@ -84,18 +84,6 @@ function collectSegments(dir, includeMetadata = false) {
 	}
 	return segs;
 }
-if (existsSync(MARKETING_APP)) {
-	for (const seg of collectSegments(MARKETING_APP)) {
-		if (!mfSegments.has(seg)) {
-			failures.push(
-				`Marketing route "/${seg}" (apps/marketing/app/${seg}) is not registered in ${MF_PATH}.\n` +
-					`    → add "/${seg}" to applications.marketing.routing[].paths (and the Caddy mirror).`,
-			);
-		}
-	}
-} else {
-	failures.push(`Marketing app dir not found at ${MARKETING_APP}.`);
-}
 
 // ── Check 2: the Caddy mirror's @marketing path list matches marketing-zones.json ─────
 for (const caddyPath of CADDY_FILES) {
@@ -127,21 +115,12 @@ for (const caddyPath of CADDY_FILES) {
 	}
 }
 
-// ── Check 3: asset prefix is consistent across json / Caddy / marketing next.config ───
+// ── Check 3: the asset prefix has its route in marketing-zones.json ──────────────────
 if (assetPrefix) {
 	if (!mfCanon.has(`/${assetPrefix}/*`)) {
 		failures.push(
 			`assetPrefix "${assetPrefix}" has no "/${assetPrefix}/:path*" route in ${MF_PATH}.`,
 		);
-	}
-	if (existsSync(MARKETING_NEXT_CONFIG)) {
-		const cfg = readFileSync(MARKETING_NEXT_CONFIG, "utf8");
-		const re = new RegExp(`assetPrefix:\\s*["']/${assetPrefix}["']`);
-		if (!re.test(cfg)) {
-			failures.push(
-				`apps/marketing/next.config.ts assetPrefix does not match ${MF_PATH} ("/${assetPrefix}").`,
-			);
-		}
 	}
 } else {
 	failures.push(`${MF_PATH}: applications.marketing.assetPrefix is missing.`);
@@ -189,14 +168,12 @@ function routeRegex(route) {
 	return new RegExp(`${pattern}/?$`);
 }
 
+// The hosted marketing zone and the news zone (/news, Caddy's `/news*`) are served from the
+// private web repository (#7969), so their routes are what marketing-zones.json declares, not a
+// tree on disk: `/x/:path*` admits `/x` and anything below it.
 const routePatterns = [];
-for (const [root, prefix] of [
-	[join(REPO_ROOT, "apps/marketing/app"), ""],
-	[join(REPO_ROOT, "apps/blog/app"), "/news"],
-]) {
-	for (const file of collectFiles(root, (candidate) => /\/(?:page|route)\.(?:tsx?|jsx?)$/.test(candidate))) {
-		routePatterns.push(routeRegex(nextRoute(root, file, prefix)));
-	}
+for (const path of [...mfPaths, "/news/:path*"]) {
+	routePatterns.push(routeRegex(path.replace(/\/:[A-Za-z]+\*$/, "/[[...path]]")));
 }
 
 // Console-owned static/compatibility routes are valid public targets. Deliberately
@@ -227,7 +204,6 @@ for (const p of legalPaths) routePatterns.push(routeRegex(p));
 routePatterns.push(/^\/robots\.txt$/, /^\/sitemap\.xml$/);
 for (const publicRoot of [
 	join(REPO_ROOT, "apps/console/public"),
-	join(REPO_ROOT, "apps/marketing/public"),
 ]) {
 	if (!existsSync(publicRoot)) continue;
 	for (const file of collectFiles(publicRoot, () => true)) {
@@ -266,7 +242,6 @@ function navigationTargets(file) {
 }
 
 const navigationRoots = [
-	join(REPO_ROOT, "apps/marketing"),
 	join(REPO_ROOT, "apps/console"),
 	join(REPO_ROOT, "packages/support/src/emails"),
 ];
@@ -310,7 +285,7 @@ let consoleSegmentCount = 0;
 // version is unaccepted. So the omission that matters most is the one nobody would have picked out
 // of the five by inspection, and the next route added is equally unpredictable.
 //
-// NOTE the asymmetry with check 1. Marketing routes must be in marketing-zones.json, which FEEDS
+// NOTE the asymmetry with the marketing zone. Its routes are in marketing-zones.json, which FEEDS
 // RESERVED_SLUGS. Console routes have no such registry — they are reserved by hand — so this
 // compares the app tree against the static list directly.
 const CONSOLE_APP = "app";
@@ -409,7 +384,7 @@ if (failures.length > 0) {
 	);
 	for (const f of failures) console.error(`  ✗ ${f}`);
 	console.error(
-		"\nKeep apps/console/marketing-zones.json, every Caddy marketing matcher, the marketing app,\n" +
+		"\nKeep apps/console/marketing-zones.json, every Caddy marketing matcher,\n" +
 			"and first-party navigation targets in sync. RESERVED_SLUGS derives from the route map automatically.",
 	);
 	process.exit(1);

@@ -53,8 +53,6 @@ the only manifest change on `dev` since release 0.3.0 / 0.2.0
 
 - release-please reads the manifest of the branch it releases, which is `main`. A manual
   `workflow_dispatch` of the workflow still targets the repository's default branch.
-- `scripts/news/draft-changelog.mjs` reads the manifest at `--ref`, which defaults to `origin/main`,
-  and `news-changelog-draft.yml` passes `origin/main` explicitly.
 - A promotion merge is three-way. The merge base is the previously promoted `dev` commit, whose
   manifest is the same 0.6.x, so `dev` has not changed the file and `main`'s value wins with no
   conflict. The component changelogs behave the same way.
