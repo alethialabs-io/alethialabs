@@ -41,6 +41,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"sort"
@@ -81,7 +82,8 @@ const preflightTimeout = 30 * time.Second
 // EVERY azure run reported `az: signal: killed`, so the gate reported UNKNOWN and never actually
 // ran — inert on a whole cloud, and only visible because UNKNOWN says what it did not check.
 // 90s is ~2.5x the measured time, which leaves room for a slower runner without approaching the
-// several MINUTES an apply would take to discover the same fact.
+// several MINUTES an apply would take to discover the same fact. The bound covers the whole probe,
+// every page; the REST read that replaced list-skus (#8384) measured 34.9s for westeurope.
 const azurePreflightTimeout = 90 * time.Second
 
 // decideTypeAvailability is the PURE core: given what the cloud said about a location, is
@@ -480,9 +482,12 @@ type azureSKURestriction struct {
 	} `json:"restrictionInfo"`
 }
 
-// azureSKU is the subset of `az vm list-skus` the preflight reads.
+// azureSKU is the subset of one Microsoft.Compute/skus entry the preflight reads.
 type azureSKU struct {
-	Name string `json:"name"`
+	// ResourceType is "virtualMachines", "disks", "availabilitySets", … — the REST list is not
+	// pre-filtered by type, so the decoder keeps only virtualMachines.
+	ResourceType string `json:"resourceType"`
+	Name         string `json:"name"`
 	// LocationInfo says which zones the SKU is OFFERED in, per location. Without it a zone
 	// restriction cannot be judged: "restricted in zones 1 and 3" is harmless when the SKU is
 	// offered in 1, 2 and 3, and total when it is offered only in 1 and 3.
@@ -573,33 +578,90 @@ func azureSKUUsable(sku azureSKU, region string) (usable bool, why string, zones
 	return true, "", zonesExcluded
 }
 
+// azureSKUsAPIVersion is the Microsoft.Compute/skus API version the preflight reads. 2021-07-01
+// is the version the `restrictions[].type` and `locationInfo[].zones` fields are documented under.
+const azureSKUsAPIVersion = "2021-07-01"
+
+// azureSKUPageLimit bounds how many `nextLink` pages one probe follows. A location-filtered list
+// came back as ONE page for every EU region probed on 2026-12-01 (westeurope: 1562 entries, no
+// nextLink); the bound only stops a misbehaving API from looping the probe forever.
+const azureSKUPageLimit = 10
+
+// azureSKUListURL is the location-filtered Microsoft.Compute/skus URL for one region.
+// `{subscriptionId}` is left literal on purpose: `az rest` substitutes the logged-in subscription.
+func azureSKUListURL(region string) string {
+	filter := url.PathEscape(fmt.Sprintf("location eq '%s'", region))
+	return "https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.Compute/skus?api-version=" +
+		azureSKUsAPIVersion + "&$filter=" + filter
+}
+
+// azureSKUPage is one page of the Microsoft.Compute/skus REST list.
+type azureSKUPage struct {
+	// Value stays nil when the body has no `value` array, and that is checked: a body without
+	// `value` is not an empty region, it is an answer this decoder does not understand.
+	Value    []azureSKU `json:"value"`
+	NextLink string     `json:"nextLink"`
+}
+
+// decodeAzureSKUPage is the PURE half of the azure probe: it decodes one REST page and keeps only
+// the virtualMachines entries, returning the next page's URL ("" when this was the last).
+//
+// It keeps the nil/empty distinction decideTypeAvailability depends on. A page with no `value`
+// array (or `"value": null`) is an ERROR, never an empty list — an empty list REFUSES the run,
+// so a body we cannot read must not be allowed to say "this region offers nothing". A real
+// `"value": []`, or a list with no virtualMachines in it, is a genuine empty answer.
+func decodeAzureSKUPage(body []byte) ([]azureSKU, string, error) {
+	var page azureSKUPage
+	if err := json.Unmarshal(body, &page); err != nil {
+		return nil, "", fmt.Errorf("SKU page is not decodable: %w", err)
+	}
+	if page.Value == nil {
+		return nil, "", errors.New("SKU page has no `value` list")
+	}
+	vms := make([]azureSKU, 0, len(page.Value))
+	for _, sku := range page.Value {
+		if sku.ResourceType == "virtualMachines" {
+			vms = append(vms, sku)
+		}
+	}
+	return vms, page.NextLink, nil
+}
+
 // azureCapacityPreflight asks whether the target region can deploy the resolved VM SKU.
 //
 // It reads the WHOLE SKU objects rather than a pre-filtered list of names, because the decision
-// needs `restrictions[].type` — see azureSKUUsable for why a name list cannot express it.
+// needs `restrictions[].type` AND `locationInfo[].zones` — see azureSKUUsable for why a name list
+// cannot express it.
 //
-// `--size` is deliberately NOT used to narrow the query. Measured: the full westeurope list is
-// 1114 SKUs and 36.5s; the same call with `--size Standard_D2s_v3` took 40.0s. It filters
-// client-side after the same enumeration, so it buys nothing and costs a second round trip.
-// The bound below is raised instead — the previous 30s was under the measured floor, which is why
-// every azure run reported `az: signal: killed` and the gate never once ran.
+// It reads the REST API (`az rest` on Microsoft.Compute/skus with a `location eq` filter), not
+// `az vm list-skus` (#8384). Run 46682151362 had list-skus killed by the 90s bound
+// (`az: signal: killed`), so the gate reported UNKNOWN and checked nothing. The filtered REST read
+// measured 34.9s for westeurope (1431 virtualMachines SKUs, one page) and 22.4s for swedencentral
+// on 2026-12-01. The old call also projected each SKU down to name + restrictions, which dropped
+// `locationInfo` — so azureOfferedZones always saw nil and the "restricted in every zone it is
+// offered in" refusal could never fire. The REST entries carry it.
 func azureCapacityPreflight(ctx context.Context, region, wantType string) preflightResult {
-	const probe = "az vm list-skus --resource-type virtualMachines (restrictions inspected by type)"
+	const probe = "az rest GET Microsoft.Compute/skus?$filter=location eq '<region>' (virtualMachines; restrictions inspected by type)"
 
 	cctx, cancel := context.WithTimeout(ctx, azurePreflightTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "az", "vm", "list-skus",
-		"--location", region, "--resource-type", "virtualMachines",
-		"--query", "[].{name:name,restrictions:restrictions}", "--output", "json").Output()
-	if err != nil {
-		return decideTypeAvailability(probe, wantType, region, nil, fmt.Errorf("az: %w", err))
-	}
-	var skus []azureSKU
-	if jerr := json.Unmarshal(out, &skus); jerr != nil {
-		return decideTypeAvailability(probe, wantType, region, nil, fmt.Errorf("az: SKU list is not decodable: %w", jerr))
-	}
-	if skus == nil {
-		return decideTypeAvailability(probe, wantType, region, nil, errors.New("az: SKU list decoded to JSON null, not a list"))
+	skus := []azureSKU{}
+	next := azureSKUListURL(region)
+	for page := 0; next != ""; page++ {
+		if page == azureSKUPageLimit {
+			return decideTypeAvailability(probe, wantType, region, nil,
+				fmt.Errorf("az rest: SKU list still had a nextLink after %d pages", azureSKUPageLimit))
+		}
+		out, err := exec.CommandContext(cctx, "az", "rest", "--method", "get", "--url", next, "--output", "json").Output()
+		if err != nil {
+			return decideTypeAvailability(probe, wantType, region, nil, fmt.Errorf("az rest: %w", err))
+		}
+		vms, nextLink, derr := decodeAzureSKUPage(out)
+		if derr != nil {
+			return decideTypeAvailability(probe, wantType, region, nil, fmt.Errorf("az rest: %w", derr))
+		}
+		skus = append(skus, vms...)
+		next = nextLink
 	}
 
 	usable := make([]string, 0, len(skus))
