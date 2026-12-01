@@ -16,17 +16,36 @@
 // billing.ts without calling it.
 //
 // FAIL-CLOSED everywhere. Every unknown — no acceptance row, no billing country, an unrecognised
-// capacity, an empty PAID_MARKETS — refuses the sale. The failure mode of refusing a lawful sale is
+// capacity, an empty market table — refuses the sale. The failure mode of refusing a lawful sale is
 // a support ticket; the failure mode of allowing an unlawful one is a regulator.
 //
-// ONE waiver, and only of the market check: `testModeMarketOpen` lets a Stripe TEST-mode console
-// with the release gate's flag past `market_closed`, so the gate can exercise the real checkout
-// (#5412). It cannot open a live sale — a live key refuses whatever the flag says.
+// THE MARKET DEPENDS ON WHO SELLS (`marketOpen`). The sale goes through a provider, and the provider
+// decides the seller of record, which decides the table:
+//
+//   paddle  Paddle is the merchant of record → MOR_MARKETS (`marketOpenFor("paddle", …)`). Paddle
+//           charges and remits the tax, so the seller-side checks — the complimentary-grant routing
+//           (which exists because WE could not invoice an EU business) and the turnover thresholds
+//           (which count OUR sales by buyer country) — do not apply and are skipped.
+//   stripe  Alethia is the seller → the direct-sale cells (`marketOpenFor("stripe", …)`), but only
+//           while a LIVE direct sale is configured (`directCardCheckoutConfigured`: the switch, the NRA
+//           e-shop number and Stripe Tax). The cells are a rule, not a list, so without that coupling
+//           every EU consumer's cell would read "open" on a deployment that cannot sell — and the
+//           card-less trial, which passes this gate but no card switch, would start there. A cell in
+//           PAID_MARKETS (the Stripe-era table, still empty) also opens a Stripe sale, as it always did.
+//   none    no `BILLING_PROVIDER` → PAID_MARKETS alone, the rule as it stood before providers. No sale
+//           can be taken without a provider, so this only keeps a preview's answer what it was.
+//
+// TWO waivers, each only of the market check and each impossible with a key that moves real money:
+//  - `testModeMarketOpen`: a Stripe TEST-mode key with the release gate's flag (#5412). A live key
+//    refuses whatever the flag says.
+//  - `paddleSandboxMarketOpen`: a complete Paddle SANDBOX configuration (PADDLE_ENVIRONMENT=sandbox and
+//    a sandbox API key), only for a sale that goes to Paddle. A live Paddle key never passes it.
 
 import { and, eq } from "drizzle-orm";
 import {
 	anyPaidMarketOpen,
 	complimentaryGrantEligible,
+	marketOpenFor,
 	type PayerCapacity,
 	paidMarketEnabled,
 	vatIdGivenOf,
@@ -34,11 +53,19 @@ import {
 } from "@repo/legal/commerce";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
+import { MOR_MARKETS } from "@repo/legal/mor-markets";
 import { usStateThreshold } from "@repo/legal/thresholds";
+import { parsePaddleConfig } from "@/lib/billing/paddle/config";
+import { paddleApiKey, paddleKeyEnvironment } from "@/lib/billing/paddle-key";
+import { directCardCheckoutConfigured } from "@/lib/billing/provider/direct-card";
+import { salesProvider } from "@/lib/billing/provider/sales-provider";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
 import { crossedThresholds, type SaleAmount } from "@/lib/billing/turnover";
 import { getServiceDb } from "@/lib/db";
 import { legalAcceptance, organizationBilling } from "@/lib/db/schema";
+import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
+
+type Env = Readonly<Record<string, string | undefined>>;
 
 /**
  * Why a paid conversion was refused — a closed set, so callers can branch without parsing prose.
@@ -99,6 +126,14 @@ export interface PaidConversionContext {
 	 * not caught early.
 	 */
 	readonly sale?: SaleAmount | null;
+	/**
+	 * The provider this sale goes through, which decides the seller of record and so the market table
+	 * (see the header). Omitted (`undefined`), the instance's sales provider (`BILLING_PROVIDER`) is
+	 * asked; `null` means no provider. A caller that knows the rail — the Stripe actions in billing.ts,
+	 * the Paddle half of checkout.ts — says so, because an org's existing subscription can route it to
+	 * a provider other than the instance's.
+	 */
+	readonly provider?: BillingProviderId | null;
 }
 
 /**
@@ -178,11 +213,60 @@ export const TEST_MODE_MARKET_FLAG = "ALETHIA_BILLING_TEST_MARKET";
  * The key is read through `stripeSecretKey`, the same accessor the Stripe client is built from, so
  * the key this waiver judges is the key that would move the money (#5443).
  */
-export function testModeMarketOpen(
-	env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
+export function testModeMarketOpen(env: Env = process.env): boolean {
 	const key = stripeSecretKey(env);
 	return key.startsWith("sk_test_") && env[TEST_MODE_MARKET_FLAG] === "1";
+}
+
+/**
+ * Whether the `market_closed` check is waived for a sale through Paddle because this console is a
+ * Paddle SANDBOX — the Paddle counterpart of `testModeMarketOpen`, so a sandbox branch env (`pnpm
+ * env:set --profile paddle-sandbox …`) can open a real Paddle checkout while MOR_MARKETS is empty.
+ *
+ * Both halves are read, and either refuses alone:
+ *  - the API KEY must be a sandbox key (`pdl_sdbx_apikey_…`, read through `paddleApiKey`, the reading
+ *    the Paddle client is built from). The key, not the environment name, decides where money moves:
+ *    a sandbox account cannot charge a real card, and a live key refuses whatever else is set.
+ *  - the whole Paddle config must load (`parsePaddleConfig`, the accessor the client uses) and say
+ *    `PADDLE_ENVIRONMENT=sandbox`. The config refuses a key whose prefix disagrees with the declared
+ *    environment, and an incomplete one could not open a checkout anyway.
+ *
+ * It needs no second flag, unlike the Stripe waiver: a Stripe test key is in every developer's `.env`,
+ * so the flag is what keeps those measuring the product as it ships; a Paddle sandbox configuration
+ * is only ever put into an env on purpose. It is consulted only for a sale that goes to Paddle.
+ */
+export function paddleSandboxMarketOpen(env: Env = process.env): boolean {
+	if (paddleKeyEnvironment(paddleApiKey(env)) !== "sandbox") return false;
+	try {
+		return parsePaddleConfig(env).environment === "sandbox";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Whether this buyer's market cell is open for a sale through `provider`, waivers included — THE market
+ * question, asked by `assertPaidConversionAllowed`. See the header for the table per provider.
+ */
+export function marketOpen(
+	provider: BillingProviderId | null,
+	country: string,
+	capacity: PayerCapacity,
+	vatIdGiven: boolean | null,
+	env: Env = process.env,
+): boolean {
+	switch (provider) {
+		case "paddle":
+			return marketOpenFor("paddle", country, capacity, vatIdGiven) || paddleSandboxMarketOpen(env);
+		case "stripe":
+			return (
+				paidMarketEnabled(country, capacity, vatIdGiven) ||
+				(directCardCheckoutConfigured(env) && marketOpenFor("stripe", country, capacity, vatIdGiven)) ||
+				testModeMarketOpen(env)
+			);
+		case null:
+			return paidMarketEnabled(country, capacity, vatIdGiven) || testModeMarketOpen(env);
+	}
 }
 
 /**
@@ -190,16 +274,21 @@ export function testModeMarketOpen(
  * shows the payer declaration (#6132, F030). With no cell open it opens on "Pro isn't on sale yet"
  * instead of a form whose every answer ends in `market_closed`.
  *
- * It reads the market through the SAME two inputs `assertPaidConversionAllowed` does — the cell
- * list and `testModeMarketOpen` — so the release gate, whose console carries the waiver, still sees
- * the declaration form and drives the real checkout. It is a global answer, not a per-payer one:
- * once any cell opens, a payer outside it walks the form and gets the gate's per-country refusal,
- * which remains the authority.
+ * It reads the market through the SAME inputs `marketOpen` does, for the instance's sales provider —
+ * the provider's table, the live direct-sale configuration and the waivers — so the release gate, whose
+ * console carries the Stripe waiver, and a Paddle sandbox env still see the declaration form and drive
+ * the real checkout. It is a global answer, not a per-payer one: once any cell opens, a payer outside
+ * it walks the form and gets the gate's per-country refusal, which remains the authority.
  */
-export function paidSalesOpen(
-	env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-	return anyPaidMarketOpen() || testModeMarketOpen(env);
+export function paidSalesOpen(env: Env = process.env): boolean {
+	switch (salesProvider(env)) {
+		case "paddle":
+			return MOR_MARKETS.length > 0 || paddleSandboxMarketOpen(env);
+		case "stripe":
+			return anyPaidMarketOpen() || directCardCheckoutConfigured(env) || testModeMarketOpen(env);
+		case null:
+			return anyPaidMarketOpen() || testModeMarketOpen(env);
+	}
 }
 
 /**
@@ -214,8 +303,9 @@ export function paidSalesOpen(
  *
  * `complimentary_grant` comes BEFORE the market: an EU business with a VAT number is not a buyer we
  * may sell to while unregistered, whatever the cells say, and it has somewhere to go today (EA-3).
- * The thresholds come AFTER it, and the test-mode waiver opens only the market check — a release gate
- * run still walks every Early Access refusal a customer would.
+ * The thresholds come AFTER it, and the waivers open only the market check — a release gate run still
+ * walks every Early Access refusal a customer would. Both the complimentary grant and the thresholds
+ * are about Alethia as the SELLER, so a sale through Paddle (the merchant of record) skips them.
  */
 export async function assertPaidConversionAllowed(
 	ctx: PaidConversionContext,
@@ -254,7 +344,10 @@ export async function assertPaidConversionAllowed(
 			"Select the US state this purchase is billed in before subscribing.",
 		);
 	}
+	const provider = ctx.provider === undefined ? salesProvider() : ctx.provider;
+	const weAreTheSeller = provider !== "paddle";
 	if (
+		weAreTheSeller &&
 		complimentaryGrantEligible(country, ctx.capacity, vatIdGiven, LEGAL_ENTITY.vatRegistered)
 	) {
 		throw new PaidConversionNotAllowedError(
@@ -264,7 +357,7 @@ export async function assertPaidConversionAllowed(
 				"and nothing is ever charged for the free period.",
 		);
 	}
-	if (!paidMarketEnabled(country, ctx.capacity, vatIdGiven) && !testModeMarketOpen()) {
+	if (!marketOpen(provider, country, ctx.capacity, vatIdGiven)) {
 		// No word about a trial (#5443), and none is true to add: the card-less trial (`startProTrial`)
 		// passes this same gate (decision M12, #6907), so a closed market refuses it for this same
 		// reason, and Hobby is the only thing a closed market leaves open.
@@ -275,6 +368,7 @@ export async function assertPaidConversionAllowed(
 				"Contact sales@alethialabs.io and we will tell you when it opens.",
 		);
 	}
+	if (!weAreTheSeller) return;
 	const crossed = await crossedThresholds(
 		{ country, capacity: ctx.capacity, vatIdGiven, state },
 		ctx.sale ?? null,
@@ -308,11 +402,15 @@ function normaliseState(state: string | null | undefined): string | null {
  * assembled the context itself would be a second place where "which columns are the payer facts?"
  * is decided — and, more practically, a test that mocks this module would still be left with a
  * stray database read in the action, perturbing whatever else it had stubbed.
+ *
+ * @param provider the rail this sale goes through (see `PaidConversionContext.provider`); omitted, the
+ *   instance's sales provider.
  */
 export async function assertOrgPaidConversionAllowed(
 	userId: string,
 	organizationId: string,
 	sale?: SaleAmount | null,
+	provider?: BillingProviderId | null,
 ): Promise<void> {
 	const [row] = await getServiceDb()
 		.select({
@@ -332,6 +430,7 @@ export async function assertOrgPaidConversionAllowed(
 		vatIdGiven: vatIdGivenOf(row?.vatIdStatus),
 		billingState: row?.billingState ?? null,
 		sale: sale ?? null,
+		provider,
 	});
 }
 

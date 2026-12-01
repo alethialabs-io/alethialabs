@@ -188,6 +188,7 @@ describe("startCheckout — routing", () => {
 		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
 		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0000000");
+		vi.stubEnv("STRIPE_TAX_ENABLED", "true");
 		h.providerForOrg.mockReturnValue("stripe");
 		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		vi.unstubAllEnvs();
@@ -241,7 +242,7 @@ describe("startCheckout — Paddle", () => {
 			data: { provider: "paddle", transactionId: "txn_01abc", clientToken: "test_tok", environment: "sandbox" },
 		});
 		// Pro is per seat: the gate judges the whole sale.
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" });
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" }, "paddle");
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", provider: "paddle" }));
 		const gateOrder = h.assertGate.mock.invocationCallOrder[0];
 		const orderOrder = h.recordPaidOrder.mock.invocationCallOrder[0];
@@ -391,7 +392,7 @@ describe("portal and lifecycle", () => {
 			ok: true,
 			data: { ok: true },
 		});
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG);
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, null, "paddle");
 		expect(adapter.changePlan).toHaveBeenCalledWith(
 			{ organizationId: ORG, subscriptionId: "sub_ai", slot: "ai" },
 			{ kind: "ai_tier", tier: "ai_max" },

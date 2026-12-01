@@ -359,10 +359,13 @@ async function startPaddleCheckout(
 ): Promise<CheckoutStart> {
 	const purchase = await resolvePurchase(actor.orgId, input.item, row);
 	// Our consents first (O5): Terms, capacity, country and the market — before Paddle is asked anything.
-	await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, {
-		amountMinor: purchase.amountMinor,
-		currency: "usd",
-	}).catch(asRefusal);
+	// The market is Paddle's (MOR_MARKETS), the seller of record on this rail.
+	await assertOrgPaidConversionAllowed(
+		actor.userId,
+		actor.orgId,
+		{ amountMinor: purchase.amountMinor, currency: "usd" },
+		"paddle",
+	).catch(asRefusal);
 	const order = await prepareMorOrder({
 		orgId: actor.orgId,
 		userId: actor.userId,
@@ -559,7 +562,7 @@ export async function changeSubscriptionPlanTo(
 						? { kind: "plan", plan: "pro", seats: Math.max(1, await countBillableSeats(actor.orgId)) }
 						: { kind: "plan", plan: "enterprise" }
 					: { kind: "ai_tier", tier: input.item.tier };
-			await assertOrgPaidConversionAllowed(actor.userId, actor.orgId).catch(asRefusal);
+			await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, null, routed).catch(asRefusal);
 			await requireAdapter(routed)
 				.changePlan(
 					{ organizationId: actor.orgId, subscriptionId, slot: input.item.kind === "plan" ? "plan" : "ai" },
