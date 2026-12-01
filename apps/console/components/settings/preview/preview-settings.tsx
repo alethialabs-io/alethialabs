@@ -23,7 +23,6 @@ import {
 	settingsControl,
 	settingsControlSize,
 } from "@/components/settings/settings-ui";
-import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { FABRIC } from "@/lib/copy/vocabulary";
 import { orpc } from "@/lib/rpc/client";
@@ -82,10 +81,10 @@ const PREVIEW_FIELDS: readonly FieldPath<PreviewConfigInput>[] = [
 	"git_credential_id",
 ];
 
-/** Narrows a server field-error key (`config.repo_owner`) to one of the form's fields. */
-function previewField(key: string): FieldPath<PreviewConfigInput> | null {
+/** The form field a server field-error key (`config.repo_owner`) names, if it names one. */
+function previewField(key: string): FieldPath<PreviewConfigInput> | undefined {
 	const name = key.startsWith("config.") ? key.slice("config.".length) : key;
-	return PREVIEW_FIELDS.find((field) => field === name) ?? null;
+	return PREVIEW_FIELDS.find((field) => field === name);
 }
 
 const PLACEMENT_MODE_LABELS: Record<
@@ -261,19 +260,7 @@ export function PreviewSettings({
 		successMessage: "Preview settings saved.",
 		// The server names fields under `config.`; each lands under its row, and a message about no
 		// row on this form lands in the form's root error rather than nowhere.
-		onValidationError: (fields) => {
-			const unplaced: string[] = [];
-			for (const [key, messages] of Object.entries(fields)) {
-				const field = previewField(key);
-				const message = messages?.[0];
-				if (!message) continue;
-				if (field) form.setError(field, { type: "server", message });
-				else unplaced.push(message);
-			}
-			if (unplaced.length > 0) {
-				form.setError(ROOT_SERVER_ERROR, { type: "server", message: unplaced.join(" ") });
-			}
-		},
+		form: { instance: form, fields: PREVIEW_FIELDS, keys: previewField },
 		onSuccess: (saved) => {
 			const next = configDefaults(saved.config);
 			form.reset(next);

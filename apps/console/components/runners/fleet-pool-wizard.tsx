@@ -48,7 +48,6 @@ import {
 } from "@/components/runners/fleet-pool.wizard";
 import { FieldHelp, FieldLabel, RequiredMark } from "@/components/runners/field-help";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
-import type { FieldErrors } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { isConnectableCloudSlug } from "@/lib/cloud-providers/provider-slug";
 import type { CloudProvider, FleetPool } from "@/lib/db/schema";
@@ -144,18 +143,13 @@ function newPoolValues(firstChoosable: CloudProvider | undefined): Partial<Fleet
 }
 
 /**
- * A server's field errors in the form's names: the create input's `locations` (and its items) is
+ * A server field-error key in the form's names: the create input's `locations` (and its items) is
  * the form's `locationsCsv`, and an edit's fields arrive under `input.`. Anything else keeps its name,
  * so a field no step owns still reaches the message above the buttons.
  */
-export function toWizardFieldErrors(fields: FieldErrors): FieldErrors {
-	const mapped: FieldErrors = {};
-	for (const [name, messages] of Object.entries(fields)) {
-		const bare = name.startsWith("input.") ? name.slice("input.".length) : name;
-		const key = bare === "locations" || bare.startsWith("locations.") ? "locationsCsv" : bare;
-		mapped[key] = [...(mapped[key] ?? []), ...(messages ?? [])];
-	}
-	return mapped;
+export function wizardFieldOf(name: string): string {
+	const bare = name.startsWith("input.") ? name.slice("input.".length) : name;
+	return bare === "locations" || bare.startsWith("locations.") ? "locationsCsv" : bare;
 }
 
 /** A form value from an `<input type="number">`: a number, or `null` while the field is empty. */
@@ -304,7 +298,7 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 
 	/** Routes a server refusal to the step that owns it, or above the buttons. */
 	const routeRefusal = {
-		onValidationError: (fields: FieldErrors) => wizard.applyFieldErrors(toWizardFieldErrors(fields)),
+		form: { target: wizard, keys: wizardFieldOf },
 		onRefusal: (error: { message: string }) => wizard.applyFieldErrors({ _form: [error.message] }),
 		onSuccess: () => wizard.complete(),
 	};

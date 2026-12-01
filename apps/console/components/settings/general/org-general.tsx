@@ -30,6 +30,7 @@ import {
   saveOrgGeneral,
 } from "@/app/server/actions/org-settings";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { FormRootError } from "@/components/forms/form-root-error";
 import { useLeavePageGuard } from "@/components/confirm/use-unsaved-guard";
 import { RegionError } from "@repo/ui/region-error";
 import { OrgLogoUpload } from "@/components/org/org-logo-upload";
@@ -57,7 +58,6 @@ import {
   settingsControlSize,
 } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import type { FieldErrors } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import type { OrgPrimaryAddress, OrgSettings } from "@/lib/org/settings";
@@ -138,17 +138,12 @@ const DELETE_CONSEQUENCES = [
   "Nothing is destroyed in your cloud accounts.",
 ] as const;
 
-/** The form's fields — the keys a server field error may name. */
+/** The form's fields — the keys a server field error may name; the rest go to the root error. */
 const FORM_FIELDS: readonly FieldPath<OrgGeneralInput>[] = [
   "name",
   "slug",
   "description",
 ];
-
-/** Narrows a server field-error key to one of the form's fields. */
-function isFormField(key: string): key is FieldPath<OrgGeneralInput> {
-  return FORM_FIELDS.some((field) => field === key);
-}
 
 /** A compact, human-readable rendering of the org's primary (billing) address. */
 function formatPrimaryAddress(a: OrgPrimaryAddress): string {
@@ -283,12 +278,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
     // server render, so nothing is invalidated here then; otherwise every key showing the org is.
     invalidates: (saved) => (saved && saved.slug !== settings.slug ? [] : orgKeys),
     successMessage: "Organization updated.",
-    onValidationError: (fields: FieldErrors) => {
-      for (const [key, messages] of Object.entries(fields)) {
-        const message = messages?.[0];
-        if (message && isFormField(key)) form.setError(key, { type: "server", message });
-      }
-    },
+    form: { instance: form, fields: FORM_FIELDS },
     onSuccess: (saved, variables) => {
       // The baseline is what was SAVED, so Save re-disables and the slug field shows the finished
       // slug rather than the draft that was typed.
@@ -455,6 +445,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                     )}
                   </SettingsField>
                 </div>
+                <FormRootError form={form} className="mb-3" />
                 <SettingsCardFoot note={unsaved ? ORG_PROFILE_UNSAVED_NOTE : ORG_PROFILE_SAVE_NOTE}>
                   {saveBtn}
                 </SettingsCardFoot>

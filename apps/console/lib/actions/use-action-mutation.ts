@@ -10,9 +10,14 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
-import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
+import type { FieldValues } from "react-hook-form";
 import { toast } from "sonner";
-import { ROOT_SERVER_ERROR, applyFieldErrors } from "@/lib/actions/form-errors";
+import {
+	ROOT_SERVER_ERROR,
+	type ValidationTarget,
+	applyFieldErrors,
+	remapFieldErrors,
+} from "@/lib/actions/form-errors";
 import {
 	ActionFailure,
 	type ActionError,
@@ -36,17 +41,17 @@ export interface ActionMutationOptions<T, V, F extends FieldValues = FieldValues
 	/** Optimistic patches, rolled back from a snapshot if the action fails. */
 	optimistic?: OptimisticPatch<V>[];
 	/**
-	 * The form this mutation submits. A `validation` result is written to it: each message under
-	 * its field when the field is in `fields`, the rest in the root error that
-	 * `<FormRootError form={form} />` renders. No toast is shown. Takes precedence over
-	 * `onValidationError`.
+	 * Where a `validation` result goes. No toast is shown for it.
+	 *
+	 * - `{ instance, fields, keys? }` — a react-hook-form form: each message under its field when the
+	 *   field is in `fields` (after renaming the server's key through `keys`), the rest in the root
+	 *   error that `<FormRootError form={form} />` renders.
+	 * - `{ target, keys? }` — something that places the messages itself: a wizard (it moves to the
+	 *   step that owns the field and shows the rest as its `formError`), or a hook handing them on.
+	 *
+	 * Without it, a validation result is toasted.
 	 */
-	form?: { instance: UseFormReturn<F>; fields: readonly Path<F>[] };
-	/**
-	 * The older way to receive validation errors, kept until every caller passes `form`. Used only
-	 * when `form` is not given.
-	 */
-	onValidationError?: (fields: FieldErrors) => void;
+	form?: ValidationTarget<F>;
 	/** Entitlement refusals open the upgrade surface the caller owns (e.g. `useUpgradeSheet`). */
 	onEntitlement?: (feature: string, message: string) => void;
 	/**
@@ -210,6 +215,24 @@ function retryAction(retry: () => void): { action: { label: string; onClick: () 
 	return { action: { label: "Retry", onClick: retry } };
 }
 
+/** Writes a `validation` result to the caller's form or target; `summary` is its own sentence. */
+function applyValidation<F extends FieldValues>(
+	target: ValidationTarget<F>,
+	fields: FieldErrors,
+	summary: string,
+): void {
+	if ("target" in target) {
+		target.target.applyFieldErrors(remapFieldErrors(fields, target.keys), summary);
+		return;
+	}
+	const { instance, fields: known, keys } = target;
+	applyFieldErrors(instance, fields, known, keys);
+	// A validation result with no per-field message still has its summary sentence.
+	if (!Object.values(fields).some((messages) => messages?.[0])) {
+		instance.setError(ROOT_SERVER_ERROR, { type: "server", message: summary });
+	}
+}
+
 /** The toast policy: one treatment per error kind; `retry` re-runs the failed call. */
 function handleFailure<T, V, F extends FieldValues>(
 	error: ActionError,
@@ -219,16 +242,7 @@ function handleFailure<T, V, F extends FieldValues>(
 	switch (error.kind) {
 		case "validation":
 			if (options.form) {
-				const { instance, fields } = options.form;
-				applyFieldErrors(instance, error.fields, fields);
-				// A validation result with no per-field message still has its summary sentence.
-				if (!Object.values(error.fields).some((messages) => messages?.[0])) {
-					instance.setError(ROOT_SERVER_ERROR, { type: "server", message: error.message });
-				}
-				return;
-			}
-			if (options.onValidationError) {
-				options.onValidationError(error.fields);
+				applyValidation(options.form, error.fields, error.message);
 				return;
 			}
 			toast.error(error.message);

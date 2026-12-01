@@ -55,7 +55,8 @@ vi.mock("@/lib/wizard/location", async () => {
 	return { useWizardEnvironment: harness.useTestWizardEnvironment };
 });
 
-import { FleetPoolWizard, POOL_PARAM, toWizardFieldErrors } from "@/components/runners/fleet-pool-wizard";
+import { FleetPoolWizard, POOL_PARAM, wizardFieldOf } from "@/components/runners/fleet-pool-wizard";
+import { remapFieldErrors } from "@/lib/actions/form-errors";
 import { defaultLocationsFor, fleetPoolWizard } from "@/components/runners/fleet-pool.wizard";
 import { assertWizardComplete } from "@/lib/wizard/define";
 import { resetTestPage, testParam } from "@/tests/components/runners/fleet-pool-wizard-harness";
@@ -145,7 +146,10 @@ describe("the definition", () => {
 
 	it("names server field errors the way the form does", () => {
 		expect(
-			toWizardFieldErrors({ "locations.0": ["Bad code"], "input.surge": ["At least 1"], _form: ["No"] }),
+			remapFieldErrors(
+				{ "locations.0": ["Bad code"], "input.surge": ["At least 1"], _form: ["No"] },
+				wizardFieldOf,
+			),
 		).toEqual({ locationsCsv: ["Bad code"], surge: ["At least 1"], _form: ["No"] });
 	});
 });

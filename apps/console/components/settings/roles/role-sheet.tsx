@@ -25,11 +25,12 @@ import {
 } from "@/app/server/actions/roles";
 import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved-guard";
 import { ClassificationControl } from "@/components/classification/classification-control";
+import { FormRootError } from "@/components/forms/form-root-error";
 import {
 	AccordionForm,
 	type FormSectionDef,
 } from "@/components/forms/accordion-form";
-import type { ActionResult, FieldErrors } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { roleDisplayName } from "@/lib/authz/registry";
 import { orpc } from "@/lib/rpc/client";
@@ -118,12 +119,7 @@ export function RoleSheet({
 	const save = useActionMutation(saveRole, {
 		invalidates: [orpc.members.key()],
 		successMessage: () => (isEdit ? "Role updated" : "Role created"),
-		onValidationError: (fields: FieldErrors) => {
-			for (const name of ROLE_FIELDS) {
-				const message = fields[name]?.[0];
-				if (message) form.setError(name, { type: "server", message });
-			}
-		},
+		form: { instance: form, fields: ROLE_FIELDS },
 		onSuccess: () => {
 			form.reset(form.getValues());
 			onOpenChange(false);
@@ -303,6 +299,7 @@ export function RoleSheet({
 							onOpenChange={setOpenSection}
 						/>
 					</div>
+					<FormRootError form={form} className="mx-5 mb-4" />
 					<SheetFooter className="flex-row items-center justify-between border-t border-border/60 p-4">
 						<Button
 							type="button"
