@@ -16,7 +16,7 @@
 // lib/billing/config.ts can build `isBillingConfigured` on top of this without a cycle (the Paddle
 // adapter imports only lib/billing/paddle/* and types from lib/billing/config).
 
-import { SELLER_FOR_PROVIDER } from "@repo/legal/commerce-direct";
+import { SELLER_FOR_PROVIDER } from "@repo/legal/commerce";
 import { z } from "zod";
 import { paddleApiKey } from "@/lib/billing/paddle-key";
 import { createPaddleProvider } from "@/lib/billing/paddle/provider";
@@ -40,7 +40,7 @@ export function salesProvider(env: Env = process.env): BillingProviderId | null 
 /**
  * Who sells in law when a sale goes through `id`: `alethia` for Stripe (our processor; the direct-sale
  * cells and direct card checkout's switch apply), `paddle` for Paddle (merchant of record). One table,
- * `SELLER_FOR_PROVIDER` in @repo/legal/commerce-direct, so the market cells and the console agree.
+ * `SELLER_FOR_PROVIDER` in @repo/legal/commerce, so the market cells and the console agree.
  */
 export function sellerOfRecordFor(id: BillingProviderId): SellerOfRecord {
 	return SELLER_FOR_PROVIDER[id];
