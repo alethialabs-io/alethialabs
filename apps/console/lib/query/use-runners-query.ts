@@ -17,7 +17,8 @@ import {
 	setDefaultRunnerAction,
 	updateRunnerAction,
 } from "@/app/server/actions/runners";
-import { type ActionResult, type FieldErrors, ok } from "@/lib/actions/result";
+import { type FieldErrorsCallback, callbackTarget } from "@/lib/actions/form-errors";
+import { type ActionResult, ok } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { TOPIC_KEYS } from "@/lib/query/topics";
 import { orpc } from "@/lib/rpc/client";
@@ -51,13 +52,19 @@ export function useSetDefaultRunner() {
 }
 
 /** Deploys a new runner into a cloud account; a validation refusal goes to the form's fields. */
-export function useDeployRunner(onValidationError?: (fields: FieldErrors) => void) {
-	return useActionMutation(deployRunnerAction, { invalidates: runnerAndJobKeys(), onValidationError });
+export function useDeployRunner(onFieldErrors?: FieldErrorsCallback) {
+	return useActionMutation(deployRunnerAction, {
+		invalidates: runnerAndJobKeys(),
+		form: callbackTarget(onFieldErrors),
+	});
 }
 
 /** Registers a self-operated runner; a validation refusal goes to the form's fields. */
-export function useRegisterRunner(onValidationError?: (fields: FieldErrors) => void) {
-	return useActionMutation(registerRunnerAction, { invalidates: runnerKeys(), onValidationError });
+export function useRegisterRunner(onFieldErrors?: FieldErrorsCallback) {
+	return useActionMutation(registerRunnerAction, {
+		invalidates: runnerKeys(),
+		form: callbackTarget(onFieldErrors),
+	});
 }
 
 /** Queues a version update for a single runner. */

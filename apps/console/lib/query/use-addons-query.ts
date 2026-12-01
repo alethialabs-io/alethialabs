@@ -9,6 +9,7 @@ import {
 	type ProjectAddonsView,
 	requestGitopsBumpAction,
 } from "@/app/server/actions/addons";
+import { type FieldErrorsCallback, callbackTarget } from "@/lib/actions/form-errors";
 import type { GitopsBumpResult } from "@/lib/addons/gitops-bump/service";
 import {
 	type ActionMutationOptions,
@@ -49,8 +50,19 @@ function addonKeys() {
 /** What a caller of the add-on writes may hand the mutation: where refusals and field errors go. */
 type AddonWriteOptions<T, V> = Pick<
 	ActionMutationOptions<T, V>,
-	"onRefusal" | "onValidationError" | "successMessage" | "onSuccess"
->;
+	"onRefusal" | "successMessage" | "onSuccess"
+> & {
+	/** A validation refusal's field errors; without it, the refusal is toasted. */
+	onFieldErrors?: FieldErrorsCallback;
+};
+
+/** The mutation options for an add-on write: the caller's, plus the keys every write invalidates. */
+function addonWrite<T, V>({
+	onFieldErrors,
+	...options
+}: AddonWriteOptions<T, V>): ActionMutationOptions<T, V> {
+	return { ...options, form: callbackTarget(onFieldErrors), invalidates: addonKeys() };
+}
 
 /**
  * Enables or reconfigures an add-on (writes a PENDING row applied on the next deploy), on the
@@ -63,7 +75,7 @@ export function useEnableAddon(
 		Parameters<typeof enableAddonAction>[0]
 	> = {},
 ) {
-	return useActionMutation(enableAddonAction, { ...options, invalidates: addonKeys() });
+	return useActionMutation(enableAddonAction, addonWrite(options));
 }
 
 /** Disables an add-on (removes it from the environment), on the mutation contract. */
@@ -73,7 +85,7 @@ export function useDisableAddon(
 		Parameters<typeof disableAddonAction>[0]
 	> = {},
 ) {
-	return useActionMutation(disableAddonAction, { ...options, invalidates: addonKeys() });
+	return useActionMutation(disableAddonAction, addonWrite(options));
 }
 
 /**
@@ -83,5 +95,5 @@ export function useDisableAddon(
 export function useRequestGitopsBump(
 	options: AddonWriteOptions<GitopsBumpResult, Parameters<typeof requestGitopsBumpAction>[0]> = {},
 ) {
-	return useActionMutation(requestGitopsBumpAction, { ...options, invalidates: addonKeys() });
+	return useActionMutation(requestGitopsBumpAction, addonWrite(options));
 }

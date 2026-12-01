@@ -46,7 +46,6 @@ import {
 } from "@repo/ui/wizard";
 import { RepositorySelector } from "@/components/repository-selector";
 import { attachIacSourceAction } from "@/app/server/actions/byo-iac";
-import type { FieldErrors } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { WIZARD_PARAM } from "@/lib/query/view-url-params";
 import { orpc } from "@/lib/rpc/client";
@@ -135,16 +134,6 @@ const SERVER_FIELD: Readonly<Record<string, string>> = {
 	repoUrl: "repo_url",
 	varValues: "variables",
 };
-
-/** A server's field refusals, keyed by the wizard field that shows each one. */
-function toWizardFieldErrors(fields: FieldErrors): FieldErrors {
-	const mapped: FieldErrors = {};
-	for (const [key, messages] of Object.entries(fields)) {
-		const field = SERVER_FIELD[key] ?? key;
-		mapped[field] = [...(mapped[field] ?? []), ...(messages ?? [])];
-	}
-	return mapped;
-}
 
 /**
  * Each variable row's messages, by `<row>.<field>`, for the rows as they stand. The engine files a
@@ -240,7 +229,7 @@ function ByoIacWizard({
 	// environment status) re-read when it settles.
 	const attach = useActionMutation(attachIacSourceAction, {
 		invalidates: [orpc.canvas.iacSource.key(), orpc.canvas.environmentStatus.key()],
-		onValidationError: (fieldErrors) => wizard.applyFieldErrors(toWizardFieldErrors(fieldErrors)),
+		form: { target: wizard, keys: SERVER_FIELD },
 		onRefusal: (error) => wizard.applyFieldErrors({ [FORM_LEVEL_KEY]: [error.message] }),
 		successMessage: "IaC source attached — scanning the module now.",
 		onSuccess: () => {

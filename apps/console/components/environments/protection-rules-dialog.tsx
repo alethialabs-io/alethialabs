@@ -58,7 +58,7 @@ const rulesSchema = z.object({
 type RulesForm = z.infer<typeof rulesSchema>;
 
 /** The server's field paths (the action's input) mapped onto this form's fields. */
-const FIELD_OF_PATH: Record<string, keyof RulesForm | undefined> = {
+const FIELD_OF_PATH: Readonly<Record<string, keyof RulesForm>> = {
 	"rules.require_predecessor": "require_predecessor",
 	"rules.require_verify_pass": "require_verify_pass",
 	"rules.require_approval": "require_approval",
@@ -66,6 +66,16 @@ const FIELD_OF_PATH: Record<string, keyof RulesForm | undefined> = {
 	"rules.soak_minutes": "soak_minutes",
 	"rules.cost_delta_threshold": "cost_delta_threshold",
 };
+
+/** The form's fields a server validation message can be placed under. */
+const RULES_FIELDS = [
+	"require_predecessor",
+	"require_verify_pass",
+	"require_approval",
+	"min_count",
+	"soak_minutes",
+	"cost_delta_threshold",
+] as const satisfies readonly (keyof RulesForm)[];
 
 const DEFAULTS: RulesForm = {
 	require_predecessor: false,
@@ -143,14 +153,7 @@ export function ProtectionRulesDialog({
 		// The rules editor's own read, and the page's (the env card's "gates into this env" chips).
 		invalidates: [orpc.environments.key()],
 		successMessage: "Protection rules saved",
-		onValidationError: (fields) => {
-			for (const [path, messages] of Object.entries(fields)) {
-				const message = messages?.[0];
-				if (!message) continue;
-				const field = FIELD_OF_PATH[path];
-				if (field) setError(field, { message });
-			}
-		},
+		form: { instance: { setError }, fields: RULES_FIELDS, keys: FIELD_OF_PATH },
 		onSuccess: () => onOpenChange(false),
 	});
 

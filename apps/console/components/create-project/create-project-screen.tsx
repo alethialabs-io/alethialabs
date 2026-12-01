@@ -276,7 +276,7 @@ export function CreateProjectScreen({
 
 	const create = useActionMutation(createAction, {
 		invalidates: projectsChangedKeys(),
-		onValidationError: wizard.applyFieldErrors,
+		form: { target: wizard },
 		onSuccess: (project, { plan }) => {
 			wizard.complete();
 			router.push(handoffHref(orgSlug, project.slug ?? "", plan.seed, offered));

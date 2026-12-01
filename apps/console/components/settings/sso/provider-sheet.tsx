@@ -23,7 +23,7 @@ import {
 	type FormSectionDef,
 } from "@/components/forms/accordion-form";
 import { authActionError } from "@/components/settings/members/auth-action";
-import type { ActionResult, FieldErrors } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys } from "@/lib/query/use-sso-query";
 import {
@@ -203,20 +203,7 @@ export function ProviderSheet({
 		// The plugin's refusal stays in the form that caused it, beside the values it is about —
 		// not a toast that is gone before an admin has read which value the IdP refused (#5445).
 		onRefusal: (error) => form.setError("root.server", { message: error.message }),
-		onValidationError: (fields: FieldErrors) => {
-			let placed = false;
-			for (const name of SSO_FIELDS) {
-				const message = fields[name]?.[0];
-				if (message) {
-					form.setError(name, { type: "server", message });
-					placed = true;
-				}
-			}
-			if (!placed) {
-				const first = Object.values(fields).find((m) => m && m.length > 0)?.[0];
-				form.setError("root.server", { message: first ?? "Check the highlighted fields." });
-			}
-		},
+		form: { instance: form, fields: SSO_FIELDS },
 		onSuccess: () => {
 			form.reset(form.getValues());
 			onOpenChange(false);

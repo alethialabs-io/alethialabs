@@ -14,7 +14,7 @@ import {
 	useRegisterRunner,
 	useRunnersQuery,
 } from "@/lib/query/use-runners-query";
-import type { FieldErrors } from "@/lib/actions/result";
+import { applyFieldErrors } from "@/lib/actions/form-errors";
 import type { DeployableAccount } from "@/lib/rpc/procedures/runners";
 import { RUNNER_DEPLOY_PROVIDERS_LABEL } from "@/lib/runners/deploy-providers";
 import { groupRegions } from "@/lib/cloud-providers";
@@ -249,6 +249,9 @@ const deployRunnerSchema = z.object({
 
 type DeployRunnerFormData = z.infer<typeof deployRunnerSchema>;
 
+/** The deploy form's fields a server message can be placed under. */
+const DEPLOY_FIELDS = ["name", "cloud_identity_id", "region"] as const;
+
 /** The deploy pane: the cloud-account read's pending, failed and empty states, then the form. */
 function DeployPane({
 	accounts,
@@ -388,13 +391,9 @@ function DeployForm({
 
 	// A server-side validation refusal lands on the field it is about (the action's input names
 	// `cloudIdentityId`; the form's field is `cloud_identity_id`).
-	const deploy = useDeployRunner((fields: FieldErrors) => {
-		const names = { name: "name", cloudIdentityId: "cloud_identity_id", region: "region" } as const;
-		for (const [key, field] of Object.entries(names)) {
-			const message = fields[key]?.[0];
-			if (message) form.setError(field, { message });
-		}
-	});
+	const deploy = useDeployRunner((fields) =>
+		applyFieldErrors(form, fields, DEPLOY_FIELDS, { cloudIdentityId: "cloud_identity_id" }),
+	);
 
 	const handleDeploy = (assignedRunnerId: string | null) => {
 		if (deploy.isPending) return;
@@ -646,10 +645,7 @@ function RegisterForm({
 		defaultValues: { name: "" },
 		mode: "onChange",
 	});
-	const register = useRegisterRunner((fields: FieldErrors) => {
-		const message = fields.name?.[0];
-		if (message) form.setError("name", { message });
-	});
+	const register = useRegisterRunner((fields) => applyFieldErrors(form, fields, ["name"]));
 
 	// The credentials ARE the confirmation: they replace the form. The runner list is invalidated by
 	// the mutation, so the new runner shows without a page refresh.

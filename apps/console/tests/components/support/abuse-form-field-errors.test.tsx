@@ -13,7 +13,7 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FieldErrors } from "@/lib/actions/result";
+import type { CustomErrorTarget } from "@/lib/actions/form-errors";
 
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme" }),
@@ -25,17 +25,15 @@ vi.mock("@/app/server/actions/support", () => ({ submitCase: vi.fn() }));
 
 /** What the form handed `useSubmitCase`, and the `submit` it was given back. */
 const { submitSpy, captured } = vi.hoisted(() => {
-	const handlers: { onValidationError: ((fields: FieldErrors) => void) | null } = {
-		onValidationError: null,
-	};
+	const handlers: { form: CustomErrorTarget | null } = { form: null };
 	return {
 		submitSpy: vi.fn<(variables: { values: Record<string, unknown> }) => void>(),
 		captured: handlers,
 	};
 });
 vi.mock("@/components/support/use-submit-case", () => ({
-	useSubmitCase: (_org: string, opts: { onValidationError?: (fields: FieldErrors) => void }) => {
-		captured.onValidationError = opts.onValidationError ?? null;
+	useSubmitCase: (_org: string, opts: { form?: CustomErrorTarget }) => {
+		captured.form = opts.form ?? null;
 		return { mutate: vi.fn(), submit: submitSpy, isPending: false, isSuccess: false };
 	},
 }));
@@ -74,7 +72,7 @@ function formOf(container: HTMLElement): HTMLFormElement {
 beforeEach(() => {
 	sessionStorage.clear();
 	submitSpy.mockReset();
-	captured.onValidationError = null;
+	captured.form = null;
 });
 
 describe("~/support/abuse: a failed field is announced, not only drawn", () => {
@@ -103,13 +101,13 @@ describe("~/support/abuse: a failed field is announced, not only drawn", () => {
 describe("~/support/abuse: server refusals are shown where they belong (G-04)", () => {
 	it("puts a refusal on a field under that field", async () => {
 		const { container } = await renderReady(<AbuseForm orgSlug="acme" defaultEmail="a@example.test" />);
-		act(() => captured.onValidationError?.({ subject: ["That subject is not allowed."] }));
+		act(() => captured.form?.target.applyFieldErrors({ subject: ["That subject is not allowed."] }));
 		await waitFor(() => expect(messageFor(container, "abuse-subject")).toBe("That subject is not allowed."));
 	});
 
 	it("shows a refusal on a field the page does not render above the button", async () => {
 		const { container } = await renderReady(<AbuseForm orgSlug="acme" defaultEmail="a@example.test" />);
-		act(() => captured.onValidationError?.({ type: ["Abuse reports are closed right now."] }));
+		act(() => captured.form?.target.applyFieldErrors({ type: ["Abuse reports are closed right now."] }));
 		await waitFor(() =>
 			expect(container.querySelector('[data-slot="wizard-form-error"]')?.textContent).toBe(
 				"Abuse reports are closed right now.",
