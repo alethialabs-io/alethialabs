@@ -17,12 +17,19 @@ services:
   docs:
     image: "ghcr.io/alethialabs-io/docs:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
-  # blog and marketing carry their own tags, as admin does: both are moving to the
-  # alethialabs-io/web repo (#7969). The console deploy sets each to its own tag unless the
-  # box holds /opt/alethia/blog.image.env / marketing.image.env, which only web's deploy writes.
+  # blog (News) and marketing carry their own tags, as admin does: both are built and deployed
+  # from the alethialabs-io/web repo (#7969), so like admin they exist only in this overlay, never
+  # in the base bundle or the self-host layout. The console deploy copies each tag from the box's
+  # /opt/alethia/blog.image.env / marketing.image.env, which only web's deploy writes, and refuses
+  # to deploy without them. Served at basePath /news (deploy/prod/Caddyfile.tunnel).
   blog:
     image: "ghcr.io/alethialabs-io/blog:${ALETHIA_BLOG_IMAGE_TAG:-latest}"
     pull_policy: always
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    restart: unless-stopped
   runner:
     image: "ghcr.io/alethialabs-io/runner:${ALETHIA_IMAGE_TAG:-latest}"
     pull_policy: always
@@ -55,13 +62,19 @@ services:
       # as a pre-users choice with a known expiry, NOT as a settled architecture for a
       # multi-tenant deployment. Revisit it when the first customer connects an account.
       ALETHIA_RUNNER_OPERATOR: managed
-  # Marketing public site — self-hosted (the tunnel overlay turns the zone on).
-  # Inactive unless the operator runs with COMPOSE_PROFILES=marketing AND enables
-  # the `import marketing*.caddy` line in deploy/prod/Caddyfile.
+  # Marketing public site (the tunnel overlay turns the zone on). Inactive unless the
+  # operator runs with COMPOSE_PROFILES=marketing AND enables the `import marketing*.caddy`
+  # line in deploy/prod/Caddyfile.
   marketing:
     profiles: ["marketing"]
     image: "ghcr.io/alethialabs-io/marketing:${ALETHIA_MARKETING_IMAGE_TAG:-latest}"
     pull_policy: always
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    restart: unless-stopped
   # The internal staff dashboard at admin.<domain>, behind Cloudflare Access (Caddyfile.tunnel
   # routes the host; the app verifies the Access token against CF_ACCESS_TEAM_DOMAIN +
   # CF_ACCESS_AUD, then checks SUPPORT_STAFF_EMAILS). Hosted-only: its source and its image live

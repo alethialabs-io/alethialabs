@@ -149,7 +149,7 @@ Erasure does not list them, so they stay after an account's erasure, unless a ca
 
 | Data | Why |
 | --- | --- |
-| Marketing contact form submissions | `apps/marketing/app/server/actions/contact.ts` sends one email to the sales inbox and persists nothing (GDPR_ACCOUNTABILITY.md, "Established") |
+| Marketing contact form submissions | alethialabs-io/web's `apps/marketing/app/server/actions/contact.ts` sends one email to the sales inbox and persists nothing (GDPR_ACCOUNTABILITY.md, "Established") |
 | Prompts and model output in product analytics | `captureAiGeneration` in `apps/console/lib/analytics/server.ts` does nothing with them |
 
 ## Open: maintainer to confirm

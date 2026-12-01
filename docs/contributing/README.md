@@ -18,7 +18,7 @@ How Alethia is built, for people changing it. User-facing documentation lives in
 | [homebrew-core.md](./homebrew-core.md) | Submitting the CLI to Homebrew core |
 | [releasing-packages.md](./releasing-packages.md) | Publishing the shared packages to npm as `@alethialabs/*`: changesets, the Version packages PR, trusted publishing |
 | [control-plane-ci.md](./control-plane-ci.md) | The `infra-cp-*` workflows and the secrets each needs |
-| [marketing-site.md](./marketing-site.md) | Running and configuring the marketing site |
+| [marketing-site.md](./marketing-site.md) | Where the marketing site went (not in this repo) |
 | [testing.md](./testing.md) | Engineering quality and testing practice |
 
 For the component map, start at [ARCHITECTURE.md](../../ARCHITECTURE.md). For the testing bar,

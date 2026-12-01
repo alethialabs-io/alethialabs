@@ -133,15 +133,14 @@ describe("one stage name on every surface (EA-4)", () => {
 	const repo = join(__dirname, "..", "..", "..");
 	const read = (path: string): string => readFileSync(join(repo, path), "utf8");
 
-	// Every source that prints the commercial stage (spec §1.4, minus the sealed Terms and the
-	// derived Consumer rights page). Each reads `RELEASE_STAGE`; none may spell the stage itself.
+	// Every source in this repository that prints the commercial stage (spec §1.4, minus the sealed
+	// Terms and the derived Consumer rights page). Each reads `RELEASE_STAGE`; none may spell the
+	// stage itself. The marketing layout, home and pricing pages print it too; they moved to the
+	// private alethialabs-io/web repo (#7969), so this test no longer reaches them.
 	const SURFACES = [
 		"packages/plan-catalog/src/index.ts",
 		"apps/console/components/billing/launch-copy.ts",
 		"apps/console/components/shell/version-label.tsx",
-		"apps/marketing/app/layout.tsx",
-		"apps/marketing/components/landing/home/home-sections.tsx",
-		"apps/marketing/components/landing/pricing.tsx",
 	];
 
 	// "beta" as a word, but not the `-beta` suffix of the platform release name
@@ -161,9 +160,6 @@ describe("one stage name on every surface (EA-4)", () => {
 
 	it.each([
 		"apps/console/components/shell/version-label.tsx",
-		"apps/marketing/app/layout.tsx",
-		"apps/marketing/components/landing/home/home-sections.tsx",
-		"apps/marketing/components/landing/pricing.tsx",
 	])("%s prints RELEASE_STAGE from @repo/legal/launch", (path) => {
 		const source = read(path);
 		expect(source).toMatch(/import \{[^}]*\bRELEASE_STAGE\b[^}]*\} from "@repo\/legal\/launch"/);
