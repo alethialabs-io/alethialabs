@@ -359,6 +359,7 @@ import {
 	unlinkedPendingOrgSetupCustomers,
 } from "@/lib/billing/pending-org-setup";
 import { countBillableSeats } from "@/lib/billing/seats";
+import { type PreparedOrder, preparePaidOrder } from "@/lib/billing/paid-order";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { canOrgInvite } from "@/lib/billing/collaboration";
 import {
@@ -521,6 +522,20 @@ beforeEach(() => {
 	vi.mocked(meterPriceIdForPlan).mockReturnValue(undefined);
 });
 
+/** The payer the `preparePaidOrder` mock returns by default: a US business. */
+const US_BUSINESS_PAYER: PreparedOrder = {
+	organizationId: "org-1",
+	placedByUserId: "user-1",
+	capacity: "organization",
+	authorityAttestation: "Director",
+	billingCountry: "US",
+	billingState: "NY",
+	vatIdStatus: null,
+	vatId: null,
+	billingName: "Acme",
+	billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
+};
+
 // ── createCheckoutSession ────────────────────────────────────────────────────
 describe("createCheckoutSession", () => {
 	it("builds a subscription Checkout with a 30-day trial for team and returns the url", async () => {
@@ -588,6 +603,57 @@ describe("createCheckoutSession", () => {
 		expect(args.automatic_tax).toEqual({ enabled: true });
 		expect(args.tax_id_collection).toEqual({ enabled: true });
 		expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
+	});
+
+	// The buyer cells of a Stripe-direct sale (lib/billing/stripe-tax.ts). Stripe Tax computes each cell's
+	// tax from the customer's address and tax ID; what the console must send is the same automatic tax and
+	// required address for all of them, and the tax-ID field only outside the EU.
+	describe("Stripe Tax, per buyer cell", () => {
+		const cells: { cell: string; payer: Partial<PreparedOrder>; taxIdField: boolean }[] = [
+			{ cell: "BG consumer", payer: { capacity: "consumer", billingCountry: "BG" }, taxIdField: false },
+			{ cell: "EU consumer (DE)", payer: { capacity: "consumer", billingCountry: "DE" }, taxIdField: false },
+			{
+				cell: "EU business with a VAT number (DE)",
+				payer: { capacity: "organization", billingCountry: "DE", vatIdStatus: "given", vatId: "DE123456789" },
+				taxIdField: false,
+			},
+			{
+				cell: "BG business with a VAT number",
+				payer: { capacity: "organization", billingCountry: "BG", vatIdStatus: "given", vatId: "BG999999999" },
+				taxIdField: false,
+			},
+			{ cell: "non-EU business (US)", payer: { capacity: "organization", billingCountry: "US" }, taxIdField: true },
+			{ cell: "non-EU business (GB)", payer: { capacity: "organization", billingCountry: "GB" }, taxIdField: true },
+		];
+
+		for (const { cell, payer, taxIdField } of cells) {
+			it(`${cell}: automatic tax, a required billing address, tax-ID field ${taxIdField ? "on" : "off"}`, async () => {
+				vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+				vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, ...payer });
+				orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+				stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+				await createCheckoutSession("team" as never);
+
+				const args = stripe.checkout.sessions.create.mock.calls[0][0];
+				expect(args.automatic_tax).toEqual({ enabled: true });
+				expect(args.billing_address_collection).toBe("required");
+				expect(args.tax_id_collection).toEqual({ enabled: taxIdField });
+				expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
+			});
+		}
+
+		it("with Stripe Tax off, sends none of it", async () => {
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+			await createCheckoutSession("team" as never);
+
+			const args = stripe.checkout.sessions.create.mock.calls[0][0];
+			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update"]) {
+				expect(args[key]).toBeUndefined();
+			}
+		});
 	});
 
 	it("mints + persists a Stripe customer on first use, then checks out", async () => {
@@ -662,6 +728,22 @@ describe("createSubscriptionIntent", () => {
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { organization_id: "org-1" },
 		});
+	});
+
+	it("mints with automatic tax when Stripe Tax is on, and without it when off", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		await createSubscriptionIntent("team" as never);
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
+
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		await createSubscriptionIntent("team" as never);
+		expect(stripe.subscriptions.create.mock.calls[1][0].automatic_tax).toEqual({ enabled: true });
 	});
 
 	it("floors the seat quantity at 1 when there are no billable members", async () => {
@@ -2687,6 +2769,35 @@ describe("createCreditPackIntent", () => {
 		expect(stripe.invoices.finalizeInvoice).toHaveBeenCalledWith("in_1", {
 			expand: ["confirmation_secret"],
 		});
+	});
+
+	it("with Stripe Tax on: automatic tax on the invoice, the line VAT-inclusive for an EU buyer and exclusive otherwise", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+		} as never);
+		stripe.invoices.create.mockResolvedValue({ id: "in_1" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({
+			id: "in_1",
+			confirmation_secret: { client_secret: "ics_1" },
+		} as never);
+
+		// The default payer is a US business.
+		await createCreditPackIntent("m");
+		expect(stripe.invoices.create.mock.calls[0][0]).toMatchObject({ automatic_tax: { enabled: true } });
+		expect(stripe.invoiceItems.create.mock.calls[0][0]).toMatchObject({ tax_behavior: "exclusive" });
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({
+			...US_BUSINESS_PAYER,
+			capacity: "consumer",
+			billingCountry: "BG",
+		});
+		await createCreditPackIntent("m");
+		expect(stripe.invoices.create.mock.calls[1][0]).toMatchObject({ automatic_tax: { enabled: true } });
+		expect(stripe.invoiceItems.create.mock.calls[1][0]).toMatchObject({ tax_behavior: "inclusive" });
 	});
 
 	it("rejects an unknown pack id", async () => {

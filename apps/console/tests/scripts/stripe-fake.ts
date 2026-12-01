@@ -4,7 +4,9 @@
 // An in-memory Stripe account implementing the narrow `StripeClient` surface of
 // scripts/stripe-setup.ts, for tests/scripts/stripe-setup.test.ts and stripe-check.test.ts. It keeps
 // the rules the tool relies on: a lookup key belongs to one price, and moving it needs
-// `transfer_lookup_key`; a webhook secret is returned only by create.
+// `transfer_lookup_key`; a webhook secret is returned only by create; Stripe Tax turns `active` once a
+// head office is set; a tax registration cannot be edited; the account's default invoice tax IDs are a
+// dashboard setting the API does not write (`setInvoiceDefaultTaxIds` stands in for the person).
 
 import type Stripe from "stripe";
 import {
@@ -16,6 +18,8 @@ import {
 	type PriceView,
 	type ProductView,
 	type StripeClient,
+	type TaxIdView,
+	type TaxRegistrationView,
 	type TaxSettingsView,
 	type WebhookCreatedView,
 	type WebhookView,
@@ -33,6 +37,8 @@ export interface FakeAccount {
 	prices: FakePrice[];
 	meters: MeterView[];
 	tax: TaxSettingsView;
+	registrations: TaxRegistrationView[];
+	taxIds: TaxIdView[];
 	portals: PortalView[];
 	webhooks: (WebhookView & { secret: string })[];
 	pmcs: PaymentMethodConfigView[];
@@ -100,7 +106,10 @@ export function emptyAccount(): FakeAccount {
 			charges_enabled: false,
 			payouts_enabled: false,
 			details_submitted: true,
-			settings: { dashboard: { display_name: "Alethia Labs sandbox" } },
+			settings: {
+				dashboard: { display_name: "Alethia Labs sandbox" },
+				invoices: { default_account_tax_ids: null },
+			},
 		},
 		products: [],
 		prices: [],
@@ -111,11 +120,20 @@ export function emptyAccount(): FakeAccount {
 			head_office: null,
 			status_details: { pending: { missing_fields: ["head_office"] } },
 		},
+		registrations: [],
+		taxIds: [],
 		portals: [permissivePortal()],
 		webhooks: [],
 		pmcs: [{ ...defaultPaymentMethods("pmc_other"), is_default: false }, defaultPaymentMethods()],
 		writes: [],
 	};
+}
+
+/** The person's dashboard step: make these account tax IDs the invoice defaults. */
+export function setInvoiceDefaultTaxIds(acct: FakeAccount, ids: string[]): void {
+	const settings = acct.account.settings;
+	if (!settings) throw new Error("the fake account has no settings");
+	settings.invoices = { default_account_tax_ids: [...ids] };
 }
 
 /** Metadata params as plain strings. */
@@ -240,8 +258,11 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 				retrieve: () => Promise.resolve(acct.tax),
 				update: (p) => {
 					const a = p.head_office?.address;
+					const headOfficeSet = Boolean(a?.country) || Boolean(acct.tax.head_office?.address.country);
 					acct.tax = {
 						...acct.tax,
+						status: headOfficeSet ? "active" : acct.tax.status,
+						status_details: headOfficeSet ? {} : acct.tax.status_details,
 						defaults: {
 							tax_code: p.defaults?.tax_code ?? acct.tax.defaults.tax_code,
 							tax_behavior: p.defaults?.tax_behavior ?? acct.tax.defaults.tax_behavior,
@@ -261,6 +282,42 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 					acct.writes.push("tax.settings.update");
 					return Promise.resolve(acct.tax);
 				},
+			},
+			registrations: {
+				list: (p) =>
+					page(
+						acct.registrations.filter((r) => p.status === undefined || p.status === "all" || r.status === p.status),
+						p.limit,
+						p.starting_after,
+					),
+				create: (p) => {
+					const bg = p.country_options.bg;
+					const scheme = bg?.standard?.place_of_supply_scheme;
+					const r: TaxRegistrationView = {
+						id: id("taxreg"),
+						country: p.country,
+						status: p.active_from === "now" ? "active" : "scheduled",
+						country_options: bg
+							? { bg: { type: bg.type, ...(scheme ? { standard: { place_of_supply_scheme: scheme } } : {}) } }
+							: {},
+					};
+					acct.registrations.push(r);
+					acct.writes.push(`tax.registrations.create ${r.id}`);
+					return Promise.resolve(r);
+				},
+			},
+		},
+		taxIds: {
+			list: (p) => {
+				if (p.owner && p.owner.type !== "self") return Promise.reject(new Error("the fake lists only owner self"));
+				return page(acct.taxIds, p.limit, p.starting_after);
+			},
+			create: (p) => {
+				if (p.owner && p.owner.type !== "self") return Promise.reject(new Error("the fake creates only owner self"));
+				const t: TaxIdView = { id: id("txi"), type: p.type, value: p.value };
+				acct.taxIds.push(t);
+				acct.writes.push(`taxIds.create ${t.id}`);
+				return Promise.resolve(t);
 			},
 		},
 		billingPortal: {
