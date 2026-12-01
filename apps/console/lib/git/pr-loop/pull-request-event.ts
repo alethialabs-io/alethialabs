@@ -9,7 +9,8 @@
 //     → the head deletes the design file: `neutral`, nothing planned, nothing removed;
 //     → the head leaves the design file as the base has it: nothing to plan, no check;
 //     → otherwise: the check goes `in_progress` and a DESIGN_FILE job plans the file at the head.
-//   closed → the row records closed or merged (and who merged it, for GIT-G6). Nothing is planned.
+//   closed → the row records closed or merged (and who merged it). Nothing is planned; a merge starts
+//            the sync of the merged design (GIT-G6, lib/git/sync/sync.ts).
 //
 // The handler acts only on what the dispatcher resolved: `ctx.repository` is a live repository of the
 // installation the verified delivery names, and the project is found through that repository row. The
@@ -71,6 +72,8 @@ export interface PullRequestEventDeps {
 	loopActor: typeof loopActor;
 	installedBy: (gitInstallationId: string) => Promise<string | null>;
 	enqueueDesignFilePlan: typeof enqueueDesignFilePlan;
+	/** Starts the sync of a pull request row just recorded `merged` (GIT-G6, lib/git/sync/sync.ts). */
+	onMerged?: (pullRequestId: string) => Promise<void>;
 }
 
 /** A check-scoped host minted for `repo`, or null (and logged) when the mint was refused. */
@@ -155,7 +158,10 @@ export async function handlePullRequestEvent(ctx: WebhookContext, deps: PullRequ
 	// A merged row must say when and by which commit (the table's CHECK); without both it is closed.
 	if (facts.state === "merged" && (facts.mergedAt === null || facts.mergeCommitSha === null)) facts.state = "closed";
 	const row = await deps.upsertPullRequest(facts);
-	if (action === "closed") return;
+	if (action === "closed") {
+		if (facts.state === "merged" && deps.onMerged) await deps.onMerged(row.id);
+		return;
+	}
 	await deps.supersedeOtherHeads(row.id, pr.head.sha);
 
 	const app = await deps.loadApp(ctx.registrationId);
