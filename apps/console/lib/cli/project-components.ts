@@ -1234,7 +1234,11 @@ async function providerConfigToStore(
  * refused while a run holds the environment (see {@link writableWhere}), and — when
  * `guard.ifMatch` is set — refused unless the row is
  * still at that revision, in which case the row must exist (a precondition on a row that is gone is
- * not met, so it is never re-created). A refusal throws {@link ComponentWriteRefusedError}. */
+ * not met, so it is never re-created). A refusal throws {@link ComponentWriteRefusedError}.
+ *
+ * `on` is the connection or transaction to write on; the service-role connection unless given. The
+ * pull-request loop passes the transaction it plans a candidate design in and rolls back
+ * (lib/git/pr-loop/candidate-writes.ts), so a candidate is written by exactly these rules. */
 export async function insertProjectComponent(
 	kind: string,
 	projectId: string,
@@ -1242,10 +1246,11 @@ export async function insertProjectComponent(
 	name: string,
 	values: Record<string, unknown>,
 	guard: ComponentWriteGuard = NO_PRECONDITION,
+	on: Db | Tx = getServiceDb(),
 ): Promise<ComponentWire> {
 	const def = getKindDef(kind);
 	if (!def) throw new Error(`Unknown component kind "${kind}"`);
-	const db = getServiceDb();
+	const db = on;
 	// A write without provider_config reads nothing extra and stores exactly what it did before #5529.
 	if (values.provider_config === undefined) {
 		return insertComponentWith(db, def, kind, projectId, environmentId, name, values, guard);
@@ -1433,7 +1438,9 @@ export async function componentIdentityAllowed(
  *
  * The write is guarded (#5551): it is refused while a run holds the environment (see
  * {@link writableWhere}), and with `guard.ifMatch` a row no longer at that revision is refused — both as {@link ComponentWriteRefusedError}, in the UPDATE's own WHERE so
- * nothing can land between the check and the write. */
+ * nothing can land between the check and the write.
+ *
+ * `on` is the connection or transaction to write on, as for {@link insertProjectComponent}. */
 export async function updateProjectComponent(
 	kind: string,
 	projectId: string,
@@ -1441,6 +1448,7 @@ export async function updateProjectComponent(
 	name: string,
 	values: Record<string, unknown>,
 	guard: ComponentWriteGuard = NO_PRECONDITION,
+	on: Db | Tx = getServiceDb(),
 ): Promise<ComponentWire | null> {
 	const def = getKindDef(kind);
 	if (!def) throw new Error(`Unknown component kind "${kind}"`);
@@ -1451,7 +1459,7 @@ export async function updateProjectComponent(
 	const cols = getTableColumns(def.table);
 	const nameCol = cols.name;
 	if (!nameCol) throw new Error(`${kind} has no name column`);
-	const db = getServiceDb();
+	const db = on;
 	/** The UPDATE itself, on the connection or transaction it is handed. */
 	const target = and(componentScope(cols, projectId, environmentId), eq(nameCol, name));
 	const write = async (q: Db | Tx, set: Record<string, unknown>) => {
