@@ -34,17 +34,17 @@ export interface PlanResolutionInputs extends PlanLadderInputs {
 }
 
 /**
- * The team plan's switches over the community baseline: organizations (invite + collaborate),
+ * The Pro plan's switches over the community baseline: organizations (invite + collaborate),
  * alerting (policies and channels) and bring-your-own runners.
  */
-const TEAM_SWITCHES: Partial<Switches> = {
+const PRO_SWITCHES: Partial<Switches> = {
   organizations: true,
   alerting: true,
   byoRunners: true,
 };
 
 /**
- * The enterprise plan's switches: every capability. Written out in full (not spread over the team
+ * The enterprise plan's switches: every capability. Written out in full (not spread over the Pro
  * plan), so a new switch added to {@link Entitlements} is a type error here until it is decided.
  */
 const ENTERPRISE_SWITCHES: Switches = {
@@ -63,7 +63,7 @@ const ENTERPRISE_SWITCHES: Switches = {
 /**
  * The entitlements a plan grants while it is in force. Each tier is additive over the one below:
  *  - community  → the baseline (single-tenant: own projects only)
- *  - team       → + organizations + alerting + bring-your-own runners
+ *  - pro        → + organizations + alerting + bring-your-own runners
  *  - enterprise → every capability
  * The allowances are core's for the same plan. Any plan this does not name gets the baseline.
  * AI is not a plan entitlement: it is a standalone metered product with its own tier ladder.
@@ -71,7 +71,7 @@ const ENTERPRISE_SWITCHES: Switches = {
 export function planEntitlements(plan: BillingPlan, inputs: PlanLadderInputs): Entitlements {
   switch (plan) {
     case "pro":
-      return { ...inputs.community, ...TEAM_SWITCHES, quotas: inputs.quotas(plan) };
+      return { ...inputs.community, ...PRO_SWITCHES, quotas: inputs.quotas(plan) };
     case "enterprise":
       return { ...inputs.community, ...ENTERPRISE_SWITCHES, quotas: inputs.quotas(plan) };
     default:
