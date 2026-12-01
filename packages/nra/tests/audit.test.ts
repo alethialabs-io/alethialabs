@@ -16,7 +16,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildAuditFile } from "../src/audit";
-import { type AuditInput, type AuditInputFile, checkAuditInput, type TaxGroup } from "../src/audit-input";
+import {
+	type AuditInput,
+	type AuditInputFile,
+	checkAuditInput,
+	STRIPE_PAYM,
+	STRIPE_PROC_ID,
+	type TaxGroup,
+} from "../src/audit-input";
 import { validateAgainstXsd } from "../src/xsd";
 
 /** The schema copy the tests validate against. */
@@ -74,7 +81,8 @@ const SAMPLE_DOCS: DocFixture[] = [
 		lines: [{ name: "Пакет кредити 100", quantity: "2", unitPriceEur: "10.00", netEur: "20.00", vatEur: "4.00", taxGroup: "Б" }],
 		totalEur: "24.00",
 	}),
-	// Renewal: a French consumer under the distance-selling threshold, Bulgarian VAT.
+	// Renewal: a French consumer under the distance-selling threshold, Bulgarian VAT, with a EUR 5.00
+	// coupon: the lines at list price, the coupon in ord_disc, the VAT on the discounted 30.00.
 	doc("0000000106", {
 		issueDate: "2027-01-31",
 		orderDate: "2027-01-31",
@@ -83,7 +91,8 @@ const SAMPLE_DOCS: DocFixture[] = [
 			{ name: "Alethia Pro, monthly renewal", quantity: "1", unitPriceEur: "29.00", netEur: "29.00", vatEur: "5.80" },
 			{ name: "Extra seat, half a month", quantity: "1.5", unitPriceEur: "4.00", netEur: "6.00", vatEur: "1.20" },
 		],
-		totalEur: "42.00",
+		discountEur: "5.00",
+		totalEur: "36.00",
 	}),
 ];
 
@@ -151,14 +160,15 @@ describe("the sample month", () => {
 		if (r.status !== "file") throw new Error(r.status);
 		expect(r.totals).toEqual({
 			orders: 5,
-			net: 2900 + 9900 + 5000 + 2000 + 3500,
-			vat: 580 + 400 + 700,
-			gross: 24980,
+			net: 2900 + 9900 + 5000 + 2000 + (3500 - 500),
+			discount: 500,
+			vat: 580 + 400 + 600,
+			gross: 24380,
 			refunds: 2,
 			refunded: 3480 + 1200,
 			byTaxGroup: [
 				{ group: "А", ratePercent: 0, net: 14900, vat: 0 },
-				{ group: "Б", ratePercent: 20, net: 8400, vat: 1680 },
+				{ group: "Б", ratePercent: 20, net: 7900, vat: 1580 },
 			],
 		});
 		expect(r.notes).toContain("order in_0000000090: refunds merged into one returned order of 12.00, dated 2027-01-09");
@@ -250,7 +260,7 @@ describe("refusals", () => {
 		const bad = SAMPLE_DOCS.map((d) => (d.number === "0000000105" ? { ...d, lines: [{ name: "x", quantity: "2", unitPriceEur: "10.00", netEur: "21.00", vatEur: "4.20" }], totalEur: "24.00" } : d));
 		expect(problemsOf(sample({ documents: bad }))).toEqual([
 			"document 0000000105 line 1: netEur 21.00 is not quantity × unitPriceEur (20.00)",
-			"document 0000000105: totalEur 24.00 is not the sum of its lines with VAT (25.20)",
+			"document 0000000105: totalEur 24.00 is not ord_total1 − ord_disc + ord_vat (21.00 − 0.00 + 4.20 = 25.20)",
 		]);
 	});
 
@@ -274,8 +284,60 @@ describe("refusals", () => {
 		]);
 	});
 
-	it("requires the open questions to be answered: no default for PAYM", () => {
-		expect(checkAuditInput({ ...sample(), stripe: undefined }).ok).toBe(false);
-		expect(checkAuditInput({ ...sample(), stripe: { procId: null } }).ok).toBe(false);
+	it("refuses a discount larger than the order, and a VAT charged that is not the rate on the discounted base", () => {
+		const big = SAMPLE_DOCS.map((d) => (d.number === "0000000106" ? { ...d, discountEur: "40.00", totalEur: "0.00" } : d));
+		expect(problemsOf(sample({ documents: big }))[0]).toBe("document 0000000106: discountEur 40.00 is more than the order's list net (35.00)");
+		const vat = SAMPLE_DOCS.map((d) => (d.number === "0000000106" ? { ...d, vatEur: "7.00", totalEur: "37.00" } : d));
+		expect(problemsOf(sample({ documents: vat }))).toEqual(["document 0000000106: vatEur 7.00 is not 20 % of the discounted net 30.00 (6.00)"]);
+	});
+});
+
+describe("discounts (Прил. 38: list price + ord_disc)", () => {
+	it("reports the lines at list price with their pre-discount VAT, and the discount in ord_disc", () => {
+		const r = buildAuditFile(sample());
+		if (r.status !== "file") throw new Error(JSON.stringify(r));
+		expect(r.utf8Xml).toContain(
+			"<art_price>29.00</art_price>\n\t\t\t\t\t<art_vat_rate>20</art_vat_rate>\n\t\t\t\t\t<art_vat>5.80</art_vat>\n\t\t\t\t\t<art_sum>34.80</art_sum>",
+		);
+		expect(r.utf8Xml).toContain(
+			"<ord_total1>35.00</ord_total1>\n\t\t\t<ord_disc>5.00</ord_disc>\n\t\t\t<ord_vat>6.00</ord_vat>\n\t\t\t<ord_total2>36.00</ord_total2>",
+		);
+	});
+
+	it("takes the VAT Stripe charged when it is within a cent per line of the rate on the discounted base", async () => {
+		const stripeRounded = SAMPLE_DOCS.map((d) => (d.number === "0000000106" ? { ...d, vatEur: "6.01", totalEur: "36.01" } : d));
+		const r = buildAuditFile(sample({ documents: stripeRounded }));
+		if (r.status !== "file") throw new Error(JSON.stringify(r));
+		expect(r.utf8Xml).toContain("<ord_disc>5.00</ord_disc>\n\t\t\t<ord_vat>6.01</ord_vat>\n\t\t\t<ord_total2>36.01</ord_total2>");
+		expect((await validateAgainstXsd(r.utf8Xml, XSD)).valid).toBe(true);
+	});
+
+	it("writes ord_disc 0.00 for an order with no discount, as before", () => {
+		const r = buildAuditFile(sample());
+		if (r.status !== "file") throw new Error(r.status);
+		expect(r.utf8Xml).toContain("<ord_total1>29.00</ord_total1>\n\t\t\t<ord_disc>0.00</ord_disc>\n\t\t\t<ord_vat>5.80</ord_vat>\n\t\t\t<ord_total2>34.80</ord_total2>");
+	});
+});
+
+describe("the configuration defaults (research: stripe-direct-open-questions-2026-12.md §1, §3, §6)", () => {
+	it("codes a Stripe payment PAYM 4 with STEL as PROC_ID and no POS number, when audit-M.json says nothing", () => {
+		const parsed = checkAuditInput({ ...sample(), stripe: undefined, taxGroups: undefined });
+		if (!parsed.ok) throw new Error(parsed.problems.join("; "));
+		expect(parsed.value.stripe).toEqual({ paym: STRIPE_PAYM, procId: STRIPE_PROC_ID, posNumber: null });
+		expect(STRIPE_PAYM).toBe(4);
+		expect(STRIPE_PROC_ID).toBe("Stripe Technology Europe, Limited, IE, Central Bank of Ireland ref. C187865");
+		expect(parsed.value.taxGroups.noVatCharged).toBe("А");
+		const r = buildAuditFile(parsed.value);
+		if (r.status !== "file") throw new Error(JSON.stringify(r));
+		expect(r.xml.startsWith('<?xml version="1.0" encoding="windows-1251"?>')).toBe(true);
+		expect(r.utf8Xml).toContain(
+			"<paym>4</paym>\n\t\t\t<trans_n>pi_0000000101</trans_n>\n\t\t\t<proc_id>Stripe Technology Europe, Limited, IE, Central Bank of Ireland ref. C187865</proc_id>",
+		);
+		expect(r.utf8Xml).not.toContain("<pos_n>");
+	});
+
+	it("still lets audit-M.json choose PAYM 2, and refuses PAYM 4 with PROC_ID cleared", () => {
+		expect(checkAuditInput({ ...sample(), stripe: { paym: 2, procId: null, posNumber: "POS-1" } }).ok).toBe(true);
+		expect(problemsOf(sample({ stripe: { paym: 4, procId: null } }))[0]).toContain("PAYM 4 requires stripe.procId");
 	});
 });

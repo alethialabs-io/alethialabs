@@ -19,13 +19,24 @@
 // checks in step 1 are the registered supplier's: the buyer's VAT treatment (vat-treatment.ts
 // `decideStripeVatTreatment`: BG and EU consumers 20%, an EU business reverse charge, a business
 // outside the EU out of scope), the tax Stripe charged checked against it (`vat_mismatch`), VIES asked
-// about a reverse-charge buyer's number (its answer kept on the row as evidence), and, for a card
+// about a reverse-charge buyer's number (its answer kept on the row as evidence; see VIES UNAVAILABLE
+// below), and, for a card
 // payment, the Наредба Н-18 чл. 52о data (snapshot.ts): the e-shop's NRA number and Stripe's transaction
 // reference. The фактура then IS the e-shop's per-payment document (чл. 52о, ал. 3), and it reaches
 // the customer at the time of payment because the same `invoice.payment_succeeded` handler that
 // issues it here sends the receipt with it attached (lib/billing/webhook-handler.ts → invoices.ts,
 // then lib/email/billing-email.ts `sendReceiptEmail`). A payment dated before the registration
 // keeps the чл. 113, ал. 9 checks, unchanged.
+//
+// VIES UNAVAILABLE at payment (research stripe-direct-open-questions-2026-12.md §11). The reverse
+// charge rests on the buyer being a taxable person, and VIES is the evidence of it. When VIES gives
+// no answer, the фактура is issued on the reverse charge ONLY when the same number was confirmed
+// valid before (`priorVies`: an earlier фактура's VIES answer, or Stripe's verification of the
+// customer's tax id), and that earlier confirmation is kept on the row (`vies_evidence.prior`). The
+// sweeper then asks VIES again inside the five days and keeps the answer on the invoice row
+// (sweeper.ts step 2b); an `invalid` answer pages the operator to correct it. With no earlier
+// confirmation the document is HELD (`vies_unavailable`): no number is taken, the invoice stays
+// pending, and the sweeper's hourly retry asks VIES again until it answers or the operator acts.
 //
 // IDEMPOTENT on (Stripe invoice id, kind, refund id, manual key), the refund id and the manual key NULL
 // for a Stripe фактура: a replay finds the issued row and returns it. Two
@@ -37,7 +48,8 @@
 // Server-only.
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import type Stripe from "stripe";
 import { deploymentMode } from "@/lib/billing/config";
 import { ecbEurRate, type EurRate, type EurRateLookup, toEurMinor } from "@/lib/billing/ecb-rate";
 import { getStripe } from "@/lib/billing/stripe";
@@ -58,7 +70,7 @@ import {
 	invoicePdfKey,
 	manualFacturaPdfKey,
 } from "@/lib/storage/invoice-pdf";
-import type { FacturaEshopDocument, FacturaViesEvidence } from "@/types/jsonb.types";
+import type { FacturaEshopDocument, FacturaViesEvidence, FacturaViesPrior } from "@/types/jsonb.types";
 import {
 	type FacturaFailure,
 	type FacturaSource,
@@ -73,6 +85,7 @@ import { renderFacturaPdf } from "./render-pdf";
 import {
 	buildEshopDocument,
 	buildFacturaSnapshot,
+	discountMinor,
 	eshopNumber,
 	orderNumberOf,
 	type PaymentFacts,
@@ -104,6 +117,14 @@ export interface IssuedFactura {
 	pdf: Uint8Array;
 }
 
+/**
+ * Called by `documentFor` when IT attached the PDF to the row: the attach is a one-time
+ * compare-and-set, so exactly one caller runs this per document, whichever path rendered it (the
+ * issuer, a replay, the sweeper). The claim for doing something once per document, such as emailing
+ * a credit note (credit-note.ts). Its failure is the caller's to log; it never undoes the document.
+ */
+export type OnPdfAttached = (row: Factura, pdf: Uint8Array) => Promise<void>;
+
 /** The result of asking for a фактура: the compliant document, or why there is none. */
 export type FacturaOutcome =
 	| { ok: true; factura: IssuedFactura }
@@ -119,8 +140,8 @@ export interface FacturaStore {
 	 * transaction is then rolled back, so the number taken here is returned).
 	 */
 	issue(build: (number: string) => FacturaInsert): Promise<Factura | null>;
-	/** Attaches the PDF to a row that has none yet. */
-	attachPdf(id: string, pdfKey: string, pdfSha256: string): Promise<void>;
+	/** Attaches the PDF to a row that has none yet; true when this call attached it, false when one already was. */
+	attachPdf(id: string, pdfKey: string, pdfSha256: string): Promise<boolean>;
 }
 
 /** Where PDFs are kept (the console's object storage satisfies it). */
@@ -141,6 +162,11 @@ export interface IssueDeps {
 	payments: PaymentLookup;
 	/** VIES, for a reverse-charge buyer's VAT number (lib/billing/vies.ts). */
 	vies: (country: string, vatNumber: string) => Promise<ViesResult>;
+	/**
+	 * An earlier confirmation that `vatNumber` was VIES-valid, or null (see VIES UNAVAILABLE above).
+	 * Asked only when VIES gives no answer. Never throws: a lookup that fails is no confirmation.
+	 */
+	priorVies: (orgId: string, vatNumber: string, stripeCustomerId: string | null) => Promise<FacturaViesPrior | null>;
 	/** The e-shop's NRA number, or null when none is configured (snapshot.ts). */
 	eshopNumber: () => string | null;
 	now: () => Date;
@@ -212,12 +238,75 @@ export const dbFacturaStore: FacturaStore = {
 		return issueInSeries(build, "stripe");
 	},
 	async attachPdf(id, pdfKey, pdfSha256) {
-		await getServiceDb()
+		const attached = await getServiceDb()
 			.update(factura)
 			.set({ pdfKey, pdfSha256 })
-			.where(and(eq(factura.id, id), isNull(factura.pdfKey)));
+			.where(and(eq(factura.id, id), isNull(factura.pdfKey)))
+			.returning({ id: factura.id });
+		return attached.length > 0;
 	},
 };
+
+/** The VAT number as compared across records: upper-case, no spaces, dots or dashes. */
+function comparableVatNumber(vatNumber: string): string {
+	return vatNumber.replace(/[\s.-]/g, "").toUpperCase();
+}
+
+/**
+ * An earlier confirmation that `vatNumber` was VIES-valid (see VIES UNAVAILABLE in the header): first
+ * an earlier фактура OF THE SAME ORGANIZATION whose own VIES answer for the number was `valid`, then
+ * Stripe's verification of the customer's tax id. Scoped to `orgId` on purpose: this runs as the
+ * service role, and the reference it returns is kept on this organization's row, which its members can
+ * read, so another organization's фактура must never be named there. Stripe is asked through `stripe`
+ * so a test can stand in for it.
+ */
+export async function lookupPriorVies(
+	orgId: string,
+	vatNumber: string,
+	stripeCustomerId: string | null,
+	stripe?: Pick<Stripe, "customers">,
+): Promise<FacturaViesPrior | null> {
+	const wanted = comparableVatNumber(vatNumber);
+	try {
+		const [row] = await getServiceDb()
+			.select({ number: factura.number, evidence: factura.viesEvidence })
+			.from(factura)
+			.where(
+				and(
+					eq(factura.organizationId, orgId),
+					eq(factura.kind, "invoice"),
+					sql`${factura.viesEvidence}->>'verdict' = 'valid'`,
+					sql`upper(regexp_replace(${factura.viesEvidence}->>'vatNumber', '[[:space:].-]', '', 'g')) = ${wanted}`,
+				),
+			)
+			.orderBy(desc(factura.createdAt))
+			.limit(1);
+		if (row?.evidence) {
+			return {
+				source: "factura",
+				reference: row.number,
+				checkedAt: row.evidence.checkedAt,
+				requestIdentifier: row.evidence.requestIdentifier,
+			};
+		}
+		if (!stripeCustomerId) return null;
+		const ids = await (stripe ?? getStripe()).customers.listTaxIds(stripeCustomerId, { limit: 100 });
+		const verified = ids.data.find(
+			(t) => comparableVatNumber(t.value) === wanted && t.verification?.status === "verified",
+		);
+		return verified ? { source: "stripe_tax_id", reference: verified.id, checkedAt: null, requestIdentifier: null } : null;
+	} catch (err) {
+		log.error("[factura] prior VIES confirmation lookup failed", { err });
+		return null;
+	}
+}
+
+/** The Stripe customer id of an invoice, whether expanded or not. */
+function customerIdOf(inv: Pick<FacturaSource, "customer">): string | null {
+	const c = inv.customer;
+	if (!c) return null;
+	return typeof c === "string" ? c : c.id;
+}
 
 /** The production dependencies. */
 const defaultDeps: IssueDeps = {
@@ -228,6 +317,7 @@ const defaultDeps: IssueDeps = {
 	supplier: supplierVatProfile(),
 	payments: (id) => stripePaymentLookup(getStripe())(id),
 	vies: (country, vatNumber) => checkVatNumber(country, vatNumber),
+	priorVies: (orgId, vatNumber, customerId) => lookupPriorVies(orgId, vatNumber, customerId),
 	eshopNumber: () => eshopNumber(),
 	now: () => new Date(),
 };
@@ -274,7 +364,13 @@ export function facturaPdfKey(
  */
 export async function documentFor(
 	row: Factura,
-	deps: { store: Pick<FacturaStore, "attachPdf">; pdfStorage: FacturaPdfStorage; render: IssueDeps["render"] },
+	deps: {
+		store: Pick<FacturaStore, "attachPdf">;
+		pdfStorage: FacturaPdfStorage;
+		render: IssueDeps["render"];
+		/** Runs once per document, for the call that attached its PDF (`OnPdfAttached`). */
+		onAttached?: OnPdfAttached;
+	},
 ): Promise<FacturaOutcome> {
 	const issued = (pdfKey: string, pdf: Uint8Array): FacturaOutcome => ({
 		ok: true,
@@ -304,7 +400,12 @@ export async function documentFor(
 		const pdf = await deps.render(row.snapshot);
 		const key = facturaPdfKey(row);
 		await deps.pdfStorage.put(INVOICE_PDF_BUCKET, key, pdf, "application/pdf");
-		await deps.store.attachPdf(row.id, key, sha256(pdf));
+		const attachedNow = await deps.store.attachPdf(row.id, key, sha256(pdf));
+		if (attachedNow && deps.onAttached) {
+			await deps.onAttached(row, pdf).catch((err: unknown) => {
+				log.error("[factura] after-attach step failed", { err, number: row.number });
+			});
+		}
 		return issued(key, pdf);
 	} catch (err) {
 		log.error("[factura] PDF render or store failed", { err, number: row.number });
@@ -330,8 +431,8 @@ function buyerVatNumber(inv: FacturaSource): string | null {
 	return vat?.value?.trim() ?? null;
 }
 
-/** VIES's answer as the evidence kept on the row. */
-function viesEvidence(country: string, vatNumber: string, r: ViesResult): FacturaViesEvidence {
+/** VIES's answer as the evidence kept on the row (and, for a re-check, on the invoice row: sweeper.ts). */
+export function viesEvidence(country: string, vatNumber: string, r: ViesResult): FacturaViesEvidence {
 	return {
 		country,
 		vatNumber,
@@ -355,6 +456,7 @@ function paidByCard(inv: FacturaSource): boolean {
  */
 async function decideRegistered(
 	inv: FacturaSource & { id: string },
+	orgId: string,
 	day: string,
 	deps: IssueDeps,
 ): Promise<{ ok: true; decision: RegisteredDecision } | { ok: false; outcome: FacturaOutcome }> {
@@ -406,6 +508,19 @@ async function decideRegistered(
 				ok: false,
 				outcome: fail("vies_invalid", `VIES says ${vatNumber} is not a valid VAT number, so the reverse charge does not apply`),
 			};
+		}
+		if (answer.status === "unavailable") {
+			const prior = await deps.priorVies(orgId, vatNumber, customerIdOf(inv));
+			if (!prior) {
+				return {
+					ok: false,
+					outcome: fail(
+						"vies_unavailable",
+						`VIES gave no answer for ${vatNumber} (${answer.reason}) and the number was never confirmed valid before, so the reverse-charge фактура is held; the sweeper asks VIES again`,
+					),
+				};
+			}
+			evidence = { ...evidence, prior };
 		}
 	}
 
@@ -467,7 +582,7 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 
 	let decision: RegisteredDecision | null = null;
 	if (registered) {
-		const decided = await decideRegistered(inv, chargeableDate, deps);
+		const decided = await decideRegistered(inv, orgId, chargeableDate, deps);
 		if (!decided.ok) return decided.outcome;
 		decision = decided.decision;
 	}
@@ -488,12 +603,14 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 	let eshop: FacturaEshopDocument | null = null;
 	if (decision?.payment && decision.eshopNumber) {
 		const totalEurMinor = rate ? toEurMinor(inv.total, inv.currency, rate) : inv.total;
+		const discount = discountMinor(inv);
 		eshop = buildEshopDocument({
 			eshopNumber: decision.eshopNumber,
 			orderNumber,
 			payment: decision.payment,
 			paidAt,
 			totalEurMinor,
+			discountEurMinor: rate ? toEurMinor(discount, inv.currency, rate) : discount,
 		});
 	}
 

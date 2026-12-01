@@ -190,6 +190,87 @@ async function readPayerFacts(orgId: string) {
 }
 
 /**
+ * The billing address on the Stripe customer BEFORE anything payable is minted, or a refusal
+ * (`PaidOrderRefusedError`). Every Stripe purchase path calls it, server-side, ahead of the
+ * subscription, invoice or Checkout session: `preparePaidOrder` for the org plan, the AI plan, the
+ * credit pack and Checkout, and the create-a-team purchase directly (it has no organization yet).
+ *
+ * Why it must hold before the mint: Stripe snapshots the customer's address onto an invoice when it
+ * finalises it, and the first invoice of a `default_incomplete` subscription is finalised at creation.
+ * The фактура is built from that snapshot, and ЗДДС чл. 114, ал. 1, т. 7 wants "име и адрес на
+ * получателя" for every recipient, a consumer included (factura/checks.ts `missingRecipientDetails`
+ * refuses to issue without it). An invoice finalised without an address can never get one.
+ *
+ * @param billingAddress the address the sheet collected; validated, checked against the declared
+ *   country and written to the customer. Omitted, the customer's existing address must already be
+ *   complete (name, street, city, postal code, country) and in the declared country.
+ */
+export async function requireCustomerBillingAddress(input: {
+	readonly stripe: Pick<Stripe, "customers">;
+	readonly customerId: string;
+	readonly billingCountry: string;
+	readonly billingState?: string | null;
+	readonly billingAddress?: OrderBillingAddressInput | null;
+}): Promise<{ billingName: string; address: CommerceBillingAddress }> {
+	const billingCountry = input.billingCountry.trim().toUpperCase();
+	const billingState = input.billingState ?? null;
+	if (input.billingAddress) {
+		const parsed = orderBillingAddressSchema.safeParse(input.billingAddress);
+		if (!parsed.success) {
+			throw new PaidOrderRefusedError(
+				parsed.error.issues[0]?.message ?? "Check the billing address.",
+			);
+		}
+		const a = parsed.data;
+		if (a.country !== billingCountry) {
+			throw new PaidOrderRefusedError(
+				"The billing address is in a different country from the one declared for this purchase.",
+			);
+		}
+		const address: CommerceBillingAddress = {
+			line1: a.line1,
+			line2: present(a.line2),
+			city: a.city,
+			postalCode: a.postalCode,
+			region: billingState ?? present(a.state),
+			country: billingCountry,
+		};
+		await input.stripe.customers.update(input.customerId, {
+			name: a.name,
+			address: {
+				line1: address.line1,
+				line2: address.line2 ?? "",
+				city: address.city,
+				state: address.region ?? "",
+				postal_code: address.postalCode,
+				country: address.country,
+			},
+		});
+		return { billingName: a.name, address };
+	}
+	const customer = await input.stripe.customers.retrieve(input.customerId);
+	if (customer.deleted) throw new PaidOrderRefusedError("Add a billing address before subscribing.");
+	const a = customer.address;
+	const line1 = present(a?.line1);
+	const city = present(a?.city);
+	const postalCode = present(a?.postal_code);
+	const country = present(a?.country)?.toUpperCase() ?? null;
+	const name = present(customer.name);
+	if (!line1 || !city || !postalCode || !country || !name) {
+		throw new PaidOrderRefusedError("Add a billing address before subscribing.");
+	}
+	if (country !== billingCountry) {
+		throw new PaidOrderRefusedError(
+			"The billing address is in a different country from the one declared for this purchase.",
+		);
+	}
+	return {
+		billingName: name,
+		address: { line1, line2: present(a?.line2), city, postalCode, region: billingState ?? present(a?.state), country },
+	};
+}
+
+/**
  * Prepares a paid order on `customerId` for `orgId`, BEFORE the mint (see the file header).
  *
  * @param billingAddress the address the sheet collected with the declaration; written to the customer.
@@ -211,68 +292,13 @@ export async function preparePaidOrder(input: {
 	const billingState = billingCountry === "US" ? present(facts.billingState) : null;
 	const vatIdStatus = narrowVatIdStatus(facts.vatIdStatus);
 
-	let address: CommerceBillingAddress;
-	let billingName: string;
-	if (input.billingAddress) {
-		const parsed = orderBillingAddressSchema.safeParse(input.billingAddress);
-		if (!parsed.success) {
-			throw new PaidOrderRefusedError(
-				parsed.error.issues[0]?.message ?? "Check the billing address.",
-			);
-		}
-		const a = parsed.data;
-		if (a.country !== billingCountry) {
-			throw new PaidOrderRefusedError(
-				"The billing address is in a different country from the one declared for this purchase.",
-			);
-		}
-		billingName = a.name;
-		address = {
-			line1: a.line1,
-			line2: present(a.line2),
-			city: a.city,
-			postalCode: a.postalCode,
-			region: billingState ?? present(a.state),
-			country: billingCountry,
-		};
-		await input.stripe.customers.update(input.customerId, {
-			name: billingName,
-			address: {
-				line1: address.line1,
-				line2: address.line2 ?? "",
-				city: address.city,
-				state: address.region ?? "",
-				postal_code: address.postalCode,
-				country: address.country,
-			},
-		});
-	} else {
-		const customer = await input.stripe.customers.retrieve(input.customerId);
-		if (customer.deleted) throw new PaidOrderRefusedError("Add a billing address before subscribing.");
-		const a = customer.address;
-		const line1 = present(a?.line1);
-		const city = present(a?.city);
-		const postalCode = present(a?.postal_code);
-		const country = present(a?.country)?.toUpperCase() ?? null;
-		const name = present(customer.name);
-		if (!line1 || !city || !postalCode || !country || !name) {
-			throw new PaidOrderRefusedError("Add a billing address before subscribing.");
-		}
-		if (country !== billingCountry) {
-			throw new PaidOrderRefusedError(
-				"The billing address is in a different country from the one declared for this purchase.",
-			);
-		}
-		billingName = name;
-		address = {
-			line1,
-			line2: present(a?.line2),
-			city,
-			postalCode,
-			region: billingState ?? present(a?.state),
-			country,
-		};
-	}
+	const { billingName, address } = await requireCustomerBillingAddress({
+		stripe: input.stripe,
+		customerId: input.customerId,
+		billingCountry,
+		billingState,
+		billingAddress: input.billingAddress,
+	});
 
 	const vatId = vatIdStatus === "given" ? present(facts.vatId) : null;
 	if (vatId && euVatNumberMayBeRecorded(billingCountry, LEGAL_ENTITY.vatRegistered)) {
