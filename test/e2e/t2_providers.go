@@ -180,7 +180,17 @@ var t2ProviderTable = map[string]t2Provider{
 	// federated-identity triple.
 	"azure": {
 		name: "azure",
-		// westeurope, NOT germanywestcentral — the region cannot host the product's data services.
+		// swedencentral since 2026-12-01 (#8384). The e2e moved to a sponsored subscription that
+		// westeurope refuses outright: every regional create (identities, Key Vault, VNet, NSG) came
+		// back `403 RequestDisallowedByAzure: The selected region is currently not accepting new
+		// customers` (run 46682151362). A probe of 11 EU regions on 2026-12-01 (SKU list per
+		// location + creating an empty NSG) found swedencentral the only one that both accepts
+		// creates and offers Standard_D2s_v5 / Standard_E2s_v5 with no Location or Zone restriction;
+		// regional quota 65 vCPU, 0 in use. Postgres flexible-server lists 8 supported versions
+		// there, and run 33115079834 (2026-08-27) applied 57 resources there and destroyed cleanly.
+		// The history below is why westeurope had been chosen over germanywestcentral:
+		//
+		// (was) westeurope, NOT germanywestcentral — the region cannot host the product's data services.
 		//
 		// The first azure full bar (32836351919) failed on two of them at once, and both are the
 		// region rather than our configuration. Measured with `az`, per region:
@@ -197,7 +207,7 @@ var t2ProviderTable = map[string]t2Provider{
 		// A floor run never noticed because the floor provisions no database and no cache; only
 		// the full bar reaches them. westeurope carries the same 10 vCPU regional quota (0 in use),
 		// so nothing else about the shape changes.
-		defaultRegion:       "westeurope",
+		defaultRegion:       "swedencentral",
 		clusterReadyTimeout: "15m",
 		waitTimeout:         50 * time.Minute,
 		teardownTimeout:     45 * time.Minute,
