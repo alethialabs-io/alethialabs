@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // A minimal in-test stand-in for the GitHub REST calls the pull-request loop makes: the contents read
-// and the check-run create and update. It answers through the `fetch` seam of lib/git/github-app/api.ts
+// and write, the check-run create and update, a branch create, and the pull request list, open and
+// update. It answers through the `fetch` seam of lib/git/github-app/api.ts
 // and records every request, so a test asserts on what the loop SENT to GitHub. It is not the fake
 // GitHub server of GIT-G13 (#6888) — only the boundary these unit tests need.
 
@@ -51,10 +52,18 @@ function asObject(value: unknown): Record<string, unknown> | null {
 	return Object.fromEntries(Object.entries(value));
 }
 
-/** Builds a fake serving `files` (ref → path → file). */
-export function fakeGitHub(files: Record<string, Record<string, FakeFile>> = {}): FakeGitHub {
+/**
+ * Builds a fake serving `files` (ref → path → file) and the branches `refs` (name → commit). A branch
+ * created through the fake starts with the files of the commit it was created at.
+ */
+export function fakeGitHub(
+	files: Record<string, Record<string, FakeFile>> = {},
+	refs: Record<string, string> = {},
+): FakeGitHub {
 	const served = new Map(Object.entries(files).map(([ref, byPath]) => [ref, new Map(Object.entries(byPath))]));
 	const calls: FakeGitHubCall[] = [];
+	const branches = new Map<string, string>(Object.entries(refs));
+	const pulls: Array<{ number: number; head: string; url: string }> = [];
 	let nextCheckId = 9000;
 	const fake: FakeGitHub = {
 		files: served,
@@ -80,6 +89,42 @@ export function fakeGitHub(files: Record<string, Record<string, FakeFile>> = {})
 			}
 			const patch = url.pathname.match(/\/check-runs\/(\d+)$/);
 			if (method === "PATCH" && patch) return Response.json({ id: Number(patch[1]) });
+			const ref = url.pathname.match(/\/git\/ref\/heads\/(.+)$/);
+			if (method === "GET" && ref) {
+				const branch = ref[1].split("/").map(decodeURIComponent).join("/");
+				return branches.has(branch)
+					? Response.json({ object: { sha: branches.get(branch) } })
+					: Response.json({ message: "Not Found" }, { status: 404 });
+			}
+			if (method === "POST" && /\/git\/refs$/.test(url.pathname)) {
+				const name = String(body?.ref ?? "").replace(/^refs\/heads\//, "");
+				if (branches.has(name)) return Response.json({ message: "Reference already exists" }, { status: 422 });
+				branches.set(name, String(body?.sha ?? ""));
+				served.set(name, new Map(served.get(String(body?.sha ?? "")) ?? []));
+				return Response.json({ ref: body?.ref }, { status: 201 });
+			}
+			if (method === "PUT" && contents) {
+				const path = contents[1].split("/").map(decodeURIComponent).join("/");
+				const branch = String(body?.branch ?? "");
+				const content = Buffer.from(String(body?.content ?? ""), "base64").toString("utf8");
+				const files = served.get(branch) ?? new Map<string, FakeFile>();
+				files.set(path, { sha: `blob-${calls.length}`, content });
+				served.set(branch, files);
+				const commit = `${calls.length}`.padStart(40, "e");
+				branches.set(branch, commit);
+				return Response.json({ commit: { sha: commit } });
+			}
+			if (method === "GET" && /\/pulls$/.test(url.pathname)) {
+				const head = (url.searchParams.get("head") ?? "").split(":")[1] ?? "";
+				return Response.json(pulls.filter((p) => p.head === head).map((p) => ({ number: p.number, html_url: p.url })));
+			}
+			if (method === "POST" && /\/pulls$/.test(url.pathname)) {
+				const number = pulls.length + 1;
+				pulls.push({ number, head: String(body?.head ?? ""), url: `https://github.test/pull/${number}` });
+				return Response.json({ number, html_url: `https://github.test/pull/${number}` }, { status: 201 });
+			}
+			const pull = url.pathname.match(/\/pulls\/(\d+)$/);
+			if (method === "PATCH" && pull) return Response.json({ number: Number(pull[1]), html_url: `https://github.test/pull/${pull[1]}` });
 			return Response.json({ message: "unexpected call" }, { status: 500 });
 		},
 	};

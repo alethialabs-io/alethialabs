@@ -48,6 +48,7 @@ import { scrubExecutionMetadata } from "@/lib/jobs/scrub-metadata";
 import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
 import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
 import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
+import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -350,6 +351,9 @@ export async function PUT(
 				} else if (job.job_type === "DESIGN_FILE") {
 					await advanceAfterDesignFile(job, status).catch((err) =>
 						jlog.error("advance pull request design plan error", { err }),
+					);
+					await advanceAfterProposalRender(job, status).catch((err) =>
+						jlog.error("open proposal pull request error", { err }),
 					);
 				}
 			}
