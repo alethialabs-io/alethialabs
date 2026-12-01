@@ -17,7 +17,7 @@ export default function ImprintPage() {
 	const publicPhone = process.env[LEGAL_ENTITY.publicPhoneEnvironmentVariable];
 
 	return (
-		<LegalShell title="Company information" lastUpdated="December 1, 2026">
+		<LegalShell title="Company information" lastUpdated="December 31, 2026">
 			<h2>Service operator</h2>
 			<p>
 				<strong>{LEGAL_ENTITY.legalName}</strong> (
@@ -29,6 +29,9 @@ export default function ImprintPage() {
 				{LEGAL_ENTITY.registrationNumber}
 				<br />
 				VAT number: {LEGAL_ENTITY.vatNumber}
+				<br />
+				E-shop registration number (NRA, Наредба Н-18):{" "}
+				{LEGAL_ENTITY.eShopRegistrationNumber ?? "set after NRA registration"}
 				<br />
 				Manager: {LEGAL_ENTITY.manager} ({LEGAL_ENTITY.managerBulgarian})
 			</p>

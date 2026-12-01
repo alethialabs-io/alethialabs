@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 /** Public hosted-service terms, distinct from the software licences. */
 export default function TermsPage() {
 	return (
-		<LegalShell title="Terms of Service" lastUpdated="November 24, 2026">
+		<LegalShell title="Terms of Service" lastUpdated="December 31, 2026">
 			<p>
 				These Terms govern the hosted Alethia control plane, websites, support,
 				and related services (the “Service”) provided by{" "}
@@ -62,57 +62,121 @@ export default function TermsPage() {
 				protect the Service, other customers, or third parties.
 			</p>
 
-			<h2>5. Plans, billing, and taxes</h2>
-			<p>
-				The public Service does not currently accept paid subscriptions. Paid
-				conversion is enabled per country and per payer capacity, and only where
-				the tax, payment, contractual, and consumer-rights conditions for that
-				combination are in place; where it is not enabled, no order can be
-				placed. Before any order, the checkout shows the total price payable
-				including tax, the billing period, whether the subscription renews, and
-				how to end it.
-			</p>
-
+			<h2>5. Plans, prices, payment, and taxes</h2>
 			<h3>Who sells to you</h3>
 			<p>
-				Card purchases made through the Service — subscriptions, usage charges,
-				and AI credit packs — are sold to you by our reseller,{" "}
-				<strong>Paddle</strong> (Paddle.com Market Ltd, or Paddle.com Inc. if you
-				are in the United States), which is the merchant of record for those
-				orders. The purchase itself is governed by{" "}
-				<a
-					href="https://www.paddle.com/legal/checkout-buyer-terms"
-					rel="noopener noreferrer"
-					target="_blank"
-				>
-					Paddle’s Buyer Terms
-				</a>
-				: Paddle charges you, calculates and remits the applicable sales tax or
-				VAT, issues your invoice, and processes refunds and chargebacks. We
-				provide the Service you bought under these Terms and remain responsible
-				to you for it.
+				{CURRENT_LEGAL_OPERATOR} sells every paid plan, usage charge, and AI
+				credit pack bought through the Service, and is the other party to that
+				contract. Card payments are processed for us by Stripe Payments Europe,
+				Limited (Ireland), our payment processor. Stripe is not a party to your
+				contract with us.
 			</p>
+
+			<h3>Who can buy</h3>
+			<p>
+				We sell by card to consumers who live in a member state of the European
+				Union, and to businesses in any country. A business in a member state
+				other than Bulgaria must give a VAT number that is valid in the
+				European Commission’s VIES system when it orders. We do not sell to
+				consumers outside the European Union. Before you order, we ask whether
+				you buy as a consumer or for a business, and in which country. Paid
+				plans open per country and per type of buyer, and only where the tax,
+				payment, contractual, and consumer-rights conditions are in place. Where
+				a plan is not open to you, no order can be placed.
+			</p>
+
+			<h3>Prices and VAT</h3>
+			<p>
+				Prices on our website and in the console are shown{" "}
+				<strong>excluding VAT</strong>. VAT is added at checkout, depending on
+				who you are and where you are:
+			</p>
+			<ul>
+				<li>
+					a consumer in the European Union, and any buyer in Bulgaria, pays VAT
+					at the rate that applies to the sale (Bulgarian VAT at 20% today);
+				</li>
+				<li>
+					a business in another member state that gives a valid VAT number pays
+					no VAT: the reverse charge applies, and the business accounts for the
+					VAT in its own country;
+				</li>
+				<li>
+					a business outside the European Union pays no Bulgarian VAT, because
+					the service is supplied where the business is established. Any tax
+					due there is the business’s to account for.
+				</li>
+			</ul>
+			<p>
+				Before you place an order, the checkout shows the total price you will
+				pay, including VAT, the billing period, whether the subscription renews,
+				and how to end it.
+			</p>
+
+			<h3>How the contract is made</h3>
+			<p>
+				A plan shown on our website or in the console is an invitation to order,
+				not an offer. You order by completing the checkout: you choose the plan,
+				give your billing details, check and correct them, and press the button
+				that places the order. The contract is made when the payment succeeds.
+				We then confirm the order by email. The contract is concluded in
+				English. We keep a record of your order and of the version of these
+				Terms you accepted, and your orders and invoices stay available in the
+				console’s billing settings.
+			</p>
+
+			<h3>Payment</h3>
+			<p>
+				You pay by card. You enter your card details into Stripe’s payment
+				form, and they go to Stripe; we never receive or store your card number.
+				A subscription is charged at the start of each billing period to the
+				card on file until it ends. Usage beyond what your plan includes is
+				charged for the period in which it occurred. If a payment fails, we tell
+				you, and we may suspend paid features until it is paid, as section 8
+				allows.
+			</p>
+
+			<h3>Your invoice (фактура)</h3>
+			<p>
+				For every card payment we issue a Bulgarian VAT invoice (фактура). It
+				is also the document Bulgarian law requires an online shop to give for
+				each card payment (Наредба Н-18), so it carries our e-shop registration
+				number and a QR code. We email it to you when the payment is made, and
+				you can download it from the console’s billing settings. It shows the
+				VAT charged, or says why none is charged.
+			</p>
+
+			<h3>Renewal and cancellation</h3>
+			<p>
+				A subscription renews automatically at the end of each billing period,
+				for a period of the same length. If we change the price of your plan, we
+				tell you at least 30 days before the new price applies to a renewal, and
+				you can cancel before then. You can cancel at any time from the billing
+				settings in the console. Cancellation stops the next renewal, and access
+				continues to the end of the period you have already paid for.
+			</p>
+
+			<h3>Refunds</h3>
+			<p>
+				Refunds follow our <Link href="/refunds">Refund Policy</Link>: a first
+				subscription payment and an annual renewal are refunded in full if you
+				ask within 14 days; a monthly renewal is not refunded, but you can
+				cancel it so that it ends at the end of the period; an unused AI credit
+				pack is refunded if you ask within 14 days of buying it; usage and
+				overage charges are not refunded, except for a billing error; and a
+				billing error is always refunded. We return the money to the card you
+				paid with and issue a credit note (кредитно известие) against the
+				фактура. If you are a consumer, this is in addition to — and does not
+				replace — your statutory right to withdraw, described in section 13 and
+				on the <Link href="/consumer-rights">Consumer rights</Link> page.
+			</p>
+
+			<h3>Enterprise and services</h3>
 			<p>
 				Enterprise subscriptions and professional services agreed in a signed
 				order are concluded directly with {CURRENT_LEGAL_OPERATOR} and paid by
-				bank transfer against our invoice. Paddle is not a party to those
-				orders.
-			</p>
-
-			<h3>Cancellation and refunds</h3>
-			<p>
-				Ordinary cancellation stops the next renewal and access continues to the
-				end of the period already paid for. Refunds follow our{" "}
-				<Link href="/refunds">Refund Policy</Link>: a first subscription payment
-				and an annual renewal are refunded in full if you ask within 14 days; a
-				monthly renewal is not refunded, but you can cancel it so that it ends at
-				the end of the period; an unused AI credit pack is refunded if you ask
-				within 14 days of buying it; usage and overage charges are not refunded,
-				except for a billing error; and a billing error is always refunded. You
-				can ask us or Paddle, and Paddle returns the money to the payment method
-				you used. If you are a consumer, this is in addition to — and does not
-				replace — your statutory right to withdraw, described in section 13 and
-				on the <Link href="/consumer-rights">Consumer rights</Link> page.
+				bank transfer against our фактура. The signed order sets their price,
+				term, and refund terms.
 			</p>
 
 			<h2>6. Open-source and enterprise software</h2>
@@ -194,13 +258,14 @@ export default function TermsPage() {
 			</p>
 			<p>
 				If you order as a consumer, you have a statutory right to withdraw from
-				the contract within 14 days without giving a reason. If you ask us to
-				begin the service during those 14 days and confirm that you understand
-				the consequence, you pay only for the part supplied before you withdraw;
-				if we did not ask you to confirm it, you owe nothing. For a card
-				purchase you can withdraw through Paddle, or by writing to us and we
-				pass it on to Paddle. Full details, including how to withdraw and where
-				to take a dispute, are on the{" "}
+				the contract within 14 days without giving a reason. At checkout you
+				choose whether the service starts straight away or after those 14 days.
+				If you choose to start straight away, we ask you to request it expressly
+				and to confirm that you understand you will pay for the part supplied
+				before you withdraw. If you then withdraw, you pay only for that part; if
+				we did not ask you to confirm it, you owe nothing. You can withdraw by
+				writing to us or from the billing settings in the console. Full details,
+				including where to take a dispute, are on the{" "}
 				<Link href="/consumer-rights">Consumer rights</Link> page. We do not
 				commit to any particular alternative dispute resolution body.
 			</p>
@@ -213,8 +278,7 @@ export default function TermsPage() {
 				for delay caused by events outside reasonable control. If a provision is
 				unenforceable, the remaining provisions continue. Failure to enforce is
 				not a waiver. These Terms, the AUP, DPA, order, and referenced policies
-				form the entire agreement between you and us; a card purchase is also
-				governed by Paddle’s Buyer Terms, as described in section 5.
+				form the entire agreement between you and us.
 			</p>
 
 			<h2>15. Contact and changes</h2>

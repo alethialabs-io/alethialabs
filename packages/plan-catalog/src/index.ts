@@ -585,8 +585,8 @@ export type PaidUnavailability = Exclude<PaidAvailability, { readonly status: "o
 /** The billing lines, which every state carries. */
 interface BillingLines {
 	/**
-	 * How Pro is billed. Names the reseller (Paddle) only when the state is `open`: until a sale can
-	 * be taken, "billed monthly through Paddle" describes a payment nobody can make.
+	 * How Pro is billed. Says how a sale is paid, and that prices exclude VAT, only when the state is
+	 * `open`: until a sale can be taken, "billed monthly by card" describes a payment nobody can make.
 	 */
 	readonly proBilling: string;
 	/** How AI Plus and AI Max are billed, under the same rule as `proBilling`. */
@@ -606,7 +606,9 @@ export interface NotOnSaleCopy extends BillingLines {
 
 /**
  * The sentences for the open state: a notice naming the stage and the open markets, no heading, and
- * the reseller, Paddle, named in the billing lines.
+ * billing lines that say the price excludes VAT and the VAT is added at checkout (founder decision
+ * 2026-12-01: Alethia sells directly by card through Stripe; list prices are exclusive of VAT,
+ * console `lib/billing/stripe-tax-behavior.ts`).
  */
 export interface OnSaleCopy extends BillingLines {
 	readonly onSale: true;
@@ -726,7 +728,7 @@ export function paidAvailabilityCopy(
 		notice: openStageLine(wording),
 		heading: null,
 		body: null,
-		proBilling: `${pro} is billed per active member of your organization, monthly, through our reseller Paddle.`,
-		aiBilling: "AI plans are billed monthly through our reseller Paddle, separately from your workspace plan.",
+		proBilling: `${pro} is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout.`,
+		aiBilling: "AI plans are billed monthly by card, separately from your workspace plan. Prices exclude VAT; any VAT due is added at checkout.",
 	};
 }

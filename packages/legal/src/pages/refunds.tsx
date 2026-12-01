@@ -23,9 +23,6 @@ export const metadata: Metadata = {
  */
 const MONEY_BACK_DAYS = 14;
 
-/** Where Paddle's buyers get help with an order Paddle processed. */
-const PADDLE_BUYER_SUPPORT_URL = "https://paddle.net";
-
 /** Joins names as "A, B and C". */
 function listOf(names: readonly string[]): string {
 	if (names.length <= 1) return names.join("");
@@ -51,7 +48,7 @@ export default function RefundPolicyPage() {
 	);
 
 	return (
-		<LegalShell title="Refund policy" lastUpdated="November 24, 2026">
+		<LegalShell title="Refund policy" lastUpdated="December 31, 2026">
 			<p>
 				This policy explains when we refund a payment for Alethia, how to ask
 				for a refund, and how the money gets back to you. It is written to be
@@ -81,12 +78,13 @@ export default function RefundPolicyPage() {
 				<li>prepaid credit packs.</li>
 			</ul>
 
-			<h2>Who processes your payment</h2>
+			<h2>Who refunds you</h2>
 			<p>
-				Card purchases are sold through Paddle.com, which acts as our reseller
-				and Merchant of Record. Paddle takes the payment, issues your invoice or
-				receipt, and processes any refund. Paddle’s checkout buyer terms also
-				apply to card purchases, alongside this policy.
+				{CURRENT_LEGAL_OPERATOR} sells every card purchase, so we decide and
+				issue every refund. Card payments, and their refunds, are processed for
+				us by Stripe, our payment processor. For each refund we also issue a
+				credit note (кредитно известие) that corrects the invoice (фактура) for
+				the payment.
 			</p>
 			<p>
 				Enterprise contracts paid by bank transfer are governed by their order
@@ -133,24 +131,20 @@ export default function RefundPolicyPage() {
 			<h2>How to ask for a refund</h2>
 			<p>
 				Write to us at {support} with the email address on your account and,
-				if you have it, the order or receipt number. You can also contact
-				Paddle’s buyer support at{" "}
-				<a href={PADDLE_BUYER_SUPPORT_URL} rel="noopener noreferrer" target="_blank">
-					paddle.net
-				</a>
-				, which handles orders Paddle processed.
+				if you have it, the number of the invoice (фактура) for the payment.
 			</p>
 
 			<h2>How you get your money back</h2>
 			<p>
-				Refunds go back to the payment method you paid with. How long they take
+				Refunds go back to the card you paid with. The refund includes the VAT
+				you paid on the refunded amount. How long they take
 				to appear depends on your card issuer or bank — typically 5 to 10
 				business days after the refund is issued.
 			</p>
 
 			<h2>If you are a consumer</h2>
 			<p>
-				If you buy as an individual in the EU or the UK, nothing in this policy
+				If you buy as an individual in the EU, nothing in this policy
 				limits your statutory rights. In particular, you have a{" "}
 				{WITHDRAWAL_PERIOD_DAYS}-day right to withdraw from the contract, and
 				what withdrawing costs you if you asked the service to start straight

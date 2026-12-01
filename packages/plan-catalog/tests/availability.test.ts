@@ -39,16 +39,17 @@ const STATES: readonly PaidAvailability[] = [
 ];
 
 describe("paidAvailabilityCopy — open", () => {
-	it("is on sale, names the stage and the open markets, and names the reseller, Paddle, in the billing lines", () => {
+	it("is on sale, names the stage and the open markets, and says in the billing lines that VAT is added at checkout", () => {
 		const copy = paidAvailabilityCopy({ status: "open" }, day, OPEN);
 		expect(copy.onSale).toBe(true);
 		expect(copy.notice).toBe("<stage> is open to <markets>, with no uptime SLA");
 		expect(copy.heading).toBeNull();
 		expect(copy.body).toBeNull();
 		expect(copy.proBilling).toBe(
-			"Pro is billed per active member of your organization, monthly, through our reseller Paddle.",
+			"Pro is billed per active member of your organization, monthly, by card. Prices exclude VAT; any VAT due is added at checkout.",
 		);
-		expect(copy.aiBilling).toContain("through our reseller Paddle");
+		expect(copy.aiBilling).toContain("Prices exclude VAT; any VAT due is added at checkout.");
+		expect(`${copy.proBilling} ${copy.aiBilling}`).not.toMatch(/paddle|reseller/i);
 	});
 
 	it("still names the stage and the SLA when no market can be named", () => {
@@ -86,11 +87,13 @@ describe("paidAvailabilityCopy — closed", () => {
 });
 
 describe("paidAvailabilityCopy — across the states", () => {
-	it("names the reseller, Paddle, only when the state is open", () => {
+	it("says how a sale is paid, and that VAT is added at checkout, only when the state is open", () => {
 		for (const state of STATES) {
 			const copy = paidAvailabilityCopy(state, day, OPEN);
 			const lines = `${copy.proBilling} ${copy.aiBilling}`;
-			expect(lines.includes("Paddle")).toBe(state.status === "open");
+			expect(lines.includes("added at checkout")).toBe(state.status === "open");
+			expect(lines.includes("by card")).toBe(state.status === "open");
+			expect(lines.includes("Paddle")).toBe(false);
 			expect(lines.includes("Stripe")).toBe(false);
 		}
 	});

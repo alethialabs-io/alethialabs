@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 /** Public GDPR privacy notice for Alethia's website and hosted service. */
 export default function PrivacyPage() {
 	return (
-		<LegalShell title="Privacy Policy" lastUpdated="November 24, 2026">
+		<LegalShell title="Privacy Policy" lastUpdated="December 31, 2026">
 			<p>
 				This notice explains how <strong>{CURRENT_LEGAL_OPERATOR}</strong>, EIK{" "}
 				{LEGAL_ENTITY.registrationNumber}, at {LEGAL_ENTITY.registeredAddress}{" "}
@@ -54,34 +54,39 @@ export default function PrivacyPage() {
 			</p>
 			<h3>Billing and payment data</h3>
 			<p>
-				Card purchases — subscriptions, usage charges and AI credit packs — are
-				sold by our reseller <strong>Paddle</strong> (Paddle.com Market Ltd, or
-				Paddle.com Inc. for buyers in the United States), which is the merchant
-				of record. Paddle processes your payment, tax and invoice details as an{" "}
-				<strong>independent controller</strong>, under{" "}
+				We sell paid plans, usage charges, and AI credit packs ourselves, so we
+				are the controller of the billing data for a card purchase: your name or
+				company name, billing address, country, whether you buy as a consumer or
+				for a business, any VAT number you give (and the answer of the European
+				Commission’s VIES system about it), what you bought, the amounts, the
+				VAT charged, and the invoices (фактури) and credit notes we issue.
+			</p>
+			<p>
+				Card payments are processed by <strong>Stripe</strong> (Stripe Payments
+				Europe, Limited, Ireland), which acts as our payment processor and also
+				calculates the VAT on each sale.{" "}
+				<strong>
+					Card details are entered into Stripe’s payment form and go directly to
+					Stripe; Alethia never receives or stores your card number
+				</strong>
+				. From Stripe we receive what we need to bill you: the card brand, its
+				last four digits and expiry date, and whether each payment succeeded.
+				Stripe also processes payment data as an independent controller for its
+				own legal duties, such as fraud prevention and anti-money-laundering
+				checks, under{" "}
 				<a
-					href="https://www.paddle.com/legal/privacy"
+					href="https://stripe.com/privacy"
 					rel="noopener noreferrer"
 					target="_blank"
 				>
-					its own privacy notice
+					its own privacy policy
 				</a>
-				, not on our behalf.{" "}
-				<strong>
-					Card details are entered directly into Paddle’s checkout and are never
-					received or stored by Alethia
-				</strong>{" "}
-				— card numbers do not pass through our systems. From Paddle we receive
-				what we need to provide what you bought: the organization, plan, order
-				and subscription status, amounts, and the country used for tax.
+				.
 			</p>
 			<p>
 				Enterprise contracts are invoiced by us directly and paid by bank
 				transfer; for those we process billing contact details, organization,
-				invoice, and payment records. Subscriptions started before card sales
-				moved to Paddle are billed through <strong>Stripe</strong>, which acts as
-				our payment processor for them. We retain invoices and transaction
-				records for the period statutory accounting rules require. See{" "}
+				invoice, and payment records. See{" "}
 				<Link href="/legal/subprocessors">Subprocessors</Link> for each
 				provider’s role and location.
 			</p>
@@ -113,7 +118,7 @@ export default function PrivacyPage() {
 				<li>
 					<strong>Contract:</strong> create accounts, authenticate users,
 					provide the Service, execute requested deployments, provide support,
-					and bill any paid plan that is later activated.
+					and sell and bill paid plans.
 				</li>
 				<li>
 					<strong>Legitimate interests:</strong> secure the Service, prevent
@@ -122,8 +127,10 @@ export default function PrivacyPage() {
 					business and audit records.
 				</li>
 				<li>
-					<strong>Legal obligation:</strong> tax, accounting, fraud prevention,
-					lawful requests, and protection of legal rights.
+					<strong>Legal obligation:</strong> tax, accounting, issuing and keeping
+					invoices, reporting card sales to the Bulgarian National Revenue
+					Agency, fraud prevention, lawful requests, and protection of legal
+					rights.
 				</li>
 				<li>
 					<strong>Consent:</strong> optional browser product analytics, Web
@@ -149,9 +156,10 @@ export default function PrivacyPage() {
 				We disclose data only to service providers needed to run the Service, to
 				connected providers at your direction, during a lawful corporate
 				transaction, to protect rights or safety, or when legally required.
-				Paddle, as the seller of a card purchase, collects checkout data from
-				you directly and processes it in the United Kingdom and the United
-				States. Some providers may process data outside the EEA. A restricted transfer is
+				Stripe processes card payments in the EEA and, through the card
+				networks, worldwide. We give the tax authority the data the law
+				requires about our sales. Some providers may process data outside the
+				EEA. A restricted transfer is
 				enabled only where an applicable transfer mechanism and supplementary
 				safeguards have been recorded. Contact us for the applicable mechanism
 				and a copy of the relevant safeguards, subject to lawful redactions.
@@ -173,8 +181,13 @@ export default function PrivacyPage() {
 				</li>
 				<li>
 					Support and contractual correspondence: up to 3 years after the matter
-					closes; invoices and tax records: the period required by Bulgarian
-					law.
+					closes.
+				</li>
+				<li>
+					Invoices (фактури), credit notes, and the accounting records behind
+					them: 10 years from the start of the year after the year they were
+					issued, as the Bulgarian Accountancy Act requires. Other tax records:
+					the period Bulgarian tax law requires.
 				</li>
 				<li>
 					PostHog product analytics, errors, and logs: for the shortest

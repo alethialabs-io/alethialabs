@@ -9,9 +9,9 @@
 			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "c84d4655fed6777b52ae98ee19e60580a97678637ce27c190291dc622aa700eb",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
+			"contentHash": "5674a8e1e66ec979cb98cac8e3bcb4ce79122e8947af0b6fe964e836ad5bfd8a",
 			"owner": "LEG-L2"
 		},
 		{
@@ -22,9 +22,9 @@
 			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "e2f514c86f06738f5d9c7fe8cb6d0c4e245ab1b62de0c9a3d97e5eeee9e6df06",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
+			"contentHash": "958215cf1b3c07104598e6bbf854fd57cf8e5c512c99a94b7c4686f983c85875",
 			"owner": "LEG-L1"
 		},
 		{
@@ -61,9 +61,9 @@
 			"source": "packages/legal/src/pages/imprint.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-01",
-			"displayedDate": "2026-12-01",
-			"contentHash": "daced943b8e2b2fc9489f4af9d57483080bedaafb389352513d5754d1653ed15",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
+			"contentHash": "aa3e00df652a810fd5d75a8946fddb82e7313c022b8e6353b955ea09d585c047",
 			"owner": "LEG-L1"
 		},
 		{
@@ -100,8 +100,8 @@
 			"source": "packages/legal/src/pages/subprocessors.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
 			"contentHash": null,
 			"owner": "LEG-L1"
 		},
@@ -152,8 +152,8 @@
 			"source": "packages/legal/src/pages/refunds.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
 			"contentHash": null,
 			"owner": "LEG-L2"
 		},
@@ -165,9 +165,9 @@
 			"source": "packages/legal/src/pages/consumer-rights.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "eba08cf79c27a3609d2f4144f1f5234d11516b077c2538397692bcdfc4e9d3fb",
+			"version": "2026-12-31",
+			"displayedDate": "2026-12-31",
+			"contentHash": "e10500996d8e0712b71e9a20d0eb713b84450432e5dc4ce38b0779329bfcb23b",
 			"owner": "LEG-L1"
 		},
 		{
@@ -823,7 +823,7 @@
 			"document": "privacy",
 			"kind": "subprocessor",
 			"status": "tied",
-			"quote": "Subscriptions started before card sales moved to Paddle are billed through <strong>Stripe</strong>, which acts as our payment processor for them.",
+			"quote": "Card payments are processed by <strong>Stripe</strong> (Stripe Payments Europe, Limited, Ireland), which acts as our payment processor and also calculates the VAT on each sale.",
 			"evidence": [
 				{
 					"path": "packages/legal/src/processing.ts",
@@ -834,10 +834,15 @@
 					"path": "apps/console/package.json",
 					"pattern": "\"stripe\": \"",
 					"shows": "The console depends on the Stripe SDK."
+				},
+				{
+					"path": "apps/console/lib/billing/stripe-tax.ts",
+					"pattern": "automatic_tax: \\{ enabled: true \\},",
+					"shows": "Checkout asks Stripe Tax to compute the VAT on the sale."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "terms.vat-number",
@@ -892,7 +897,7 @@
 			"document": "terms-acceptance",
 			"kind": "consent",
 			"status": "tied",
-			"quote": "> I have read and accept the Terms of Service (version 2026-11-24).",
+			"quote": "> I have read and accept the Terms of Service (version 2026-12-31).",
 			"evidence": [
 				{
 					"path": "packages/legal/src/documents.ts",
@@ -911,12 +916,12 @@
 				},
 				{
 					"path": "packages/legal/src/documents.ts",
-					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-11-24\",",
-					"shows": "The Terms of Service are sealed at version 2026-11-24, the version the example prints."
+					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-31\",",
+					"shows": "The Terms of Service are sealed at version 2026-12-31, the version the example prints."
 				}
 			],
 			"owner": "LEG-L5",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "terms-acceptance.privacy-notice-not-accepted",
@@ -1081,42 +1086,184 @@
 			"verifiedOn": "2026-11-22"
 		},
 		{
-			"id": "privacy.card-fields-paddle-checkout",
-			"document": "privacy",
-			"kind": "subprocessor",
-			"status": "outside-repo",
-			"quote": "Card details are entered directly into Paddle’s checkout and are never received or stored by Alethia",
-			"evidence": [
-				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
-				},
-				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
-				}
-			],
-			"requires": "The Paddle checkout itself (paddle-billing plan, lane L4: a server-created transaction opened by id in Paddle.js, whose card fields Paddle hosts). Re-tie this claim to that code when it lands; until MOR_MARKETS opens, no card sale reaches Paddle.",
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
-		},
-		{
-			"id": "privacy.paddle-independent-controller",
+			"id": "privacy.card-fields-stripe-hosted",
 			"document": "privacy",
 			"kind": "subprocessor",
 			"status": "tied",
-			"quote": "sold by our reseller <strong>Paddle</strong> (Paddle.com Market Ltd, or Paddle.com Inc. for buyers in the United States), which is the merchant of record.",
+			"quote": "Card details are entered into Stripe’s payment form and go directly to Stripe; Alethia never receives or stores your card number",
 			"evidence": [
 				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
+					"path": "apps/console/components/billing/payment-form.tsx",
+					"pattern": "PaymentElement,",
+					"shows": "The card is collected by Stripe's Payment Element, an iframe Stripe hosts (PCI SAQ-A); the console never sees the number."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "privacy.factura-retention-ten-years",
+			"document": "privacy",
+			"kind": "retention",
+			"status": "tied",
+			"quote": "Invoices (фактури), credit notes, and the accounting records behind them: 10 years from the start of the year after the year they were issued, as the Bulgarian Accountancy Act requires.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/db/schema/factura.ts",
+					"pattern": "The records are kept for ten years \\(Accountancy Act Art\\. 12",
+					"shows": "The фактура table is designed for the ten-year period and has no foreign key that would delete a row with its organization."
+				},
+				{
+					"path": "apps/console/lib/db/programmables.sql",
+					"pattern": "BEFORE UPDATE OR DELETE ON public\\.factura",
+					"shows": "An issued фактура cannot be updated or deleted by any role, so nothing in the product shortens the period."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.alethia-seller",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "{CURRENT_LEGAL_OPERATOR} sells every paid plan, usage charge, and AI credit pack bought through the Service, and is the other party to that contract.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.who-can-buy",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We do not sell to consumers outside the European Union.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "a CONSUMER outside the EU {13}→ REFUSED",
+					"shows": "The direct-sale rule refuses a consumer outside the EU and opens an EU business outside Bulgaria only with a VAT number."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.prices-exclude-vat",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Prices on our website and in the console are shown{\" \"} <strong>excluding VAT</strong>. VAT is added at checkout",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/stripe-tax-behavior.ts",
+					"pattern": "usd: \"exclusive\",\\n\\teur: \"exclusive\",",
+					"shows": "Every catalog price is tax-exclusive in both currencies; Stripe adds the VAT at checkout."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.factura-eshop-document",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "so it carries our e-shop registration number and a QR code. We email it to you when the payment is made",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/document.tsx",
+					"pattern": "export function qrMatrix\\(payload: string\\)",
+					"shows": "The фактура PDF draws the Н-18 QR code."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/snapshot.ts",
+					"pattern": "export function eshopNumber\\(",
+					"shows": "The фактура snapshot carries the e-shop's NRA number."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/issue.ts",
+					"pattern": "sends the receipt with it attached",
+					"shows": "The payment-succeeded handler that issues the фактура sends the receipt email with it attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.refund-credit-note",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We return the money to the card you paid with and issue a credit note (кредитно известие) against the фактура.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "Issues the credit note \\(кредитно известие, Art\\. 115 ЗДДС\\) for a Stripe refund",
+					"shows": "A Stripe refund produces a credit note against the фактура."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.price-change-notice",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "If we change the price of your plan, we tell you at least 30 days before the new price applies to a renewal",
+			"evidence": [],
+			"requires": "A procedure: nothing in the repository sends a price-change notice. Founder to confirm the 30-day commitment (PR body, founder questions); settled by a notice sent before any price change.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.alethia-seller",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Everything you buy — a subscription, usage charges or a credit pack — is sold to you, and the service is provided to you, by:",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "imprint.eshop-number-pending",
+			"document": "imprint",
+			"kind": "entity",
+			"status": "tied",
+			"quote": "{LEGAL_ENTITY.eShopRegistrationNumber ?? \"set after NRA registration\"}",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "eShopRegistrationNumber: null,",
+					"shows": "No e-shop number has been issued yet, so the imprint says it is pending rather than printing one."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "privacy.analytics-internal-ids",
@@ -1902,48 +2049,6 @@
 			"requires": "The staff side, held in the private alethialabs-io/web repository: apps/admin/app/privacy/actions.ts, where openEmailedPrivacyCase and fulfilPrivacyErasure each begin with assertPlatformAdmin(). Read it there; this repository can no longer see it (tied here until 2026-11-27, when the staff app moved).",
 			"owner": "LEG-L1",
 			"verifiedOn": "2026-11-27"
-		},
-		{
-			"id": "terms.paddle-reseller",
-			"document": "terms",
-			"kind": "commerce",
-			"status": "tied",
-			"quote": "which is the merchant of record for those orders.",
-			"evidence": [
-				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
-				},
-				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
-				}
-			],
-			"owner": "LEG-L2",
-			"verifiedOn": "2026-11-24"
-		},
-		{
-			"id": "consumer-rights.paddle-seller",
-			"document": "consumer-rights",
-			"kind": "commerce",
-			"status": "tied",
-			"quote": "United States), our reseller and merchant of record.",
-			"evidence": [
-				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
-				},
-				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
-				}
-			],
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
 		}
 	],
 	"findings": [
@@ -2118,6 +2223,22 @@
 			],
 			"owner": "LEG-L1",
 			"foundOn": "2026-11-22"
+		},
+		{
+			"id": "consumer-rights.immediate-start-not-captured",
+			"document": "consumer-rights",
+			"quote": "To start straight away, you ask for it expressly and confirm that you understand the consequence below.",
+			"says": "The page and the Terms say the checkout asks a consumer to choose an immediate start, to request it expressly and to acknowledge the proportional charge.",
+			"actually": "The order record has the fields (commerce_order.performance_start, proportional_charge_acknowledged_at) and the withdrawal accounting reads them, but no checkout writes them: nothing outside the schema and the withdrawal action names performanceStart. Consumer cells must stay closed until the direct checkout captures both acts.",
+			"evidence": [
+				{
+					"path": "apps/console/app/server/actions/checkout.ts",
+					"absent": "performanceStart",
+					"shows": "The checkout action never records the consumer's immediate-start request."
+				}
+			],
+			"owner": "LEG-L1",
+			"foundOn": "2026-12-01"
 		}
 	]
 }

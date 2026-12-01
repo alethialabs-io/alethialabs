@@ -4,6 +4,11 @@
 // The cells self-serve card sales through the merchant of record (Paddle) are open for, and
 // nothing else (paddle-billing plan, lane L6a).
 //
+// ⚠️ STOPPED (founder decision 2026-12-01, final): Paddle is not a sales route. ALETHIA LABS sells
+// self-serve plans directly by card through Stripe from 2027-01-01 (`directSaleCell` in commerce.ts),
+// and no public legal page names Paddle any more, so condition 2 below can never be met. This list
+// stays EMPTY and must not be opened; the module remains only until the Paddle code is removed.
+//
 // A sibling of paid-markets.ts, not a flag on it, because the two answer different questions.
 // PAID_MARKETS says where ALETHIA LABS may be the seller of record: every cell there needs our own
 // tax position, payment account and invoicing for that country. Here Paddle is the seller of record

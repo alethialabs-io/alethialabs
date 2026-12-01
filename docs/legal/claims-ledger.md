@@ -39,7 +39,8 @@ applies it when it re-seals. The unsealed pages were corrected directly.
 | Social sign-in providers; email one-time code | claim `privacy.sign-in-methods` |
 | Cloud connections keep only federation configuration; "Alethia does not store static cloud access keys" | finding `privacy.static-cloud-keys` (LEG-L2): true only for the federated clouds |
 | Stripe is the payment processor | claim `privacy.subprocessor.stripe` (LEG-S1) |
-| Card fields are Stripe-hosted | claim `privacy.card-fields-stripe-hosted` (replaced on 2026-11-24 by `privacy.card-fields-paddle-checkout` when card sales moved to Paddle) |
+| Card fields are Stripe-hosted | claim `privacy.card-fields-stripe-hosted` (replaced on 2026-11-24 by `privacy.card-fields-paddle-checkout` when card sales moved to Paddle; restored on 2026-12-01, tied to the Payment Element, when Paddle was stopped) |
+| Invoices and accounting records kept 10 years | claim `privacy.factura-retention-ten-years` (2026-12-01) |
 | No session replay; GPC honoured; withdrawal purges storage | claims `privacy.no-session-replay`, `privacy.global-privacy-control`, `privacy.withdrawal-purges-storage` |
 | Analytics uses internal identifiers | claim `privacy.analytics-internal-ids` |
 | Server errors and operational logs go to PostHog | claim `privacy.operational-data-posthog` |
@@ -52,7 +53,7 @@ applies it when it re-seals. The unsealed pages were corrected directly.
 | Support correspondence up to 3 years | finding `privacy.support-retention-not-enforced` (LEG-L4, #7220): nothing deletes it |
 | Backup rotation; restores re-apply deletion | claim `privacy.backup-rotation-and-replay` (outside-repo: that the timers run in production) |
 | Account records deleted or anonymized after closure | read against `apps/console/lib/privacy/erasure-plan.ts`; deletion is a case a person fulfils, and no staff screen exists yet (#7222) |
-| Invoices kept for the statutory period | not tied: the period is unconfirmed, as `GDPR_ACCOUNTABILITY.md` already records |
+| Invoices kept for the statutory period | superseded on 2026-12-01 by `privacy.factura-retention-ten-years` |
 | PostHog retention "available on request" | not tied: provider configuration, recorded as not established in `GDPR_ACCOUNTABILITY.md` |
 
 ### Cookie Notice (`/cookies`, sealed)
@@ -144,6 +145,27 @@ receives data.
 ### Acceptable Use Policy, legal index, source offer
 
 Read. No data statements beyond enforcement wording; nothing to tie.
+
+### 2026-12-01: Paddle stopped, Alethia sells by card through Stripe
+
+The founder's decision of 2026-12-01 removed Paddle from every public page. New versions
+2026-12-31 (effective 2027-01-01) of the Terms, the Privacy Policy, the Consumer rights page and
+the imprint; the Refund Policy and the subprocessors page are unsealed and changed in place.
+
+| Statement | Result |
+| --- | --- |
+| Alethia is the seller and the contracting party | claims `terms.alethia-seller`, `consumer-rights.alethia-seller` (the Stripe provider's seller is `alethia`; direct checkout needs the NRA e-shop number) |
+| No sale to consumers outside the EU; EU businesses outside Bulgaria need a VAT number | claim `terms.who-can-buy` |
+| Prices exclude VAT, VAT added at checkout | claim `terms.prices-exclude-vat` |
+| The фактура is the Н-18 document, with the e-shop number and QR code, emailed at payment | claim `terms.factura-eshop-document` |
+| Refund to the card, with a credit note | claim `terms.refund-credit-note` |
+| 30 days' notice of a price change | claim `terms.price-change-notice` (outside-repo: a procedure, for the founder to confirm) |
+| Stripe is the processor and computes the VAT | claim `privacy.subprocessor.stripe`, re-quoted |
+| The e-shop number is pending | claim `imprint.eshop-number-pending` |
+| The checkout records the immediate-start request and acknowledgement | finding `consumer-rights.immediate-start-not-captured` (LEG-L1): no checkout writes them yet |
+
+Removed with Paddle: `privacy.card-fields-paddle-checkout`, `privacy.paddle-independent-controller`,
+`terms.paddle-reseller`, `consumer-rights.paddle-seller`, and the `paddle` party in `processing.ts`.
 
 ## Internal records
 

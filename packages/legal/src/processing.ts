@@ -96,7 +96,7 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 		name: "Stripe Payments Europe, Ltd.",
 		purposes: [
 			{
-				name: "Subscription billing, payment processing, invoices, and statutory transaction records",
+				name: "Card payment processing for the sales Alethia makes as seller, VAT calculation at checkout (Stripe Tax), refunds, and payment records",
 				lawfulBasis: "contract",
 				consentRequired: false,
 			},
@@ -107,31 +107,15 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 		// so the public privacy notice told data subjects that payment-card details were not
 		// collected. That is the most serious kind of error this register exists to prevent: an
 		// omission here is not under-disclosure, it is a false statement (#2371).
+		// Founder decision 2026-12-01: Paddle is stopped and ALETHIA LABS sells self-serve plans
+		// directly by card through Stripe from 2027-01-01. Stripe is our processor for those payments;
+		// for its own fraud, anti-money-laundering and card-network duties it is an independent
+		// controller under its own privacy policy, which the Privacy Policy says. The Paddle entry
+		// was removed rather than left `planned`: a party that will never receive data does not
+		// belong in the register.
 		status: "active",
 		region: "Ireland (EEA), with global card-network processing",
 		evidenceId: "ops:billing:stripe-live:2026-08-24",
-	},
-	{
-		id: "paddle",
-		name: "Paddle.com Market Ltd (Paddle.com Inc. for buyers in the United States)",
-		purposes: [
-			{
-				name: "Reselling self-serve subscriptions, usage and AI credits as merchant of record: payment processing, sales tax and VAT, customer invoices, refunds and chargebacks, and fraud prevention",
-				lawfulBasis: "contract",
-				consentRequired: false,
-			},
-		],
-		// An INDEPENDENT CONTROLLER, not our processor: Paddle sells to the buyer in its own name as
-		// reseller and merchant of record, under its own Buyer Terms and privacy notice, and decides
-		// for itself what payment, tax and fraud data it needs. We receive the order and subscription
-		// outcome, never the card.
-		role: "independent-controller",
-		// PLANNED until the go-live PR: no card sale goes through Paddle while MOR_MARKETS is empty
-		// (mor-markets.ts), and a planned party is not rendered on the subprocessors page. Flip to
-		// `active` with an operational evidence id (live account, first transaction) when it opens.
-		status: "planned",
-		region: "United Kingdom (Paddle.com Market Ltd) and United States (Paddle.com Inc.)",
-		evidenceId: "decision:billing:paddle-mor:2026-11-24",
 	},
 	{
 		id: "aws-ses",

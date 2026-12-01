@@ -766,6 +766,8 @@ short excerpts; the quotations from them are those excerpts.
 
 ## 9. 2026-11-24: card sales move to a merchant of record
 
+> **Reversed on 2026-12-01** — see §10. Kept as the record of the decision.
+
 Recorded on 2026-11-24. This section changes nothing above it; it records a decision that
 narrows where the rest of this document applies.
 
@@ -796,3 +798,24 @@ established** until the accountant answers in writing.
 Labs and paid by bank transfer against our фактура. They keep every per-cell rule in §3 and stay
 gated by `PAID_MARKETS`. The consumer-law duties in §2.5 still apply to consumer sales through
 Paddle; the division of them between Paddle and us is for the lawyer review.
+
+## 10. 2026-12-01: card sales are direct again, through Stripe
+
+Recorded on 2026-12-01 (founder decision, final). Paddle is stopped. From 2027-01-01 ALETHIA LABS
+(VAT BG208913663, registered from 2026-12-01) is the seller of every self-serve card purchase,
+and Stripe Payments Europe, Limited is its payment processor. The e-shop is registered with the
+NRA under Наредба Н-18, and the фактура issued for each card payment is also the чл. 52о document,
+with the e-shop number and a QR code, emailed at payment.
+
+Who can buy by card, and the VAT on it (`directSaleCell`, `packages/legal/src/commerce.ts`):
+
+- an EU consumer — Bulgarian VAT at 20% while the EUR 10,000 cross-border threshold (§2.2) is not
+  crossed;
+- a business in Bulgaria — Bulgarian VAT at 20%;
+- a business elsewhere in the EU — reverse charge, only with a VIES-valid VAT number;
+- a business outside the EU — outside the scope of Bulgarian VAT (ЗДДС чл. 21(2));
+- a consumer outside the EU — refused.
+
+Prices are shown excluding VAT; VAT is added at checkout (`TAX_BEHAVIOR_BY_CURRENCY`,
+`apps/console/lib/billing/stripe-tax-behavior.ts`). So §2.2, §2.4, §3.3 and §3.4 apply again to card
+sales, and §9's list of what "no longer applies" is void.
