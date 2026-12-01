@@ -43,7 +43,7 @@ function listOf(names: readonly string[]): string {
 export default function RefundPolicyPage() {
 	const onSale = PAID_MARKETS.length > 0;
 	const subscriptionPlans = listOf([
-		planMeta("pro").name,
+		planMeta("team").name,
 		...PAID_AI_PLANS.map((plan) => plan.name),
 	]);
 	const support = (
