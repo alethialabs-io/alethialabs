@@ -13,6 +13,20 @@ import { vatAmountMinor } from "./vat-treatment";
 /** The document name of a credit note (Art. 115 ЗДДС). */
 export const CREDIT_NOTE_DOCUMENT_NAME = "КРЕДИТНО ИЗВЕСТИЕ";
 
+/**
+ * The ground of a credit note for a FULL refund: the supply is cancelled. ЗДДС чл. 115, ал. 1 and 3
+ * name the two causes of a credit note, "изменение на данъчната основа" and "разваляне на доставка";
+ * returning the whole payment is the second (research: stripe-direct-open-questions-2026-12.md §12).
+ */
+export const CREDIT_NOTE_REASON_FULL =
+	"Разваляне на доставката (чл. 115, ал. 1 и 3 ЗДДС) — пълно възстановяване на плащането / " +
+	"Cancellation of the supply (Art. 115(1) and (3) Bulgarian VAT Act) — full refund of the payment";
+
+/** The ground of a credit note for a PARTIAL refund: the taxable amount is reduced (чл. 115, ал. 1 и 3). */
+export const CREDIT_NOTE_REASON_PARTIAL =
+	"Намаление на данъчната основа (чл. 115, ал. 1 и 3 ЗДДС) — частично възстановяване на плащането / " +
+	"Reduction of the taxable amount (Art. 115(1) and (3) Bulgarian VAT Act) — partial refund of the payment";
+
 /** What the snapshot of a credit note needs beyond the original and the refund. */
 export interface CreditNoteInputs {
 	/** The ten-digit number taken from the series. */
@@ -22,8 +36,10 @@ export interface CreditNoteInputs {
 	/** YYYY-MM-DD: the day of the refund (for a manual credit note: of the change to the tax base). */
 	chargeableDate: string;
 	/**
-	 * The reason printed (Art. 115(3)). A Stripe credit note leaves it out and prints the refund
-	 * reason; a manual one (manual.ts) passes the operator's.
+	 * The ground for issuing the credit note, printed as required by ЗДДС чл. 115, ал. 4, т. 2
+	 * ("основанието за издаване на известието"). A Stripe credit note leaves it out and prints the
+	 * refund's ground (`CREDIT_NOTE_REASON_FULL` / `CREDIT_NOTE_REASON_PARTIAL`); a manual one
+	 * (manual.ts) passes the operator's.
 	 */
 	reason?: string;
 	/**
@@ -118,11 +134,7 @@ export function buildCreditNoteSnapshot(
 				}
 			: null,
 		original: { number: original.number, issueDate: original.issueDate },
-		reason:
-			input.reason ??
-			(full
-				? "Пълно възстановяване на плащането / Full refund of the payment"
-				: "Частично възстановяване на плащането / Partial refund of the payment"),
+		reason: input.reason ?? (full ? CREDIT_NOTE_REASON_FULL : CREDIT_NOTE_REASON_PARTIAL),
 		stripeInvoiceNumber: original.stripeInvoiceNumber,
 		...(original.source ? { source: original.source } : {}),
 		...(original.vatTreatment ? { vatTreatment: original.vatTreatment } : {}),

@@ -18,7 +18,7 @@ EC1V 8BT London
 № | Вид на услугата / Service | Кол. / Qty | Ед. цена / Unit price | Стойност / Amount
 1 | Software services supplied via Paddle, December 2026 (net supplier proceeds) (01.12.2026 – 31.12.2026) | 1 | €1,234.56 | €1,234.56
 Данъчна основа / Taxable amount: €1,234.56
-ДДС / VAT: €0.00
+ДДС / VAT: —
 Сума за плащане / Amount payable: €1,234.56
 Основание за неначисляване на ДДС / Ground for not charging VAT: чл. 21, ал. 2 ЗДДС — мястото на изпълнение не е на територията на страната / Art. 21(2) Bulgarian VAT Act — place of supply outside Bulgaria
 Плащане по банков път / Payment by bank transfer

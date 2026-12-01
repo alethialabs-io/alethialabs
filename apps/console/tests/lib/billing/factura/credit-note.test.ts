@@ -121,7 +121,9 @@ function memoryStore(withOriginal = true, currency: "eur" | "usd" = "usd"): Cred
 		},
 		async attachPdf(id: string, key: string, sha: string) {
 			const row = rows.find((r) => r.id === id);
-			if (row && !row.pdfKey) Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			if (!row || row.pdfKey) return false;
+			Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			return true;
 		},
 	};
 	if (withOriginal) {
@@ -162,6 +164,7 @@ function deps(store: CreditNoteStore, pdfStorage = memoryStorage()): CreditNoteD
 		pdfStorage,
 		render: async (s) => new TextEncoder().encode(`%PDF-${s.number}`),
 		now: () => new Date(Date.UTC(2027, 0, 21, 8, 0, 0)),
+		deliver: vi.fn(async () => undefined),
 	};
 }
 
@@ -283,6 +286,63 @@ describe("requestCreditNote", () => {
 		expect(await requestCreditNote("in_test_1", refund(), deps(store))).toMatchObject({ ok: true });
 		expect(store.rows[1]?.pdfKey).toBe("org_1/in_test_1.credit-re_1.pdf");
 		expect(store.last).toBe(2);
+	});
+});
+
+describe("emailing the credit note to the customer", () => {
+	it("sends it once, with its PDF, by the call that attached the PDF; a replay sends nothing", async () => {
+		const store = memoryStore();
+		const d = deps(store);
+		await requestCreditNote("in_test_1", refund(), d);
+		await requestCreditNote("in_test_1", refund(), d);
+		expect(d.deliver).toHaveBeenCalledTimes(1);
+		expect(d.deliver).toHaveBeenCalledWith(
+			expect.objectContaining({ number: "0000000002", kind: "credit_note", stripeRefundId: "re_1" }),
+			new TextEncoder().encode("%PDF-0000000002"),
+		);
+	});
+
+	it("a credit note whose PDF failed is sent by the replay that renders it, and only then", async () => {
+		const store = memoryStore();
+		const broken = { ...deps(store), render: async () => Promise.reject(new Error("font")) };
+		await requestCreditNote("in_test_1", refund(), broken);
+		expect(broken.deliver).not.toHaveBeenCalled();
+		const d = deps(store);
+		await requestCreditNote("in_test_1", refund(), d);
+		expect(d.deliver).toHaveBeenCalledTimes(1);
+	});
+
+	it("a failed send is logged, never a failed credit note", async () => {
+		const store = memoryStore();
+		const d = { ...deps(store), deliver: vi.fn(async () => Promise.reject(new Error("SES down"))) };
+		expect(await requestCreditNote("in_test_1", refund(), d)).toMatchObject({ ok: true, creditNote: { number: "0000000002" } });
+		expect(d.deliver).toHaveBeenCalledTimes(1);
+	});
+
+	it("emailCreditNote sends only a Stripe credit note: not a фактура, not a manual document", async () => {
+		const sendCreditNoteEmail = vi.fn(async (_input: unknown) => undefined);
+		vi.doMock("@/lib/email/billing-email", () => ({ sendCreditNoteEmail }));
+		const { emailCreditNote } = await import("@/lib/billing/factura/credit-note");
+		const store = memoryStore();
+		await requestCreditNote("in_test_1", refund(), deps(store));
+		const note = store.rows[1];
+		const original = store.rows[0];
+		if (!note || !original) throw new Error("fixture rows");
+		const pdf = new Uint8Array([1]);
+		await emailCreditNote(original, pdf);
+		await emailCreditNote({ ...note, source: "manual", stripeInvoiceId: null }, pdf);
+		expect(sendCreditNoteEmail).not.toHaveBeenCalled();
+		await emailCreditNote(note, pdf);
+		expect(sendCreditNoteEmail).toHaveBeenCalledWith({
+			stripeInvoiceId: "in_test_1",
+			organizationId: "org_1",
+			creditNoteNumber: "0000000002",
+			invoiceNumber: "0000000001",
+			refundedMinor: Math.abs(note.snapshot.totalMinor),
+			currency: "USD",
+			pdf,
+		});
+		vi.doUnmock("@/lib/email/billing-email");
 	});
 });
 

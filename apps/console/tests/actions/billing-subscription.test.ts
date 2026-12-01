@@ -271,6 +271,9 @@ vi.mock("@/lib/billing/paid-order", async (importActual) => {
 			billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
 		})),
 		recordPaidOrder: vi.fn(async () => "order-1"),
+		// The create-a-team purchase's address step (pinned in tests/billing/paid-order.test.ts): here every
+		// address is present, unless a test makes it refuse.
+		requireCustomerBillingAddress: vi.fn(async () => ({ billingName: "NewCo", address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" } })),
 	};
 });
 // The trial's ceilings (REL-L19) count in the bucket table; their decision and store are tested under
@@ -365,7 +368,7 @@ import {
 	unlinkedPendingOrgSetupCustomers,
 } from "@/lib/billing/pending-org-setup";
 import { countBillableSeats } from "@/lib/billing/seats";
-import { type PreparedOrder, preparePaidOrder } from "@/lib/billing/paid-order";
+import { PaidOrderRefusedError, type PreparedOrder, preparePaidOrder, requireCustomerBillingAddress } from "@/lib/billing/paid-order";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { canOrgInvite } from "@/lib/billing/collaboration";
 import {
@@ -4584,6 +4587,34 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_z", {
 			cancellation_details: { comment: "alethia:closeout" },
 		});
+	});
+
+	it("puts the billing address on the customer BEFORE the mint, and refuses with no address (ЗДДС чл. 114, ал. 1, т. 7)", async () => {
+		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
+		stripe.subscriptions.create.mockResolvedValue(minted);
+		const billingAddress = { name: "NewCo Ltd", line1: "1 Main St", city: "NYC", postalCode: "10001", country: "US" };
+
+		await expect(
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own", billingAddress }),
+		).resolves.toMatchObject({ kind: "intent" });
+		expect(requireCustomerBillingAddress).toHaveBeenCalledWith(
+			expect.objectContaining({ customerId: "cus_own", billingAddress }),
+		);
+		expect(vi.mocked(requireCustomerBillingAddress).mock.invocationCallOrder.at(-1) ?? 0).toBeLessThan(
+			stripe.subscriptions.create.mock.invocationCallOrder[0] ?? 0,
+		);
+	});
+
+	it("refuses the create-a-team purchase when the address step refuses, and mints nothing", async () => {
+		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
+		stripe.subscriptions.create.mockResolvedValue(minted);
+		vi.mocked(requireCustomerBillingAddress).mockRejectedValueOnce(
+			new PaidOrderRefusedError("Add a billing address before subscribing."),
+		);
+		await expect(
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
+		).resolves.toEqual({ kind: "refused", message: "Add a billing address before subscribing." });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
 	it("takes the user: lease and NO advisory key — S3 dropped S2's one-release new-org: key", async () => {

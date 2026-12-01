@@ -91,6 +91,19 @@ describe("missingRecipientDetails (Art. 114(1) recipient)", () => {
 			missingRecipientDetails(source({ customer_name: null, customer_address: null, customer_tax_ids: null })),
 		).toEqual(["name", "address", "identification number"]);
 	});
+
+	it("asks a consumer for the name and the full address (чл. 114, ал. 1, т. 7), never an identification number", () => {
+		const consumer = { consumer: true };
+		expect(missingRecipientDetails(source({ customer_tax_ids: [] }), consumer)).toEqual([]);
+		const countryOnly = { line1: null, line2: null, city: null, postal_code: null, state: null, country: "BG" };
+		expect(missingRecipientDetails(source({ customer_tax_ids: [], customer_address: countryOnly }), consumer)).toEqual([
+			"address",
+		]);
+		expect(missingRecipientDetails(source({ customer_name: null, customer_address: null }), consumer)).toEqual([
+			"name",
+			"address",
+		]);
+	});
 });
 
 describe("vatCharged (Art. 113(9): no VAT on an unregistered supplier's фактура)", () => {
