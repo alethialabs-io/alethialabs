@@ -799,7 +799,9 @@ describe("S11 › every refused send says why", () => {
 
 	it("turn-in-progress says it is being answered elsewhere; turn-committed-different-text that an earlier version was sent", async () => {
 		const tab = newTab(ORG_A);
-		await mountOnThread(tab, crypto.randomUUID());
+		const answering = crypto.randomUUID();
+		await mountOnThread(tab, answering);
+		server.answering.add(answering); // the wait reads the thread at once and finds the claim running
 		server.route.push(refusal("turn-in-progress", true));
 		type("status?");
 		await enter();
