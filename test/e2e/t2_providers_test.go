@@ -71,7 +71,7 @@ func TestT2ProviderTableComplete(t *testing.T) {
 		"hetzner": {"nbg1", "8m", 40 * time.Minute},
 		"aws":     {"us-east-1", "15m", 50 * time.Minute},
 		"gcp":     {"europe-west3-a", "15m", 50 * time.Minute},
-		"azure":   {"westeurope", "15m", 50 * time.Minute},
+		"azure":   {"swedencentral", "15m", 50 * time.Minute},
 		"alibaba": {"eu-central-1", "15m", 50 * time.Minute},
 	}
 	if len(t2ProviderTable) != len(want) {
