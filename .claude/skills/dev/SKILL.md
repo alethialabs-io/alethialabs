@@ -53,6 +53,42 @@ env. OAuth redirect URIs cannot contain wildcards, so they are registered agains
 one hostname. Branch envs are email-OTP only. Don't debug "broken Google sign-in" on a
 branch env — it was never wired.
 
+## Provider test keys (billing on a branch env)
+
+A minted `.env` carries no provider key, so billing is unconfigured on a branch env. Do not
+append keys to the box-side `.env` over ssh. That is refused by policy. Use `pnpm env:set`:
+
+```bash
+# Paddle sandbox: secrets from the `paddle-sandbox` creds profile, plus non-secret values
+pnpm env:set --profile paddle-sandbox --set PADDLE_ENVIRONMENT=sandbox --set BILLING_PROVIDER=paddle
+# Stripe test: the profile holds STRIPE_API_KEY; the console reads STRIPE_SECRET_KEY
+pnpm env:set --profile stripe-test --keys STRIPE_SECRET_KEY=STRIPE_API_KEY --set BILLING_PROVIDER=stripe
+pnpm env:set --unset BILLING_PROVIDER         # remove a key
+pnpm env:set --profile paddle-sandbox --dry-run   # check the values and list the names; send nothing
+```
+
+- **Secrets come only from a `pnpm creds` profile.** `--keys NAME` takes the profile var of the
+  same name, and `--keys NAME=VAR` renames it. Without `--keys`, every var the profile lists is
+  used. A value travels over ssh **stdin**, never on argv. Output names keys, never values. A
+  missing profile value is stored by the maintainer: `! pnpm creds --set <profile>`. One run
+  takes one profile. The repo's `paddle-sandbox` holds only `PADDLE_API_KEY`, so for the full
+  Paddle set the maintainer creates a machine-local profile that holds all three:
+  `! pnpm creds --set paddle-sandbox-billing PADDLE_API_KEY NEXT_PUBLIC_PADDLE_CLIENT_TOKEN PADDLE_WEBHOOK_SECRET`.
+- **`--set NAME=VALUE` is for non-secret values only.** Price ids, `PADDLE_ENVIRONMENT`,
+  `BILLING_PROVIDER` and flags are examples. A name ending in `KEY`, `SECRET` or `TOKEN` is
+  refused on `--set`.
+- **What it refuses:** a key name outside the provider set (`PADDLE_*`, `NEXT_PUBLIC_PADDLE_*`,
+  `STRIPE_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `BILLING_PROVIDER`, `NRA_ESHOP_NUMBER`,
+  `ALETHIA_BILLING_TEST_MARKET`). Any live-shaped value (`sk_live_`, `rk_live_`, `pk_live_`,
+  `pdl_live_`, `live_`). A Paddle key that is not `pdl_sdbx_…`, or a client token that is not
+  `test_…`. A Stripe key that is not `sk_test_`/`rk_test_` (`pk_test_` for publishable).
+  A profile whose name contains `live` or `prod`. An env this instance does not hold, `dev`
+  included unless the registry names you as its holder.
+- **It restarts your console** so the new `.env` is read. `--no-restart` skips that. `env:push`
+  does not reload `.env`, because the console sources it only at start.
+- Stripe **webhooks** still reach only `dev.alethialabs.io` (see above). A branch env can
+  create checkouts, but it receives no Stripe events.
+
 ## Browser tests
 
 `pnpm env:test` runs Playwright **on the box** and rsyncs `playwright-report/` and
@@ -77,6 +113,7 @@ be the same machine. Browsers and their OS libraries install on first run, then 
 | A shell on the box | `pnpm env:ssh`, then `tmux attach -t alethia-<slug>` |
 | Everything running, capacity, who holds what | `pnpm env:status` |
 | A clean database | `pnpm env:up --fresh` — drops and recreates **only your** env's database |
+| Provider TEST keys (Paddle sandbox, Stripe test) in your env | `pnpm env:set --profile <creds profile>` — see "Provider test keys" above |
 | Local disk / Docker / worktree health | `pnpm dev:doctor` |
 
 ## Rules that will bite you

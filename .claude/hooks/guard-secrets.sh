@@ -75,6 +75,8 @@ if [ "${1:-}" = "--self-test" ]; then
 	t allow 'env -u HCLOUD_TOKEN hcloud server list'
 	t allow 'set -euo pipefail; echo ok'
 	t allow 'pnpm env:status'
+	t allow 'pnpm env:set --profile paddle-sandbox --set PADDLE_ENVIRONMENT=sandbox --dry-run'
+	t allow 'pnpm env:set --profile stripe-test --keys STRIPE_SECRET_KEY=STRIPE_API_KEY'
 	# S-XTRACE
 	t block 'bash -x scripts/env.sh box'
 	t block 'sh -x ./run.sh'
