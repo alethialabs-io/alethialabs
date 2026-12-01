@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// A minimal in-test stand-in for the GitHub REST calls the pull-request loop makes: the contents read
+// and the check-run create and update. It answers through the `fetch` seam of lib/git/github-app/api.ts
+// and records every request, so a test asserts on what the loop SENT to GitHub. It is not the fake
+// GitHub server of GIT-G13 (#6888) — only the boundary these unit tests need.
+
+import { generateKeyPairSync } from "node:crypto";
+import type { GitHubAppCredentials } from "@/lib/git/github-app/credentials";
+
+/** An App's credentials for a test: nothing here signs a real request. */
+export const TEST_APP: GitHubAppCredentials = {
+	registrationId: null,
+	webHost: "github.com",
+	apiBaseUrl: "https://api.github.test",
+	appId: "1",
+	slug: "alethia-test",
+	clientId: "c",
+	clientSecret: "s",
+	webhookSecret: "w",
+	privateKey: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey,
+};
+
+/** One recorded request. */
+export interface FakeGitHubCall {
+	method: string;
+	path: string;
+	query: string;
+	body: Record<string, unknown> | null;
+}
+
+/** A file the fake serves at a ref. */
+export interface FakeFile {
+	sha: string;
+	content: string;
+}
+
+/** The fake: its `fetch`, the files it serves by `ref → path`, and the calls it saw. */
+export interface FakeGitHub {
+	fetch: (input: string, init: RequestInit) => Promise<Response>;
+	files: Map<string, Map<string, FakeFile>>;
+	calls: FakeGitHubCall[];
+	/** The check-run bodies sent, create and update, in order. */
+	checks(): Array<Record<string, unknown>>;
+}
+
+/** Narrows a parsed JSON body to an object. */
+function asObject(value: unknown): Record<string, unknown> | null {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+	return Object.fromEntries(Object.entries(value));
+}
+
+/** Builds a fake serving `files` (ref → path → file). */
+export function fakeGitHub(files: Record<string, Record<string, FakeFile>> = {}): FakeGitHub {
+	const served = new Map(Object.entries(files).map(([ref, byPath]) => [ref, new Map(Object.entries(byPath))]));
+	const calls: FakeGitHubCall[] = [];
+	let nextCheckId = 9000;
+	const fake: FakeGitHub = {
+		files: served,
+		calls,
+		checks: () =>
+			calls.filter((c) => c.path.includes("/check-runs")).map((c) => c.body ?? {}),
+		async fetch(input, init) {
+			const url = new URL(input);
+			const body = typeof init.body === "string" ? asObject(JSON.parse(init.body)) : null;
+			const method = init.method ?? "GET";
+			calls.push({ method, path: url.pathname, query: url.search, body });
+			const contents = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/contents\/(.+)$/);
+			if (method === "GET" && contents) {
+				const path = contents[1].split("/").map(decodeURIComponent).join("/");
+				const file = served.get(url.searchParams.get("ref") ?? "")?.get(path);
+				if (!file) return Response.json({ message: "Not Found" }, { status: 404 });
+				const encoded = Buffer.from(file.content, "utf8").toString("base64");
+				return Response.json({ type: "file", sha: file.sha, size: file.content.length, encoding: "base64", content: encoded });
+			}
+			if (method === "POST" && /\/check-runs$/.test(url.pathname)) {
+				nextCheckId += 1;
+				return Response.json({ id: nextCheckId }, { status: 201 });
+			}
+			const patch = url.pathname.match(/\/check-runs\/(\d+)$/);
+			if (method === "PATCH" && patch) return Response.json({ id: Number(patch[1]) });
+			return Response.json({ message: "unexpected call" }, { status: 500 });
+		},
+	};
+	return fake;
+}

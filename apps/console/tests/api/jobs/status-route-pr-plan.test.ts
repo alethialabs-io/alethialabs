@@ -6,6 +6,7 @@
 // job-status route records the outcome on its `git_pr_plans` row and does NOT move the environment's
 // status, record the environment's cost or advance a promotion. An ordinary PLAN of the same
 // environment still does all three — the control that shows the difference is the key, not the job.
+// The candidate's end also moves the pull request's check forward (advanceAfterPlan).
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +46,13 @@ vi.mock("@/lib/git/pr-loop/plan-outcome", async (importOriginal) => {
 		recordPullRequestPlanOutcome: (...a: unknown[]) => recordPullRequestPlanOutcome(...a),
 	};
 });
+
+const advanceAfterPlan = vi.fn().mockResolvedValue(undefined);
+const advanceAfterDesignFile = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/git/pr-loop/advance", () => ({
+	advanceAfterPlan: (...a: unknown[]) => advanceAfterPlan(...a),
+	advanceAfterDesignFile: (...a: unknown[]) => advanceAfterDesignFile(...a),
+}));
 
 const PLAN_ROW = "0b6c7f5e-1f4a-4c55-9a51-6f5b2c0e9d11";
 const DIGEST = "e".repeat(64);
@@ -114,6 +122,7 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 			"SUCCESS",
 			DIGEST,
 		);
+		expect(advanceAfterPlan).toHaveBeenCalledOnce();
 		expect(transitionEnv).not.toHaveBeenCalled();
 		expect(recordEnvironmentCost).not.toHaveBeenCalled();
 		expect(advancePromotionOnPlan).not.toHaveBeenCalled();
@@ -124,6 +133,7 @@ describe("PUT /api/jobs/[id]/status — a pull request's candidate PLAN", () => 
 		const res = await put({ status: "SUCCESS", execution_metadata: { cost_breakdown: { totalMonthlyCost: "1" } } });
 		expect(res.status).toBe(200);
 		expect(recordPullRequestPlanOutcome).not.toHaveBeenCalled();
+		expect(advanceAfterPlan).not.toHaveBeenCalled();
 		expect(transitionEnv).toHaveBeenCalledWith(expect.anything(), "env-1", "planSuccess", "job-1", expect.anything());
 		expect(recordEnvironmentCost).toHaveBeenCalled();
 	});
