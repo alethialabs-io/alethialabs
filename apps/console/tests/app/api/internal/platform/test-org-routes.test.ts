@@ -168,10 +168,15 @@ describe("POST /api/internal/platform/test-org/switch", () => {
 	});
 
 	it("refuses a plan, AI tier or preset that does not exist", async () => {
-		expect((await switchRoute(req({ ...SWITCH, plan: "pro" }))).status).toBe(400);
+		expect((await switchRoute(req({ ...SWITCH, plan: "business" }))).status).toBe(400);
 		expect((await switchRoute(req({ ...SWITCH, aiTier: "ai_ultra" }))).status).toBe(400);
 		expect((await switchRoute(req({ ...SWITCH, usage: "half" }))).status).toBe(400);
 		expect(ops.switchTestOrg).not.toHaveBeenCalled();
+	});
+
+	it("reads the staff app's pre-#7989 plan id `team` as `pro` for one release", async () => {
+		expect((await switchRoute(req({ ...SWITCH, plan: "team" }))).status).toBe(200);
+		expect(ops.switchTestOrg.mock.calls[0]?.[1]).toMatchObject({ plan: "pro" });
 	});
 
 	it("answers 409 for an organization that is not flagged", async () => {
