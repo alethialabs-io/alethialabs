@@ -8,11 +8,13 @@
 //     --webhook-url=https://alethialabs.io/api/webhooks/stripe [--json]
 //
 // It reports the mode, the account (id, name, country, charges_enabled, payouts_enabled), the tax
-// settings status and head office, each product's tax code, each price, the default Customer Portal
+// settings status and head office, the live tax registrations (Bulgaria, small seller), the account tax
+// ID BG208913663 and whether invoices carry it by default, each product's tax code, each price (with
+// its USD and EUR tax behaviour), the default Customer Portal
 // settings (with its headline), the default payment method configuration (which methods are set on,
 // and which of those are available at checkout), and every webhook endpoint with its events. Each line is `key: value`, so EA-8's evidence strings can cite it; `--json` prints the
 // same report as one JSON object. Exit 0 when the account matches stripe-setup's desired state
-// (the setup plan is empty), 1 when it does not, 2 on a usage error.
+// (the setup plan is empty, including its by-hand steps), 1 when it does not, 2 on a usage error.
 //
 // A live key is refused unless `--live` is given, the same rule as stripe-setup.
 
@@ -32,6 +34,7 @@ import {
 	type PaymentMethodConfigView,
 	readState,
 	resolveKey,
+	SELLER_VAT_ID,
 	type StripeClient,
 	type StripeKeyEnv,
 	WEBHOOK_EVENTS,
@@ -65,9 +68,21 @@ export interface CheckReport {
 		defaultTaxCode: string | null;
 		defaultTaxBehavior: string | null;
 		headOffice: string | null;
+		/** Active and scheduled registrations, as `<id> <country> <type>[ <scheme>] <status>`. */
+		registrations: string[];
+		/** The account tax ID SELLER_VAT_ID's id, or null when the account has none. */
+		accountTaxId: string | null;
+		/** Whether invoices carry it by default; null when Stripe did not return the setting. */
+		accountTaxIdDefaultOnInvoices: boolean | null;
 	};
 	products: { tag: string; id: string | null; taxCode: string | null }[];
-	prices: { envVar: string; lookupKey: string; id: string | null; taxBehavior: string | null }[];
+	prices: {
+		envVar: string;
+		lookupKey: string;
+		id: string | null;
+		taxBehavior: string | null;
+		eurTaxBehavior: string | null;
+	}[];
 	portal: {
 		id: string;
 		customerUpdates: string[];
@@ -85,7 +100,7 @@ export interface CheckReport {
 		available: string[];
 	} | null;
 	webhooks: WebhookReport[];
-	/** stripe-setup's plan against this account; empty actions and errors means it matches. */
+	/** stripe-setup's plan against this account; no actions, errors or by-hand steps means it matches. */
 	plan: string[];
 	matches: boolean;
 }
@@ -134,6 +149,7 @@ export async function runCheck(
 	}));
 
 	const ho = obs.tax.head_office?.address;
+	const sellerTaxId = obs.accountTaxIds.find((t) => t.type === "eu_vat" && t.value === SELLER_VAT_ID) ?? null;
 	const portal = obs.portal;
 	return {
 		mode,
@@ -153,6 +169,16 @@ export async function runCheck(
 			headOffice: ho
 				? [ho.line1, ho.line2, `${ho.postal_code ?? ""} ${ho.city ?? ""}`.trim(), ho.country].filter(Boolean).join(", ")
 				: null,
+			registrations: obs.taxRegistrations.map((r) => {
+				const bg = r.country_options.bg;
+				const scheme = bg?.standard?.place_of_supply_scheme;
+				return [r.id, r.country, bg?.type ?? "?", ...(scheme ? [scheme] : []), r.status].join(" ");
+			}),
+			accountTaxId: sellerTaxId?.id ?? null,
+			accountTaxIdDefaultOnInvoices:
+				obs.defaultInvoiceTaxIds === undefined
+					? null
+					: sellerTaxId !== null && obs.defaultInvoiceTaxIds.includes(sellerTaxId.id),
 		},
 		products: DESIRED_PRODUCTS.map((d) => {
 			const p = obs.products.get(d.tag)?.[0];
@@ -161,7 +187,13 @@ export async function runCheck(
 		}),
 		prices: DESIRED_PRICES.map((d) => {
 			const p = obs.prices.get(d.lookupKey) ?? null;
-			return { envVar: d.envVar, lookupKey: d.lookupKey, id: p?.id ?? null, taxBehavior: p?.tax_behavior ?? null };
+			return {
+				envVar: d.envVar,
+				lookupKey: d.lookupKey,
+				id: p?.id ?? null,
+				taxBehavior: p?.tax_behavior ?? null,
+				eurTaxBehavior: p?.currency_options?.eur?.tax_behavior ?? null,
+			};
 		}),
 		portal: portal
 			? {
@@ -181,7 +213,7 @@ export async function runCheck(
 		paymentMethods: obs.paymentMethods ? paymentMethodsOf(obs.paymentMethods) : null,
 		webhooks,
 		plan: formatPlan(plan),
-		matches: plan.actions.length === 0 && plan.errors.length === 0,
+		matches: plan.actions.length === 0 && plan.errors.length === 0 && plan.manual.length === 0,
 	};
 }
 
@@ -200,10 +232,15 @@ export function formatCheck(r: CheckReport): string[] {
 		`tax.default_tax_code: ${r.tax.defaultTaxCode ?? "(none)"}`,
 		`tax.default_tax_behavior: ${r.tax.defaultTaxBehavior ?? "(none)"}`,
 		`tax.head_office: ${r.tax.headOffice ?? "(none)"}`,
+		`tax.registrations: ${r.tax.registrations.join("; ") || "(none)"}`,
+		`tax.account_tax_id: ${r.tax.accountTaxId ? `${r.tax.accountTaxId} (eu_vat ${SELLER_VAT_ID})` : "(missing)"}`,
+		`tax.account_tax_id_default_on_invoices: ${r.tax.accountTaxIdDefaultOnInvoices === null ? "(unreadable)" : yes(r.tax.accountTaxIdDefaultOnInvoices)}`,
 	];
 	for (const p of r.products) lines.push(`product.${p.tag}: ${p.id ?? "(missing)"} tax_code=${p.taxCode ?? "(none)"}`);
 	for (const p of r.prices) {
-		lines.push(`price.${p.lookupKey}: ${p.id ?? "(missing)"} tax_behavior=${p.taxBehavior ?? "(none)"} (${p.envVar})`);
+		lines.push(
+			`price.${p.lookupKey}: ${p.id ?? "(missing)"} tax_behavior=${p.taxBehavior ?? "(none)"} eur_tax_behavior=${p.eurTaxBehavior ?? "(none)"} (${p.envVar})`,
+		);
 	}
 	if (r.portal) {
 		lines.push(

@@ -18,7 +18,6 @@ import {
 	getStripeConfig,
 	isBillingConfigured,
 	isStripeConfigured,
-	isStripeTaxEnabled,
 	meterPriceIdForPlan,
 	type PaidAiTier,
 	type PaidPlan,
@@ -38,12 +37,18 @@ import { canOrgInvite } from "@/lib/billing/collaboration";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
 import {
+	checkoutTaxParams,
+	creditPackLineTaxParams,
+	invoiceTaxParams,
+	subscriptionTaxParams,
+} from "@/lib/billing/stripe-tax";
+import {
 	type PaidConversionContext,
 	assertOrgPaidConversionAllowed,
 	assertPaidConversionAllowed,
 	hasAcceptedCurrentDocuments,
 } from "@/lib/billing/eligibility";
-import { EU_MEMBER_STATES, type PayerCapacity, vatIdGivenOf } from "@repo/legal/commerce";
+import { type PayerCapacity, vatIdGivenOf } from "@repo/legal/commerce";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { countBillableSeats } from "@/lib/billing/seats";
 import type { TaxIdType } from "@/lib/billing/tax-ids";
@@ -1278,18 +1283,6 @@ function catalogSale(amountMinor: () => number, currency: SupportedCurrency): Sa
 	}
 }
 
-/**
- * Whether Checkout may collect a tax id from this org's buyer (#7324). Never for an EU organization,
- * whatever `STRIPE_TAX_ENABLED` says: an EU VAT number reaches the order only through the declaration,
- * where the gate has already judged it, and Checkout's own field would let a non-BG EU business with
- * a VAT number pay — the supply TAX §3.3 forbids before Art. 97a. An org with no declared country is
- * treated as EU: fail-closed.
- */
-function checkoutMayCollectTaxId(billingCountry: string | null | undefined): boolean {
-	const country = billingCountry?.trim().toUpperCase() ?? "";
-	return country.length === 2 && !EU_MEMBER_STATES.includes(country);
-}
-
 /** The first invoice's total and currency on a freshly minted subscription, for the order record. */
 function firstInvoiceCharge(
 	invoice: Pick<Stripe.Invoice, "total" | "currency"> | null,
@@ -1380,17 +1373,9 @@ async function startCheckoutSession(
 		billingAddress,
 		stripe: getStripe(),
 	});
-	// Stripe Tax: compute VAT/sales tax. Tax-id collection is a SEPARATE question (#7324): never for an
-	// EU organization, whose VAT number reaches the order only through the declaration.
-	const tax: Partial<Stripe.Checkout.SessionCreateParams> = isStripeTaxEnabled()
-		? {
-				automatic_tax: { enabled: true },
-				...(checkoutMayCollectTaxId(order.billingCountry)
-					? { tax_id_collection: { enabled: true } }
-					: {}),
-				customer_update: { name: "auto", address: "auto" },
-			}
-		: {};
+	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
+	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
+	const tax = checkoutTaxParams(order.billingCountry);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
@@ -1584,9 +1569,7 @@ async function startOrgSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	const taxParam = subscriptionTaxParams();
 	// Pro is per-seat: seed the quantity from the org's current billable members so an
 	// org that already has a team is billed for them at subscribe time. Enterprise is flat.
 	const quantity =
@@ -1720,9 +1703,7 @@ async function startAiSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): an explicit
 	// selection wins, else the request's geo. The AI Price must carry this currency's option
 	// (scripts/stripe-setup.ts provisions USD + EUR).
@@ -2785,9 +2766,7 @@ async function startNewOrgSubscription(
 	}
 	const mintedOn: MintedCustomer = { flow: "new_org", customerId, origin: reusedCustomer ? "reused" : "created" };
 
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): explicit
 	// selection wins, else the request geo.
 	const currency = opts.currency ?? (await currencyFromRequest());
@@ -3781,6 +3760,8 @@ export async function createCreditPackIntent(
 		auto_advance: false,
 		description,
 		metadata,
+		// Stripe Tax on the pack's invoice, as on every subscription invoice (lib/billing/stripe-tax.ts).
+		...invoiceTaxParams(),
 	});
 	if (!draft.id) throw new Error("Stripe did not return an invoice id.");
 	await stripe.invoiceItems.create({
@@ -3790,6 +3771,8 @@ export async function createCreditPackIntent(
 		currency: "usd",
 		description,
 		metadata,
+		// An EU buyer's pack amount includes the VAT; anyone else's excludes it (and is untaxed).
+		...creditPackLineTaxParams(order.billingCountry),
 	});
 	const invoice = await stripe.invoices.finalizeInvoice(draft.id, {
 		expand: ["confirmation_secret"],
