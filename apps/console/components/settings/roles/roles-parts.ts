@@ -127,7 +127,7 @@ const RESOURCE_LABEL: Record<Resource, string> = {
 	org: "Organization",
 	project: "Projects",
 	runner: "Runners",
-	cloud_identity: "Cloud identities",
+	cloud_identity: "Cloud accounts",
 	job: "Jobs",
 	connector: "Connectors",
 	member: "Members",

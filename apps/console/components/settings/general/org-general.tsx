@@ -206,7 +206,7 @@ export function OrgGeneral() {
         className="border border-dashed border-border p-6 md:p-6"
         icon={<Building2 size={18} aria-hidden />}
         title="No organization settings here"
-        description="This is your personal workspace. An organization's name and URL are set in the organization."
+        description="This is your personal organization. A shared organization's name and URL are set in that organization."
       />
     );
   }

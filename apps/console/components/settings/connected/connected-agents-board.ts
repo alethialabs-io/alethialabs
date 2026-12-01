@@ -167,7 +167,7 @@ export function projectsLabel(projectIds: readonly string[] | null, names: Reado
 /** What each scope lets an app do, in the consent screen's words (SPEC §5b). */
 export const SCOPE_WORDS: Readonly<Record<AgentScope, { label: string; detail: string }>> = {
 	read: { label: "See your projects", detail: "Environments, jobs, plans, costs and logs." },
-	design: { label: "Change designs", detail: "Edit infrastructure designs. Nothing is created in your cloud." },
+	design: { label: "Change designs", detail: "Edit projects. Nothing is created in your cloud." },
 	plan: { label: "Run plans", detail: "Plans and repository scans, which use your runners." },
 	apply: { label: "Ask to deploy", detail: "Every deploy waits for a person to approve it in Alethia." },
 	destroy: { label: "Ask to destroy", detail: "Every destroy waits for a person, who types the environment name." },

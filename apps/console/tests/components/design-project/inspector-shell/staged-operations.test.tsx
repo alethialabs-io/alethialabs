@@ -277,7 +277,7 @@ describe("StagedOperationsStrip", () => {
 		const user = userEvent.setup();
 		stage(overlayOperation("w1"));
 		render(<StagedOperationsStrip />, { wrapper: queryWrapper() });
-		await user.click(screen.getByRole("button", { name: "Apply now" }));
+		await user.click(screen.getByRole("button", { name: "Deploy now" }));
 
 		await waitFor(() => expect(staged()).toEqual([]));
 		expect(saveOverlay).toHaveBeenCalledTimes(1);
@@ -292,7 +292,7 @@ describe("StagedOperationsStrip", () => {
 		const user = userEvent.setup();
 		stage(overlayOperation("w1"));
 		render(<StagedOperationsStrip />, { wrapper: queryWrapper() });
-		await user.click(screen.getByRole("button", { name: "Apply now" }));
+		await user.click(screen.getByRole("button", { name: "Deploy now" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Chart workload not found");
 		expect(staged()).toHaveLength(1);

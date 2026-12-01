@@ -48,7 +48,7 @@ export function sourceOptions(flags: {
 		{
 			value: "blank",
 			title: "Blank",
-			description: "An empty canvas; add components yourself.",
+			description: "An empty Architecture; add components yourself.",
 			icon: Square,
 		},
 		{

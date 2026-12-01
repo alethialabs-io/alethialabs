@@ -548,7 +548,7 @@ export function BillingCheckoutForm({
                   checked={field.value}
                   onCheckedChange={(v) => field.onChange(v === true)}
                 />
-                Use the billing address as my team&apos;s primary address
+                Use the billing address as my organization&apos;s primary address
               </label>
             )}
           />

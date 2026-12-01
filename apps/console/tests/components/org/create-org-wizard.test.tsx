@@ -141,7 +141,7 @@ import {
 /** Opens the sheet, names the team and continues to the declaration. */
 async function toDeclaration(user: ReturnType<typeof userEvent.setup>) {
 	const view = render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -223,7 +223,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 	it("?step=invite with no confirmed org clamps to name", async () => {
 		setTestSearch("wizard=create-org&step=invite");
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		expect(await screen.findByLabelText(/team name/i)).toBeInTheDocument();
+		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
 	});
 
@@ -235,7 +235,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
-		expect(screen.getByLabelText(/team name/i)).toHaveValue("Acme Cloud");
+		expect(screen.getByLabelText(/organization name/i)).toHaveValue("Acme Cloud");
 		expect(screen.queryByRole("button", { name: "Declare payer" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
 	});
@@ -257,7 +257,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		await toDeclaration(user);
 		setTestSearch("wizard=create-org&step=name");
 
-		expect(await screen.findByLabelText(/team name/i)).toHaveValue("Acme Cloud");
+		expect(await screen.findByLabelText(/organization name/i)).toHaveValue("Acme Cloud");
 		expect(screen.queryByRole("button", { name: "Declare payer" })).toBeNull();
 	});
 
@@ -297,7 +297,7 @@ describe("CreateOrgSheet on the wizard shell — invite", () => {
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-		await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
 		await user.click(cont);
@@ -334,14 +334,14 @@ describe("CreateOrgSheet on the wizard shell — the draft", () => {
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
 		const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
-		await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		await user.keyboard("{Escape}");
 		await vi.waitFor(() => expect(testParam("wizard")).toBeNull());
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 
 		view.rerender(<CreateOrgSheet open={false} onOpenChange={onOpenChange} />);
 		view.rerender(<CreateOrgSheet open onOpenChange={onOpenChange} />);
-		expect(await screen.findByLabelText(/team name/i)).toHaveValue("Acme Cloud");
+		expect(await screen.findByLabelText(/organization name/i)).toHaveValue("Acme Cloud");
 		expect(screen.getByText(/restored your draft/i)).toBeInTheDocument();
 	});
 });

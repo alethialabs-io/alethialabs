@@ -372,7 +372,7 @@ test.describe("Navigation shell — org switcher", () => {
 		// The sheet BY NAME: the switcher's popover is also a `dialog`, and it is still in the DOM for
 		// its exit animation as the sheet opens. A bare `getByRole("dialog")` then matched both (a
 		// strict-mode violation), and on an earlier tick could pass on the closing popover alone.
-		await expect(owner.page.getByRole("dialog", { name: "Create a team" })).toBeVisible({
+		await expect(owner.page.getByRole("dialog", { name: "Create an organization" })).toBeVisible({
 			timeout: 10_000,
 		});
 		// ...and the switcher it came from has gone, rather than staying open behind the sheet.
