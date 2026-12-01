@@ -42,12 +42,18 @@ type ManagementModeName = (typeof projectManagementMode.enumValues)[number];
 export type ManagementMode = { mode: "ui" } | ({ mode: "git" } & GitManagedDesign);
 
 /**
- * Who is writing the component tables. `edit` is every design change a person, a pipeline or the
- * agent makes — the canvas, the CLI, the MCP tools, a promotion; `sync` is the DESIGN_FILE sync after
- * a push to the design branch, the one writer a git-managed project admits. Named at each call site,
- * so a sync path says what it is rather than skipping the check.
+ * Who is writing the component tables. Named at each call site, so a path a git-managed project
+ * admits says what it is rather than skipping the check.
+ *
+ * - `edit`: every design change a person, a pipeline or the agent makes — the canvas, the CLI, the
+ *   MCP tools, a promotion. Refused in a git-managed project.
+ * - `sync`: the DESIGN_FILE sync after a push to the design branch, the one writer that COMMITS a
+ *   git-managed project's components.
+ * - `candidate`: a pull request's candidate design, written inside a transaction that is always
+ *   rolled back so its PLAN snapshot can be read (lib/git/pr-loop/candidate-writes.ts). It exists for
+ *   git-managed projects, and nothing it writes is committed, so it is admitted in both modes.
  */
-export type ComponentWriter = "edit" | "sync";
+export type ComponentWriter = "edit" | "sync" | "candidate";
 
 /**
  * Resolves a project's management mode through `tx` (so under the caller's RLS scope). Null when the
@@ -96,12 +102,13 @@ export function toManagementMode(row: ManagementModeRow): ManagementMode {
 }
 
 /**
- * Whether `writer` may write the component tables of a project in `mode`: any writer under `ui`,
- * only the sync under `git`. The single decision every write path asks.
+ * Whether `writer` may write the component tables of a project in `mode`: any writer under `ui`;
+ * under `git`, the sync and a rolled-back candidate, never an edit. The single decision every write
+ * path asks.
  */
 export function componentWriteAllowed(mode: ManagementMode | null, writer: ComponentWriter): boolean {
 	if (!mode || mode.mode === "ui") return true;
-	return writer === "sync";
+	return writer !== "edit";
 }
 
 /**

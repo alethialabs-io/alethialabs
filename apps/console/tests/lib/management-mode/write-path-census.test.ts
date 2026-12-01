@@ -48,9 +48,7 @@ type ExemptionKind =
 	/** Writes the components of a project being created, which is UI-managed until a switch flips it. */
 	| "create"
 	/** The local demo seed, never a request path. */
-	| "seed"
-	/** A design edit not yet gated, because its file is owned by another open unit. Each names it. */
-	| "deferred";
+	| "seed";
 
 /** The exempt units, `file#unit`, each with its kind and reason. */
 const EXEMPT: Readonly<Record<string, { kind: ExemptionKind; reason: string }>> = {
@@ -105,12 +103,6 @@ const EXEMPT: Readonly<Record<string, { kind: ExemptionKind; reason: string }>> 
 	"lib/seed/builders.ts#seedComponents": {
 		kind: "seed",
 		reason: "the demo seed (scripts/seed-demo.ts)",
-	},
-	"app/server/actions/projects.ts#duplicateEnvironment": {
-		kind: "deferred",
-		reason:
-			"copies a base environment's components into a new one; its file is #6879's scope while that " +
-			"unit is open, so the gate call lands with #8404",
 	},
 };
 
@@ -173,6 +165,8 @@ describe("component-table write paths", () => {
 			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#PATCH",
 			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#DELETE",
 			"app/server/actions/staged-changes.ts#applyStagedChanges",
+			"app/server/actions/projects.ts#duplicateEnvironment",
+			"lib/git/pr-loop/candidate-writes.ts#applyCandidateWrites",
 		].filter((unit) => !census.gated.has(unit));
 		expect(ungated).toEqual([]);
 	});

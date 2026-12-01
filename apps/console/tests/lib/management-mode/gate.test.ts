@@ -92,12 +92,15 @@ describe("resolveManagementMode", () => {
 });
 
 describe("componentWriteAllowed", () => {
-	it("lets every writer write a UI-managed project, and only the sync a git-managed one", () => {
+	it("lets every writer write a UI-managed project, and only the sync and a candidate a git-managed one", () => {
 		const git = toManagementMode(GIT_ROW);
 		expect(componentWriteAllowed({ mode: "ui" }, "edit")).toBe(true);
 		expect(componentWriteAllowed({ mode: "ui" }, "sync")).toBe(true);
 		expect(componentWriteAllowed(git, "edit")).toBe(false);
 		expect(componentWriteAllowed(git, "sync")).toBe(true);
+		// A pull request's rolled-back candidate design exists for git-managed projects.
+		expect(componentWriteAllowed(git, "candidate")).toBe(true);
+		expect(componentWriteAllowed({ mode: "ui" }, "candidate")).toBe(true);
 		expect(componentWriteAllowed(null, "edit")).toBe(true);
 	});
 
@@ -128,6 +131,11 @@ describe("assertComponentWritable", () => {
 	it("lets the sync write a git-managed project", async () => {
 		state.rows = [GIT_ROW];
 		await expect(inTx((tx) => assertComponentWritable(tx, PROJECT, "sync"))).resolves.toBeUndefined();
+	});
+
+	it("lets a rolled-back candidate write a git-managed project", async () => {
+		state.rows = [GIT_ROW];
+		await expect(inTx((tx) => assertComponentWritable(tx, PROJECT, "candidate"))).resolves.toBeUndefined();
 	});
 
 	it("names the branch alone when the scope cannot see the repository row", async () => {
