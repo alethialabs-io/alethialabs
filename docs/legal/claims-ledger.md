@@ -70,7 +70,7 @@ No finding. The Cookie Notice matches the code.
 
 ### Company information (`/imprint`, sealed)
 
-Claim `imprint.not-vat-registered`. The rest is the entity record, not data processing.
+Claim `imprint.vat-number`. The rest is the entity record, not data processing.
 
 ### Privacy requests (`/privacy/requests`) — corrected
 

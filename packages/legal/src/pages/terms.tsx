@@ -21,7 +21,7 @@ export default function TermsPage() {
 				<strong>{CURRENT_LEGAL_OPERATOR}</strong>, a{" "}
 				{LEGAL_ENTITY.legalForm.toLowerCase()}
 				registered in Bulgaria under EIK {LEGAL_ENTITY.registrationNumber}, at{" "}
-				{LEGAL_ENTITY.registeredAddress}. The company is not registered for VAT.
+				{LEGAL_ENTITY.registeredAddress}. Its VAT number is {LEGAL_ENTITY.vatNumber}.
 				By creating an account, placing an order, or using the Service, you
 				agree to these Terms.
 			</p>

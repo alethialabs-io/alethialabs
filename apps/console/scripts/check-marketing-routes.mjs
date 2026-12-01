@@ -214,6 +214,16 @@ for (const file of collectFiles(docsContent, (candidate) => extname(candidate) =
 	const suffix = rel === "index" ? "" : rel.replace(/\/index$/, "");
 	routePatterns.push(routeRegex(`/docs${suffix ? `/${suffix}` : ""}`));
 }
+// The sealed legal documents are served at the `path` their registry entry declares, by whichever
+// marketing build renders @repo/legal (the web repo's, since #7969 step 4). Their frozen copies under
+// apps/marketing/app are deleted as the sealed text changes (check-legal-document-hashes.mjs), so the
+// registry, not that directory, is what says the route exists.
+const LEGAL_REGISTRY = join(REPO_ROOT, "packages/legal/src/documents.ts");
+const legalPaths = [...readFileSync(LEGAL_REGISTRY, "utf8").matchAll(/^\s*path:\s*"(\/[^"]*)",/gm)].map((m) => m[1]);
+if (legalPaths.length === 0) {
+	failures.push(`${relative(REPO_ROOT, LEGAL_REGISTRY)}: read no \`path:\` entries — the legal routes cannot be resolved.`);
+}
+for (const p of legalPaths) routePatterns.push(routeRegex(p));
 routePatterns.push(/^\/robots\.txt$/, /^\/sitemap\.xml$/);
 for (const publicRoot of [
 	join(REPO_ROOT, "apps/console/public"),
