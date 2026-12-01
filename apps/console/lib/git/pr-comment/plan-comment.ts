@@ -83,6 +83,7 @@ export function planCommentInput(
 			name: line.name,
 			state: line.state,
 			...(line.reason ? { reason: line.reason } : {}),
+			...(line.failure ? { failure: line.failure } : {}),
 			...(line.verdict ? { verdict: line.verdict } : {}),
 			...(line.digest ? { digest: line.digest } : {}),
 			...(cost ? { cost } : {}),

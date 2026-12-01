@@ -70,6 +70,7 @@ const DONE: HeadPlanRow = {
 	status: "succeeded",
 	planSha256: DIGEST,
 	verdict: "pass",
+	jobNotStarted: false,
 };
 
 describe("the loop's comment hook", () => {
@@ -85,7 +86,7 @@ describe("the loop's comment hook", () => {
 	it("does not ask while an environment is still planning", async () => {
 		const d = deps([
 			DONE,
-			{ id: "r2", environmentId: "e2", environmentName: "stage", status: "running", planSha256: null, verdict: null },
+			{ id: "r2", environmentId: "e2", environmentName: "stage", status: "running", planSha256: null, verdict: null, jobNotStarted: false },
 		]);
 		await advanceAfterPlan({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, d);
 		expect(d.planComment).not.toHaveBeenCalled();

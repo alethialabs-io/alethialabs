@@ -58,6 +58,8 @@ const environmentRow = z
 		name: z.string(),
 		state: z.enum(["planning", "planned", "failed", "not_planned"]),
 		reason: notPlannedReason.optional(),
+		/** How a failed plan failed: its job ended before a runner started it, or it ran and failed. */
+		failure: z.enum(["not_started", "failed"]).optional(),
 		verdict: z.enum(["pass", "fail", "warn", "not_evaluable"]).optional(),
 		digest: z
 			.string()
@@ -111,7 +113,9 @@ function planCell(row: PlanCommentRow): string {
 		case "planning":
 			return "planning";
 		case "failed":
-			return "failed, see the project in the console";
+			return row.failure === "not_started"
+				? "not started: the plan job ended before a runner picked it up"
+				: "failed, see the project in the console";
 		case "not_planned":
 			return `not planned: ${REASON_WORDS[row.reason ?? "refused"]}`;
 		case "planned":

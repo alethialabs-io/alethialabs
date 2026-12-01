@@ -270,6 +270,11 @@ describe("renderPlanComment", () => {
 		expect(rowLine?.split("|")).toHaveLength(7);
 	});
 
+	it("says a plan whose job never started was not started", () => {
+		const body = renderPlanComment({ ...base, environments: [{ name: "prod", state: "failed", failure: "not_started" }] });
+		expect(body).toContain("not started");
+	});
+
 	it("says 'not estimated' for a planned environment without a cost, and no total", () => {
 		const body = renderPlanComment({ ...base, environments: [{ name: "prod", state: "planned" }] });
 		expect(body).toContain("not estimated");
