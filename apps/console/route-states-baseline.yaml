@@ -16,9 +16,9 @@
 # It prints; it never writes. Regenerating this file over a red run is how a ratchet becomes
 # a rubber stamp — read the diff and only accept lines your change actually moved.
 version: 1
-routes: 45
+routes: 46
 redirectOnly: 4
-real: 41
+real: 42
 predicates:
   S1:
     fail: []
@@ -118,6 +118,7 @@ predicates:
       - /[org]/~/support: does-not-call-not-found
       - /[org]/~/usage: does-not-call-not-found
       - /[org]: does-not-call-not-found
+      - /checkout/return: does-not-call-not-found
       - /cli/login: does-not-call-not-found
       - /dashboard/[[...rest]]: does-not-call-not-found
   T4:

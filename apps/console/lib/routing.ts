@@ -54,6 +54,9 @@ const STATIC_RESERVED_SLUGS = [
 	"gift",
 	"pass",
 	"redeem",
+	// Where a card payment returns after a full-page 3-D Secure redirect (`/checkout/return`,
+	// lib/billing/checkout-return.ts).
+	"checkout",
 	// Next metadata convention routes are static top-level paths too. Keep these reserved so
 	// an organization cannot be minted with a slug that shadows the metadata asset.
 	"icon",

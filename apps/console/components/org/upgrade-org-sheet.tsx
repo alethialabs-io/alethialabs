@@ -59,6 +59,7 @@ import {
 	type SentInvite,
 } from "@/components/org/org-purchase-ui";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { describeActionError } from "@/lib/actions/result";
@@ -137,6 +138,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 
 	const [view, setView] = useState<View>("declare");
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	// The declared payer facts. Null until the customer answers, and the intent effect below is
 	// gated on it — this is what keeps the conversion from being attempted undeclared.
@@ -243,6 +246,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				setError(intent.error);
 				return;
 			}
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 		})().catch((e) => {
@@ -521,7 +525,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 						) : clientSecret ? (
 							<StripeElementsProvider clientSecret={clientSecret}>
 								<BillingCheckoutForm
-									clientSecret={clientSecret}
+									quote={quote}
 									meta={meta}
 									unitAmount={proPrice.unitAmount}
 									currency={currency}

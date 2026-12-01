@@ -8,11 +8,12 @@
 // plan is always the better first dollar (mirrors the server guard on
 // createCreditPackIntent). Pick a pack → raise a one-time invoice (createCreditPackIntent
 // → the ad-hoc-invoice path) → confirm inline through the SHARED embedded <PaymentForm>
-// (mode="payment") → refresh the purchased balance. Owner-gated server-side. Gated behind
+// (mode="payment": the Payment Element, card only, under our own order summary — the finalised
+// invoice's net, VAT and total) → refresh the purchased balance. Owner-gated server-side. Gated behind
 // the same `paidTiersEnabled` switch as the tier chooser: until the deployment mints its
 // Stripe AI prices the packs render disabled ("Coming soon").
 
-import { formatMoney } from "@repo/format";
+import { formatMoney, money } from "@repo/format";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -22,10 +23,12 @@ import {
 	getAiUsageSummary,
 } from "@/app/server/actions/billing";
 import { startCheckout } from "@/app/server/actions/checkout";
+import { CheckoutOrderSummary, SummaryProductRow } from "@/components/billing/checkout-order-summary";
 import { PaymentForm } from "@/components/billing/payment-form";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import { track } from "@/lib/analytics/track";
 import { AI_CREDIT_PACKS, type CreditPack } from "@/lib/billing/ai-credits";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import {
 	billingIntentErrorMessage,
 	CHECKOUT_CLOSED_MESSAGE,
@@ -89,6 +92,8 @@ export function CreditPackDialog({
 	const [summary, setSummary] = useState<AiUsageSummary | null>(null);
 	const [pack, setPack] = useState<CreditPack | null>(null);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The pack invoice's net, VAT and total, for the summary above the card.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -108,6 +113,7 @@ export function CreditPackDialog({
 	function reset() {
 		setPack(null);
 		setClientSecret(null);
+		setQuote(null);
 		setError(null);
 	}
 
@@ -120,6 +126,7 @@ export function CreditPackDialog({
 	async function choose(next: CreditPack) {
 		setPack(next);
 		setClientSecret(null);
+		setQuote(null);
 		setError(null);
 		track("upgrade_started", { plan: `credits_${next.id}`, context: "credit_pack_dialog" });
 		try {
@@ -139,6 +146,7 @@ export function CreditPackDialog({
 				return;
 			}
 			const intent = await createCreditPackIntent(next.id);
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 		} catch (e) {
 			setError(billingIntentErrorMessage(e));
@@ -169,7 +177,7 @@ export function CreditPackDialog({
 					<DialogTitle>{pack ? "Confirm your purchase" : "Buy AI credits"}</DialogTitle>
 					<DialogDescription>
 						{pack
-							? `${pack.credits.toLocaleString("en-US")} credits for ${usd(pack.amountCents)}. One-time — they stack on your plan and never expire.`
+							? `${pack.credits.toLocaleString("en-US")} credits for ${usd(pack.amountCents)} excl. VAT. One-time — they stack on your plan and never expire.`
 							: freeTier
 								? "Credit packs top up a paid AI plan."
 								: "A one-time purchase. Credits never expire and stack on top of your plan's included usage."}
@@ -178,13 +186,16 @@ export function CreditPackDialog({
 
 				{pack ? (
 					<PurchaseStep
+						pack={pack}
 						clientSecret={clientSecret}
+						quote={quote}
 						error={error}
 						onSuccess={() => handleSuccess()}
 						onError={setError}
 						onBack={() => {
 							setPack(null);
 							setClientSecret(null);
+							setQuote(null);
 							setError(null);
 						}}
 					/>
@@ -294,22 +305,26 @@ function PackList({
 				</span>
 			</div>
 			<p className="text-ui-xs leading-relaxed text-text-tertiary">
-				Packs are priced above your plan&apos;s included rate — if you hit limits
-				often, upgrading your AI plan is the better deal.
+				Prices exclude VAT. Packs are priced above your plan&apos;s included rate — if
+				you hit limits often, upgrading your AI plan is the better deal.
 			</p>
 		</div>
 	);
 }
 
-/** The confirm step — the shared embedded PaymentForm for the raised invoice. */
+/** The confirm step — our order summary and the shared embedded PaymentForm for the raised invoice. */
 function PurchaseStep({
+	pack,
 	clientSecret,
+	quote,
 	error,
 	onSuccess,
 	onError,
 	onBack,
 }: {
+	pack: CreditPack;
 	clientSecret: string | null;
+	quote: CheckoutQuote | null;
 	error: string | null;
 	onSuccess: () => void;
 	onError: (message: string) => void;
@@ -338,7 +353,21 @@ function PurchaseStep({
 	return (
 		<div className="space-y-3">
 			<StripeElementsProvider clientSecret={clientSecret}>
-				<PaymentForm mode="payment" submitLabel="Pay" onSuccess={onSuccess} onError={onError} />
+				<PaymentForm
+					mode="payment"
+					submitLabel={quote ? `Pay ${formatMoney(quote.total)}` : "Pay"}
+					onSuccess={onSuccess}
+					onError={onError}
+				>
+					{/* USD: the pack's invoice is raised in USD (createCreditPackIntent). */}
+					<CheckoutOrderSummary quote={quote} fallbackNet={money(pack.amountCents, "usd")}>
+						<SummaryProductRow
+							label={`${pack.credits.toLocaleString("en-US")} AI credits`}
+							detail="One-time · never expire"
+							amount={quote?.net ?? money(pack.amountCents, "usd")}
+						/>
+					</CheckoutOrderSummary>
+				</PaymentForm>
 			</StripeElementsProvider>
 			<button
 				type="button"

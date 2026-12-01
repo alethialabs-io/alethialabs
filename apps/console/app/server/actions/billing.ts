@@ -26,6 +26,12 @@ import {
 } from "@/lib/billing/config";
 import { creditPack } from "@/lib/billing/ai-credits";
 import {
+	cardOnlyInvoicePaymentSettings,
+	cardOnlyPaymentMethodTypes,
+	cardOnlySubscriptionPaymentSettings,
+} from "@/lib/billing/card-checkout";
+import { type CheckoutQuote, quoteFromInvoice } from "@/lib/billing/checkout-quote";
+import {
 	AI_SESSION_WINDOW_MS,
 	type AiTier,
 	type AiPlanContext,
@@ -1406,6 +1412,8 @@ async function startCheckoutSession(
 				...(plan === "pro" ? { trial_period_days: 30 } : {}),
 			},
 			allow_promotion_codes: true,
+			// Card only at launch (lib/billing/card-checkout.ts): no Link, no SEPA, no redirect method.
+			payment_method_types: cardOnlyPaymentMethodTypes(),
 			...tax,
 			...pinnedCurrency,
 			success_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=success`,
@@ -1490,6 +1498,11 @@ export interface SubscriptionIntent {
 	subscriptionId: string;
 	/** The currency the subscription was created in (Stripe locks it) — drives the UI toggle. */
 	currency: SupportedCurrency;
+	/**
+	 * The first invoice's net, VAT and total — the order summary beside the card (lib/billing/
+	 * checkout-quote.ts). Null only when Stripe's invoice carried no totals.
+	 */
+	quote: CheckoutQuote | null;
 }
 
 /**
@@ -1605,7 +1618,8 @@ async function startOrgSubscription(
 			items: planCreateItems(plan, quantity),
 			currency,
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: cardOnlySubscriptionPaymentSettings(),
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { organization_id: actor.orgId },
 			...taxParam,
@@ -1650,7 +1664,7 @@ async function startOrgSubscription(
 		await closeOutMintedSubscription(sub, mintedOn);
 		throw err;
 	}
-	return { clientSecret, subscriptionId: sub.id, currency };
+	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
 }
 
 /**
@@ -1732,7 +1746,8 @@ async function startAiSubscription(
 		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
 		currency,
 		payment_behavior: "default_incomplete",
-		payment_settings: { save_default_payment_method: "on_subscription" },
+		// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+		payment_settings: cardOnlySubscriptionPaymentSettings(),
 		expand: ["latest_invoice.confirmation_secret"],
 		// product_type lets the webhook recognise an AI sub even before it inspects the
 		// price; organization_id resolves the tenant (same as the org-plan sub).
@@ -1755,7 +1770,7 @@ async function startAiSubscription(
 		renewsAutomatically: true,
 		stripeSubscriptionId: sub.id,
 	}, () => getStripe().subscriptions.cancel(sub.id));
-	return { clientSecret, subscriptionId: sub.id, currency };
+	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
 }
 
 /**
@@ -2851,7 +2866,8 @@ async function startNewOrgSubscription(
 			items: planCreateItems(plan, 1),
 			currency,
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: cardOnlySubscriptionPaymentSettings(),
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { created_by: actor.userId },
 			...taxParam,
@@ -2906,6 +2922,7 @@ async function startNewOrgSubscription(
 		subscriptionId: sub.id,
 		customerId,
 		currency,
+		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
 	};
 }
@@ -3765,6 +3782,8 @@ export interface CreditPackIntent {
 	clientSecret: string;
 	/** The Stripe invoice raised for this purchase (yields a compliant PDF). */
 	invoiceId: string;
+	/** The finalised invoice's net, VAT and total (lib/billing/checkout-quote.ts); null without totals. */
+	quote: CheckoutQuote | null;
 }
 
 /**
@@ -3828,6 +3847,8 @@ export async function createCreditPackIntent(
 		auto_advance: false,
 		description,
 		metadata,
+		// Card only at launch (lib/billing/card-checkout.ts): the invoice's PaymentIntent offers nothing else.
+		payment_settings: cardOnlyInvoicePaymentSettings(),
 		// Stripe Tax on the pack's invoice, as on every subscription invoice (lib/billing/stripe-tax.ts).
 		...invoiceTaxParams(),
 	});
@@ -3861,7 +3882,7 @@ export async function createCreditPackIntent(
 		},
 		() => stripe.invoices.voidInvoice(invoiceId),
 	);
-	return { clientSecret, invoiceId };
+	return { clientSecret, invoiceId, quote: quoteFromInvoice(invoice, null) };
 }
 
 // ── Payment methods (embedded card management) ──────────────────────────────
