@@ -17,7 +17,7 @@ import {
 	asSupportedCurrency,
 	formatPriceLabel,
 	formatSeatPrice,
-	type PlanId,
+	type CatalogPlanId,
 	type PriceByCurrency,
 	planMeta,
 	shortInterval,
@@ -109,7 +109,7 @@ function liveAmounts(
 }
 
 /** The catalog entry rendered as a LivePlanPrice (Stripe unconfigured / lookup failed). */
-function fallbackPrice(plan: PlanId): LivePlanPrice {
+function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 	const meta = planMeta(plan);
 	return {
 		amounts: amountsFrom(meta.priceMonthly),
@@ -124,7 +124,7 @@ function fallbackPrice(plan: PlanId): LivePlanPrice {
  * fallback. `community` is free; `enterprise` (invoiced off-Stripe / custom) falls back
  * to its catalog label. Cached per request.
  */
-export const getPlanPrice = cache(async (plan: PlanId): Promise<LivePlanPrice> => {
+export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanPrice> => {
 	if (plan === "community" || !isStripeConfigured()) return fallbackPrice(plan);
 	try {
 		const price = await getStripe().prices.retrieve(priceIdForPlan(plan), {
@@ -149,7 +149,7 @@ export const getPlanPrice = cache(async (plan: PlanId): Promise<LivePlanPrice> =
 });
 
 /** Live prices for every plan, keyed by id — the buy-flow's single fetch. */
-export type LivePlanPriceMap = Record<PlanId, LivePlanPrice>;
+export type LivePlanPriceMap = Record<CatalogPlanId, LivePlanPrice>;
 
 /** Resolve live prices for all plans at once (community/pro/enterprise). */
 export async function getAllPlanPrices(): Promise<LivePlanPriceMap> {

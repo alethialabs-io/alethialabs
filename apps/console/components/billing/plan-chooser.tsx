@@ -22,7 +22,8 @@ import {
 import { Badge } from "@repo/ui/badge";
 import {
 	type PlanCatalogEntry,
-	type PlanId,
+	type CatalogPlanId,
+	resolvePlanId,
 	planMeta,
 } from "@repo/plan-catalog";
 import type { BillingPlan } from "@/lib/db/schema/enums";
@@ -62,7 +63,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 						<button
 							key={p.id}
 							type="button"
-							onClick={() => onChange(p.id)}
+							onClick={() => onChange(resolvePlanId(p.id))}
 							className={cn(
 								"flex w-full items-center gap-3 border px-4 py-3 text-left transition-colors",
 								active
@@ -94,7 +95,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 									{p.tagline}
 								</p>
 							</div>
-							<PlanPriceLabel plan={p.id} />
+							<PlanPriceLabel plan={resolvePlanId(p.id)} />
 						</button>
 					);
 				})}
@@ -141,7 +142,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 }
 
 /** The plan's price label, read live from Stripe (catalog fallback while loading). */
-function PlanPriceLabel({ plan }: { plan: PlanId }) {
+function PlanPriceLabel({ plan }: { plan: CatalogPlanId }) {
 	const { label } = useLivePlanPrice(plan);
 	return (
 		<span className="shrink-0 text-sm font-medium text-foreground">{label}</span>
