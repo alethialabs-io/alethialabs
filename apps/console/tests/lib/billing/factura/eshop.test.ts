@@ -1,8 +1,9 @@
+// @vitest-environment node
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The Наредба Н-18 чл. 52о data of a Stripe фактура (eshop.ts), its QR code (qr.ts) and the
-// date-aware supplier status (registration.ts). The QR payload's field order is ONE documented
+// The Наредба Н-18 чл. 52о data of a Stripe фактура (snapshot.ts), its QR code (document.tsx)
+// and the date-aware supplier status (vat-treatment.ts). The QR payload's field order is ONE documented
 // constant pending the accountant's ruling, so the test pins it: changing the order must change this.
 
 import { describe, expect, it, vi } from "vitest";
@@ -17,9 +18,9 @@ import {
 	qrPayload,
 	sofiaDateTime,
 	stripePaymentLookup,
-} from "@/lib/billing/factura/eshop";
-import { QR_PRINT_SIZE_PT, qrMatrix, qrPath } from "@/lib/billing/factura/qr";
-import { registeredOn, supplierFactsOn } from "@/lib/billing/factura/registration";
+} from "@/lib/billing/factura/snapshot";
+import { QR_PRINT_SIZE_PT, qrMatrix, qrPath } from "@/lib/billing/factura/document";
+import { registeredOn, supplierFactsOn } from "@/lib/billing/factura/vat-treatment";
 
 describe("the QR payload (Прил. 18а)", () => {
 	it("is six fields in the documented order, with no empty slot, joined by *", () => {

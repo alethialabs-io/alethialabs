@@ -15,12 +15,12 @@
 //     that fails, the фактура still exists (number and snapshot are committed), the outcome says
 //     `pdf_failed`, and a replay of the event renders it again from the same snapshot.
 //
-// FROM THE REGISTRATION (registration.ts: a payment on or after `vatRegisteredFrom`, 2026-12-01) the
+// FROM THE REGISTRATION (vat-treatment.ts `registeredOn`: a payment on or after `vatRegisteredFrom`, 2026-12-01) the
 // checks in step 1 are the registered supplier's: the buyer's VAT treatment (vat-treatment.ts
 // `decideStripeVatTreatment`: BG and EU consumers 20%, an EU business reverse charge, a business
 // outside the EU out of scope), the tax Stripe charged checked against it (`vat_mismatch`), VIES asked
 // about a reverse-charge buyer's number (its answer kept on the row as evidence), and, for a card
-// payment, the Наредба Н-18 чл. 52о data (eshop.ts): the e-shop's NRA number and Stripe's transaction
+// payment, the Наредба Н-18 чл. 52о data (snapshot.ts): the e-shop's NRA number and Stripe's transaction
 // reference. The фактура then IS the e-shop's per-payment document (чл. 52о, ал. 3), and it reaches
 // the customer at the time of payment because the same `invoice.payment_succeeded` handler that
 // issues it here sends the receipt with it attached (lib/billing/webhook-handler.ts → invoices.ts,
@@ -69,18 +69,26 @@ import {
 	vatCharged,
 	vatMatches,
 } from "./checks";
+import { renderFacturaPdf } from "./render-pdf";
 import {
 	buildEshopDocument,
+	buildFacturaSnapshot,
 	eshopNumber,
 	orderNumberOf,
 	type PaymentFacts,
 	type PaymentLookup,
+	type RegisteredInputs,
 	stripePaymentLookup,
-} from "./eshop";
-import { registeredOn, type SupplierVatProfile, supplierFactsOn, supplierVatProfile } from "./registration";
-import { renderFacturaPdf } from "./render-pdf";
-import { buildFacturaSnapshot, type RegisteredInputs } from "./snapshot";
-import { decideStripeVatTreatment, type VatTreatment, vatAmountMinor } from "./vat-treatment";
+} from "./snapshot";
+import {
+	decideStripeVatTreatment,
+	registeredOn,
+	type SupplierVatProfile,
+	supplierFactsOn,
+	supplierVatProfile,
+	type VatTreatment,
+	vatAmountMinor,
+} from "./vat-treatment";
 
 /** The issued фактура: what the invoice mirror records and the receipt attaches. */
 export interface IssuedFactura {
@@ -127,13 +135,13 @@ export interface IssueDeps {
 	pdfStorage: FacturaPdfStorage;
 	rateLookup: EurRateLookup;
 	render: typeof renderFacturaPdf;
-	/** The supplier's VAT profile; its status on the payment's date decides the rules (registration.ts). */
+	/** The supplier's VAT profile; its status on the payment's date decides the rules (vat-treatment.ts `registeredOn`). */
 	supplier: SupplierVatProfile;
-	/** The payment of a paid Stripe invoice (eshop.ts), for the чл. 52о data. */
+	/** The payment of a paid Stripe invoice (snapshot.ts), for the чл. 52о data. */
 	payments: PaymentLookup;
 	/** VIES, for a reverse-charge buyer's VAT number (lib/billing/vies.ts). */
 	vies: (country: string, vatNumber: string) => Promise<ViesResult>;
-	/** The e-shop's NRA number, or null when none is configured (eshop.ts). */
+	/** The e-shop's NRA number, or null when none is configured (snapshot.ts). */
 	eshopNumber: () => string | null;
 	now: () => Date;
 }

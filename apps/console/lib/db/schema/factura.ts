@@ -140,7 +140,7 @@ export const factura = pgTable(
 		manualKey: text(),
 		/**
 		 * Наредба Н-18 чл. 52о, ал. 1, т. 3: the unique customer order number of the sale this document
-		 * is the e-shop document for (lib/billing/factura/eshop.ts `orderNumberOf`, the Stripe invoice
+		 * is the e-shop document for (lib/billing/factura/snapshot.ts `orderNumberOf`, the Stripe invoice
 		 * id). Set on a registered supplier's Stripe фактура for a card payment, and on its credit notes
 		 * (the order the refund belongs to), so the Прил. 38 monthly file reads orders and refunds from
 		 * columns. NULL on every earlier row and on a manual document.
