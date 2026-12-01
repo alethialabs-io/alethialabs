@@ -7,7 +7,7 @@
 // is Bulgarian (Art. 114 ЗДДС), and most recipients read English.
 
 import { formatMoney } from "@repo/format";
-import type { FacturaParty, FacturaSnapshot } from "@/types/jsonb.types";
+import type { FacturaLine, FacturaParty, FacturaSnapshot } from "@/types/jsonb.types";
 
 /** A labelled value, e.g. the issue date. */
 export interface LayoutPair {
@@ -33,6 +33,11 @@ export interface FacturaLayout {
 	/** The Art. 114(5) block; null for an EUR document. */
 	eur: { totals: LayoutPair[]; rate: string } | null;
 	notes: string[];
+	/**
+	 * The Наредба Н-18 чл. 52о block of an e-shop document: its printed lines and the QR code's
+	 * payload (Прил. 18а). Null on every other document.
+	 */
+	eshop: { lines: string[]; qrPayload: string; qrCaption: string } | null;
 }
 
 /** YYYY-MM-DD → DD.MM.YYYY, the Bulgarian date form. */
@@ -92,6 +97,69 @@ function paymentNote(s: FacturaSnapshot): string {
 	return s.original ? "Възстановено чрез Stripe / Refunded via Stripe" : "Платено чрез Stripe / Paid via Stripe";
 }
 
+/** The tax-group cell of a line: the Н-18 group and its rate, e.g. "Б (20%)". */
+function taxGroupCell(l: FacturaLine): string {
+	return `${l.taxGroup ?? ""} (${l.vatRatePercent ?? 0}%)`;
+}
+
+/**
+ * The line table. A registered supplier's document (its lines carry a tax group) prints the Н-18 tax
+ * group and the VAT of every line (чл. 52о, ал. 1, т. 5; Art. 114(1), points 10-11); every earlier
+ * document keeps its five columns, so it renders exactly as it was issued.
+ */
+function lineTable(s: FacturaSnapshot): FacturaLayout["table"] {
+	const withVat = s.lines.some((l) => l.taxGroup);
+	if (!withVat) {
+		return {
+			header: ["№", "Вид на услугата / Service", "Кол. / Qty", "Ед. цена / Unit price", "Стойност / Amount"],
+			rows: s.lines.map((l, i) => [
+				String(i + 1),
+				describe(l.description, l.periodStart, l.periodEnd),
+				String(l.quantity),
+				amount(l.unitAmountMinor, s.currency),
+				amount(l.amountMinor, s.currency),
+			]),
+		};
+	}
+	return {
+		header: [
+			"№",
+			"Вид на услугата / Service",
+			"Кол. / Qty",
+			"Ед. цена / Unit price",
+			"ДДС група / Tax group",
+			"ДДС / VAT",
+			"Стойност / Amount",
+		],
+		rows: s.lines.map((l, i) => [
+			String(i + 1),
+			describe(l.description, l.periodStart, l.periodEnd),
+			String(l.quantity),
+			amount(l.unitAmountMinor, s.currency),
+			taxGroupCell(l),
+			amount(l.vatMinor ?? 0, s.currency),
+			amount(l.amountMinor, s.currency),
+		]),
+	};
+}
+
+/** The чл. 52о block of an e-shop document (Наредба Н-18), or null. */
+function eshopBlock(s: FacturaSnapshot): FacturaLayout["eshop"] {
+	const e = s.eshop;
+	if (!e) return null;
+	return {
+		lines: [
+			`Номер на електронния магазин / E-shop No.: ${e.eshopNumber}`,
+			`Номер на поръчката / Order No.: ${e.orderNumber}`,
+			`Референтен номер на трансакцията / Transaction reference: ${e.transactionReference}`,
+			`Начин на плащане / Payment method: ${e.paymentMethod.label}`,
+			`Дата и час на плащане / Paid on: ${bgDate(e.paidOn.date)} ${e.paidOn.time}`,
+		],
+		qrPayload: e.qrPayload,
+		qrCaption: "Документ по чл. 52о от Наредба № Н-18/2006 г. / Document under Art. 52o of Ordinance N-18/2006",
+	};
+}
+
 /** The printed content of the фактура or credit note `s` (a credit note has `original` set). */
 export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 	const eur = s.eurEquivalent;
@@ -107,16 +175,7 @@ export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 		],
 		supplier: { heading: "Доставчик / Supplier", lines: partyLines(s.supplier) },
 		recipient: { heading: "Получател / Recipient", lines: partyLines(s.recipient) },
-		table: {
-			header: ["№", "Вид на услугата / Service", "Кол. / Qty", "Ед. цена / Unit price", "Стойност / Amount"],
-			rows: s.lines.map((l, i) => [
-				String(i + 1),
-				describe(l.description, l.periodStart, l.periodEnd),
-				String(l.quantity),
-				amount(l.unitAmountMinor, s.currency),
-				amount(l.amountMinor, s.currency),
-			]),
-		},
+		table: lineTable(s),
 		totals: [
 			{ label: "Данъчна основа / Taxable amount", value: amount(s.taxBaseMinor, s.currency) },
 			{ label: vatLabel(s.vatRatePercent), value: amount(s.vatMinor, s.currency) },
@@ -140,7 +199,11 @@ export function facturaLayout(s: FacturaSnapshot): FacturaLayout {
 			paymentNote(s),
 			...(s.stripeInvoiceNumber ? [`Референция / Reference: ${s.stripeInvoiceNumber}`] : []),
 			...(s.reference ? [`Референция / Reference: ${s.reference}`] : []),
+			...(s.refundReference
+				? [`Референтен номер на възстановяването / Refund reference: ${s.refundReference}`]
+				: []),
 		],
+		eshop: eshopBlock(s),
 	};
 }
 
@@ -160,5 +223,6 @@ export function layoutText(l: FacturaLayout): string {
 		...pairs(l.totals),
 		...(l.eur ? [...pairs(l.eur.totals), l.eur.rate] : []),
 		...l.notes,
+		...(l.eshop ? [...l.eshop.lines, l.eshop.qrCaption, `QR: ${l.eshop.qrPayload}`] : []),
 	].join("\n");
 }
