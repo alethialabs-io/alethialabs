@@ -26,6 +26,7 @@ import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { arrayIncludes } from "@/lib/type-guards";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { getServiceDb, withActorScope } from "@/lib/db";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
 import {
 	environmentPromotions,
 	environmentProtectionRules,
@@ -114,6 +115,9 @@ async function promote(
 
 	const actor = await authorize("deploy", { type: "project", id: projectId });
 	const owner = actor.userId;
+	// A promotion writes the merged design into the target's component tables; in a git-managed
+	// project that is the file's to say, so it is refused before anything is recorded (decision M18).
+	await guardComponentWrite(actor, projectId, "edit");
 	if (sourceEnvId === targetEnvId)
 		throw new ActionRefusal("conflict", "Source and target environments must differ.");
 

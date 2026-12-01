@@ -10,6 +10,7 @@ import { assertDesignStoresNoNewCredentials } from "@/lib/cloud-providers/creden
 import { assertDesignIdentitiesUsable } from "@/lib/cloud-providers/design-identities";
 import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { withActorScope } from "@/lib/db";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { projectChanges } from "@/lib/db/schema";
 import type { StagedChangePayload } from "@/types/jsonb.types";
 // The differ is a PURE function, so it cannot be exported from this module: `"use server"` requires
@@ -91,14 +92,20 @@ export async function discardStagedChanges(
  * Apply the desired config to the environment's live component tables (updateProjectDesign) and
  * clear its staged rows. The canvas is the source of truth, so the full desired config is passed
  * in; the staged rows are the durable record of *what* changed for the bar.
+ *
+ * Refused in a git-managed project (`GitManagedWriteRefusedError`, decision M18): there the file is
+ * the design's truth, so a canvas edit stays staged and becomes a pull request instead. Staging
+ * (`stageChanges`) and discarding (`discardStagedChanges`) touch only `project_changes` and are
+ * allowed in either mode.
  */
 export async function applyStagedChanges(
 	projectId: string,
 	environmentId: string,
 	data: CreateProjectInput,
 ) {
-	await updateProjectDesign(projectId, environmentId, data);
 	const actor = await authorize("edit", { type: "project", id: projectId });
+	await guardComponentWrite(actor, projectId, "edit");
+	await updateProjectDesign(projectId, environmentId, data);
 	await withActorScope(actor, async (tx) => {
 		await tx.delete(projectChanges).where(changeScope(projectId, environmentId));
 	});

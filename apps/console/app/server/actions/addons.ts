@@ -16,6 +16,7 @@ import { ActionRefusal, FieldRefusal, type FieldErrors } from "@/lib/actions/res
 import { refusingCanvasWrite } from "@/lib/canvas/write-refusals";
 import { authorize } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
 import {
 	type AddonMode,
 	addonMode,
@@ -187,6 +188,8 @@ export async function enableAddon(input: {
 	const mode: AddonMode = input.mode ?? "managed";
 
 	await withActorScope(actor, async (tx) => {
+		// An add-on is part of the design, which a git-managed project's file owns (decision M18).
+		await assertComponentWritable(tx, input.projectId, "edit");
 		// GitOps delivery pushes the add-on's manifest into the apps repo, which only a GitHub link
 		// can do today (#6599). Refused here, when the mode is chosen, so the deploy never meets it.
 		if (mode === "gitops") {
@@ -291,6 +294,7 @@ export async function disableAddon(input: {
 		input.environmentId,
 	);
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, input.projectId, "edit");
 		await tx
 			.delete(projectAddons)
 			.where(
