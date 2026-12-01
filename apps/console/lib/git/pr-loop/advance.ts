@@ -30,6 +30,7 @@ import { designRevision } from "@/lib/canvas/design-revision";
 import type { Job } from "@/lib/db/schema";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
+import { type PlanCommentLine, updatePlanComment } from "@/lib/git/pr-comment/plan-comment";
 import { parseSyncJobKey } from "@/lib/git/sync/keys";
 import { log } from "@/lib/observability/log";
 import {
@@ -75,6 +76,8 @@ export interface AdvanceDeps {
 	planCandidate: (actor: Actor, prPlanId: string) => ReturnType<typeof planPullRequestCandidate>;
 	/** `designRevision()` of an environment's stored design, as `actor`; null when it cannot be read. */
 	designRevisionOf: (actor: Actor, projectId: string, environmentId: string) => Promise<string | null>;
+	/** Posts or edits the pull request's plan-summary comment once every row has answered (GIT-G11). */
+	planComment?: (ctx: LoopContext, lines: readonly PlanCommentLine[]) => Promise<void>;
 }
 
 /** The production collaborators. */
@@ -99,6 +102,7 @@ const defaultAdvanceDeps: AdvanceDeps = {
 			return null;
 		}
 	},
+	planComment: updatePlanComment,
 };
 
 /** The fields of an ended job the loop reads. */
@@ -172,7 +176,8 @@ async function refreshCheck(
 	deps: AdvanceDeps,
 ): Promise<void> {
 	const rows = await deps.planRowsForHead(live.ctx.pullRequestId, live.ctx.headSha);
-	const environments = rows.map((r) => lineForRow(r, result));
+	const lines = rows.map((r) => ({ prPlanId: r.id, line: lineForRow(r, result) }));
+	const environments = lines.map((l) => l.line);
 	const open = rows.some((r) => r.status === "queued" || r.status === "running");
 	await report(
 		live,
@@ -183,6 +188,7 @@ async function refreshCheck(
 		},
 		deps,
 	);
+	if (!open) await deps.planComment?.(live.ctx, lines);
 }
 
 /** The total number of problems a design plan lists. */
