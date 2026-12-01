@@ -14,7 +14,7 @@ Effective: 2026-11-23
 This document states how Regulation (EU) 2024/1689 (the AI Act) applies to Alethia's hosted service.
 It covers two things the issue names: outside agents that apply changes, and repository content sent
 to the model provider. The public page at `/ai-transparency`
-(alethialabs-io/web's `apps/marketing/app/ai-transparency/page.tsx`) is written to say the same. §7 lists, line by line,
+(`packages/legal/src/pages/ai-transparency.tsx`, rendered by the site in alethialabs-io/web) is written to say the same. §7 lists, line by line,
 where the page and this document agree.
 
 The code already states a classification, in `AI_SYSTEM_CLASSIFICATION` in

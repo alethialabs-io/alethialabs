@@ -133,7 +133,7 @@ turbo fan-out picks them up.
   `deploy/caddy/marketing.caddy.example` and `deploy/prod/Caddyfile.tunnel`.
   `apps/console/lib/marketing-zone.ts` **derives** the reserved root segments from that file, so no
   org can claim `/pricing`; `apps/console/scripts/check-marketing-routes.mjs` fails CI if the Caddy
-  mirrors drift from it. The sealed legal page text ships in `@alethialabs/legal`
+  mirrors drift from it. The public legal page text ships in `@alethialabs/legal`
   (`packages/legal/src/pages/`), which the site renders.
 - **The staff app (admin) is not in this repo.** The internal staff support dashboard (cases,
   orgs, privacy, spend) lives in the private `alethialabs-io/web` repo, which builds and deploys
