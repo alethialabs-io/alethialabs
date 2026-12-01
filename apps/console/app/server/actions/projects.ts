@@ -42,6 +42,8 @@ import {
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import { insertServiceBindings } from "@/lib/db/service-bindings-sync";
 import {
 	clusterAdminsByCluster,
@@ -3842,6 +3844,14 @@ export async function duplicateEnvironment(
 		if (!base) throw new Error("Base environment not found for this project");
 		if (await environmentNameExists(tx, projectId, slug)) {
 			return environmentNameTakenRefusal(slug);
+		}
+		// The copy writes the new environment's components: a design edit, refused in a git-managed
+		// project (decision M18) — answered like this action's other refusals, before anything is written.
+		try {
+			await assertComponentWritable(tx, projectId, "edit");
+		} catch (err) {
+			if (err instanceof GitManagedWriteRefusedError) return { ok: false, error: err.message };
+			throw err;
 		}
 		const [env] = await tx
 			.insert(projectEnvironments)

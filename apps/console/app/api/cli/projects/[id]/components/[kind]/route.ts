@@ -4,6 +4,8 @@
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError, gitManagedRefusalBody } from "@/lib/management-mode/refusal";
 import {
 	ComponentWriteRefusedError,
 	componentIdentityAllowed,
@@ -78,6 +80,8 @@ export async function POST(
 		if (!project) {
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
+		// A git-managed project's components are written by its sync alone (decision M18).
+		await guardComponentWrite(actor, project.id, "edit");
 		// `?env=` names the environment to author into — id, name or stage
 		// (resolveCliEnvironment). Without it, the project's default, which is what this route
 		// used to do unconditionally: the reason a two-environment project could not be built
@@ -108,6 +112,9 @@ export async function POST(
 		);
 		return cliJson(cliComponentResponse, { component }, { status: 201 });
 	} catch (err: unknown) {
+		if (err instanceof GitManagedWriteRefusedError) {
+			return NextResponse.json(gitManagedRefusalBody(err), { status: 409 });
+		}
 		if (err instanceof ComponentWriteRefusedError) {
 			return cliJson(cliComponentConflictResponse, componentWriteRefusedBody(err), { status: 409 });
 		}
@@ -144,6 +151,8 @@ export async function DELETE(
 		if (!project) {
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
+		// A git-managed project's components are written by its sync alone (decision M18).
+		await guardComponentWrite(actor, project.id, "edit");
 		// Scoped to ONE environment. Before `?env=` existed this deleted the singleton row of
 		// every environment in the project — invisible while only the default could be written,
 		// data loss the moment two environments can be.
@@ -158,6 +167,9 @@ export async function DELETE(
 		}
 		return cliJson(cliOkResponse, { ok: true });
 	} catch (err: unknown) {
+		if (err instanceof GitManagedWriteRefusedError) {
+			return NextResponse.json(gitManagedRefusalBody(err), { status: 409 });
+		}
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
