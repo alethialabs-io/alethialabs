@@ -17,6 +17,7 @@ import { ApprovalError } from "@/lib/approvals/refusal";
 import { auth } from "@/lib/auth";
 import { currentActor } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
+import { afterApprovalDecided } from "@/lib/git/sync/on-decided";
 
 const decisionInput = z.object({
 	approvalId: z.uuid(),
@@ -49,9 +50,11 @@ async function decide(input: z.output<typeof decisionInput>): Promise<ApprovalVi
 			);
 			// An expired or superseded approval is marked so in this transaction, which commits; the
 			// refusal is raised after it.
-			return decided.ok ? { ok: true as const, view: await viewOf(tx, decided.approval) } : decided;
+			return decided.ok ? { ok: true as const, view: await viewOf(tx, decided.approval), approval: decided.approval } : decided;
 		});
 		if (!result.ok) throw result.error;
+		// Committed: a request a merge's sync left in the console now deploys, or its check says rejected (#8435).
+		await afterApprovalDecided(result.approval);
 		return result.view;
 	} catch (err) {
 		if (err instanceof ApprovalError) throw refusalOf(err);
