@@ -38,8 +38,18 @@
 //     "polls":      { "<file> :: <kind>": { count, lifts: "#NNNN" | "unassigned" } } }
 // It fails in BOTH directions: a match not in the ledger, a ledger entry no longer found, and a
 // count that differs either way. A `refetchInterval` is always a poll. No poll may live under
-// lib/realtime/ except the sanctioned one. Against the base branch's ledger (default origin/dev),
-// the polls may only SHRINK: no new poll key, no higher count, and no poll re-filed as a timer.
+// lib/realtime/ except the sanctioned one. Against the base branch's ledger, the polls may only
+// SHRINK: no new poll key, no higher count, and no poll re-filed as a timer.
+//
+// WHICH BASE (#8347). The base is the ledger of the branch this tree is going INTO, which is not
+// always dev. A promotion (`release/<sha>` → main) is pinned at an older dev commit; compared with
+// dev's CURRENT ledger, every poll that dev removed after the pin reads as "a poll the base does not
+// have", and the promotion fails for code that never regressed (#8338). So `resolveBaseRef` reads
+// the target from the CI environment: a PR into `main` (GITHUB_BASE_REF), and a push or schedule
+// run ON `main` (GITHUB_REF_NAME), compare with `origin/main`; everything else — every dev PR, every
+// Mergify queue PR, a local run — keeps `origin/dev`. `--base=<ref>` overrides both. On a push to
+// main the base is the pushed tree itself, so the shrink rule is vacuous there by construction: it
+// was enforced on the PR that put the commit on main.
 //
 // Usage: node scripts/check-no-polling.mjs [--base=<git ref>] [--write] [--self-test]
 
@@ -197,6 +207,18 @@ export function parseBaseLedger(text) {
 	return value;
 }
 
+/**
+ * The git ref whose ledger the polls must shrink against: an explicit `--base=<ref>` wins; otherwise
+ * the branch this tree is going into — `origin/main` for a PR into main (a promotion or a release)
+ * and for a run on main itself, `origin/dev` for everything else (#8347).
+ */
+export function resolveBaseRef(args, env) {
+	const explicit = args.find((a) => a.startsWith("--base="))?.slice("--base=".length);
+	if (explicit) return explicit;
+	const target = env.GITHUB_BASE_REF || env.GITHUB_REF_NAME || "";
+	return target === "main" ? "origin/main" : "origin/dev";
+}
+
 /** The base branch's ledger; null when the ref exists but has no ledger yet. Throws when the ref is unreadable. */
 function readBase(ref) {
 	try {
@@ -204,7 +226,7 @@ function readBase(ref) {
 	} catch {
 		throw new Error(
 			`cannot read the base ref "${ref}" — the shrink-only rule has nothing to compare against. ` +
-				"In a shallow checkout run `git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev` first.",
+				"In a shallow checkout fetch it first, e.g. `git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev` (or `main` for a promotion).",
 		);
 	}
 	let exists = true;
@@ -283,6 +305,30 @@ function selfTest() {
 		}
 	}
 
+	// A poll removed on the base AFTER the head was cut (#8347): a promotion pinned at an older dev
+	// commit still carries a poll that dev has since removed. Against main — the branch it is going
+	// into — it is no new poll; against dev's moving head it would read as one. A dev PR keeps
+	// comparing with dev, so the same stale tree still fails there (rebase onto dev).
+	const pinned = clone(good);
+	pinned.polls["p.ts :: setInterval"] = { count: 1, lifts: "#2" };
+	const foundPinned = { ...foundGood, "p.ts :: setInterval": 1 };
+	const ledgersByRef = { "origin/dev": good, "origin/main": pinned, "origin/elsewhere": good };
+	const targets = [
+		["a promotion PR into main compares with main", [], { GITHUB_BASE_REF: "main", GITHUB_REF_NAME: "8338/merge" }, 0],
+		["a push to main compares with main", [], { GITHUB_REF_NAME: "main" }, 0],
+		["a dev PR still compares with dev (the stale poll fails there)", [], { GITHUB_BASE_REF: "dev", GITHUB_REF_NAME: "8400/merge" }, 1],
+		["a local run with no CI environment compares with dev", [], {}, 1],
+		["an explicit --base wins over the environment", ["--base=origin/elsewhere"], { GITHUB_BASE_REF: "main" }, 1],
+	];
+	for (const [name, args, env, wantErrors] of targets) {
+		const ref = resolveBaseRef(args, env);
+		const errors = verify(foundPinned, pinned, ledgersByRef[ref] ?? null);
+		if (!(ref in ledgersByRef) || errors.length !== wantErrors) {
+			failed++;
+			console.error(`✗ self-test (base ref): ${name} — resolved ${ref}, expected ${wantErrors} failure(s), got ${errors.length}:\n  ${errors.join("\n  ")}`);
+		}
+	}
+
 	for (const [name, found, ledger, base, wantErrors] of rules) {
 		const errors = verify(found, ledger, base);
 		if (errors.length !== wantErrors) {
@@ -298,7 +344,7 @@ function selfTest() {
 	}
 	if (failed) process.exit(1);
 	console.log(
-		`✓ check-no-polling self-test: ${matcher.length} matcher fixtures, ${baseCases.length} base-ledger fixtures and ${rules.length} rule fixtures classified correctly.`,
+		`✓ check-no-polling self-test: ${matcher.length} matcher fixtures, ${baseCases.length} base-ledger fixtures, ${targets.length} base-ref fixtures and ${rules.length} rule fixtures classified correctly.`,
 	);
 }
 
@@ -325,7 +371,7 @@ function main() {
 	if (args.includes("--self-test")) return selfTest();
 	const found = scan();
 	if (args.includes("--write")) return write(found);
-	const baseRef = args.find((a) => a.startsWith("--base="))?.slice("--base=".length) ?? "origin/dev";
+	const baseRef = resolveBaseRef(args, process.env);
 	const ledger = JSON.parse(readFileSync(LEDGER, "utf8"));
 	let base;
 	try {

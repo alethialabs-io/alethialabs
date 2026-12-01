@@ -94,7 +94,8 @@ Two things enforce this:
 
 - `pnpm -C apps/console run check:no-polling` (`scripts/check-no-polling.mjs`) fails on an interval
   that is not in the ledger, on an entry that is no longer in the tree, and on a poll count that
-  grew against `origin/dev`. Its own `lifts` rule still accepts the word `unassigned`.
+  grew against the target branch's ledger — `origin/dev` for a dev PR, `origin/main` for a
+  promotion and for a run on main (#8347). Its own `lifts` rule still accepts the word `unassigned`.
 - `tests/hooks/use-event-stream.test.tsx` (its last block) fails on a `lifts` that is not an issue
   number.
 
