@@ -381,7 +381,7 @@ describe("CreateOrgSheet — opening with a stored record resumes it (#6459)", (
 
 		view.rerender(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 		// The sheet's state (render half): the pay view, on the failed-setup retry.
-		expect(await screen.findByText(/couldn't finish setting up the team/i)).toBeInTheDocument();
+		expect(await screen.findByText(/couldn't finish setting up the organization/i)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /complete setup/i })).toBeEnabled();
 		// The form (effect half): the record's name, which the heading reads through `useWatch`.
 		expect(await screen.findByText("Create Acme Cloud")).toBeInTheDocument();

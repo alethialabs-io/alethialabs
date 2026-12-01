@@ -680,7 +680,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		const user = userEvent.setup();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 
-		expect(await screen.findByText(/we found a payment for a team/i)).toBeInTheDocument();
+		expect(await screen.findByText(/we found a payment for an organization/i)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
 
 		await vi.waitFor(() => expect(declarePayer).toHaveBeenCalledTimes(1));
