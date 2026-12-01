@@ -59,6 +59,7 @@ import { ClockText } from "@/components/settings/usage/clock-text";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
+import { taxExcludedNote } from "@/lib/billing/subscription-price";
 import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
@@ -279,8 +280,8 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	const planCardUpgrades = !enterpriseCard && !holding && !hasSub;
 
 	const meta = planMeta(summary.plan);
-	// The unit price is Stripe-authoritative (summary.unitAmount = the subscription's actual
-	// price), never the catalog. Per-seat plans bill unit × seats; a null unit
+	// The unit price is the provider's (summary.unitAmount = what the subscription actually bills,
+	// in the currency it bills in — lib/billing/subscription-price.ts), never the catalog. Per-seat plans bill unit × seats; a null unit
 	// (Enterprise/custom, or community) → `monthly` is null and we show meta.priceLabel.
 	const seatCount = summary.seats ?? Math.max(1, summary.memberCount);
 	// NO CONVERSION AND NO CURRENCY LITERAL BELOW (#4176 part b). `unitAmount` is a `Money` in
@@ -389,6 +390,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 									<div className="font-mono text-ui-2xs text-text-tertiary">
 										{formatMoney(unit)}/seat · {seatCount} seat
 										{seatCount === 1 ? "" : "s"}
+									</div>
+								)}
+								{/* Every plan figure is net: VAT or sales tax is added at checkout (the pricing ruling). */}
+								{monthly !== null && monthly.minor > 0 && (
+									<div className="font-mono text-ui-2xs text-text-tertiary">
+										{taxExcludedNote(monthly.currency)}
 									</div>
 								)}
 								{showNextCharge && monthly !== null && summary.currentPeriodEnd && (
