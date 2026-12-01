@@ -2317,12 +2317,16 @@ jobs:
       # Live by default (ADR 0005 §7 Q3 + §10 R7, #6115): a change the viewer did not make arrives as
       # a topic on the org's change stream, not a poll. Every `refetchInterval` / `setInterval` is in
       # the ledger — a timer with its reason, a poll with the lane that lifts it, and ONE sanctioned
-      # fallback poll — and polls only shrink against dev's ledger. The guards job is a shallow
-      # checkout, so dev is fetched first; an unreadable base fails rather than skipping the rule.
+      # fallback poll — and polls only shrink against the ledger of the branch this tree goes INTO:
+      # dev for a dev PR, main for a promotion and for a run on main (#8347 — a promotion pinned at
+      # an older dev sha used to be compared with dev's moving head, so a poll dev removed after the
+      # pin failed it). The script picks the ref from GITHUB_BASE_REF / GITHUB_REF_NAME. The guards
+      # job is a shallow checkout, so both are fetched first; an unreadable base fails rather than
+      # skipping the rule.
       - name: The console does not poll for data (ADR 0005 live-by-default ratchet)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
+          git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev +refs/heads/main:refs/remotes/origin/main
           pnpm -C apps/console run check:no-polling
       - name: ...and that ratchet is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
