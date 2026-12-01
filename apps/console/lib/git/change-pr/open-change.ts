@@ -44,6 +44,11 @@ export interface OpenChange {
 export interface ChangeHistory {
 	/** True when the newest render has not ended yet: a reconcile waits for it. */
 	inFlight: boolean;
+	/**
+	 * The synced commit the newest render started from, or null when there is none. A reconcile
+	 * re-renders at most once per synced commit: a render on it that did not open is left to the person.
+	 */
+	newestBaseSha: string | null;
 	open: OpenChange | null;
 }
 
@@ -90,6 +95,7 @@ export async function readOpenChange(projectId: string, orgId: string | null, ex
 		readChangeOutcome(newest.executionMetadata) === null &&
 		newest.status !== "FAILED" &&
 		newest.status !== "CANCELLED";
+	const newestBaseSha = newest ? (parseChangeJobKey(newest.key)?.baseSha ?? null) : null;
 
 	for (const row of history) {
 		const outcome = readChangeOutcome(row.executionMetadata);
@@ -97,9 +103,9 @@ export async function readOpenChange(projectId: string, orgId: string | null, ex
 		const key = parseChangeJobKey(row.key);
 		if (!key) continue;
 		const open = await stillOpen(projectId, row, key.baseSha, outcome);
-		return { inFlight, open };
+		return { inFlight, newestBaseSha, open };
 	}
-	return { inFlight, open: null };
+	return { inFlight, newestBaseSha, open: null };
 }
 
 /** The open change of `row`'s outcome, or null when GitHub no longer reports that pull request open. */
