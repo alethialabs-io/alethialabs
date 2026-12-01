@@ -2165,6 +2165,17 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-toast-raw-error.mjs --self-test
+      # One word per concept: apps/console/lib/copy/vocabulary.ts lists, per concept, the words the
+      # console does not use for it ("canvas" for Architecture, "Log in" for Sign in). This reads JSX
+      # text and string literals under apps/console/app/ and components/ for those words. Several are
+      # ordinary English with other correct uses, so scripts/vocabulary-allowlist.yaml records each
+      # file's answer, as a reason or as drift a named issue removes (#6957).
+      - name: Console copy uses the vocabulary's words
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:vocabulary
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-vocabulary.mjs --self-test
       # The product has one loader, the [·] mark (#7869): a lucide `Loader2` or an `animate-spin`
       # anywhere in apps/ or packages/ outside the two loader homes fails here, with no allowlist.
       - name: The product has one loader (no hand-rolled spinner)
