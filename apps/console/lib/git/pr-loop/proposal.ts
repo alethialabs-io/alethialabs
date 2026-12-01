@@ -22,16 +22,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
-import { gitInstallationRepos, gitInstallations, jobs, projects } from "@/lib/db/schema";
-import { signedJob } from "@/lib/db/signed-job";
+import { gitInstallationRepos, gitInstallations, projects } from "@/lib/db/schema";
 import type { FetchLike } from "@/lib/git/github-app/api";
 import { mintPullRequestLoopToken } from "@/lib/git/github-app/app-client";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { buildDesignFileSnapshot } from "@/lib/jobs/design-file-snapshot";
 import { log } from "@/lib/observability/log";
-import { newTraceparent } from "@/lib/observability/trace";
-import { notifyScaler } from "@/lib/scaler";
+import { insertDesignFileJob } from "./design-file-job";
 import { githubProposeHost, type ProposalHost } from "./github-host";
 import { parseProposalJobKey, proposalJobKey } from "./job-keys";
 import { upsertPullRequest } from "./store";
@@ -109,26 +107,8 @@ export async function startProposal(
 
 	const snapshot = await buildDesignFileSnapshot(actor, projectId, { mode: "render", all: true });
 	if (!snapshot) return { ok: false, reason: "not_found" };
-	const [job] = await withActorScope(actor, (tx) =>
-		tx
-			.insert(jobs)
-			.values(
-				signedJob({
-					user_id: actor.userId,
-					org_id: actor.orgId,
-					project_id: projectId,
-					job_type: "DESIGN_FILE",
-					initiated_by: "user",
-					status: "QUEUED",
-					config_snapshot: { ...snapshot },
-					idempotency_key: proposalJobKey(projectId, now),
-					traceparent: newTraceparent(),
-				}),
-			)
-			.returning({ id: jobs.id }),
-	);
-	notifyScaler();
-	return { ok: true, jobId: job.id };
+	const job = await insertDesignFileJob(actor, projectId, { ...snapshot }, proposalJobKey(projectId, now));
+	return { ok: true, jobId: job.jobId };
 }
 
 /** A render result, as the DESIGN_FILE job posts it in `execution_metadata.design_file_result`. */

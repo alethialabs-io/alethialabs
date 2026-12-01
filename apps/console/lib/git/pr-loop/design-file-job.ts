@@ -80,19 +80,17 @@ export interface DesignFilePlanRequest {
 }
 
 /**
- * Queues the DESIGN_FILE plan job of one pull request head as `actor`, or answers with the one already
- * queued for it. Null when the actor cannot view the project (the snapshot builder's not-found).
+ * Inserts a DESIGN_FILE job for `projectId` as `actor`, keyed `key`, or answers with the job already
+ * holding that key. The ONLY place the loop inserts a job: a DESIGN_FILE job renders or plans a file
+ * and never applies anything, so it needs no apply authorization
+ * (tests/lib/approvals/apply-authorization.test.ts lists this file as `never`).
  */
-export async function enqueueDesignFilePlan(
+export async function insertDesignFileJob(
 	actor: Actor,
-	request: DesignFilePlanRequest,
-): Promise<{ jobId: string; created: boolean } | null> {
-	const snapshot = await buildDesignFileSnapshot(actor, request.projectId, {
-		mode: "plan",
-		candidate: { content: request.content, values_files: request.valuesFiles },
-	});
-	if (!snapshot) return null;
-	const key = designFileJobKey(request.pullRequestId, request.headSha);
+	projectId: string,
+	snapshot: Record<string, unknown>,
+	key: string,
+): Promise<{ jobId: string; created: boolean }> {
 	const result = await withActorScope(actor, async (tx) => {
 		const [inserted] = await tx
 			.insert(jobs)
@@ -100,11 +98,11 @@ export async function enqueueDesignFilePlan(
 				signedJob({
 					user_id: actor.userId,
 					org_id: actor.orgId,
-					project_id: request.projectId,
+					project_id: projectId,
 					job_type: "DESIGN_FILE",
 					initiated_by: "user",
 					status: "QUEUED",
-					config_snapshot: { ...snapshot },
+					config_snapshot: snapshot,
 					idempotency_key: key,
 					traceparent: newTraceparent(),
 				}),
@@ -121,7 +119,7 @@ export async function enqueueDesignFilePlan(
 			.where(
 				and(
 					eq(jobs.org_id, actor.orgId),
-					eq(jobs.project_id, request.projectId),
+					eq(jobs.project_id, projectId),
 					eq(jobs.user_id, actor.userId), // authz-scope-ok: narrows a dedupe key to the loop actor's own job
 					eq(jobs.idempotency_key, key),
 				),
@@ -132,4 +130,20 @@ export async function enqueueDesignFilePlan(
 	});
 	if (result.created) notifyScaler();
 	return result;
+}
+
+/**
+ * Queues the DESIGN_FILE plan job of one pull request head as `actor`, or answers with the one already
+ * queued for it. Null when the actor cannot view the project (the snapshot builder's not-found).
+ */
+export async function enqueueDesignFilePlan(
+	actor: Actor,
+	request: DesignFilePlanRequest,
+): Promise<{ jobId: string; created: boolean } | null> {
+	const snapshot = await buildDesignFileSnapshot(actor, request.projectId, {
+		mode: "plan",
+		candidate: { content: request.content, values_files: request.valuesFiles },
+	});
+	if (!snapshot) return null;
+	return insertDesignFileJob(actor, request.projectId, { ...snapshot }, designFileJobKey(request.pullRequestId, request.headSha));
 }
