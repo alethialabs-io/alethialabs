@@ -341,7 +341,7 @@ async function raiseAgeAlert(lease: PurchaseLease, hold: PaymentHoldRow, deps: S
 const SUPPORT_EMAIL = LEGAL_ENTITY.supportEmail;
 
 /** §5.5: the link refused beside the team's other live, paid plan. */
-export const LINK_REFUSED_ORG_HAS_PLAN = `This team already has an active plan, so this payment was not linked to it. Contact support at ${SUPPORT_EMAIL}, who will refund it or move it to the right team.`;
+export const LINK_REFUSED_ORG_HAS_PLAN = `This organization already has an active plan, so this payment was not linked to it. Contact support at ${SUPPORT_EMAIL}, who will refund it or move it to the right organization.`;
 /** Appended to `LINK_REFUSED_ORG_HAS_PLAN` only when the alert behind it reached a channel (I8). */
 export const LINK_REFUSED_ALERTED = " We have raised this with support.";
 
