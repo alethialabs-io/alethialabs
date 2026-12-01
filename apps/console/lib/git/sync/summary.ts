@@ -48,11 +48,38 @@ export type SyncFailure = (typeof SYNC_FAILURES)[number];
  *   - `planning`          — a plan of the synced design is running; an approval request follows it.
  *   - `awaiting_approval` — an approval request waits in the console.
  *   - `not_queued`        — neither could be queued (a quota, a gate); the console shows the environment.
+ *
+ * Once the fallback moves on (refresh.ts re-reads it from the jobs and the approval):
+ *
+ *   - `plan_failed`         — the plan of the synced design failed or was cancelled.
+ *   - `rejected`            — a person rejected the approval request; nothing is deployed.
+ *   - `approval_lapsed`     — the request expired or was superseded before anyone approved it.
+ *   - `approved_not_queued` — approved in the console, but the deploy could not be queued.
+ *   - `deploying_approved`  — approved in the console; the DEPLOY of the approved plan is queued.
+ *   - `deployed`            — that environment's DEPLOY after the merge succeeded.
+ *   - `deploy_failed`       — that DEPLOY failed or was cancelled.
  */
+export const SYNC_ROUTES = [
+	"deploying",
+	"planning",
+	"awaiting_approval",
+	"not_queued",
+	"plan_failed",
+	"rejected",
+	"approval_lapsed",
+	"approved_not_queued",
+	"deploying_approved",
+	"deployed",
+	"deploy_failed",
+] as const;
+
+/** One of {@link SYNC_ROUTES}. */
+export type SyncRoute = (typeof SYNC_ROUTES)[number];
+
 const environmentLine = z
 	.object({
 		name: z.string(),
-		route: z.enum(["deploying", "planning", "awaiting_approval", "not_queued"]),
+		route: z.enum(SYNC_ROUTES),
 		blockers: z.array(z.enum(MERGE_APPROVAL_BLOCKERS)).optional(),
 	})
 	.strict();
@@ -108,12 +135,34 @@ const BLOCKER_TEXT: Record<(typeof MERGE_APPROVAL_BLOCKERS)[number], string> = {
 };
 
 /** The fixed words of each route. */
-const ROUTE_TEXT: Record<SyncEnvironmentLine["route"], string> = {
+const ROUTE_TEXT: Record<SyncRoute, string> = {
 	deploying: "deploying the reviewed plan (the merge was the approval)",
 	planning: "planning the synced design; an approval request follows",
 	awaiting_approval: "awaiting approval in the console",
 	not_queued: "not queued; see the environment in the console",
+	plan_failed: "the plan of the synced design did not succeed; plan again from the console",
+	rejected: "the approval request was rejected; nothing was deployed",
+	approval_lapsed: "the approval request expired or was superseded; nothing was deployed",
+	approved_not_queued: "approved, but the deploy could not be queued; see the environment in the console",
+	deploying_approved: "deploying the approved plan (approved in the console)",
+	deployed: "deployed",
+	deploy_failed: "the deploy failed; see the environment in the console",
 };
+
+/** The routes on which the environment's deploy is queued or done. */
+const DEPLOY_ROUTES: ReadonlySet<SyncRoute> = new Set(["deploying", "deploying_approved", "deployed"]);
+
+/** The routes still waiting on a plan or a person. */
+const WAITING_ROUTES: ReadonlySet<SyncRoute> = new Set(["planning", "awaiting_approval"]);
+
+/** The conclusion and title of a `synced` check over its environments' routes. */
+function syncedHeadline(routes: readonly SyncRoute[]): { conclusion: GitCheckConclusion; title: string } {
+	if (routes.some((r) => r === "deploy_failed")) return { conclusion: "failure", title: "Synced; a deploy failed" };
+	if (routes.every((r) => r === "deployed")) return { conclusion: "success", title: "Synced and deployed" };
+	if (routes.every((r) => DEPLOY_ROUTES.has(r))) return { conclusion: "success", title: "Synced and deploying" };
+	if (routes.some((r) => WAITING_ROUTES.has(r))) return { conclusion: "neutral", title: "Synced; deploy awaits approval" };
+	return { conclusion: "neutral", title: "Synced; not deployed everywhere" };
+}
 
 /** Renders the check for `input`, which is parsed strictly first: an unknown key is refused. */
 export function renderSyncCheck(input: SyncCheckInput): SyncCheckOutput {
@@ -138,10 +187,10 @@ export function renderSyncCheck(input: SyncCheckInput): SyncCheckOutput {
 				const blockers = e.blockers && e.blockers.length > 0 ? ` (${e.blockers.map((b) => BLOCKER_TEXT[b]).join("; ")})` : "";
 				return `- **${safeName(e.name)}**: ${ROUTE_TEXT[e.route]}${blockers}`;
 			});
-			const allDeploying = parsed.environments.every((e) => e.route === "deploying");
+			const { conclusion, title } = syncedHeadline(parsed.environments.map((e) => e.route));
 			return {
-				conclusion: allDeploying ? "success" : "neutral",
-				title: allDeploying ? "Synced and deploying" : "Synced; deploy awaits approval",
+				conclusion,
+				title,
 				summary: ["The merged design was written to the project.", "", ...lines].join("\n"),
 			};
 		}

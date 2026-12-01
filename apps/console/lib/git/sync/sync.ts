@@ -53,6 +53,8 @@ import {
 } from "./deploy";
 import { syncHostFor, type SyncHost } from "./host";
 import { parseSyncJobKey, syncJobKey } from "./keys";
+import { refreshSyncCheckAfterJob } from "./refresh";
+import { reportSync } from "./report";
 import {
 	environmentNames,
 	linkedAlethiaUser,
@@ -61,7 +63,7 @@ import {
 	pullRequestOfLastSync,
 	reviewedPlansForHead,
 } from "./store";
-import { renderSyncCheck, SYNC_CHECK_NAME, type SyncCheckInput, type SyncEnvironmentLine, type SyncFailure } from "./summary";
+import type { SyncCheckInput, SyncEnvironmentLine, SyncFailure } from "./summary";
 import { commitSync, type SyncCommitInput, type SyncCommitOutcome, type SyncEnvironmentWrites } from "./writes";
 
 /** The collaborators of the sync, replaceable in tests. */
@@ -139,23 +141,6 @@ export const defaultMergeSyncDeps: MergeSyncDeps = {
 		await runWithActor(actor, () => planProject(input.projectId, null, input.environmentId, input.key));
 	},
 };
-
-/** Sets the "Alethia sync" check on the merge commit, moving the existing one forward when there is one. */
-async function reportSync(host: SyncHost, pr: MergedPullRequest, input: SyncCheckInput): Promise<void> {
-	const out = renderSyncCheck(input);
-	const checkId = await host.findCheck(pr.repo, pr.mergeSha, SYNC_CHECK_NAME);
-	const res = await host.setCheck({
-		repo: pr.repo,
-		headSha: pr.mergeSha,
-		name: SYNC_CHECK_NAME,
-		state: out.conclusion === null ? { status: "in_progress" } : { status: "completed", conclusion: out.conclusion },
-		title: out.title,
-		summary: out.summary,
-		externalId: pr.pullRequestId,
-		...(checkId ? { checkId } : {}),
-	});
-	if (!res.ok) log.warn("[git-sync] setting the sync check failed", { reason: res.reason, repository: pr.repo.repositoryId });
-}
 
 /** The live merged pull request, its host and the loop's actor; null when any is gone. */
 async function liveMerge(
@@ -374,7 +359,9 @@ async function routeDeploys(
 
 /**
  * The job-status route's hook for an ended PLAN: requests the console approval of a plan the sync
- * queued (deploy.ts, `advanceAfterSyncPlan`). Any other plan changes nothing.
+ * queued (deploy.ts, `advanceAfterSyncPlan`), then moves the merge's sync check to say where that
+ * environment now stands (refresh.ts). Any other plan changes nothing. A FAILED plan reaches the check
+ * through `recordJobFailed` (lib/jobs/job-failed.ts) instead, which calls `refreshSyncCheckAfterJob`.
  */
 export async function advanceSyncAfterPlan(
 	job: SyncPlanJobFields,
@@ -386,4 +373,5 @@ export async function advanceSyncAfterPlan(
 		loopActor,
 		requestMergeApproval,
 	});
+	await refreshSyncCheckAfterJob(job);
 }
