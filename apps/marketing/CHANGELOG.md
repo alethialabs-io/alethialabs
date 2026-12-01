@@ -1,5 +1,14 @@
 # marketing
 
+## 0.1.15
+
+### Patch Changes
+
+- Updated dependencies [7fa8783]
+  - @repo/plan-catalog@1.0.0
+  - @repo/legal@0.5.1
+  - @repo/brand@0.3.6
+
 ## 0.1.14
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # blog
 
+## 0.0.12
+
+### Patch Changes
+
+- @repo/brand@0.3.6
+
 ## 0.0.11
 
 ### Patch Changes
