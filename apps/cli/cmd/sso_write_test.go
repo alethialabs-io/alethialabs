@@ -432,3 +432,53 @@ func TestSsoCreateCmd_RefusesAMissingCertificateFileBeforeAnything(t *testing.T)
 		t.Errorf("sent %v", muts)
 	}
 }
+
+// ssoFailingReader fails every read.
+type ssoFailingReader struct{}
+
+func (ssoFailingReader) Read([]byte) (int, error) { return 0, errBoom }
+
+func TestReadSsoSecret_AFailedStdinReadIsAnInputError(t *testing.T) {
+	if _, err := readSsoSecret("", true, ssoFailingReader{}, "alethia sso create"); err == nil ||
+		!strings.Contains(err.Error(), "--client-secret-stdin") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSsoCreateCmd_ScriptedSendsTheRegistration(t *testing.T) {
+	certPath, _ := ssoTestCert(t)
+	s, run := orgFormEnv(t, orgFormDefaultPayloads())
+	// The fake answers the POST with no record, so the command reaches the route and reports it.
+	code, out := run("sso", "create", "adfs", "--type", "saml", "--domain", "example.com",
+		"--issuer", "https://example.com/sso/sp", "--entry-point", "https://adfs.example.com/adfs/ls",
+		"--cert-file", certPath, "--no-input")
+	if !s.saw(http.MethodPost, "/api/cli/sso") {
+		t.Fatalf("the registration was not sent (exit %d): %s", code, out)
+	}
+	if code == 0 || !strings.Contains(out, "no record") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+}
+
+func TestSsoDeleteCmd_ScriptedDryRunRemovesNothing(t *testing.T) {
+	s, run := orgFormEnv(t, orgFormDefaultPayloads())
+	applyCommandMeta()
+	code, out := run("sso", "delete", orgFormSsoID, "--dry-run", "--no-input")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if muts := s.mutations(); len(muts) > 0 {
+		t.Errorf("a dry run sent %v", muts)
+	}
+}
+
+func TestSsoUpdateCmd_RefusesAMissingCertificateFile(t *testing.T) {
+	s, run := orgFormEnv(t, orgFormDefaultPayloads())
+	code, out := run("sso", "update", orgFormSsoID, "--cert-file", filepath.Join(t.TempDir(), "absent.pem"), "--no-input")
+	if code == 0 || !strings.Contains(out, "--cert-file") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if muts := s.mutations(); len(muts) > 0 {
+		t.Errorf("sent %v", muts)
+	}
+}
