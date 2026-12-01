@@ -146,6 +146,9 @@ interface ChannelSheetProps {
 /** The fields the sheet renders from. */
 const WATCHED = ["type", "recipients"] as const;
 
+/** The fields a server message can be placed under; `type` is the picker, so its message goes below. */
+const CHANNEL_FIELDS = ["name", "recipients", "url", "signingSecret", "routingKey"] as const;
+
 /** Guided, single-form create flow for an alert channel. */
 export function ChannelSheet({
 	open,
@@ -187,16 +190,14 @@ export function ChannelSheet({
 			else setSubmitError(outcome.error);
 		},
 		// The server's validation lands on the field it is about; the rest under the form.
-		onValidationError: (fields) => {
-			for (const [path, messages] of Object.entries(fields)) {
-				const message = messages?.[0];
-				if (!message) continue;
-				const field = channelFieldOf(path);
-				if (field) form.setError(field, { message });
-				else setSubmitError(message);
-			}
+		form: {
+			instance: form,
+			fields: CHANNEL_FIELDS,
+			keys: (path) => channelFieldOf(path) ?? undefined,
 		},
 	});
+	// A failed verification (`submitError`) or a server message about no field (the root error).
+	const shownError = submitError ?? form.formState.errors.root?.server?.message ?? null;
 	const saving = mutation.isPending;
 	// The guard reads `isDirty` during render: react-hook-form tracks it only for a formState field
 	// read there.
@@ -384,10 +385,10 @@ export function ChannelSheet({
 							</InfoNote>
 						)}
 
-						{submitError ? (
+						{shownError ? (
 							<div className="flex items-start gap-2.5 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-destructive text-xs">
 								<AlertCircle className="mt-px size-4 shrink-0" />
-								<p className="leading-relaxed">{submitError}</p>
+								<p className="leading-relaxed">{shownError}</p>
 							</div>
 						) : (
 							<p className="text-muted-foreground text-ui-xs">

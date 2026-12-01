@@ -130,7 +130,7 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 	} = wizard.form;
 
 	const submit = useSubmitCase(orgSlug, {
-		onValidationError: wizard.applyFieldErrors,
+		form: { target: wizard },
 		onSuccess: () => wizard.complete(),
 	});
 

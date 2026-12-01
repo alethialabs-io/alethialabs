@@ -56,7 +56,6 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 		register,
 		handleSubmit,
 		reset,
-		setError,
 		formState: { errors },
 	} = form;
 
@@ -80,10 +79,8 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 				},
 			},
 		],
-		onValidationError: (fields) => {
-			const message = fields.body?.[0] ?? fields._form?.[0];
-			if (message) setError("body", { message });
-		},
+		// A message about the request as a whole is said under the box, the only field there is.
+		form: { instance: form, fields: ["body"], keys: { _form: "body" } },
 		onSuccess: () => reset({ body: "" }),
 	});
 
