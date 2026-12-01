@@ -79,14 +79,5 @@
 			"reason": "draft-claim heartbeat (ADR 0001): keeps this tab's claim on an open draft alive; a write, not a read"
 		}
 	},
-	"polls": {
-		"components/agent/elench/elench-conversation.tsx :: setInterval": {
-			"count": 1,
-			"lifts": "#7005"
-		},
-		"lib/stores/elench-drafts/store.ts :: setInterval": {
-			"count": 1,
-			"lifts": "#7006"
-		}
-	}
+	"polls": {}
 }

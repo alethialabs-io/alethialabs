@@ -143,6 +143,9 @@ import { keyId } from "@/lib/stores/elench-drafts/reducer-drafting";
 import type { DraftKey } from "@/lib/stores/elench-drafts/types";
 import { useElenchStore } from "@/lib/stores/use-elench-store";
 import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
+import { getQueryClient } from "@/lib/query/client";
+import { TOPIC_KEYS } from "@/lib/query/topics";
+import { tenantSegment } from "@/lib/rpc/client";
 import type { TurnRefusalCode } from "@/lib/agent/turn-claims";
 
 const VIEWER = "00000000-0000-4000-8000-0000000000aa";
@@ -199,6 +202,17 @@ function newTab(org: string, storage: Storage = memoryStorage(), over: Partial<D
 }
 
 /** Lets every pending promise, render and timer due within `ms` run. */
+/**
+ * A `drafts` hint, as the org's change stream delivers one: the topic's keys are invalidated in the
+ * org's QueryClient (the coalescer's flush), which wakes the drafts root, and the store re-lists.
+ */
+async function draftsHint(): Promise<void> {
+	await act(async () => {
+		for (const queryKey of TOPIC_KEYS.drafts()) await getQueryClient(tenantSegment(nav.pathname)).invalidateQueries({ queryKey });
+	});
+	await flush();
+}
+
 async function flush(ms = 0): Promise<void> {
 	for (let i = 0; i < 4; i++) {
 		await act(async () => {
@@ -637,7 +651,7 @@ describe("S11 › §11's notices, bars and footer", () => {
 		// B's route stores the turn and B consumes its claim.
 		server.threads.get(T)?.messages.push({ id: turnId, role: "user", parts: [{ type: "text", text: "rotate the keys" }] });
 		await device().consumeDraft({ ...k, token });
-		await flush(10_000); // A polls every 10 s while another device sends
+		await draftsHint(); // B's consume is a `drafts` hint on A's change stream (#7006): A re-lists
 		await flush();
 		expect(userTurns(T).map(textOf)).toEqual(["first", "rotate the keys"]);
 		expect(statusLine()).toBe(COPY.sentElsewhere);
@@ -785,7 +799,9 @@ describe("S11 › every refused send says why", () => {
 
 	it("turn-in-progress says it is being answered elsewhere; turn-committed-different-text that an earlier version was sent", async () => {
 		const tab = newTab(ORG_A);
-		await mountOnThread(tab, crypto.randomUUID());
+		const answering = crypto.randomUUID();
+		await mountOnThread(tab, answering);
+		server.answering.add(answering); // the wait reads the thread at once and finds the claim running
 		server.route.push(refusal("turn-in-progress", true));
 		type("status?");
 		await enter();

@@ -489,6 +489,12 @@ export class FakeElenchServer {
 			.map((t) => this.loaded(t));
 	}
 
+	/**
+	 * Threads whose turn another tab or device is answering right now: `getThread` reports a running
+	 * claim (`inFlight`) for them, as the real one does until that claim ends (ADR 0003 §4.2).
+	 */
+	readonly answering = new Set<string>();
+
 	/** One thread as `getThread` returns it, or null for a missing row or a tombstone. */
 	getThread(id: string): LoadedThread | null {
 		const t = this.threads.get(id);
@@ -510,7 +516,7 @@ export class FakeElenchServer {
 			messages: t.messages,
 			revision: t.revision,
 			project_id: t.projectId,
-			inFlight: null,
+			inFlight: this.answering.has(t.id) ? { turnId: "answering-elsewhere", since: new Date() } : null,
 		};
 		return row as unknown as LoadedThread;
 	}

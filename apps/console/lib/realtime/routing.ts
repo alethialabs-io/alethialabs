@@ -123,7 +123,7 @@ export function parseNotice(raw: unknown): ChangeNotice | SelfTestNotice | null 
 /**
  * The routing keys of one notice. `jobs`, `environments`, `addons`, `support`, `alerts`, `usage`,
  * `billing`, `clusters`, `projects`, `organization`, `runners`, `fleet`, `members`, `access`,
- * `classification` and `activity` have producers; every
+ * `classification`, `activity`, `turns` and `drafts` have producers; every
  * other topic is declared and routes NOWHERE until its lane adds both its trigger and its row here —
  * a topic that routed before its RLS arms were written down would be a guess about who may read it.
  */
@@ -182,6 +182,20 @@ export function keysFor(notice: ChangeNotice): Route[] {
 		// recorded. The row's id is a bigint, not a uuid, so the hint carries none.
 		case "activity":
 			return notice.o ? [{ key: orgActivityKey(notice.o), filterProject: null }] : [];
+		// #7005: agent_turn_claims. Its policy is `owner_only` (user_id = current_owner) with NO org arm:
+		// a thread is its user's in every org, so its claim is readable from every scope of that person.
+		// The trigger sends the user and no org, and the notice routes to `own:<user>`, which every
+		// stream of that person holds and nobody else's does. A notice with no user routes nowhere.
+		case "turns":
+			return notice.u ? [{ key: ownKey(notice.u), filterProject: null }] : [];
+		// #7006: elench_drafts. Its policy is user AND org (`owner_only`, never the owner_all OR): a
+		// draft is readable only by its user, and only from the org it was written in. So it routes to
+		// `ou:<org>:<user>` alone — not the org arm (a teammate must not even learn that a draft moved)
+		// and not `own:` (the same user's streams on another org cannot read it). Unfiltered: the row
+		// has a project, but the draft read answers by the policy, not by a project grant. A notice
+		// missing either column routes nowhere.
+		case "drafts":
+			return notice.o && notice.u ? [{ key: orgUserKey(notice.o, notice.u), filterProject: null }] : [];
 		case "jobs": {
 			const routes: Route[] = [];
 			// The org arm. A job with no project is visible to the whole org by RLS, so it is unfiltered;

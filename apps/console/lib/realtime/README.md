@@ -74,6 +74,15 @@ reads again each time that entry is invalidated. `components/clusters/kubeconfig
 is that shape: it re-arms the entry before each read so a hint that lands during a read is not lost,
 and it is bounded by the request's own window.
 
+A reader that waits on something other than a job, or keeps a long-lived view that is not a query,
+takes the same shape through `lib/query/invalidation-watch.ts` (`watchInvalidation`, or
+`useInvalidationWatch` in a component): a kept, fetcher-less entry under a key its topic lists, re-armed
+before each callback. The Elench conversation's "Being answered" wait (the `turns` topic, #7005) and the
+Elench drafts store's re-list (the `drafts` topic, #7006) read that way. Where the thing waited on can
+end with no write at all — a claim whose holder died, settled only by the next read past its lease —
+the reader adds ONE read at that lease's end, re-armed only when a read shows the lease renewed; that
+is a deadline, not a cadence.
+
 ### 4. Every poll that is left names the unit that lifts it
 
 `apps/console/no-polling-ledger.json` lists every `setInterval` and `refetchInterval` in the console:
@@ -109,7 +118,5 @@ row leaves this table in the PR that closes it.
 | Surface | Today | Rule | Owner |
 |---|---|---|---|
 | Job log (`hooks/use-job-log-stream.ts`) | reads with `EventSource`; a failed stream is not shown, and a finished job still opens one | 2 | #6818 |
-| "Being answered" wait (`components/agent/elench/elench-conversation.tsx`) | an interval over `getThread` | 4 | #7005 |
-| Elench drafts list (`lib/stores/elench-drafts/store.ts`) | a 60-second interval while the surface is open | 4 | #7006 |
 
 `useEventStream` has no caller yet: this unit defines it, and #6818 moves the job log onto it.

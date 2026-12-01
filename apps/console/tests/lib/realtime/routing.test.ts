@@ -106,7 +106,7 @@ describe("keysFor — the arms of jobs' owner_all policy, each inside the row's 
 	});
 
 	it("every topic without a producer routes nowhere until its lane writes its arms", () => {
-		const routed = new Set(["jobs", "environments", "addons", "support", "alerts", "usage", "billing", "clusters", "projects", "organization", "runners", "fleet", "members", "access", "connectors", "classification", "activity"]);
+		const routed = new Set(["jobs", "environments", "addons", "support", "alerts", "usage", "billing", "clusters", "projects", "organization", "runners", "fleet", "members", "access", "connectors", "classification", "activity", "turns", "drafts"]);
 		for (const t of TOPICS.filter((x) => !routed.has(x))) {
 			expect(keysFor({ ...jobs(), t })).toEqual([]);
 		}
@@ -553,3 +553,78 @@ describe("keysFor — connectors, the two arms of scoped_all", () => {
 	});
 });
 
+describe("keysFor — the Elench topics: the viewer's own turns and drafts (#7005, #7006)", () => {
+	const OTHER_ORG = "55555555-5555-4555-8555-555555555555";
+	const TEAMMATE = "66666666-6666-4666-8666-666666666666";
+	const THREAD = "77777777-7777-4777-8777-777777777777";
+	const ALL_CAPS = { platformView: true, manageSupport: true, viewAlerts: true, memberView: true, viewActivity: true };
+
+	/** Whether a stream of `userId` on `orgId` (holding every capability) hears the notice. */
+	const hears = (notice: ChangeNotice, userId: string, orgId: string) => {
+		const held = subscriptionKeys({ userId, orgId }, ALL_CAPS);
+		return keysFor(notice).some((r) => held.includes(r.key));
+	};
+
+	/** A turns notice as the agent_turn_claims trigger sends it: the thread, the owner, no org. */
+	const turn = (over: Partial<ChangeNotice> = {}): ChangeNotice => ({
+		kind: "change",
+		t: "turns",
+		id: THREAD,
+		o: null,
+		u: USER,
+		p: null,
+		...over,
+	});
+
+	/** A drafts notice as the elench_drafts trigger sends it: no id, the org, the owner, the project. */
+	const draft = (over: Partial<ChangeNotice> = {}): ChangeNotice => ({
+		kind: "change",
+		t: "drafts",
+		id: null,
+		o: ORG,
+		u: USER,
+		p: PROJECT,
+		...over,
+	});
+
+	it("a turn routes to own:<owner>, unfiltered: the owner hears it on every org's stream (owner_only, no org arm)", () => {
+		expect(keysFor(turn())).toEqual([{ key: `own:${USER}`, filterProject: null }]);
+		expect(hears(turn(), USER, ORG)).toBe(true);
+		expect(hears(turn(), USER, OTHER_ORG)).toBe(true);
+		expect(hears(turn(), USER, USER)).toBe(true);
+	});
+
+	it("a teammate never hears another person's turn, whatever they may do in the org", () => {
+		expect(hears(turn(), TEAMMATE, ORG)).toBe(false);
+	});
+
+	it("a turn with no owner routes nowhere", () => {
+		expect(keysFor(turn({ u: null }))).toEqual([]);
+	});
+
+	it("a draft routes to ou:<org>:<owner> alone, unfiltered (the policy is user AND org)", () => {
+		expect(keysFor(draft())).toEqual([{ key: `ou:${ORG}:${USER}`, filterProject: null }]);
+		expect(hears(draft(), USER, ORG)).toBe(true);
+	});
+
+	it("neither a teammate in the draft's org nor the owner's stream on another org hears a draft", () => {
+		expect(hears(draft(), TEAMMATE, ORG)).toBe(false);
+		expect(hears(draft(), USER, OTHER_ORG)).toBe(false);
+		expect(hears(draft(), USER, USER)).toBe(false);
+	});
+
+	it("a personal-scope draft (org == owner) reaches that person's personal stream only", () => {
+		const personal = draft({ o: USER, p: null });
+		expect(hears(personal, USER, USER)).toBe(true);
+		expect(hears(personal, USER, ORG)).toBe(false);
+	});
+
+	it("a draft missing its org or its owner routes nowhere", () => {
+		expect(keysFor(draft({ o: null }))).toEqual([]);
+		expect(keysFor(draft({ u: null }))).toEqual([]);
+	});
+
+	it("a draft's hint carries the topic alone (no row id is ever sent)", () => {
+		expect(hintOf(draft())).toEqual({ t: "drafts" });
+	});
+});
