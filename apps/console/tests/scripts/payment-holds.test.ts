@@ -538,7 +538,7 @@ describe("sendPaymentHoldNoticeEmail (Q3 copy, I8)", () => {
 		expect(html.refund_pending).toMatch(/both charges/);
 		expect(html.refund_pending).not.toMatch(/refunded in full/);
 		expect(html["released:refunded"]).toMatch(/refunded in full/);
-		expect(html["released:adopted"]).toMatch(/Create a team/);
+		expect(html["released:adopted"]).toMatch(/Create an organization/);
 		for (const text of Object.values(html)) {
 			expect(text).not.toMatch(/[$€£]\s?\d|\d+[.,]\d{2}\b|\bcard\b|charged twice|won't be charged/i);
 		}
