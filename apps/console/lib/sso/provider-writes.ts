@@ -44,6 +44,7 @@ import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
 import { getSsoPort } from "@/lib/enterprise";
+import { discoverOidcProvider } from "@/lib/sso/oidc-discovery";
 
 /** The refusal an organization without single sign-on is given, and the one with no port at all. */
 export const SSO_UPSELL = "Single Sign-On requires an Enterprise plan.";
@@ -158,8 +159,9 @@ function fromPort(refusal: PortRefusal): SsoWriteRefusal {
 
 /**
  * The parts of the authentication server the port repeats the checks of, read from the live
- * better-auth context: its trusted origins, the provider ids its other sign-in methods use, and its
- * own verification-value store.
+ * better-auth context: the provider ids its other sign-in methods use and its own verification-value
+ * store — plus OIDC discovery through this server's outbound guard (./oidc-discovery.ts), which
+ * reads the provider's own issuer and never widens the server's trusted origins (#8362).
  */
 async function writeContext(actor: Actor): Promise<SsoWriteContext> {
 	const ctx = await auth.$context;
@@ -170,7 +172,7 @@ async function writeContext(actor: Actor): Promise<SsoWriteContext> {
 	]);
 	return {
 		actorUserId: actor.userId,
-		isTrustedOrigin: (url: string) => ctx.isTrustedOrigin(url),
+		discoverOidc: discoverOidcProvider,
 		reservedProviderIds: [...reserved],
 		storeVerificationValue: async (value) => {
 			await ctx.internalAdapter.createVerificationValue(value);

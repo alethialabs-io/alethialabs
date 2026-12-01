@@ -8,7 +8,7 @@
 // port the authentication server's parts the port repeats the checks of, and it records each write.
 // The port's own checks and writes are ee/src/sso-ports/provider-writes.test.ts.
 
-import type { SsoPort, SsoWriteContext } from "@alethia/enterprise-api";
+import type { SsoOidcDiscovery, SsoPort, SsoWriteContext } from "@alethia/enterprise-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/authz/types";
 
@@ -26,7 +26,7 @@ const h = vi.hoisted(() => {
 	emit: vi.fn(),
 	record: vi.fn(),
 	createVerificationValue: vi.fn(async () => ({})),
-	isTrustedOrigin: vi.fn(() => true),
+	discoverOidcProvider: vi.fn(async (_issuer: string): Promise<SsoOidcDiscovery> => ({ ok: false, message: "not under test" })),
 	};
 });
 
@@ -35,13 +35,13 @@ vi.mock("@/lib/authz/team-membership", () => ({ activeMembershipRole: h.role }))
 vi.mock("@/lib/enterprise", () => ({ getSsoPort: () => h.port.current }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: h.emit }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: h.record }));
+vi.mock("@/lib/sso/oidc-discovery", () => ({ discoverOidcProvider: h.discoverOidcProvider }));
 vi.mock("@/lib/auth", () => ({
 	auth: {
 		$context: Promise.resolve({
 			options: { socialProviders: { github: {}, google: {} } },
 			socialProviders: [{ id: "github" }, { id: "gitlab" }],
 			trustedProviders: ["email-password"],
-			isTrustedOrigin: h.isTrustedOrigin,
 			internalAdapter: { createVerificationValue: h.createVerificationValue },
 		}),
 	},
@@ -166,8 +166,10 @@ describe("registering", () => {
 		const write: SsoWriteContext | undefined = ctx;
 		expect(write?.actorUserId).toBe(USER);
 		expect([...(write?.reservedProviderIds ?? [])].sort()).toEqual(["email-password", "github", "gitlab", "google"]);
-		write?.isTrustedOrigin("https://idp.example");
-		expect(h.isTrustedOrigin).toHaveBeenCalledWith("https://idp.example");
+		// Discovery is the server's own, through its outbound guard — never the auth server's trusted origins (#8362).
+		await write?.discoverOidc("https://idp.example");
+		expect(h.discoverOidcProvider).toHaveBeenCalledWith("https://idp.example");
+		expect(write).not.toHaveProperty("isTrustedOrigin");
 		const expiresAt = new Date();
 		await write?.storeVerificationValue({ identifier: "_x", value: "v", expiresAt });
 		expect(h.createVerificationValue).toHaveBeenCalledWith({ identifier: "_x", value: "v", expiresAt });

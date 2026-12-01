@@ -6,12 +6,12 @@
 // that answers the statements by their text, so what is asserted is the order of the decisions and
 // the values written, not a live Postgres (the console's integration suite covers the SQL itself).
 
-import type { SsoRegisterInput, SsoWriteContext } from "@alethia/enterprise-api";
-import { DiscoveryError, discoverOIDCConfig } from "@better-auth/sso";
+import type { SsoDiscoveredOidc, SsoOidcDiscovery, SsoRegisterInput, SsoWriteContext } from "@alethia/enterprise-api";
 import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX } from "../sso-provider-cap";
 import {
+  SSO_EDITED_CONCURRENTLY_MESSAGE,
   SSO_IDENTITY_LOCKED_MESSAGE,
   SSO_NO_FIELDS_MESSAGE,
   SSO_PRIVATE_KEY_JWT_MESSAGE,
@@ -22,17 +22,28 @@ import {
   type ProviderRow,
   type SsoWriteDb,
   deleteProvider,
-  discoveryRefusalMessage,
   registerProvider,
   resolveUpdate,
   settingsRefusal,
   updateProvider,
 } from "./provider-writes";
 
-vi.mock("@better-auth/sso", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@better-auth/sso")>();
-  return { ...actual, discoverOIDCConfig: vi.fn() };
-});
+/** The core's discovery, stood in for: the network and its guard are the console's tests (#8362). */
+const discoverOidc = vi.fn<(issuer: string) => Promise<SsoOidcDiscovery>>();
+
+/** A discovered configuration for `issuer`. */
+function discovered(issuer: string, patch: Partial<SsoDiscoveredOidc> = {}): SsoDiscoveredOidc {
+  return {
+    issuer,
+    discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+    authorizationEndpoint: `${issuer}/authorize`,
+    tokenEndpoint: `${issuer}/token`,
+    jwksEndpoint: `${issuer}/jwks`,
+    userInfoEndpoint: `${issuer}/userinfo`,
+    tokenEndpointAuthentication: "client_secret_basic",
+    ...patch,
+  };
+}
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OTHER_ORG = "33333333-3333-4333-8333-333333333333";
@@ -104,6 +115,8 @@ function fakeDb(state: FakeState): { db: SsoWriteDb; statements: string[]; trans
       }
       if (text.startsWith("select 1 from account")) return state.linked ? [{ "?column?": 1 }] : [];
       if (text.startsWith("select") && text.includes("for update")) return state.row ? [state.row] : [];
+      // The pre-read of an edit that moves the issuer, outside the transaction.
+      if (text.startsWith("select") && text.includes("from sso_provider where provider_id")) return state.row ? [state.row] : [];
       if (text.startsWith("update sso_provider")) return state.row ? [{ ...state.row, domain_verified: false }] : [];
       if (text.startsWith("delete from")) return [];
       throw new Error(`unexpected statement: ${text}`);
@@ -124,7 +137,7 @@ function context(overrides: Partial<SsoWriteContext> = {}) {
   const storeVerificationValue = vi.fn(async (_value: { identifier: string; value: string; expiresAt: Date }) => undefined);
   const ctx: SsoWriteContext = {
     actorUserId: USER,
-    isTrustedOrigin: () => true,
+    discoverOidc,
     reservedProviderIds: ["github"],
     storeVerificationValue,
     ...overrides,
@@ -160,7 +173,7 @@ function emptyState(): FakeState {
 }
 
 beforeEach(() => {
-  vi.mocked(discoverOIDCConfig).mockReset();
+  discoverOidc.mockReset();
 });
 
 describe("registering a provider", () => {
@@ -204,24 +217,13 @@ describe("registering a provider", () => {
     expect(statements[lock]).toContain(`sso_provider:${ORG}`);
   });
 
-  it("writes an OIDC provider from the discovery document, through the server's trusted-origin check", async () => {
-    vi.mocked(discoverOIDCConfig).mockResolvedValue({
-      issuer: "https://idp.acme.test",
-      discoveryEndpoint: "https://idp.acme.test/.well-known/openid-configuration",
-      authorizationEndpoint: "https://idp.acme.test/authorize",
-      tokenEndpoint: "https://idp.acme.test/token",
-      jwksEndpoint: "https://idp.acme.test/jwks",
-      userInfoEndpoint: "https://idp.acme.test/userinfo",
-      tokenEndpointAuthentication: "client_secret_basic",
-    });
-    const isTrustedOrigin = vi.fn(() => true);
+  it("writes an OIDC provider from the caller's discovery of exactly the issuer registered", async () => {
+    discoverOidc.mockResolvedValue({ ok: true, config: discovered("https://idp.acme.test") });
     const { db, statements } = fakeDb(emptyState());
-    const result = await registerProvider(db, OIDC, context({ isTrustedOrigin }).ctx, "alethia-sso");
+    const result = await registerProvider(db, OIDC, context().ctx, "alethia-sso");
     expect(result.ok).toBe(true);
-    const call = vi.mocked(discoverOIDCConfig).mock.calls[0]?.[0];
-    expect(call?.issuer).toBe("https://idp.acme.test");
-    call?.isTrustedOrigin("https://idp.acme.test/x");
-    expect(isTrustedOrigin).toHaveBeenCalledWith("https://idp.acme.test/x");
+    expect(discoverOidc).toHaveBeenCalledTimes(1);
+    expect(discoverOidc).toHaveBeenCalledWith("https://idp.acme.test");
     const insert = statements.find((s) => s.startsWith("insert into sso_provider")) ?? "";
     expect(insert).toContain('"tokenEndpoint":"https://idp.acme.test/token"');
     expect(insert).toContain('"pkce":true');
@@ -229,13 +231,9 @@ describe("registering a provider", () => {
   });
 
   it("refuses an IdP whose discovery settles on private_key_jwt, which this server has no key for", async () => {
-    vi.mocked(discoverOIDCConfig).mockResolvedValue({
-      issuer: "https://idp.acme.test",
-      discoveryEndpoint: "https://idp.acme.test/.well-known/openid-configuration",
-      authorizationEndpoint: "https://idp.acme.test/authorize",
-      tokenEndpoint: "https://idp.acme.test/token",
-      jwksEndpoint: "https://idp.acme.test/jwks",
-      tokenEndpointAuthentication: "private_key_jwt",
+    discoverOidc.mockResolvedValue({
+      ok: true,
+      config: discovered("https://idp.acme.test", { tokenEndpointAuthentication: "private_key_jwt" }),
     });
     const { db, statements } = fakeDb(emptyState());
     const result = await registerProvider(db, OIDC, context().ctx, "alethia-sso");
@@ -243,24 +241,28 @@ describe("registering a provider", () => {
     expect(statements).toEqual([]);
   });
 
-  it("answers a discovery failure with the plugin's sentence and writes nothing", async () => {
-    vi.mocked(discoverOIDCConfig).mockRejectedValue(
-      new DiscoveryError("discovery_untrusted_origin", "not trusted", { url: "x" }),
-    );
+  it("answers a discovery refusal with the caller's sentence and writes nothing", async () => {
+    discoverOidc.mockResolvedValue({ ok: false, message: "OIDC discovery timed out" });
     const { db, statements } = fakeDb(emptyState());
     const result = await registerProvider(db, OIDC, context().ctx, "alethia-sso");
     expect(result).toEqual({
       ok: false,
-      refusal: { reason: "invalid", capability: "sso", message: "Untrusted OIDC discovery URL: not trusted" },
+      refusal: { reason: "invalid", capability: "sso", message: "OIDC discovery timed out" },
     });
     expect(statements).toEqual([]);
   });
 
   it("lets a failure that is not a discovery refusal propagate", async () => {
     const raised = new Error("boom");
-    vi.mocked(discoverOIDCConfig).mockRejectedValue(raised);
+    discoverOidc.mockRejectedValue(raised);
     const { db } = fakeDb(emptyState());
     await expect(registerProvider(db, OIDC, context().ctx, "alethia-sso")).rejects.toBe(raised);
+  });
+
+  it("never discovers for a SAML provider", async () => {
+    const { db } = fakeDb(emptyState());
+    await registerProvider(db, SAML, context().ctx, "alethia-sso");
+    expect(discoverOidc).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -349,23 +351,8 @@ describe("a configuration's own rules", () => {
       "p",
     );
     expect(result).toMatchObject({ ok: false, refusal: { reason: "invalid" } });
-    expect(discoverOIDCConfig).not.toHaveBeenCalled();
+    expect(discoverOidc).not.toHaveBeenCalled();
     expect(statements).toEqual([]);
-  });
-
-  it.each([
-    ["discovery_timeout", "OIDC discovery timed out: m"],
-    ["discovery_not_found", "OIDC discovery endpoint not found. The issuer may not support OIDC discovery, or the URL is incorrect. m"],
-    ["discovery_invalid_url", "Invalid OIDC endpoint URL: m"],
-    ["discovery_invalid_json", "OIDC discovery returned invalid data: m"],
-    ["discovery_incomplete", "OIDC discovery document is missing required fields: m"],
-    ["issuer_mismatch", "OIDC issuer mismatch: m"],
-    ["unsupported_token_auth_method", "Incompatible OIDC provider: m"],
-    ["discovery_unexpected_error", "OIDC discovery failed: m"],
-    ["discovery_private_host", "m"],
-    ["oidc_endpoint_redirect", "m"],
-  ] as const)("words a %s discovery failure as the plugin does", (code, message) => {
-    expect(discoveryRefusalMessage(new DiscoveryError(code, "m"))).toBe(message);
   });
 });
 
@@ -441,8 +428,51 @@ describe("editing a provider", () => {
     ["the issuer", { issuer: "https://other.acme.test" }],
     ["the OIDC client id", { oidc: { clientId: "client-2" } }],
   ])("counts a change of %s as a change of identity", (_label, edit) => {
-    const resolved = resolveUpdate(typed(oidcRow()), { providerId: "acme", organizationId: ORG, ...edit });
+    const resolved = resolveUpdate(
+      typed(oidcRow()),
+      { providerId: "acme", organizationId: ORG, ...edit },
+      discovered("https://other.acme.test"),
+    );
     expect("identityChanged" in resolved && resolved.identityChanged).toBe(true);
+  });
+
+  it("moves an OIDC provider to another issuer's endpoints, keeping its client", () => {
+    const resolved = resolveUpdate(
+      typed(oidcRow()),
+      { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" },
+      discovered("https://other.acme.test"),
+    );
+    expect("columns" in resolved && JSON.parse(resolved.columns.oidcConfig ?? "{}")).toMatchObject({
+      issuer: "https://other.acme.test",
+      discoveryEndpoint: "https://other.acme.test/.well-known/openid-configuration",
+      tokenEndpoint: "https://other.acme.test/token",
+      jwksEndpoint: "https://other.acme.test/jwks",
+      clientId: "client-1",
+      clientSecret: "OLD",
+    });
+  });
+
+  it("refuses to move an OIDC provider to an issuer nobody discovered", () => {
+    expect(
+      resolveUpdate(typed(oidcRow()), { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" }),
+    ).toEqual({ reason: "conflict", capability: "sso", message: SSO_EDITED_CONCURRENTLY_MESSAGE });
+    expect(
+      resolveUpdate(
+        typed(oidcRow()),
+        { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" },
+        discovered("https://third.acme.test"),
+      ),
+    ).toMatchObject({ reason: "conflict" });
+  });
+
+  it("refuses to move an OIDC provider to an issuer that settles on private_key_jwt", () => {
+    expect(
+      resolveUpdate(
+        typed(oidcRow()),
+        { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" },
+        discovered("https://other.acme.test", { tokenEndpointAuthentication: "private_key_jwt" }),
+      ),
+    ).toMatchObject({ reason: "invalid", message: SSO_PRIVATE_KEY_JWT_MESSAGE });
   });
 
   it.each([
@@ -507,7 +537,7 @@ describe("editing a provider", () => {
 
   it("writes the merged columns inside one locked transaction", async () => {
     const { db, statements, transactions } = fakeDb({ ...emptyState(), row: samlRow() });
-    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "new.test" });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "new.test" }, context().ctx);
     expect(result).toMatchObject({ ok: true, value: { id: ROW_ID, type: "saml", organizationId: ORG } });
     expect(transactions()).toBe(1);
     expect(statements[0]).toContain("for update");
@@ -519,14 +549,14 @@ describe("editing a provider", () => {
 
   it("refuses an identity change while an account signs in through the provider, and writes nothing", async () => {
     const { db, statements } = fakeDb({ ...emptyState(), row: oidcRow(), linked: true });
-    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } }, context().ctx);
     expect(result).toEqual({ ok: false, refusal: { reason: "conflict", capability: "sso", message: SSO_IDENTITY_LOCKED_MESSAGE } });
     expect(statements.some((s) => s.startsWith("update"))).toBe(false);
   });
 
   it("allows the same identity change once no account is linked", async () => {
     const { db } = fakeDb({ ...emptyState(), row: oidcRow() });
-    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } }, context().ctx);
     expect(result.ok).toBe(true);
   });
 
@@ -535,14 +565,51 @@ describe("editing a provider", () => {
     ["another organization's row", { ...samlRow(), organization_id: OTHER_ORG }],
   ])("answers not-found for %s", async (_label, row) => {
     const { db, statements } = fakeDb({ ...emptyState(), row });
-    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "x.test" });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "x.test" }, context().ctx);
     expect(result).toMatchObject({ ok: false, refusal: { reason: "not-found" } });
     expect(statements.some((s) => s.startsWith("update"))).toBe(false);
   });
 
+  it("discovers the new issuer outside the lock before moving an OIDC provider to it", async () => {
+    discoverOidc.mockResolvedValue({ ok: true, config: discovered("https://other.acme.test") });
+    const { db, statements } = fakeDb({ ...emptyState(), row: oidcRow() });
+    const result = await updateProvider(
+      db,
+      { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" },
+      context().ctx,
+    );
+    expect(result.ok).toBe(true);
+    expect(discoverOidc).toHaveBeenCalledWith("https://other.acme.test");
+    expect(statements[0]).not.toContain("for update");
+    const update = statements.find((s) => s.startsWith("update sso_provider")) ?? "";
+    expect(update).toContain("https://other.acme.test/token");
+  });
+
+  it("refuses a move to an issuer whose discovery fails, and writes nothing", async () => {
+    discoverOidc.mockResolvedValue({ ok: false, message: "OIDC issuer mismatch: nope" });
+    const { db, statements, transactions } = fakeDb({ ...emptyState(), row: oidcRow() });
+    const result = await updateProvider(
+      db,
+      { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" },
+      context().ctx,
+    );
+    expect(result).toEqual({ ok: false, refusal: { reason: "invalid", capability: "sso", message: "OIDC issuer mismatch: nope" } });
+    expect(transactions()).toBe(0);
+    expect(statements.some((s) => s.startsWith("update"))).toBe(false);
+  });
+
+  it.each([
+    ["a SAML provider", samlRow()],
+    ["an OIDC provider whose issuer stays", { ...oidcRow(), issuer: "https://other.acme.test" }],
+  ])("does not discover for %s", async (_label, row) => {
+    const { db } = fakeDb({ ...emptyState(), row });
+    await updateProvider(db, { providerId: "acme", organizationId: ORG, issuer: "https://other.acme.test" }, context().ctx);
+    expect(discoverOidc).not.toHaveBeenCalled();
+  });
+
   it("answers an invalid edit inside the transaction without writing", async () => {
     const { db, statements } = fakeDb({ ...emptyState(), row: samlRow() });
-    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG }, context().ctx);
     expect(result).toMatchObject({ ok: false, refusal: { reason: "invalid", message: SSO_NO_FIELDS_MESSAGE } });
     expect(statements.some((s) => s.startsWith("update"))).toBe(false);
   });
