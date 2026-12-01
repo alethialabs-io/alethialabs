@@ -13,6 +13,8 @@
 //   ?stage     → stageChanges. The change lands in the staged-changes tray for the environment's
 //                normal review-and-apply path instead of going live.
 //   (neither)  → updateProjectDesign. Applied directly to the environment's live component tables.
+//                Refused with a 409 `git_managed` when the project is managed in git (decision M18):
+//                there only the sync writes the components, and dry runs and staging stay open.
 //
 // The body is validated by `projectFormSchema` — the CONSOLE FORM's own validator, including its
 // cross-field refinements (the node min/max/desired ordering, the VPC rule). So a document the form
@@ -34,6 +36,8 @@ import {
 	resolveCliWriteEnvironment,
 } from "@/lib/cli/resolve-project";
 import { cliEnvironmentError, cliJson } from "@/lib/cli/respond";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError, gitManagedRefusalBody } from "@/lib/management-mode/refusal";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 import { cliDesignApplyResponse } from "@/lib/validations/cli-contract";
 
@@ -106,6 +110,9 @@ export async function POST(
 			});
 		}
 
+		// Applying writes the component tables, which a git-managed project refuses to anyone but its
+		// sync (decision M18); `?dry_run` and `?stage` above write none and stay open in either mode.
+		await guardComponentWrite(actor, project.id, "edit");
 		await runWithActor(actor, () =>
 			updateProjectDesign(project.id, target.id, parsed.data),
 		);
@@ -115,6 +122,10 @@ export async function POST(
 			changes: [],
 		});
 	} catch (err: unknown) {
+		// A git-managed project: the design is its repository's file, so the next step is a pull request.
+		if (err instanceof GitManagedWriteRefusedError) {
+			return NextResponse.json(gitManagedRefusalBody(err), { status: 409 });
+		}
 		// A credential in a component's provider_config (#5565) is the caller's input, not a server
 		// fault: a 400 with the refusal, which names the component and key and never the value.
 		if (err instanceof CredentialKnobRefusedError) {
