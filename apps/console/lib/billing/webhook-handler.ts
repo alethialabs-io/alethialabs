@@ -57,6 +57,11 @@ import "@/lib/billing/factura/register";
 import { markRefundedInvoice, recordInvoiceFacts } from "@/lib/billing/invoice-facts";
 import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { mirrorPaidInvoice, setInvoiceStatus } from "@/lib/billing/invoices";
+import {
+	type CheckoutCountryDeps,
+	liveCheckoutCountryDeps,
+	refuseMismatchedCheckout,
+} from "@/lib/billing/checkout-country";
 import { attemptBackupPayment } from "@/lib/billing/payment-methods";
 import { HOLD_REFUND_METADATA_KEY } from "@/lib/billing/payment-holds/observe";
 import { nudgeHold } from "@/lib/billing/payment-holds/store";
@@ -97,6 +102,8 @@ export interface HandleEventOptions {
 	 * `emitSetupBillingHint` unless a test injects one.
 	 */
 	setupHint?: (subscriptionId: string) => void;
+	/** The checkout-country check's reads and writes; the live ones unless a test injects them. */
+	checkoutCountry?: CheckoutCountryDeps;
 }
 
 /** What a dispatch did that its caller acts on after responding. */
@@ -418,10 +425,19 @@ export async function handleStripeEvent(
 			);
 			break;
 		case "checkout.session.completed": {
-			// First purchase: pull the full subscription, then apply.
+			// First purchase: pull the full subscription, then apply — unless the buyer entered a billing
+			// country other than the declared one, which is refused and cancelled, never granted
+			// (lib/billing/checkout-country.ts).
 			const session = event.data.object;
 			if (typeof session.subscription === "string") {
-				await syncFresh(await getStripe().subscriptions.retrieve(session.subscription));
+				const orgId = session.metadata?.organization_id;
+				const refused =
+					Boolean(orgId) &&
+					(await refuseMismatchedCheckout(
+						{ session, orgId: orgId ?? "", subscriptionId: session.subscription },
+						opts.checkoutCountry ?? liveCheckoutCountryDeps(getStripe()),
+					));
+				if (!refused) await syncFresh(await getStripe().subscriptions.retrieve(session.subscription));
 			}
 			break;
 		}
