@@ -478,6 +478,46 @@
 					"memory_gb": 28,
 					"family": "gpu",
 					"cost": "~$384/mo"
+				},
+				{
+					"value": "Standard_D2s_v7",
+					"label": "D2s v7",
+					"vcpu": 2,
+					"memory_gb": 8,
+					"family": "general",
+					"cost": "~$96/mo"
+				},
+				{
+					"value": "Standard_D4s_v7",
+					"label": "D4s v7",
+					"vcpu": 4,
+					"memory_gb": 16,
+					"family": "general",
+					"cost": "~$193/mo"
+				},
+				{
+					"value": "Standard_D2ds_v7",
+					"label": "D2ds v7 (Local SSD)",
+					"vcpu": 2,
+					"memory_gb": 8,
+					"family": "general",
+					"cost": "~$119/mo"
+				},
+				{
+					"value": "Standard_E2s_v7",
+					"label": "E2s v7 (Memory)",
+					"vcpu": 2,
+					"memory_gb": 16,
+					"family": "memory",
+					"cost": "~$127/mo"
+				},
+				{
+					"value": "Standard_E4s_v7",
+					"label": "E4s v7 (Memory)",
+					"vcpu": 4,
+					"memory_gb": 32,
+					"family": "memory",
+					"cost": "~$253/mo"
 				}
 			]
 		},
@@ -1973,6 +2013,41 @@
 					"vcpu": 4,
 					"memoryGb": 28,
 					"cost": "~$384/mo"
+				},
+				{
+					"value": "Standard_D2s_v7",
+					"label": "D2s v7",
+					"vcpu": 2,
+					"memoryGb": 8,
+					"cost": "~$96/mo"
+				},
+				{
+					"value": "Standard_D4s_v7",
+					"label": "D4s v7",
+					"vcpu": 4,
+					"memoryGb": 16,
+					"cost": "~$193/mo"
+				},
+				{
+					"value": "Standard_D2ds_v7",
+					"label": "D2ds v7 (Local SSD)",
+					"vcpu": 2,
+					"memoryGb": 8,
+					"cost": "~$119/mo"
+				},
+				{
+					"value": "Standard_E2s_v7",
+					"label": "E2s v7 (Memory)",
+					"vcpu": 2,
+					"memoryGb": 16,
+					"cost": "~$127/mo"
+				},
+				{
+					"value": "Standard_E4s_v7",
+					"label": "E4s v7 (Memory)",
+					"vcpu": 4,
+					"memoryGb": 32,
+					"cost": "~$253/mo"
 				}
 			],
 			"hetzner": [
@@ -2230,7 +2305,11 @@
 					"Standard_D4as_v5": "m5a.xlarge",
 					"Standard_F2s_v2": "c5.large",
 					"Standard_E2s_v5": "r5.large",
-					"Standard_NC4as_T4_v3": "g4dn.xlarge"
+					"Standard_NC4as_T4_v3": "g4dn.xlarge",
+					"Standard_D2s_v7": "t3.large",
+					"Standard_D4s_v7": "t3.xlarge",
+					"Standard_D2ds_v7": "t3.large",
+					"Standard_E2s_v7": "r5.large"
 				},
 				"gcp": {
 					"Standard_D2s_v5": "e2-standard-2",
@@ -2240,7 +2319,11 @@
 					"Standard_D4as_v5": "n2-standard-4",
 					"Standard_F2s_v2": "c2-standard-4",
 					"Standard_E2s_v5": "n2-highmem-2",
-					"Standard_NC4as_T4_v3": "a2-highgpu-1g"
+					"Standard_NC4as_T4_v3": "a2-highgpu-1g",
+					"Standard_D2s_v7": "e2-standard-2",
+					"Standard_D4s_v7": "e2-standard-4",
+					"Standard_D2ds_v7": "e2-standard-2",
+					"Standard_E2s_v7": "n2-highmem-2"
 				},
 				"hetzner": {
 					"Standard_D2s_v5": "cax11",
@@ -2250,7 +2333,11 @@
 					"Standard_D4as_v5": "cax21",
 					"Standard_F2s_v2": "cax11",
 					"Standard_E2s_v5": "cax11",
-					"Standard_NC4as_T4_v3": "cax11"
+					"Standard_NC4as_T4_v3": "cax11",
+					"Standard_D2s_v7": "cax11",
+					"Standard_D4s_v7": "cax21",
+					"Standard_D2ds_v7": "cax11",
+					"Standard_E2s_v7": "cax11"
 				},
 				"alibaba": {
 					"Standard_D2s_v5": "ecs.g6.large",
@@ -2260,7 +2347,11 @@
 					"Standard_D4as_v5": "ecs.g6.xlarge",
 					"Standard_F2s_v2": "ecs.c6.large",
 					"Standard_E2s_v5": "ecs.r6.large",
-					"Standard_NC4as_T4_v3": "ecs.g6.2xlarge"
+					"Standard_NC4as_T4_v3": "ecs.g6.2xlarge",
+					"Standard_D2s_v7": "ecs.g6.large",
+					"Standard_D4s_v7": "ecs.g6.xlarge",
+					"Standard_D2ds_v7": "ecs.g6.large",
+					"Standard_E2s_v7": "ecs.r6.large"
 				}
 			},
 			"hetzner": {
