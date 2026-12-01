@@ -59,6 +59,15 @@ const (
 	orgFieldKeyGrant         = "grant"
 	orgFieldKeyProvider      = "provider"
 	orgFieldKeyRename        = "rename"
+	orgFieldKeyProviderID    = "provider-id"
+	orgFieldKeyProtocol      = "protocol"
+	orgFieldKeyDomain        = "domain"
+	orgFieldKeyIssuer        = "issuer"
+	orgFieldKeyClientID      = "client-id"
+	orgFieldKeyClientSecret  = "client-secret"
+	orgFieldKeyEntryPoint    = "entry-point"
+	orgFieldKeyCert          = "cert"
+	orgFieldKeyIdpEntityID   = "idp-entity-id"
 )
 
 // Docs pages, relative to the repository root.
@@ -282,6 +291,152 @@ var orgFields = []orgField{
 		Key:         orgFieldKeyProvider,
 		Title:       "Provider",
 		Description: "Which configured provider to show; name it by its email domain",
+		Arg:         "[id]",
+		Selector:    "domain",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyProviderID,
+		Title:       "Provider id",
+		Description: "A short lowercase slug for the provider, used in sign-in URLs and in the DNS record that verifies its domain",
+		Arg:         "[provider_id]",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyProtocol,
+		Title:       "Protocol",
+		Description: "Which standard the identity provider speaks: oidc or saml",
+		Flag:        "type",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyDomain,
+		Title:       "Domain",
+		Description: "The email domain the provider signs people in for",
+		Flag:        "domain",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyIssuer,
+		Title:       "Issuer",
+		Description: "The issuer URL; for OIDC, where its discovery document is read",
+		Flag:        "issuer",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyClientID,
+		Title:       "Client ID",
+		Description: "OIDC: the client id of the application registered at the identity provider",
+		Flag:        "client-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyClientSecret,
+		Title:       "Client secret",
+		Description: "OIDC: the application's client secret; pipe it in with --client-secret-stdin",
+		Flag:        "client-secret",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyEntryPoint,
+		Title:       "Sign-on URL",
+		Description: "SAML: the identity provider's single sign-on URL",
+		Flag:        "entry-point",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyCert,
+		Title:       "Signing certificate",
+		Description: "SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file",
+		Flag:        "cert-file",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyIdpEntityID,
+		Title:       "IdP entity ID",
+		Description: "SAML: the identity provider's entity id; the issuer when left out",
+		Flag:        "idp-entity-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyProvider,
+		Title:       "Provider",
+		Description: "Which configured provider to change; name it by its email domain",
+		Arg:         "[id]",
+		Selector:    "domain",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyDomain,
+		Title:       "Domain",
+		Description: "The email domain the provider serves from now on; it must be verified again",
+		Flag:        "new-domain",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyIssuer,
+		Title:       "Issuer",
+		Description: "The issuer URL; changing it is refused while anyone signs in through the provider",
+		Flag:        "issuer",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyClientID,
+		Title:       "Client ID",
+		Description: "OIDC: the client id of the application registered at the identity provider",
+		Flag:        "client-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyClientSecret,
+		Title:       "Client secret",
+		Description: "OIDC: the application's client secret; pipe it in with --client-secret-stdin",
+		Flag:        "client-secret",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyEntryPoint,
+		Title:       "Sign-on URL",
+		Description: "SAML: the identity provider's single sign-on URL",
+		Flag:        "entry-point",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyCert,
+		Title:       "Signing certificate",
+		Description: "SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file",
+		Flag:        "cert-file",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyIdpEntityID,
+		Title:       "IdP entity ID",
+		Description: "SAML: the identity provider's entity id; the issuer when left out",
+		Flag:        "idp-entity-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso delete",
+		Key:         orgFieldKeyProvider,
+		Title:       "Provider",
+		Description: "Which configured provider to remove; name it by its email domain",
 		Arg:         "[id]",
 		Selector:    "domain",
 		Page:        docsAccessPage,
