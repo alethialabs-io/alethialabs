@@ -24,6 +24,10 @@
 #   env:timer   reap the box automatically once idle   [off|status]
 #   env:box     create or restore the box   [--fresh = ignore snapshots]
 #   env:allow-ip  put this machine's public IP on the box's SSH allowlist (firewall only)
+#   env:set     put provider TEST keys into THIS branch's env (your own env only; test keys only)
+#               --profile <creds profile> [--keys NAME[=PROFILE_VAR],…]  secrets, via stdin
+#               [--set NAME=VALUE]… (non-secret)  [--unset NAME]…  [--dry-run]  [--no-restart]
+#               see scripts/lib/env-set.sh for what it refuses
 #
 # Every command also takes:
 #   -h, --help    print this and exit 0. Nothing remote runs: no IP lookup, no tofu, no ssh.
@@ -33,7 +37,8 @@
 #
 # What runs, in order: the arguments are parsed (a bad one stops here, with nothing remote run);
 # then — for a command that SSHes to the box (up push down status verify logs open ssh check test
-# runner) and only if the box is up — this machine's public IP is looked up and, if the box's
+# runner, and set once its values have passed their checks; never set --dry-run) and only if the
+# box is up — this machine's public IP is looked up and, if the box's
 # firewall does not admit it, a plan targeted at hcloud_firewall.sandbox is applied — after
 # rewriting the /32 in infra/sandbox/terraform.tfvars (backup kept) only if tfvars does not already
 # admit the IP. It says which, first.
@@ -78,6 +83,11 @@ esac
 # test. scripts/lib/env-suite-reap-test.sh drives these functions with a stubbed ssh_box.
 # shellcheck source=scripts/lib/env-suite-reap.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/env-suite-reap.sh"
+
+# `env:set` — provider test keys into one env's box-side .env, values over ssh stdin only. Its own
+# file so scripts/lib/env-set-test.sh can hold its refusals and its transport to account.
+# shellcheck source=scripts/lib/env-set.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/env-set.sh"
 
 TF_DIR="$MAIN_CHECKOUT/infra/sandbox"
 SERVER_NAME="alethia-sandbox"
@@ -2820,6 +2830,7 @@ test)
   [ "$ENV_NARGS" -le 1 ] || usage_error "env:test takes at most one Playwright argument, e.g. --project=canvas (got: ${ENV_ARGS[*]})"
   ;;
 reap) reap_flags ${ENV_ARGS[@]+"${ENV_ARGS[@]}"} ;;
+set) env_set_flags ${ENV_ARGS[@]+"${ENV_ARGS[@]}"} ;;
 box)
   [ "$ENV_NARGS" = 0 ] || { [ "$ENV_NARGS" = 1 ] && [ "$ENV_ARG1" = --fresh ]; } ||
     usage_error "env:box takes [--fresh] (got: ${ENV_ARGS[*]})"
@@ -2864,4 +2875,7 @@ test) cmd_test "$@" ;;
 runner) cmd_runner ;;
 reap) cmd_reap "$@" ;;
 timer) cmd_timer "$@" ;;
+# Not in the allowlist list above: cmd_set refreshes it itself, AFTER resolving its creds profile
+# and checking every value, and not at all for --dry-run (which sends nothing).
+set) cmd_set "$@" ;;
 esac
