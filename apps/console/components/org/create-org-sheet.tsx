@@ -4,8 +4,8 @@
 
 // Create a paid Pro organization — a two-column purchase modal:
 //   • LEFT (persistent): the "What's included" checklist (PlanChecklist).
-//   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration → State 3 =
-//     the shared BillingCheckoutForm (Stripe's Payment Element, card only, under our own order
+//   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration, then the billing
+//     address (with a consumer's immediate-start box) → State 3 = the shared BillingCheckoutForm (Stripe's Payment Element, card only, under our own order
 //     summary). Then a fourth "invite" view after
 //     the org exists.
 //
@@ -41,6 +41,7 @@ import {
 	useLayoutEffect,
 	useReducer,
 	useRef,
+	useState,
 	useSyncExternalStore,
 } from "react";
 import { type UseFormReturn, useWatch } from "react-hook-form";
@@ -62,6 +63,11 @@ import {
 	checkoutFieldOf,
 } from "@/components/billing/billing-checkout-form";
 import {
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
+import {
+	BillingAddressForm,
 	declaredPayerFacts,
 	PayerDeclarationForm,
 	type PayerDeclaration,
@@ -322,6 +328,10 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		inviteRole,
 	} = state;
 	const screen = screenOf(state);
+	// The declaration the gate accepted, waiting for the billing address (and a consumer's
+	// immediate-start box) before the intent opens — both ride WITH the intent. Null on the declaration
+	// form itself. Local, not the machine's: it never outlives the declare screen.
+	const [declared, setDeclared] = useState<PayerDeclaration | null>(null);
 	// A refusal is about the declaration that produced it; an edit to any declared fact drops it (F031).
 	const clearRefusal = useCallback(() => dispatch({ type: "refusal-set", message: null }), []);
 	/**
@@ -676,8 +686,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	}
 
 	/**
-	 * Step 2 → step 3. Asks the gate whether a sale under these declared facts is permitted, then
-	 * opens the subscription intent CARRYING them.
+	 * Step 2, the declaration. Asks the gate whether a sale under these declared facts is permitted,
+	 * then moves to the billing address — still before any intent.
 	 *
 	 * The verdict is asked for over a return value rather than inferred from a thrown intent,
 	 * because `createNewOrgSubscriptionIntent` refuses by throwing and the reason does not survive
@@ -704,17 +714,38 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				await checkoutPaddleNewOrg(next);
 				return;
 			}
+			setDeclared(next);
+		} catch {
+			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — try again." });
+		} finally {
+			dispatch({ type: "declare-ended" });
+		}
+	}
+
+	/**
+	 * Step 2 → step 3. The billing address the address step collected — and a consumer's immediate-start
+	 * request and acknowledgement — join the accepted declaration, and the subscription intent opens
+	 * CARRYING all of it: the server writes the address to the Stripe customer before the first invoice
+	 * is finalised (the фактура needs it, #8420) and refuses a consumer without the consent.
+	 */
+	async function handleAddress(
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) {
+		if (declaring || !declared) return;
+		const next: PayerDeclaration = { ...declared, billingAddress: address, immediateStart };
+		dispatch({ type: "declare-started" });
+		try {
 			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
 				priorSubscriptionId: subscriptionId ?? undefined,
 				customerId: customerId ?? undefined,
-				payer: {
-					capacity: next.capacity,
-					billingCountry: next.billingCountry,
-				},
+				payer: newOrgPayer(next),
+				...newOrgPurchaseDetails(next),
 			});
 			if (intent.kind === "resume") {
+				setDeclared(null);
 				await resumePaidPrior(intent.setup, next);
 				return;
 			}
@@ -722,6 +753,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				dispatch({ type: "refusal-set", message: intent.message });
 				return;
 			}
+			setDeclared(null);
 			dispatch({
 				type: "intent-opened",
 				intent: {
@@ -802,10 +834,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				priorSubscriptionId: subscriptionId ?? undefined,
 				customerId: customerId ?? undefined,
 				currency: next,
-				payer: {
-					capacity: declaration.capacity,
-					billingCountry: declaration.billingCountry,
-				},
+				payer: newOrgPayer(declaration),
+				...newOrgPurchaseDetails(declaration),
 			});
 			if (intent.kind === "resume") {
 				await resumePaidPrior(intent.setup, declaration);
@@ -1182,7 +1212,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							state={state}
 							dispatch={dispatch}
 							viewerId={viewerId}
-							ownerEmail={ownerEmail}
 							meta={meta}
 							proPrice={proPrice}
 							clearRefusal={clearRefusal}
@@ -1190,6 +1219,12 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							onContinue={() => void continueToCheckout()}
 							onFinishRecovered={(d) => void finishRecovered(d)}
 							onDeclare={(d) => void handleDeclare(d)}
+							declared={declared}
+							onAddress={(address, immediateStart) => void handleAddress(address, immediateStart)}
+							onAddressBack={() => {
+								clearRefusal();
+								setDeclared(null);
+							}}
 							onCloseKeepingSetup={closeKeepingPaidSetup}
 							onRetryWithNewSlug={() => void retryWithNewSlug()}
 							onRetrySetup={(record) => void runSetup(record)}
@@ -1240,7 +1275,6 @@ function PurchasePanel({
 	state,
 	dispatch,
 	viewerId,
-	ownerEmail,
 	meta,
 	proPrice,
 	clearRefusal,
@@ -1248,6 +1282,9 @@ function PurchasePanel({
 	onContinue,
 	onFinishRecovered,
 	onDeclare,
+	declared,
+	onAddress,
+	onAddressBack,
 	onCloseKeepingSetup,
 	onRetryWithNewSlug,
 	onRetrySetup,
@@ -1266,7 +1303,6 @@ function PurchasePanel({
 	state: CreateOrgState;
 	dispatch: (event: CreateOrgEvent) => void;
 	viewerId: string;
-	ownerEmail: string;
 	meta: ReturnType<typeof planMeta>;
 	proPrice: ReturnType<typeof useLivePlanPrice>;
 	clearRefusal: () => void;
@@ -1274,6 +1310,13 @@ function PurchasePanel({
 	onContinue: () => void;
 	onFinishRecovered: (declaration: PayerDeclaration) => void;
 	onDeclare: (declaration: PayerDeclaration) => void;
+	/** The declaration the gate accepted, awaiting the address step; null on the declaration form. */
+	declared: PayerDeclaration | null;
+	onAddress: (
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) => void;
+	onAddressBack: () => void;
 	onCloseKeepingSetup: () => void;
 	onRetryWithNewSlug: () => void;
 	onRetrySetup: (record: PendingPaidSetup) => void;
@@ -1321,6 +1364,26 @@ function PurchasePanel({
 				</div>
 			);
 		case "declare":
+			if (declared) {
+				return (
+					<div className="flex min-h-0 flex-1 flex-col gap-3">
+						{state.refusal && (
+							<p role="alert" className="shrink-0 text-ui-sm text-destructive">
+								{state.refusal}
+							</p>
+						)}
+						<BillingAddressForm
+							country={declared.billingCountry}
+							state={declared.billingState ?? null}
+							busy={state.declaring}
+							submitLabel="Continue to payment"
+							immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
+							onBack={onAddressBack}
+							onSubmit={onAddress}
+						/>
+					</div>
+				);
+			}
 			return (
 				<PayerDeclarationForm
 					busy={state.declaring}
@@ -1397,9 +1460,12 @@ function PurchasePanel({
 							meta={meta}
 							unitAmount={proPrice.unitAmount}
 							currency={state.currency}
-							ownerEmail={ownerEmail}
-							submitLabel="Create"
+							submitLabel={orderLabelFor(
+								immediateStartAskFor(state.declaration?.capacity, state.declaration?.billingCountry, "periodic"),
+								"Create",
+							)}
 							scrollable
+							prefilled={state.declaration?.billingAddress ?? null}
 							onPaid={onPaid}
 							beforeConfirm={beforeConfirm}
 						/>
@@ -1412,6 +1478,30 @@ function PurchasePanel({
 	}
 }
 
+
+/**
+ * The payer facts `createNewOrgSubscriptionIntent`'s gate judges, from a declaration. One reading, so
+ * the first intent and a currency switch cannot send different facts.
+ */
+function newOrgPayer(declaration: PayerDeclaration) {
+	return {
+		capacity: declaration.capacity,
+		billingCountry: declaration.billingCountry,
+		vatIdStatus: declaration.vatIdStatus ?? null,
+		billingState: declaration.billingState ?? null,
+	};
+}
+
+/**
+ * What rides with the intent besides the payer facts: the billing address the address step collected
+ * and a consumer's immediate-start request and acknowledgement — each only when there is one.
+ */
+function newOrgPurchaseDetails(declaration: PayerDeclaration) {
+	return {
+		...(declaration.billingAddress ? { billingAddress: declaration.billingAddress } : {}),
+		...(declaration.immediateStart ? { immediateStart: declaration.immediateStart } : {}),
+	};
+}
 
 // ── Create-specific views ──────────────────────────────────────────────────────
 

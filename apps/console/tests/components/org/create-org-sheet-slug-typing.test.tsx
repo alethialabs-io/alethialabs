@@ -75,9 +75,22 @@ vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: () => null,
 }));
 vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => null }));
-vi.mock("@/components/billing/payer-declaration-form", () => ({
+vi.mock("@/components/billing/payer-declaration-form", async () => {
+	const { useEffect } = await import("react");
+	return {
 	PayerDeclarationForm: () => null,
-}));
+	// The address step (with a consumer's immediate-start box) between the declaration and the
+	// intent: its stand-in submits a fixed address as soon as it is shown, so these tests keep
+	// walking declaration → intent. Its own fields are pinned in payer-declaration-form.test.tsx.
+	BillingAddressForm: ({ onSubmit }: { onSubmit: (address: unknown, consent: unknown) => void }) => {
+		useEffect(() => {
+			onSubmit({ name: "Acme GmbH", line1: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "DE" }, null);
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- submits once, when shown
+		}, []);
+		return null;
+	},
+	};
+});
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: () => ({ unitAmount: 0, label: "$0" }),
 }));

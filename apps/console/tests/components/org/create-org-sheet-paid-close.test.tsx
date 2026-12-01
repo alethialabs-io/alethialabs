@@ -98,7 +98,9 @@ vi.mock("next/navigation", () => ({
 // what the real component reports when the customer finishes it — in the real shapes, since those
 // shapes are what is written to storage and validated on the way back. The payer form's stand-in
 // also shows the refusal it is given, as the real one does.
-vi.mock("@/components/billing/payer-declaration-form", () => ({
+vi.mock("@/components/billing/payer-declaration-form", async () => {
+	const { useEffect } = await import("react");
+	return {
 	PayerDeclarationForm: ({
 		onDeclare,
 		refusal,
@@ -122,7 +124,18 @@ vi.mock("@/components/billing/payer-declaration-form", () => ({
 			{refusal && <p role="alert">{refusal}</p>}
 		</>
 	),
-}));
+	// The address step (with a consumer's immediate-start box) between the declaration and the
+	// intent: its stand-in submits a fixed address as soon as it is shown, so these tests keep
+	// walking declaration → intent. Its own fields are pinned in payer-declaration-form.test.tsx.
+	BillingAddressForm: ({ onSubmit }: { onSubmit: (address: unknown, consent: unknown) => void }) => {
+		useEffect(() => {
+			onSubmit({ name: "Acme GmbH", line1: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "DE" }, null);
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- submits once, when shown
+		}, []);
+		return null;
+	},
+	};
+});
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

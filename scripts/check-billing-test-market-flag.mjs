@@ -13,6 +13,12 @@
 // a LIVE console closed whatever the flag says — but a staging or preview console runs on a test
 // key, and that is exactly where an unreviewed open market would go unnoticed.
 //
+// WHAT THE FLAG STILL OPENS. A test-key console with `BILLING_PROVIDER=stripe` opens the Stripe
+// direct-sale cells WITHOUT the flag (`stripeTestModeSaleOpen` in eligibility.ts): only the cells a
+// live direct sale opens, so nothing a live deployment would refuse. The flag opens every OTHER cell —
+// a consumer outside the EU, a market the direct-sale rule closes — which is why it stays confined to
+// the release gate, and why this guard is unchanged by that waiver.
+//
 // THE RULE IS AN ALLOWLIST, NOT A LIST OF FORBIDDEN PLACES. The issue named deploy workflows,
 // `deploy/`, `infra/` and env assembly; listing those would leave every place nobody thought of
 // (a Dockerfile, docker-compose, a Helm chart, `next.config`, a new workflow) open. So the name may

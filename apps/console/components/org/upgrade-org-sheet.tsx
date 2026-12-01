@@ -44,6 +44,10 @@ import {
 	type CollectedBilling,
 } from "@/components/billing/billing-checkout-form";
 import {
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
+import {
 	BillingAddressForm,
 	declaredPayerFacts,
 	PayerDeclarationForm,
@@ -232,6 +236,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		if (!open || !declaration) return;
 		let active = true;
 		const billingAddress = declaration.billingAddress;
+		const immediateStart = declaration.immediateStart;
 		void (async () => {
 			const started = await startCheckout({ item: PRO_ITEM, ...(billingAddress ? { billingAddress } : {}) });
 			if (!active) return;
@@ -240,6 +245,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			const intent = await createSubscriptionIntent("pro", {
 				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
+				// A consumer's immediate-start request and acknowledgement, given on the address step.
+				...(immediateStart ? { immediateStart } : {}),
 			});
 			if (!active) return;
 			if ("error" in intent) {
@@ -316,13 +323,17 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 
 	/**
 	 * The billing address, collected after the gate said yes and before the intent: it rides WITH the
-	 * intent, so the customer carries it before the first invoice is finalised (#7324).
+	 * intent, so the customer carries it before the first invoice is finalised (#7324). So does a
+	 * consumer's immediate-start request and acknowledgement, asked on the same step.
 	 */
-	function handleAddress(address: NonNullable<PayerDeclaration["billingAddress"]>) {
+	function handleAddress(
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) {
 		if (!declared) return;
 		setClientSecret(null);
 		setError(null);
-		setDeclaration({ ...declared, billingAddress: address });
+		setDeclaration({ ...declared, billingAddress: address, immediateStart });
 		setView("pay");
 	}
 
@@ -485,6 +496,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 								state={declared.billingState ?? null}
 								busy={false}
 								submitLabel="Continue to payment"
+								immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 								onBack={() => {
 									setDeclared(null);
 									setView("declare");
@@ -529,8 +541,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 									meta={meta}
 									unitAmount={proPrice.unitAmount}
 									currency={currency}
-									ownerEmail={ownerEmail}
-									submitLabel="Upgrade"
+									submitLabel={orderLabelFor(
+										immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic"),
+										"Upgrade",
+									)}
 									scrollable
 									prefilled={declaration?.billingAddress ?? null}
 									collectTaxId={false}

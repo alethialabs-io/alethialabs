@@ -27,6 +27,16 @@ card, so nothing the waiver lets through is a sale. A live key with the flag set
 The flag is set in `.github/workflows/release-gate.yml` and nowhere else. It opens no cell
 and is not evidence for any of the four conditions below.
 
+## The Stripe-direct test deployment opens only the direct-sale cells
+
+A second, narrower waiver lets a branch env reach the card step with no flag
+(`stripeTestModeSaleOpen` in `eligibility.ts`): `STRIPE_SECRET_KEY` is a test key (`sk_test_…` or `rk_test_…`)
+**and** `BILLING_PROVIDER=stripe`. It opens only the Stripe direct-sale cells (`marketOpenFor("stripe", …)`),
+which are the cells a live direct sale opens once `STRIPE_CARD_CHECKOUT`, `NRA_ESHOP_NUMBER` and
+Stripe Tax are all set. A buyer the direct-sale rule refuses is refused here too. A live key never
+passes it. Like the flag, it opens no cell in `PAID_MARKETS` and is not evidence for any condition
+below.
+
 ## What a cell is
 
 One entry in `PAID_MARKETS` is a **country × payer capacity** pair, not a country:

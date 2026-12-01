@@ -27,6 +27,13 @@ vi.mock("@/app/server/actions/checkout", () => ({
 }));
 import { z } from "zod";
 
+/** What the stubbed declaration declares, and what the stubbed address step was asked. */
+const payerStub = vi.hoisted(() => {
+	const capacity = (): "organization" | "consumer" => "organization";
+	const asked = (): unknown => null;
+	return { capacity: capacity(), asked: asked() };
+});
+
 const isOrgSlugAvailable = vi.fn();
 const createIntent = vi.fn();
 const conversionStatus = vi.fn();
@@ -79,18 +86,46 @@ vi.mock("sonner", () => ({
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock("@/components/billing/payer-declaration-form", () => ({
+vi.mock("@/components/billing/payer-declaration-form", async () => {
+	const { useEffect } = await import("react");
+	return {
 	PayerDeclarationForm: ({ onDeclare }: { onDeclare: (d: unknown) => void }) => (
 		<button
 			type="button"
 			onClick={() =>
-				onDeclare({ capacity: "organization", billingCountry: "DE", authorityAttestation: "CTO" })
+				onDeclare({
+					capacity: payerStub.capacity,
+					billingCountry: "DE",
+					authorityAttestation: payerStub.capacity === "organization" ? "CTO" : null,
+				})
 			}
 		>
 			Declare payer
 		</button>
 	),
-}));
+	// The address step (with a consumer's immediate-start box) between the declaration and the
+	// intent: its stand-in submits a fixed address as soon as it is shown, so these tests keep
+	// walking declaration → intent. Its own fields are pinned in payer-declaration-form.test.tsx.
+	// Here it also records whether it was asked for the immediate-start box, and ticks it when asked.
+	BillingAddressForm: ({
+		onSubmit,
+		immediateStart,
+	}: {
+		onSubmit: (address: unknown, consent: unknown) => void;
+		immediateStart?: unknown;
+	}) => {
+		payerStub.asked = immediateStart ?? null;
+		useEffect(() => {
+			onSubmit(
+				{ name: "Acme GmbH", line1: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "DE" },
+				immediateStart ? { startNow: true, proportionalChargeAcknowledged: true } : null,
+			);
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- submits once, when shown
+		}, []);
+		return null;
+	},
+	};
+});
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -165,6 +200,8 @@ function storedDraftValues(): Record<string, unknown>[] {
 }
 
 beforeEach(() => {
+	payerStub.capacity = "organization";
+	payerStub.asked = null;
 	resetTestPage();
 	window.sessionStorage.clear();
 	vi.clearAllMocks();
@@ -183,6 +220,41 @@ beforeEach(() => {
 	// Held in flight: a paid setup's create never finishes unless a test says otherwise.
 	createOrg.mockReturnValue(new Promise(() => undefined));
 	startProTrial.mockResolvedValue(undefined);
+});
+
+describe("CreateOrgSheet — the address step before the intent (#8420, CRD art. 14(3))", () => {
+	it("an organization: the intent carries the billing address and the payer facts, and no consent", async () => {
+		const user = userEvent.setup();
+		await toDeclaration(user);
+		await user.click(screen.getByRole("button", { name: "Declare payer" }));
+		await screen.findByRole("button", { name: "Pay" });
+
+		expect(payerStub.asked).toBeNull();
+		const [, opts] = createIntent.mock.calls.at(-1) ?? [];
+		expect(opts).toMatchObject({
+			payer: { capacity: "organization", billingCountry: "DE" },
+			billingAddress: { name: "Acme GmbH", line1: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "DE" },
+		});
+		expect(opts).not.toHaveProperty("immediateStart");
+	});
+
+	it("a consumer: asked for the immediate-start box, and the intent carries the consent", async () => {
+		payerStub.capacity = "consumer";
+		const user = userEvent.setup();
+		await toDeclaration(user);
+		await user.click(screen.getByRole("button", { name: "Declare payer" }));
+		await screen.findByRole("button", { name: "Pay" });
+
+		expect(payerStub.asked).toEqual({ locale: "en", purchase: "periodic" });
+		expect(createIntent).toHaveBeenLastCalledWith(
+			"pro",
+			expect.objectContaining({
+				payer: expect.objectContaining({ capacity: "consumer" }),
+				billingAddress: expect.objectContaining({ country: "DE" }),
+				immediateStart: { startNow: true, proportionalChargeAcknowledged: true },
+			}),
+		);
+	});
 });
 
 describe("CreateOrgSheet on the wizard shell — the URL", () => {

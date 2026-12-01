@@ -7,6 +7,7 @@
 // left to its existing flow, and the plan card's lifecycle writes on whichever provider holds them.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_CONSUMER_PERFORMANCE } from "@/lib/billing/immediate-start";
 
 const h = vi.hoisted(() => {
 	const updates: unknown[] = [];
@@ -243,7 +244,7 @@ describe("startCheckout — Paddle", () => {
 		});
 		// Pro is per seat: the gate judges the whole sale.
 		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" }, "paddle");
-		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", provider: "paddle" }));
+		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", provider: "paddle" }), NO_CONSUMER_PERFORMANCE);
 		const gateOrder = h.assertGate.mock.invocationCallOrder[0];
 		const orderOrder = h.recordPaidOrder.mock.invocationCallOrder[0];
 		const txnOrder = adapter.startPurchase.mock.invocationCallOrder[0];
@@ -317,7 +318,7 @@ describe("startCheckout — Paddle", () => {
 		);
 		// The same consents and order record as any purchase.
 		expect(h.assertGate).toHaveBeenCalled();
-		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", renewsAutomatically: true }));
+		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", renewsAutomatically: true }), NO_CONSUMER_PERFORMANCE);
 	});
 
 	it("still refuses Pro held by something other than a gift (a contract or Early Access grant)", async () => {
@@ -334,6 +335,7 @@ describe("startCheckout — Paddle", () => {
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(
 			ORDER,
 			expect.objectContaining({ productId: "ai_credits:s", periodDays: 0, renewsAutomatically: false }),
+			NO_CONSUMER_PERFORMANCE,
 		);
 		h.resolveAiTier.mockResolvedValue("ai_free");
 		const free = await startCheckout({ item: { kind: "credit_pack", packId: "s" } });

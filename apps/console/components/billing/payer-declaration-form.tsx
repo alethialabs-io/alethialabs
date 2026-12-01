@@ -42,9 +42,14 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@repo/ui/select";
+import {
+	type ImmediateStartAsk,
+	ImmediateStartConsentField,
+} from "@/components/billing/immediate-start-consent";
 import { Field } from "@/components/org/org-purchase-ui";
 import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
 import type { PaidConversionRefusal } from "@/lib/billing/eligibility";
+import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import { EARLY_ACCESS_REQUEST_PATH, isUsStateCode, US_STATES } from "@/lib/billing/tax-ids";
 import { globalHref } from "@/lib/routing";
 
@@ -79,6 +84,12 @@ export interface PayerDeclaration {
 	billingState?: string | null;
 	/** The billing address, once the sheet's address step collected it. Not part of `declarePayer`. */
 	billingAddress?: DeclaredBillingAddress | null;
+	/**
+	 * A consumer's immediate-start request and acknowledgement, given on the address step
+	 * (lib/billing/immediate-start.ts). Not part of `declarePayer`: it goes to the intent, which
+	 * records it on the order and refuses a consumer without it.
+	 */
+	immediateStart?: ImmediateStartConsent | null;
 }
 
 /**
@@ -502,6 +513,8 @@ const addressSchema = z.object({
 	line2: capped(BILLING_FIELD_CAPS.line2),
 	city: capped(BILLING_FIELD_CAPS.city).min(1, "Enter the city."),
 	postalCode: capped(BILLING_FIELD_CAPS.postalCode).min(1, "Enter the postal code."),
+	/** The consumer's immediate-start box; only read when the step asks for it. */
+	startNow: z.boolean(),
 });
 
 type AddressFormData = z.infer<typeof addressSchema>;
@@ -513,8 +526,14 @@ interface BillingAddressFormProps {
 	state: string | null;
 	busy: boolean;
 	submitLabel: string;
+	/**
+	 * Asks a CONSUMER for the immediate-start request and acknowledgement (an unticked box; Continue
+	 * stays disabled until it is ticked). Null — an organization — asks nothing.
+	 */
+	immediateStart?: ImmediateStartAsk | null;
 	onBack?: () => void;
-	onSubmit: (address: DeclaredBillingAddress) => void;
+	/** The address, and the consumer's consent when `immediateStart` asked for it (null otherwise). */
+	onSubmit: (address: DeclaredBillingAddress, immediateStart: ImmediateStartConsent | null) => void;
 }
 
 /**
@@ -529,18 +548,23 @@ export function BillingAddressForm({
 	state,
 	busy,
 	submitLabel,
+	immediateStart = null,
 	onBack,
 	onSubmit,
 }: BillingAddressFormProps) {
 	const form = useForm<AddressFormData>({
 		resolver: zodResolver(addressSchema),
-		defaultValues: { name: "", line1: "", line2: "", city: "", postalCode: "" },
+		defaultValues: { name: "", line1: "", line2: "", city: "", postalCode: "", startNow: false },
 		mode: "onSubmit",
 	});
 	const errors = form.formState.errors;
+	const startNow = useWatch({ control: form.control, name: "startNow" });
+	// A consumer cannot continue until the box is ticked: the intent would refuse them anyway.
+	const blocked = immediateStart !== null && !startNow;
 
 	/** Hands the validated address, with the declared country and state, to the sheet. */
 	function submit(values: AddressFormData) {
+		if (immediateStart && !values.startNow) return;
 		onSubmit({
 			name: values.name,
 			line1: values.line1,
@@ -549,7 +573,7 @@ export function BillingAddressForm({
 			postalCode: values.postalCode,
 			country,
 			state: state ?? undefined,
-		});
+		}, immediateStart ? IMMEDIATE_START_CONSENT : null);
 	}
 
 	return (
@@ -597,7 +621,21 @@ export function BillingAddressForm({
 					)}
 				</Field>
 			</div>
-			<Button type="submit" disabled={busy} className="mt-auto w-full">
+			{immediateStart && (
+				<Controller
+					control={form.control}
+					name="startNow"
+					render={({ field }) => (
+						<ImmediateStartConsentField
+							ask={immediateStart}
+							checked={field.value}
+							onCheckedChange={field.onChange}
+							disabled={busy}
+						/>
+					)}
+				/>
+			)}
+			<Button type="submit" disabled={busy || blocked} className="mt-auto w-full">
 				{submitLabel}
 				<ArrowRight size={15} />
 			</Button>
