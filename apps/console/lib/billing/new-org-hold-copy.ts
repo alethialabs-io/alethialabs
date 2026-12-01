@@ -80,7 +80,7 @@ export const LIVE_CHECK_FAILED =
 	"We could not check your earlier checkouts just now, so nothing new was started. Try again in a few minutes.";
 
 /** A paid create-a-team subscription whose setup this user cannot finish here (linked to someone else's team). */
-export const PAID_SETUP_ELSEWHERE = `Your earlier payment went through, but it is linked to a team you are not an owner of, so it can't be finished here and nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment.`;
+export const PAID_SETUP_ELSEWHERE = `Your earlier payment went through, but it is linked to an organization you are not an owner of, so it can't be finished here and nothing new was started. Contact support at ${SUPPORT_EMAIL} with the time of the payment.`;
 
 /** The clause of the payment a closing hold, or a kept subscription, last saw. */
 function paymentClause(pay: string | null): string {
