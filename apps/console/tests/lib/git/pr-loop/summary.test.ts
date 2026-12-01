@@ -21,6 +21,8 @@ describe("renderCheckOutput", () => {
 			{ outcome: "done", counts: { environments: 0, components: 1, updates: 0, addon_enables: 0, addon_updates: 0, raw: 1 } },
 			{ outcome: "done", environments: [{ name: "prod", state: "planned", digest: "not-a-digest" }] },
 			{ outcome: "something_else" },
+			{ outcome: "design_failed", failure: "config_snapshot signature verification failed" },
+			{ outcome: "done", environments: [{ name: "prod", state: "failed", failure: "runner died: oom" }] },
 		];
 		for (const input of leaks) expect(() => renderCheckOutput(input)).toThrow(CheckSummaryRefusedError);
 	});
@@ -54,6 +56,27 @@ describe("renderCheckOutput", () => {
 		).toBe("neutral");
 		expect(renderCheckOutput({ outcome: "planning" }).conclusion).toBeNull();
 		expect(renderCheckOutput({ outcome: "fork" }).conclusion).toBe("neutral");
+	});
+
+	it("names the job and how it ended when a loop job did not succeed (#8417)", () => {
+		const notStarted = renderCheckOutput({ outcome: "design_failed", failure: "not_started" });
+		expect(notStarted).toMatchObject({ conclusion: "failure", title: "The design file could not be planned" });
+		expect(notStarted.summary).toBe("The design-file plan job ended before a runner started it. See the project in the console.");
+		expect(renderCheckOutput({ outcome: "design_failed", failure: "failed" }).summary).toBe(
+			"The design-file plan job failed. See the project in the console.",
+		);
+		expect(renderCheckOutput({ outcome: "design_failed" }).summary).toBe(
+			"The design file could not be read or planned. See the project in the console.",
+		);
+		const line = renderCheckOutput({
+			outcome: "done",
+			environments: [{ name: "prod", state: "failed", failure: "not_started" }],
+		});
+		expect(line.conclusion).toBe("failure");
+		expect(line.summary).toContain("**prod**: the candidate plan job ended before a runner started it");
+		expect(
+			renderCheckOutput({ outcome: "done", environments: [{ name: "prod", state: "failed", failure: "failed" }] }).summary,
+		).toContain("**prod**: the candidate plan job failed");
 	});
 
 	it("renders names without Markdown or control characters, and short", () => {

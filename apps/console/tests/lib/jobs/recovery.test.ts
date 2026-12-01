@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/db/env-status", () => ({ transitionEnv: vi.fn().mockResolvedValue(undefined) }));
+const settleLoopJobById = vi.fn(async (_jobId: string, _status: string) => ({ pullRequestPlan: false }));
+vi.mock("@/lib/git/pr-loop/job-ended", () => ({
+	settleLoopJobById: (jobId: string, status: string) => settleLoopJobById(jobId, status),
+}));
 
 import { recoverStaleJobs, startStaleJobRecovery } from "@/lib/jobs/recovery";
 import { transitionEnv } from "@/lib/db/env-status";
@@ -101,5 +105,26 @@ describe("recoverStaleJobs — terminal rows (#5162)", () => {
 			["j-apply", expect.stringMatching(/not retried/)],
 			["j-cap", expect.stringMatching(/max attempts/)],
 		]);
+	});
+});
+
+describe("recoverStaleJobs — pull-request loop jobs (#8417)", () => {
+	it("settles a failed loop job's check, and leaves a candidate PLAN's environment alone", async () => {
+		settleLoopJobById.mockImplementation(async (jobId) => ({ pullRequestPlan: jobId === "j-candidate" }));
+		const execute = vi.fn().mockResolvedValueOnce([
+			{ job_id: "j-candidate", job_type: "PLAN", environment_id: "e1", org_id: "o1", project_id: "p1", reason: "max_attempts" },
+			{ job_id: "j-design", job_type: "DESIGN_FILE", environment_id: null, org_id: "o1", project_id: "p1", reason: "max_attempts" },
+			{ job_id: "j-plan", job_type: "PLAN", environment_id: "e2", org_id: "o1", project_id: "p1", reason: "max_attempts" },
+			{ job_id: "j-deploy", job_type: "DEPLOY", environment_id: "e3", org_id: "o1", project_id: "p1", reason: "max_attempts" },
+		]);
+		await recoverStaleJobs({ execute } as never);
+
+		expect(settleLoopJobById.mock.calls).toEqual([
+			["j-candidate", "FAILED"],
+			["j-design", "FAILED"],
+			["j-plan", "FAILED"],
+		]);
+		// The candidate's environment is not the plan's; an ordinary PLAN and a DEPLOY still move theirs.
+		expect(vi.mocked(transitionEnv).mock.calls.map((c) => c[1])).toEqual(["e2", "e3"]);
 	});
 });
