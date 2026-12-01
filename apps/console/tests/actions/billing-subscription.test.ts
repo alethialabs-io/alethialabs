@@ -4004,8 +4004,8 @@ describe("ADR 0002 S1 (#5714)", () => {
 		} as never);
 	}
 
-	const CREATOR_REFUSAL = /^Your paid setup for this team has not finished, so a plan cannot be started here yet\. Open Create a team to see where it stands, or contact support at /;
-	const TRY_AGAIN = "We could not check this team's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
+	const CREATOR_REFUSAL = /^Your paid setup for this organization has not finished, so a plan cannot be started here yet\. Open Create an organization to see where it stands, or contact support at /;
+	const TRY_AGAIN = "We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
 
 	describe("C81 — the org's own purchase flows refuse while its paid setup is open", () => {
 		beforeEach(async () => {
@@ -4073,7 +4073,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 		});
 
-		it("the creator is sent to Create a team or support", async () => {
+		it("the creator is sent to Create an organization or support", async () => {
 			const r = await createSubscriptionIntent("pro");
 			expect(r).toEqual({ error: expect.stringMatching(CREATOR_REFUSAL) });
 		});
@@ -4084,7 +4084,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			const r = await createSubscriptionIntent("pro");
 			if (!("error" in r)) throw new Error("expected a refusal");
 			expect(r.error).toBe(
-				"Ada Lovelace started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
+				"Ada Lovelace started paying for this organization's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
 			);
 			// The co-owner's copy never says "finish" or "finished", in any form (#5715 review): the setup
 			// is the creator's to complete, so the word is only ever misread as something to do here.
@@ -4099,7 +4099,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			db.queue.push([]);
 			const r = await createSubscriptionIntent("pro");
 			expect(r).toEqual({
-				error: expect.stringMatching(/^Another member of this team started paying for this team's plan/),
+				error: expect.stringMatching(/^Another member of this organization started paying for this organization's plan/),
 			});
 		});
 	});
@@ -4247,7 +4247,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			expect(r).toEqual({
 				kind: "refused",
 				clause:
-					"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team. We have raised this with support.",
+					"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization. We have raised this with support.",
 			});
 			expect(stripe.customers.update).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.update).not.toHaveBeenCalled();
@@ -4431,7 +4431,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			stripe.subscriptions.retrieve.mockResolvedValue(subX("incomplete", { created_by: "user-1", organization_id: "org-1" }));
 			orgBilling.mockResolvedValue(rowNames("sub_y", "past_due"));
 			vi.mocked(syncSubscriptionToBilling).mockResolvedValue("ignored");
-			await expect(createCheckoutSession("pro")).rejects.toThrow(/^This team's plan has an unpaid invoice, so a second plan was not started\./);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/^This organization's plan has an unpaid invoice, so a second plan was not started\./);
 			expect(db.update).not.toHaveBeenCalled();
 			expect(emitAlertEvent).not.toHaveBeenCalled();
 		});
@@ -5123,13 +5123,13 @@ describe("ADR 0002 S3 (#5754)", () => {
 // ADR 0004's copy, written out here from the ADR rather than read from billing.ts, so a wording drift fails.
 /** D7: a `past_due` (or `unpaid`) plan. */
 const UNPAID_PLAN_COPY =
-	"This team's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at support@alethialabs.io.";
+	"This organization's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at support@alethialabs.io.";
 /** D5 / D8: a live off-Stripe grant. */
 const CONTRACT_PLAN_COPY =
-	"This team's plan is managed under a contract, so a plan cannot be bought here. Contact support at support@alethialabs.io.";
+	"This organization's plan is managed under a contract, so a plan cannot be bought here. Contact support at support@alethialabs.io.";
 /** D2 (c): a `paused` subscription on the org's customer refuses with the contact-support copy. */
 const PAUSED_PLAN_COPY =
-	"A subscription on this team's billing account is paused, so a second plan was not started. Contact support at support@alethialabs.io.";
+	"A subscription on this organization's billing account is paused, so a second plan was not started. Contact support at support@alethialabs.io.";
 
 // ── F3 (ADR 0002 §10.2, #5977) ───────────────────────────────────────────────
 // The org-plan purchase minted a second plan beside a live subscription its webhook had not written

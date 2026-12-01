@@ -555,7 +555,7 @@ export async function stampNewOrgMetadata(
 	const exists: NewOrgMetadataVerdict = {
 		refusal: {
 			code: NEW_ORG_SETUP_ORG_EXISTS_CODE,
-			message: "A team was already created for this payment.",
+			message: "An organization was already created for this payment.",
 		},
 	};
 	if (row.created_org_id) return exists;
@@ -565,7 +565,7 @@ export async function stampNewOrgMetadata(
 		return {
 			refusal: {
 				code: NEW_ORG_SETUP_IN_PROGRESS_CODE,
-				message: "This team is already being set up. Try again in a minute.",
+				message: "This organization is already being set up. Try again in a minute.",
 			},
 		};
 	}

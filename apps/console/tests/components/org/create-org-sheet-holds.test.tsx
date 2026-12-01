@@ -248,7 +248,7 @@ describe("CreateOrgSheet — a refused setup is final (ADR 0002 C57, C78)", () =
 
 	it("C57: the link's typed refusal shows its clause with no retry", async () => {
 		const clause =
-			"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team.";
+			"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization.";
 		m.linkSubscription.mockResolvedValue({ kind: "refused", clause });
 		const user = userEvent.setup();
 		await toPayment(user);
@@ -274,7 +274,7 @@ describe("CreateOrgSheet — a refused setup is final (ADR 0002 C57, C78)", () =
 describe("CreateOrgSheet — a held setup is not offered to finish (ADR 0002 §5.6)", () => {
 	it("opening the sheet with a paid setup under a needs_operator hold shows the hold's sentence and no declare step", async () => {
 		const notice =
-			"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team.";
+			"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization.";
 		m.findUnfinished.mockResolvedValue(lookup({ state: "needs_operator", notice }));
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 

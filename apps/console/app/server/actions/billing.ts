@@ -564,31 +564,31 @@ const LIVE_PLAN_REFUSAL = "This organization already has an active subscription 
  * What the resume lookup tells the creator about an unpaid create-a-team checkout whose team already has
  * another live plan (ADR 0002 §5.5 style, C120): it is not payable here, and left unpaid it closes itself.
  */
-const NOT_PAYABLE_BESIDE_LIVE_PLAN = `This team already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at ${SUPPORT_EMAIL} if you meant to buy this plan for another team.`;
+const NOT_PAYABLE_BESIDE_LIVE_PLAN = `This organization already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at ${SUPPORT_EMAIL} if you meant to buy this plan for another organization.`;
 
 /** The same, when the team's plan is `past_due`: the path that charges once is fixing that plan's card (ADR 0004 D7). */
-const NOT_PAYABLE_BESIDE_UNPAID_PLAN = `This team's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const NOT_PAYABLE_BESIDE_UNPAID_PLAN = `This organization's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan flows tell the customer when the org's plan is `past_due` (ADR 0004 D7): the row names
  * a Stripe subscription and reads `past_due`, or the live check finds a `past_due` or `unpaid` one. The
  * path that charges once is fixing the card on that plan, so the copy names it.
  */
-const UNPAID_PLAN_REFUSAL = `This team's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const UNPAID_PLAN_REFUSAL = `This organization's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan flows tell the customer when the org's row is a live, unexpired off-Stripe grant
  * (ADR 0004 D5, D8): no Stripe subscription stands behind it, so it names neither an invoice nor a card.
  */
-const CONTRACT_PLAN_REFUSAL = `This team's plan is managed under a contract, so a plan cannot be bought here. Contact support at ${SUPPORT_EMAIL}.`;
+const CONTRACT_PLAN_REFUSAL = `This organization's plan is managed under a contract, so a plan cannot be bought here. Contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan purchase tells the customer when its live check finds a `paused` subscription on the
- * org's customer (ADR 0004 D2 (c)). It says "a subscription on this team's billing account", not "this
- * team's plan", because the check counts every non-AI subscription on the customer (a legacy shared one
+ * org's customer (ADR 0004 D2 (c)). It says "a subscription on this organization's billing account", not
+ * "this organization's plan", because the check counts every non-AI subscription on the customer (a legacy shared one
  * included).
  */
-const PAUSED_PLAN_REFUSAL = `A subscription on this team's billing account is paused, so a second plan was not started. Contact support at ${SUPPORT_EMAIL}.`;
+const PAUSED_PLAN_REFUSAL = `A subscription on this organization's billing account is paused, so a second plan was not started. Contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan purchase tells the customer when its live check (`liveOrgPlanCheck`) met more
@@ -668,14 +668,14 @@ const PURCHASE_STOPPED =
 	"This purchase took too long and was stopped, or another one on this account took over, so nothing new was started. Wait a moment and try again.";
 
 /** Where the open-setup guard sends the setup's creator (ADR 0002 §5.5). */
-const OPEN_SETUP_CREATOR_NEXT = `Open Create a team to see where it stands, or contact support at ${SUPPORT_EMAIL}.`;
+const OPEN_SETUP_CREATOR_NEXT = `Open Create an organization to see where it stands, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * The open-setup guard's refusal, to the setup's creator (ADR 0002 §5.5). When an open payment hold
  * names the setup's subscription, that hold's clause replaces the first sentence (`holdClause`).
  */
 const OPEN_SETUP_CREATOR_FIRST =
-	"Your paid setup for this team has not finished, so a plan cannot be started here yet.";
+	"Your paid setup for this organization has not finished, so a plan cannot be started here yet.";
 const OPEN_SETUP_CREATOR = `${OPEN_SETUP_CREATOR_FIRST} ${OPEN_SETUP_CREATOR_NEXT}`;
 
 /**
@@ -684,12 +684,12 @@ const OPEN_SETUP_CREATOR = `${OPEN_SETUP_CREATOR_FIRST} ${OPEN_SETUP_CREATOR_NEX
  * creator's to complete, and this member can do nothing with that word but misread it as an action.
  */
 function openSetupOtherMember(creator: string): string {
-	return `${creator} started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at ${SUPPORT_EMAIL}.`;
+	return `${creator} started paying for this organization's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at ${SUPPORT_EMAIL}.`;
 }
 
 /** The open-setup guard's refusal when its Stripe read failed — it fails closed (ADR 0002 §5.7). */
 const OPEN_SETUP_UNCHECKED =
-	"We could not check this team's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
+	"We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
 
 /**
  * THE OPEN-SETUP GUARD (ADR 0002 §5.7, #5714). An org is created before its paid create-a-team
@@ -701,7 +701,7 @@ const OPEN_SETUP_UNCHECKED =
  * It reads every OPEN setup naming the org (service role: the buyer may be a co-owner, whom RLS shows
  * nothing of the creator's row) and runs the setup closer on each first, so an ended X, or one already
  * linked in Stripe, never blocks the org. A setup still open after that refuses — the creator is sent to
- * Create a team or support, anyone else is told who started it. Only the creator's display name, from
+ * Create an organization or support, anyone else is told who started it. Only the creator's display name, from
  * the org's own member list, leaves the creator's row. A closer that THROWS refuses the purchase with
  * the try-again clause: a failed read never passes it (fail closed).
  *
@@ -767,7 +767,7 @@ async function creatorRefusal(subscriptionId: string): Promise<string> {
 }
 
 /**
- * The setup creator's name as the org's member list shows it, or "Another member of this team" when
+ * The setup creator's name as the org's member list shows it, or "Another member of this organization" when
  * the creator is no longer a member of the org.
  */
 async function setupCreatorName(orgId: string, userId: string): Promise<string> {
@@ -777,7 +777,7 @@ async function setupCreatorName(orgId: string, userId: string): Promise<string> 
 		.innerJoin(user, eq(user.id, member.userId))
 		.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
 		.limit(1);
-	return creator ? displayName(creator) : "Another member of this team";
+	return creator ? displayName(creator) : "Another member of this organization";
 }
 
 /**
