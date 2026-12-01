@@ -176,7 +176,7 @@ describe("issuedFor", () => {
 describe("sweep", () => {
 	it("reports the retries and the operator pages of one sweeper pass", async () => {
 		const now = new Date();
-		vi.mocked(runFacturaSweep).mockResolvedValueOnce({ retried: 3, issued: 1, alerted: 2, pdfsRendered: 0, failures: 2 });
+		vi.mocked(runFacturaSweep).mockResolvedValueOnce({ retried: 3, issued: 1, delivered: 0, alerted: 2, pdfsRendered: 0, failures: 2 });
 		await expect(facturaInvoiceDocuments.sweep(now)).resolves.toEqual({ retried: 3, paged: 2 });
 		expect(runFacturaSweep).toHaveBeenCalledWith(now);
 	});
