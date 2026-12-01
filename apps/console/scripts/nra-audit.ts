@@ -11,9 +11,8 @@
 // audit-YYYY-MM.json is the AuditInput of packages/nra/src/audit-input.ts. Its `stripe.paym`,
 // `stripe.procId` and `taxGroups.noVatCharged` are the accountant's open questions; the script
 // prints them on every run until they are settled. Writes <out>/audit-<e_shop_n>-<YYYY>-<MM>.xml and
-// refuses to overwrite it. Without --xsd the file is checked against the committed third-party copy
-// of the schema (packages/nra/tests/dex-audit/README.md), which must be compared with the official
-// copy from nra.bg before go-live; pass the official file with --xsd once it is downloaded.
+// refuses to overwrite it. Without --xsd the file is checked against the committed copy of the NRA's
+// official schema (packages/nra/tests/dex-audit/README.md); pass --xsd if the NRA publishes a newer one.
 //
 // Exit codes: 0 — written; 1 — refused or could not run (nothing written); 2 — the month has no
 // orders, so no file can exist (the reason is printed; nothing written).
@@ -24,7 +23,7 @@ import { AUDIT_OPEN_QUESTIONS, buildAuditFile, centsToDecimal, parseAuditInput }
 import { validateAgainstXsd } from "@repo/nra/xsd";
 import { userCwd } from "./lib/esm-only-packages";
 
-/** The committed third-party copy of dex_audit.xsd. */
+/** The committed official dex_audit.xsd (nra.bg, converted to UTF-8; packages/nra/tests/dex-audit/README.md). */
 const COMMITTED_XSD = resolve(__dirname, "../../../packages/nra/tests/dex-audit/dex_audit.xsd");
 
 /** The value of `--name=value` in `argv`, or null. */
@@ -70,7 +69,7 @@ async function main(argv: readonly string[]): Promise<number> {
 		for (const e of check.errors) console.error(`  ${e}`);
 		return 1;
 	}
-	if (!xsdArg) console.warn("note: checked against the committed third-party copy of dex_audit.xsd, not the official one from nra.bg (pass --xsd=<file>)");
+	if (!xsdArg) console.warn("note: checked against the committed copy of the official dex_audit.xsd (nra.bg, 2022-06-06); pass --xsd=<file> for a newer one");
 	const out = resolve(cwd, outArg);
 	await mkdir(out, { recursive: true });
 	const target = join(out, built.fileName);
