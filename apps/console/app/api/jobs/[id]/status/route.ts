@@ -51,6 +51,7 @@ import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/adva
 import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
 import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
+import { reconcileChangePullRequest } from "@/lib/git/change-conflict/reconcile";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -370,6 +371,12 @@ export async function PUT(
 					await advanceAfterSyncDesignFile(job, status).catch((err) =>
 						jlog.error("merge sync error", { err }),
 					);
+					// Last: the sync just above may have moved the design under an open change pull request (GIT-G9b).
+					if (job.project_id) {
+						await reconcileChangePullRequest(job.project_id).catch((err) =>
+							jlog.error("reconcile change pull request error", { err }),
+						);
+					}
 				}
 			}
 

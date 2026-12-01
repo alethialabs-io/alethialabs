@@ -17,15 +17,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(), withActorScope: vi.fn(), withScope: vi.fn() }));
 
 import type { Actor } from "@/lib/authz/types";
-import {
-	advanceAfterChangeRender,
-	type ChangeEndDeps,
-	type ChangeStartDeps,
-	readChangeOutcome,
-	startChangePullRequest,
-} from "@/lib/git/change-pr/change-pr";
+import { githubChangeHost } from "@/lib/git/change-conflict/branch";
+import { advanceAfterChangeRender, type ChangeEndDeps, type ChangeStartDeps, startChangePullRequest } from "@/lib/git/change-pr/change-pr";
 import { changeBranch, changeJobKey, parseChangeJobKey } from "@/lib/git/change-pr/keys";
-import { githubProposeHost } from "@/lib/git/pr-loop/github-host";
+import { readChangeOutcome } from "@/lib/git/change-pr/outcome";
 import { proposalJobKey } from "@/lib/git/pr-loop/job-keys";
 import type { DesignFileInputs } from "@/lib/jobs/design-file-snapshot";
 import { type FakeGitHub, fakeGitHub, TEST_APP } from "../pr-loop/fake-github";
@@ -69,6 +64,7 @@ function startDeps(over: Partial<ChangeStartDeps> = {}) {
 		pack: vi.fn<ChangeStartDeps["pack"]>(over.pack ?? (async (i) => ({ design_file: { mode: "render", payload: { inputs: i } } }))),
 		latestAttempt: vi.fn<ChangeStartDeps["latestAttempt"]>(over.latestAttempt ?? (async () => null)),
 		insertJob: vi.fn<ChangeStartDeps["insertJob"]>(over.insertJob ?? (async () => ({ jobId: "job-1", created: true }))),
+		readOpenChange: vi.fn<ChangeStartDeps["readOpenChange"]>(over.readOpenChange ?? (async () => ({ inFlight: false, newestBaseSha: null, open: null }))),
 	} satisfies ChangeStartDeps;
 }
 
@@ -144,6 +140,7 @@ function renderJob(key = changeJobKey(PROJECT, SYNCED, DIGEST)) {
 function endDeps(gh: FakeGitHub, lastSyncedSha: string = SYNCED) {
 	return {
 		readChangeTarget: vi.fn(async () => ({
+			orgId: "o1",
 			projectName: "shop",
 			branch: "main",
 			path: "alethia.yaml",
@@ -153,9 +150,10 @@ function endDeps(gh: FakeGitHub, lastSyncedSha: string = SYNCED) {
 			registrationId: null,
 		})),
 		loadApp: vi.fn(async () => TEST_APP),
-		host: vi.fn(async () => githubProposeHost("https://api.github.test", "tok", gh.fetch)),
+		host: vi.fn(async () => githubChangeHost("https://api.github.test", "tok", gh.fetch)),
 		upsertPullRequest: vi.fn(async () => ({ id: "pr-row", checkRunId: null })),
 		recordOutcome: vi.fn(async () => undefined),
+		readOpenChange: vi.fn<ChangeEndDeps["readOpenChange"]>(async () => ({ inFlight: false, newestBaseSha: null, open: null })),
 	} satisfies ChangeEndDeps;
 }
 
@@ -185,6 +183,7 @@ describe("the render's end", () => {
 			head_sha: expect.any(String),
 			created: true,
 			conflict: "none",
+			target: { repo_row_id: "repo-row", branch: "main", path: "alethia.yaml" },
 		});
 		const put = gh.calls.find((c) => c.method === "PUT");
 		expect(put?.body).toMatchObject({ branch });
@@ -195,6 +194,12 @@ describe("the render's end", () => {
 		expect(d.recordOutcome).toHaveBeenCalledWith("job-1", outcome);
 
 		// A second edit: another render of the same synced design → the same branch, the same pull request.
+		if (outcome?.status !== "opened") throw new Error("expected an opened outcome");
+		d.readOpenChange.mockResolvedValue({
+			inFlight: false,
+			newestBaseSha: SYNCED,
+			open: { jobId: "job-1", userId: "u1", baseSha: SYNCED, target: { repoRowId: "repo-row", branch: "main", path: "alethia.yaml" }, outcome },
+		});
 		const again = await advanceAfterChangeRender("job-2", renderJob(changeJobKey(PROJECT, SYNCED, "e".repeat(32))), "SUCCESS", d);
 		expect(again).toMatchObject({ status: "opened", number: 1, created: false });
 		expect(gh.calls.filter((c) => c.method === "POST" && c.path.endsWith("/pulls"))).toHaveLength(1);
