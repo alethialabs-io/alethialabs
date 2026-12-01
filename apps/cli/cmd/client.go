@@ -59,6 +59,9 @@ type apiClient interface {
 	RemoveGrant(grantID string) error
 	ListSsoProviders() ([]api.SsoProvider, error)
 	GetSsoProvider(id string) (*api.SsoProvider, error)
+	CreateSsoProvider(spec api.SsoProviderSpec) (*api.SsoProvider, *api.SsoDomainVerification, error)
+	UpdateSsoProvider(id string, change api.SsoProviderChange) (*api.SsoProvider, error)
+	DeleteSsoProvider(id string) error
 	GetBilling() (*api.Billing, error)
 	GetUsage() (*api.Usage, error)
 	ListFleetPools() ([]api.FleetPool, error)

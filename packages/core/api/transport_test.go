@@ -63,7 +63,7 @@ func dropConnection(t *testing.T, w http.ResponseWriter) {
 	_ = conn.Close()
 }
 
-// everyVerb is one call through each place a request leaves the client: the five verb helpers, the
+// everyVerb is one call through each place a request leaves the client: the six verb helpers, the
 // two verbs that build their own request, the repositories read, and the two sibling files.
 var everyVerb = []struct {
 	name   string
@@ -74,6 +74,10 @@ var everyVerb = []struct {
 	{"doPost", http.MethodPost, func(c *Client) error { _, err := c.CreateBootstrapJob(); return err }},
 	{"doPut", http.MethodPut, func(c *Client) error {
 		_, err := c.SetFleetPool("aws", FleetPoolUpdate{})
+		return err
+	}},
+	{"doPatch", http.MethodPatch, func(c *Client) error {
+		_, err := c.UpdateSsoProvider("s1", SsoProviderChange{Domain: "example.com"})
 		return err
 	}},
 	{"doDelete", http.MethodDelete, func(c *Client) error { return c.RemoveRunner("r1") }},

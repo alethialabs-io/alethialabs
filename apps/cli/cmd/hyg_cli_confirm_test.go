@@ -529,6 +529,7 @@ var hygCliConfirmDestructive = []struct {
 	{"runner_remove", []string{"runner", "remove", "r1"}},
 	{"teams_delete", []string{"teams", "delete", "t1"}},
 	{"teams_members_remove", []string{"teams", "members", "remove", "u1", "--team", "t1"}},
+	{"sso_delete", []string{"sso", "delete", "s1"}},
 	// Missing since they were wired — nothing failed, because this list was both the subject AND
 	// the definition of the set. TestHygCliConfirm_BehaviouralListCoversTheDerivedSet now makes
 	// that impossible.

@@ -23,6 +23,7 @@ import {
   SSO_PORT_OPERATIONS,
   type SsoPortContext,
   type SsoPortOperation,
+  type SsoWriteContext,
 } from "@alethia/enterprise-api";
 import { sso } from "@better-auth/sso";
 import { APIError } from "better-auth/api";
@@ -45,6 +46,7 @@ import {
   SSO_NOT_ENTITLED_MESSAGE,
   SSO_OPERATION_ROUTES,
   SSO_SIGN_IN_FLOW_PATHS,
+  SSO_WRITE_OPERATIONS,
   type SsoPortDeps,
   ssoAdministrationPaths,
   ssoEntitlementGuardPlugin,
@@ -105,15 +107,18 @@ const NO_PLAN: Entitlements = {
  */
 function deps(opts: { entitled: string[]; owner?: string | null }): SsoPortDeps {
   const owner = opts.owner === undefined ? ORG : opts.owner;
-  return {
-    db: {
-      execute: async (query: SQL): Promise<unknown[]> => {
-        const text = queryText(query);
-        if (!text.includes("from sso_provider where provider_id")) throw new Error(`unexpected query: ${text}`);
-        if (!text.includes(PROVIDER)) return [];
-        return [{ organization_id: owner, issuer: "https://idp.example.test", oidc_config: null, saml_config: null }];
-      },
+  const db = {
+    execute: async (query: SQL): Promise<unknown[]> => {
+      const text = queryText(query);
+      if (!text.includes("from sso_provider where provider_id")) throw new Error(`unexpected query: ${text}`);
+      if (!text.includes(PROVIDER)) return [];
+      return [{ organization_id: owner, issuer: "https://idp.example.test", oidc_config: null, saml_config: null }];
     },
+  };
+  return {
+    // The provider writes' own transactions are exercised in ./sso-ports/provider-writes.test.ts;
+    // here a write that got past its refusal would hit `execute` and fail on the unexpected query.
+    db: { ...db, transaction: async <T>(run: (tx: typeof db) => Promise<T>): Promise<T> => run(db) },
     resolveEntitlements: async (orgId: string): Promise<Entitlements> => ({
       ...NO_PLAN,
       sso: opts.entitled.includes(orgId),
@@ -127,8 +132,16 @@ function context() {
     domainVerificationToken: "tok-1",
   }));
   const fetch = vi.fn(async () => ({ ok: false, status: 599, json: async () => null }));
-  const ctx: SsoPortContext = { transport, fetch };
-  return { ctx, transport, fetch };
+  const storeVerificationValue = vi.fn(async () => undefined);
+  const ctx: SsoPortContext & SsoWriteContext = {
+    transport,
+    fetch,
+    actorUserId: "11111111-1111-4111-8111-111111111111",
+    isTrustedOrigin: () => false,
+    reservedProviderIds: [],
+    storeVerificationValue,
+  };
+  return { ctx, transport, fetch, storeVerificationValue };
 }
 
 /**
@@ -137,7 +150,7 @@ function context() {
  */
 type Call = (
   port: ReturnType<typeof ssoPort>,
-  ctx: SsoPortContext,
+  ctx: SsoPortContext & SsoWriteContext,
   providerId: string,
 ) => Promise<PortResult<unknown>>;
 
@@ -145,11 +158,18 @@ type Call = (
 const CASES: { readonly [K in SsoPortOperation]: Call } = {
   register: (port, ctx) =>
     port.register(
-      { organizationId: ORG, providerId: "new-idp", issuer: "https://idp.example.test", domain: "example.test" },
+      {
+        organizationId: ORG,
+        providerId: "new-idp",
+        issuer: "https://idp.example.test",
+        domain: "example.test",
+        settings: { type: "saml", entryPoint: "https://idp.example.test/sso", cert: "PEM", idpEntityId: "urn:idp" },
+      },
       ctx,
     ),
-  update: (port, ctx, providerId) => port.update({ providerId, issuer: "https://idp2.example.test" }, ctx),
-  delete: (port, ctx, providerId) => port.delete({ providerId }, ctx),
+  update: (port, ctx, providerId) =>
+    port.update({ providerId, organizationId: ORG, issuer: "https://idp2.example.test" }, ctx),
+  delete: (port, _ctx, providerId) => port.delete({ providerId, organizationId: ORG }),
   requestDomainVerification: (port, ctx, providerId) => port.requestDomainVerification({ providerId }, ctx),
   verifyDomain: (port, ctx, providerId) => port.verifyDomain({ providerId }, ctx),
   test: (port, ctx, providerId) => port.test({ providerId }, ctx),
@@ -179,7 +199,17 @@ describe("the single sign-on port's operations", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it.each([...SSO_PORT_OPERATIONS])("%s proceeds when the organization holds `sso`", async (operation) => {
+  /** The operations performed through the plugin's endpoint or the port's own fetch, not a write. */
+  const TRANSPORTED = SSO_PORT_OPERATIONS.filter(
+    (operation) => !SSO_WRITE_OPERATIONS.some((write) => write === operation),
+  );
+
+  it("splits the operations into writes and transported ones, both non-empty", () => {
+    expect(TRANSPORTED.length).toBeGreaterThan(0);
+    expect(TRANSPORTED.length + SSO_WRITE_OPERATIONS.length).toBe(SSO_PORT_OPERATIONS.length);
+  });
+
+  it.each(TRANSPORTED)("%s proceeds when the organization holds `sso`", async (operation) => {
     const { ctx, transport } = context();
     const result = await CASES[operation](ssoPort(deps({ entitled: [ORG] })), ctx, PROVIDER);
     expect(result.ok).toBe(true);
@@ -219,10 +249,20 @@ describe("the single sign-on port's operations", () => {
 
   it("lets a refusal the endpoint raised propagate unchanged", async () => {
     const { ctx, transport } = context();
-    const raised = new Error("issuer must be a valid URL");
+    const raised = new Error("the TXT record is not visible yet");
     transport.mockRejectedValueOnce(raised);
-    await expect(ssoPort(deps({ entitled: [ORG] })).update({ providerId: PROVIDER }, ctx)).rejects.toBe(raised);
+    await expect(ssoPort(deps({ entitled: [ORG] })).verifyDomain({ providerId: PROVIDER }, ctx)).rejects.toBe(raised);
   });
+
+  it.each(["update", "delete"] as const)(
+    "%s answers not-found for a provider another organization owns, though that one is entitled",
+    async (operation) => {
+      const { ctx, transport } = context();
+      const result = await CASES[operation](ssoPort(deps({ entitled: [ORG, OTHER_ORG], owner: OTHER_ORG })), ctx, PROVIDER);
+      expect(result).toMatchObject({ ok: false, refusal: { reason: "not-found" } });
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
