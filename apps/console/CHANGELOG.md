@@ -1,5 +1,20 @@
 # console
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [29ce36f]
+- Updated dependencies [3a0dea2]
+- Updated dependencies [e92255c]
+  - @repo/email@0.1.4
+  - @repo/platform@0.6.2
+  - @repo/ui@0.4.2
+  - @repo/legal@0.5.0
+  - @repo/support@0.1.4
+  - @repo/brand@0.3.5
+  - @repo/nra@0.0.7
+
 ## 0.2.2
 
 ### Patch Changes

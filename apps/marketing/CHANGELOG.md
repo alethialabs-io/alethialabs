@@ -1,5 +1,17 @@
 # marketing
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies [29ce36f]
+- Updated dependencies [3a0dea2]
+- Updated dependencies [e92255c]
+  - @repo/email@0.1.4
+  - @repo/ui@0.4.2
+  - @repo/legal@0.5.0
+  - @repo/brand@0.3.5
+
 ## 0.1.13
 
 ### Patch Changes

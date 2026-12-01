@@ -1,5 +1,15 @@
 # @repo/legal
 
+## 0.5.0
+
+### Minor Changes
+
+- 3a0dea2: Adds the direct-sale market cells for sales where Alethia Labs is the seller (Stripe as its card processor), next to `MOR_MARKETS`: `directSaleCell`, `directSaleMarketOpen`, `marketOpenFor(provider, …)`, `SELLER_FOR_PROVIDER` and `BG_STANDARD_VAT_RATE_PERCENT`. EU consumers are served at Bulgarian VAT 20%, Bulgarian organizations at 20%, other EU organizations only with a VAT number under the reverse charge, organizations outside the EU outside the scope of Bulgarian VAT, and consumers outside the EU are refused. Nothing reads them to open a sale yet.
+
+### Patch Changes
+
+- e92255c: The imprint and the Terms give the company's VAT number, BG208913663 (registered under ЗДДС чл. 100, ал. 1 from 1 December 2026), instead of "not registered for VAT". The Terms keep version 2026-11-24 (re-sealed: no change to what a reader agrees to); the imprint is version 2026-12-01.
+
 ## 0.4.0
 
 ### Minor Changes
