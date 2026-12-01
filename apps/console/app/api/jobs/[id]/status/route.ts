@@ -46,6 +46,7 @@ import { JOB_NOT_OWNED_SQLSTATE, pgErrorCode } from "@/lib/db/pg-error";
 import { jobs, projectEnvironments } from "@/lib/db/schema";
 import { scrubExecutionMetadata } from "@/lib/jobs/scrub-metadata";
 import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
+import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -168,6 +169,7 @@ export async function PUT(
 					config_snapshot: jobs.config_snapshot,
 					execution_metadata: jobs.execution_metadata,
 					destroy_plan: jobs.destroy_plan,
+					idempotency_key: jobs.idempotency_key,
 					provider: jobs.provider,
 					traceparent: jobs.traceparent,
 					created_at: jobs.created_at,
@@ -321,9 +323,27 @@ export async function PUT(
 				await recordJobFailed(db, jobId, job, error_message || null, jlog);
 			}
 
+			// A pull request's candidate PLAN (#6879) plans a design that is not stored, so it is not the
+			// environment's plan: its end moves its `git_pr_plans` row, never the environment's status, its
+			// cost or a promotion. A failure was recorded by recordJobFailed above.
+			const pullRequestPlan = job ? isPullRequestPlanJob(job) : false;
+			if (job && pullRequestPlan && status === "SUCCESS") {
+				// The digest the plan stamp above reads: a candidate plan is never a destroy plan.
+				await recordPullRequestPlanOutcome(
+					jobId,
+					job,
+					"SUCCESS",
+					receiptPlanDigest(job.execution_metadata),
+				).catch((err) => jlog.error("record pull request plan outcome error", { err }));
+			} else if (job && pullRequestPlan && status === "CANCELLED") {
+				await recordPullRequestPlanOutcome(jobId, job, "CANCELLED", null).catch((err) =>
+					jlog.error("record pull request plan outcome error", { err }),
+				);
+			}
+
 			// M1: provisioning status lives on the targeted environment (the job carries
 			// environment_id). Legacy / non-project jobs without one simply skip the update.
-			if (job?.project_id && job.environment_id) {
+			if (job?.project_id && job.environment_id && !pullRequestPlan) {
 				const environmentId = job.environment_id;
 				const projectId = job.project_id;
 				const envMeta = {
