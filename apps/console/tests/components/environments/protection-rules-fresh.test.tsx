@@ -9,9 +9,12 @@
 // Save would silently switch off the approval gate a teammate had just switched on. Now the read is
 // refetched on every open and the form is seeded only from that answer; until it lands, nothing is
 // editable and Save is disabled.
+//
+// #8330 — a save refused with a message about no field the drawer renders shows that message.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { FakeHandler } from "@/tests/helpers/fake-orpc";
 
@@ -24,6 +27,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/app/server/actions/protection", () => ({ setProtectionRules: vi.fn() }));
 
+import { setProtectionRules } from "@/app/server/actions/protection";
 import { ProtectionRulesDialog } from "@/components/environments/protection-rules-dialog";
 import { orpc } from "@/lib/rpc/client";
 import type { ProtectionRulesRead } from "@/lib/rpc/procedures/environments";
@@ -85,5 +89,26 @@ describe("ProtectionRulesDialog — the form is seeded from a fresh read", () =>
 		expect(document.body.querySelector('[data-state="pending"]')).not.toBeNull();
 		expect(screen.queryByRole("switch", { name: "Require approval" })).toBeNull();
 		expect(screen.getByRole("button", { name: /save rules/i })).toBeDisabled();
+	});
+});
+
+describe("ProtectionRulesDialog — a refused save (#8330)", () => {
+	it("shows a server message about no field the drawer renders, and stays open", async () => {
+		h.handlers["environments.protectionRules"] = async () => rules(false, 1);
+		vi.mocked(setProtectionRules).mockResolvedValueOnce({
+			ok: false,
+			error: {
+				kind: "validation",
+				message: "Check the rules.",
+				fields: { environmentId: ["This environment was deleted."] },
+			},
+		});
+		openOver(rules(false, 1));
+		const user = userEvent.setup();
+		const save = await screen.findByRole("button", { name: /save rules/i });
+		await vi.waitFor(() => expect(save).toBeEnabled());
+		await user.click(save);
+
+		expect(await screen.findByRole("alert")).toHaveTextContent("This environment was deleted.");
 	});
 });

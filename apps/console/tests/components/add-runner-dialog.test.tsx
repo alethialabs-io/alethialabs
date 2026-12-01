@@ -11,7 +11,10 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { FieldValues } from "react-hook-form";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FieldErrors } from "@/lib/actions/result";
+import { type FormErrorTarget, applyFieldErrors } from "@/lib/actions/form-errors";
 
 /** One verified AWS account, as the deploy path's read returns it. */
 const AWS_ACCOUNT = { id: "id-aws", name: "prod", displayId: "123456789012", provider: "aws" };
@@ -30,7 +33,7 @@ const acc = vi.hoisted(() => {
 
 const reg = vi.hoisted(() => ({
 	mutateAsync: vi.fn(),
-	onFieldErrors: undefined as undefined | ((fields: Record<string, string[] | undefined>) => void),
+	form: undefined as undefined | FormErrorTarget<FieldValues>,
 	refresh: vi.fn(),
 	runners: [] as { id: string; name: string; status: string; is_default: boolean; operator: string }[],
 }));
@@ -41,8 +44,8 @@ vi.mock("@/lib/query/use-runners-query", () => ({
 		acc.openArgs.push(open);
 		return { ...acc.state, refetch: acc.refetch };
 	},
-	useRegisterRunner: (onFieldErrors: (fields: Record<string, string[] | undefined>) => void) => {
-		reg.onFieldErrors = onFieldErrors;
+	useRegisterRunner: (form: FormErrorTarget<FieldValues>) => {
+		reg.form = form;
 		return { mutateAsync: reg.mutateAsync, isPending: false };
 	},
 }));
@@ -70,6 +73,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AddRunnerDialog } from "@/components/runners/add-runner-dialog";
+
+/** Refuses the registration as `useActionMutation` does a `validation` result: into the form target. */
+function refuse(fields: FieldErrors) {
+	const target = reg.form;
+	if (!target) throw new Error("useRegisterRunner was given no form");
+	applyFieldErrors(target.instance, fields, target.fields, target.keys);
+	throw new Error("refused");
+}
 
 /** Sets what the cloud-account read reports on the next render. */
 function accounts(state: AccountsState) {
@@ -119,16 +130,24 @@ describe("AddRunnerDialog — register path (#6123: useActionMutation)", () => {
 	});
 
 	it("a server-side validation refusal lands on the name field, and the form stays", async () => {
-		reg.mutateAsync.mockImplementationOnce(async () => {
-			reg.onFieldErrors?.({ name: ["That name is taken"] });
-			throw new Error("refused");
-		});
+		reg.mutateAsync.mockImplementationOnce(async () => refuse({ name: ["That name is taken"] }));
 		const user = userEvent.setup();
 		render(<AddRunnerDialog open onOpenChange={() => {}} />);
 		await user.click(screen.getByRole("button", { name: /register your own/i }));
 		await user.type(screen.getByRole("textbox", { name: /name/i }), "box");
 		await user.click(screen.getByRole("button", { name: /register runner/i }));
 		expect(await screen.findByText("That name is taken")).toBeInTheDocument();
+		expect(screen.queryByText(/save these credentials now/i)).toBeNull();
+	});
+
+	it("a server refusal about no field on the form is shown above the button (#8330)", async () => {
+		reg.mutateAsync.mockImplementationOnce(async () => refuse({ org: ["Runner registration is paused."] }));
+		const user = userEvent.setup();
+		render(<AddRunnerDialog open onOpenChange={() => {}} />);
+		await user.click(screen.getByRole("button", { name: /register your own/i }));
+		await user.type(screen.getByRole("textbox", { name: /name/i }), "box");
+		await user.click(screen.getByRole("button", { name: /register runner/i }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("Runner registration is paused.");
 		expect(screen.queryByText(/save these credentials now/i)).toBeNull();
 	});
 });

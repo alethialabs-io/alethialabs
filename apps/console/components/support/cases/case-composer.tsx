@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { postCaseMessage } from "@/app/server/actions/support";
+import { FormRootError } from "@/components/forms/form-root-error";
 import { FieldMessage } from "@/components/support/field-message";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { CaseWithThread, PublicMessage } from "@/lib/queries/support";
@@ -79,7 +80,8 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 				},
 			},
 		],
-		// A message about the request as a whole is said under the box, the only field there is.
+		// A message about the request as a whole is said under the box, the only field there is; one
+		// about any other key (the case it was sent to) is the form's root error, above the row.
 		form: { instance: form, fields: ["body"], keys: { _form: "body" } },
 		onSuccess: () => reset({ body: "" }),
 	});
@@ -117,6 +119,7 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 				}}
 				{...register("body")}
 			/>
+			<FormRootError form={form} />
 			<div className="flex items-start justify-between gap-4">
 				<FieldMessage id={messageId} message={errors.body?.message} />
 				<Button
