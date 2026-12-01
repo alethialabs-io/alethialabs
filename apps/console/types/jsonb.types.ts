@@ -1876,7 +1876,7 @@ export type FacturaTaxGroup = "А" | "Б";
 /**
  * The Наредба Н-18 чл. 52о, ал. 1, т. 3-6 data a фактура carries so that it replaces the e-shop's
  * per-payment document (чл. 52о, ал. 3): the shop, the order, the payment and its QR code
- * (lib/billing/factura/eshop.ts). The lines' tax groups (т. 5) are on the lines.
+ * (lib/billing/factura/snapshot.ts). The lines' tax groups (т. 5) are on the lines.
  */
 export interface FacturaEshopDocument {
 	/** The e-shop's unique number, as the NRA assigned it on registration (Прил. 33). */

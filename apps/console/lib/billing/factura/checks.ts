@@ -7,7 +7,7 @@
 //  - the recipient's name, address and identification number are on the Stripe invoice (Art. 114(1));
 //  - a no-VAT ground is ruled for the supplier's VAT status (Art. 113(9) while unregistered);
 //  - Stripe charged no VAT, because an unregistered supplier may not show any (Art. 113(9)).
-// Once the supplier is registered on the payment's date (registration.ts), the last two become the
+// Once the supplier is registered on the payment's date (vat-treatment.ts `registeredOn`), the last two become the
 // registered checks in issue.ts: a VAT treatment is decided per buyer (vat-treatment.ts), and the
 // tax Stripe charged must be the tax that treatment owes (`vatMatches`). A consumer's фактура needs
 // no identification number (`missingRecipientDetails` with `consumer`).

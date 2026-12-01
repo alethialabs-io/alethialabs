@@ -20,8 +20,7 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { renderFacturaPdf } from "@/lib/billing/factura/document";
 import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
-import { buildEshopDocument } from "@/lib/billing/factura/eshop";
-import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
+import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { USD_RATE, paidInvoice } from "./fixtures";
 
 /** The snapshot of фактура 0000000001 for the fixture invoice in `currency`. */

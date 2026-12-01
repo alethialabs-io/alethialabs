@@ -6,7 +6,7 @@
 
 import type { EurRate } from "@/lib/billing/ecb-rate";
 import type { FacturaSource } from "@/lib/billing/factura/checks";
-import type { SupplierVatProfile } from "@/lib/billing/factura/registration";
+import type { SupplierVatProfile } from "@/lib/billing/factura/vat-treatment";
 
 /** 2027-01-15 09:00 UTC, the payment. */
 export const PAID_AT = Date.UTC(2027, 0, 15, 9, 0, 0) / 1000;
@@ -47,7 +47,7 @@ export function paidInvoice(over: Partial<FacturaSource> = {}): FacturaSource {
 	};
 }
 
-/** The supplier as registered for VAT from 2026-12-01 (registration.ts), with the switch still off. */
+/** The supplier as registered for VAT from 2026-12-01 (vat-treatment.ts `registeredOn`), with the switch still off. */
 export const REGISTERED_SUPPLIER: SupplierVatProfile = {
 	vatRegistered: false,
 	vatNumber: "BG208913663",

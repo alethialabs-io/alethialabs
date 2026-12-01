@@ -26,7 +26,7 @@ import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { getServiceDb } from "@/lib/db";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import { PAID_AT, USD_RATE, paidInvoice, REGISTERED_SUPPLIER } from "./fixtures";
-import type { PaymentFacts } from "@/lib/billing/factura/eshop";
+import type { PaymentFacts } from "@/lib/billing/factura/snapshot";
 import type { ViesResult } from "@/lib/billing/vies";
 
 // Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as

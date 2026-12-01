@@ -17,7 +17,6 @@ vi.mock("@/lib/storage", () => ({ storage: { put: vi.fn(), get: vi.fn() } }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 
 import { buildCreditNoteSnapshot, splitGross } from "@/lib/billing/factura/credit-note-snapshot";
-import { buildEshopDocument } from "@/lib/billing/factura/eshop";
 import {
 	type CreditNoteDeps,
 	type CreditNoteStore,
@@ -29,7 +28,7 @@ import {
 import { renderFacturaPdf } from "@/lib/billing/factura/document";
 import type { FacturaPdfStorage } from "@/lib/billing/factura/issue";
 import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
-import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
+import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { alertOperator } from "@/lib/billing/operator-alert";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
