@@ -166,7 +166,7 @@ export interface IssueDeps {
 	 * An earlier confirmation that `vatNumber` was VIES-valid, or null (see VIES UNAVAILABLE above).
 	 * Asked only when VIES gives no answer. Never throws: a lookup that fails is no confirmation.
 	 */
-	priorVies: (vatNumber: string, stripeCustomerId: string | null) => Promise<FacturaViesPrior | null>;
+	priorVies: (orgId: string, vatNumber: string, stripeCustomerId: string | null) => Promise<FacturaViesPrior | null>;
 	/** The e-shop's NRA number, or null when none is configured (snapshot.ts). */
 	eshopNumber: () => string | null;
 	now: () => Date;
@@ -254,10 +254,14 @@ function comparableVatNumber(vatNumber: string): string {
 
 /**
  * An earlier confirmation that `vatNumber` was VIES-valid (see VIES UNAVAILABLE in the header): first
- * an earlier фактура whose own VIES answer for the number was `valid`, then Stripe's verification of
- * the customer's tax id. Stripe is asked through `stripe` so a test can stand in for it.
+ * an earlier фактура OF THE SAME ORGANIZATION whose own VIES answer for the number was `valid`, then
+ * Stripe's verification of the customer's tax id. Scoped to `orgId` on purpose: this runs as the
+ * service role, and the reference it returns is kept on this organization's row, which its members can
+ * read, so another organization's фактура must never be named there. Stripe is asked through `stripe`
+ * so a test can stand in for it.
  */
 export async function lookupPriorVies(
+	orgId: string,
 	vatNumber: string,
 	stripeCustomerId: string | null,
 	stripe?: Pick<Stripe, "customers">,
@@ -269,6 +273,7 @@ export async function lookupPriorVies(
 			.from(factura)
 			.where(
 				and(
+					eq(factura.organizationId, orgId),
 					eq(factura.kind, "invoice"),
 					sql`${factura.viesEvidence}->>'verdict' = 'valid'`,
 					sql`upper(regexp_replace(${factura.viesEvidence}->>'vatNumber', '[[:space:].-]', '', 'g')) = ${wanted}`,
@@ -312,7 +317,7 @@ const defaultDeps: IssueDeps = {
 	supplier: supplierVatProfile(),
 	payments: (id) => stripePaymentLookup(getStripe())(id),
 	vies: (country, vatNumber) => checkVatNumber(country, vatNumber),
-	priorVies: (vatNumber, customerId) => lookupPriorVies(vatNumber, customerId),
+	priorVies: (orgId, vatNumber, customerId) => lookupPriorVies(orgId, vatNumber, customerId),
 	eshopNumber: () => eshopNumber(),
 	now: () => new Date(),
 };
@@ -451,6 +456,7 @@ function paidByCard(inv: FacturaSource): boolean {
  */
 async function decideRegistered(
 	inv: FacturaSource & { id: string },
+	orgId: string,
 	day: string,
 	deps: IssueDeps,
 ): Promise<{ ok: true; decision: RegisteredDecision } | { ok: false; outcome: FacturaOutcome }> {
@@ -504,7 +510,7 @@ async function decideRegistered(
 			};
 		}
 		if (answer.status === "unavailable") {
-			const prior = await deps.priorVies(vatNumber, customerIdOf(inv));
+			const prior = await deps.priorVies(orgId, vatNumber, customerIdOf(inv));
 			if (!prior) {
 				return {
 					ok: false,
@@ -576,7 +582,7 @@ async function issueFor(inv: FacturaSource & { id: string }, orgId: string, deps
 
 	let decision: RegisteredDecision | null = null;
 	if (registered) {
-		const decided = await decideRegistered(inv, chargeableDate, deps);
+		const decided = await decideRegistered(inv, orgId, chargeableDate, deps);
 		if (!decided.ok) return decided.outcome;
 		decision = decided.decision;
 	}

@@ -424,7 +424,7 @@ describe("a registered supplier's Stripe фактура", () => {
 			d,
 		);
 		expect(out).toMatchObject({ ok: false, reason: "vies_unavailable" });
-		expect(d.priorVies).toHaveBeenCalledWith("DE123456789", "cus_de");
+		expect(d.priorVies).toHaveBeenCalledWith(ORG, "DE123456789", "cus_de");
 		expect(d.store.last).toBe(0);
 		expect(d.payments).not.toHaveBeenCalled();
 	});
@@ -638,7 +638,7 @@ describe("lookupPriorVies (an earlier confirmation of the same VAT number)", () 
 	it("finds an earlier фактура whose VIES answer was valid, without asking Stripe", async () => {
 		dbAnswering([{ number: "0000000003", evidence: { verdict: "valid", checkedAt: "2027-01-02T10:00:00.000Z", requestIdentifier: "WAPI1" } }]);
 		const stripe = stripeListing([]);
-		await expect(lookupPriorVies("DE123456789", "cus_de", stripe as never)).resolves.toEqual({
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", stripe as never)).resolves.toEqual({
 			source: "factura",
 			reference: "0000000003",
 			checkedAt: "2027-01-02T10:00:00.000Z",
@@ -650,17 +650,17 @@ describe("lookupPriorVies (an earlier confirmation of the same VAT number)", () 
 	it("falls back to Stripe's verification of the same tax id, and only a verified one counts", async () => {
 		dbAnswering([]);
 		const verified = stripeListing([{ id: "txi_1", value: "de 123456789", status: "verified" }]);
-		await expect(lookupPriorVies("DE123456789", "cus_de", verified as never)).resolves.toMatchObject({ source: "stripe_tax_id", reference: "txi_1" });
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", verified as never)).resolves.toMatchObject({ source: "stripe_tax_id", reference: "txi_1" });
 		const pending = stripeListing([{ id: "txi_2", value: "DE123456789", status: "pending" }]);
-		await expect(lookupPriorVies("DE123456789", "cus_de", pending as never)).resolves.toBeNull();
-		await expect(lookupPriorVies("DE123456789", null, verified as never)).resolves.toBeNull();
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", pending as never)).resolves.toBeNull();
+		await expect(lookupPriorVies(ORG, "DE123456789", null, verified as never)).resolves.toBeNull();
 	});
 
 	it("is no confirmation when the lookup fails", async () => {
 		vi.mocked(getServiceDb).mockImplementation(() => {
 			throw new Error("db down");
 		});
-		await expect(lookupPriorVies("DE123456789", "cus_de", stripeListing([]) as never)).resolves.toBeNull();
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", stripeListing([]) as never)).resolves.toBeNull();
 		vi.mocked(getServiceDb).mockReset();
 	});
 });

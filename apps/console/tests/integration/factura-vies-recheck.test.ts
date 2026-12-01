@@ -113,17 +113,19 @@ describeIfDb("фактура: VIES unavailable at payment — earlier confirmati
 		await db.delete(organization).where(eq(organization.id, ORG));
 	});
 
-	it("finds an earlier фактура whose VIES answer was valid, and only a valid one", async () => {
+	it("finds an earlier фактура of the same organization whose VIES answer was valid, and only a valid one", async () => {
 		const noStripe = { customers: { listTaxIds: async () => ({ data: [] }) } };
 		await issue({ viesEvidence: evidence("invalid") });
-		expect(await lookupPriorVies(VAT, null, noStripe as never)).toBeNull();
+		expect(await lookupPriorVies(ORG, VAT, null, noStripe as never)).toBeNull();
 		const confirmed = await issue({ viesEvidence: evidence("valid", `de ${VAT.slice(2)}`) });
-		expect(await lookupPriorVies(VAT, null, noStripe as never)).toEqual({
+		expect(await lookupPriorVies(ORG, VAT, null, noStripe as never)).toEqual({
 			source: "factura",
 			reference: confirmed,
 			checkedAt: "2027-01-02T10:00:00.000Z",
 			requestIdentifier: "WAPI-IT",
 		});
+		// Another organization's confirmation is never named on this one's row.
+		expect(await lookupPriorVies(randomUUID(), VAT, null, noStripe as never)).toBeNull();
 	});
 
 	it("queues an unavailable-evidence фактура for the re-check, keeps the answer once, then drops it", async () => {
