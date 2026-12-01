@@ -49,6 +49,7 @@ import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
 import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
 import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
 import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
+import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -355,6 +356,9 @@ export async function PUT(
 					);
 					await advanceAfterProposalRender(job, status).catch((err) =>
 						jlog.error("open proposal pull request error", { err }),
+					);
+					await advanceAfterChangeRender(jobId, job, status).catch((err) =>
+						jlog.error("open change pull request error", { err }),
 					);
 				}
 			}
