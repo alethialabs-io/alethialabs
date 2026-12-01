@@ -49,7 +49,7 @@ export type PlanQuotas = Entitlements["quotas"];
  */
 export function planQuotas(plan: BillingPlan): PlanQuotas {
 	switch (plan) {
-		case "team":
+		case "pro":
 			return {
 				maxConcurrentJobs: 8,
 				priorityLevel: 10,

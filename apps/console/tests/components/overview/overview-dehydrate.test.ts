@@ -28,7 +28,7 @@ describe("the overview page's dehydrate filter", () => {
 		const recentJobs: unknown[] = [...orpc.workspace.recentJobs.queryKey()];
 		const projects: unknown[] = [...orpc.workspace.projects.queryKey()];
 		const context: unknown[] = [...orpc.workspace.context.queryKey()];
-		client.setQueryData(usage, { plan: "team" });
+		client.setQueryData(usage, { plan: "pro" });
 		client.setQueryData(alerts, { alerting: true, deliveries: [] });
 		client.setQueryData(grid, { pages: [{ rows: [], nextCursor: null, facets: null, universeEmpty: true }], pageParams: [null] });
 		client.setQueryData(gridSummary, { projectCount: 0 });

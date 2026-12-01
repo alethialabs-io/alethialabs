@@ -34,9 +34,9 @@ import {
 	subject as grantedSubject,
 } from "@/emails/early-access-granted";
 
-/** The display name of a plan a grant can be asked for ("Team", "AI Plus"). */
+/** The display name of a plan a grant can be asked for ("Pro", "AI Plus"). */
 export function earlyAccessPlanName(plan: EarlyAccessPlan): string {
-	return plan === "team" ? planMeta("team").name : aiPlanMeta(plan).name;
+	return plan === "pro" ? planMeta("pro").name : aiPlanMeta(plan).name;
 }
 
 /** The facts of one filed request, as both notifications state them. */

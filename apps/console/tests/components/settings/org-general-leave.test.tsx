@@ -53,7 +53,7 @@ const SOLE_OWNER =
 
 /** One org row in the switcher's list. */
 function org(id: string, slug: string | null, role: string): WorkspaceOrg {
-	return { id, name: id, slug, logo: null, role, plan: "team", status: "active" };
+	return { id, name: id, slug, logo: null, role, plan: "pro", status: "active" };
 }
 
 /** The hydrated workspace context: the caller is on `org-1` holding `role`, plus `others`. */

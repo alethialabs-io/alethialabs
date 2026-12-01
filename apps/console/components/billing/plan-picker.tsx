@@ -13,7 +13,7 @@ import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { SectionHeading } from "@repo/ui/section-heading";
-import { PAID_PLANS, type PlanId, PLAN_CATALOG } from "@repo/plan-catalog";
+import { PAID_PLANS, type CatalogPlanId, PLAN_CATALOG, resolvePlanId } from "@repo/plan-catalog";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { cn } from "@repo/ui/utils";
@@ -69,7 +69,7 @@ export function PlanPicker({
 									) : undefined
 								}
 							/>
-							<PlanPriceLabel plan={plan.id} />
+							<PlanPriceLabel plan={resolvePlanId(plan.id)} />
 							<p className="text-xs text-muted-foreground">{plan.tagline}</p>
 						</div>
 
@@ -85,7 +85,7 @@ export function PlanPicker({
 						<Button
 							variant={isCurrent ? "outline" : "default"}
 							disabled={isCurrent || disabled || isPending}
-							onClick={() => onSelect(plan.id)}
+							onClick={() => onSelect(resolvePlanId(plan.id))}
 						>
 							{isCurrent ? "Current plan" : isPending ? "Redirecting…" : ctaLabel}
 						</Button>
@@ -97,7 +97,7 @@ export function PlanPicker({
 }
 
 /** The plan's price label, read live from Stripe (catalog fallback while loading). */
-function PlanPriceLabel({ plan }: { plan: PlanId }) {
+function PlanPriceLabel({ plan }: { plan: CatalogPlanId }) {
 	const { label } = useLivePlanPrice(plan);
 	return <p className="text-sm font-medium text-foreground">{label}</p>;
 }

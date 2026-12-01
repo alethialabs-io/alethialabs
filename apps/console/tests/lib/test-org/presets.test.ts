@@ -14,7 +14,7 @@ import { planQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { NO_PHANTOM_USAGE, phantomUsageFor, presetSeats } from "@/lib/test-org/presets";
 
-const PLANS: BillingPlan[] = ["community", "team", "enterprise"];
+const PLANS: BillingPlan[] = ["community", "pro", "enterprise"];
 const TIERS: AiTier[] = ["ai_free", "ai_plus", "ai_max"];
 const NO_ENV = {};
 
@@ -68,14 +68,14 @@ describe("presetSeats", () => {
 	});
 
 	it("on Pro: headroom when fresh, about 10% to spare when near, one short when over", () => {
-		expect(presetSeats("fresh", "team", 3)).toBe(8);
-		expect(presetSeats("near", "team", 3)).toBe(4);
-		expect(presetSeats("near", "team", 10)).toBe(12);
-		expect(presetSeats("over", "team", 3)).toBe(2);
+		expect(presetSeats("fresh", "pro", 3)).toBe(8);
+		expect(presetSeats("near", "pro", 3)).toBe(4);
+		expect(presetSeats("near", "pro", 10)).toBe(12);
+		expect(presetSeats("over", "pro", 3)).toBe(2);
 	});
 
 	it("never writes fewer than one seat", () => {
-		expect(presetSeats("over", "team", 1)).toBe(1);
-		expect(presetSeats("over", "team", 0)).toBe(1);
+		expect(presetSeats("over", "pro", 1)).toBe(1);
+		expect(presetSeats("over", "pro", 0)).toBe(1);
 	});
 });

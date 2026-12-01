@@ -29,7 +29,7 @@ function seed(over: Record<string, unknown>) {
 	h.db = fake.handle();
 	fake.rows.set(organizationBilling, [
 		{
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			currentPeriodEnd: new Date("2026-12-16T00:00:00.000Z"),
 			stripeSubscriptionId: null,
@@ -46,7 +46,7 @@ describe("getOrgPlanStanding beside a pilot", () => {
 		seed({});
 		vi.mocked(pilotOverlayRunning).mockResolvedValueOnce(true);
 		expect(await getOrgPlanStanding("org", NOW)).toEqual({ plan: "enterprise", inForce: true });
-		expect(await getOrgPlanStanding("org", NOW)).toEqual({ plan: "team", inForce: true });
+		expect(await getOrgPlanStanding("org", NOW)).toEqual({ plan: "pro", inForce: true });
 	});
 
 	it("does not ask for a row with no provider subscription", async () => {

@@ -17,7 +17,7 @@ import { type Money, money } from "@repo/format";
 import {
 	type AiPlanId,
 	aiPlanMeta,
-	type PlanId,
+	type CatalogPlanId,
 	type PriceByCurrency,
 	type SupportedCurrency,
 	formatPriceLabel,
@@ -82,7 +82,7 @@ function catalogAmount(
  * the loading/offline fallback. The whole price map is fetched once and shared.
  */
 export function useLivePlanPrice(
-	plan: PlanId,
+	plan: CatalogPlanId,
 	currency: SupportedCurrency = "usd",
 ): LivePlanPriceView {
 	const meta = planMeta(plan);
@@ -96,7 +96,7 @@ export function useLivePlanPrice(
 	// would show a paid tier priced "Free" for at least one render once the summary resolves. This
 	// used to be an effect clearing the row; keyed by plan, the render with the new plan already
 	// reads none.
-	const [loaded, setLoaded] = useState<{ plan: PlanId; row: LivePlanPrice } | null>(null);
+	const [loaded, setLoaded] = useState<{ plan: CatalogPlanId; row: LivePlanPrice } | null>(null);
 	const data = loaded !== null && loaded.plan === plan ? loaded.row : null;
 
 	useEffect(() => {

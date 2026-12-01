@@ -180,7 +180,7 @@ describe("liveProviderSubscription", () => {
 	});
 
 	it("does not read an off-provider grant as a subscription", () => {
-		expect(liveProviderSubscription(billing({ plan: "team", status: "active" }))).toBeNull();
+		expect(liveProviderSubscription(billing({ plan: "pro", status: "active" }))).toBeNull();
 	});
 });
 
@@ -229,7 +229,7 @@ describe("setTestOrgFlag", () => {
 	});
 
 	it("leaves a since-subscribed organization's plan to its provider, clearing only the flag", async () => {
-		deps.getOrgBilling.mockResolvedValue(billing({ plan: "team", status: "active", paddleSubscriptionId: "sub_p" }));
+		deps.getOrgBilling.mockResolvedValue(billing({ plan: "pro", status: "active", paddleSubscriptionId: "sub_p" }));
 		await setTestOrgFlag(ORG, false, ACTOR);
 		expect(deps.setOrgPlan).not.toHaveBeenCalled();
 		expect(testRowWrites()).toEqual([{ op: "delete", table: testOrganization, inTx: true }]);
@@ -251,7 +251,7 @@ describe("switchTestOrg", () => {
 	it("refuses an organization that is not flagged, before any plan write", async () => {
 		fake.flagged = false;
 		await expect(
-			switchTestOrg(ORG, { plan: "team", aiTier: "ai_plus", usage: "near" }, ACTOR),
+			switchTestOrg(ORG, { plan: "pro", aiTier: "ai_plus", usage: "near" }, ACTOR),
 		).rejects.toBeInstanceOf(TestOrgRefusal);
 		expect(deps.setOrgPlan).not.toHaveBeenCalled();
 		expect(auditTrail()).toEqual(["switch_test_org:attempt", "switch_test_org:result:error"]);
@@ -267,10 +267,10 @@ describe("switchTestOrg", () => {
 	});
 
 	it("writes Pro through setOrgPlan as an open-ended grant, then the preset's phantoms", async () => {
-		const result = await switchTestOrg(ORG, { plan: "team", aiTier: "ai_plus", usage: "near" }, ACTOR);
+		const result = await switchTestOrg(ORG, { plan: "pro", aiTier: "ai_plus", usage: "near" }, ACTOR);
 		expect(deps.setOrgPlan).toHaveBeenCalledWith({
 			orgId: ORG,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			seats: 4,
 			periodEnd: null,
@@ -306,7 +306,7 @@ describe("switchTestOrg", () => {
 	it("records a failed plan write as an error and writes no phantoms", async () => {
 		deps.setOrgPlan.mockRejectedValue(new Error("boom"));
 		await expect(
-			switchTestOrg(ORG, { plan: "team", aiTier: "ai_free", usage: "over" }, ACTOR),
+			switchTestOrg(ORG, { plan: "pro", aiTier: "ai_free", usage: "over" }, ACTOR),
 		).rejects.toThrow("boom");
 		expect(auditTrail()).toEqual(["switch_test_org:attempt", "switch_test_org:result:error"]);
 		expect(testRowWrites()).toEqual([]);
@@ -320,9 +320,9 @@ describe("testOrgState", () => {
 	});
 
 	it("reads the effective plan: an inactive row is Hobby", async () => {
-		deps.getOrgBilling.mockResolvedValue(billing({ plan: "team", status: "canceled" }));
+		deps.getOrgBilling.mockResolvedValue(billing({ plan: "pro", status: "canceled" }));
 		expect(await testOrgState(ORG)).toEqual({ plan: "community", aiTier: "ai_free", usage: "near" });
-		deps.getOrgBilling.mockResolvedValue(billing({ plan: "team", status: "active" }));
-		expect((await testOrgState(ORG))?.plan).toBe("team");
+		deps.getOrgBilling.mockResolvedValue(billing({ plan: "pro", status: "active" }));
+		expect((await testOrgState(ORG))?.plan).toBe("pro");
 	});
 });

@@ -43,7 +43,7 @@ import { failed, reads, refused, renderWithReads, resetReads } from "./settings/
 const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	hosted: true,
 	hasOrg: true,
-	plan: "team",
+	plan: "pro",
 	status: "active",
 	state: "active",
 	currentPeriodEnd: "2026-07-01T00:00:00.000Z",
@@ -68,7 +68,7 @@ const usage: UsageReport = {
 	overLimit: false,
 	periodStart: "2026-06-01T00:00:00.000Z",
 	periodEnd: "2026-07-01T00:00:00.000Z",
-	plan: "team",
+	plan: "pro",
 	hardCap: false,
 	runningJobs: 1,
 	maxConcurrentJobs: 8,

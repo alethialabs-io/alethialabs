@@ -116,7 +116,7 @@ function harness(opts: { used?: number; sub?: ChargeableSubscription; candidate?
 		{
 			organizationId: "org-1",
 			subscriptionId: "sub_1",
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			billingProvider: "paddle",
 			currentPeriodStart: START,

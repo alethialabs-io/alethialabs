@@ -11,7 +11,7 @@ import { render } from "@react-email/components";
 import type Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/billing/config", () => ({ planForPriceId: vi.fn(() => "team") }));
+vi.mock("@/lib/billing/config", () => ({ planForPriceId: vi.fn(() => "pro") }));
 const stripe = vi.hoisted(() => ({ customersRetrieve: vi.fn() }));
 vi.mock("@/lib/billing/stripe", () => ({
 	getStripe: () => ({ customers: { retrieve: stripe.customersRetrieve } }),

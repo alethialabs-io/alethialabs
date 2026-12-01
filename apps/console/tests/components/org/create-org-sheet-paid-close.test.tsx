@@ -844,7 +844,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 
 		await vi.waitFor(() => expect(declarePayer).toHaveBeenCalledTimes(1));
 		expect(createIntent).toHaveBeenLastCalledWith(
-			"team",
+			"pro",
 			expect.objectContaining({ priorSubscriptionId: "sub_1" }),
 		);
 		expect(createOrg).toHaveBeenCalledWith(

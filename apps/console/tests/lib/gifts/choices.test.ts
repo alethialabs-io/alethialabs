@@ -16,8 +16,8 @@ import type { CreditBillingRow } from "@/lib/gifts/decide";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-11-28T12:00:00.000Z");
-const GIFT = creditFor("gift", 90, "team");
-const PASS = creditFor("pass", 14, "team");
+const GIFT = creditFor("gift", 90, "pro");
+const PASS = creditFor("pass", 14, "pro");
 
 /** A billing row, Hobby unless overridden. */
 function row(over: Partial<CreditBillingRow> = {}): CreditBillingRow {
@@ -34,7 +34,7 @@ function row(over: Partial<CreditBillingRow> = {}): CreditBillingRow {
 }
 
 const IN_30 = new Date(NOW.getTime() + 30 * DAY);
-const offProviderPro = row({ plan: "team", status: "active", currentPeriodStart: NOW, currentPeriodEnd: IN_30 });
+const offProviderPro = row({ plan: "pro", status: "active", currentPeriodStart: NOW, currentPeriodEnd: IN_30 });
 
 describe("choicePlan", () => {
 	it("reads each plan an organization can be on", () => {
@@ -42,8 +42,8 @@ describe("choicePlan", () => {
 		expect(choicePlan(row({ plan: "enterprise", status: "active" }), null, NOW)).toBe("enterprise");
 		expect(choicePlan(offProviderPro, { source: "gift", endsAt: IN_30 }, NOW)).toBe("pro_gift");
 		expect(choicePlan(offProviderPro, { source: "guest_pass", endsAt: IN_30 }, NOW)).toBe("pro_guest_pass");
-		expect(choicePlan(row({ plan: "team", status: "trialing", currentPeriodEnd: IN_30 }), null, NOW)).toBe("pro_trial");
-		expect(choicePlan(row({ plan: "team", status: "active", stripeSubscriptionId: "sub_1", currentPeriodEnd: IN_30 }), null, NOW)).toBe("pro");
+		expect(choicePlan(row({ plan: "pro", status: "trialing", currentPeriodEnd: IN_30 }), null, NOW)).toBe("pro_trial");
+		expect(choicePlan(row({ plan: "pro", status: "active", stripeSubscriptionId: "sub_1", currentPeriodEnd: IN_30 }), null, NOW)).toBe("pro");
 	});
 });
 
@@ -74,7 +74,7 @@ describe("choiceOutcome", () => {
 	});
 
 	it("blocks an org that pays for Pro: the renewal deferral is not built yet (#8018)", () => {
-		const paid = row({ plan: "team", status: "active", stripeSubscriptionId: "sub_1", currentPeriodEnd: IN_30 });
+		const paid = row({ plan: "pro", status: "active", stripeSubscriptionId: "sub_1", currentPeriodEnd: IN_30 });
 		expect(choiceOutcome(paid, GIFT, null, true, NOW)).toEqual({ kind: "blocked", reason: "org_pays_for_pro", until: null });
 	});
 

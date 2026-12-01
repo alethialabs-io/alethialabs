@@ -30,7 +30,7 @@ function pass(id: string, over: Partial<SenderPassView> = {}): SenderPassView {
 
 /** A Pro allowance with `issued` passes given. */
 function allowance(issued: number, over: Partial<GuestPassAllowance> = {}): GuestPassAllowance {
-	return { eligible: true, plan: "team", month: MONTH, allowance: 3, issued, remaining: 3 - issued, ...over };
+	return { eligible: true, plan: "pro", month: MONTH, allowance: 3, issued, remaining: 3 - issued, ...over };
 }
 
 describe("passRows", () => {
@@ -88,7 +88,7 @@ describe("giftPlanState", () => {
 		return {
 			id: "c",
 			source: "gift",
-			plan: "team",
+			plan: "pro",
 			applied: "granted",
 			startsAt: "2026-11-28T00:00:00.000Z",
 			endsAt: "2027-02-26T00:00:00.000Z",

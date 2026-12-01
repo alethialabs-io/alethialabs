@@ -40,7 +40,7 @@ async function seed(opts: { end?: Date; provider?: "paddle" | "stripe" } = {}): 
 	await db.insert(organization).values({ id: org, name: `overage-it-${org.slice(0, 8)}` });
 	await db.insert(organizationBilling).values({
 		organizationId: org,
-		plan: "team",
+		plan: "pro",
 		status: "active",
 		billingProvider: opts.provider ?? "paddle",
 		...(opts.provider === "stripe" ? { stripeSubscriptionId: sub } : { paddleSubscriptionId: sub }),

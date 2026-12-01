@@ -303,7 +303,7 @@ export function inviteBlockedReason(opts: {
 }): string {
 	if (opts.personal) return "Your personal workspace has no members. Create an organization to invite teammates.";
 	if (opts.plan === "community") {
-		return `Inviting members is available on the ${planMeta("team").name} plan.`;
+		return `Inviting members is available on the ${planMeta("pro").name} plan.`;
 	}
 	// A live paid plan that still cannot invite: the subscription state, not the tier, is the gate.
 	return `Inviting is paused while this organization's ${planMeta(opts.plan).name} subscription is not active.`;
