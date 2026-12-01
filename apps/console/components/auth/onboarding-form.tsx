@@ -215,9 +215,14 @@ export function OnboardingForm({
 
 	const finish = useActionMutation(finishOnboarding, {
 		invalidates: [],
-		onValidationError: (fields) => {
-			if (fields.slug?.[0]) setCustomizing(true);
-			wizard.applyFieldErrors(fields);
+		// The wizard places the refusal; a slug refusal also opens the URL editor and keeps it open.
+		form: {
+			target: {
+				applyFieldErrors: (fields, summary) => {
+					if (fields.slug?.[0]) setCustomizing(true);
+					wizard.applyFieldErrors(fields, summary);
+				},
+			},
 		},
 		// A refusal that is about no field — the trial the gate refused, a payment still being
 		// confirmed — is shown above the button, where the person decides what to do next.

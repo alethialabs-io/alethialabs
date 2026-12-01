@@ -11,8 +11,18 @@ export const LEGAL_ENTITY = {
 	registrationNumber: "208913663",
 	registeredAt: "2026-08-11T17:48:00+03:00",
 	status: "active",
+	/**
+	 * The commerce switch, NOT the registration itself: whether sales are invoiced as a VAT-registered
+	 * supplier (the фактура ground, the tax-ID rule, the complimentary Early Access gate). The company
+	 * IS registered under ЗДДС чл. 100, ал. 1 from `vatRegisteredFrom` (act served 01.12.2026), but it
+	 * makes no supply in 2026 (management VAT tracker, D11), so this flips with paid launch on
+	 * 2027-01-01, together with the live Paddle markets.
+	 */
 	vatRegistered: false,
-	vatNumber: null,
+	/** The company's Bulgarian VAT number (BG + ЕИК), shown on the imprint and in the Terms. */
+	vatNumber: "BG208913663",
+	/** The day the VAT registration took effect: the date the registration act was served. */
+	vatRegisteredFrom: "2026-12-01",
 	jurisdiction: "Bulgaria",
 	jurisdictionBulgarian: "България",
 	governingLaw: "Bulgaria",

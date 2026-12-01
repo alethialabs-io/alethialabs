@@ -110,19 +110,63 @@ describe("useActionMutation", () => {
 		expect(toast.error).toHaveBeenCalledWith("A project with that name already exists.");
 	});
 
-	it("sends validation errors to the form, not a toast", async () => {
+	it("sends validation errors to the target, with the result's sentence, not a toast", async () => {
 		const { wrapper } = setup();
-		const onValidationError = vi.fn();
+		const applyFieldErrors = vi.fn();
 		const action = async (): Promise<ActionResult<string>> => ({
 			ok: false,
 			error: { kind: "validation", message: "Name is required", fields: { name: ["Name is required"] } },
 		});
-		const { result } = renderHook(() => useActionMutation(action, { invalidates: [], onValidationError }), { wrapper });
+		const { result } = renderHook(
+			() => useActionMutation(action, { invalidates: [], form: { target: { applyFieldErrors } } }),
+			{ wrapper },
+		);
 		await act(async () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
-		expect(onValidationError).toHaveBeenCalledWith({ name: ["Name is required"] });
+		expect(applyFieldErrors).toHaveBeenCalledWith({ name: ["Name is required"] }, "Name is required");
 		expect(toast.error).not.toHaveBeenCalled();
+	});
+
+	it("renames the server's keys through the target's key map before handing them on", async () => {
+		const { wrapper } = setup();
+		const applyFieldErrors = vi.fn();
+		const action = async (): Promise<ActionResult<string>> => ({
+			ok: false,
+			error: {
+				kind: "validation",
+				message: "Check the highlighted fields.",
+				fields: { repoUrl: ["Not a repository."], identityId: ["Gone."], region: ["Pick one."] },
+			},
+		});
+		const { result } = renderHook(
+			() =>
+				useActionMutation(action, {
+					invalidates: [],
+					form: { target: { applyFieldErrors }, keys: { repoUrl: "repo_url", identityId: "_form" } },
+				}),
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutateAsync(undefined).catch(() => {});
+		});
+		expect(applyFieldErrors).toHaveBeenCalledWith(
+			{ repo_url: ["Not a repository."], _form: ["Gone."], region: ["Pick one."] },
+			"Check the highlighted fields.",
+		);
+	});
+
+	it("toasts a validation result when no target is given", async () => {
+		const { wrapper } = setup();
+		const action = async (): Promise<ActionResult<string>> => ({
+			ok: false,
+			error: { kind: "validation", message: "Name is required", fields: { name: ["Name is required"] } },
+		});
+		const { result } = renderHook(() => useActionMutation(action, { invalidates: [] }), { wrapper });
+		await act(async () => {
+			await result.current.mutateAsync(undefined).catch(() => {});
+		});
+		expect(toast.error).toHaveBeenCalledWith("Name is required");
 	});
 
 	it("routes an entitlement refusal to the caller's upgrade surface and a lost session to the session-ended state", async () => {
@@ -296,7 +340,6 @@ describe("useActionMutation", () => {
 
 	it("writes validation errors to the given form: known fields in place, the rest in the root error (#6755)", async () => {
 		const { wrapper } = setup();
-		const onValidationError = vi.fn();
 		const action = async (): Promise<ActionResult<string>> => ({
 			ok: false,
 			error: {
@@ -311,7 +354,6 @@ describe("useActionMutation", () => {
 				const mutation = useActionMutation(action, {
 					invalidates: [],
 					form: { instance: form, fields: ["name"] },
-					onValidationError,
 				});
 				return { form, mutation, errors: form.formState.errors };
 			},
@@ -322,8 +364,60 @@ describe("useActionMutation", () => {
 		});
 		await waitFor(() => expect(result.current.errors.name?.message).toBe("That name is taken."));
 		expect(result.current.errors.root?.server?.message).toBe("Pick a region.");
-		expect(onValidationError).not.toHaveBeenCalled();
 		expect(toast.error).not.toHaveBeenCalled();
+	});
+
+	it("places a renamed server key under the form field its key map names (#8181)", async () => {
+		const { wrapper } = setup();
+		const action = async (): Promise<ActionResult<string>> => ({
+			ok: false,
+			error: {
+				kind: "validation",
+				message: "Check the highlighted fields.",
+				fields: { "config.base_branch": ["No such branch."], "config.region": ["Pick a region."] },
+			},
+		});
+		const { result } = renderHook(
+			() => {
+				const form = useForm<{ baseBranch: string }>({ defaultValues: { baseBranch: "" } });
+				const mutation = useActionMutation(action, {
+					invalidates: [],
+					form: {
+						instance: form,
+						fields: ["baseBranch"],
+						keys: (key) => (key === "config.base_branch" ? "baseBranch" : undefined),
+					},
+				});
+				return { mutation, errors: form.formState.errors };
+			},
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutation.mutateAsync(undefined).catch(() => {});
+		});
+		await waitFor(() => expect(result.current.errors.baseBranch?.message).toBe("No such branch."));
+		expect(result.current.errors.root?.server?.message).toBe("Pick a region.");
+		expect(toast.error).not.toHaveBeenCalled();
+	});
+
+	it("puts the result's own sentence in the root error when it names no field", async () => {
+		const { wrapper } = setup();
+		const action = async (): Promise<ActionResult<string>> => ({
+			ok: false,
+			error: { kind: "validation", message: "The request was malformed.", fields: {} },
+		});
+		const { result } = renderHook(
+			() => {
+				const form = useForm<{ name: string }>({ defaultValues: { name: "" } });
+				const mutation = useActionMutation(action, { invalidates: [], form: { instance: form, fields: ["name"] } });
+				return { mutation, errors: form.formState.errors };
+			},
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutation.mutateAsync(undefined).catch(() => {});
+		});
+		await waitFor(() => expect(result.current.errors.root?.server?.message).toBe("The request was malformed."));
 	});
 
 	it("puts the summary sentence in the root error when a validation result names no field (#6755)", async () => {

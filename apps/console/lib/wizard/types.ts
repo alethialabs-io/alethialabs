@@ -7,6 +7,7 @@
 import type { StepperItem } from "@repo/ui/wizard";
 import type { DefaultValues, FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
+import type { FieldErrorTarget } from "@/lib/actions/form-errors";
 import type { FieldErrors } from "@/lib/actions/result";
 
 /** What the server says about a step that cannot be undone (a charge, a trial start). */
@@ -103,8 +104,12 @@ export interface UseWizardOptions<V extends FieldValues, TOut> {
 	readonly onSubmit: (values: TOut) => void;
 }
 
-/** A running wizard. */
-export interface Wizard<V extends FieldValues, TOut> {
+/**
+ * A running wizard. It is a {@link FieldErrorTarget}: a mutation passes it as
+ * `form: { target: wizard }`, and a server's field errors move the wizard to the step that owns
+ * the first field, with the rest shown as `formError`.
+ */
+export interface Wizard<V extends FieldValues, TOut> extends FieldErrorTarget {
 	readonly form: UseFormReturn<V, unknown, TOut>;
 	readonly items: readonly StepperItem[];
 	readonly current: WizardStep<V>;
@@ -126,8 +131,11 @@ export interface Wizard<V extends FieldValues, TOut> {
 	back(): void;
 	goTo(id: string): void;
 	submit(): Promise<void>;
-	/** A mutation's `onValidationError`. */
-	applyFieldErrors(fields: FieldErrors): void;
+	/**
+	 * Places a server's field errors on their steps. `summary` is shown as `formError` when the
+	 * result names no field at all; without it, a generic sentence is.
+	 */
+	applyFieldErrors(fields: FieldErrors, summary?: string): void;
 	/** A mutation's `onSuccess`: clears the draft and the wizard's params. */
 	complete(): void;
 	discard(): void;

@@ -25,12 +25,19 @@ import {
 	type ConnTestState,
 	useConnectionTest,
 } from "@/components/connectors/use-connection-test";
+import { remapFieldErrors } from "@/lib/actions/form-errors";
 import type { ActionResult } from "@/lib/actions/result";
 import type { ConnectableCloudSlug } from "@/lib/cloud-providers/generated/catalog";
 import { clearDraft } from "@/lib/wizard/draft";
 import { useWizardEnvironment } from "@/lib/wizard/location";
 import type { Wizard, WizardDefinition } from "@/lib/wizard/types";
 import { useWizard } from "@/lib/wizard/use-wizard";
+
+/**
+ * Server keys that are the sheet's, not the person's — the identity, the method and the cloud: no
+ * step owns them, so their messages are said above the button.
+ */
+const SHEET_KEYS = { identityId: "_form", method: "_form", provider: "_form" } as const;
 
 /** What `connectCloudAccount` takes. */
 export type ConnectInput = Parameters<typeof connectCloudAccount>[0];
@@ -87,15 +94,8 @@ export function useConnectWizard<V extends FieldValues, TOut>(
 	});
 
 	const test = useConnectionTest({
-		onValidationError: (fields) => {
-			const placed: Record<string, string[]> = {};
-			for (const [name, messages] of Object.entries(fields)) {
-				// The identity and the method are the sheet's, not the person's: said above the button.
-				const key = name === "identityId" || name === "method" || name === "provider" ? "_form" : name;
-				placed[key] = [...(placed[key] ?? []), ...(messages ?? [])];
-			}
-			wizard.applyFieldErrors(placed);
-		},
+		onFieldErrors: (fields, summary) =>
+			wizard.applyFieldErrors(remapFieldErrors(fields, SHEET_KEYS), summary),
 		onVerified: (result: CloudVerifyResult) => {
 			if (definition.draft !== null && typeof viewerId === "string") {
 				clearDraft({ id: definition.id, viewerId, scope: session.scope });

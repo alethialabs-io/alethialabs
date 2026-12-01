@@ -11,7 +11,7 @@
 			"sealed": true,
 			"version": "2026-11-24",
 			"displayedDate": "2026-11-24",
-			"contentHash": "a49ffc8ddddf0f71883bb506b34266818b9cc996383c1ffded529a277eb020d6",
+			"contentHash": "c84d4655fed6777b52ae98ee19e60580a97678637ce27c190291dc622aa700eb",
 			"owner": "LEG-L2"
 		},
 		{
@@ -61,9 +61,9 @@
 			"source": "packages/legal/src/pages/imprint.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-08-12",
-			"displayedDate": "2026-08-12",
-			"contentHash": "bad66ea9d9064452e50f981e12a2107a449137bdd3e118f215ea24b935d08402",
+			"version": "2026-12-01",
+			"displayedDate": "2026-12-01",
+			"contentHash": "daced943b8e2b2fc9489f4af9d57483080bedaafb389352513d5754d1653ed15",
 			"owner": "LEG-L1"
 		},
 		{
@@ -175,7 +175,7 @@
 			"title": "Security",
 			"kind": "public-page",
 			"route": "/security",
-			"source": "apps/marketing/app/security/page.tsx",
+			"source": "packages/legal/src/pages/security-text.ts",
 			"status": "current",
 			"sealed": false,
 			"version": "2026-11-22",
@@ -840,20 +840,20 @@
 			"verifiedOn": "2026-11-24"
 		},
 		{
-			"id": "terms.not-vat-registered",
+			"id": "terms.vat-number",
 			"document": "terms",
 			"kind": "entity",
 			"status": "tied",
-			"quote": "The company is not registered for VAT.",
+			"quote": "Its VAT number is {LEGAL_ENTITY.vatNumber}.",
 			"evidence": [
 				{
 					"path": "packages/legal/src/entity.ts",
-					"pattern": "vatRegistered: false,",
-					"shows": "The entity record says the company is not registered for VAT."
+					"pattern": "vatNumber: \"BG208913663\",",
+					"shows": "The entity record carries the VAT number, BG + the ЕИК."
 				}
 			],
 			"owner": "LEG-L2",
-			"verifiedOn": "2026-11-17"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "privacy.email-provider",
@@ -1449,20 +1449,20 @@
 			"verifiedOn": "2026-11-22"
 		},
 		{
-			"id": "imprint.not-vat-registered",
+			"id": "imprint.vat-number",
 			"document": "imprint",
 			"kind": "entity",
 			"status": "tied",
-			"quote": "VAT registration: not registered",
+			"quote": "VAT number: {LEGAL_ENTITY.vatNumber}",
 			"evidence": [
 				{
 					"path": "packages/legal/src/entity.ts",
-					"pattern": "vatRegistered: false,",
-					"shows": "The entity record says the company is not registered for VAT."
+					"pattern": "vatNumber: \"BG208913663\",",
+					"shows": "The entity record carries the VAT number, BG + the ЕИК."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "privacy-requests.console-deletion-request",

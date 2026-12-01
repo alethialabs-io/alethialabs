@@ -8,7 +8,8 @@ import type { z } from "zod";
 import { submitCase } from "@/app/server/actions/support";
 import { uploadAttachment } from "@/components/support/attachments";
 import { supportCaseKeys } from "@/components/support/cases/case-queries";
-import type { ActionResult, FieldErrors } from "@/lib/actions/result";
+import type { CustomErrorTarget } from "@/lib/actions/form-errors";
+import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
 import type { submitCaseSchema } from "@/lib/validations/support";
@@ -36,7 +37,8 @@ export interface SubmitCaseVariables {
 export function useSubmitCase(
 	orgSlug: string,
 	opts: {
-		onValidationError?: (fields: FieldErrors) => void;
+		/** Where a validation refusal goes: the wizard that opened the case (`{ target: wizard }`). */
+		form?: CustomErrorTarget;
 		/** Navigate to the new case (default) — the approval card stays in the chat instead. */
 		navigate?: boolean;
 		onSuccess?: (created: { id: string; caseNumber: number }) => void;
@@ -64,7 +66,7 @@ export function useSubmitCase(
 		},
 		{
 			invalidates: supportCaseKeys(),
-			onValidationError: opts.onValidationError,
+			form: opts.form,
 			onSuccess: (created) => {
 				opts.onSuccess?.(created);
 				if (navigate) router.push(`${globalHref(orgSlug, "support")}/cases/${created.id}`);

@@ -65,6 +65,15 @@ export const IN_APP_APPROVAL_KEY = ["in-app-approval"] as const;
  */
 export const AGENT_WIDGET_KEY = ["agent-widget"] as const;
 
+/**
+ * The query-key prefix of the create-a-team sheet's settling-plan wait (`components/org/
+ * pending-paid-setup.ts`, `followSettlingPlanState`, #7004). The wait has no fetcher: the sheet
+ * re-reads the setup through a server action each time a `billing` hint invalidates this entry. The
+ * hint reaches the sheet's stream, open on another org, through the payer's `own:` key
+ * (lib/realtime/setup-hint.ts). Declared here, not with the sheet, so this map imports no component.
+ */
+export const NEW_ORG_PLAN_WAIT_KEY = ["new-org-plan-wait"] as const;
+
 /** The key prefix of the agent widgets whose source data a `topic` hint announces. */
 export function agentWidgetKey(topic: Topic): QueryKey {
 	return [...AGENT_WIDGET_KEY, topic];
@@ -229,6 +238,8 @@ export const TOPIC_KEYS = {
 		// The overview's usage card shows the plan and the AI budgets a billing change moves.
 		orpc.overview.usage.key(),
 		agentWidgetKey("billing"),
+		// The create-a-team sheet waiting for a new team's first invoice to settle (#7004).
+		[...NEW_ORG_PLAN_WAIT_KEY],
 	],
 	// The org row changed (#6128): its name, slug and logo in the switcher and breadcrumb (the
 	// workspace context) and Settings → General.

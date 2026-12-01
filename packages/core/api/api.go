@@ -1626,6 +1626,26 @@ func (c *Client) CreateRole(name string, permissionKeys []string) (*Role, error)
 	return successResp.Role, nil
 }
 
+// UpdateRole rewrites a custom role: its name, its description and its WHOLE permission-key set.
+// The route replaces every field, so a caller changing one passes the others as they are.
+func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []string) (*Role, error) {
+	endpoint := fmt.Sprintf("%s/cli/roles/%s", c.baseURL, url.PathEscape(roleID))
+	if permissionKeys == nil {
+		permissionKeys = []string{}
+	}
+	payload := map[string]interface{}{"name": name, "permission_keys": permissionKeys}
+	if description != "" {
+		payload["description"] = description
+	}
+	var successResp struct {
+		Role *Role `json:"role"`
+	}
+	if err := c.doPut(endpoint, payload, &successResp); err != nil {
+		return nil, fmt.Errorf("failed to update role: %w", err)
+	}
+	return successResp.Role, nil
+}
+
 // DeleteRole deletes a custom role.
 func (c *Client) DeleteRole(roleID string) error {
 	endpoint := fmt.Sprintf("%s/cli/roles/%s", c.baseURL, url.PathEscape(roleID))
