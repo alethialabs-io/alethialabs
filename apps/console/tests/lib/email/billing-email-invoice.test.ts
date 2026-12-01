@@ -14,7 +14,7 @@ import { render } from "@react-email/components";
 import type Stripe from "stripe";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/billing/config", () => ({ planForPriceId: vi.fn(() => "team") }));
+vi.mock("@/lib/billing/config", () => ({ planForPriceId: vi.fn(() => "pro") }));
 vi.mock("@/lib/billing/stripe", () => ({ getStripe: vi.fn() }));
 const { issuedFor } = vi.hoisted(() => ({ issuedFor: vi.fn() }));
 vi.mock("@/lib/billing/factura/register", () => ({}));
@@ -68,7 +68,7 @@ function subscription(): Stripe.Subscription {
 		id: "sub_1",
 		status: "active",
 		customer: "cus_1",
-		metadata: { organization_id: "org-1", plan: "team" },
+		metadata: { organization_id: "org-1", plan: "pro" },
 		items: { object: "list", data: [], has_more: false, url: "" },
 	};
 	return base as Stripe.Subscription;

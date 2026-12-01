@@ -45,7 +45,7 @@ const fieldLabelClass = "flex items-center gap-1.5 text-ui-md font-medium text-t
 
 /** The plans a grant can be asked for, as the form offers them. */
 const PLAN_OPTIONS: readonly { value: EarlyAccessPlan; label: string; description: string }[] = [
-	{ value: "team", label: "Team", description: "Organizations, teams and shared projects." },
+	{ value: "pro", label: "Pro", description: "Organizations, teams and shared projects." },
 	{ value: "ai_plus", label: "AI Plus", description: "A larger weekly AI allowance." },
 	{ value: "ai_max", label: "AI Max", description: "The largest weekly AI allowance." },
 ];
@@ -64,7 +64,7 @@ const STATUS_COPY: Readonly<Record<EarlyAccessRequestStatus, { label: string; ti
 };
 
 const schema = z.object({
-	plan: z.enum(["team", "ai_plus", "ai_max"], { error: "Choose the plan you would like." }),
+	plan: z.enum(["pro", "ai_plus", "ai_max"], { error: "Choose the plan you would like." }),
 	vatId: z
 		.string()
 		.trim()

@@ -117,7 +117,7 @@ const NAME_REFUSAL = "Give your organization a name.";
 const finishOnboardingInput = z.object({
 	name: z.string().max(200),
 	slug: z.string().max(200),
-	plan: z.enum(["community", "team"]),
+	plan: z.enum(["community", "pro"]),
 	/**
 	 * The documents the checkbox the person ticked named, each at the version it printed. Empty when no
 	 * box was shown. The server decides what must be accepted; this only lets it refuse an acceptance
@@ -128,7 +128,7 @@ const finishOnboardingInput = z.object({
 		.max(16),
 	/** The browser's own clock, recorded beside the server's with the acceptance. Untrusted. */
 	clientTimestamp: z.string().datetime().nullable(),
-	/** The payer facts the purchase gate reads before the trial starts. Required for `team`. */
+	/** The payer facts the purchase gate reads before the trial starts. Required for `pro`. */
 	payer: z
 		.object({
 			capacity: z.enum(["consumer", "organization"]),
@@ -247,7 +247,7 @@ async function runFinishOnboarding(
 		}
 	}
 
-	const payer = input.plan === "team" ? checkedPayer(input.payer) : null;
+	const payer = input.plan === "pro" ? checkedPayer(input.payer) : null;
 
 	const identity = await configureOnboardingOrg({ name: input.name, slug: input.slug });
 	if (!identity.ok) {

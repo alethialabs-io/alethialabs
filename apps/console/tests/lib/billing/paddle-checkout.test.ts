@@ -66,10 +66,10 @@ function bodiesTo(calls: PaddleRequest[], method: string, path: string): unknown
 
 describe("transactionItems", () => {
 	it("prices Pro per seat from the configured catalog", () => {
-		expect(transactionItems({ kind: "plan", plan: "team", seats: 4 }, config())).toEqual([
+		expect(transactionItems({ kind: "plan", plan: "pro", seats: 4 }, config())).toEqual([
 			{ price_id: PRICE_TEAM, quantity: 4 },
 		]);
-		expect(transactionItems({ kind: "plan", plan: "team" }, config())).toEqual([{ price_id: PRICE_TEAM, quantity: 1 }]);
+		expect(transactionItems({ kind: "plan", plan: "pro" }, config())).toEqual([{ price_id: PRICE_TEAM, quantity: 1 }]);
 	});
 
 	it("prices an AI tier at quantity 1", () => {
@@ -96,7 +96,7 @@ describe("transactionItems", () => {
 	});
 
 	it("refuses what the catalog cannot price", () => {
-		const noAi = { ...config(), prices: { team: PRICE_TEAM } };
+		const noAi = { ...config(), prices: { pro: PRICE_TEAM } };
 		expect(() => transactionItems({ kind: "ai_tier", tier: "ai_plus" }, noAi)).toThrow(PaddleCatalogError);
 		const noProduct = { ...config(), products: {} };
 		expect(() =>
@@ -111,8 +111,8 @@ describe("transactionItems", () => {
 
 describe("checkoutCustomData", () => {
 	it("writes the camelCase contract the webhook parses, for each kind", () => {
-		const plan = checkoutCustomData({ organizationId: ORG, userId: USER, item: { kind: "plan", plan: "team" }, commerceOrderId: ORDER });
-		expect(plan).toEqual({ organizationId: ORG, userId: USER, commerceOrderId: ORDER, kind: "plan", plan: "team" });
+		const plan = checkoutCustomData({ organizationId: ORG, userId: USER, item: { kind: "plan", plan: "pro" }, commerceOrderId: ORDER });
+		expect(plan).toEqual({ organizationId: ORG, userId: USER, commerceOrderId: ORDER, kind: "plan", plan: "pro" });
 		const tier = checkoutCustomData({ organizationId: ORG, userId: USER, item: { kind: "ai_tier", tier: "ai_plus" } });
 		expect(tier).toEqual({ organizationId: ORG, userId: USER, kind: "ai_tier", plan: "ai_plus" });
 		const pack = checkoutCustomData({ organizationId: ORG, userId: USER, item: { kind: "credit_pack", credits: 5000 } });
@@ -174,14 +174,14 @@ describe("createCheckoutTransaction", () => {
 		const { client, calls } = fakeClient(() => ({ data: { id: "txn_01abc", status: "ready" } }));
 		const created = await createCheckoutTransaction(client, {
 			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
-			customData: { organizationId: ORG, kind: "plan", plan: "team" },
+			customData: { organizationId: ORG, kind: "plan", plan: "pro" },
 			customer: { customerId: "ctm_1", addressId: "add_1", businessId: "biz_1" },
 		});
 		expect(created).toEqual({ transactionId: "txn_01abc", deferredPriceId: null });
 		expect(bodiesTo(calls, "POST", "/transactions")).toEqual([
 			{
 				items: [{ price_id: PRICE_TEAM, quantity: 2 }],
-				custom_data: { organizationId: ORG, kind: "plan", plan: "team" },
+				custom_data: { organizationId: ORG, kind: "plan", plan: "pro" },
 				collection_mode: "automatic",
 				customer_id: "ctm_1",
 				address_id: "add_1",
@@ -194,12 +194,12 @@ describe("createCheckoutTransaction", () => {
 		const { client, calls } = fakeClient(() => ({ data: { id: "txn_01abc", status: "draft" } }));
 		await createCheckoutTransaction(client, {
 			items: [{ price_id: PRICE_TEAM, quantity: 1 }],
-			customData: { organizationId: ORG, kind: "plan", plan: "team" },
+			customData: { organizationId: ORG, kind: "plan", plan: "pro" },
 			customer: { customerId: "ctm_1", addressId: null, businessId: "biz_1" },
 		});
 		expect(bodiesTo(calls, "POST", "/transactions")[0]).toEqual({
 			items: [{ price_id: PRICE_TEAM, quantity: 1 }],
-			custom_data: { organizationId: ORG, kind: "plan", plan: "team" },
+			custom_data: { organizationId: ORG, kind: "plan", plan: "pro" },
 			collection_mode: "automatic",
 			customer_id: "ctm_1",
 		});
@@ -308,7 +308,7 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 		// What the webhook later reads back off the subscription line is Pro.
 		expect(catalogItemForLinePrice({ id: "pri_01new", custom_data: line.price.custom_data }, config())).toEqual({
 			slot: "plan",
-			plan: "team",
+			plan: "pro",
 		});
 	});
 
@@ -352,7 +352,7 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 			{
 				organizationId: ORG,
 				userId: USER,
-				item: { kind: "plan", plan: "team", seats: 4, firstChargeAt: GIFT_END },
+				item: { kind: "plan", plan: "pro", seats: 4, firstChargeAt: GIFT_END },
 				commerceOrderId: ORDER,
 				returnUrl: "https://console.example.invalid/billing",
 			},
@@ -363,13 +363,13 @@ describe("the deferred first charge (#8019, keep Pro while a gift runs)", () => 
 		expect(txn).toMatchObject({
 			collection_mode: "automatic",
 			items: [{ quantity: 4, price: expect.objectContaining({ trial_period: { interval: "day", frequency: 92 } }) }],
-			custom_data: { organizationId: ORG, kind: "plan", plan: "team", commerceOrderId: ORDER },
+			custom_data: { organizationId: ORG, kind: "plan", plan: "pro", commerceOrderId: ORDER },
 		});
 		expect(JSON.stringify(txn)).not.toContain(`"price_id"`);
 	});
 
 	it("refuses a created transaction that does not carry exactly one marked copy", async () => {
-		const request = { items: [deferredPlanItem(catalogPrice(), 4, 92)], customData: { organizationId: ORG, kind: "plan" as const, plan: "team" }, customer: null };
+		const request = { items: [deferredPlanItem(catalogPrice(), 4, 92)], customData: { organizationId: ORG, kind: "plan" as const, plan: "pro" }, customer: null };
 		for (const items of [[], [markedLine(PRICE_TEAM)], [markedLine("pri_a"), markedLine("pri_b")], [markedLine("pri_a", "pri_other")]]) {
 			const { client } = fakeClient(() => keepTxn(items));
 			await expect(createCheckoutTransaction(client, request)).rejects.toBeInstanceOf(PaddleCatalogError);

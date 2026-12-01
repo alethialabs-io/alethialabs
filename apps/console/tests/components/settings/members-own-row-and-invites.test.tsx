@@ -107,7 +107,7 @@ vi.mock("@/lib/query/use-keyset-list", async () => {
 });
 vi.mock("@/lib/query/use-members-query", () => ({
 	useMembersGateQuery: () => ({
-		data: { canManage: true, canInvite: false, plan: "team", inviteBlockedReason: "x" },
+		data: { canManage: true, canInvite: false, plan: "pro", inviteBlockedReason: "x" },
 	}),
 }));
 vi.mock("@/lib/query/use-classification-query", () => ({

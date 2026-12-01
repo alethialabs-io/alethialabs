@@ -8,17 +8,20 @@
 // construction. Before this file the tool printed PADDLE_PRICE_PRO while the console read
 // PADDLE_PRICE_TEAM, and printed credit-pack price names nothing read.
 //
+// The Pro plan's slot is `pro` (#7989), but its env var keeps the deployed name PADDLE_PRICE_TEAM until
+// the secret stores are renamed in step (#8323).
+//
 // No imports and no secrets: safe for a script, a test or a client bundle to import.
 
 /** The catalog prices the console reads, by its own config key (`PaddleConfig["prices"]`). */
-export type PaddlePriceSlot = "team" | "enterprise" | "aiPlus" | "aiMax";
+export type PaddlePriceSlot = "pro" | "enterprise" | "aiPlus" | "aiMax";
 
 /** The products non-catalog lines are charged against, by config key (`PaddleConfig["products"]`). */
 export type PaddleProductSlot = "runnerMinutes" | "aiCredits";
 
 /** The env var holding each catalog price id (`pri_…`). */
 export const PADDLE_PRICE_ENV: { readonly [S in PaddlePriceSlot]: string } = {
-	team: "PADDLE_PRICE_TEAM",
+	pro: "PADDLE_PRICE_TEAM",
 	enterprise: "PADDLE_PRICE_ENTERPRISE",
 	aiPlus: "PADDLE_PRICE_AI_PLUS",
 	aiMax: "PADDLE_PRICE_AI_MAX",

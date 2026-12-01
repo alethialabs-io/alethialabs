@@ -36,7 +36,7 @@ async function emailGift(to: string, created: CreatedGift): Promise<boolean> {
 export const dynamic = "force-dynamic";
 
 /**
- * Creates a Pro gift. Body: `{ termMonths: 1 | 3 | 12, plan?: "team", seats?: number | null,
+ * Creates a Pro gift. Body: `{ termMonths: 1 | 3 | 12, plan?: "pro", seats?: number | null,
  * note?: string | null, expiresAt?: ISO, recipientEmail?: string | null }` (expiry defaults to 30
  * days). Answers 201 `{ gift, code, emailed }` — the code is never returned again; `emailed` is
  * whether the gift-received email went to `recipientEmail`, null when none was named — or 400

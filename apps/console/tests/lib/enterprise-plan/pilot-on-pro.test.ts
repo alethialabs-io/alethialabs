@@ -37,7 +37,7 @@ const ORG = "44444444-4444-4444-8444-444444444444";
 const NOW = new Date("2026-12-01T00:00:00.000Z");
 const CONTACT = { userId: "55555555-5555-4555-8555-555555555555", email: "jordan@halden.eu", emailVerified: true };
 const PRO = {
-	plan: "team",
+	plan: "pro",
 	status: "active",
 	seats: 4,
 	currentPeriodEnd: new Date("2026-12-16T00:00:00.000Z"),
@@ -93,7 +93,7 @@ describe("a pilot on a paid-Pro org", () => {
 		const [activation] = fake.rows.get(enterpriseActivation) ?? [];
 		expect(activation).toMatchObject({
 			state: "active",
-			previousPlan: { hadRow: true, plan: "team", status: "active", seats: 4 },
+			previousPlan: { hadRow: true, plan: "pro", status: "active", seats: 4 },
 		});
 		expect(inserted(fake, enterpriseEvent).map((e) => e.kind)).toEqual(
 			expect.arrayContaining(["activation_welcome_notice", "activation_started"]),
@@ -108,7 +108,7 @@ describe("a pilot on a paid-Pro org", () => {
 			restorePreviousPlan(
 				tx,
 				ORG,
-				{ hadRow: true, plan: "team", status: "active", seats: 4, currentPeriodEnd: PRO.currentPeriodEnd.toISOString() },
+				{ hadRow: true, plan: "pro", status: "active", seats: 4, currentPeriodEnd: PRO.currentPeriodEnd.toISOString() },
 				new Date("2027-01-07T00:00:00.000Z"),
 			),
 		);

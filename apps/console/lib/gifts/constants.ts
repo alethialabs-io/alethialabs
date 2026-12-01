@@ -22,16 +22,16 @@ export const GIFT_MONTH_DAYS = 30;
 
 /**
  * Guest passes a PAYING organization receives per calendar month (UTC), by its own plan: 3 on Pro
- * (the `team` plan id — the plan named "Pro"), 10 on Enterprise (ruling of 2026-11-28). Unused passes
+ * (`pro`), 10 on Enterprise (ruling of 2026-11-28). Unused passes
  * do not roll over: the allowance counts passes issued in the current month only. Hobby gets none.
  */
 export const GUEST_PASSES_PER_MONTH: Readonly<Partial<Record<BillingPlan, number>>> = {
-	team: 3,
+	pro: 3,
 	enterprise: 10,
 };
 
 /** The plan a guest pass gives. */
-export const GUEST_PASS_PLAN: GiftPlan = "team";
+export const GUEST_PASS_PLAN: GiftPlan = "pro";
 
 /** How long a guest pass's plan lasts, in days. */
 export const GUEST_PASS_DAYS = 14;
@@ -56,7 +56,7 @@ export function planRank(plan: BillingPlan): number {
 	switch (plan) {
 		case "community":
 			return 0;
-		case "team":
+		case "pro":
 			return 1;
 		case "enterprise":
 			return 2;

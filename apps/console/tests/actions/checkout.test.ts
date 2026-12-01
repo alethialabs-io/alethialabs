@@ -185,7 +185,7 @@ beforeEach(() => {
 describe("startCheckout — routing", () => {
 	it("leaves a Stripe-routed org to its existing card flow, touching nothing", async () => {
 		h.providerForOrg.mockReturnValue("stripe");
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({ ok: true, data: { provider: "stripe" } });
 		expect(h.assertGate).not.toHaveBeenCalled();
 		expect(h.recordPaidOrder).not.toHaveBeenCalled();
@@ -193,15 +193,15 @@ describe("startCheckout — routing", () => {
 
 	it("refuses the personal scope and an unwired deploy", async () => {
 		h.authorize.mockResolvedValueOnce({ userId: USER, orgId: USER });
-		const personal = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const personal = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(personal).toMatchObject({ ok: false, error: { kind: "conflict" } });
 		h.providerForOrg.mockReturnValue(null);
-		const unwired = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const unwired = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(unwired).toMatchObject({ ok: false, error: { kind: "conflict", message: "Billing is not enabled on this deployment." } });
 	});
 
 	it("buys for a NAMED org (create-a-team, O2) through authorizeInOrg", async () => {
-		await startCheckout({ orgId: ORG, item: { kind: "plan", plan: "team" } });
+		await startCheckout({ orgId: ORG, item: { kind: "plan", plan: "pro" } });
 		expect(h.authorizeInOrg).toHaveBeenCalledWith("manage_billing", { type: "billing" }, ORG);
 		expect(h.authorize).not.toHaveBeenCalled();
 	});
@@ -209,14 +209,14 @@ describe("startCheckout — routing", () => {
 
 describe("startCheckout — Paddle", () => {
 	it("gates, records the order, then creates the transaction carrying the order id; returns only the id + public token", async () => {
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({
 			ok: true,
 			data: { provider: "paddle", transactionId: "txn_01abc", clientToken: "test_tok", environment: "sandbox" },
 		});
 		// Pro is per seat: the gate judges the whole sale.
 		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" });
-		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "team", provider: "paddle" }));
+		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", provider: "paddle" }));
 		const gateOrder = h.assertGate.mock.invocationCallOrder[0];
 		const orderOrder = h.recordPaidOrder.mock.invocationCallOrder[0];
 		const txnOrder = adapter.startPurchase.mock.invocationCallOrder[0];
@@ -226,7 +226,7 @@ describe("startCheckout — Paddle", () => {
 			expect.objectContaining({
 				organizationId: ORG,
 				userId: USER,
-				item: { kind: "plan", plan: "team", seats: 3 },
+				item: { kind: "plan", plan: "pro", seats: 3 },
 				commerceOrderId: "33333333-3333-4333-8333-333333333333",
 				buyer: expect.objectContaining({
 					email: "owner@example.com",
@@ -244,7 +244,7 @@ describe("startCheckout — Paddle", () => {
 
 	it("asks Paddle for nothing when our consents refuse (terms, declaration, market)", async () => {
 		h.assertGate.mockRejectedValue(new PaidConversionNotAllowedError("terms_not_accepted", "Accept the current Terms first."));
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({ ok: false, error: { kind: "conflict", message: "Accept the current Terms first." } });
 		expect(h.recordPaidOrder).not.toHaveBeenCalled();
 		expect(adapter.startPurchase).not.toHaveBeenCalled();
@@ -252,24 +252,24 @@ describe("startCheckout — Paddle", () => {
 
 	it("cancels the order when the transaction cannot be created", async () => {
 		adapter.startPurchase.mockRejectedValue(new Error("paddle down"));
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toMatchObject({ ok: false, error: { kind: "unexpected" } });
 		expect(h.cancelUnopenedOrder).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333");
 		expect(h.attachPaddleTransaction).not.toHaveBeenCalled();
 	});
 
 	it("refuses a plan beside a live one, but converts a local card-less trial", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "active", paddleSubscriptionId: "sub_1" }));
-		const live = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "active", paddleSubscriptionId: "sub_1" }));
+		const live = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(live).toMatchObject({ ok: false, error: { kind: "conflict" } });
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing" }));
-		const trial = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing" }));
+		const trial = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(trial).toMatchObject({ ok: true, data: { provider: "paddle" } });
 	});
 
 	it("keeps Pro for a gift-held org: Pro with the first charge on the gift's end, not a contract refusal (#8019)", async () => {
 		const giftEnd = new Date("2027-02-28T09:30:00.000Z");
-		const gifted = row({ plan: "team", status: "active", currentPeriodEnd: giftEnd });
+		const gifted = row({ plan: "pro", status: "active", currentPeriodEnd: giftEnd });
 		h.getOrgBilling.mockResolvedValue(gifted);
 		h.giftHeldProEnd.mockResolvedValue(giftEnd);
 		adapter.startPurchase.mockResolvedValueOnce({
@@ -279,23 +279,23 @@ describe("startCheckout — Paddle", () => {
 			environment: "sandbox",
 			deferredPriceId: "pri_01copy",
 		});
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toMatchObject({ ok: true, data: { provider: "paddle", transactionId: "txn_01abc" } });
 		// The order records the copy's price id (what lets the webhook accept it); the browser never sees it.
 		expect(h.attachPaddleTransaction).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", "txn_01abc", "pri_01copy");
 		expect(JSON.stringify(res)).not.toContain("pri_01copy");
 		expect(h.giftHeldProEnd).toHaveBeenCalledWith(ORG, gifted);
 		expect(adapter.startPurchase).toHaveBeenCalledWith(
-			expect.objectContaining({ item: { kind: "plan", plan: "team", seats: 3, firstChargeAt: giftEnd } }),
+			expect.objectContaining({ item: { kind: "plan", plan: "pro", seats: 3, firstChargeAt: giftEnd } }),
 		);
 		// The same consents and order record as any purchase.
 		expect(h.assertGate).toHaveBeenCalled();
-		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "team", renewsAutomatically: true }));
+		expect(h.recordPaidOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ productId: "pro", renewsAutomatically: true }));
 	});
 
 	it("still refuses Pro held by something other than a gift (a contract or Early Access grant)", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "active", currentPeriodEnd: new Date("2027-06-01T00:00:00Z") }));
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "active", currentPeriodEnd: new Date("2027-06-01T00:00:00Z") }));
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toMatchObject({ ok: false, error: { kind: "conflict", message: expect.stringContaining("contract") } });
 		expect(adapter.startPurchase).not.toHaveBeenCalled();
 	});
@@ -337,7 +337,7 @@ describe("portal and lifecycle", () => {
 
 	it("cancels and resumes a Paddle plan, stamping cancel_effective_at for the card", async () => {
 		const end = new Date("2026-12-01T00:00:00Z");
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "active", paddleSubscriptionId: "sub_1", currentPeriodEnd: end }));
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "active", paddleSubscriptionId: "sub_1", currentPeriodEnd: end }));
 		await expect(cancelSubscriptionPlan({})).resolves.toEqual({ ok: true, data: { ok: true } });
 		expect(adapter.cancelAtPeriodEnd).toHaveBeenCalledWith({ organizationId: ORG, subscriptionId: "sub_1", slot: "plan" });
 		expect(h.updates).toContainEqual(expect.objectContaining({ cancelEffectiveAt: end }));
@@ -373,7 +373,7 @@ describe("portal and lifecycle", () => {
 	});
 
 	it("refuses an upgrade on a subscription in trial with the date the gift ends", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(
 			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z")),
 		);
@@ -384,27 +384,27 @@ describe("portal and lifecycle", () => {
 	});
 
 	it("refuses another plan or tier in trial with the date the gift ends", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(
 			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z"), "item"),
 		);
-		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "team" } })).resolves.toMatchObject({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" } })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can change this after your gift ends on 15 Dec 2026." },
 		});
 	});
 
 	it("still refuses without a date when Paddle reported no trial period", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(new PaddleTrialUpgradeRefused("sub_1", null));
-		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "team" } })).resolves.toMatchObject({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" } })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends." },
 		});
 	});
 
 	it("does not turn any other adapter failure into a customer-facing refusal", async () => {
-		h.getOrgBilling.mockResolvedValue(row({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_1" }));
+		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(new Error("Subscription sub_1 carries none of our catalog prices."));
 		const res = await changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } });
 		expect(res).toMatchObject({ ok: false });

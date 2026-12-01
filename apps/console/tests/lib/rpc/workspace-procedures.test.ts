@@ -104,11 +104,11 @@ describe("readWorkspaceContext", () => {
 
 	it("maps real orgs and downgrades the plan when the subscription isn't live", async () => {
 		mockDb([
-			{ id: "org-1", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "team", status: "active" },
-			{ id: "org-2", name: "Beta", slug: "beta", logo: null, role: "admin", plan: "team", status: "canceled" },
+			{ id: "org-1", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "pro", status: "active" },
+			{ id: "org-2", name: "Beta", slug: "beta", logo: null, role: "admin", plan: "pro", status: "canceled" },
 		]);
 		const ctx = await readWorkspaceContext(actor("org-1"));
-		expect(ctx.organizations.find((o) => o.id === "org-1")?.plan).toBe("team"); // live
+		expect(ctx.organizations.find((o) => o.id === "org-1")?.plan).toBe("pro"); // live
 		expect(ctx.organizations.find((o) => o.id === "org-2")?.plan).toBe("community"); // canceled → downgraded
 	});
 

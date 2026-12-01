@@ -13,7 +13,7 @@
 //
 // A grant is a row with no plan subscription at any provider (ADR 0004 D5). Like setOrgPlan, this
 // tool writes `stripe_subscription_id = NULL` and `paddle_subscription_id = NULL` on the row, so an
-// org that once cancelled self-serve Team is not read as a subscriber (false `past_due` copy, and a
+// org that once cancelled self-serve Pro is not read as a subscriber (false `past_due` copy, and a
 // time-limited grant that never lapses because isManualGrantExpired() — via hasPlanSubscription() in
 // lib/billing/plan.ts, which this plain-JS tool cannot import, so the column list is mirrored here —
 // sees a subscription id). `stripe_customer_id` / `paddle_customer_id` are deliberately kept:
@@ -38,7 +38,7 @@ import postgres from "postgres";
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV = join(here, "../../../.env");
 
-const PLANS = new Set(["community", "team", "enterprise"]);
+const PLANS = new Set(["community", "pro", "enterprise"]);
 const STATUSES = new Set(["none", "trialing", "active", "past_due", "canceled"]);
 
 /** Loads root .env without overriding already-set values (for ALETHIA_DATABASE_URL). */

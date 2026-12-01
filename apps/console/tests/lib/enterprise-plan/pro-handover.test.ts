@@ -52,7 +52,7 @@ function seed() {
 	]);
 	fake.rows.set(organizationBilling, [
 		{
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			seats: 4,
 			currentPeriodEnd: new Date("2026-12-16T00:00:00.000Z"),

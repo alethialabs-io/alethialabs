@@ -20,7 +20,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** A Paddle row with only the fields the summary reads. */
 function row(over: Partial<Parameters<typeof paddleSummaryFields>[0]> = {}): Parameters<typeof paddleSummaryFields>[0] {
 	return {
-		plan: "team",
+		plan: "pro",
 		status: "active",
 		currentPeriodStart: new Date(NOW.getTime() - 10 * DAY),
 		currentPeriodEnd: new Date(NOW.getTime() + 20 * DAY),
@@ -34,7 +34,7 @@ function row(over: Partial<Parameters<typeof paddleSummaryFields>[0]> = {}): Par
 describe("paddleSummaryFields", () => {
 	it("an active subscription renews at its period end", () => {
 		expect(paddleSummaryFields(row(), NOW)).toEqual({
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			cancelAtPeriodEnd: false,
 			currentPeriodEnd: new Date(NOW.getTime() + 20 * DAY).toISOString(),
@@ -62,7 +62,7 @@ describe("paddleSummaryFields", () => {
 	it("a local trial reads as trialing until its end, then as Hobby", () => {
 		const grant = localTrialGrant(new Date(NOW.getTime() - 5 * DAY));
 		const trial = { ...row(grant), paddleSubscriptionId: null };
-		expect(paddleSummaryFields(trial, NOW)).toMatchObject({ plan: "team", status: "trialing" });
+		expect(paddleSummaryFields(trial, NOW)).toMatchObject({ plan: "pro", status: "trialing" });
 		const later = new Date(NOW.getTime() + (LOCAL_TRIAL_DAYS + 1) * DAY);
 		expect(paddleSummaryFields(trial, later)).toEqual({
 			plan: "community",
@@ -77,12 +77,12 @@ describe("paddleSummaryFields", () => {
 describe("the local card-less trial", () => {
 	it("is a 30-day trialing Pro grant routed to Paddle, with no provider object", () => {
 		const grant = localTrialGrant(NOW);
-		expect(grant).toMatchObject({ plan: "team", status: "trialing", billingProvider: "paddle", seats: null });
+		expect(grant).toMatchObject({ plan: "pro", status: "trialing", billingProvider: "paddle", seats: null });
 		expect(grant.currentPeriodEnd.getTime() - NOW.getTime()).toBe(LOCAL_TRIAL_DAYS * DAY);
 	});
 
 	it("is recognised only without any provider subscription", () => {
-		const base = { status: "trialing", plan: "team", stripeSubscriptionId: null, paddleSubscriptionId: null };
+		const base = { status: "trialing", plan: "pro", stripeSubscriptionId: null, paddleSubscriptionId: null };
 		expect(isLocalTrialRow(base)).toBe(true);
 		expect(isLocalTrialRow({ ...base, paddleSubscriptionId: "sub_1" })).toBe(false);
 		expect(isLocalTrialRow({ ...base, stripeSubscriptionId: "sub_s" })).toBe(false);

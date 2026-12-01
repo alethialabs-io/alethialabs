@@ -284,9 +284,9 @@ describe("--plan and --apply", () => {
 	it("creates prices at the catalog amounts: USD unit price, EUR override for the euro area, monthly plans", async () => {
 		const acct = await converged();
 		const pro = activePrice(acct, "alethia_pro_monthly");
-		expect(pro.unit_price).toEqual({ amount: String(planUnitAmountCents("team")), currency_code: "USD" });
+		expect(pro.unit_price).toEqual({ amount: String(planUnitAmountCents("pro")), currency_code: "USD" });
 		expect(pro.unit_price_overrides).toEqual([
-			{ country_codes: [...EUROZONE_COUNTRIES], unit_price: { amount: String(planUnitAmountCents("team", "eur")), currency_code: "EUR" } },
+			{ country_codes: [...EUROZONE_COUNTRIES], unit_price: { amount: String(planUnitAmountCents("pro", "eur")), currency_code: "EUR" } },
 		]);
 		expect(pro.billing_cycle).toEqual({ interval: "month", frequency: 1 });
 		expect(pro.quantity).toEqual({ minimum: 1, maximum: 100 });
@@ -325,7 +325,7 @@ describe("--plan and --apply", () => {
 		expect(await run(acct, ["--apply"])).toBe(0);
 		const fresh = activePrice(acct, "alethia_pro_monthly");
 		expect(fresh.id).not.toBe(old.id);
-		expect(fresh.unit_price.amount).toBe(String(planUnitAmountCents("team")));
+		expect(fresh.unit_price.amount).toBe(String(planUnitAmountCents("pro")));
 		expect(old.status).toBe("archived");
 		expect(acct.writes).toEqual([`price.create ${fresh.id}`, `price.archive ${old.id}`]);
 	});
@@ -513,7 +513,7 @@ describe("pinned constants", () => {
 
 	it("catalog amounts equal @repo/plan-catalog", () => {
 		const byKey = new Map(DESIRED_PRICES.map((d) => [d.key, d]));
-		expect(byKey.get("alethia_pro_monthly")).toMatchObject({ usd: planUnitAmountCents("team"), eur: planUnitAmountCents("team", "eur") });
+		expect(byKey.get("alethia_pro_monthly")).toMatchObject({ usd: planUnitAmountCents("pro"), eur: planUnitAmountCents("pro", "eur") });
 		expect(byKey.get("alethia_ai_plus_monthly")).toMatchObject({
 			usd: aiPlanUnitAmountCents("ai_plus"),
 			eur: aiPlanUnitAmountCents("ai_plus", "eur"),

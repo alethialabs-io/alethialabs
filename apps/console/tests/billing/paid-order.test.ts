@@ -316,7 +316,7 @@ describe("recordPaidOrder", () => {
 		billingName: "Acme GmbH",
 		billingAddress: { line1: "Hauptstr. 1", line2: null, city: "Berlin", postalCode: "10115", region: null, country: "DE" },
 	} as const;
-	const CHARGE = { productId: "team", totalMinorUnits: 2900, currency: "EUR", periodDays: 30, renewsAutomatically: true };
+	const CHARGE = { productId: "pro", totalMinorUnits: 2900, currency: "EUR", periodDays: 30, renewsAutomatically: true };
 
 	it("records that no VAT number was communicated for a `not_given` organization", async () => {
 		await expect(recordPaidOrder(PREPARED, CHARGE)).resolves.toBe("order-1");
@@ -328,7 +328,7 @@ describe("recordPaidOrder", () => {
 			taxId: null,
 			totalMinorUnits: 2900,
 			currency: "eur",
-			productId: "team",
+			productId: "pro",
 		});
 		const versions = db.inserted[0]?.documentVersions;
 		expect(versions).toMatchObject({ documents: expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]) });

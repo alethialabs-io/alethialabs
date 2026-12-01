@@ -45,7 +45,7 @@ function sub(over: Partial<Stripe.Subscription> = {}): Stripe.Subscription {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(isStripeConfigured).mockReturnValue(true);
-	vi.mocked(planForPriceId).mockReturnValue("team" as never);
+	vi.mocked(planForPriceId).mockReturnValue("pro" as never);
 	vi.mocked(planMeta).mockReturnValue({ name: "Team" } as never);
 	// MINOR units — the catalog holds cents now, so the grant is a pass-through and there is no
 	// `* 100` left in `credit-grants.ts` for this fixture to exercise.
@@ -96,7 +96,7 @@ describe("ensureIncludedCredit — two-item (metered) subscription", () => {
 	beforeEach(() => {
 		// Only the licensed price maps to a plan — reading the meter resolves to none.
 		vi.mocked(planForPriceId).mockImplementation((priceId) =>
-			priceId === "price_team" ? "team" : null,
+			priceId === "price_team" ? "pro" : null,
 		);
 	});
 
@@ -121,7 +121,7 @@ describe("ensureIncludedCredit — two-item (metered) subscription", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const { create } = stripeWith([]);
 		await ensureIncludedCredit(
-			sub({ metadata: { organization_id: "org-1", plan: "team" }, items: { data: [meter] } } as never),
+			sub({ metadata: { organization_id: "org-1", plan: "pro" }, items: { data: [meter] } } as never),
 		);
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining("sub_1"));
 		// The plan still resolves (metadata.plan), so the credit is still granted — but with no

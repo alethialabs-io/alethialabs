@@ -123,7 +123,7 @@ function emailPlanItem(sub: Stripe.Subscription): Stripe.SubscriptionItem | unde
  * below already did — so two emails about one subscription can no longer name two different plans.
  */
 function planLabelFromSub(sub: Stripe.Subscription): string {
-	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price.id) ?? "team").name;
+	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price.id) ?? "pro").name;
 }
 
 // ── Resolution helpers ──────────────────────────────────────────────────────
@@ -361,7 +361,7 @@ export async function sendLocalTrialNoticeEmail(args: {
 	const to = await ownerEmail(args.orgId);
 	if (!to) return false;
 	const name = await orgName(args.orgId);
-	const planLabel = planMeta("team").name;
+	const planLabel = planMeta("pro").name;
 	const trialEndLabel = formatDate(args.trialEnd);
 	const config = getEmailConfig();
 	await sendGuardedEmail({
@@ -415,7 +415,7 @@ export async function sendPlanWelcomeEmailForOrg(args: {
 }): Promise<void> {
 	const to = args.to ?? (await ownerEmail(args.orgId));
 	if (!to) return;
-	const meta = planMeta(args.plan ?? "team");
+	const meta = planMeta(args.plan ?? "pro");
 	const isTrial = args.isTrial;
 	const features: FeatureRow[] = meta.checkoutFeatures?.length
 		? meta.checkoutFeatures.map((f) => ({ title: f.title, detail: f.detail }))

@@ -391,7 +391,7 @@ describe("compare_providers", () => {
 describe("get_usage", () => {
 	it("answers runner minutes with the overage in minor units", async () => {
 		const orgUsage = vi.fn(async () => ({
-			plan: "team",
+			plan: "pro",
 			used_minutes: 120.5,
 			included_minutes: 1000,
 			overage_minutes: 0,
@@ -405,7 +405,7 @@ describe("get_usage", () => {
 		expect(await call(deps({ orgUsage }), "get_usage", { kind: "runner_minutes" })).toEqual({
 			kind: "runner_minutes",
 			usage: {
-				plan: "team",
+				plan: "pro",
 				used_minutes: 120.5,
 				included_minutes: 1000,
 				overage_minutes: 0,
@@ -440,7 +440,7 @@ describe("get_usage", () => {
 		const summary = {
 			hosted: true,
 			has_org: true,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			state: "active",
 			seats: 5,
@@ -457,7 +457,7 @@ describe("get_usage", () => {
 			usage: {
 				hosted: true,
 				has_org: true,
-				plan: "team",
+				plan: "pro",
 				status: "active",
 				state: "active",
 				seats: 5,

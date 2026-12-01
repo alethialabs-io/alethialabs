@@ -51,8 +51,8 @@ interface KeepProDialogProps {
 
 /** "Keep Pro": the first charge and its date, then on to the purchase. */
 export function KeepProDialog({ open, onOpenChange, until, source, seats, onContinue }: KeepProDialogProps) {
-	const price = useLivePlanPrice("team");
-	const perSeat = planMeta("team").perSeat;
+	const price = useLivePlanPrice("pro");
+	const perSeat = planMeta("pro").perSeat;
 	const total = price.unitAmount ? (perSeat ? scaleMoney(price.unitAmount, seats) : price.unitAmount) : null;
 	const day = noticeDay(until);
 	const rows: [string, string][] = [

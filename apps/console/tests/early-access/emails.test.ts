@@ -13,7 +13,7 @@ import { ART_97A_REMINDER, EarlyAccessRequestEmail, subject as requestSubject } 
 
 describe("the grant email", () => {
 	it("says complimentary, nothing owed, never charged — and names no price", async () => {
-		const text = await render(EarlyAccessGrantedEmail({ orgName: "Acme GmbH", planName: "Team", endsOn: "21 Feb 2027" }), {
+		const text = await render(EarlyAccessGrantedEmail({ orgName: "Acme GmbH", planName: "Pro", endsOn: "21 Feb 2027" }), {
 			plainText: true,
 		});
 		for (const sentence of Object.values(GRANT_TERMS)) expect(text).toContain(sentence);
@@ -22,7 +22,7 @@ describe("the grant email", () => {
 		expect(text).not.toMatch(/[€$£]\s?\d|\d\s?(EUR|USD)\b|per month|\/mo\b|price/i);
 		// And nothing that reads as a debt or a subscription that will start.
 		expect(text).not.toMatch(/will be (billed|charged|invoiced)|payment method|invoice/i);
-		expect(grantedSubject({ planName: "Team" })).toBe("Complimentary Early Access to Alethia Team");
+		expect(grantedSubject({ planName: "Pro" })).toBe("Complimentary Early Access to Alethia Pro");
 	});
 
 	it("omits the end-date sentences for a grant with no end", async () => {
@@ -42,7 +42,7 @@ describe("the request alert", () => {
 			orgSlug: "acme",
 			country: "DE",
 			vatId: "DE123456789",
-			planName: "Team",
+			planName: "Pro",
 			vies: "unchecked" as const,
 			viesName: null,
 			requesterEmail: "billing@acme.example",
