@@ -42,6 +42,7 @@ import {
 	PaidOrderRefusedError,
 	preparePaidOrder,
 	recordPaidOrder,
+	requireCustomerBillingAddress,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
 
@@ -300,6 +301,53 @@ describe("preparePaidOrder — the address on the customer BEFORE the mint", () 
 			stripe: stripe as never,
 		});
 		expect(stripe.customers.createTaxId).toHaveBeenCalledWith("cus_1", { type: "eu_vat", value: "BG123456789" });
+	});
+});
+
+describe("requireCustomerBillingAddress — every Stripe purchase path, including create-a-team", () => {
+	it("writes a passed address to the customer and returns it", async () => {
+		const stripe = fakeStripe();
+		const out = await requireCustomerBillingAddress({
+			stripe: stripe as never,
+			customerId: "cus_1",
+			billingCountry: "de",
+			billingAddress: ADDRESS,
+		});
+		expect(out).toEqual({
+			billingName: "Acme GmbH",
+			address: { line1: "Hauptstr. 1", line2: null, city: "Berlin", postalCode: "10115", region: null, country: "DE" },
+		});
+		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", expect.objectContaining({ name: "Acme GmbH" }));
+	});
+
+	it("refuses a customer with no address, or only a country, and writes nothing (ЗДДС чл. 114, ал. 1, т. 7)", async () => {
+		for (const address of [null, { country: "DE" }, { line1: "Hauptstr. 1", country: "DE" }]) {
+			const stripe = fakeStripe({ name: "Jane Doe", address });
+			await expect(
+				requireCustomerBillingAddress({ stripe: stripe as never, customerId: "cus_1", billingCountry: "DE" }),
+			).rejects.toThrow(PaidOrderRefusedError);
+			expect(stripe.customers.update).not.toHaveBeenCalled();
+		}
+	});
+
+	it("accepts a customer whose complete address is already on file, in the declared country", async () => {
+		const address = { line1: "Hauptstr. 1", line2: null, city: "Berlin", postal_code: "10115", state: null, country: "DE" };
+		const ok = fakeStripe({ name: "Jane Doe", address });
+		await expect(
+			requireCustomerBillingAddress({ stripe: ok as never, customerId: "cus_1", billingCountry: "DE" }),
+		).resolves.toMatchObject({ billingName: "Jane Doe", address: { city: "Berlin", country: "DE" } });
+		const elsewhere = fakeStripe({ name: "Jane Doe", address });
+		await expect(
+			requireCustomerBillingAddress({ stripe: elsewhere as never, customerId: "cus_1", billingCountry: "BG" }),
+		).rejects.toThrow(/different country/);
+	});
+
+	it("refuses with no declared country at all (fail-closed)", async () => {
+		const stripe = fakeStripe();
+		await expect(
+			requireCustomerBillingAddress({ stripe: stripe as never, customerId: "cus_1", billingCountry: "", billingAddress: ADDRESS }),
+		).rejects.toThrow(PaidOrderRefusedError);
+		expect(stripe.customers.update).not.toHaveBeenCalled();
 	});
 });
 

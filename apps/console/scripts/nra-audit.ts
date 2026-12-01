@@ -8,9 +8,9 @@
 //
 //   pnpm -C apps/console run nra:audit -- --input=<audit-YYYY-MM.json> --out=<dir> [--xsd=<dex_audit.xsd>] [--encoding=windows-1251|UTF-8]
 //
-// audit-YYYY-MM.json is the AuditInput of packages/nra/src/audit-input.ts. Its `stripe.paym`,
-// `stripe.procId` and `taxGroups.noVatCharged` are the accountant's open questions; the script
-// prints them on every run until they are settled. Writes <out>/audit-<e_shop_n>-<YYYY>-<MM>.xml and
+// audit-YYYY-MM.json is the AuditInput of packages/nra/src/audit-input.ts. Its `stripe` block and
+// `taxGroups.noVatCharged` default to the research's rulings (PAYM 4, PROC_ID = STRIPE_PROC_ID, group
+// "А"); what is still unconfirmed (AUDIT_OPEN_QUESTIONS) is printed on every run. Writes <out>/audit-<e_shop_n>-<YYYY>-<MM>.xml and
 // refuses to overwrite it. Without --xsd the file is checked against the committed copy of the NRA's
 // official schema (packages/nra/tests/dex-audit/README.md); pass --xsd if the NRA publishes a newer one.
 //
@@ -55,7 +55,7 @@ async function main(argv: readonly string[]): Promise<number> {
 		for (const problem of built.problems) console.error(`  ${problem}`);
 		return 1;
 	}
-	for (const q of AUDIT_OPEN_QUESTIONS) console.warn(`open question: ${q}`);
+	for (const q of AUDIT_OPEN_QUESTIONS) console.warn(`unconfirmed: ${q}`);
 	if (built.status === "no_file") {
 		for (const n of built.notes) console.warn(`note: ${n}`);
 		console.log(`no file: ${built.reason}`);

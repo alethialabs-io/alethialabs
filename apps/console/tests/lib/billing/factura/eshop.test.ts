@@ -4,11 +4,13 @@
 
 // The Наредба Н-18 чл. 52о data of a Stripe фактура (snapshot.ts), its QR code (document.tsx)
 // and the date-aware supplier status (vat-treatment.ts). The QR payload's field order is ONE documented
-// constant pending the accountant's ruling, so the test pins it: changing the order must change this.
+// constant (Прил. 18а: seven positions, the second one empty), so the test pins it: changing the order
+// must change this.
 
 import { describe, expect, it, vi } from "vitest";
 import {
 	buildEshopDocument,
+	discountMinor,
 	ESHOP_NUMBER_ENV,
 	eshopNumber,
 	type InvoicePaymentLike,
@@ -23,8 +25,8 @@ import { QR_PRINT_SIZE_PT, qrMatrix, qrPath } from "@/lib/billing/factura/docume
 import { registeredOn, supplierFactsOn } from "@/lib/billing/factura/vat-treatment";
 
 describe("the QR payload (Прил. 18а)", () => {
-	it("is six fields in the documented order, with no empty slot, joined by *", () => {
-		expect(QR_FIELD_ORDER).toEqual(["eshopNumber", "orderNumber", "transactionReference", "date", "time", "totalEur"]);
+	it("is seven fields in the Прил. 18а order, the second one empty, joined by *", () => {
+		expect(QR_FIELD_ORDER).toEqual(["eshopNumber", "empty", "orderNumber", "transactionReference", "date", "time", "totalEur"]);
 		expect(
 			qrPayload({
 				eshopNumber: "RF0001234",
@@ -34,7 +36,22 @@ describe("the QR payload (Прил. 18а)", () => {
 				time: "09:05:07",
 				totalEur: "66.00",
 			}),
-		).toBe("RF0001234*in_1*pi_1*2027-01-15*09:05:07*66.00");
+		).toBe("RF0001234**in_1*pi_1*2027-01-15*09:05:07*66.00");
+	});
+
+	it("splits back into the annex's seven positions, so a positional reader finds every field", () => {
+		const fields = qrPayload({
+			eshopNumber: "RF0001234",
+			orderNumber: "in_1",
+			transactionReference: "pi_1",
+			date: "2027-01-15",
+			time: "09:05:07",
+			totalEur: "1234.50",
+		}).split("*");
+		expect(fields).toEqual(["RF0001234", "", "in_1", "pi_1", "2027-01-15", "09:05:07", "1234.50"]);
+		expect(fields[4]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(fields[5]).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+		expect(fields[6]).toMatch(/^\d+\.\d{2}$/);
 	});
 
 	it("refuses a field holding the separator or a non-ASCII character", () => {
@@ -72,7 +89,23 @@ describe("buildEshopDocument", () => {
 		});
 		expect(doc.paymentMethod).toEqual({ type: "card", label: "Банкова карта / Card (MASTERCARD •••• 4444), Stripe" });
 		expect(doc.totalEur).toBe("12.05");
-		expect(doc.qrPayload).toBe("RF0001234*in_1*pi_1*2027-01-15*11:00:00*12.05");
+		expect(doc.qrPayload).toBe("RF0001234**in_1*pi_1*2027-01-15*11:00:00*12.05");
+	});
+
+	it("records the order's Stripe discount for Прил. 38 ord_disc, and nothing when there was none", () => {
+		const base = {
+			eshopNumber: "RF0001234",
+			orderNumber: "in_1",
+			payment: { transactionReference: "pi_1", methodType: "card", cardBrand: null, cardLast4: null },
+			paidAt: new Date(Date.UTC(2027, 0, 15, 9, 0, 0)),
+			totalEurMinor: 3600,
+		};
+		expect(buildEshopDocument({ ...base, discountEurMinor: 500 }).discountEur).toBe("5.00");
+		expect(buildEshopDocument({ ...base, discountEurMinor: 0 })).not.toHaveProperty("discountEur");
+		expect(buildEshopDocument(base)).not.toHaveProperty("discountEur");
+		expect(discountMinor({ total_discount_amounts: [{ amount: 300, discount: "di_1" }, { amount: 200, discount: "di_2" }] })).toBe(500);
+		expect(discountMinor({ total_discount_amounts: null })).toBe(0);
+		expect(discountMinor({})).toBe(0);
 	});
 
 	it("labels a card with no details, and another method by its type", () => {

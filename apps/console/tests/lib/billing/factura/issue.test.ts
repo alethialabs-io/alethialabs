@@ -19,6 +19,7 @@ import {
 	type IssueDeps,
 	issuedFacturaFor,
 	issueInSeries,
+	lookupPriorVies,
 	requestFactura,
 	sofiaDay,
 } from "@/lib/billing/factura/issue";
@@ -28,6 +29,7 @@ import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import { PAID_AT, USD_RATE, paidInvoice, REGISTERED_SUPPLIER } from "./fixtures";
 import type { PaymentFacts } from "@/lib/billing/factura/snapshot";
 import type { ViesResult } from "@/lib/billing/vies";
+import type { FacturaViesPrior } from "@/types/jsonb.types";
 
 // Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
 // that instance unless it says otherwise.
@@ -78,7 +80,9 @@ function memoryStore(): FacturaStore & { rows: Factura[]; last: number } {
 		},
 		async attachPdf(id: string, key: string, sha: string) {
 			const row = rows.find((r) => r.id === id);
-			if (row && !row.pdfKey) Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			if (!row || row.pdfKey) return false;
+			Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			return true;
 		},
 	};
 	return store;
@@ -333,6 +337,7 @@ function registeredDeps(over: Partial<Omit<IssueDeps, "store" | "pdfStorage">> =
 		supplier: REGISTERED_SUPPLIER,
 		payments: vi.fn(async () => CARD),
 		vies: vi.fn(async () => VIES_VALID),
+		priorVies: vi.fn(async (): Promise<FacturaViesPrior | null> => null),
 		eshopNumber: () => "RF0001234",
 		...over,
 	});
@@ -343,7 +348,7 @@ function consumerInvoice(country: string, over: Partial<ReturnType<typeof paidIn
 	return paidInvoice({
 		id: `in_consumer_${country}`,
 		customer_name: "Jane Doe",
-		customer_address: { line1: null, line2: null, city: null, postal_code: "1000", state: null, country },
+		customer_address: { line1: "ул. Шипка 1", line2: null, city: "София", postal_code: "1000", state: null, country },
 		customer_tax_ids: [],
 		total: 6600,
 		total_excluding_tax: 5500,
@@ -374,7 +379,7 @@ describe("a registered supplier's Stripe фактура", () => {
 			// PAID_AT is 09:00 UTC = 11:00 in Sofia (EET, UTC+2).
 			paidOn: { date: "2027-01-15", time: "11:00:00" },
 			totalEur: "66.00",
-			qrPayload: "RF0001234*in_consumer_BG*pi_test_1*2027-01-15*11:00:00*66.00",
+			qrPayload: "RF0001234**in_consumer_BG*pi_test_1*2027-01-15*11:00:00*66.00",
 		});
 		expect(row).toMatchObject({ orderNumber: "in_consumer_BG", transactionReference: "pi_test_1", paymentMethod: "card", viesEvidence: null });
 		expect(d.vies).not.toHaveBeenCalled();
@@ -411,10 +416,35 @@ describe("a registered supplier's Stripe фактура", () => {
 		expect(d.store.last).toBe(0);
 	});
 
-	it("issues a reverse charge when VIES is unavailable, recording that it had no answer", async () => {
+	it("VIES unavailable, never confirmed before: HOLDS the document, takes no number (research §11)", async () => {
 		const d = registeredDeps({ vies: vi.fn(async (): Promise<ViesResult> => ({ status: "unavailable", reason: "HTTP 503" })) });
+		const out = await requestFactura(
+			paidInvoice({ id: "in_b2b_down", customer: "cus_de" }),
+			ORG,
+			d,
+		);
+		expect(out).toMatchObject({ ok: false, reason: "vies_unavailable" });
+		expect(d.priorVies).toHaveBeenCalledWith(ORG, "DE123456789", "cus_de");
+		expect(d.store.last).toBe(0);
+		expect(d.payments).not.toHaveBeenCalled();
+	});
+
+	it("VIES unavailable, the same number confirmed valid before: issues the reverse charge on that evidence", async () => {
+		const prior: FacturaViesPrior = { source: "factura", reference: "0000000003", checkedAt: "2027-01-02T10:00:00.000Z", requestIdentifier: "WAPI1" };
+		const d = registeredDeps({
+			vies: vi.fn(async (): Promise<ViesResult> => ({ status: "unavailable", reason: "MS_UNAVAILABLE" })),
+			priorVies: vi.fn(async () => prior),
+		});
 		expect(await requestFactura(paidInvoice({ id: "in_b2b_down" }), ORG, d)).toMatchObject({ ok: true });
-		expect(d.store.rows[0].viesEvidence).toMatchObject({ verdict: "unavailable", checkedAt: null, reason: "HTTP 503" });
+		expect(d.store.rows[0].snapshot).toMatchObject({ vatTreatment: "eu_reverse_charge", vatMinor: 0 });
+		expect(d.store.rows[0].viesEvidence).toMatchObject({ verdict: "unavailable", checkedAt: null, reason: "MS_UNAVAILABLE", prior });
+	});
+
+	it("asks for an earlier confirmation only when VIES gives no answer", async () => {
+		const d = registeredDeps();
+		await requestFactura(paidInvoice({ id: "in_b2b_up" }), ORG, d);
+		expect(d.priorVies).not.toHaveBeenCalled();
+		expect(d.store.rows[0].viesEvidence).not.toHaveProperty("prior");
 	});
 
 	it("a business outside the EU: no VAT, the place-of-supply ground", async () => {
@@ -514,12 +544,18 @@ describe("a registered supplier's Stripe фактура", () => {
 		expect(d.payments).not.toHaveBeenCalled();
 	});
 
-	it("a consumer's фактура needs a name and a country, not a street or an identification number", async () => {
+	it("a consumer's фактура needs a name and a full address (чл. 114, ал. 1, т. 7), not an identification number", async () => {
 		const d = registeredDeps();
 		expect(
 			await requestFactura(consumerInvoice("BG", { id: "in_nocountry", customer_address: null }), ORG, d),
-		).toMatchObject({ ok: false, reason: "recipient_incomplete", detail: expect.stringContaining("country") });
+		).toMatchObject({ ok: false, reason: "recipient_incomplete", detail: expect.stringContaining("address") });
+		const countryOnly = { line1: null, line2: null, city: null, postal_code: null, state: null, country: "BG" };
+		expect(
+			await requestFactura(consumerInvoice("BG", { id: "in_countryonly", customer_address: countryOnly }), ORG, d),
+		).toMatchObject({ ok: false, reason: "recipient_incomplete", detail: expect.stringContaining("address") });
+		expect(d.store.last).toBe(0);
 		expect(await requestFactura(consumerInvoice("BG", { id: "in_ok" }), ORG, d)).toMatchObject({ ok: true });
+		expect(d.store.rows[0].snapshot.recipient.addressLines).toEqual(["ул. Шипка 1", "1000 София"]);
 	});
 
 	it("is idempotent per Stripe invoice: a replay asks neither Stripe nor VIES again and takes no number", async () => {
@@ -580,5 +616,51 @@ describe("the registration date boundary (Sofia time)", () => {
 		await requestFactura(paidOn("in_a", LAST_UNREGISTERED), ORG, d);
 		await requestFactura(paidOn("in_b", FIRST_REGISTERED), ORG, d);
 		expect(d.store.rows.map((r) => r.number)).toEqual(["0000000001", "0000000002"]);
+	});
+});
+
+describe("lookupPriorVies (an earlier confirmation of the same VAT number)", () => {
+	/** A query builder whose `limit` answers `rows`. */
+	function dbAnswering(rows: unknown[]) {
+		const chain = { select: () => chain, from: () => chain, where: () => chain, orderBy: () => chain, limit: async () => rows };
+		vi.mocked(getServiceDb).mockReturnValue(chain as never);
+	}
+
+	/** A Stripe double listing `ids` as the customer's tax ids. */
+	function stripeListing(ids: { id: string; value: string; status: string }[]) {
+		return {
+			customers: {
+				listTaxIds: vi.fn(async () => ({ data: ids.map((t) => ({ id: t.id, value: t.value, verification: { status: t.status } })) })),
+			},
+		};
+	}
+
+	it("finds an earlier фактура whose VIES answer was valid, without asking Stripe", async () => {
+		dbAnswering([{ number: "0000000003", evidence: { verdict: "valid", checkedAt: "2027-01-02T10:00:00.000Z", requestIdentifier: "WAPI1" } }]);
+		const stripe = stripeListing([]);
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", stripe as never)).resolves.toEqual({
+			source: "factura",
+			reference: "0000000003",
+			checkedAt: "2027-01-02T10:00:00.000Z",
+			requestIdentifier: "WAPI1",
+		});
+		expect(stripe.customers.listTaxIds).not.toHaveBeenCalled();
+	});
+
+	it("falls back to Stripe's verification of the same tax id, and only a verified one counts", async () => {
+		dbAnswering([]);
+		const verified = stripeListing([{ id: "txi_1", value: "de 123456789", status: "verified" }]);
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", verified as never)).resolves.toMatchObject({ source: "stripe_tax_id", reference: "txi_1" });
+		const pending = stripeListing([{ id: "txi_2", value: "DE123456789", status: "pending" }]);
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", pending as never)).resolves.toBeNull();
+		await expect(lookupPriorVies(ORG, "DE123456789", null, verified as never)).resolves.toBeNull();
+	});
+
+	it("is no confirmation when the lookup fails", async () => {
+		vi.mocked(getServiceDb).mockImplementation(() => {
+			throw new Error("db down");
+		});
+		await expect(lookupPriorVies(ORG, "DE123456789", "cus_de", stripeListing([]) as never)).resolves.toBeNull();
+		vi.mocked(getServiceDb).mockReset();
 	});
 });
