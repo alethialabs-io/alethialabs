@@ -7,6 +7,13 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The management-mode gate is not this file's subject (tests/lib/management-mode/ drives it): every
+// project here is UI-managed, so the gate lets each write through.
+vi.mock("@/lib/management-mode/gate", () => ({
+	assertComponentWritable: vi.fn(async () => {}),
+	guardComponentWrite: vi.fn(async () => {}),
+}));
+
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/projects", () => ({
 	getProjectAsFormData: vi.fn(),
@@ -14,6 +21,7 @@ vi.mock("@/app/server/actions/projects", () => ({
 	updateProjectDesign: vi.fn(),
 }));
 vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(async () => ({ userId: "u1", orgId: "o1" })) }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({
 	designKeyHash: vi.fn(),
 	findKeyedDesignWrite: vi.fn(),
@@ -27,6 +35,8 @@ import { designKeyHash, findKeyedDesignWrite, findProjectByName, readDesignRevis
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 
 const DESIGN = { project: { project_name: "api" } } as never;
 
@@ -75,6 +85,17 @@ describe("defaultDesignDeps", () => {
 		expect(await defaultDesignDeps.writeDesign(input)).toEqual({ ok: false, error: "no" });
 		vi.mocked(updateProjectDesign).mockRejectedValueOnce(new Error("db down"));
 		await expect(defaultDesignDeps.writeDesign(input)).rejects.toThrow("db down");
+	});
+
+	it("refuses a git-managed project as data, writing nothing (decision M18)", async () => {
+		const refusal = new GitManagedWriteRefusedError({ repo: "acme/infra", branch: "main", path: "alethia.yaml", lastSyncedSha: null });
+		vi.mocked(guardComponentWrite).mockRejectedValueOnce(refusal);
+		expect(await defaultDesignDeps.writeDesign({ projectId: "p1", environmentId: "e1", design: DESIGN, keyHash: "h" })).toEqual({
+			ok: false,
+			error: refusal.message,
+		});
+		expect(guardComponentWrite).toHaveBeenCalledWith({ userId: "u1", orgId: "o1" }, "p1", "edit");
+		expect(updateProjectDesign).not.toHaveBeenCalled();
 	});
 
 	it("creates through tryCreateProject with the key, passing a refusal through", async () => {

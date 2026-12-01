@@ -20,6 +20,13 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The management-mode gate is not this file's subject (tests/lib/management-mode/ drives it): every
+// project here is UI-managed, so the gate lets each write through.
+vi.mock("@/lib/management-mode/gate", () => ({
+	assertComponentWritable: vi.fn(async () => {}),
+	guardComponentWrite: vi.fn(async () => {}),
+}));
+
 vi.mock("@/lib/authz/guard", () => ({
 	authorize: vi.fn(async () => ({ orgId: "org-1", userId: "u1" })),
 	currentActor: vi.fn(async () => ({ orgId: "org-1", userId: "u1" })),

@@ -32,6 +32,7 @@ import {
 } from "@/lib/cli/project-components";
 import type { Tx, Scope } from "@/lib/db";
 import { withScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
 import type { CandidateComponentWrite } from "./candidate";
 
 /** A candidate write the component write path refused. The message names the component, never a value. */
@@ -65,6 +66,9 @@ export async function applyCandidateWrites(
 	environmentId: string,
 	writes: readonly CandidateComponentWrite[],
 ): Promise<void> {
+	// Through the management-mode gate like every component write, as the rolled-back `candidate`
+	// writer that a git-managed project admits (lib/management-mode/gate.ts).
+	await assertComponentWritable(tx, projectId, "candidate");
 	for (const write of writes) {
 		if (!getKindDef(write.kind)) throw new CandidateWriteRefusedError(label(write), "unknown component kind");
 		const singleton = isSingletonKind(write.kind);

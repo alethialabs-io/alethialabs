@@ -129,8 +129,15 @@ export const queueJobBody = z.object({
 const componentRefused: OperationResponse = {
 	status: 409,
 	description:
-		"`component_busy`: a BUILD, DEPLOY or DESTROY job holds the environment, or a promotion into it is unfinished. `component_changed`: the `If-Match` revision is no longer the server's.",
+		"`component_busy`: a BUILD, DEPLOY or DESTROY job holds the environment, or a promotion into it is unfinished. `component_changed`: the `If-Match` revision is no longer the server's. `git_managed`: the project is managed in git, so only the sync after a push to its design branch writes its components; this body carries `error` and `code` only.",
 	schema: cliComponentConflictResponse,
+};
+
+/** A component write refused because the project's design is owned by its repository (decision M18). */
+const gitManaged: OperationResponse = {
+	status: 409,
+	description:
+		"`git_managed`: the project is managed in git, so only the sync after a push to its design branch writes its components. Change the design file with a pull request; `?dry_run` and `?stage` stay open.",
 };
 
 /** The jobs and projects operations. */
@@ -324,7 +331,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			{ name: "stage", description: "Present: stage the changes for review instead of applying them.", schema: z.string() },
 		],
 		body: projectFormSchema,
-		responses: [ok(cliDesignApplyResponse, "What was applied, staged, or would be."), badRequest, forbidden, notFound, serverError],
+		responses: [ok(cliDesignApplyResponse, "What was applied, staged, or would be."), badRequest, forbidden, notFound, gitManaged, serverError],
 	},
 	{
 		method: "get",
@@ -380,7 +387,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Remove a singleton component",
 		permission: { action: "edit", resource: "project" },
 		query: [envQuery],
-		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, serverError],
+		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, gitManaged, serverError],
 	},
 	{
 		method: "patch",
@@ -403,7 +410,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Remove a named component",
 		permission: { action: "edit", resource: "project" },
 		query: [envQuery],
-		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, serverError],
+		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, gitManaged, serverError],
 	},
 	{
 		method: "get",

@@ -23,6 +23,7 @@ import { refuseProjectOfAnotherOrg } from "@/lib/projects/refuse-other-org";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { authorize } from "@/lib/authz/guard";
 import { type Tx, withActorScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { jobs, projectEnvironments, projectIacSources } from "@/lib/db/schema";
 import { resolveActiveEnvironmentId } from "@/app/server/actions/resolve";
 import { isByoIacEnabled } from "@/lib/addons/byo-iac-flag";
@@ -134,6 +135,7 @@ export async function attachIacSource(input: {
 	const envId = await resolveActiveEnvironmentId(input.projectId, input.environmentId);
 
 	const id = await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, input.projectId, "edit");
 		// #839: the single-stack ceiling is per-Fabric — reject a second attach onto the same Fabric
 		// (a repo swap is an explicit detach + re-attach, which also resets the scan pin). For a
 		// `dedicated` env this is the old per-env behaviour; on a shared Fabric, co-Fabric envs share it.
@@ -216,6 +218,7 @@ export async function detachIacSource(input: {
 	const actor = await authorize("edit", { type: "project", id: input.projectId });
 	const envId = await resolveActiveEnvironmentId(input.projectId, input.environmentId);
 	await withActorScope(actor, async (tx) => {
+		await assertComponentWritable(tx, input.projectId, "edit");
 		const fabricId = await resolveFabricId(tx, input.projectId, envId);
 		const [source] = await tx
 			.select({ deployed_commit_sha: projectIacSources.deployed_commit_sha })
