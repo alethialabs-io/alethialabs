@@ -21,7 +21,7 @@ func TestWhoami_Success(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"user":           map[string]any{"id": "u1", "email": "ada@example.com", "name": "Ada"},
-			"active_org":     map[string]any{"id": "o1", "name": "Acme", "slug": "acme", "role": "owner", "plan": "team", "is_active": true},
+			"active_org":     map[string]any{"id": "o1", "name": "Acme", "slug": "acme", "role": "owner", "plan": "pro", "is_active": true},
 			"default_runner": map[string]any{"id": "r1", "name": "primary"},
 		})
 	}))
@@ -33,7 +33,7 @@ func TestWhoami_Success(t *testing.T) {
 	if me.User.Email != "ada@example.com" {
 		t.Errorf("unexpected user: %+v", me.User)
 	}
-	if me.ActiveOrg == nil || me.ActiveOrg.Plan != "team" {
+	if me.ActiveOrg == nil || me.ActiveOrg.Plan != "pro" {
 		t.Errorf("unexpected active org: %+v", me.ActiveOrg)
 	}
 	if me.DefaultRunner == nil || me.DefaultRunner.Name != "primary" {
@@ -61,7 +61,7 @@ func TestListOrgs_Success(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"orgs": []map[string]any{
-				{"id": "o1", "name": "Acme", "slug": "acme", "role": "owner", "plan": "team", "is_active": true},
+				{"id": "o1", "name": "Acme", "slug": "acme", "role": "owner", "plan": "pro", "is_active": true},
 			},
 		})
 	}))

@@ -208,8 +208,8 @@ test.beforeAll(async ({ browser }, testInfo) => {
 		// endpoint returning 403 and T7 unmeasurable.
 		await db()`
 			insert into organization_billing (organization_id, plan, status)
-			values (${orgId}, 'team', 'active')
-			on conflict (organization_id) do update set plan = 'team', status = 'active'`;
+			values (${orgId}, 'pro', 'active')
+			on conflict (organization_id) do update set plan = 'pro', status = 'active'`;
 		const granted = await db()<{ plan: string; status: string }[]>`
 			select plan, status from organization_billing where organization_id = ${orgId}`;
 		expect(granted[0], `no organization_billing row for ${orgId} after the grant`).toBeTruthy();

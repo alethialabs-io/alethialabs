@@ -82,18 +82,18 @@ beforeEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = "test";
 });
 
-describe("setOrgPlan — the complimentary Team grant", () => {
+describe("setOrgPlan — the complimentary Pro grant", () => {
 	it("sets the plan with its term end, sends the complimentary email instead of the welcome, and never touches Stripe", async () => {
 		db.reads = [[{ id: ORG }]];
-		await setOrgPlan({ orgId: ORG, plan: "team", status: "active", periodEnd: END, earlyAccessGrant: "team" });
+		await setOrgPlan({ orgId: ORG, plan: "pro", status: "active", periodEnd: END, earlyAccessGrant: "pro" });
 		expect(billing.upsertOrgBilling).toHaveBeenCalledWith({
 			organizationId: ORG,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			seats: null,
 			currentPeriodEnd: END,
 		});
-		expect(emails.sendEarlyAccessGrantedEmail).toHaveBeenCalledWith({ orgId: ORG, plan: "team", periodEnd: END });
+		expect(emails.sendEarlyAccessGrantedEmail).toHaveBeenCalledWith({ orgId: ORG, plan: "pro", periodEnd: END });
 		// The welcome is not claimed, so an organization that subscribes later still gets it then.
 		expect(billing.claimPlanWelcome).not.toHaveBeenCalled();
 		expect(emails.sendPlanWelcomeEmailForOrg).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe("setOrgPlan — an AI tier", () => {
 	});
 
 	it("refuses a time-limited AI grant on a Stripe plan subscription, where it could never lapse", async () => {
-		db.reads = [[{ id: ORG }], [{ aiStripeSubscriptionId: null, stripeSubscriptionId: "sub_plan", plan: "team", status: "active" }]];
+		db.reads = [[{ id: ORG }], [{ aiStripeSubscriptionId: null, stripeSubscriptionId: "sub_plan", plan: "pro", status: "active" }]];
 		await expect(setOrgPlan({ orgId: ORG, ai: { tier: "ai_plus", status: "active" }, periodEnd: END })).rejects.toThrow(
 			/never lapse/,
 		);
@@ -152,7 +152,7 @@ describe("setOrgPlan — an AI tier", () => {
 				{
 					aiStripeSubscriptionId: null,
 					stripeSubscriptionId: null,
-					plan: "team",
+					plan: "pro",
 					status: "active",
 					currentPeriodEnd: new Date("2027-05-01T00:00:00Z"),
 				},
@@ -165,7 +165,7 @@ describe("setOrgPlan — an AI tier", () => {
 
 	it("refuses an empty or half-given write", async () => {
 		await expect(setOrgPlan({ orgId: ORG })).rejects.toThrow(ProvisionError);
-		await expect(setOrgPlan({ orgId: ORG, plan: "team" })).rejects.toThrow(ProvisionError);
+		await expect(setOrgPlan({ orgId: ORG, plan: "pro" })).rejects.toThrow(ProvisionError);
 	});
 });
 
@@ -188,7 +188,7 @@ describe("set-plan route", () => {
 
 	it("still accepts the existing plan-only body", async () => {
 		db.reads = [[{ id: ORG }]];
-		const res = await POST(post({ orgId: ORG, plan: "team", status: "active", periodEnd: null }));
+		const res = await POST(post({ orgId: ORG, plan: "pro", status: "active", periodEnd: null }));
 		expect(res.status).toBe(200);
 		expect(billing.upsertOrgBilling).toHaveBeenCalled();
 	});
@@ -196,10 +196,10 @@ describe("set-plan route", () => {
 	it("refuses a body that splits a pair or sets nothing", async () => {
 		for (const body of [
 			{ orgId: ORG },
-			{ orgId: ORG, plan: "team" },
+			{ orgId: ORG, plan: "pro" },
 			{ orgId: ORG, aiTier: "ai_plus" },
 			{ orgId: ORG, aiTier: "ai_ultra", aiStatus: "active" },
-			{ orgId: ORG, plan: "team", status: "active", earlyAccessGrant: "enterprise" },
+			{ orgId: ORG, plan: "pro", status: "active", earlyAccessGrant: "enterprise" },
 		]) {
 			const res = await POST(post(body));
 			expect(res.status).toBe(400);

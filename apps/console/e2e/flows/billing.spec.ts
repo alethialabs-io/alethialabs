@@ -10,7 +10,7 @@
 //   • /${org}/~/usage — components/settings/usage/usage-panel.tsx (plan & limits, seats vs
 //     members, resources, usage-over-time with the time-range filter, AI usage, hard-cap toggle).
 //
-// Personas: `team` = Pro card-less TRIAL (status trialing, plan team, stripe customer present →
+// Personas: `team` = Pro card-less TRIAL (status trialing, plan pro, stripe customer present →
 // canManage), `owner` = Hobby (community, no live sub → the upgrade path).
 //
 // ── WHY EVERY TEST IN THIS FILE CARRIES `@needs:stripe` ────────────────────────────────────────
@@ -330,7 +330,7 @@ test.describe("Billing settings — Pro trial (team)", () => {
 	test("current-plan card shows the Pro plan name and the Trialing status", { tag: "@needs:stripe" }, async ({ team }) => {
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByText("Trialing")).toBeVisible({ timeout: 30_000 });
-		// meta.name for the `team` plan is "Pro" (plan-catalog).
+		// meta.name for the `pro` plan is "Pro" (plan-catalog).
 		await expect(team.page.getByText("Pro", { exact: true }).first()).toBeVisible();
 	});
 

@@ -61,7 +61,7 @@ describe("assertScanQuotaAllowed", () => {
 	});
 
 	it("does not count a paid org", async () => {
-		state.plan = "team";
+		state.plan = "pro";
 		state.used = 10_000;
 		await expect(assertScanQuotaAllowed("org-1")).resolves.toBeUndefined();
 	});

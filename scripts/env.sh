@@ -1849,7 +1849,7 @@ measure_scope() { # <slug> <console port> <attempts> <seconds per attempt>
 # `env:status` printed a URL, ports, an owner and a timestamp — everything about whether the
 # process is up, and nothing about whether the product it is serving is the one you think.
 # An env resolving COMMUNITY entitlements boots, serves and looks identical to a good one:
-# a `team`/`active` subscription row is read correctly and the API still refuses
+# a `pro`/`active` subscription row is read correctly and the API still refuses
 # invite-member with 403, because the paid `organizations` entitlement is not there to
 # grant. That difference is invisible until something asks for a paid entitlement and reads
 # the refusal carefully, which is how it survived until a Playwright spec did (#3732).

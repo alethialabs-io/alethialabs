@@ -36,7 +36,7 @@ export type TeamPriceLabels = Record<SupportedCurrency, string>;
  *  is gone. USD keeps its hand-written `priceLabel` because that string is the advertised copy,
  *  not a rendering of the number beside it. */
 function fallbackLabel(currency: SupportedCurrency): string {
-	const meta = planMeta("team");
+	const meta = planMeta("pro");
 	if (currency === "usd") return meta.priceLabel;
 	const eur = meta.priceMonthly?.eur;
 	return eur != null ? formatSeatPrice(eur, "eur", "month") : meta.priceLabel;
@@ -47,7 +47,7 @@ function fallbackLabel(currency: SupportedCurrency): string {
  * price's `currency_options`) and cached for an hour. Falls back to the static catalog when
  * Stripe isn't configured or the retrieve fails — the public page must never throw.
  */
-export const getTeamPrice = unstable_cache(
+export const getProPrice = unstable_cache(
 	async (): Promise<TeamPriceLabels> => {
 		const fallback: TeamPriceLabels = { usd: fallbackLabel("usd"), eur: fallbackLabel("eur") };
 		const stripe = getStripe();

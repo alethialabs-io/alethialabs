@@ -9,7 +9,7 @@ import { BillingLegal } from "./billing-shared";
 export interface EarlyAccessGrantedEmailProps {
 	/** The organization the access was granted to. */
 	orgName: string;
-	/** The plan granted, as a display name ("Team", "AI Plus"). */
+	/** The plan granted, as a display name ("Pro", "AI Plus"). */
 	planName: string;
 	/** The last day of the grant, already formatted, or null for a grant with no end date. */
 	endsOn: string | null;
@@ -81,7 +81,7 @@ export function EarlyAccessGrantedEmail({
 
 EarlyAccessGrantedEmail.PreviewProps = {
 	orgName: "Acme GmbH",
-	planName: "Team",
+	planName: "Pro",
 	endsOn: "23 Feb 2027",
 	consoleUrl: "https://alethialabs.io",
 } satisfies EarlyAccessGrantedEmailProps;

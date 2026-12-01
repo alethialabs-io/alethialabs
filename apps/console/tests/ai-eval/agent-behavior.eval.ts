@@ -76,7 +76,7 @@ const CANNED: Record<string, unknown> = {
 		max_concurrent_jobs: 2,
 	},
 	get_ai_usage: { tier: "ai_plus", used_credits: 1200, weekly_credits: 15000, session_credits_used: 300 },
-	get_billing_summary: { plan: "team", status: "active", seats: 3, current_period_end: "2026-12-20" },
+	get_billing_summary: { plan: "pro", status: "active", seats: 3, current_period_end: "2026-12-20" },
 	list_cloud_identities: { identities: [] },
 	search_docs: {
 		results: [{ title: "Connect Google Cloud (keyless)", url: "/docs/connectors/gcp", excerpt: "Create a workload identity pool that trusts Alethia's OIDC issuer…" }],

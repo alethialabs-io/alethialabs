@@ -47,7 +47,7 @@ import {
 async function visit(): Promise<{ html: string } | { redirect: string }> {
 	try {
 		const element = await StartPage({
-			searchParams: Promise.resolve({ plan: "team", trial: "1" }),
+			searchParams: Promise.resolve({ plan: "pro", trial: "1" }),
 		});
 		return { html: renderToStaticMarkup(element) };
 	} catch (e) {

@@ -181,7 +181,7 @@ describe("--apply", () => {
 				recurring: { interval: "month", usage_type: "licensed" },
 			});
 		};
-		expectFlat("alethia_pro_monthly", planUnitAmountCents("team"), planUnitAmountCents("team", "eur"));
+		expectFlat("alethia_pro_monthly", planUnitAmountCents("pro"), planUnitAmountCents("pro", "eur"));
 		expectFlat("alethia_ai_plus_monthly", aiPlanUnitAmountCents("ai_plus"), aiPlanUnitAmountCents("ai_plus", "eur"));
 		expectFlat("alethia_ai_max_monthly", aiPlanUnitAmountCents("ai_max"), aiPlanUnitAmountCents("ai_max", "eur"));
 		expect(byKey.get("alethia_runner_minutes_pro")).toMatchObject({

@@ -85,7 +85,7 @@ import {
 } from "./redeem-model";
 
 /** Pro's short highlights, from the plan catalog every plan card reads. */
-const PRO_HIGHLIGHTS = PLAN_CATALOG.find((p) => p.id === "team")?.highlights ?? [];
+const PRO_HIGHLIGHTS = PLAN_CATALOG.find((p) => p.id === "pro")?.highlights ?? [];
 
 /** The StatusBadge tier each plan badge takes. */
 const PLAN_TIER = {

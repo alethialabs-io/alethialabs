@@ -21,7 +21,7 @@ function facts(source: "gift" | "guest_pass", days: number, over: Partial<NonNul
 	const endsAt = new Date(NOW.getTime() + days * DAY);
 	return {
 		last: { source, endsAt },
-		row: { plan: days > 0 ? "team" : "community", currentPeriodEnd: endsAt, subscribed: false, ...over },
+		row: { plan: days > 0 ? "pro" : "community", currentPeriodEnd: endsAt, subscribed: false, ...over },
 	};
 }
 
@@ -45,7 +45,7 @@ describe("noticeFor", () => {
 	it("stays quiet when the org's own plan holds Pro", () => {
 		expect(noticeFor(facts("gift", 2, { subscribed: true }), NOW)).toBeNull();
 		expect(noticeFor(facts("gift", 2, { currentPeriodEnd: new Date(NOW.getTime() + 40 * DAY) }), NOW)).toBeNull();
-		expect(noticeFor(facts("gift", -2, { plan: "team", currentPeriodEnd: new Date(NOW.getTime() + 20 * DAY) }), NOW)).toBeNull();
+		expect(noticeFor(facts("gift", -2, { plan: "pro", currentPeriodEnd: new Date(NOW.getTime() + 20 * DAY) }), NOW)).toBeNull();
 		expect(noticeFor({ last: null, row: null }, NOW)).toBeNull();
 	});
 });

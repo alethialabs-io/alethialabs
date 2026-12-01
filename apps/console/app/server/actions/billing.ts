@@ -361,7 +361,7 @@ function planCheckoutLineItems(
 /** All configured metered price IDs — to recognize an existing metered sub item. */
 function configuredMeterPriceIds(): Set<string> {
 	const ids = new Set<string>();
-	for (const p of ["team", "enterprise"] as const) {
+	for (const p of ["pro", "enterprise"] as const) {
 		const id = meterPriceIdForPlan(p);
 		if (id) ids.add(id);
 	}
@@ -1403,9 +1403,9 @@ async function startCheckoutSession(
 			expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
 			subscription_data: {
 				metadata: { organization_id: actor.orgId },
-				// Team gets a one-month free trial (the public "Start free trial" CTA).
+				// Pro gets a one-month free trial (the public "Start free trial" CTA).
 				// Flat tiers subscribe immediately.
-				...(plan === "team" ? { trial_period_days: 30 } : {}),
+				...(plan === "pro" ? { trial_period_days: 30 } : {}),
 			},
 			allow_promotion_codes: true,
 			...tax,
@@ -1590,7 +1590,7 @@ async function startOrgSubscription(
 	// Pro is per-seat: seed the quantity from the org's current billable members so an
 	// org that already has a team is billed for them at subscribe time. Enterprise is flat.
 	const quantity =
-		plan === "team" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
+		plan === "pro" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
 	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it): an
 	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry).
 	// The Price must carry this currency's option (scripts/stripe-setup.ts).
@@ -1916,7 +1916,7 @@ async function startOrgTrial(
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems("team", 1),
+			items: planCreateItems("pro", 1),
 			currency,
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
@@ -4013,7 +4013,7 @@ export async function resumeSubscription(): Promise<{ ok: true }> {
 }
 
 /** The order of the paid plans: a move to a higher rank raises the bill. */
-const STRIPE_PLAN_RANK: { readonly [P in PaidPlan]: number } = { team: 1, enterprise: 2 };
+const STRIPE_PLAN_RANK: { readonly [P in PaidPlan]: number } = { pro: 1, enterprise: 2 };
 
 /**
  * Whether moving a Stripe plan subscription from `current` to `next` raises the bill. An unrecognised
@@ -4072,7 +4072,7 @@ export async function changeSubscriptionPlan(
 		// The plan the subscription grants now, resolved as the webhook resolves it (metadata.plan, then
 		// the price map) so a custom-priced Enterprise line still reads as Enterprise.
 		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
-		const currentPlan = granted === "team" || granted === "enterprise" ? granted : null;
+		const currentPlan = granted === "pro" || granted === "enterprise" ? granted : null;
 		if (isStripePlanUpgrade(currentPlan, plan)) {
 			throw new ActionRefusal("conflict", stripeTrialUpgradeRefusalMessage(sub.trial_end ?? null));
 		}

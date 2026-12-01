@@ -67,7 +67,7 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	// local grant offered in the console, so the billing page (the fallback below) is where it starts.
 	if (isStripeConfigured() && salesProvider() !== "paddle") {
 		try {
-			checkoutUrl = (await createCheckoutSession("team")).url;
+			checkoutUrl = (await createCheckoutSession("pro")).url;
 		} catch (err) {
 			// Called in-process from a server component, so the class survives — no server-action
 			// boundary sits between this page and the gate to erase it.

@@ -70,7 +70,7 @@ const ENTERPRISE_SWITCHES: Switches = {
  */
 export function planEntitlements(plan: BillingPlan, inputs: PlanLadderInputs): Entitlements {
   switch (plan) {
-    case "team":
+    case "pro":
       return { ...inputs.community, ...TEAM_SWITCHES, quotas: inputs.quotas(plan) };
     case "enterprise":
       return { ...inputs.community, ...ENTERPRISE_SWITCHES, quotas: inputs.quotas(plan) };

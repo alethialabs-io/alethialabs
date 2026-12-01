@@ -821,7 +821,7 @@ describe("§5.6 — an ended X with no open hold", () => {
 		await refusedClause();
 
 		expect(world.state.setups.get("sub_x")?.closed_at).not.toBeNull();
-		const bought = await createSubscriptionIntent("team").catch((e: unknown) => ({ thrown: String(e) }));
+		const bought = await createSubscriptionIntent("pro").catch((e: unknown) => ({ thrown: String(e) }));
 		expect(JSON.stringify(bought)).not.toMatch(/paid setup for this team has not finished/);
 		await expect(findUnfinishedNewOrgSetup()).resolves.toBeNull();
 	});
@@ -1135,7 +1135,7 @@ describe("§5.6 'When a hold ends' — an adoption re-links a setup that has an 
 		expect(stripeWrites()).toBe(0);
 		expect(world.state.setups.get("sub_x")).toMatchObject({ linked_at: null, closed_at: null });
 		await expect(findUnfinishedNewOrgSetup()).resolves.toMatchObject({ subscriptionId: "sub_x", paid: true, hold: null });
-		await expect(createNewOrgSubscriptionIntent("team", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "resume" });
+		await expect(createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "resume" });
 	});
 
 	it("C91 variant: the creator no longer holds manage_billing — no link, an alert with X as the subject, the setup open", async () => {
@@ -1222,7 +1222,7 @@ describe("§5.6 'When a hold ends' — an adoption re-links a setup that has an 
 		seedHold({ state: "closing" });
 		world.state.activatesOnRead = "sub_x";
 
-		await expect(createNewOrgSubscriptionIntent("team", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "intent" });
+		await expect(createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "intent" });
 		expect(holdOn()).toMatchObject({ state: "released", release_reason: "adopted" });
 		expect(world.state.subs.get("sub_x")?.metadata.organization_id).toBe("org-1");
 		expect(world.state.setups.get("sub_x")?.linked_at).not.toBeNull();
@@ -1235,7 +1235,7 @@ describe("§5.6 'When a hold ends' — an adoption re-links a setup that has an 
 		world.state.activatesOnRead = "sub_x";
 		world.state.row = { stripeSubscriptionId: "sub_y", status: "active", stripeCustomerId: "cus_y" };
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 		expect(r).toMatchObject({ kind: "refused", message: expect.stringMatching(/^We could not settle an earlier checkout's payment automatically/) });
 		expect(world.stripe.subscriptions.create).not.toHaveBeenCalled();
 		expect(holdOn()).toMatchObject({ state: "needs_operator", open_note: "link_refused" });

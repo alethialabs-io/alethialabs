@@ -46,7 +46,7 @@ const filed = {
 	organizationId: "org-1",
 	country: "DE",
 	vatId: "DE123456789",
-	plan: "team" as const,
+	plan: "pro" as const,
 	vies: "valid" as const,
 	viesName: "ACME GMBH",
 	requesterUserId: "user-1",
@@ -97,7 +97,7 @@ describe("sendEarlyAccessGrantedEmail", () => {
 
 	it("sends nothing when the org has no owner", async () => {
 		db.reads = [[]];
-		expect(await sendEarlyAccessGrantedEmail({ orgId: "org-1", plan: "team", periodEnd: null })).toBe(false);
+		expect(await sendEarlyAccessGrantedEmail({ orgId: "org-1", plan: "pro", periodEnd: null })).toBe(false);
 		expect(mail.sendGuardedEmail).not.toHaveBeenCalled();
 	});
 });

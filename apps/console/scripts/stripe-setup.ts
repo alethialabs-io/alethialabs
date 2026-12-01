@@ -140,9 +140,9 @@ export const DESIRED_PRICES: DesiredPrice[] = [
 		lookupKey: "alethia_pro_monthly",
 		envVar: "STRIPE_PRICE_TEAM",
 		productTag: "pro",
-		usd: planUnitAmountCents("team"),
-		eur: planUnitAmountCents("team", "eur"),
-		nickname: `Alethia Pro — ${formatPriceLabel(planUnitAmountCents("team"), "usd")} / seat / mo`,
+		usd: planUnitAmountCents("pro"),
+		eur: planUnitAmountCents("pro", "eur"),
+		nickname: `Alethia Pro — ${formatPriceLabel(planUnitAmountCents("pro"), "usd")} / seat / mo`,
 	},
 	{
 		kind: "meter",

@@ -124,7 +124,7 @@ describe("@repo/platform/console-refs matches the console schema", () => {
 			}),
 			loosened: pgTable("user", { name: text().notNull() }),
 			renamed: pgTable("organization_billing", {
-				plan: pgEnum("billing_plan", ["community", "pro", "enterprise"])().notNull(),
+				plan: pgEnum("billing_plan", ["community", "team", "enterprise"])().notNull(),
 			}),
 		});
 		const found = contractViolations(planted, owner);
@@ -134,7 +134,7 @@ describe("@repo/platform/console-refs matches the console schema", () => {
 				"organization.no_such_column: the console has no such column",
 				"organization.id: ref says text, the console has uuid",
 				"user.name: ref says NOT NULL, the console allows NULL",
-				"organization_billing.plan: ref enum values [community, pro, enterprise], the console has [community, team, enterprise]",
+				"organization_billing.plan: ref enum values [community, team, enterprise], the console has [community, pro, enterprise]",
 			]),
 		);
 		expect(found).toHaveLength(5);

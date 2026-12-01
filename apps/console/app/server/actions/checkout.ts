@@ -73,7 +73,7 @@ import { log } from "@/lib/observability/log";
 
 /** What a sheet may ask to buy. Only self-serve products; the price is never the client's. */
 const checkoutItemInput = z.discriminatedUnion("kind", [
-	z.object({ kind: z.literal("plan"), plan: z.literal("team") }),
+	z.object({ kind: z.literal("plan"), plan: z.literal("pro") }),
 	z.object({ kind: z.literal("ai_tier"), tier: z.enum(["ai_plus", "ai_max"]) }),
 	z.object({ kind: z.literal("credit_pack"), packId: z.string().min(1).max(16) }),
 ]);
@@ -93,7 +93,7 @@ const noInput = z.object({});
 
 const changePlanInput = z.object({
 	item: z.discriminatedUnion("kind", [
-		z.object({ kind: z.literal("plan"), plan: z.enum(["team", "enterprise"]) }),
+		z.object({ kind: z.literal("plan"), plan: z.enum(["pro", "enterprise"]) }),
 		z.object({ kind: z.literal("ai_tier"), tier: z.enum(["ai_plus", "ai_max"]) }),
 	]),
 });
@@ -157,9 +157,9 @@ async function resolvePurchase(
 			if (firstChargeAt) {
 				const seats = Math.max(1, await countBillableSeats(orgId));
 				return {
-					item: { kind: "plan", plan: "team", seats, firstChargeAt },
-					productId: "team",
-					amountMinor: planUnitAmountCents("team", "usd") * seats,
+					item: { kind: "plan", plan: "pro", seats, firstChargeAt },
+					productId: "pro",
+					amountMinor: planUnitAmountCents("pro", "usd") * seats,
 					periodDays: 30,
 					renewsAutomatically: true,
 				};
@@ -173,9 +173,9 @@ async function resolvePurchase(
 			}
 			const seats = Math.max(1, await countBillableSeats(orgId));
 			return {
-				item: { kind: "plan", plan: "team", seats },
-				productId: "team",
-				amountMinor: planUnitAmountCents("team", "usd") * seats,
+				item: { kind: "plan", plan: "pro", seats },
+				productId: "pro",
+				amountMinor: planUnitAmountCents("pro", "usd") * seats,
 				periodDays: 30,
 				renewsAutomatically: true,
 			};
@@ -547,8 +547,8 @@ export async function changeSubscriptionPlanTo(
 			if (!subscriptionId) throw new ActionRefusal("conflict", "No active subscription.");
 			const item: PurchaseItem =
 				input.item.kind === "plan"
-					? input.item.plan === "team"
-						? { kind: "plan", plan: "team", seats: Math.max(1, await countBillableSeats(actor.orgId)) }
+					? input.item.plan === "pro"
+						? { kind: "plan", plan: "pro", seats: Math.max(1, await countBillableSeats(actor.orgId)) }
 						: { kind: "plan", plan: "enterprise" }
 					: { kind: "ai_tier", tier: input.item.tier };
 			await assertOrgPaidConversionAllowed(actor.userId, actor.orgId).catch(asRefusal);

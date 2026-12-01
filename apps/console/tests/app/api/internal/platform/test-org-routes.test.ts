@@ -45,7 +45,7 @@ beforeEach(() => {
 	identity.verifiedStaffEmail.mockResolvedValue(STAFF_EMAIL);
 	ops.orgIdForSlug.mockResolvedValue(ORG);
 	ops.switchTestOrg.mockResolvedValue({
-		plan: "team",
+		plan: "pro",
 		aiTier: "ai_plus",
 		usage: "near",
 		seats: 2,
@@ -70,7 +70,7 @@ function req(body: unknown, bearer: string | null = SECRET): Request {
 }
 
 const FLAG = { orgId: ORG, isTestOrg: true, reason: "QA" };
-const SWITCH = { orgId: ORG, plan: "team", aiTier: "ai_plus", usage: "near", reason: "QA" };
+const SWITCH = { orgId: ORG, plan: "pro", aiTier: "ai_plus", usage: "near", reason: "QA" };
 
 describe.each([
 	["flag", flagRoute, FLAG],
@@ -161,10 +161,10 @@ describe("POST /api/internal/platform/test-org/switch", () => {
 		expect(res.status).toBe(200);
 		expect(ops.switchTestOrg).toHaveBeenCalledWith(
 			ORG,
-			{ plan: "team", aiTier: "ai_plus", usage: "near" },
+			{ plan: "pro", aiTier: "ai_plus", usage: "near" },
 			{ email: STAFF_EMAIL, reason: "QA" },
 		);
-		expect(await res.json()).toMatchObject({ ok: true, orgId: ORG, plan: "team", seats: 2 });
+		expect(await res.json()).toMatchObject({ ok: true, orgId: ORG, plan: "pro", seats: 2 });
 	});
 
 	it("refuses a plan, AI tier or preset that does not exist", async () => {
