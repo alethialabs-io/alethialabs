@@ -183,9 +183,11 @@ func TestDemoProfilesSatisfyTheFabricDemoGuard(t *testing.T) {
 // compares it to the instance type sitting beside it. A fixture could otherwise claim 4 vCPU / 16 GB
 // next to an e2-small and pass its own guard.
 //
-// It also catches a real trap on Azure. The floor shape pins Standard_D2s_v3 and the guard's own
-// comment discusses Standard_D4s_v5 — but the CATALOG offers neither D2s_v3 nor D4s_v3, so a demo
-// fixture built by copying the floor shape's SKU would assert a machine the console can never emit.
+// It also catches a real trap on Azure. The floor shape pinned Standard_D2s_v3 until 2026-12-01 and
+// the guard's own comment discusses Standard_D4s_v5 — but the CATALOG offers neither D2s_v3 nor
+// D4s_v3, so a demo fixture built by copying the floor shape's SKU would have asserted a machine the
+// console can never emit. (The floor is Standard_D2s_v5 now: the sponsored e2e subscription
+// restricts DSv3/ESv3, and D2s_v5 is a catalog SKU.)
 func TestDemoProfilesDeclareACatalogInstance(t *testing.T) {
 	cat := catalog.MustLoad()
 	for _, cloud := range maxConfigClouds() {

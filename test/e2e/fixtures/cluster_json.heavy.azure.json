@@ -1,6 +1,6 @@
 {
 	"instance_types": [
-		"Standard_E2s_v3"
+		"Standard_E2s_v5"
 	],
 	"node_size": {
 		"vcpu": 2,
