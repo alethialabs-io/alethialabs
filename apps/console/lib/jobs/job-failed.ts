@@ -20,11 +20,12 @@ import type { jobs } from "@/lib/db/schema";
 import { setIacSourceStatus } from "@/lib/jobs/finalize-deployment";
 import type { Logger } from "@/lib/observability/log";
 import { failPromotionForJob } from "@/lib/promotions/lifecycle";
+import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
 
 /** The columns of a failed job this reads. */
 export type FailedJob = Pick<
 	typeof jobs.$inferSelect,
-	"job_type" | "project_id" | "environment_id" | "org_id" | "execution_metadata"
+	"job_type" | "project_id" | "environment_id" | "org_id" | "execution_metadata" | "idempotency_key"
 >;
 
 /**
@@ -34,7 +35,8 @@ export type FailedJob = Pick<
  *  1. the `system.job.failed` alert, and `system.project.orphan_risk` when the runner flagged an
  *     interrupted apply;
  *  2. the environment through the env-status CAS — DEPLOY `deployFailed`, DESTROY `destroyFailed`,
- *     PLAN `planFailed` — plus the BYO IaC source's FAILED status for DEPLOY/DESTROY;
+ *     PLAN `planFailed` — plus the BYO IaC source's FAILED status for DEPLOY/DESTROY; a pull
+ *     request's candidate PLAN instead records its row's outcome and leaves the environment alone;
  *  3. the promotion this job backs, for DEPLOY and PLAN (`failPromotionForJob`; a no-op otherwise);
  *  4. a chart or IaC scan's result row (`finalizeChartScan` / `finalizeIacScan`).
  *
@@ -81,7 +83,13 @@ export async function recordJobFailed(
 	// skip it. Every env-status write goes through the CAS RPC (lib/db/env-status.ts), so a late or
 	// racing writer cannot clobber a newer terminal state; a rejected transition is logged and alerted
 	// inside transitionEnv and never throws.
-	if (job.project_id && job.environment_id) {
+	// A pull request's candidate PLAN is not the environment's plan: its failure leaves the environment
+	// and any promotion alone, and is recorded on its `git_pr_plans` row (lib/git/pr-loop/plan-outcome.ts).
+	if (isPullRequestPlanJob(job)) {
+		await recordPullRequestPlanOutcome(jobId, job, "FAILED", null).catch((err) =>
+			jlog.error("record pull request plan outcome error", { err }),
+		);
+	} else if (job.project_id && job.environment_id) {
 		const environmentId = job.environment_id;
 		const projectId = job.project_id;
 		const move = (context: EnvTransitionContext) =>
