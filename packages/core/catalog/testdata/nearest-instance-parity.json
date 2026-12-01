@@ -1880,7 +1880,7 @@
 		"vcpu": 1,
 		"memory_gb": 32,
 		"family": "",
-		"want": "Standard_NC4as_T4_v3"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -1901,7 +1901,7 @@
 		"vcpu": 1,
 		"memory_gb": 85,
 		"family": "",
-		"want": "Standard_D8s_v5"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2027,7 +2027,7 @@
 		"vcpu": 2,
 		"memory_gb": 32,
 		"family": "",
-		"want": "Standard_NC4as_T4_v3"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2048,7 +2048,7 @@
 		"vcpu": 2,
 		"memory_gb": 85,
 		"family": "",
-		"want": "Standard_D8s_v5"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2174,7 +2174,7 @@
 		"vcpu": 3,
 		"memory_gb": 32,
 		"family": "",
-		"want": "Standard_NC4as_T4_v3"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2195,7 +2195,7 @@
 		"vcpu": 3,
 		"memory_gb": 85,
 		"family": "",
-		"want": "Standard_D8s_v5"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2321,7 +2321,7 @@
 		"vcpu": 4,
 		"memory_gb": 32,
 		"family": "",
-		"want": "Standard_D8s_v5"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
@@ -2342,7 +2342,7 @@
 		"vcpu": 4,
 		"memory_gb": 85,
 		"family": "",
-		"want": "Standard_D8s_v5"
+		"want": "Standard_E4s_v7"
 	},
 	{
 		"provider": "azure",
