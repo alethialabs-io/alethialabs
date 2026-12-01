@@ -52,7 +52,7 @@ describeIfDb("credit notes: one per refund, in the фактура series", () =>
 		render: async () => new TextEncoder().encode("%PDF-test"),
 		pdfStorage: { put: async () => undefined, get: async () => null },
 	};
-	const deps = { ...pdf, store: dbCreditNoteStore, now: () => new Date(Date.UTC(2027, 0, 21)) };
+	const deps = { ...pdf, store: dbCreditNoteStore, now: () => new Date(Date.UTC(2027, 0, 21)), deliver: async () => undefined };
 
 	/** A succeeded EUR refund of `amount` cents with id `re_<RUN>_<suffix>`. */
 	function refund(suffix: string, amount: number) {

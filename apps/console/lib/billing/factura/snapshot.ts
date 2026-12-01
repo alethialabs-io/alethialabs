@@ -292,15 +292,20 @@ export function orderNumberOf(inv: { id: string }): string {
 /**
  * The QR code's fields, in the order they are encoded, separated by `QR_SEPARATOR` (Прил. 18а).
  *
- * THE ONE DOCUMENTED CONSTANT, pending the accountant's (or the NRA's) ruling. The ordinance text
- * reads "<shop no>*< >*<order no>*<transaction ref>*<date>*<time>*<total>", with a stray empty field
- * after the shop number. The shipped e-shop plugins (Bulgarisation for WooCommerce) emit six fields
- * with no empty slot, and the research recommends doing the same. If the ruling is the seven-field
- * reading, insert `"empty"` after `"eshopNumber"` here and nowhere else: `qrPayload` renders an
- * `"empty"` field as the empty string.
+ * SEVEN positions, the second one EMPTY. The ordinance text for software under чл. 52т reads
+ * "<уникален номер на електронния магазин>*< >*<уникален номер на клиентската поръчка>*<референтен
+ * номер на финансовата трансакция>*<дата … ГГГГ-ММ-ДД>*<час … ЧЧ:ММ:СС>*<обща сума на продажбата>";
+ * the raw lex.bg text has a literal "< >" in the second slot, mirroring the fiscal-device layout whose
+ * second field is the document number. A reader built from the annex parses by position, so a six-field
+ * code would shift every later field by one; bgERP's `eshopn18` emits the seven-field form too.
+ * `qrPayload` renders an `"empty"` field as the empty string, so the code reads
+ * `RF…**in_…*pi_…*YYYY-MM-DD*HH:MM:SS*66.00`. Date and time are the payment moment in Europe/Sofia
+ * (`sofiaDateTime`), the total EUR with a dot and two decimals (`minorToDecimal`). Research:
+ * management spec/features/beta-2027-01-31/research/stripe-direct-open-questions-2026-12.md §2.
  */
 export const QR_FIELD_ORDER = [
 	"eshopNumber",
+	"empty",
 	"orderNumber",
 	"transactionReference",
 	"date",
@@ -455,6 +460,17 @@ export interface EshopInputs {
 	paidAt: Date;
 	/** The sale's total in euro cents (the EUR equivalent for a non-EUR invoice). */
 	totalEurMinor: number;
+	/** The order's discount, net of VAT, in euro cents (`discountMinor`); 0 or absent when none. */
+	discountEurMinor?: number;
+}
+
+/**
+ * The discount Stripe applied to an invoice, in its currency's minor units: the sum of its
+ * `total_discount_amounts`. Every catalog price is tax-EXCLUSIVE (lib/billing/stripe-tax-behavior.ts),
+ * so this is net of VAT, which is what Прил. 38 reports as `ord_disc` next to the lines' list prices.
+ */
+export function discountMinor(inv: Pick<FacturaSource, "total_discount_amounts">): number {
+	return (inv.total_discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0);
 }
 
 /** The чл. 52о block of a фактура, with its QR payload. Pure. */
@@ -468,6 +484,9 @@ export function buildEshopDocument(input: EshopInputs): FacturaEshopDocument {
 		paymentMethod: { type: input.payment.methodType, label: paymentMethodLabel(input.payment) },
 		paidOn,
 		totalEur,
+		...(input.discountEurMinor && input.discountEurMinor > 0
+			? { discountEur: minorToDecimal(input.discountEurMinor, "EUR") }
+			: {}),
 		qrPayload: qrPayload({
 			eshopNumber: input.eshopNumber,
 			orderNumber: input.orderNumber,

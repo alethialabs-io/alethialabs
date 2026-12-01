@@ -27,4 +27,4 @@ Jane Doe
 Начин на плащане / Payment method: Банкова карта / Card (VISA •••• 4242), Stripe
 Дата и час на плащане / Paid on: 15.01.2027 11:00:00
 Документ по чл. 52о от Наредба № Н-18/2006 г. / Document under Art. 52o of Ordinance N-18/2006
-QR: RF0001234*in_test_1*pi_test_1*2027-01-15*11:00:00*66.00
+QR: RF0001234**in_test_1*pi_test_1*2027-01-15*11:00:00*66.00

@@ -59,9 +59,11 @@ import type { TaxIdType } from "@/lib/billing/tax-ids";
 import {
 	type OrderBillingAddressInput,
 	type PaidOrderCharge,
+	PaidOrderRefusedError,
 	type PreparedOrder,
 	preparePaidOrder,
 	recordPaidOrder,
+	requireCustomerBillingAddress,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
 import type { SaleAmount } from "@/lib/billing/turnover";
@@ -2094,6 +2096,13 @@ interface NewOrgSubscriptionOpts {
 		vatIdStatus?: "given" | "not_given" | null;
 		billingState?: string | null;
 	};
+	/**
+	 * The billing address the sheet collected with the payer facts. Written to the Stripe customer
+	 * BEFORE the mint (`requireCustomerBillingAddress`), because the first invoice is finalised at
+	 * creation and the фактура needs the recipient's address (ЗДДС чл. 114, ал. 1, т. 7). Omitted, the
+	 * customer's existing complete address is used; with neither, the purchase is refused before the mint.
+	 */
+	billingAddress?: OrderBillingAddressInput;
 }
 
 /**
@@ -2825,6 +2834,23 @@ async function startNewOrgSubscription(
 			invoice_settings: { footer: STRIPE_INVOICE_FOOTER },
 		});
 		customerId = customer.id;
+	}
+	// The payer's address on the customer BEFORE the mint, as every other purchase path does through
+	// `preparePaidOrder`: the first invoice is finalised at creation and snapshots the customer then,
+	// and a фактура without the recipient's address cannot be issued (ЗДДС чл. 114, ал. 1, т. 7).
+	// §4.4 rule 1: a Stripe write renews the lease first.
+	await fence();
+	try {
+		await requireCustomerBillingAddress({
+			stripe: getPurchaseStripe(),
+			customerId,
+			billingCountry: opts.payer?.billingCountry ?? "",
+			billingState: opts.payer?.billingState ?? null,
+			billingAddress: opts.billingAddress,
+		});
+	} catch (err) {
+		if (err instanceof PaidOrderRefusedError) return { kind: "refused", message: err.message };
+		throw err;
 	}
 	const mintedOn: MintedCustomer = { flow: "new_org", customerId, origin: reusedCustomer ? "reused" : "created" };
 

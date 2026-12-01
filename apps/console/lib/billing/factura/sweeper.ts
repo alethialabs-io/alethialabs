@@ -24,10 +24,21 @@
 //      the deadline (payment + 5 days) and the reason, and again each day after that until it is
 //      issued. The alert is claimed with a compare-and-set on `invoice.factura_alerted_at`, so
 //      instances running the sweep at once page once.
+//   2b. VIES RE-CHECK (research stripe-direct-open-questions-2026-12.md §11). A reverse-charge фактура
+//      issued while VIES gave no answer rests on an EARLIER confirmation of the buyer's number
+//      (issue.ts, VIES UNAVAILABLE). Inside the Art. 113(4) five days after the payment, VIES is asked
+//      again each pass until it answers; the answer is kept on the invoice row (`invoice.vies_recheck`,
+//      compare-and-set, since the фактура row is immutable). A `valid` answer closes it. An `invalid`
+//      one pages the operator once: the buyer was not a taxable person, so the фактура needs a credit
+//      note and a replacement фактура at 20% Bulgarian VAT. The card charge cannot be reopened, so the
+//      VAT is carved out of the amount paid and the company bears it. Those two documents are issued
+//      by a person; nothing here issues them. Past the five days the earlier confirmation stands.
 //   3. MISSING PDFS. A credit note, or a manual фактура (manual.ts, L6b), whose number and snapshot
 //      are committed but whose PDF never landed (the order of writes) is rendered from its snapshot
 //      and attached. A Stripe фактура's own PDF is covered by step 1, since an issued-without-PDF
 //      фактура leaves its invoice pending; a manual one has no invoice row, so it is swept here.
+//      A Stripe credit note rendered here is then emailed to the customer (credit-note.ts
+//      `emailCreditNote`), by the pass whose attach won: the one email its issuer could not send.
 //
 // What it does NOT retry: a refund whose credit note could not be issued because its фактура did not
 // exist yet. That needs the refund, which only the Stripe event carries; the credit-note path
@@ -36,17 +47,20 @@
 // Booted from the reconcile loop (lib/reconcile/loop.ts, every hour) on every instance. Every write
 // is idempotent or compare-and-set, so overlapping passes are safe. Server-only.
 
-import { and, asc, eq, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { alertOperator } from "@/lib/billing/operator-alert";
 import { getStripe } from "@/lib/billing/stripe";
 import { getServiceDb } from "@/lib/db";
 import { type Factura, factura, type Invoice, invoice } from "@/lib/db/schema";
+import { checkVatNumber, type ViesResult } from "@/lib/billing/vies";
+import type { FacturaViesEvidence } from "@/types/jsonb.types";
 import { log } from "@/lib/observability/log";
 import { storage } from "@/lib/storage";
 import type { FacturaSource } from "./checks";
+import { emailCreditNote } from "./credit-note";
 import { renderFacturaPdf } from "./render-pdf";
-import { dbFacturaStore, documentFor, type FacturaOutcome, issuesFacturi, requestFactura } from "./issue";
+import { dbFacturaStore, documentFor, type FacturaOutcome, issuesFacturi, requestFactura, viesEvidence } from "./issue";
 
 /** At most this many pending invoices, and this many PDF-less credit notes, per pass. */
 export const SWEEP_BATCH = 50;
@@ -78,6 +92,19 @@ export interface IssuedDocument {
 	hostedInvoiceUrl: string | null;
 }
 
+/** An issued reverse-charge фактура whose VIES answer at payment was `unavailable` (step 2b). */
+export interface ViesRecheckCandidate {
+	/** The invoice row's id, where the re-check's answer is kept. */
+	invoiceRowId: string;
+	organizationId: string;
+	stripeInvoiceId: string;
+	stripeCustomerId: string | null;
+	/** The фактура's number. */
+	number: string;
+	/** The evidence kept on the фактура (verdict `unavailable`, with its earlier confirmation). */
+	evidence: FacturaViesEvidence;
+}
+
 /** The database side of the sweep, so a pass is testable without Postgres. */
 export interface SweepStore {
 	/** Invoices whose фактура is still owed, oldest payment first. */
@@ -94,6 +121,10 @@ export interface SweepStore {
 	claimAlert(invoiceRowId: string, now: Date, before: Date): Promise<boolean>;
 	/** Credit notes and manual documents with no PDF attached, created before `before`. */
 	documentsWithoutPdf(before: Date, limit: number): Promise<Factura[]>;
+	/** Step 2b: фактури issued on an `unavailable` VIES answer, paid since `since`, not yet re-checked. */
+	viesRecheckCandidates(since: Date, limit: number): Promise<ViesRecheckCandidate[]>;
+	/** Keeps the re-check's answer on the invoice row; true when THIS call wrote it (compare-and-set). */
+	recordViesRecheck(invoiceRowId: string, evidence: FacturaViesEvidence): Promise<boolean>;
 }
 
 /** The Stripe invoice fields a retry reads: the issuer's, and the hosted page kept beside the фактура. */
@@ -113,6 +144,8 @@ export interface SweepDeps {
 	alert: typeof alertOperator;
 	/** Sends the receipt again, with the фактура now attached, for a row this pass flipped to issued. */
 	deliver: (row: PendingInvoice) => Promise<void>;
+	/** VIES, for step 2b (lib/billing/vies.ts; never throws). */
+	vies: (country: string, vatNumber: string) => Promise<ViesResult>;
 }
 
 /** What one pass did (a type alias, so the reconcile loop's heartbeat can record it). */
@@ -122,6 +155,10 @@ export type SweepReport = {
 	/** Late receipts sent with their фактура (step 1a). */
 	delivered: number;
 	alerted: number;
+	/** Step 2b: VIES answers kept for reverse charges issued on an earlier confirmation. */
+	viesRechecked: number;
+	/** Step 2b: of those, the answers that said the number is invalid (each paged the operator). */
+	viesInvalid: number;
 	pdfsRendered: number;
 	failures: number;
 };
@@ -179,6 +216,37 @@ export const dbSweepStore: SweepStore = {
 			.orderBy(asc(factura.createdAt))
 			.limit(limit);
 	},
+	async viesRecheckCandidates(since, limit) {
+		const rows = await getServiceDb()
+			.select({
+				invoiceRowId: invoice.id,
+				organizationId: invoice.organizationId,
+				stripeInvoiceId: invoice.stripeInvoiceId,
+				stripeCustomerId: invoice.stripeCustomerId,
+				number: factura.number,
+				evidence: factura.viesEvidence,
+			})
+			.from(invoice)
+			.innerJoin(factura, and(eq(factura.stripeInvoiceId, invoice.stripeInvoiceId), eq(factura.kind, "invoice")))
+			.where(
+				and(
+					isNull(invoice.viesRecheck),
+					gte(invoice.paidAt, since),
+					sql`${factura.viesEvidence}->>'verdict' = 'unavailable'`,
+				),
+			)
+			.orderBy(asc(invoice.paidAt))
+			.limit(limit);
+		return rows.flatMap((r) => (r.evidence ? [{ ...r, evidence: r.evidence }] : []));
+	},
+	async recordViesRecheck(invoiceRowId, evidence) {
+		const written = await getServiceDb()
+			.update(invoice)
+			.set({ viesRecheck: evidence, updatedAt: new Date() })
+			.where(and(eq(invoice.id, invoiceRowId), isNull(invoice.viesRecheck)))
+			.returning({ id: invoice.id });
+		return written.length > 0;
+	},
 };
 
 /** `deps` with each missing dependency filled by its production one (Stripe only when needed). */
@@ -189,9 +257,11 @@ function withDefaults(deps: Partial<SweepDeps>): SweepDeps {
 		request: deps.request ?? ((inv, orgId) => requestFactura(inv, orgId)),
 		document:
 			deps.document ??
-			((row) => documentFor(row, { store: dbFacturaStore, pdfStorage: storage, render: renderFacturaPdf })),
+			((row) =>
+				documentFor(row, { store: dbFacturaStore, pdfStorage: storage, render: renderFacturaPdf, onAttached: emailCreditNote })),
 		alert: deps.alert ?? alertOperator,
 		deliver: deps.deliver ?? deliverLateReceipt,
+		vies: deps.vies ?? ((country, vatNumber) => checkVatNumber(country, vatNumber)),
 	};
 }
 
@@ -235,6 +305,31 @@ async function alertOwed(row: PendingInvoice, paidAt: Date, why: string, deps: S
 	});
 }
 
+/**
+ * Step 2b for one фактура: asks VIES again, keeps a `valid` or `invalid` answer on the invoice row,
+ * and pages the operator once for an `invalid` one. An `unavailable` answer keeps it for the next pass.
+ */
+async function recheckVies(c: ViesRecheckCandidate, now: Date, deps: SweepDeps, report: SweepReport): Promise<void> {
+	const { country, vatNumber } = c.evidence;
+	const answer = await deps.vies(country, vatNumber);
+	if (answer.status === "unavailable") return;
+	if (!(await deps.store.recordViesRecheck(c.invoiceRowId, viesEvidence(country, vatNumber, answer)))) return;
+	report.viesRechecked++;
+	if (answer.status !== "invalid") return;
+	report.viesInvalid++;
+	await deps.alert({
+		title: "A reverse-charge фактура's VAT number is invalid in VIES",
+		subject: { type: "stripe_customer", id: c.stripeCustomerId ?? c.stripeInvoiceId },
+		summary:
+			`фактура ${c.number} (Stripe invoice ${c.stripeInvoiceId}, organization ${c.organizationId}) was issued under the ` +
+			`reverse charge (Art. 21(2) ЗДДС) while VIES gave no answer, on an earlier confirmation of ${vatNumber}. ` +
+			`VIES now says ${vatNumber} is NOT valid (asked ${day(now)}). The buyer was then not a taxable person: issue a credit ` +
+			`note for фактура ${c.number} and a replacement фактура at 20% Bulgarian VAT for the same supply. The card charge ` +
+			"cannot be reopened, so the VAT is carved out of the amount paid and the company bears it. Do it inside the " +
+			"Art. 113(4) five days from the payment; the answer is kept on the invoice row (vies_recheck).",
+	});
+}
+
 /** Step 1a for one row: true when the receipt went out; a failure is logged, never thrown or retried. */
 async function deliverOnce(row: PendingInvoice, deps: SweepDeps): Promise<boolean> {
 	try {
@@ -252,7 +347,16 @@ async function deliverOnce(row: PendingInvoice, deps: SweepDeps): Promise<boolea
  * read that fails throws, so the reconcile loop records the pass as failed.
  */
 export async function runFacturaSweep(now: Date = new Date(), deps: Partial<SweepDeps> = {}): Promise<SweepReport> {
-	const report: SweepReport = { retried: 0, issued: 0, delivered: 0, alerted: 0, pdfsRendered: 0, failures: 0 };
+	const report: SweepReport = {
+		retried: 0,
+		issued: 0,
+		delivered: 0,
+		alerted: 0,
+		viesRechecked: 0,
+		viesInvalid: 0,
+		pdfsRendered: 0,
+		failures: 0,
+	};
 	// Only Alethia's hosted instance issues фактури, so elsewhere none is owed and there is nothing to sweep.
 	if (!issuesFacturi()) return report;
 	const all = withDefaults(deps);
@@ -287,6 +391,13 @@ export async function runFacturaSweep(now: Date = new Date(), deps: Partial<Swee
 		}
 	}
 
+	for (const c of await all.store.viesRecheckCandidates(new Date(now.getTime() - FACTURA_DEADLINE_DAYS * DAY_MS), SWEEP_BATCH)) {
+		await recheckVies(c, now, all, report).catch((err: unknown) => {
+			log.error("[factura] VIES re-check failed", { err, invoice: c.stripeInvoiceId });
+			report.failures++;
+		});
+	}
+
 	for (const note of await all.store.documentsWithoutPdf(new Date(now.getTime() - PDF_GRACE_MS), SWEEP_BATCH)) {
 		const outcome = await all.document(note).catch((err: unknown): FacturaOutcome => {
 			log.error("[factura] sweep credit-note render failed", { err, number: note.number });
@@ -296,6 +407,8 @@ export async function runFacturaSweep(now: Date = new Date(), deps: Partial<Swee
 		else report.failures++;
 	}
 
-	if (report.retried || report.pdfsRendered || report.failures) log.info("[factura] sweep pass", { ...report });
+	if (report.retried || report.viesRechecked || report.pdfsRendered || report.failures) {
+		log.info("[factura] sweep pass", { ...report });
+	}
 	return report;
 }

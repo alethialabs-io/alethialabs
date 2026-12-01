@@ -149,6 +149,16 @@ const world = vi.hoisted(() => {
 	return { state, stripe, dbNow };
 });
 
+// The create-a-team purchase's address step (lib/billing/paid-order.ts, pinned in
+// tests/billing/paid-order.test.ts): every address is present here, so the holds stay what is measured.
+vi.mock("@/lib/billing/paid-order", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/paid-order")>()),
+	requireCustomerBillingAddress: vi.fn(async () => ({
+		billingName: "NewCo",
+		address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
+	})),
+}));
+
 // Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON for these tests: they drive
 // the Stripe purchase actions past it, and its own rule is tested in tests/lib/billing/direct-card.test.ts.
 vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
