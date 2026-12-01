@@ -12,14 +12,17 @@ vi.mock("@/app/server/actions/projects", () => ({
 	planPullRequestCandidate: vi.fn(),
 	getProjectAsFormData: vi.fn(),
 }));
+const syncAdvance = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/git/sync/sync", () => ({ advanceAfterSyncDesignFile: syncAdvance }));
 
 import type { PullRequestCandidatePlan } from "@/app/server/actions/projects";
 import type { Actor } from "@/lib/authz/types";
 import type { GitPrPlanStatus } from "@/lib/db/schema";
-import { type AdvanceDeps, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
+import { type AdvanceDeps, advanceAfterLoopJobEnded, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
 import { githubLoopHost } from "@/lib/git/pr-loop/github-host";
 import { prPlanJobKey } from "@/lib/git/pr-loop/job-keys";
 import type { HeadPlanRow, LoopContext } from "@/lib/git/pr-loop/store";
+import { syncJobKey } from "@/lib/git/sync/keys";
 import { fakeGitHub, TEST_APP } from "../pr-loop/fake-github";
 
 const PR = "0b6c7f5e-1f4a-4c55-9a51-6f5b2c0e9d11";
@@ -90,5 +93,17 @@ describe("the loop's comment hook", () => {
 		]);
 		await advanceAfterPlan({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, d);
 		expect(d.planComment).not.toHaveBeenCalled();
+	});
+
+	it("does not ask for a merge's sync job (GIT-G6), which is a DESIGN_FILE job with a sync key", async () => {
+		const d = deps([DONE]);
+		await advanceAfterLoopJobEnded(
+			{ job_type: "DESIGN_FILE", idempotency_key: syncJobKey(PR, "b".repeat(40)), execution_metadata: null },
+			"FAILED",
+			d,
+		);
+		expect(syncAdvance).toHaveBeenCalledTimes(1);
+		expect(d.planComment).not.toHaveBeenCalled();
+		expect(d.planRowsForHead).not.toHaveBeenCalled();
 	});
 });
