@@ -37,7 +37,7 @@ const NOW = new Date("2026-11-28T12:00:00.000Z");
 /** A billing row, overridden by `over`. */
 function row(over: Partial<ActivationBillingRow> = {}): ActivationBillingRow {
 	return {
-		plan: "team",
+		plan: "pro",
 		status: "active",
 		seats: 4,
 		currentPeriodEnd: new Date("2026-12-15T00:00:00.000Z"),
@@ -153,7 +153,7 @@ describe("rowHoldsActivationPlan and previousPlanOf", () => {
 		expect(previousPlanOf(null)).toEqual({ hadRow: false, plan: "community", status: "none", seats: null, currentPeriodEnd: null });
 		expect(previousPlanOf(row())).toEqual({
 			hadRow: true,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			seats: 4,
 			currentPeriodEnd: "2026-12-15T00:00:00.000Z",

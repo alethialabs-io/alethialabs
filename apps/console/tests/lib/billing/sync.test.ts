@@ -137,15 +137,22 @@ describe("planFromSubscription", () => {
 		expect(planForPriceId).not.toHaveBeenCalled();
 	});
 
+	it("reads the pre-#7989 Pro id `team` in metadata.plan as `pro`, so a subscription created before the rename keeps its plan", () => {
+		vi.mocked(planForPriceId).mockReturnValue(null);
+		expect(planFromSubscription(subWithPlan("team"), "price_custom")).toBe("pro");
+		expect(planFromSubscription(subWithPlan("pro"), "price_custom")).toBe("pro");
+		expect(planForPriceId).not.toHaveBeenCalled();
+	});
+
 	it("ignores a malformed metadata.plan and falls back to the price id", () => {
-		vi.mocked(planForPriceId).mockReturnValue("team");
-		expect(planFromSubscription(subWithPlan("owner"), "price_team")).toBe("team");
+		vi.mocked(planForPriceId).mockReturnValue("pro");
+		expect(planFromSubscription(subWithPlan("owner"), "price_team")).toBe("pro");
 		expect(planForPriceId).toHaveBeenCalledWith("price_team");
 	});
 
-	it("falls back to the price id when there is no metadata.plan (self-serve Team)", () => {
-		vi.mocked(planForPriceId).mockReturnValue("team");
-		expect(planFromSubscription(subWithPlan(), "price_team")).toBe("team");
+	it("falls back to the price id when there is no metadata.plan (self-serve Pro)", () => {
+		vi.mocked(planForPriceId).mockReturnValue("pro");
+		expect(planFromSubscription(subWithPlan(), "price_team")).toBe("pro");
 	});
 
 	it("returns null when neither metadata nor a resolvable price id is present", () => {
@@ -190,7 +197,7 @@ describe("syncSubscriptionToBilling", () => {
 	}
 
 	beforeEach(() => {
-		vi.mocked(planForPriceId).mockImplementation((id) => (id === "price_team" ? "team" : null));
+		vi.mocked(planForPriceId).mockImplementation((id) => (id === "price_team" ? "pro" : null));
 		vi.mocked(aiTierForPriceId).mockReturnValue(null);
 	});
 	afterEach(() => {
@@ -206,7 +213,7 @@ describe("syncSubscriptionToBilling", () => {
 		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(
 			expect.objectContaining({
 				organizationId: "org_1",
-				plan: "team",
+				plan: "pro",
 				status: "trialing",
 				seats: 4,
 				currentPeriodEnd: new Date(1_800_000_000 * 1000),
@@ -217,7 +224,7 @@ describe("syncSubscriptionToBilling", () => {
 	it("writes the same row when the meter is listed SECOND", async () => {
 		await syncSubscriptionToBilling(sub([flat, meter]));
 		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(
-			expect.objectContaining({ plan: "team", seats: 4 }),
+			expect.objectContaining({ plan: "pro", seats: 4 }),
 		);
 	});
 

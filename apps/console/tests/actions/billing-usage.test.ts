@@ -75,7 +75,7 @@ const orgBilling = vi.mocked(getOrgBilling);
 /** A billing row with only the fields the usage actions read. */
 function billing(partial: Partial<OrganizationBilling>): OrganizationBilling {
 	return {
-		plan: "team",
+		plan: "pro",
 		status: "active",
 		usageHardCap: false,
 		currentPeriodStart: null,
@@ -108,7 +108,7 @@ describe("getOrgUsage", () => {
 	});
 
 	it("applies the team allowance + surfaces overage when live", async () => {
-		orgBilling.mockResolvedValue(billing({ plan: "team", status: "active" }));
+		orgBilling.mockResolvedValue(billing({ plan: "pro", status: "active" }));
 		vi.mocked(queryJobMinutesByOrg).mockResolvedValue([
 			{ org_id: "org-1", job_minutes: 800, job_count: 9 },
 		]);
@@ -301,7 +301,7 @@ describe("subscription guards", () => {
 
 	it("createSubscriptionIntent refuses the personal scope", async () => {
 		authz.mockResolvedValue({ orgId: "user-1", userId: "user-1" } as never);
-		await expect(createSubscriptionIntent("team")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 			error: "Create an organization before subscribing to a plan.",
 		});
 	});
@@ -311,7 +311,7 @@ describe("subscription guards", () => {
 		orgBilling.mockResolvedValue(
 			billing({ status: "active", stripeSubscriptionId: "sub_live" }),
 		);
-		await expect(createSubscriptionIntent("team")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 			error: "This organization already has an active subscription — change the plan instead.",
 		});
 	});

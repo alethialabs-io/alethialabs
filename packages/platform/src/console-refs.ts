@@ -24,7 +24,7 @@ import { bigint, integer, pgEnum, pgTable, text, timestamp, uuid } from "drizzle
  * typed value; the contract test holds the values equal to the console's, so a plan added or renamed
  * there fails CI before the staff app meets a value it does not know.
  */
-export const billingPlan = pgEnum("billing_plan", ["community", "team", "enterprise"]);
+export const billingPlan = pgEnum("billing_plan", ["community", "pro", "enterprise"]);
 
 /** The console's `billing_status` enum, held to the console's values the same way. */
 export const billingStatus = pgEnum("billing_status", ["none", "trialing", "active", "past_due", "canceled"]);

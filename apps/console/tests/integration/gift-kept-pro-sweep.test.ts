@@ -44,7 +44,7 @@ async function giftedOrg(endsAt: Date, holder: Holder): Promise<{ org: string; c
 		.values({
 			organizationId: org,
 			source: "gift",
-			plan: "team",
+			plan: "pro",
 			mode: "granted",
 			termDays: 30,
 			startsAt: new Date(endsAt.getTime() - 30 * DAY_MS),
@@ -53,12 +53,12 @@ async function giftedOrg(endsAt: Date, holder: Holder): Promise<{ org: string; c
 		.returning({ id: planCredit.id });
 	switch (holder) {
 		case "gift_only":
-			await db.insert(organizationBilling).values({ organizationId: org, plan: "team", currentPeriodEnd: endsAt, status: "active" });
+			await db.insert(organizationBilling).values({ organizationId: org, plan: "pro", currentPeriodEnd: endsAt, status: "active" });
 			break;
 		case "paddle_subscription":
 			await db.insert(organizationBilling).values({
 				organizationId: org,
-				plan: "team",
+				plan: "pro",
 				currentPeriodEnd: endsAt,
 				status: "trialing",
 				billingProvider: "paddle",
@@ -68,7 +68,7 @@ async function giftedOrg(endsAt: Date, holder: Holder): Promise<{ org: string; c
 		case "stripe_subscription":
 			await db.insert(organizationBilling).values({
 				organizationId: org,
-				plan: "team",
+				plan: "pro",
 				currentPeriodEnd: endsAt,
 				status: "active",
 				billingProvider: "stripe",
@@ -144,8 +144,8 @@ describeIfDb("the gift sweep once an organization keeps Pro (#8013)", () => {
 		expect(await planOf(control.org)).toEqual({ plan: "community", status: "canceled" });
 		expect(await noticesFor(control.creditId)).toEqual(["credit_ended"]);
 
-		expect(await planOf(paddle.org)).toEqual({ plan: "team", status: "trialing" });
-		expect(await planOf(stripe.org)).toEqual({ plan: "team", status: "active" });
+		expect(await planOf(paddle.org)).toEqual({ plan: "pro", status: "trialing" });
+		expect(await planOf(stripe.org)).toEqual({ plan: "pro", status: "active" });
 		expect(await noticesFor(paddle.creditId)).toEqual([]);
 		expect(await noticesFor(stripe.creditId)).toEqual([]);
 	});

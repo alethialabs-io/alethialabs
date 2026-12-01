@@ -1954,7 +1954,7 @@ export interface PaddleTransactionCustomData {
 	organizationId: string;
 	/** What is being bought. */
 	kind: "plan" | "ai_tier" | "credit_pack" | "usage_charge";
-	/** The plan (`team`, …) or AI tier (`ai_plus`, …) ordered; absent for packs and charges. */
+	/** The plan (`pro`, …) or AI tier (`ai_plus`, …) ordered; absent for packs and charges. */
 	plan?: string;
 	/** The `commerce_order` row the checkout was opened for, when there is one (uuid). */
 	commerceOrderId?: string;
@@ -1966,8 +1966,8 @@ export interface PaddleTransactionCustomData {
 
 // ── Gifted plan time (#7984) ──────────────────────────────────────────────────
 
-/** The plan a gift or pass carries: Pro only (the `team` id). Mirrors `GIFT_PLANS` (plan-gifts.ts). */
-export type PlanCreditPlan = "team";
+/** The plan a gift or pass carries: Pro only (`pro`). Mirrors `GIFT_PLANS` (plan-gifts.ts). */
+export type PlanCreditPlan = "pro";
 
 /** How a credit was applied. Mirrors `PLAN_CREDIT_MODES` (lib/db/schema/plan-gifts.ts). */
 export type PlanCreditApplied = "granted" | "extended" | "renewal_deferred";
@@ -2069,7 +2069,7 @@ export interface EnterpriseBillingDetails {
  */
 export interface EnterprisePreviousPlan {
 	hadRow: boolean;
-	plan: "community" | "team" | "enterprise";
+	plan: "community" | "pro" | "enterprise";
 	status: "none" | "trialing" | "active" | "past_due" | "canceled";
 	seats: number | null;
 	currentPeriodEnd: string | null;

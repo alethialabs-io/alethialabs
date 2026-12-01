@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/billing/paddle/config", () => ({
 	isPaddleConfigured: () => h.configured,
 	getPaddleConfig: () => {
-		if (h.configThrows) throw new Error("Invalid Paddle config: prices.team: required");
+		if (h.configThrows) throw new Error("Invalid Paddle config: prices.pro: required");
 		return { webhookSecret: SECRET, prices: CATALOG.prices };
 	},
 }));
@@ -153,7 +153,7 @@ describe("POST /api/webhooks/paddle", () => {
 		const first = await POST(signedRequest(body));
 		expect(first.status).toBe(200);
 		expect(await first.json()).toEqual({ received: true });
-		expect(h.rows.get(ORG)).toMatchObject({ billingProvider: "paddle", paddleSubscriptionId: "sub_01test", plan: "team" });
+		expect(h.rows.get(ORG)).toMatchObject({ billingProvider: "paddle", paddleSubscriptionId: "sub_01test", plan: "pro" });
 		expect(h.ledger.get("paddle:evt_once")).toBe("done");
 
 		const again = await POST(signedRequest(body));

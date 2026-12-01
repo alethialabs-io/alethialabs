@@ -65,8 +65,8 @@ const FIXTURES: Record<string, { output: unknown; expectText: string }> = {
 	// before part (b), and the fixture exists to prove those rows still parse and still render.
 	// The currency half is covered by its own case below.
 	get_billing_summary: {
-		output: { plan: "team", status: "active", seats: 5, member_count: 3, unit_amount_usd: 20, current_period_end: "2026-08-01" },
-		expectText: "team",
+		output: { plan: "pro", status: "active", seats: 5, member_count: 3, unit_amount_usd: 20, current_period_end: "2026-08-01" },
+		expectText: "pro",
 	},
 	get_drift_posture: {
 		output: { status: "ok", in_sync: false, drifted: 2, scanned_at: "2026-07-12" },
@@ -105,7 +105,7 @@ describe("WIDGET_REGISTRY", () => {
 	// registry has to render both, and "both" is not a thing one fixture can assert.
 	describe("get_billing_summary — old and new snapshots both render their amount", () => {
 		const def = WIDGET_REGISTRY.get_billing_summary;
-		const base = { plan: "team", status: "active", seats: 5, member_count: 3, current_period_end: "2026-08-01" };
+		const base = { plan: "pro", status: "active", seats: 5, member_count: 3, current_period_end: "2026-08-01" };
 
 		it("renders a pre-pair snapshot from the deprecated USD field", () => {
 			if (!def) throw new Error("no get_billing_summary widget");

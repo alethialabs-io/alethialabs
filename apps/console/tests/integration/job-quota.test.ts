@@ -55,7 +55,7 @@ describeIfDb("free-tier daily job quota", () => {
 			.values({ id: PAID_ORG, name: `it-quota-paid-${PAID_ORG.slice(0, 6)}` });
 		await db
 			.insert(organizationBilling)
-			.values({ organizationId: PAID_ORG, plan: "team", status: "active" });
+			.values({ organizationId: PAID_ORG, plan: "pro", status: "active" });
 	});
 
 	afterEach(async () => {

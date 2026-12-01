@@ -47,7 +47,7 @@ import {
 async function visit(): Promise<{ html: string } | { redirect: string }> {
 	try {
 		const element = await StartPage({
-			searchParams: Promise.resolve({ plan: "team", trial: "1" }),
+			searchParams: Promise.resolve({ plan: "pro", trial: "1" }),
 		});
 		return { html: renderToStaticMarkup(element) };
 	} catch (e) {
@@ -135,7 +135,7 @@ describe("/start — what the trial CTA does", () => {
 		if (!("redirect" in result)) throw new Error("/start rendered instead of going to the terms");
 		const target = new URL(result.redirect, "https://console.test");
 		expect(target.pathname).toBe("/accept-terms");
-		expect(target.searchParams.get("next")).toBe("/start?plan=team&trial=1");
+		expect(target.searchParams.get("next")).toBe("/start?plan=pro&trial=1");
 	});
 
 	it("keeps the billing fallback for a failure that is not a refusal", async () => {

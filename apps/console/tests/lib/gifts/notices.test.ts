@@ -24,7 +24,7 @@ function credit(over: Partial<PlanCredit> = {}): PlanCredit {
 		id: "c-1",
 		organizationId: "org-1",
 		source: "guest_pass",
-		plan: "team",
+		plan: "pro",
 		mode: "granted",
 		termDays: 14,
 		seats: null,
@@ -56,7 +56,7 @@ describe("noticePayload / noticeKey", () => {
 			leadDays: 3,
 			creditId: "c-1",
 			source: "guest_pass",
-			plan: "team",
+			plan: "pro",
 			applied: "granted",
 			endsAt: new Date(NOW.getTime() + 7 * DAY).toISOString(),
 			fallsTo: "hobby",
@@ -95,7 +95,7 @@ describe("guest-pass allowance helpers", () => {
 
 	it("counts a live provider subscription and an Enterprise contract as paying — never a trial, a gift or an Early Access grant", () => {
 		const base: Parameters<typeof isPayingRow>[0] & object = {
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			billingProvider: "paddle",
 			currentPeriodStart: NOW,
@@ -107,7 +107,7 @@ describe("guest-pass allowance helpers", () => {
 		expect(isPayingRow({ ...base, status: "trialing" }, NOW)).toBe(false);
 		const contract: typeof base = { ...base, plan: "enterprise", billingProvider: null, paddleSubscriptionId: null };
 		expect(isPayingRow(contract, NOW)).toBe(true);
-		const proContract: typeof base = { ...contract, plan: "team" };
+		const proContract: typeof base = { ...contract, plan: "pro" };
 		expect(isPayingRow(proContract, NOW)).toBe(false);
 		expect(isPayingRow(null, NOW)).toBe(false);
 	});

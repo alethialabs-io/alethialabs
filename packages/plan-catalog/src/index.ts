@@ -19,7 +19,30 @@
 import { cloudListLabel } from "@repo/cloud-catalog";
 
 /** The billing plan tiers, matching the `billing_plan` pgEnum in the console schema. */
-export type PlanId = "community" | "team" | "enterprise";
+export type CatalogPlanId = "community" | "pro" | "enterprise";
+
+/**
+ * The id the Pro plan carried before #7989.
+ *
+ * @deprecated Admitted for one release only, so the frozen marketing copy in this repository (which
+ * moved to alethialabs-io/web, #7969) still compiles against this package without an edit. No catalog
+ * entry carries it and {@link resolvePlanId} maps it to `pro`. Removed by #8323.
+ */
+export type LegacyProPlanId = "team";
+
+/**
+ * A plan id as a caller may name one: a {@link CatalogPlanId}, or — for one release —
+ * {@link LegacyProPlanId}. Every lookup here goes through {@link resolvePlanId}, so `team` reads as
+ * `pro`. The console keys on {@link CatalogPlanId} and never produces the legacy id.
+ *
+ * @deprecated Use {@link CatalogPlanId}. Narrows back to it when #8323 drops the alias.
+ */
+export type PlanId = CatalogPlanId | LegacyProPlanId;
+
+/** The catalog id a plan id names: the legacy `team` is `pro`; every other id is itself. */
+export function resolvePlanId(plan: PlanId): CatalogPlanId {
+	return plan === "team" ? "pro" : plan;
+}
 
 /**
  * Every currency we present + charge in. USD is the default; EU customers are billed in EUR.
@@ -75,6 +98,8 @@ export interface CheckoutFeature {
 }
 
 export interface PlanCatalogEntry {
+	/** Always a {@link CatalogPlanId} at runtime; typed {@link PlanId} for one release so code comparing it
+	 * with the legacy `team` still compiles (#8323). Read it through {@link resolvePlanId} to get the strict id. */
 	id: PlanId;
 	name: string;
 	/** Display price (the authoritative amount is the Stripe price). */
@@ -94,7 +119,7 @@ export interface PlanCatalogEntry {
 	/** Highlight as the recommended tier. */
 	popular?: boolean;
 	/** The tier this one builds on — drives the "Everything in {name}, plus:" rollup. */
-	inheritsFrom?: PlanId;
+	inheritsFrom?: CatalogPlanId;
 	/** Short punchy list for compact cards (PlanPicker). */
 	highlights: string[];
 	/** Grouped feature breakdown for the rich chooser ("What's included"). */
@@ -133,7 +158,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		],
 	},
 	{
-		id: "team",
+		id: "pro",
 		name: "Pro",
 		priceLabel: "$20 / seat / mo",
 		priceMonthly: { usd: 2000, eur: 1800 },
@@ -196,7 +221,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		priceLabel: "Let's talk",
 		tagline: "Governance, security & scale for the whole org.",
 		paid: true,
-		inheritsFrom: "team",
+		inheritsFrom: "pro",
 		highlights: [
 			"Everything in Pro",
 			"Custom roles (granular RBAC)",
@@ -246,7 +271,8 @@ export const PAID_PLANS = PLAN_CATALOG.filter((p) => p.paid);
 
 /** Catalog metadata for a plan (falls back to community — the first entry). */
 export function planMeta(plan: PlanId): PlanCatalogEntry {
-	const found = PLAN_CATALOG.find((p) => p.id === plan);
+	const id = resolvePlanId(plan);
+	const found = PLAN_CATALOG.find((p) => p.id === id);
 	if (found) return found;
 	const [community] = PLAN_CATALOG;
 	if (!community) throw new Error("PLAN_CATALOG is empty");
@@ -652,7 +678,7 @@ export function releaseStageLine(wording: LaunchWording): string {
  *   since the date is a calendar day and not an instant.
  */
 export function notOnSaleCopy(state: PaidUnavailability, formatDay: FormatDay): NotOnSaleCopy {
-	const pro = planMeta("team").name;
+	const pro = planMeta("pro").name;
 	const free = planMeta("community").name;
 	const proBilling = `${pro} will be billed per active member of your organization, monthly.`;
 	const aiBilling = "AI plans will be billed monthly, separately from your workspace plan.";
@@ -694,7 +720,7 @@ export function paidAvailabilityCopy(
 	wording: LaunchWording,
 ): PaidAvailabilityCopy {
 	if (state.status !== "open") return notOnSaleCopy(state, formatDay);
-	const pro = planMeta("team").name;
+	const pro = planMeta("pro").name;
 	return {
 		onSale: true,
 		notice: openStageLine(wording),

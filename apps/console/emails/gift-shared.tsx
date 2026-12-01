@@ -59,7 +59,7 @@ export function ifNothingSentence(source: GiftEmailSource, orgName: string): str
 export function thenRowValue(seats: number | null, currency: SupportedCurrency): string | null {
 	let unit: number;
 	try {
-		unit = planUnitAmountCents("team", currency);
+		unit = planUnitAmountCents("pro", currency);
 	} catch {
 		return null;
 	}

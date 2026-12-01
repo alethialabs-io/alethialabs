@@ -44,7 +44,7 @@ vi.mock("@/lib/billing/stripe", () => ({
 	}),
 }));
 vi.mock("@/lib/billing/config", () => ({
-	planForPriceId: (id: string) => (id === "price_team" ? "team" : null),
+	planForPriceId: (id: string) => (id === "price_team" ? "pro" : null),
 	aiTierForPriceId: (id: string) => (id === "price_ai" ? "ai_plus" : null),
 }));
 // The real classifier and `mapStatus`; only the write is replaced.
@@ -204,7 +204,7 @@ async function fakeSync(sub: Stripe.Subscription, opts: SyncOptions = {}): Promi
 	else if (!row || row.subscriptionId === sub.id) applied = true;
 	else applied = !STORED_LIVE.includes(row.status) || (paid && (row.subscriptionId === null || row.status === "past_due"));
 	opts.onPlanWrite?.({ applied, before });
-	if (applied) world.row = { subscriptionId: sub.id, status, plan: paid ? "team" : "community", currentPeriodEnd: null };
+	if (applied) world.row = { subscriptionId: sub.id, status, plan: paid ? "pro" : "community", currentPeriodEnd: null };
 	return applied ? "applied" : "ignored";
 }
 
@@ -273,7 +273,7 @@ function rowNames(id: string | null, status: BillingStatus): void {
 	world.row = {
 		subscriptionId: id,
 		status,
-		plan: status === "active" || status === "trialing" ? "team" : "community",
+		plan: status === "active" || status === "trialing" ? "pro" : "community",
 		currentPeriodEnd: id ? null : new Date(Date.now() + 30 * 86_400_000),
 	};
 }
@@ -312,12 +312,12 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
 	});
 
-	it("C33: Y ends while a paid X lives — R1 names X (team, active), and there is no cancellation email or revenue event", async () => {
+	it("C33: Y ends while a paid X lives — R1 names X (pro, active), and there is no cancellation email or revenue event", async () => {
 		rowNames("sub_y", "active");
 		subscription("sub_x", "active", 2_000);
 		const y = subscription("sub_y", "canceled", 1_000);
 		await handleStripeEvent(eventOf("customer.subscription.deleted", y), noHolds);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "pro" });
 		expect(world.syncs.at(-1)).toEqual({ id: "sub_x", status: "active", eventAt: undefined });
 		expect(sendSubscriptionCanceledEmail).not.toHaveBeenCalled();
 		expect(captureServer).not.toHaveBeenCalled();
@@ -386,7 +386,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 			{ id: "sub_y", status: "canceled", eventAt: undefined },
 			{ id: "sub_x", status: "active", eventAt: new Date(CREATED * 1000) },
 		]);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "pro" });
 		expect(twoLiveAlerts()).toEqual([]);
 		// X is a PAID successor: the org's plan did not end, so Y's cancellation is not reported.
 		expect(sendSubscriptionCanceledEmail).not.toHaveBeenCalled();
@@ -426,7 +426,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		subscription("sub_y", "active", 1_000);
 		const x = subscription("sub_x", "active", 2_000);
 		await handleStripeEvent(eventOf("customer.subscription.updated", x), noHolds);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_y", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_y", status: "active", plan: "pro" });
 		let alerts = twoLiveAlerts();
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]?.subject).toBe("sub_x");
@@ -443,7 +443,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		rowNames(null, "active");
 		const x = subscription("sub_x", "past_due", 2_000);
 		await handleStripeEvent(eventOf("customer.subscription.updated", x), noHolds);
-		expect(rowNow()).toEqual({ subscriptionId: null, status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: null, status: "active", plan: "pro" });
 		const alerts = twoLiveAlerts();
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]?.summary).toContain("off-Stripe grant");
@@ -472,7 +472,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 			handleStripeEvent(eventOf("invoice.payment_failed", invoiceOf("sub_x")), noHolds),
 		).rejects.toThrow("Stripe is unreachable");
 		expect(world.syncs.map((s) => s.id)).toEqual(["sub_x"]);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_y", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_y", status: "active", plan: "pro" });
 		expect(sendPaymentFailedEmail).not.toHaveBeenCalled();
 		expect(sendReceiptEmail).not.toHaveBeenCalled();
 		expect(twoLiveAlerts()).toEqual([]);
@@ -562,7 +562,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		subscription("sub_x", "active", 2_000);
 		await handleStripeEvent(eventOf("customer.subscription.deleted", y), noHolds);
 		expect(stripeMock.list).toHaveBeenCalledTimes(2);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "pro" });
 		expect(sendSubscriptionCanceledEmail).not.toHaveBeenCalled();
 		expectNoStripeWrite();
 	});
@@ -588,7 +588,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		await expect(handleStripeEvent(eventOf("customer.subscription.deleted", y), noHolds)).resolves.toEqual({
 			nudged: 0,
 		});
-		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_x", status: "active", plan: "pro" });
 		const reread = vi
 			.mocked(emitAlertEvent)
 			.mock.calls.filter(([, , ctx]) => /could not be re-read/.test(ctx.title));
@@ -641,7 +641,7 @@ describe("ADR 0004 D4 and D6 in the webhook (W)", () => {
 		subscription("sub_t", "trialing", 3_000);
 		const y = subscription("sub_y", "canceled", 1_000);
 		await handleStripeEvent(eventOf("customer.subscription.deleted", y), noHolds);
-		expect(rowNow()).toEqual({ subscriptionId: "sub_x1", status: "active", plan: "team" });
+		expect(rowNow()).toEqual({ subscriptionId: "sub_x1", status: "active", plan: "pro" });
 		const alerts = twoLiveAlerts();
 		expect(alerts).toHaveLength(1);
 		// The newer subscription is the subject, so the rule's throttle collapses repeats.
