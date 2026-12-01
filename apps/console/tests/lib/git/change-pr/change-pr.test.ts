@@ -64,7 +64,7 @@ function startDeps(over: Partial<ChangeStartDeps> = {}) {
 		pack: vi.fn<ChangeStartDeps["pack"]>(over.pack ?? (async (i) => ({ design_file: { mode: "render", payload: { inputs: i } } }))),
 		latestAttempt: vi.fn<ChangeStartDeps["latestAttempt"]>(over.latestAttempt ?? (async () => null)),
 		insertJob: vi.fn<ChangeStartDeps["insertJob"]>(over.insertJob ?? (async () => ({ jobId: "job-1", created: true }))),
-		readOpenChange: vi.fn<ChangeStartDeps["readOpenChange"]>(over.readOpenChange ?? (async () => ({ inFlight: false, open: null }))),
+		readOpenChange: vi.fn<ChangeStartDeps["readOpenChange"]>(over.readOpenChange ?? (async () => ({ inFlight: false, newestBaseSha: null, open: null }))),
 	} satisfies ChangeStartDeps;
 }
 
@@ -153,7 +153,7 @@ function endDeps(gh: FakeGitHub, lastSyncedSha: string = SYNCED) {
 		host: vi.fn(async () => githubChangeHost("https://api.github.test", "tok", gh.fetch)),
 		upsertPullRequest: vi.fn(async () => ({ id: "pr-row", checkRunId: null })),
 		recordOutcome: vi.fn(async () => undefined),
-		readOpenChange: vi.fn<ChangeEndDeps["readOpenChange"]>(async () => ({ inFlight: false, open: null })),
+		readOpenChange: vi.fn<ChangeEndDeps["readOpenChange"]>(async () => ({ inFlight: false, newestBaseSha: null, open: null })),
 	} satisfies ChangeEndDeps;
 }
 
@@ -197,6 +197,7 @@ describe("the render's end", () => {
 		if (outcome?.status !== "opened") throw new Error("expected an opened outcome");
 		d.readOpenChange.mockResolvedValue({
 			inFlight: false,
+			newestBaseSha: SYNCED,
 			open: { jobId: "job-1", userId: "u1", baseSha: SYNCED, target: { repoRowId: "repo-row", branch: "main", path: "alethia.yaml" }, outcome },
 		});
 		const again = await advanceAfterChangeRender("job-2", renderJob(changeJobKey(PROJECT, SYNCED, "e".repeat(32))), "SUCCESS", d);

@@ -21,8 +21,9 @@
 //
 // It runs after every DESIGN_FILE job end (the job-status route), which is where the sync commits
 // `last_synced_sha`. That makes it frequent, so it is cheap when there is nothing to do (two reads)
-// and idempotent: a marked pull request is not marked again, a re-render in flight is waited for, and
-// one already on the synced commit is current.
+// and idempotent: a marked pull request is not marked again, a re-render in flight is waited for, one
+// already on the synced commit is current, and a re-render that ended without opening is not retried
+// on the same synced commit (or every render's end would queue the next).
 
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
@@ -61,7 +62,7 @@ export type ReconcileResult =
 	/** The staged rows are being rendered again onto the synced design; `jobId` is that render. */
 	| { kind: "rebasing"; jobId: string }
 	/** It could not be decided now; the next reconcile tries again. */
-	| { kind: "deferred"; reason: "github_unavailable" | "no_actor" | ChangePullRequestRefusal };
+	| { kind: "deferred"; reason: "github_unavailable" | "no_actor" | "already_attempted" | ChangePullRequestRefusal };
 
 /** The collaborators of {@link reconcileChangePullRequest}, replaceable in tests. */
 export interface ReconcileDeps {
@@ -141,6 +142,9 @@ export async function reconcileChangePullRequest(projectId: string, deps: Reconc
 	if (open.baseSha === target.lastSyncedSha) return { kind: "current" };
 	// Already reported against an earlier move; the person's re-staging is what lifts it.
 	if (outcome.conflict === "component_conflict") return { kind: "current" };
+	// A render onto this synced commit already ran and did not open (GitHub refused, the branch moved
+	// again): retrying here would queue a render after every render's end. The person's next start retries.
+	if (history.newestBaseSha === target.lastSyncedSha) return { kind: "deferred", reason: "already_attempted" };
 
 	const rows = await deps.readStagedRows(projectId);
 	if (rows.length === 0) return { kind: "deferred", reason: "nothing_staged" };

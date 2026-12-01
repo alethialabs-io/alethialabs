@@ -171,7 +171,7 @@ function renderJob(baseSha: string) {
 function reconcileDeps(gh: FakeGitHub, over: Partial<ReconcileDeps> = {}) {
 	return {
 		readChangeTarget: vi.fn<ReconcileDeps["readChangeTarget"]>(over.readChangeTarget ?? (async () => changeTarget(NEW))),
-		readOpenChange: vi.fn<ReconcileDeps["readOpenChange"]>(over.readOpenChange ?? (async () => ({ inFlight: false, open: openChange() }))),
+		readOpenChange: vi.fn<ReconcileDeps["readOpenChange"]>(over.readOpenChange ?? (async () => ({ inFlight: false, newestBaseSha: OLD, open: openChange() }))),
 		recordOutcome: vi.fn<ReconcileDeps["recordOutcome"]>(async () => undefined),
 		loadApp: vi.fn<ReconcileDeps["loadApp"]>(async () => TEST_APP),
 		host: vi.fn<ReconcileDeps["host"]>(async () => githubChangeHost("https://api.github.test", "tok", gh.fetch)),
@@ -223,7 +223,7 @@ describe("reconciling after a sync", () => {
 
 		// Decided once: a pull request already marked is not looked at again.
 		const again = reconcileDeps(gh, {
-			readOpenChange: async () => ({ inFlight: false, open: openChange(openedOutcome({ conflict: "component_conflict" })) }),
+			readOpenChange: async () => ({ inFlight: false, newestBaseSha: OLD, open: openChange(openedOutcome({ conflict: "component_conflict" })) }),
 		});
 		expect(await reconcileChangePullRequest(PROJECT, again)).toEqual({ kind: "current" });
 		expect(again.recordOutcome).not.toHaveBeenCalled();
@@ -239,7 +239,7 @@ describe("reconciling after a sync", () => {
 
 		const again = reconcileDeps(gh, {
 			readChangeTarget: async () => changeTarget(NEW, { repoRowId: "other-repo" }),
-			readOpenChange: async () => ({ inFlight: false, open: openChange(openedOutcome({ conflict: "target_moved" })) }),
+			readOpenChange: async () => ({ inFlight: false, newestBaseSha: OLD, open: openChange(openedOutcome({ conflict: "target_moved" })) }),
 		});
 		expect(await reconcileChangePullRequest(PROJECT, again)).toEqual({ kind: "current" });
 		expect(again.recordOutcome).not.toHaveBeenCalled();
@@ -247,10 +247,10 @@ describe("reconciling after a sync", () => {
 
 	it("does nothing without an open change, while a render is in flight, or when the change is current", async () => {
 		const gh = repo();
-		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readOpenChange: async () => ({ inFlight: false, open: null }) }))).toEqual({
+		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readOpenChange: async () => ({ inFlight: false, newestBaseSha: OLD, open: null }) }))).toEqual({
 			kind: "none",
 		});
-		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readOpenChange: async () => ({ inFlight: true, open: openChange() }) }))).toEqual({
+		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readOpenChange: async () => ({ inFlight: true, newestBaseSha: OLD, open: openChange() }) }))).toEqual({
 			kind: "in_flight",
 		});
 		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readChangeTarget: async () => changeTarget(OLD) }))).toEqual({
@@ -259,6 +259,14 @@ describe("reconciling after a sync", () => {
 		expect(await reconcileChangePullRequest(PROJECT, reconcileDeps(gh, { readChangeTarget: async () => "not_git_managed" }))).toEqual({
 			kind: "none",
 		});
+		expect(gh.calls).toEqual([]);
+	});
+
+	it("re-renders at most once per synced commit: a render onto it that did not open is not retried", async () => {
+		const gh = repo();
+		const d = reconcileDeps(gh, { readOpenChange: async () => ({ inFlight: false, newestBaseSha: NEW, open: openChange() }) });
+		expect(await reconcileChangePullRequest(PROJECT, d)).toEqual({ kind: "deferred", reason: "already_attempted" });
+		expect(d.start).not.toHaveBeenCalled();
 		expect(gh.calls).toEqual([]);
 	});
 
@@ -276,14 +284,14 @@ describe("the render's end after a sync", () => {
 		const gh = repo();
 		const branch = changeBranch(PROJECT, OLD);
 		// The change pull request, opened onto the design synced at OLD.
-		const first = await advanceAfterChangeRender("job-old", renderJob(OLD), "SUCCESS", endDeps(gh, OLD, { inFlight: false, open: null }));
+		const first = await advanceAfterChangeRender("job-old", renderJob(OLD), "SUCCESS", endDeps(gh, OLD, { inFlight: false, newestBaseSha: OLD, open: null }));
 		expect(first).toMatchObject({ status: "opened", number: 1, branch, created: true });
 		if (first?.status !== "opened") throw new Error("expected an opened outcome");
 
 		// Another pull request merges; the project syncs NEW; the reconcile re-rendered onto NEW.
 		gh.moveMain(NEW_HEAD);
 		gh.calls.length = 0;
-		const d = endDeps(gh, NEW, { inFlight: false, open: openChange(first) });
+		const d = endDeps(gh, NEW, { inFlight: false, newestBaseSha: OLD, open: openChange(first) });
 		const outcome = await advanceAfterChangeRender("job-rebase", renderJob(NEW), "SUCCESS", d);
 		expect(outcome).toMatchObject({ status: "opened", number: 1, branch, created: false, conflict: "none" });
 
@@ -301,7 +309,7 @@ describe("the render's end after a sync", () => {
 	it("refuses `base_moved` and moves nothing when the design branch is past the synced file", async () => {
 		const gh = repo();
 		gh.moveMain(OLD_HEAD); // the design branch still holds the OLD file, the project synced NEW
-		const d = endDeps(gh, NEW, { inFlight: false, open: openChange() });
+		const d = endDeps(gh, NEW, { inFlight: false, newestBaseSha: OLD, open: openChange() });
 		expect(await advanceAfterChangeRender("job-rebase", renderJob(NEW), "SUCCESS", d)).toEqual({
 			status: "refused",
 			reason: "base_moved",
@@ -313,7 +321,7 @@ describe("the render's end after a sync", () => {
 	it("refuses `target_moved`, writing nothing, while a change pull request is open on another target", async () => {
 		const gh = repo();
 		gh.moveMain(NEW_HEAD);
-		const d = endDeps(gh, NEW, { inFlight: false, open: openChange() }, { path: "infra/alethia.yaml" });
+		const d = endDeps(gh, NEW, { inFlight: false, newestBaseSha: OLD, open: openChange() }, { path: "infra/alethia.yaml" });
 		expect(await advanceAfterChangeRender("job-new", renderJob(NEW), "SUCCESS", d)).toEqual({
 			status: "refused",
 			reason: "target_moved",
@@ -353,7 +361,7 @@ describe("starting while a conflict stands", () => {
 			pack: vi.fn<ChangeStartDeps["pack"]>(async () => ({})),
 			latestAttempt: vi.fn<ChangeStartDeps["latestAttempt"]>(async () => null),
 			insertJob: vi.fn<ChangeStartDeps["insertJob"]>(async () => ({ jobId: "job-new", created: true })),
-			readOpenChange: vi.fn<ChangeStartDeps["readOpenChange"]>(async () => ({ inFlight: false, open })),
+			readOpenChange: vi.fn<ChangeStartDeps["readOpenChange"]>(async () => ({ inFlight: false, newestBaseSha: OLD, open })),
 		} satisfies ChangeStartDeps;
 	}
 
