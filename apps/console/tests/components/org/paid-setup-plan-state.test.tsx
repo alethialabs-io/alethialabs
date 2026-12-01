@@ -149,7 +149,7 @@ describe("a refused link stops the run with its clause (ADR 0002 C88)", () => {
 		const sub = "sub_refused";
 		resolveNewOrgSetup.mockResolvedValue(serverSays(sub, false, "active"));
 		const clause =
-			"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team.";
+			"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization.";
 		linkSubscriptionToNewOrg.mockResolvedValue({ kind: "refused", clause });
 
 		const outcome = await finishPaidSetup("user-1", record(sub), hooks);

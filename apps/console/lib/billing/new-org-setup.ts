@@ -132,13 +132,13 @@ export const PAID_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
 // a subscription with one of them, and the resume lookup reports it with the same one, so both read them
 // from here. The free-plan sentence is appended once, only when a team exists for the setup.
 const LINK_REFUSED_NOT_CHARGED =
-	"This checkout was closed before its payment completed, so it was not linked to a team. It was not charged.";
-const LINK_REFUSED_UNCONFIRMED = `This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to a team. Contact support at ${LEGAL_ENTITY.supportEmail} with the time of the payment.`;
+	"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged.";
+const LINK_REFUSED_UNCONFIRMED = `This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to an organization. Contact support at ${LEGAL_ENTITY.supportEmail} with the time of the payment.`;
 const LINK_REFUSED_ALERT_RAISED = " We have raised an alert.";
 /** §5.5's `released(refunded)` clause, for an ended subscription a hold refunded in full. */
 const LINK_REFUSED_REFUNDED =
-	"This checkout was closed, so it was not linked to a team. An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
-const LINK_REFUSED_FREE_PLAN = " A team already created for it stays on the Hobby plan.";
+	"This checkout was closed, so it was not linked to an organization. An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
+const LINK_REFUSED_FREE_PLAN = " An organization already created for it stays on the Hobby plan.";
 
 /** What is known of an ended subscription's money: refunded by a hold, never charged, or not proven either. */
 export type EndedSetupRead = "refunded" | "not_charged" | "unconfirmed";

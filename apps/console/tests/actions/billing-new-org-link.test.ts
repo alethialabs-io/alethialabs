@@ -466,7 +466,7 @@ import { log } from "@/lib/observability/log";
 
 const LEASE = { key: "user:user-1", holder: "holder-1" };
 const ALERTED = /We have raised this with support\.$/;
-const ORG_HAS_PLAN = /^This team already has an active plan, so this payment was not linked to it\./;
+const ORG_HAS_PLAN = /^This organization already has an active plan, so this payment was not linked to it\./;
 
 /** A full `payment_holds` row, with `overrides`. */
 function holdRow(overrides: Partial<PaymentHoldRow>): PaymentHoldRow {
@@ -646,7 +646,7 @@ describe("§5.6 — the link consults the hold that names X before any Stripe wr
 		setup();
 		seedHold({ state: "closing" });
 
-		expect(await refusedClause()).toMatch(/^This checkout was closed before its payment completed, so it was not linked to a team\. It was not charged\./);
+		expect(await refusedClause()).toMatch(/^This checkout was closed before its payment completed, so it was not linked to an organization\. It was not charged\./);
 		expect(world.stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_sub_x");
 		expect(holdOn()).toMatchObject({ state: "released", release_reason: "voided_unpaid" });
 		expect(stripeWrites()).toBe(0);
@@ -736,7 +736,7 @@ describe("§5.6 — an ended X with no open hold", () => {
 		setup();
 
 		const clause = await refusedClause();
-		expect(clause).toMatch(/^This checkout was closed, and we could not confirm whether its payment went through.* We have raised an alert\. A team already created for it stays on the Hobby plan\.$/);
+		expect(clause).toMatch(/^This checkout was closed, and we could not confirm whether its payment went through.* We have raised an alert\. An organization already created for it stays on the Hobby plan\.$/);
 		expect(world.stripe.refunds.create).not.toHaveBeenCalled();
 		expect(emitAlertEvent).toHaveBeenCalledTimes(1);
 		expect(emitAlertEvent).toHaveBeenCalledWith("org-platform", "system.platform.payment_needs_support", expect.objectContaining({ resource_id: "sub_x" }));
@@ -749,7 +749,7 @@ describe("§5.6 — an ended X with no open hold", () => {
 		setup();
 
 		expect(await refusedClause()).toBe(
-			"This checkout was closed before its payment completed, so it was not linked to a team. It was not charged. A team already created for it stays on the Hobby plan.",
+			"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged. An organization already created for it stays on the Hobby plan.",
 		);
 		expect(emitAlertEvent).not.toHaveBeenCalled();
 	});
@@ -760,7 +760,7 @@ describe("§5.6 — an ended X with no open hold", () => {
 		seedHold({ state: "released", release_reason: "refunded", released_at: new Date() });
 
 		expect(await refusedClause()).toBe(
-			"This checkout was closed, so it was not linked to a team. An earlier payment was refunded in full; it can take 5–10 business days to reach you. A team already created for it stays on the Hobby plan.",
+			"This checkout was closed, so it was not linked to an organization. An earlier payment was refunded in full; it can take 5–10 business days to reach you. An organization already created for it stays on the Hobby plan.",
 		);
 		expect(emitAlertEvent).not.toHaveBeenCalled();
 		expect(world.state.setups.get("sub_x")?.closed_reason).toBe("ended");
@@ -828,7 +828,7 @@ describe("§5.6 — an ended X with no open hold", () => {
 
 		expect(world.state.setups.get("sub_x")?.closed_at).not.toBeNull();
 		const bought = await createSubscriptionIntent("pro").catch((e: unknown) => ({ thrown: String(e) }));
-		expect(JSON.stringify(bought)).not.toMatch(/paid setup for this team has not finished/);
+		expect(JSON.stringify(bought)).not.toMatch(/paid setup for this organization has not finished/);
 		await expect(findUnfinishedNewOrgSetup()).resolves.toBeNull();
 	});
 });
@@ -945,7 +945,7 @@ describe("§5.6 — beside the org's other live, paid plan (C80)", () => {
 // unpaid X as not payable here, with no payment link, and the sheet stops on that sentence. At 9fb2f9920
 // the lookup still handed back X's hosted invoice page.
 const NOT_PAYABLE_BESIDE_LIVE_PLAN =
-	"This team already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at support@alethialabs.io if you meant to buy this plan for another team.";
+	"This organization already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at support@alethialabs.io if you meant to buy this plan for another organization.";
 
 describe("C120 — the resume lookup leaves an incomplete X's setup open beside a live Y, and offers no payment", () => {
 	const HOSTED = "https://invoice.stripe.com/i/acct_1/test_inv";
@@ -1006,7 +1006,7 @@ describe("C120 — the resume lookup leaves an incomplete X's setup open beside 
 			paymentUrl: null,
 			besideLivePlan: {
 				clause:
-					"This team's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at support@alethialabs.io.",
+					"This organization's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at support@alethialabs.io.",
 			},
 		});
 	});
@@ -1252,11 +1252,11 @@ describe("§5.6 'When a hold ends' — an adoption re-links a setup that has an 
 // link would refuse it with and under the link's alert rule. The expected sentences are LITERALS (C106's
 // rule): read from the module under test, they could not see the two copies drift.
 const NOT_CHARGED_CLAUSE =
-	"This checkout was closed before its payment completed, so it was not linked to a team. It was not charged. A team already created for it stays on the Hobby plan.";
+	"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged. An organization already created for it stays on the Hobby plan.";
 const UNCONFIRMED_CLAUSE =
-	"This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to a team. Contact support at support@alethialabs.io with the time of the payment.";
+	"This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to an organization. Contact support at support@alethialabs.io with the time of the payment.";
 const ALERT_SENTENCE = " We have raised an alert.";
-const FREE_PLAN_SENTENCE = " A team already created for it stays on the Hobby plan.";
+const FREE_PLAN_SENTENCE = " An organization already created for it stays on the Hobby plan.";
 /** What `alertPaymentNeedsSupport` puts before the detail for `context: "setup_closed"`. */
 const SETUP_CLOSED_SUMMARY = "a create-a-team subscription whose unfinished setup was closed because the subscription ended: ";
 

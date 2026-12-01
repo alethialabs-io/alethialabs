@@ -281,7 +281,7 @@ describe("the sheet stops where the link would refuse (ADR 0002 S10)", () => {
 
 	// C107 (S10b): an ended X with no open hold, which the lookup reports with the link's own clause.
 	const ENDED_CLAUSE =
-		"This checkout was closed before its payment completed, so it was not linked to a team. It was not charged.";
+		"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged.";
 	it("C107: an ended X stops the run before the org is created and before the link, and clears the record", async () => {
 		const sub = "sub_c107";
 		actions.resolveNewOrgSetup.mockResolvedValue({ ...lookup(sub, { ended: ENDED_CLAUSE }), paid: false, planState: "not_charged" });
@@ -297,7 +297,7 @@ describe("the sheet stops where the link would refuse (ADR 0002 S10)", () => {
 
 	it("C107: on a resume whose org exists, an ended X stops the run before the link, writing nothing", async () => {
 		const sub = "sub_c107_resume";
-		const clause = `${ENDED_CLAUSE} A team already created for it stays on the Hobby plan.`;
+		const clause = `${ENDED_CLAUSE} An organization already created for it stays on the Hobby plan.`;
 		actions.resolveNewOrgSetup.mockResolvedValue({ ...lookup(sub, { org: true, ended: clause }), paid: false, planState: "not_charged" });
 
 		const outcome = await finishPaidSetup(RUN_USER, runRecord(sub, "org-1"), runHooks);
@@ -313,7 +313,7 @@ describe("the sheet stops where the link would refuse (ADR 0002 S10)", () => {
 	// under a hold, and offers no payment. At 9fb2f9920 the run went on to the link.
 	it("C120: an unpaid X beside another live plan stops the run on a resume before the link, writing nothing", async () => {
 		const sub = "sub_c120_resume";
-		const clause = "This team already has an active plan, so this checkout cannot be completed here.";
+		const clause = "This organization already has an active plan, so this checkout cannot be completed here.";
 		actions.resolveNewOrgSetup.mockResolvedValue({
 			...lookup(sub, { org: true }),
 			paid: false,
@@ -344,7 +344,7 @@ describe("the sheet stops where the link would refuse (ADR 0002 S10)", () => {
 		let keptAtLink: string | null = null;
 		actions.linkSubscriptionToNewOrg.mockImplementation(async () => {
 			keptAtLink = readStoredPaidSetup(RUN_USER).kind;
-			return { kind: "refused", clause: "This team already has an active plan, so this payment was not linked to it." };
+			return { kind: "refused", clause: "This organization already has an active plan, so this payment was not linked to it." };
 		});
 
 		await finishPaidSetup(RUN_USER, stored, runHooks);

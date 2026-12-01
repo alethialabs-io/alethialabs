@@ -140,7 +140,7 @@ function memberNotActive(): Response {
 	return Response.json(
 		{
 			code: "MEMBER_NOT_ACTIVE",
-			message: "Your membership in this team is not active, so you can't manage it.",
+			message: "Your membership in this organization is not active, so you can't manage it.",
 		},
 		{ status: 403 },
 	);

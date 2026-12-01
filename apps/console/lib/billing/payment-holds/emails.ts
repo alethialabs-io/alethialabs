@@ -7,7 +7,7 @@
 //   refund_pending      the refund was issued and is on its way back (and, §3.1, that buying again
 //                       before it lands may show both charges if it then fails);
 //   released:refunded   the refund reads `succeeded` in full (`release_reason = refunded`);
-//   released:adopted    the payment went through and the team can be finished from Create a team —
+//   released:adopted    the payment went through and the organization can be finished from Create an organization —
 //                       only for a `new_org` hold, and only while the hold's setup has NO org (§5.6 "When a
 //                       hold ends"). A setup with an org is re-linked from slice 9 on, and is the
 //                       creator's to link until then. An `org_plan` adoption is never mailed (ADR 0004

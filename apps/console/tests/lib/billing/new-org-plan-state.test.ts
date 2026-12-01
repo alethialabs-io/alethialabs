@@ -59,7 +59,7 @@ describe("NEW_ORG_PLAN_COPY", () => {
 	it("confirming (a payment still in flight, which can fail) claims nothing about the outcome", () => {
 		const { sentence, toast } = NEW_ORG_PLAN_COPY.confirming;
 		expect(sentence).toBe(
-			"Your payment is being confirmed. Your team is on the Hobby plan until it is; the Pro plan switches on if it completes.",
+			"Your payment is being confirmed. Your organization is on the Hobby plan until it is; the Pro plan switches on if it completes.",
 		);
 		expect(`${sentence} ${toast}`).not.toMatch(/went through|succeeded|in a moment|nothing more/);
 	});

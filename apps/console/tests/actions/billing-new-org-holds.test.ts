@@ -1002,7 +1002,7 @@ describe("§5.7 — the guard's creator message carries an open hold's clause", 
 
 		const r = await createSubscriptionIntent("pro");
 
-		expect(r).toEqual({ error: expect.stringMatching(/^An earlier checkout's payment is still being processed.*Open Create a team/) });
+		expect(r).toEqual({ error: expect.stringMatching(/^An earlier checkout's payment is still being processed.*Open Create an organization/) });
 		expect(world.stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
