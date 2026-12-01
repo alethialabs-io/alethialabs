@@ -10,6 +10,8 @@
 //                          custom_data naming the org) and returns only its id, which the browser opens
 //                          in Paddle.js. Stripe: answers `{ provider: "stripe" }` and does nothing — the
 //                          caller continues with its existing embedded card flow (billing.ts), unchanged.
+//                          Keep Pro (Pro bought while a gift holds the plan, first charged at the gift's
+//                          end) is sold on Paddle only; Stripe refuses it with a typed reason (#8013).
 //   openBillingPortal      Paddle's customer portal, or Stripe's billing portal.
 //   cancelSubscriptionPlan / resumeSubscriptionPlan / changeSubscriptionPlanTo
 //                          the plan card's lifecycle writes, on whichever provider holds the subscription.
@@ -266,6 +268,42 @@ function asRefusal(err: unknown): never {
 	throw err;
 }
 
+/** The machine-readable reason on the Stripe rail's Keep Pro refusal, for a client that branches on it. */
+export type CheckoutRefusalCode = "keep_pro_unavailable_on_provider";
+
+/** The Keep Pro refusal's code (`CheckoutRefusalCode`). Not exported: a "use server" module exports only actions. */
+const KEEP_PRO_UNAVAILABLE: CheckoutRefusalCode = "keep_pro_unavailable_on_provider";
+
+/** The words of the Stripe rail's Keep Pro refusal, naming the gift's end day in UTC. */
+function keepProUnavailableMessage(giftEnd: Date): string {
+	const day = formatDate(giftEnd, "date", "UTC");
+	return `Keeping Pro before your gift ends isn't available with this deployment's payment provider yet. Your organization stays on Pro until ${day}. After that, choose Restore Pro on Billing.`;
+}
+
+/**
+ * KEEP PRO ON THE STRIPE RAIL (#8013): refused, honestly, before the embedded card flow starts.
+ *
+ * The Paddle rail sells Pro to a gift-held org with its first charge on the gift's end (a trial on the
+ * checkout's price, lib/billing/paddle/checkout.ts): Paddle creates the subscription only once the
+ * buyer completes its checkout. The Stripe rail has no such path yet. Its embedded flow
+ * (`createSubscriptionIntent`, app/server/actions/billing.ts) mints a subscription BEFORE the card is
+ * confirmed and pays its first invoice at once; a deferred start there needs a `trial_end`
+ * subscription confirmed through a SetupIntent, and a sweep for a trialing subscription whose card was
+ * never added. Until that lands, the flow would answer this org with the contract-plan refusal, which
+ * is false: a gift is not a contract. So a plan purchase for an org whose Pro is held by a gift or
+ * guest pass is refused here with what is true and when the person can act, and nothing is minted or
+ * charged. Every other Stripe purchase passes through untouched.
+ */
+async function refuseKeepProOnStripe(
+	orgId: string,
+	item: z.output<typeof checkoutItemInput>,
+	row: OrganizationBilling | null,
+): Promise<void> {
+	if (item.kind !== "plan") return;
+	const giftEnd = await giftHeldProEnd(orgId, row);
+	if (giftEnd) throw new ActionRefusal("conflict", keepProUnavailableMessage(giftEnd), undefined, KEEP_PRO_UNAVAILABLE);
+}
+
 // ── startCheckout ───────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -287,8 +325,12 @@ export async function startCheckout(
 			const row = await getOrgBilling(actor.orgId);
 			const routed = providerForOrg(row);
 			if (routed === null) throw new ActionRefusal("conflict", NOT_CONFIGURED);
-			// Stripe keeps its own embedded card flow (billing.ts), unchanged.
-			if (routed === "stripe") return { provider: "stripe" };
+			// Stripe keeps its own embedded card flow (billing.ts), unchanged — except Keep Pro, which it
+			// cannot sell yet (see `refuseKeepProOnStripe`).
+			if (routed === "stripe") {
+				await refuseKeepProOnStripe(actor.orgId, input.item, row);
+				return { provider: "stripe" };
+			}
 			const provider = requireAdapter(routed);
 
 			const locked = await withPurchaseLock(`paddle-checkout:${actor.orgId}`, () =>
