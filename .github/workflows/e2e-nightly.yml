@@ -281,7 +281,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # amd64 only: every heavy node shape in this workflow is amd64 (t3/e2-standard/E2s_v3/cpx),
+      # amd64 only: every heavy node shape in this workflow is amd64 (t3/e2-standard/E2s_v5/cpx),
       # so the arm64 half deploy-console builds for the fleet would be 5 minutes bought for nothing.
       - name: Build runner-base (amd64)
         uses: docker/build-push-action@v7
@@ -924,7 +924,7 @@ jobs:
             # SO: 1 x e2-standard-2. Same 2 vCPU on the spec sheet, 1930m allocatable instead of
             # 940m, because a DEDICATED-core node pays 6% of the first core and 1% of the second
             # rather than the flat 1060m. Memory goes 4 GiB -> 8 GiB, matching aws (t3.large) and
-            # azure (Standard_D2s_v3), the two clouds whose floor is green on this same assertion.
+            # azure (Standard_D2s_v3, then), the two clouds whose floor is green on this same assertion.
             #
             # COST (europe-west3, on-demand list, compute only): e2-medium $0.0432/h ->
             # e2-standard-2 $0.0863/h, +$0.0431/h. A floor leg runs ~46 minutes, so ~+$0.03 per
@@ -948,8 +948,15 @@ jobs:
             # Standard_B2s (v1) is NOT offered by AKS on a modern subscription: a real apply fails with
             # "The VM size of Standard_B2s is not allowed in your subscription" — only the v2/v3+
             # generations are served. (`az vm list-skus` disagrees and reports B2s unrestricted; AKS is
-            # authoritative.) D2s_v3 = 2 vCPU/8GiB, DSv3 family, broadly available. Verified on a real AKS apply.
-            azure)   SHAPE='{"instance_types":["Standard_D2s_v3"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
+            # authoritative.) It was Standard_D2s_v3 (DSv3, verified on a real AKS apply on the OLD
+            # subscription) until 2026-12-01, when the e2e moved to the sponsored subscription: that one
+            # restricts DSv3/ESv3 (NotAvailableForSubscription), and the capacity preflight refused
+            # runs 46662390941 (westeurope) and 46668240899 (germanywestcentral) before any spend.
+            # D2s_v5 = the same 2 vCPU/8GiB, DSv5 family, unrestricted in westeurope (the default
+            # region) with a 65-vCPU DSv5 quota. NOT in germanywestcentral: there this subscription
+            # offers only v7 (and E2b*_v6) small sizes, none of them in the product catalog yet.
+            # Not yet proven on a real AKS apply on this subscription — list-skus is not AKS (above).
+            azure)   SHAPE='{"instance_types":["Standard_D2s_v5"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
             alibaba) SHAPE='{"instance_types":["ecs.e-c1m2.large"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":40}' ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac

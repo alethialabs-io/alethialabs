@@ -71,7 +71,7 @@ func TestControlPlaneNodeFitIsSilentOnWhatItCannotJUDGE(t *testing.T) {
 	}{
 		{"the gcp shape this workflow now buys", "gcp", decodeShape(t, `{"instance_types":["e2-standard-2"]}`)},
 		{"the aws floor, whose node reservations are not modelled", "aws", decodeShape(t, `{"instance_types":["t3.large"]}`)},
-		{"the azure floor", "azure", decodeShape(t, `{"instance_types":["Standard_D2s_v3"]}`)},
+		{"the azure floor", "azure", decodeShape(t, `{"instance_types":["Standard_D2s_v5"]}`)},
 		{"the alibaba floor", "alibaba", decodeShape(t, `{"instance_types":["ecs.e-c1m2.large"]}`)},
 		{"hetzner, which pins nothing and takes the template default", "hetzner", map[string]any{"cluster": map[string]any{}}},
 		{"a snapshot with no cluster block at all", "gcp", map[string]any{}},
