@@ -2969,6 +2969,13 @@ jobs:
       - name: "SSH allowlist refresh is firewall-only and fails closed (#5025, 17 cases + 10 mutations)"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/env-allowlist-test.sh
+      # `pnpm env:set` is the one sanctioned way a provider key reaches a branch env's .env. What it
+      # must never do is the point: put a LIVE key there, write a key name off its allowlist, write
+      # someone else's env, or carry a value on argv or in its output. This drives env.sh and the
+      # real creds broker against a stub ssh and a stub Keychain, then mutates env-set.sh five times.
+      - name: "env:set writes test keys only, own env only, values over stdin only (12 cases + 5 mutations)"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/lib/env-set-test.sh
       - name: Worktree landed-detection (squash merges; merged-PR-plus-new-commit is NOT landed)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/wt-landed-test.sh

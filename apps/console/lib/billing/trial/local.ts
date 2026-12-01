@@ -3,7 +3,7 @@
 
 // The card-less Pro trial for an org whose sales go through a merchant of record (Paddle). No provider
 // object is created: Paddle creates a subscription only after a payment, and a trial needs none. The
-// trial is a LOCAL grant on the org's billing row — plan `team`, status `trialing`, the period set to
+// trial is a LOCAL grant on the org's billing row — plan `pro`, status `trialing`, the period set to
 // the trial's 30 days, `billing_provider = paddle` so the org's later checkout routes to Paddle.
 //
 // It lapses on its own: a row with no plan subscription at any provider is an off-provider grant, and
@@ -25,7 +25,7 @@ export const LOCAL_TRIAL_DAYS = 30;
 
 /** The billing-row facts of a local trial started at `now`. */
 export function localTrialGrant(now: Date): {
-	plan: "team";
+	plan: "pro";
 	status: "trialing";
 	billingProvider: "paddle";
 	currentPeriodStart: Date;
@@ -34,7 +34,7 @@ export function localTrialGrant(now: Date): {
 	cancelEffectiveAt: null;
 } {
 	return {
-		plan: "team",
+		plan: "pro",
 		status: "trialing",
 		billingProvider: "paddle",
 		currentPeriodStart: now,
@@ -59,7 +59,7 @@ export function isLocalTrialRow(
 	return (
 		row !== null &&
 		row.status === "trialing" &&
-		row.plan === "team" &&
+		row.plan === "pro" &&
 		row.stripeSubscriptionId === null &&
 		row.paddleSubscriptionId === null
 	);

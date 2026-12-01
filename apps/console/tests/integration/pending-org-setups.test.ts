@@ -662,7 +662,7 @@ describeIfDb("pending_org_setups — the open-setup guard, its closer and their 
 
 	it("C81: a co-owner's plan purchase is refused all the same, naming only the creator — no other column of the row", async () => {
 		fakeStripe.subscriptions.create.mockClear();
-		const r = await runWithActor(actorIn(CO_OWNER, ORG), () => createSubscriptionIntent("team"));
+		const r = await runWithActor(actorIn(CO_OWNER, ORG), () => createSubscriptionIntent("pro"));
 		expect(r).toEqual({
 			error:
 				"Ada Creator started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
@@ -678,7 +678,7 @@ describeIfDb("pending_org_setups — the open-setup guard, its closer and their 
 	it("C93: the org's marker alone names the setup — refused although created_org_id was never written", async () => {
 		expect((await pendingOrgSetupFor(CREATOR, SUB_MARKED))?.created_org_id).toBeNull();
 		expect((await openPendingOrgSetupsForOrg(ORG_MARKED)).map((r) => r.subscription_id)).toEqual([SUB_MARKED]);
-		const r = await runWithActor(actorIn(CREATOR, ORG_MARKED), () => createSubscriptionIntent("team"));
+		const r = await runWithActor(actorIn(CREATOR, ORG_MARKED), () => createSubscriptionIntent("pro"));
 		expect(r).toEqual({ error: expect.stringMatching(/^Your paid setup for this team has not finished/) });
 		expect(fakeStripe.subscriptions.create).not.toHaveBeenCalled();
 	});
@@ -933,7 +933,7 @@ describeIfDb("pending_org_setups — C120: an incomplete X beside a live Y keeps
 		fakeStripe.subscriptions.retrieve.mockResolvedValueOnce(x(SUB_HELD, "active"));
 		const actor: Actor = { credential: "session", userId: U, orgId: O, entitlements: ENTITLEMENTS };
 
-		await expect(runWithActor(actor, () => createCheckoutSession("team"))).rejects.toThrow(
+		await expect(runWithActor(actor, () => createCheckoutSession("pro"))).rejects.toThrow(
 			/^We could not settle an earlier checkout's payment automatically, so nothing new was started\./,
 		);
 		expect(await rowOf(SUB_HELD)).toMatchObject({ closed_at: null, linked_at: null });

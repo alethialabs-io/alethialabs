@@ -88,7 +88,7 @@ EarlyAccessRequestEmail.PreviewProps = {
 	orgSlug: "acme",
 	country: "DE",
 	vatId: "DE123456789",
-	planName: "Team",
+	planName: "Pro",
 	vies: "valid",
 	viesName: "ACME GMBH",
 	requesterEmail: "billing@acme.example",

@@ -17,7 +17,7 @@ const END = new Date("2027-02-28T09:30:00.000Z");
 
 /** A gift-shaped row (Pro, active, no subscription), overridden by `over`. */
 function row(over: Partial<KeepProRow> = {}): KeepProRow {
-	return { plan: "team", status: "active", stripeSubscriptionId: null, paddleSubscriptionId: null, currentPeriodEnd: END, ...over };
+	return { plan: "pro", status: "active", stripeSubscriptionId: null, paddleSubscriptionId: null, currentPeriodEnd: END, ...over };
 }
 
 describe("ownProPeriodEnd", () => {

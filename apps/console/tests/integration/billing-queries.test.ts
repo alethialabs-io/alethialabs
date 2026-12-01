@@ -40,7 +40,7 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 		await db.insert(organizationBilling).values([
 			{
 				organizationId: ORG_A,
-				plan: "team",
+				plan: "pro",
 				status: "active",
 				stripeCustomerId: STRIPE_CUSTOMER_A,
 				stripeSubscriptionId: STRIPE_SUB_A,
@@ -74,7 +74,7 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 		const row = await getOrgBilling(ORG_A);
 		expect(row).not.toBeNull();
 		expect(row?.organizationId).toBe(ORG_A);
-		expect(row?.plan).toBe("team");
+		expect(row?.plan).toBe("pro");
 		expect(row?.status).toBe("active");
 		expect(row?.seats).toBe(5);
 		expect(row?.stripeCustomerId).toBe(STRIPE_CUSTOMER_A);
@@ -113,7 +113,7 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 	it("getOrgByStripeCustomer maps a stripe customer id back to its single org", async () => {
 		const row = await getOrgByStripeCustomer(STRIPE_CUSTOMER_A);
 		expect(row?.organizationId).toBe(ORG_A);
-		expect(row?.plan).toBe("team");
+		expect(row?.plan).toBe("pro");
 	});
 
 	it("getOrgByStripeCustomer returns null for an unknown customer id", async () => {
@@ -122,7 +122,7 @@ describeIfDb("billing queries (getOrgBilling + billing row SQL)", () => {
 
 	// #7974: the billing fact the ee/ plan ladder decides from.
 	it("getOrgPlanStanding: a live subscription is in force", async () => {
-		expect(await getOrgPlanStanding(ORG_A)).toEqual({ plan: "team", inForce: true });
+		expect(await getOrgPlanStanding(ORG_A)).toEqual({ plan: "pro", inForce: true });
 	});
 
 	it("getOrgPlanStanding: a canceled plan, a lapsed grant and no row are not in force", async () => {

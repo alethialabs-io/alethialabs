@@ -51,7 +51,7 @@ async function lapsedOrg(daysAgo: number): Promise<string> {
 	await db.insert(planCredit).values({
 		organizationId: id,
 		source: "gift",
-		plan: "team",
+		plan: "pro",
 		mode: "granted",
 		termDays: 30,
 		startsAt: new Date(endsAt.getTime() - 30 * DAY_MS),

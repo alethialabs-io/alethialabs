@@ -76,7 +76,7 @@ describe("fileEarlyAccessRequest", () => {
 			requestId: null,
 			checkedAt,
 		});
-		const r = await fileEarlyAccessRequest(actor, { plan: "team", vatId: "de 123 456 789", note: " later " }, false);
+		const r = await fileEarlyAccessRequest(actor, { plan: "pro", vatId: "de 123 456 789", note: " later " }, false);
 		expect(r).toEqual({ ok: true, requestId: "req-1", vies: "valid" });
 		expect(state.scopes).toEqual([actor]);
 		// The RLS insert carries no VIES field and no status: the policy admits only a bare open row.
@@ -86,7 +86,7 @@ describe("fileEarlyAccessRequest", () => {
 				requestedByUserId: "user-1",
 				country: "DE",
 				vatId: "DE123456789",
-				planWanted: "team",
+				planWanted: "pro",
 				requesterNote: "later",
 			},
 		]);
@@ -124,16 +124,16 @@ describe("fileEarlyAccessRequest", () => {
 			requestId: null,
 			checkedAt: new Date(),
 		});
-		const r = await fileEarlyAccessRequest(actor, { plan: "team", vatId: "DE000000000" }, false);
+		const r = await fileEarlyAccessRequest(actor, { plan: "pro", vatId: "DE000000000" }, false);
 		expect(r).toMatchObject({ ok: true, vies: "invalid" });
 	});
 
 	it("refuses a Bulgarian number, a non-EU number and a malformed form before writing anything", async () => {
 		for (const input of [
-			{ plan: "team", vatId: "BG123456789" },
-			{ plan: "team", vatId: "GB123456789" },
+			{ plan: "pro", vatId: "BG123456789" },
+			{ plan: "pro", vatId: "GB123456789" },
 			{ plan: "enterprise", vatId: "DE123456789" },
-			{ plan: "team" },
+			{ plan: "pro" },
 		]) {
 			const r = await fileEarlyAccessRequest(actor, input, false);
 			expect(r.ok).toBe(false);
@@ -143,14 +143,14 @@ describe("fileEarlyAccessRequest", () => {
 	});
 
 	it("refuses once the seller is VAT-registered: the grant is closed", async () => {
-		const r = await fileEarlyAccessRequest(actor, { plan: "team", vatId: "DE123456789" }, true);
+		const r = await fileEarlyAccessRequest(actor, { plan: "pro", vatId: "DE123456789" }, true);
 		expect(r.ok).toBe(false);
 		expect(state.inserted).toEqual([]);
 	});
 
 	it("answers a second open request with a sentence, from the one-open-per-org index", async () => {
 		state.insertError = Object.assign(new Error("Failed query"), { cause: { code: "23505" } });
-		const r = await fileEarlyAccessRequest(actor, { plan: "team", vatId: "DE123456789" }, false);
+		const r = await fileEarlyAccessRequest(actor, { plan: "pro", vatId: "DE123456789" }, false);
 		expect(r).toEqual({ ok: false, error: expect.stringContaining("already has an open request") });
 		expect(vies.checkVatWithVies).not.toHaveBeenCalled();
 		expect(notify.notifyEarlyAccessRequest).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ describe("fileEarlyAccessRequest", () => {
 
 	it("answers any other insert failure without notifying", async () => {
 		state.insertError = new Error("boom");
-		const r = await fileEarlyAccessRequest(actor, { plan: "team", vatId: "DE123456789" }, false);
+		const r = await fileEarlyAccessRequest(actor, { plan: "pro", vatId: "DE123456789" }, false);
 		expect(r).toEqual({ ok: false, error: "The request could not be saved. Try again." });
 		expect(notify.notifyEarlyAccessRequest).not.toHaveBeenCalled();
 	});
@@ -169,7 +169,7 @@ describe("readEarlyAccessOverview", () => {
 		state.selectRows = [
 			{
 				id: "req-1",
-				plan: "team",
+				plan: "pro",
 				vatId: "DE123456789",
 				country: "DE",
 				status: "granted",
@@ -186,7 +186,7 @@ describe("readEarlyAccessOverview", () => {
 			requests: [
 				{
 					id: "req-1",
-					plan: "team",
+					plan: "pro",
 					vatId: "DE123456789",
 					country: "DE",
 					status: "granted",

@@ -272,7 +272,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		await user.click(await screen.findByRole("button", { name: "Declare payer" }));
 		await screen.findByRole("button", { name: "Pay" });
 		expect(createIntent).toHaveBeenLastCalledWith(
-			"team",
+			"pro",
 			expect.objectContaining({ priorSubscriptionId: "sub_1", customerId: "cus_1" }),
 		);
 	});

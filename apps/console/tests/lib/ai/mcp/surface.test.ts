@@ -483,7 +483,7 @@ describe("external tool contract — schemas", () => {
 	it("each get_usage shape survives the tool's output schema unchanged", () => {
 		const samples = {
 			runner_minutes: {
-				plan: "team",
+				plan: "pro",
 				used_minutes: 47,
 				included_minutes: 200,
 				overage_minutes: 0,
@@ -507,7 +507,7 @@ describe("external tool contract — schemas", () => {
 			billing: {
 				hosted: true,
 				has_org: true,
-				plan: "team",
+				plan: "pro",
 				status: "active",
 				state: "active",
 				seats: 5,

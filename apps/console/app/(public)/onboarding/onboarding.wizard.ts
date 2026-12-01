@@ -29,8 +29,8 @@ import { isUsStateCode } from "@/lib/billing/tax-ids";
 import { finishSlugDraft } from "@/lib/utils/slugify";
 import { defineWizard } from "@/lib/wizard/define";
 
-/** The plans a new organization can start on: Hobby (`community`) or the Pro trial (`team`). */
-export const ONBOARDING_PLANS = ["community", "team"] as const;
+/** The plans a new organization can start on: Hobby (`community`) or the Pro trial (`pro`). */
+export const ONBOARDING_PLANS = ["community", "pro"] as const;
 
 /** The sentence under an unticked terms box when the server has not said which documents it covers. */
 export const TERMS_REQUIRED_FALLBACK = "Tick the box to accept the Terms of Service.";
@@ -83,7 +83,7 @@ export const onboardingSchema = z
 		if (values.termsRequired && !values.acceptTerms) {
 			ctx.addIssue({ code: "custom", path: ["acceptTerms"], message: TERMS_REQUIRED_FALLBACK });
 		}
-		if (values.plan !== "team") return;
+		if (values.plan !== "pro") return;
 		if (values.billingCountry.trim().length !== 2) {
 			ctx.addIssue({
 				code: "custom",

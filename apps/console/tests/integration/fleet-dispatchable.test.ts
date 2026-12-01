@@ -103,7 +103,7 @@ describeIfDb("dispatchableBacklogByProvider — cap-aware fleet demand", () => {
 			enterprise: number | null;
 		}>(sql`select
 			public.plan_max_concurrency('community') as community,
-			public.plan_max_concurrency('team') as team,
+			public.plan_max_concurrency('pro') as team,
 			public.plan_max_concurrency('enterprise') as enterprise`);
 		expect(Number(rows[0].community)).toBe(2);
 		expect(Number(rows[0].team)).toBe(8);
