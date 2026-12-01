@@ -245,15 +245,18 @@ export async function listInstallationRepositories(
  *                 `pull_requests: write`.
  *   - `comment` — keep the one plan-summary comment on a pull request current: `pull_requests: write`
  *                 and nothing else, so the comment path cannot touch the repository's contents.
+ *   - `deploy`  — record an apply as a GitHub Deployment with its statuses: `deployments: write` and
+ *                 nothing else, so the deployment path cannot touch the repository's contents.
  * Each adds `metadata: read`, and each is minted for ONE repository.
  */
-export type PullRequestLoopAccess = "check" | "propose" | "comment";
+export type PullRequestLoopAccess = "check" | "propose" | "comment" | "deploy";
 
 /** The permissions each {@link PullRequestLoopAccess} asks for, beside `metadata: read`. */
 const LOOP_PERMISSIONS: Record<PullRequestLoopAccess, Record<string, "read" | "write">> = {
 	check: { contents: "read", checks: "write" },
 	propose: { contents: "write", pull_requests: "write" },
 	comment: { pull_requests: "write" },
+	deploy: { deployments: "write" },
 };
 
 /**

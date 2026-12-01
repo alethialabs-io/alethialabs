@@ -51,6 +51,7 @@ import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/adva
 import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
 import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
+import { recordGitHubDeployment } from "@/lib/git/deployments/record";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -371,6 +372,12 @@ export async function PUT(
 						jlog.error("merge sync error", { err }),
 					);
 				}
+			}
+
+			// Each apply of a git-managed project is one GitHub Deployment on its synced commit, moved to
+			// in_progress, success, failure or error by this callback (GIT-G12). Never throws.
+			if (job && job.job_type === "DEPLOY") {
+				await recordGitHubDeployment({ ...job, id: jobId }, status);
 			}
 
 			// M1: provisioning status lives on the targeted environment (the job carries
