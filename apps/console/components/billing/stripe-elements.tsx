@@ -12,6 +12,7 @@ import { RAMP_THEME } from "@repo/brand/ramp-srgb";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
 import { getStripePromise } from "@/lib/billing/stripe-client";
+import { STRIPE_TOKEN_FONTS, stripeTokenAppearance } from "@/lib/billing/checkout-theme";
 
 /**
  * Per-element `style` for the split card elements (CardNumber/Expiry/Cvc) — the same
@@ -63,18 +64,26 @@ function appearanceFor(dark: boolean): StripeElementsOptions["appearance"] {
 	};
 }
 
+/**
+ * The Elements provider. `theme="tokens"` (the CHECKOUT_UI=stripe-elements prototype,
+ * lib/billing/checkout-ui.ts) uses the appearance derived from the design tokens
+ * (lib/billing/checkout-theme.ts) and loads Geist into Stripe's iframe; the default is unchanged.
+ */
 export function StripeElementsProvider({
 	clientSecret,
+	theme = "legacy",
 	children,
 }: {
 	clientSecret: string;
+	theme?: "legacy" | "tokens";
 	children: ReactNode;
 }) {
 	const { resolvedTheme } = useTheme();
-	const options: StripeElementsOptions = {
-		clientSecret,
-		appearance: appearanceFor(resolvedTheme === "dark"),
-	};
+	const dark = resolvedTheme === "dark";
+	const options: StripeElementsOptions =
+		theme === "tokens"
+			? { clientSecret, appearance: stripeTokenAppearance(dark), fonts: STRIPE_TOKEN_FONTS }
+			: { clientSecret, appearance: appearanceFor(dark) };
 	return (
 		<Elements stripe={getStripePromise()} options={options}>
 			{children}

@@ -18,6 +18,9 @@
 //                          the plan card's lifecycle writes, on whichever provider holds the subscription.
 //   checkoutRail           which provider a new sale goes to, for a sheet that has no org yet.
 //
+// Both answers also carry `ui`: how the sheet draws that rail (CHECKOUT_UI, lib/billing/checkout-ui.ts —
+// a presentation prototype that never changes which provider sells). Absent means today's surface.
+//
 // THE PRE-CHECKOUT CONSENTS ARE OURS AND COME FIRST, as on the Stripe path (O5): the purchase gate
 // (`assertOrgPaidConversionAllowed`: current Terms accepted, payer capacity and country declared, the
 // market open) runs before Paddle is asked for anything, and the `commerce_order` row — capacity,
@@ -52,6 +55,7 @@ import {
 	prepareMorOrder,
 	recordPaidOrder,
 } from "@/lib/billing/paid-order";
+import { checkoutUi, type PaddleCheckoutUi, type StripeCheckoutUi } from "@/lib/billing/checkout-ui";
 import { DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, directCardCheckoutStatus } from "@/lib/billing/provider/direct-card";
 import { providerById, providerForOrg, salesProvider } from "@/lib/billing/provider/select";
 import type {
@@ -104,8 +108,19 @@ const changePlanInput = z.object({
 
 /** How the client continues: open the Paddle transaction, or carry on with the Stripe card flow. */
 export type CheckoutStart =
-	| { provider: "paddle"; transactionId: string; clientToken: string; environment: "sandbox" | "live" }
-	| { provider: "stripe" };
+	| {
+			provider: "paddle";
+			transactionId: string;
+			clientToken: string;
+			environment: "sandbox" | "live";
+			/** Overlay (default) or the frame inline in the sheet. Absent ⇒ overlay. */
+			ui?: PaddleCheckoutUi;
+	  }
+	| {
+			provider: "stripe";
+			/** Split card fields (default) or the Payment Element. Absent ⇒ split card. */
+			ui?: StripeCheckoutUi;
+	  };
 
 /** The lifecycle writes' success answer. */
 const OK: { ok: true } = { ok: true };
@@ -337,7 +352,7 @@ export async function startCheckout(
 					throw new ActionRefusal("conflict", DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, undefined, card.reason);
 				}
 				await refuseKeepProOnStripe(actor.orgId, input.item, row);
-				return { provider: "stripe" };
+				return { provider: "stripe", ui: checkoutUi().stripe };
 			}
 			const provider = requireAdapter(routed);
 
@@ -414,6 +429,7 @@ async function startPaddleCheckout(
 		transactionId: start.transactionId,
 		clientToken: start.clientToken,
 		environment: start.environment,
+		ui: checkoutUi().paddle,
 	};
 }
 
@@ -421,11 +437,15 @@ async function startPaddleCheckout(
 
 /**
  * Which provider a NEW sale goes to on this instance — for the create-a-team sheet, which has no org
- * (and so no row) to route by until it creates one. Signed-in only. Null when billing is not wired.
+ * (and so no row) to route by until it creates one, and how the sheet draws each rail (`ui`, see the
+ * header). Signed-in only. Null when billing is not wired.
  */
-export async function checkoutRail(): Promise<{ provider: BillingProviderId | null }> {
+export async function checkoutRail(): Promise<{
+	provider: BillingProviderId | null;
+	ui?: { paddle: PaddleCheckoutUi; stripe: StripeCheckoutUi };
+}> {
 	await currentActor();
-	return { provider: salesProvider() };
+	return { provider: salesProvider(), ui: checkoutUi() };
 }
 
 // ── Portal ──────────────────────────────────────────────────────────────────────────────────────

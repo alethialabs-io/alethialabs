@@ -42,7 +42,9 @@
 # a reviewed diff, which is the point of keeping it a single regex. The release gate's market
 # waiver flag is deliberately NOT here: scripts/check-billing-test-market-flag.mjs allows it to be
 # set in release-gate.yml only (#5443), and a branch env runs on exactly the test key it waives.
-ENV_SET_NAME_RE='^(PADDLE_[A-Z0-9_]+|NEXT_PUBLIC_PADDLE_[A-Z0-9_]+|STRIPE_[A-Z0-9_]+|NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY|BILLING_PROVIDER|NRA_ESHOP_NUMBER)$'
+# CHECKOUT_UI is presentation only (which checkout SURFACE a rail is drawn with,
+# apps/console/lib/billing/checkout-ui.ts) — it never chooses the provider or touches a key.
+ENV_SET_NAME_RE='^(PADDLE_[A-Z0-9_]+|NEXT_PUBLIC_PADDLE_[A-Z0-9_]+|STRIPE_[A-Z0-9_]+|NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY|BILLING_PROVIDER|NRA_ESHOP_NUMBER|CHECKOUT_UI)$'
 
 # A value is written unquoted into a file the boot SOURCES, so it is held to characters a shell
 # reads literally. Every real test key, webhook secret, price id and flag fits this.

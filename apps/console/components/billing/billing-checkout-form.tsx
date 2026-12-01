@@ -10,6 +10,12 @@
 // (standalone customer vs active org) and advances the flow. Render inside
 // <StripeElementsProvider clientSecret={…}>. Reused by the create-org sheet, /onboarding,
 // the upgrade-org sheet, and billing settings.
+//
+// `cardUi="payment-element"` (the CHECKOUT_UI=stripe-elements prototype, lib/billing/checkout-ui.ts)
+// swaps ONLY the card row for Stripe's Payment Element — our name/address fields, summary and button
+// stay — and confirms with stripe.confirmPayment. The Payment Element is told not to ask for the name
+// or address (`fields.billingDetails: never`), so this form's fields stay the one place they are typed
+// and are passed with the confirmation. Render it inside <StripeElementsProvider theme="tokens">.
 
 import { coerceEnum } from "@/lib/coerce";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,6 +23,7 @@ import {
   CardCvcElement,
   CardExpiryElement,
   CardNumberElement,
+  PaymentElement,
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
@@ -230,6 +237,11 @@ interface BillingCheckoutFormProps {
    * — never as a tax id saved after the card is charged.
    */
   collectTaxId?: boolean;
+  /**
+   * How the card is taken: our split card fields (default, today's form) or Stripe's Payment Element
+   * (the CHECKOUT_UI=stripe-elements prototype).
+   */
+  cardUi?: "split-card" | "payment-element";
 }
 
 export function BillingCheckoutForm({
@@ -245,6 +257,7 @@ export function BillingCheckoutForm({
   beforeConfirm,
   prefilled = null,
   collectTaxId = true,
+  cardUi = "split-card",
 }: BillingCheckoutFormProps) {
   const stripe = useStripe();
   const elements = useElements();
@@ -300,10 +313,18 @@ export function BillingCheckoutForm({
 
   async function onValid(values: FormData) {
     if (!stripe || !elements) return;
-    const card = elements.getElement(CardNumberElement);
-    if (!card) {
+    const card = cardUi === "split-card" ? elements.getElement(CardNumberElement) : null;
+    if (cardUi === "split-card" && !card) {
       form.setError("root", { message: "Card details are not ready yet." });
       return;
+    }
+    if (cardUi === "payment-element") {
+      // Validates the Payment Element's own fields before anything is saved or charged.
+      const submitted = await elements.submit();
+      if (submitted.error) {
+        form.setError("root", { message: submitted.error.message ?? "Check your card details." });
+        return;
+      }
     }
     const billing: CollectedBilling = {
       name: values.name,
@@ -333,22 +354,46 @@ export function BillingCheckoutForm({
         return;
       }
     }
-    const result = await stripe.confirmCardPayment(clientSecret, {
-      payment_method: {
-        card,
-        billing_details: {
-          name: values.name,
-          address: {
-            line1: values.line1,
-            line2: values.line2 || undefined,
-            city: values.city,
-            state: values.state || undefined,
-            postal_code: values.postalCode,
-            country: values.country,
-          },
-        },
-      },
-    });
+    const result =
+      card === null
+        ? await stripe.confirmPayment({
+            elements,
+            redirect: "if_required",
+            confirmParams: {
+              // Only a redirect-based method would use it; cards confirm (and run 3-D Secure) inline.
+              return_url: window.location.href,
+              // `fields.billingDetails: never` obliges us to send every field, empty or not.
+              payment_method_data: {
+                billing_details: {
+                  name: values.name,
+                  address: {
+                    line1: values.line1,
+                    line2: values.line2,
+                    city: values.city,
+                    state: values.state,
+                    postal_code: values.postalCode,
+                    country: values.country,
+                  },
+                },
+              },
+            },
+          })
+        : await stripe.confirmCardPayment(clientSecret, {
+            payment_method: {
+              card,
+              billing_details: {
+                name: values.name,
+                address: {
+                  line1: values.line1,
+                  line2: values.line2 || undefined,
+                  city: values.city,
+                  state: values.state || undefined,
+                  postal_code: values.postalCode,
+                  country: values.country,
+                },
+              },
+            },
+          });
     if (result.error) {
       form.setError("root", {
         message: result.error.message ?? "Your card couldn't be charged.",
@@ -403,6 +448,21 @@ export function BillingCheckoutForm({
           )}
 
           {/* card row — number full-width, expiry + cvc below */}
+          {cardUi === "payment-element" ? (
+          <div className="space-y-2">
+            <PaymentElement
+              options={{
+                layout: { type: "tabs", defaultCollapsed: false },
+                fields: { billingDetails: { name: "never", address: "never" } },
+              }}
+            />
+            <p className="flex items-center gap-1.5 text-ui-xs text-text-tertiary">
+              <Lock size={11} />
+              You authorize Alethia to charge your card for this and future
+              payments per the terms below.
+            </p>
+          </div>
+          ) : (
           <div className="space-y-2">
             <Label className="text-ui-md">Card information</Label>
             <CardField>
@@ -422,6 +482,7 @@ export function BillingCheckoutForm({
               payments per the terms below.
             </p>
           </div>
+          )}
 
           {prefilled ? (
             <div className="space-y-1 rounded-lg border border-border px-4 py-3 text-ui-sm">

@@ -78,7 +78,8 @@ pnpm env:set --profile paddle-sandbox --dry-run   # check the values and list th
   `BILLING_PROVIDER` and flags are examples. A name ending in `KEY`, `SECRET` or `TOKEN` is
   refused on `--set`.
 - **What it refuses:** a key name outside the provider set (`PADDLE_*`, `NEXT_PUBLIC_PADDLE_*`,
-  `STRIPE_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `BILLING_PROVIDER`, `NRA_ESHOP_NUMBER`).
+  `STRIPE_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `BILLING_PROVIDER`, `NRA_ESHOP_NUMBER`,
+  `CHECKOUT_UI` — the checkout-surface prototype switch, `apps/console/lib/billing/checkout-ui.ts`).
   The release gate's market-waiver flag is not settable here: only `release-gate.yml` may set it.
   Any live-shaped value (`sk_live_`, `rk_live_`, `pk_live_`,
   `pdl_live_`, `live_`). A Paddle key that is not `pdl_sdbx_…`, or a client token that is not
