@@ -106,6 +106,7 @@ import {
 	startCheckout,
 } from "@/app/server/actions/checkout";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
+import { DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE } from "@/lib/billing/provider/direct-card";
 import { PaddleTrialUpgradeRefused } from "@/lib/billing/paddle/subscriptions";
 import type { PurchaseStart } from "@/lib/billing/provider/types";
 
@@ -184,9 +185,34 @@ beforeEach(() => {
 
 describe("startCheckout — routing", () => {
 	it("leaves a Stripe-routed org to its existing card flow, touching nothing", async () => {
+		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
+		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
+		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0000000");
 		h.providerForOrg.mockReturnValue("stripe");
 		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		vi.unstubAllEnvs();
 		expect(res).toEqual({ ok: true, data: { provider: "stripe" } });
+		expect(h.assertGate).not.toHaveBeenCalled();
+		expect(h.recordPaidOrder).not.toHaveBeenCalled();
+	});
+
+	it("refuses a Stripe-routed org while direct card checkout is off, with a closed-set code", async () => {
+		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
+		vi.stubEnv("STRIPE_CARD_CHECKOUT", "");
+		vi.stubEnv("NRA_ESHOP_NUMBER", "");
+		h.providerForOrg.mockReturnValue("stripe");
+		const off = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
+		const noNumber = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		vi.unstubAllEnvs();
+		expect(off).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, code: "card_checkout_disabled" },
+		});
+		expect(noNumber).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, code: "nra_eshop_number_missing" },
+		});
 		expect(h.assertGate).not.toHaveBeenCalled();
 		expect(h.recordPaidOrder).not.toHaveBeenCalled();
 	});

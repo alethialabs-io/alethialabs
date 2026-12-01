@@ -12,16 +12,17 @@
 //   providerForOrg(row)   — where an EXISTING subscription lives: the row's own `billing_provider`,
 //                           so flipping `BILLING_PROVIDER` never strands a subscriber elsewhere.
 //
-// No imports beyond the key readers, the closed provider list and the adapters, so lib/billing/config.ts
-// can build `isBillingConfigured` on top of this without a cycle (the Paddle adapter imports only
-// lib/billing/paddle/* and types from lib/billing/config).
+// No imports beyond the key readers, the closed provider list, the seller table and the adapters, so
+// lib/billing/config.ts can build `isBillingConfigured` on top of this without a cycle (the Paddle
+// adapter imports only lib/billing/paddle/* and types from lib/billing/config).
 
+import { SELLER_FOR_PROVIDER } from "@repo/legal/commerce";
 import { z } from "zod";
 import { paddleApiKey } from "@/lib/billing/paddle-key";
 import { createPaddleProvider } from "@/lib/billing/paddle/provider";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
 import { BILLING_PROVIDERS, type BillingProviderId } from "@/lib/db/schema/billing-provider";
-import type { BillingProvider } from "@/lib/billing/provider/types";
+import type { BillingProvider, SellerOfRecord } from "@/lib/billing/provider/types";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -34,6 +35,15 @@ const salesProviderSchema = z.enum(BILLING_PROVIDERS);
 export function salesProvider(env: Env = process.env): BillingProviderId | null {
 	const parsed = salesProviderSchema.safeParse(env.BILLING_PROVIDER?.trim());
 	return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Who sells in law when a sale goes through `id`: `alethia` for Stripe (our processor; the direct-sale
+ * cells and direct card checkout's switch apply), `paddle` for Paddle (merchant of record). One table,
+ * `SELLER_FOR_PROVIDER` in @repo/legal/commerce, so the market cells and the console agree.
+ */
+export function sellerOfRecordFor(id: BillingProviderId): SellerOfRecord {
+	return SELLER_FOR_PROVIDER[id];
 }
 
 /** The billing-row columns that decide which provider an org's existing subscriptions live with. */
