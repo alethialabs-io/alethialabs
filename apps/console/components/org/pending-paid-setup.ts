@@ -46,6 +46,7 @@
 // a module-level copy, which survives the sheet closing and unmounting but not a page reload; the
 // close confirmation says which of the two this tab has.
 
+import { QueryObserver, type QueryClient, type QueryKey, skipToken } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { z } from "zod";
 import {
@@ -64,6 +65,9 @@ import {
 	type CollectedBilling,
 } from "@/components/billing/billing-checkout-form";
 import type { PayerDeclaration } from "@/components/billing/payer-declaration-form";
+// The kubeconfig download's wait is the generic "a topic invalidated this entry" wait (it names no
+// mint in its logic); this module waits on the `billing` topic with it.
+import { createMintWait as createTopicWait } from "@/components/clusters/kubeconfig-download/mint-wait";
 import { authClient } from "@/lib/auth/client";
 import {
 	NEW_ORG_SETUP_IN_PROGRESS_CODE,
@@ -80,6 +84,9 @@ import {
 } from "@/lib/billing/new-org-plan-state";
 import { TAX_ID_TYPES, type TaxIdType } from "@/lib/billing/tax-ids";
 import type { OpenPaymentHoldState } from "@/lib/db/schema/payment-holds";
+import { getQueryClient } from "@/lib/query/client";
+import { NEW_ORG_PLAN_WAIT_KEY } from "@/lib/query/topics";
+import { tenantSegment } from "@/lib/rpc/client";
 import {
 	ORG_SLUG_RESERVED_CODE,
 	ORG_SLUG_RESERVED_MESSAGE,
@@ -677,55 +684,85 @@ async function runSteps(
 	};
 }
 
-/** How often, and for how long, a settling plan state is re-read from the server. */
-const PLAN_STATE_POLL = { intervalMs: 3_000, timeoutMs: 60_000 } as const;
+/**
+ * How long a settling plan state is followed after the setup finished: past this the sheet stops
+ * asking and the last true state stays on screen. Generous on purpose — a re-read is made only when
+ * something says the answer may have moved, so a long bound costs nothing while nothing happens.
+ */
+const PLAN_STATE_FOLLOW_MS = 15 * 60_000;
+
+/** The wait entry's key for one subscription: under the prefix the `billing` topic invalidates. */
+function newOrgPlanWaitKey(subscriptionId: string): QueryKey {
+	return [...NEW_ORG_PLAN_WAIT_KEY, subscriptionId];
+}
+
+/** What {@link followSettlingPlanState} needs beyond its arguments; tests pass their own. */
+interface FollowOptions {
+	/** The org's QueryClient — the one its change stream invalidates. Defaults to this address's. */
+	queryClient?: QueryClient;
+	/** How long to follow, in ms; {@link PLAN_STATE_FOLLOW_MS} unless given. */
+	timeoutMs?: number;
+}
 
 /**
- * Re-reads a finished setup's plan state from the server while it is settling (`processing` or
- * `unconfirmed`, #5522), so the view flips to `active` once Stripe settles the first invoice — every
- * `intervalMs` for at most `timeoutMs`, then it stops and the last true state stays on screen.
- * `onReport` is called with every answer that differs from the last; polling stops as soon as one is
- * no longer settling, or reports an open hold on the setup (ADR 0002 §5.6: a hold is not a settling
- * state, and only its end changes the answer). A failed read is skipped (the next tick asks again).
- * Returns the stop function.
+ * Follows a finished setup's plan state while it is settling (`processing`, `confirming` or
+ * `unconfirmed`, #5522), so the view flips to `active` once Stripe settles the first invoice — by the
+ * change stream, not a timer (lib/realtime/README.md, rules 1 and 3; #7004).
+ *
+ * The plan state is read through `resolveNewOrgSetup`, a server action that reads Stripe, so it cannot
+ * be a query. The wait is a Query entry with NO fetcher under {@link newOrgPlanWaitKey}, a key the
+ * `billing` topic invalidates (lib/query/topics.ts). The Stripe webhook announces every event of a
+ * create-a-team subscription to its payer's streams, whatever org they are open for
+ * (lib/realtime/setup-hint.ts), and each announcement invalidates the entry here: the setup is read
+ * again. While the stream is down the one sanctioned fallback poll invalidates the same entry. A tab
+ * shown again after being hidden reads once more too, since it may have missed a hint.
+ *
+ * One read is made at once — the run's own answer may already be stale — and the entry is re-armed
+ * before every read, so a hint that lands during a read is answered by one more read, never lost.
+ *
+ * `onReport` is called with every answer that differs from the last. The follow stops as soon as an
+ * answer is no longer settling, or reports an open hold on the setup (ADR 0002 §5.6: a hold is not a
+ * settling state, and only its end changes the answer), or after `timeoutMs`. A failed read is skipped:
+ * the next hint asks again, and the screen keeps the last true state. Returns the stop function.
  */
-export function pollSettlingPlanState(
+export function followSettlingPlanState(
 	ids: { subscriptionId: string; customerId: string },
 	initial: NewOrgPlanState,
 	onReport: (report: NewOrgPlanReport) => void,
-	opts: { intervalMs: number; timeoutMs: number } = PLAN_STATE_POLL,
+	opts: FollowOptions = {},
 ): () => void {
 	if (!SETTLING_PLAN_STATES.has(initial)) return () => {};
+	const queryClient = opts.queryClient ?? getQueryClient(tenantSegment(window.location.pathname));
+	const key = newOrgPlanWaitKey(ids.subscriptionId);
+	// Keeps the entry in the cache for as long as the follow runs (an entry nobody observes is
+	// garbage-collected, and an invalidation then finds nothing). `skipToken`: it never fetches.
+	const observer = new QueryObserver(queryClient, { queryKey: key, queryFn: skipToken });
+	const unobserve = observer.subscribe(() => {});
+	const wait = createTopicWait(queryClient, key);
+	const controller = new AbortController();
+	const deadline = Date.now() + (opts.timeoutMs ?? PLAN_STATE_FOLLOW_MS);
 	let last = initial;
-	let stopped = false;
-	let inFlight = false;
-	const deadline = Date.now() + opts.timeoutMs;
-	const stop = () => {
-		stopped = true;
-		clearInterval(timer);
-	};
-	const timer = setInterval(() => {
-		if (stopped || inFlight) return;
-		if (Date.now() > deadline) {
-			stop();
-			return;
-		}
-		inFlight = true;
-		void resolveNewOrgSetup(ids)
-			.then((state) => {
-				if (stopped || !state) return;
-				if (state.planState !== last) {
-					last = state.planState;
-					onReport({ planState: state.planState, paymentUrl: state.paymentUrl });
+
+	/** Reads the setup each time the entry is invalidated, until the state settles or the bound passes. */
+	const follow = async (): Promise<void> => {
+		while (!controller.signal.aborted && Date.now() < deadline) {
+			wait.arm();
+			try {
+				const state = await resolveNewOrgSetup(ids);
+				if (controller.signal.aborted) return;
+				if (state) {
+					if (state.planState !== last) {
+						last = state.planState;
+						onReport({ planState: state.planState, paymentUrl: state.paymentUrl });
+					}
+					if (state.hold || !SETTLING_PLAN_STATES.has(state.planState)) return;
 				}
-				if (state.hold || !SETTLING_PLAN_STATES.has(state.planState)) stop();
-			})
-			.catch(() => {
-				// Skipped: the next tick asks again, and the screen keeps the last true state.
-			})
-			.finally(() => {
-				inFlight = false;
-			});
-	}, opts.intervalMs);
-	return stop;
+			} catch {
+				// Skipped: the next hint asks again, and the screen keeps the last true state.
+			}
+			await wait.changed(deadline, controller.signal);
+		}
+	};
+	void follow().finally(unobserve);
+	return () => controller.abort();
 }

@@ -213,6 +213,24 @@ describe("keysFor — usage and billing", () => {
 		expect(inAnOrg).not.toContain(`u:${USER}`);
 	});
 
+	// #7004: a create-a-team payer's billing notice (lib/realtime/setup-hint.ts). The sheet waiting for
+	// the first invoice is open on ANOTHER org's page, so the payer's every stream must hear it — and
+	// nobody else's.
+	it("a billing notice with no org reaches every stream of its payer, and only theirs", () => {
+		expect(keysFor(orgWide("billing", { o: null, u: USER }))).toEqual([
+			{ key: `own:${USER}`, filterProject: null },
+		]);
+		const routed = keysFor(orgWide("billing", { o: null, u: USER })).map((r) => r.key);
+		const OTHER = "55555555-5555-4555-8555-555555555555";
+		const caps = { platformView: true, manageSupport: true, viewAlerts: true, memberView: true, viewActivity: true };
+		for (const orgId of [ORG, OTHER, USER]) {
+			const payer = subscriptionKeys({ userId: USER, orgId }, caps);
+			expect(routed.some((k) => payer.includes(k))).toBe(true);
+		}
+		const teammate = subscriptionKeys({ userId: OTHER, orgId: ORG }, caps);
+		expect(routed.filter((k) => teammate.includes(k))).toEqual([]);
+	});
+
 	it("a notice with neither org nor owner routes nowhere", () => {
 		expect(keysFor(orgWide("billing", { o: null, u: null }))).toEqual([]);
 	});

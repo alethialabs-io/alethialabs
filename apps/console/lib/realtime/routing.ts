@@ -252,12 +252,21 @@ export function keysFor(notice: ChangeNotice): Route[] {
 		// once per 30 s per org, after commit, outside the AI-budget lock). Both are ORG-WIDE facts —
 		// the usage page's meters and the plan card are the same for every member, and the reads
 		// behind them apply their own permission — so a notice routes on the org arm, unfiltered,
-		// with no row id (neither producer sends one). A notice with no org belongs to its owner's
+		// with no row id (neither producer sends one). A usage notice with no org belongs to its owner's
 		// personal scope.
-		case "usage":
-		case "billing": {
+		//
+		// A BILLING notice with no org is a create-a-team payer's (#7004, lib/realtime/setup-hint.ts):
+		// the subscription was minted before its org existed, and the sheet waiting for its first invoice
+		// is open on a page of another org. It routes to `own:<payer>`, which every stream of that person
+		// holds (the personal scope's included), and to nobody else. The hint carries the topic alone.
+		case "usage": {
 			if (notice.o) return [{ key: orgKey(notice.o), filterProject: null }];
 			if (notice.u) return [{ key: userKey(notice.u), filterProject: null }];
+			return [];
+		}
+		case "billing": {
+			if (notice.o) return [{ key: orgKey(notice.o), filterProject: null }];
+			if (notice.u) return [{ key: ownKey(notice.u), filterProject: null }];
 			return [];
 		}
 	}
@@ -275,7 +284,8 @@ function userKey(userId: string): string {
 
 /**
  * The routing key of rows in a person's PERSONAL scope that an RLS arm shows from every scope of
- * theirs (`org_id = current_owner`, the runners policy). Every stream of that person holds it.
+ * theirs (`org_id = current_owner`, the runners policy). Every stream of that person holds it, which
+ * is also why the `billing` hint of a create-a-team purchase they pay for is routed here (#7004).
  */
 function ownKey(userId: string): string {
 	return `own:${userId}`;
@@ -311,7 +321,8 @@ export const PLATFORM_KEY = "platform";
 
 /**
  * The keys a stream subscribes to — all of them scoped to the stream's org, except `own:`, the
- * stream's own person's personal-scope rows that RLS shows from every scope (see the header). `u:`
+ * stream's own person's personal-scope rows that RLS shows from every scope (see the header), and the
+ * `billing` hint of a create-a-team purchase they are paying for (`keysFor`, #7004). `u:`
  * (rows with no org) is held only by the personal scope, where org and user are the same id.
  */
 export function subscriptionKeys(

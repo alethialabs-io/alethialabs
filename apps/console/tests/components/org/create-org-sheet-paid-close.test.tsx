@@ -182,7 +182,10 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
-import { fakeServer, orgCreatedButResponseLost } from "./fake-new-org-server";
+import { fakeResolve, fakeServer, orgCreatedButResponseLost } from "./fake-new-org-server";
+import { getQueryClient } from "@/lib/query/client";
+import { TOPIC_KEYS } from "@/lib/query/topics";
+import { tenantSegment } from "@/lib/rpc/client";
 import {
 	pendingPaidSetupKey,
 	UNATTENDED_FAILURE,
@@ -958,29 +961,41 @@ describe("CreateOrgSheet — the plan state a finished paid setup shows (#5522)"
 		expect(status).not.toHaveTextContent(/active/i);
 	});
 
-	it("a setup that finished while its payment was settling re-reads the server, and the badge flips to active", async () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		try {
-			createOrg.mockImplementation(async ({ slug }: { slug: string }) => ({
-				data: { id: "org-new", slug },
-				error: null,
-			}));
-			// The link reads the subscription while its invoice is still settling; the server's next
-			// answer (the fake resolve) says active, as Stripe would a few seconds later.
-			linkSubscription.mockResolvedValue({ planState: "processing", paymentUrl: null });
-			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-			await pay(user);
+	it("a setup that finished while its payment was settling reads again on a billing hint, and the badge flips to active", async () => {
+		createOrg.mockImplementation(async ({ slug }: { slug: string }) => ({
+			data: { id: "org-new", slug },
+			error: null,
+		}));
+		// The link reads the subscription while its invoice is still settling, and so does every read
+		// after it — until Stripe settles the invoice (`settled`), when the webhook's billing hint arrives.
+		linkSubscription.mockResolvedValue({ planState: "processing", paymentUrl: null });
+		let settled = false;
+		resolveSetup.mockImplementation(async (input: { subscriptionId: string; customerId: string }) => {
+			const state = await fakeResolve(input);
+			return state.linked && !settled ? { ...state, planState: "processing" } : state;
+		});
+		const user = userEvent.setup();
+		await pay(user);
 
-			const status = await screen.findByRole("status");
-			expect(status).toHaveTextContent("Processing");
-			await act(async () => {
-				await vi.advanceTimersByTimeAsync(3_500);
-			});
-			await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Active"));
-			expect(screen.getByRole("status")).toHaveTextContent(/Your Pro plan is active/);
-		} finally {
-			vi.useRealTimers();
-		}
+		const status = await screen.findByRole("status");
+		expect(status).toHaveTextContent("Processing");
+		const reads = resolveSetup.mock.calls.length;
+		// No timer behind the wait: with nothing announced, nothing is read again.
+		await new Promise<void>((resolve) => setTimeout(resolve, 50));
+		expect(resolveSetup.mock.calls.length).toBe(reads);
+		expect(screen.getByRole("status")).toHaveTextContent("Processing");
+
+		// What the change stream does with a `billing` hint (lib/realtime/client/coalescer.ts): every key
+		// of the topic, on this address's QueryClient.
+		settled = true;
+		const queryClient = getQueryClient(tenantSegment(window.location.pathname));
+		await act(async () => {
+			for (const queryKey of TOPIC_KEYS.billing()) {
+				await queryClient.invalidateQueries({ queryKey, refetchType: "active" });
+			}
+		});
+		await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Active"));
+		expect(screen.getByRole("status")).toHaveTextContent(/Your Pro plan is active/);
 	});
 
 	it("an 'action needed' link carries Stripe's payment page through to the final view", async () => {
