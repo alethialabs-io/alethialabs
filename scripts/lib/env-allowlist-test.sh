@@ -37,7 +37,7 @@
 #      mutates nothing), and the refusal names the IP
 #  18  `--help` / `-h` on EVERY command (and bare `help`), box up and IP not admitted → usage, exit
 #      0, and an EMPTY call log: no curl, no tofu, no hcloud, no ssh, no rsync (#5504)
-#  19  a refused argument on EVERY command (all fifteen) → exit 2 with an empty call log: the parse
+#  19  a refused argument on EVERY command (all sixteen) → exit 2 with an empty call log: the parse
 #      runs first
 #  20  `--no-refresh` with the IP not admitted → no IP lookup, no plan/apply, still reaches SSH
 #  21  the box is down and the IP not admitted → no plan/apply (nothing to refresh FOR), and the
@@ -386,7 +386,7 @@ untouched() { # <repo> <before-tfvars> <label>
 		{ echo "  $3: left a tfvars backup"; return 1; }
 }
 
-ALL_CMDS="up push down status verify logs open ssh check test runner reap box timer allow-ip"
+ALL_CMDS="up push down status verify logs open ssh check test runner reap box timer allow-ip set"
 
 case_18() { # --help / -h on every command: usage, exit 0, and NOTHING else
 	local r before c h
@@ -411,12 +411,12 @@ case_19() { # a refused argument: exit 2, and NOTHING remote before the refusal
 	local r before spec
 	r="$(repo "$1" "\"$OLD_IP/32\"")"
 	before="$(cat "$r/infra/sandbox/terraform.tfvars")"
-	# At least one per command — all fifteen in ALL_CMDS. A command missing here can accept any
+	# At least one per command — all sixteen in ALL_CMDS. A command missing here can accept any
 	# argument and stay green; the per-command mutants in section M prove each line is load-bearing.
 	for spec in "check --bogus" "logs extra" "status --verbose" "down extra" "verify extra" \
 		"open extra" "ssh extra" "runner extra" "up --bogus" "up --empty --seed" \
 		"push --bogus" "test a b" "reap --bogus" "box --bogus" "timer bogus" "allow-ip extra" \
-		"allow-ip --no-refresh"; do
+		"allow-ip --no-refresh" "set --bogus" "set" "set --keys PADDLE_API_KEY"; do
 		# shellcheck disable=SC2086  # word-splitting the spec IS the argv
 		STUB_IP=$NEW_IP STUB_FW_JSON="$(fw_json "$OLD_IP/32")" STUB_PLAN_JSON=$PLAN_OK run "$r" $spec
 		[ "$RC" = 2 ] || { echo "  env:$spec: rc=$RC (want 2): $OUT"; return 1; }
