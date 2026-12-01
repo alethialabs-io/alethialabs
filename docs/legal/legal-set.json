@@ -175,7 +175,7 @@
 			"title": "Security",
 			"kind": "public-page",
 			"route": "/security",
-			"source": "apps/marketing/app/security/page.tsx",
+			"source": "packages/legal/src/pages/security-text.ts",
 			"status": "current",
 			"sealed": false,
 			"version": "2026-11-22",

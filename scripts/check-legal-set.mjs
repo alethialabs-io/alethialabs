@@ -50,7 +50,10 @@ export const REGISTER_PATH = "docs/legal/legal-set.json";
 const DOCUMENTS_TS = "packages/legal/src/documents.ts";
 const LEGAL_SHELL = "apps/marketing/components/legal/legal-shell.tsx";
 const MARKETING_APP = "apps/marketing/app";
-/** Where the public page text ships in @alethialabs/legal, one `<document id>.tsx` per page (#7969). */
+/**
+ * Where the public page text ships in @alethialabs/legal (#7969): one `<document id>.tsx` per page,
+ * or `<document id>-text.ts` for a page whose layout stays with the site and ships only its words.
+ */
 const PACKAGE_PAGES = "packages/legal/src/pages";
 const LEGAL_DOCS_DIR = "docs/legal";
 /** The register's own explanation; it is not a legal document and is not registered in itself. */
@@ -421,16 +424,21 @@ export function checkLegalSet(fs) {
 		documents.filter((d) => d && typeof d.route === "string").map((d) => [d.route, d]),
 	);
 	// A sealed document's route is rendered from its sealed source (packages/legal/src/pages/, #7969);
-	// an unsealed one from its page in the package when `<PACKAGE_PAGES>/<id>.tsx` exists, and
-	// otherwise from its page in the marketing app. The package copy is matched by the register id,
-	// so a page moved into the package while the register still names the app copy is reported.
+	// an unsealed one from its page in the package when `<PACKAGE_PAGES>/<id>.tsx` exists; then from
+	// its text in the package when `<PACKAGE_PAGES>/<id>-text.ts` exists — a page whose layout must
+	// stay with the site (security: it renders through @repo/brand, which depends on this package)
+	// ships only its words, and the words are what the claims quote; and otherwise from its page in
+	// the marketing app. The package copy is matched by the register id, so a page or its text moved
+	// into the package while the register still names the app copy is reported.
 	const sealedByRoute = new Map([...sealed].map(([source, doc]) => [doc.path, source]));
 	for (const route of shellRoutes) {
 		const entry = byRoute.get(route);
-		const packaged = entry ? `${PACKAGE_PAGES}/${entry.id}.tsx` : null;
-		const page =
-			sealedByRoute.get(route) ??
-			(packaged !== null && fs.read(packaged) !== null ? packaged : `${MARKETING_APP}${route}/page.tsx`);
+		const packaged = entry
+			? [`${PACKAGE_PAGES}/${entry.id}.tsx`, `${PACKAGE_PAGES}/${entry.id}-text.ts`].find(
+					(candidate) => fs.read(candidate) !== null,
+				)
+			: undefined;
+		const page = sealedByRoute.get(route) ?? packaged ?? `${MARKETING_APP}${route}/page.tsx`;
 		if (!entry) {
 			report(
 				"unregistered",
@@ -781,6 +789,13 @@ const SELF_TEST_CASES = [
 		code: "unregistered",
 		mutate: (t) => {
 			t[`${PACKAGE_PAGES}/privacy.tsx`] = t["apps/marketing/app/privacy/page.tsx"];
+		},
+	},
+	{
+		name: "a page's text moved into the package while the register still names the app copy",
+		code: "unregistered",
+		mutate: (t) => {
+			t[`${PACKAGE_PAGES}/privacy-text.ts`] = 'const LAST_UPDATED = "Last updated · August 12, 2026";\n';
 		},
 	},
 	{
