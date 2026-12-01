@@ -27,7 +27,7 @@ import type { FacturaTaxGroup, FacturaVatTreatment } from "@/types/jsonb.types";
 import { noVatGround } from "./checks";
 
 /** The standard Bulgarian VAT rate, in percent (Art. 66(1), point 1 ЗДДС). */
-export const BG_STANDARD_VAT_PERCENT = 20;
+const BG_STANDARD_VAT_PERCENT = 20;
 
 /** The ground printed on a service to a business outside the EU (place of supply abroad). */
 export const GROUND_OUTSIDE_SCOPE =
