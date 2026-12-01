@@ -50,6 +50,7 @@ import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr
 import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
 import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
+import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -350,6 +351,11 @@ export async function PUT(
 			if (job && (status === "SUCCESS" || status === "CANCELLED")) {
 				if (pullRequestPlan) {
 					await advanceAfterPlan(job).catch((err) => jlog.error("advance pull request check error", { err }));
+				} else if (job.job_type === "PLAN") {
+					// A plan the sync after a merge queued: its end requests the deploy's approval (GIT-G6).
+					await advanceSyncAfterPlan({ ...job, id: jobId }, status).catch((err) =>
+						jlog.error("request merge sync approval error", { err }),
+					);
 				} else if (job.job_type === "DESIGN_FILE") {
 					await advanceAfterDesignFile(job, status).catch((err) =>
 						jlog.error("advance pull request design plan error", { err }),
@@ -359,6 +365,10 @@ export async function PUT(
 					);
 					await advanceAfterChangeRender(jobId, job, status).catch((err) =>
 						jlog.error("open change pull request error", { err }),
+					);
+					// The sync of a merged design file: commit it, then route each deploy (GIT-G6).
+					await advanceAfterSyncDesignFile(job, status).catch((err) =>
+						jlog.error("merge sync error", { err }),
 					);
 				}
 			}
