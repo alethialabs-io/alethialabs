@@ -1,5 +1,12 @@
 # @repo/brand
 
+## 0.3.8
+
+### Patch Changes
+
+- Updated dependencies [68144ff]
+  - @repo/legal@0.6.0
+
 ## 0.3.7
 
 ### Patch Changes
