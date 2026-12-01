@@ -11,12 +11,12 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runCheck, runCheckCli } from "../../scripts/stripe-check";
 import { runSetup, WEBHOOK_EVENTS } from "../../scripts/stripe-setup";
-import { emptyAccount, FAKE_WEBHOOK_SECRET, type FakeAccount, fakeClient } from "./stripe-fake";
+import { emptyAccount, FAKE_WEBHOOK_SECRET, type FakeAccount, fakeClient, setInvoiceDefaultTaxIds } from "./stripe-fake";
 
 const KEY = { STRIPE_API_KEY: "sk_test_unit_000" };
 const URL = "https://alethialabs.io/api/webhooks/stripe";
 
-/** An account stripe-setup has applied to (with the webhook). */
+/** An account stripe-setup has applied to (with the webhook), and whose by-hand step a person has done. */
 async function converged(): Promise<FakeAccount> {
 	const acct = emptyAccount();
 	const dir = mkdtempSync(join(tmpdir(), "stripe-check-"));
@@ -26,6 +26,7 @@ async function converged(): Promise<FakeAccount> {
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+	setInvoiceDefaultTaxIds(acct, acct.taxIds.map((t) => t.id));
 	acct.writes = [];
 	return acct;
 }
@@ -43,9 +44,11 @@ describe("stripe-check", () => {
 			"account.id: acct_test123",
 			"account.country: BG",
 			"account.charges_enabled: no",
-			"tax.status: pending",
+			"tax.status: active",
 			"tax.default_tax_code: txcd_10103001",
 			"tax.head_office: 9 Sirak Skitnik Street, entrance A, floor 4, apartment 7, Slatina District, 1111 Sofia, BG",
+			"tax.default_tax_behavior: inferred_by_currency",
+			"tax.account_tax_id_default_on_invoices: yes",
 			"portal.customer_updates: email",
 			"portal.invoice_history: no",
 			"portal.subscription_update: no",
@@ -58,7 +61,11 @@ describe("stripe-check", () => {
 			expect(out).toContain(expected);
 		}
 		expect(out).toMatch(/product\.pro: prod_\d+ tax_code=txcd_10103001/);
-		expect(out).toMatch(/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive \(STRIPE_PRICE_TEAM\)/);
+		expect(out).toMatch(
+			/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive eur_tax_behavior=inclusive \(STRIPE_PRICE_TEAM\)/,
+		);
+		expect(out).toMatch(/tax\.registrations: taxreg_\d+ BG standard small_seller active/);
+		expect(out).toMatch(/tax\.account_tax_id: txi_\d+ \(eu_vat BG208913663\)/);
 		expect(out).toMatch(new RegExp(`webhook\\.we_\\d+: ${URL} status=enabled events=${WEBHOOK_EVENTS.length} matches_handler=yes`));
 		expect(out).not.toContain(FAKE_WEBHOOK_SECRET);
 	});
@@ -72,6 +79,26 @@ describe("stripe-check", () => {
 		expect(report.matches).toBe(false);
 		expect(report.plan.join("\n")).toContain("~ portal");
 		expect(report.portal?.customerUpdates).toEqual(["email", "tax_id"]);
+	});
+
+	it("fails while BG208913663 is not a default tax ID on invoices (the by-hand step)", async () => {
+		const acct = await converged();
+		setInvoiceDefaultTaxIds(acct, []);
+		const report = await runCheck(fakeClient(acct), "test", URL);
+		expect(report.matches).toBe(false);
+		expect(report.tax.accountTaxIdDefaultOnInvoices).toBe(false);
+		expect(report.plan.join("\n")).toContain("✋ by hand: BG208913663 is not a default tax ID on invoices");
+	});
+
+	it("fails when the BG registration was expired in the dashboard", async () => {
+		const acct = await converged();
+		const reg = acct.registrations[0];
+		if (!reg) throw new Error("no registration");
+		reg.status = "expired";
+		const report = await runCheck(fakeClient(acct), "test", URL);
+		expect(report.matches).toBe(false);
+		expect(report.tax.registrations).toEqual([]);
+		expect(report.plan.join("\n")).toContain("+ tax registration BG standard, small_seller");
 	});
 
 	it("fails when a payment method was turned back on in the dashboard", async () => {
