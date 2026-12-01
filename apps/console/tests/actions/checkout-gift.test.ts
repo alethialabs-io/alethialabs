@@ -39,6 +39,12 @@ const h = vi.hoisted(() => {
 	};
 });
 
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON here: these tests are about
+// Keep Pro on the Stripe branch, and the switch's own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	directCardCheckoutStatus: () => ({ enabled: true, basis: "test_mode" }),
+}));
 vi.mock("@/lib/authz/guard", () => ({
 	authorize: h.authorize,
 	authorizeInOrg: h.authorize,

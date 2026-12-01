@@ -72,6 +72,7 @@ import {
 import { currencyFromRequest } from "@/lib/billing/currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
 import { startLocalTrial } from "@/lib/billing/trial/local";
+import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 import { providerForOrg } from "@/lib/billing/provider/select";
 import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
@@ -1307,6 +1308,8 @@ export async function createCheckoutSession(
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before subscribing to a plan.");
 	}
@@ -1500,6 +1503,8 @@ export async function createSubscriptionIntent(
 ): Promise<SubscriptionIntent | { error: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		return { error: "Create an organization before subscribing to a plan." };
 	}
@@ -1655,6 +1660,8 @@ export async function createAiSubscriptionIntent(
 ): Promise<SubscriptionIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before subscribing to an AI plan.");
 	}
@@ -2087,6 +2094,8 @@ export async function createNewOrgSubscriptionIntent(
 ): Promise<NewOrgSubscriptionStart> {
 	const actor = await currentActor();
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	// The org does not exist yet, so the context is assembled from what the caller declared. Note
 	// `organizationId: actor.userId` — the personal scope — because there is genuinely no org to
 	// name, and inventing an id would put a false one in a record that is meant to be evidence.
@@ -3717,6 +3726,8 @@ export async function createCreditPackIntent(
 ): Promise<CreditPackIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before buying AI credits.");
 	}

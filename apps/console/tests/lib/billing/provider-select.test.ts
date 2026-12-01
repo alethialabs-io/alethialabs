@@ -12,6 +12,7 @@ import {
 	providerById,
 	providerForOrg,
 	salesProvider,
+	sellerOfRecordFor,
 } from "@/lib/billing/provider/select";
 import { BILLING_PROVIDERS } from "@/lib/db/schema/billing-provider";
 
@@ -98,5 +99,13 @@ describe("providerById", () => {
 		expect(providerById("paddle")?.sellerOfRecord).toBe("paddle");
 		expect(providerById("stripe")).toBeNull();
 		expect(BILLING_PROVIDERS).toEqual(["stripe", "paddle"]);
+	});
+});
+
+describe("sellerOfRecordFor", () => {
+	it("names Alethia as the seller for Stripe and Paddle as the merchant of record for Paddle", () => {
+		expect(sellerOfRecordFor("stripe")).toBe("alethia");
+		expect(sellerOfRecordFor("paddle")).toBe("paddle");
+		expect(sellerOfRecordFor("paddle")).toBe(providerById("paddle")?.sellerOfRecord);
 	});
 });

@@ -8,8 +8,9 @@
 //
 //   startCheckout          Paddle: creates the checkout TRANSACTION server-side (prices from config,
 //                          custom_data naming the org) and returns only its id, which the browser opens
-//                          in Paddle.js. Stripe: answers `{ provider: "stripe" }` and does nothing — the
-//                          caller continues with its existing embedded card flow (billing.ts), unchanged.
+//                          in Paddle.js. Stripe: refuses unless direct card checkout is switched on
+//                          (lib/billing/provider/direct-card.ts), then answers `{ provider: "stripe" }` and
+//                          does nothing else — the caller continues with its embedded card flow (billing.ts).
 //                          Keep Pro (Pro bought while a gift holds the plan, first charged at the gift's
 //                          end) is sold on Paddle only; Stripe refuses it with a typed reason (#8013).
 //   openBillingPortal      Paddle's customer portal, or Stripe's billing portal.
@@ -51,6 +52,7 @@ import {
 	prepareMorOrder,
 	recordPaidOrder,
 } from "@/lib/billing/paid-order";
+import { DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, directCardCheckoutStatus } from "@/lib/billing/provider/direct-card";
 import { providerById, providerForOrg, salesProvider } from "@/lib/billing/provider/select";
 import type {
 	BillingProvider,
@@ -325,9 +327,15 @@ export async function startCheckout(
 			const row = await getOrgBilling(actor.orgId);
 			const routed = providerForOrg(row);
 			if (routed === null) throw new ActionRefusal("conflict", NOT_CONFIGURED);
-			// Stripe keeps its own embedded card flow (billing.ts), unchanged — except Keep Pro, which it
-			// cannot sell yet (see `refuseKeepProOnStripe`).
+			// Stripe keeps its own embedded card flow (billing.ts) — but only while direct card checkout is
+			// switched on (direct-card.ts: STRIPE_CARD_CHECKOUT=1 and the NRA e-shop number), so the sheet
+			// is told now rather than after the customer has typed a card; billing.ts asks again. Keep Pro
+			// it cannot sell yet (see `refuseKeepProOnStripe`).
 			if (routed === "stripe") {
+				const card = directCardCheckoutStatus();
+				if (!card.enabled) {
+					throw new ActionRefusal("conflict", DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, undefined, card.reason);
+				}
 				await refuseKeepProOnStripe(actor.orgId, input.item, row);
 				return { provider: "stripe" };
 			}
