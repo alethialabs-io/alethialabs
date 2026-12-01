@@ -30,8 +30,8 @@ import type {
 } from "@/lib/elench/draft-outcomes";
 import type { ElenchDraftSendKind } from "@/types/jsonb.types";
 
-/** How long a claim may stay silent before any other request of its owner settles it (S5). */
-const CLAIM_LEASE_SECONDS = 120;
+/** How long a claim may stay silent before any other request of its owner settles it (S5). The drafts store re-lists at this lease's end (`CLAIM_LEASE_MS`, lib/stores/elench-drafts/store.ts). */
+export const CLAIM_LEASE_SECONDS = 120;
 
 /** The failure code a lease settle writes on `failed_send.error`. */
 const LEASE_ERROR = "lease";

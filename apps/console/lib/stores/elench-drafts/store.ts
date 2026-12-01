@@ -17,8 +17,11 @@
 // - the heartbeat of every granted claim (heartbeat.ts, D34), derived from the state after each
 //   dispatch, so a claim that is only `claiming` never has one;
 // - `listDrafts` at LOAD (with the restored cache items, D26), on a scope change, on window focus,
-//   and every 60 s while the surface is open (every 10 s while a row is being sent from another tab
-//   or device, D30).
+//   and on the `drafts` topic of the org's change stream while the surface is open (`changed`, which
+//   the drafts root calls on each hint; #7006). There is no timer poll. The one timed read left is
+//   the lease's: while a row is being sent from another tab or device (D30), the store re-lists once
+//   that claim could have gone silent, because a holder that dies writes nothing a hint could carry
+//   and only a read settles its claim.
 // Draft text is never logged here: nothing in this file logs at all.
 
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -123,8 +126,14 @@ export interface DraftsStoreHandle {
 	dispatch(event: DraftsStoreEvent): void;
 	/** D26: LOAD of `scope`, which restores this tab's cache items into the scope's first list. */
 	load(scope: DraftScope): void;
-	/** Whether the surface shows its active conversation: D12's `mounted`, and the 60 s poll. */
+	/** Whether the surface shows its active conversation: D12's `mounted`, and whether a hint re-lists. */
 	setSurfaceOpen(open: boolean): void;
+	/**
+	 * The `drafts` topic announced a change to one of this user's drafts in this org (#7006): re-list
+	 * the scope on screen while the surface is open (at most once per {@link HINT_LIST_FLOOR_MS}, with
+	 * one trailing list), or, while it is closed, once it opens.
+	 */
+	changed(): void;
 	/** Listens for `focus`, `online`, `visibilitychange` and `pagehide`; returns the unsubscribe. */
 	connect(win: Window, doc: Document): () => void;
 	ackNotices(ids: readonly number[]): void;
@@ -136,11 +145,22 @@ export interface DraftsStoreHandle {
 /** The cache is written after this much quiet (§7.5). */
 export const CACHE_DEBOUNCE_MS = 300;
 
-/** `listDrafts` runs this often while the surface is open (§6.4). */
-export const LIST_POLL_MS = 60_000;
+/**
+ * The floor between two hint-driven lists. Every save of this tab is a `drafts` hint too (the hint
+ * cannot say whose write it was), and a typing user saves about once a second (`SAVE_DEBOUNCE_MS`),
+ * so without a floor the store would list as often as it saves. A hint inside the floor schedules
+ * exactly one list at its end, so the last change is never missed.
+ */
+export const HINT_LIST_FLOOR_MS = 5_000;
 
-/** …and this often while a row of the scope is being sent from another tab or device (D30). */
-export const CLAIMED_POLL_MS = 10_000;
+/**
+ * A draft claim's lease (`CLAIM_LEASE_SECONDS`, lib/elench/draft-claims.ts): a claim silent this long
+ * is settled by the next read of the row (S5).
+ */
+export const CLAIM_LEASE_MS = 120_000;
+
+/** How long after a claimed row was LAST SEEN the store re-lists, should no hint come first (D30). */
+export const CLAIM_RECHECK_MS = CLAIM_LEASE_MS + 5_000;
 
 /** Creates one tab's drafts store. */
 export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
@@ -162,9 +182,14 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 	const pendingRestore = new Map<string, CachedDraft[]>();
 	let lastListedOrg: string | null = null;
 	let surfaceOpen = false;
-	let poll: { ms: number; timer: ReturnType<typeof setInterval> } | null = null;
+	/** A hint arrived while the surface was closed: list once it opens. */
+	let missedHint = false;
+	/** No hint-driven list before this (epoch ms): {@link HINT_LIST_FLOOR_MS}. */
+	let hintFloorUntil = 0;
+	/** The claims (D30) the lease re-list is armed for, as one string; null when none is armed. */
+	let leaseWatch: string | null = null;
 	let noticeId = 0;
-	/** Set by `dispose`: a late answer must not re-arm a heartbeat, a poll or a write of a store that is gone. */
+	/** Set by `dispose`: a late answer must not re-arm a heartbeat, a re-list or a write of a store that is gone. */
 	let disposed = false;
 
 	/** Arms the timer `name`, replacing one of the same name; with no delay, runs at once. */
@@ -180,6 +205,13 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 				run();
 			}, ms),
 		);
+	};
+
+	/** Cancels the timer `name`, if it is armed. */
+	const disarm = (name: string): void => {
+		const old = timers.get(name);
+		if (old !== undefined) clearTimeout(old);
+		timers.delete(name);
 	};
 
 	/** Queues one write of `key` with its timeout. */
@@ -343,6 +375,7 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 				cached.clear();
 				pendingRestore.clear();
 				heartbeats.stopAll();
+				leaseWatch = null;
 				view.setState({ uncached: {}, notices: [] });
 				return;
 			case "notice":
@@ -373,7 +406,7 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 		view.setState({ uncached });
 	};
 
-	/** After a dispatch: the cache items, the active-key mirror, the heartbeats, the poll and the queue. */
+	/** After a dispatch: the cache items, the active-key mirror, the heartbeats, the lease re-list and the queue. */
 	const sync = (before: DraftsStore): void => {
 		if (disposed) return;
 		const now = view.getState().drafts;
@@ -390,24 +423,57 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 				e.sending !== null && e.sending.token !== null ? [{ key: e.key, token: e.sending.token }] : [],
 			),
 		);
-		const scope = now.scope;
-		const claimedElsewhere =
-			scope !== null &&
-			Object.values(now.entries).some(
-				(e) => e.conflict?.kind === "claimed" && scopeId(e.key) === scopeId(scope),
-			);
-		const ms = surfaceOpen && scope !== null ? (claimedElsewhere ? CLAIMED_POLL_MS : LIST_POLL_MS) : null;
-		if ((poll?.ms ?? null) !== ms) {
-			if (poll !== null) clearInterval(poll.timer);
-			poll = ms === null ? null : { ms, timer: setInterval(listCurrent, ms) };
-		}
+		syncLeaseWatch(now);
 		queue.pumpAll(); // D29: a held write goes once the page shows its org
 	};
 
-	/** `listDrafts` for the scope on screen (focus, the poll). */
+	/**
+	 * D30's one timed read. A row being sent from another tab or device ends with a write (a consume,
+	 * a release), which is a `drafts` hint — unless its holder dies, which writes nothing: only a read
+	 * of the row settles a claim silent past its lease (S5). So while the surface shows such a row,
+	 * one re-list is armed for {@link CLAIM_RECHECK_MS} after the claim was last seen, which is past
+	 * its lease on the server's clock whatever this tab's clock says (the claim was renewed no later
+	 * than when it was seen). It is re-armed only when a list shows the claim renewed (a live holder's
+	 * heartbeat moves `claimedAt`) or another claim, so a holder that is gone costs one read.
+	 */
+	function syncLeaseWatch(now: DraftsStore): void {
+		const scope = now.scope;
+		const claims =
+			surfaceOpen && scope !== null
+				? Object.values(now.entries)
+						.flatMap((e) =>
+							e.conflict?.kind === "claimed" && scopeId(e.key) === scopeId(scope)
+								? [`${keyId(e.key)}@${e.conflict.row?.claim?.claimedAt ?? ""}`]
+								: [],
+						)
+						.sort()
+						.join(" ")
+				: "";
+		if (claims === "") {
+			if (leaseWatch !== null) disarm("list:lease");
+			leaseWatch = null;
+			return;
+		}
+		if (claims === leaseWatch) return;
+		leaseWatch = claims;
+		arm("list:lease", CLAIM_RECHECK_MS, () => {
+			leaseWatch = null; // the list's answer re-arms it if the claim is still shown
+			listCurrent();
+		});
+	}
+
+	/** `listDrafts` for the scope on screen (focus, a hint, the lease re-list). */
 	function listCurrent(): void {
 		const s = view.getState().drafts;
 		if (s.scope !== null) list(s.scope, s.generation);
+	}
+
+	/** A hint-driven list: now, or once {@link HINT_LIST_FLOOR_MS} has passed since the last one. */
+	function listOnHint(): void {
+		const wait = hintFloorUntil - Date.now();
+		if (wait > 0) return arm("list:hint", wait, listOnHint);
+		hintFloorUntil = Date.now() + HINT_LIST_FLOOR_MS;
+		listCurrent();
 	}
 
 	/** Reduces one event, publishes the state and runs its effects. */
@@ -446,7 +512,20 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 		},
 		setSurfaceOpen(open) {
 			surfaceOpen = open;
+			if (!open) disarm("list:hint");
+			else if (missedHint) {
+				missedHint = false;
+				listOnHint();
+			}
 			sync(view.getState().drafts);
+		},
+		changed() {
+			if (disposed) return;
+			if (!surfaceOpen) {
+				missedHint = true;
+				return;
+			}
+			listOnHint();
 		},
 		connect(win, doc) {
 			const onFocus = (): void => listCurrent();
@@ -484,8 +563,8 @@ export function createDraftsStore(deps: DraftsStoreDeps): DraftsStoreHandle {
 			heartbeats.stopAll();
 			queue.clear();
 			for (const t of [...timers.values(), ...cacheTimers.values()]) clearTimeout(t);
-			if (poll !== null) clearInterval(poll.timer);
-			poll = null;
+			timers.clear();
+			leaseWatch = null;
 		},
 	};
 }

@@ -1041,7 +1041,7 @@ How the client reads it:
 
 | Refusal | `committed` | Client |
 |---|---|---|
-| `turn-in-progress` | true | ADR 0001 D9d's "committed" arm: `consumeDraft`, then D20: load the transcript, show "Being answered in another tab or device", poll `getThread` until `inFlight` is null |
+| `turn-in-progress` | true | ADR 0001 D9d's "committed" arm: `consumeDraft`, then D20: load the transcript, show "Being answered in another tab or device", re-read `getThread` on each `turns` hint of the change stream (and 95 s after a read that still found the turn running) until `inFlight` is null (amended 2026-12-01, #7005: it was a 5 s poll) |
 | `turn-answered` | true | `consumeDraft`, then D20: load the transcript. No error card |
 | `turn-committed-different-text` | true, `textCommitted: false` | **Not** consumed (Q3). ADR 0001 releases the draft with the edited text and a **fresh** turn id (§9.4, change 1), then loads the transcript. The stored turn shows "No reply arrived" with Retry; the box keeps the edit, and the card reads "An earlier version of this message was already sent. It is shown above. Your edit is still in the box." Enter sends the edit as a new turn |
 | `thread-busy` | false | load the transcript; the words go back into the box; "Another message in this conversation is being answered" |
@@ -1076,8 +1076,11 @@ the widget in the cell the user clicked. That re-staging lives only as long as t
 from ADR 0001's slice 9 on, a cell prompt is a store-owned D10y send, its refusal goes to the store
 (below), and D10f keeps the cell in the draft's content. On `turn-in-progress`, the loaded transcript ends on a
 user turn, so it shows "Being answered in another tab or device" instead of the `unanswered` rule's
-"No reply arrived" (`:223-229`), and polls `getThread` every 5 s until `inFlight` is null, then
-loads again. No error card is shown, and a Retry is never needed to recover, because the reload
+"No reply arrived" (`:223-229`), and re-reads `getThread` until `inFlight` is null, then loads
+again. (Amended 2026-12-01, #7005: the re-read was a 5 s poll; it is now at once, on each `turns`
+hint of the console's change stream — an `agent_turn_claims` trigger routed to the claim's owner —
+and 95 s after a read that still found the turn running, which is what ends the wait for an
+answerer that died: `getThread` stops reporting a claim whose lease lapsed.) No error card is shown, and a Retry is never needed to recover, because the reload
 already refreshed the base revision.
 
 **Exactly one handler.** Slice 6 here ships the composer path **only**: no ADR 0001 store exists

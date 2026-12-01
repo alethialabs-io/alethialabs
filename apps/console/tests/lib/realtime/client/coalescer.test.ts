@@ -39,6 +39,8 @@ const topicKeys: Record<Topic, () => QueryKey[]> = {
 	connectors: () => [],
 	classification: () => [],
 	activity: () => [],
+	turns: () => [],
+	drafts: () => [],
 };
 
 /** A client with an OBSERVED query per key, counting fetches. */

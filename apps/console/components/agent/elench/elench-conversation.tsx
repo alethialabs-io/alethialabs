@@ -56,6 +56,8 @@ import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
 import { elenchChatId, useElenchStore } from "@/lib/stores/use-elench-store";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { globalHref } from "@/lib/routing";
+import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { ELENCH_TURN_WAKE_KEY } from "@/lib/query/topics";
 import { ElenchComposer, type ElenchComposerHandle } from "./elench-composer";
 import { type DraftsTab, useDraftsTab } from "./elench-drafts-root";
 import {
@@ -84,8 +86,14 @@ const PLACEHOLDER = "Ask Elench, or type @ to tag a resource";
 /** The thumbs of a thread with none recorded (or none loaded yet): one object, so its identity is stable. */
 const NO_FEEDBACK: Record<string, "up" | "down"> = {};
 
-/** How often a turn being answered elsewhere is re-read until it is done (ADR 0003 §9.3). */
-const IN_FLIGHT_POLL_MS = 5_000;
+/**
+ * How long after a read still found the turn in flight the wait reads once more, should no `turns`
+ * hint come first: the turn's lease (`TURN_LEASE_MS`, 90 s, lib/agent/turn-claims.ts) and a margin.
+ * A live answerer renews its lease without a write the stream announces, and one that dies writes
+ * nothing until the sweep expires it; `getThread` stops reporting a claim whose lease lapsed, so this
+ * read is what ends the wait for a dead one (ADR 0001 D20, #7005).
+ */
+const TURN_RECHECK_MS = 95_000;
 
 /**
  * D9d: a later turn's chat request that has not reached `streaming` after this long is stopped (the
@@ -725,34 +733,70 @@ export function ElenchConversation({
 	const composerRef = useRef<ElenchComposerHandle>(null);
 	// A turn being answered in another tab or device (D20): re-read its thread with `getThread` until
 	// no claim runs (`inFlight` is null), then retire the "Being answered" line and load the thread,
-	// but only while it is still the conversation on screen: the load never moves the view.
+	// but only while it is still the conversation on screen: the load never moves the view. The thread
+	// is read once at once, again on every `turns` hint of the org's change stream (a claim started or
+	// ended, #7005), and once more {@link TURN_RECHECK_MS} after a read that still found it running.
+	const waitingOnTurn = beingAnswered !== null && beingAnswered.conversationId === conversationId;
+	const recheckTurn = useRef<(() => void) | null>(null);
+	useInvalidationWatch(ELENCH_TURN_WAKE_KEY, () => recheckTurn.current?.(), waitingOnTurn);
 	useEffect(() => {
 		if (beingAnswered === null || beingAnswered.conversationId !== conversationId) return;
-		const { threadId: polled } = beingAnswered;
+		const { threadId: waited } = beingAnswered;
 		let done = false;
-		const timer = setInterval(() => {
-			void getThread(polled).then(async (t) => {
-				if (done || t?.inFlight) return;
-				done = true;
-				clearInterval(timer);
-				setBeingAnswered(null);
-				setRefusalNotice(null);
-				if (binding !== null && binding.key.conversationId === conversationId) {
-					const id = keyId(binding.key);
-					const said = binding.store.view
-						.getState()
-						.notices.filter((n) => n.notice === "being-answered" && keyId(n.key) === id)
-						.map((n) => n.id);
-					if (said.length > 0) binding.store.ackNotices(said);
-				}
-				if (reloadThread && useElenchStore.getState().conversationId === conversationId) {
-					await reloadThread(polled);
-				}
-			});
-		}, IN_FLIGHT_POLL_MS);
+		let reading = false;
+		let again = false;
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		/** Ends the wait: the turn is done, so the line goes and the thread is loaded. */
+		const finish = async (): Promise<void> => {
+			done = true;
+			clearTimeout(deadline);
+			setBeingAnswered(null);
+			setRefusalNotice(null);
+			if (binding !== null && binding.key.conversationId === conversationId) {
+				const id = keyId(binding.key);
+				const said = binding.store.view
+					.getState()
+					.notices.filter((n) => n.notice === "being-answered" && keyId(n.key) === id)
+					.map((n) => n.id);
+				if (said.length > 0) binding.store.ackNotices(said);
+			}
+			if (reloadThread && useElenchStore.getState().conversationId === conversationId) {
+				await reloadThread(waited);
+			}
+		};
+		/** After a read that did not end the wait: read again now if a hint came meanwhile, else later. */
+		function settle(): void {
+			reading = false;
+			if (done) return;
+			if (again) return check();
+			deadline = setTimeout(check, TURN_RECHECK_MS);
+		}
+		/** One read of the thread; a hint during a read is answered by one more read, never lost. */
+		function check(): void {
+			if (done) return;
+			if (reading) {
+				again = true;
+				return;
+			}
+			reading = true;
+			again = false;
+			clearTimeout(deadline);
+			getThread(waited).then(
+				(t) => {
+					if (done) return;
+					if (t?.inFlight) return settle();
+					reading = false;
+					void finish();
+				},
+				() => settle(),
+			);
+		}
+		recheckTurn.current = check;
+		check();
 		return () => {
 			done = true;
-			clearInterval(timer);
+			clearTimeout(deadline);
+			if (recheckTurn.current === check) recheckTurn.current = null;
 		};
 	}, [beingAnswered, conversationId, binding, reloadThread]);
 

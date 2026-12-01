@@ -2119,6 +2119,82 @@ REVOKE ALL ON FUNCTION public.count_elench_drafts_of_conversation(uuid) FROM PUB
 GRANT EXECUTE ON FUNCTION public.purge_elench_drafts_of_conversation(uuid) TO alethia_app;
 GRANT EXECUTE ON FUNCTION public.count_elench_drafts_of_conversation(uuid) TO alethia_app;
 
+-- ── The console's real-time bus, `turns` and `drafts` topics (#7005, #7006; see emit_change above).
+-- Identifiers only, as every producer in this file. lib/realtime/routing.ts delivers each to exactly
+-- the streams whose RLS arm could read the row, and tests/integration/realtime-notify-elench.test.ts
+-- pins what each write emits, both ways.
+--
+-- `turns`: a chat turn's claim started or ended (agent_turn_claims, ADR 0003). It ends the Elench
+-- conversation's "Being answered in another tab or device" wait (ADR 0001 D20), which re-reads
+-- `getThread` on the hint. The policy is `owner_only` with no org arm (a thread is its user's in every
+-- org), so the notice carries the user and NO org, and routes to `own:<user>`, which every stream of
+-- that person holds and nobody else's does. The id is the THREAD's (the conversation knows it), not
+-- the claim's.
+CREATE OR REPLACE FUNCTION public.notify_turn_claim_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM public.emit_change('turns', NEW.thread_id, NULL, NEW.user_id, NULL);
+  RETURN NULL;
+END;
+$$;
+
+-- INSERT is an accepted turn. On UPDATE only what `inFlight` reads moves it: the state (running →
+-- answered / failed / expired, and back to running on a re-arm), the attempt and its token.
+-- Deliberately NOT listed: lease_until and updated_at, which every route heartbeat renews (every
+-- 30 s per running turn, ADR 0003 §8.2) and which must emit nothing. A lease that lapses with no
+-- write is caught by the `release-ai-holds` sweep, whose `expired` write emits. No DELETE trigger:
+-- only the retention pass deletes claims, in bulk, and only terminal ones, which no reader shows.
+DROP TRIGGER IF EXISTS agent_turn_claims_notify_change_ins ON public.agent_turn_claims;
+CREATE TRIGGER agent_turn_claims_notify_change_ins
+  AFTER INSERT ON public.agent_turn_claims
+  FOR EACH ROW EXECUTE FUNCTION public.notify_turn_claim_change();
+DROP TRIGGER IF EXISTS agent_turn_claims_notify_change_upd ON public.agent_turn_claims;
+CREATE TRIGGER agent_turn_claims_notify_change_upd
+  AFTER UPDATE ON public.agent_turn_claims
+  FOR EACH ROW WHEN (
+    (OLD.state, OLD.attempt_no, OLD.token) IS DISTINCT FROM (NEW.state, NEW.attempt_no, NEW.token)
+  )
+  EXECUTE FUNCTION public.notify_turn_claim_change();
+
+-- `drafts`: an Elench draft row changed (ADR 0001). It replaces the drafts store's 60 s / 10 s
+-- `listDrafts` poll. The policy is user AND org, so the notice carries both and routes to
+-- `ou:<org>:<user>` alone: the owner's streams in that org, never a teammate's, never the owner's in
+-- another org. NO id: a draft's row id is never shown to a client (the key is its conversation), and
+-- the store re-lists its scope whatever row moved.
+CREATE OR REPLACE FUNCTION public.notify_elench_draft_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.emit_change('drafts', NULL, OLD.org_id, OLD.user_id, OLD.project_id);
+  ELSE
+    PERFORM public.emit_change('drafts', NULL, NEW.org_id, NEW.user_id, NEW.project_id);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+-- The columns `listDrafts` shows that a write moves: every content write bumps `revision`; a claim,
+-- consume, release, discard, restore or lease settle moves `status` and the claim; `failed_send`,
+-- `last_sent`, `thread_seen` and `title` are listed too. Deliberately NOT listed: `claimed_at`, which
+-- the claim heartbeat renews every 20 s (D34) and which must emit nothing, and `updated_at` /
+-- `last_writer`, which move only with a write already listed. A claim whose holder goes silent has no
+-- write at all; the store re-lists at its lease's end for that (lib/stores/elench-drafts/store.ts).
+DROP TRIGGER IF EXISTS elench_drafts_notify_change_ins ON public.elench_drafts;
+CREATE TRIGGER elench_drafts_notify_change_ins
+  AFTER INSERT ON public.elench_drafts
+  FOR EACH ROW EXECUTE FUNCTION public.notify_elench_draft_change();
+DROP TRIGGER IF EXISTS elench_drafts_notify_change_upd ON public.elench_drafts;
+CREATE TRIGGER elench_drafts_notify_change_upd
+  AFTER UPDATE ON public.elench_drafts
+  FOR EACH ROW WHEN (
+    (OLD.revision, OLD.status, OLD.claim_token, OLD.failed_send, OLD.last_sent, OLD.thread_seen, OLD.title)
+    IS DISTINCT FROM
+    (NEW.revision, NEW.status, NEW.claim_token, NEW.failed_send, NEW.last_sent, NEW.thread_seen, NEW.title)
+  )
+  EXECUTE FUNCTION public.notify_elench_draft_change();
+DROP TRIGGER IF EXISTS elench_drafts_notify_change_del ON public.elench_drafts;
+CREATE TRIGGER elench_drafts_notify_change_del
+  AFTER DELETE ON public.elench_drafts
+  FOR EACH ROW EXECUTE FUNCTION public.notify_elench_draft_change();
+
 -- Kubeconfig mint requests (#5280): a row holds a client's ephemeral PUBLIC key and, once the runner
 -- has posted, a SEALED (HPKE) credential only that client can open. Org-scoped AND actor-scoped:
 -- unlike `owner_all`'s OR, both must hold. A mint request is its requester's alone — a teammate in

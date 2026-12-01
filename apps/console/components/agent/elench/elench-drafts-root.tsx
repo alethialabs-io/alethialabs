@@ -16,7 +16,9 @@
 //   once each page has rendered;
 // - `VIEWER_CHANGE` from `useViewer()` (D25), so a session that ends any way at all clears the tab;
 // - the window and document listeners (focus, online, visibility, pagehide) and whether the surface
-//   is open (D12's `mounted`, the 60 s poll);
+//   is open (D12's `mounted`, and whether a change re-lists);
+// - the `drafts` topic of the org's change stream (#7006): each hint is handed to the store
+//   (`changed`), which re-lists the scope on screen. There is no timer poll;
 // - the tab-wide half of the draft status (`DraftStatusHost`): the once-per-entry toasts of G19, the
 //   `beforeunload` confirm of §7.5, and the store the account menu's sign-out confirm reads (D25).
 //
@@ -36,6 +38,8 @@ import {
 	startConversation,
 } from "@/app/server/actions/elench-drafts";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { ELENCH_DRAFTS_WAKE_KEY } from "@/lib/query/topics";
 import { fetchHeartbeat } from "@/lib/stores/elench-drafts/heartbeat";
 import { scopeId } from "@/lib/stores/elench-drafts/reducer-drafting";
 import {
@@ -215,6 +219,10 @@ export function ElenchDraftsRoot({
 	useEffect(() => {
 		tab?.store.setSurfaceOpen(open);
 	}, [tab, open]);
+
+	// #7006: a draft of this user in this org changed somewhere (another tab, another device, or this
+	// tab's own write): the store decides whether and when to re-list.
+	useInvalidationWatch(ELENCH_DRAFTS_WAKE_KEY, () => tab?.store.changed(), tab !== null);
 
 	// D26 / D23: LOAD of the page's scope. A remount of the shell on the same scope lists nothing new.
 	useEffect(() => {
