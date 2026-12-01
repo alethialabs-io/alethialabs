@@ -17,7 +17,7 @@ export default function ImprintPage() {
 	const publicPhone = process.env[LEGAL_ENTITY.publicPhoneEnvironmentVariable];
 
 	return (
-		<LegalShell title="Company information" lastUpdated="August 12, 2026">
+		<LegalShell title="Company information" lastUpdated="December 1, 2026">
 			<h2>Service operator</h2>
 			<p>
 				<strong>{LEGAL_ENTITY.legalName}</strong> (
@@ -28,7 +28,7 @@ export default function ImprintPage() {
 				Bulgarian Unified Identification Code (EIK):{" "}
 				{LEGAL_ENTITY.registrationNumber}
 				<br />
-				VAT registration: not registered
+				VAT number: {LEGAL_ENTITY.vatNumber}
 				<br />
 				Manager: {LEGAL_ENTITY.manager} ({LEGAL_ENTITY.managerBulgarian})
 			</p>
