@@ -87,6 +87,15 @@ describe("parseCustomData", () => {
 		expect(parseCustomData({ organizationId: ORG, kind: "free_money" })).toBeNull();
 		expect(parseCustomData({ organizationId: ORG, kind: "credit_pack", credits: -5 })).toBeNull();
 	});
+
+	it("reads the pre-#7989 Pro id `team` as `pro`, so a transaction opened before the rename still names its plan", () => {
+		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "team" })).toEqual({
+			organizationId: ORG,
+			kind: "plan",
+			plan: "pro",
+		});
+		expect(parseCustomData({ organizationId: ORG, kind: "ai_tier", plan: "ai_plus" })?.plan).toBe("ai_plus");
+	});
 });
 
 describe("subscription events", () => {
