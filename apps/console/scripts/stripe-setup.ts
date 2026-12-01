@@ -17,13 +17,13 @@
 //   • Products "Alethia Pro", "Alethia runner minutes", "Alethia AI Plus", "Alethia AI Max", found by
 //     their `metadata.alethia` tag, each with the hosted-software tax code SAAS_TAX_CODE.
 //   • Prices, found by lookup key, at the catalog's planned amounts (@repo/plan-catalog, USD + EUR,
-//     no discounts), each currency with the tax behaviour of TAX_BEHAVIOR_BY_CURRENCY (USD exclusive,
-//     EUR inclusive: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
+//     no discounts), each currency with the tax behaviour of TAX_BEHAVIOR_BY_CURRENCY (exclusive
+//     in every currency: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
 //     that differs is REPLACED: a new one takes the lookup key and the old one is archived. Existing
 //     subscriptions keep the old price.
 //   • The runner-minutes Billing Meter (`alethia_runner_minutes`).
 //   • Stripe Tax ON: tax settings with the head office from LEGAL_ENTITY, the default tax code and the
-//     `inferred_by_currency` default behaviour, and a status of `active`.
+//     `exclusive` default behaviour, and a status of `active`.
 //   • One active tax registration in Bulgaria: a domestic (`standard`) registration under the
 //     SMALL-SELLER place-of-supply scheme (DESIRED_TAX_REGISTRATION), so EU consumers are charged BG
 //     VAT while EU cross-border B2C stays under EUR 10,000 a year. A registration cannot be edited, so
@@ -85,10 +85,10 @@ export const EUR_TAX_BEHAVIOR = TAX_BEHAVIOR_BY_CURRENCY.eur;
 
 /**
  * The tax settings' default behaviour, for a line whose price names none (the credit pack's ad-hoc
- * invoice item when it is sent without one): Stripe's `inferred_by_currency` is exclusive for USD and
- * inclusive for EUR, the same split as TAX_BEHAVIOR_BY_CURRENCY.
+ * invoice item when it is sent without one): exclusive, the same as TAX_BEHAVIOR_BY_CURRENCY in every
+ * currency. Stripe's `inferred_by_currency` would make a EUR line inclusive, contradicting the catalog.
  */
-export const DEFAULT_TAX_BEHAVIOR = "inferred_by_currency";
+export const DEFAULT_TAX_BEHAVIOR = "exclusive";
 
 /**
  * The account's Stripe Tax registration (research: stripe-direct-n18-2026-12 §4.1). Bulgaria, domestic

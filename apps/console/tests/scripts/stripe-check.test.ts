@@ -47,7 +47,7 @@ describe("stripe-check", () => {
 			"tax.status: active",
 			"tax.default_tax_code: txcd_10103001",
 			"tax.head_office: 9 Sirak Skitnik Street, entrance A, floor 4, apartment 7, Slatina District, 1111 Sofia, BG",
-			"tax.default_tax_behavior: inferred_by_currency",
+			"tax.default_tax_behavior: exclusive",
 			"tax.account_tax_id_default_on_invoices: yes",
 			"portal.customer_updates: email",
 			"portal.invoice_history: no",
@@ -62,7 +62,7 @@ describe("stripe-check", () => {
 		}
 		expect(out).toMatch(/product\.pro: prod_\d+ tax_code=txcd_10103001/);
 		expect(out).toMatch(
-			/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive eur_tax_behavior=inclusive \(STRIPE_PRICE_TEAM\)/,
+			/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive eur_tax_behavior=exclusive \(STRIPE_PRICE_TEAM\)/,
 		);
 		expect(out).toMatch(/tax\.registrations: taxreg_\d+ BG standard small_seller active/);
 		expect(out).toMatch(/tax\.account_tax_id: txi_\d+ \(eu_vat BG208913663\)/);
