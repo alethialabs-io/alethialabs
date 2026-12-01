@@ -475,7 +475,7 @@ function invoicePayments(...intentStatuses: string[]) {
  * sweep classifies each `incomplete` subscription by it (`isOrgPlanSubscription`, ADR 0002 §10.2 F2), so
  * a sweep fixture needs one to be read as the org's plan.
  */
-const PLAN_ITEMS = { data: [{ price: { id: "price_team", recurring: { usage_type: "licensed" } } }] };
+const PLAN_ITEMS = { data: [{ price: { id: "price_pro", recurring: { usage_type: "licensed" } } }] };
 
 type StripeMock = ReturnType<typeof makeStripe>;
 let stripe: StripeMock;
@@ -523,7 +523,7 @@ beforeEach(() => {
 
 // ── createCheckoutSession ────────────────────────────────────────────────────
 describe("createCheckoutSession", () => {
-	it("builds a subscription Checkout with a 30-day trial for team and returns the url", async () => {
+	it("builds a subscription Checkout with a 30-day trial for Pro and returns the url", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({
 			url: "https://checkout.test/sess",
@@ -536,7 +536,7 @@ describe("createCheckoutSession", () => {
 		expect(args).toMatchObject({
 			mode: "subscription",
 			customer: "cus_1",
-			line_items: [{ price: "price_team", quantity: 1 }],
+			line_items: [{ price: "price_pro", quantity: 1 }],
 			allow_promotion_codes: true,
 			success_url:
 				"https://app.test/dashboard/settings/billing?checkout=success",
@@ -565,15 +565,15 @@ describe("createCheckoutSession", () => {
 	});
 
 	it("adds the metered line item when a runner-minutes meter is configured", async () => {
-		vi.mocked(meterPriceIdForPlan).mockReturnValue("price_meter_team");
+		vi.mocked(meterPriceIdForPlan).mockReturnValue("price_meter_pro");
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
 		await createCheckoutSession("pro" as never);
 
 		expect(stripe.checkout.sessions.create.mock.calls[0][0].line_items).toEqual([
-			{ price: "price_team", quantity: 1 },
-			{ price: "price_meter_team" },
+			{ price: "price_pro", quantity: 1 },
+			{ price: "price_meter_pro" },
 		]);
 	});
 
@@ -656,7 +656,7 @@ describe("createSubscriptionIntent", () => {
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
-			items: [{ price: "price_team", quantity: 4 }],
+			items: [{ price: "price_pro", quantity: 4 }],
 			payment_behavior: "default_incomplete",
 			payment_settings: { save_default_payment_method: "on_subscription" },
 			expand: ["latest_invoice.confirmation_secret"],
@@ -1133,7 +1133,7 @@ describe("startProTrial", () => {
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
-			items: [{ price: "price_team", quantity: 1 }],
+			items: [{ price: "price_pro", quantity: 1 }],
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
 			metadata: { organization_id: "org-1" },
@@ -1328,7 +1328,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			invoice_settings: { footer: STRIPE_INVOICE_FOOTER },
 		});
 		const subArgs = stripe.subscriptions.create.mock.calls[0][0];
-		expect(subArgs.items).toEqual([{ price: "price_team", quantity: 1 }]);
+		expect(subArgs.items).toEqual([{ price: "price_pro", quantity: 1 }]);
 		expect(subArgs.metadata).toEqual({ created_by: "user-1" });
 	});
 
@@ -2999,7 +2999,7 @@ describe("changeSubscriptionPlan", () => {
 	it("swaps only the flat item (prorated) when no meter is configured", async () => {
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		expect(await changeSubscriptionPlan("enterprise" as never)).toEqual({
@@ -3013,14 +3013,14 @@ describe("changeSubscriptionPlan", () => {
 
 	it("swaps both the flat AND the existing metered item when meters are configured", async () => {
 		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) =>
-			p === "pro" ? "meter_team" : "meter_ent",
+			p === "pro" ? "meter_pro" : "meter_ent",
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			items: {
 				data: [
-					{ id: "si_flat", price: { id: "price_team" } },
-					{ id: "si_meter", price: { id: "meter_team" } },
+					{ id: "si_flat", price: { id: "price_pro" } },
+					{ id: "si_meter", price: { id: "meter_pro" } },
 				],
 			},
 		} as never);
@@ -3036,12 +3036,12 @@ describe("changeSubscriptionPlan", () => {
 	});
 
 	it("refuses an upgrade while the Stripe subscription is trialing, with the trial's end date (#8128)", async () => {
-		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "pro" : null));
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "trialing",
 			trial_end: Date.UTC(2026, 11, 15, 10) / 1000,
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toMatchObject({
@@ -3069,7 +3069,7 @@ describe("changeSubscriptionPlan", () => {
 
 	it("makes a downgrade or a same-plan change in trial without proration", async () => {
 		vi.mocked(planForPriceId).mockImplementation((id: string) =>
-			id === "price_team" ? "pro" : id === "price_enterprise" ? "enterprise" : null,
+			id === "price_pro" ? "pro" : id === "price_enterprise" ? "enterprise" : null,
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		for (const [from, to] of [["enterprise", "pro"], ["pro", "pro"]] as const) {
@@ -3087,7 +3087,7 @@ describe("changeSubscriptionPlan", () => {
 		}
 	});
 
-	it("reads a custom-priced Enterprise line by its metadata.plan, so a move to Team in trial is a downgrade", async () => {
+	it("reads a custom-priced Enterprise line by its metadata.plan, so a move to Pro in trial is a downgrade", async () => {
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "trialing",
@@ -3097,18 +3097,18 @@ describe("changeSubscriptionPlan", () => {
 		} as never);
 		expect(await changeSubscriptionPlan("pro" as never)).toEqual({ ok: true });
 		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
-			items: [{ id: "si_flat", price: "price_team" }],
+			items: [{ id: "si_flat", price: "price_pro" }],
 			proration_behavior: "none",
 		});
 	});
 
 	it("still prorates the same upgrade on a subscription that is not trialing", async () => {
-		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "pro" : null));
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "active",
 			trial_end: null,
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		expect(await changeSubscriptionPlan("enterprise" as never)).toEqual({ ok: true });
@@ -3120,12 +3120,12 @@ describe("changeSubscriptionPlan", () => {
 
 	it("throws when the subscription has no plan line item", async () => {
 		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) =>
-			p === "pro" ? "meter_team" : undefined,
+			p === "pro" ? "meter_pro" : undefined,
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		// Every item is a recognised meter → no flat item found.
 		stripe.subscriptions.retrieve.mockResolvedValue({
-			items: { data: [{ id: "si_meter", price: { id: "meter_team" } }] },
+			items: { data: [{ id: "si_meter", price: { id: "meter_pro" } }] },
 		} as never);
 
 		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toThrow(
@@ -4231,7 +4231,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 			appUrl: "https://app.test",
 			secretKey: "sk_test_unit_never_used",
 			webhookSecret: "whsec_unit_never_used",
-			prices: { pro: "price_team" },
+			prices: { pro: "price_pro" },
 		};
 		// One read per client built.
 		vi.mocked(getStripeConfig).mockReturnValueOnce(config).mockReturnValueOnce(config);
@@ -4839,7 +4839,7 @@ const PAUSED_PLAN_COPY =
 // subscription on the org's customer, paged to the end, and refuse beside a live org-plan one.
 describe("F3 — the org-plan purchase lists the customer's live subscriptions before minting (#5977)", () => {
 	/** A subscription as `subscriptions.list` returns it: one licensed line on `priceId`. */
-	function listedSub(id: string, status: string, priceId = "price_team", metadata: Record<string, string> = { organization_id: "org-1" }) {
+	function listedSub(id: string, status: string, priceId = "price_pro", metadata: Record<string, string> = { organization_id: "org-1" }) {
 		return {
 			id,
 			status,
@@ -5058,7 +5058,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 		};
 	}
 	const AI_CHECKOUT = incompleteSub("sub_ai", "price_ai_plus", { organization_id: "org-1", product_type: "ai_subscription" });
-	const PLAN_CHECKOUT = incompleteSub("sub_plan", "price_team", { organization_id: "org-1" });
+	const PLAN_CHECKOUT = incompleteSub("sub_plan", "price_pro", { organization_id: "org-1" });
 
 	/** A promise and the function that resolves it, so a test can hold a Stripe call open. */
 	function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
@@ -5156,7 +5156,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 
 			const land = () => {
-				minted.push({ ...incompleteSub("sub_new", "price_team", { organization_id: "org-1" }), status });
+				minted.push({ ...incompleteSub("sub_new", "price_pro", { organization_id: "org-1" }), status });
 				mint.resolve({ id: "sub_new", latest_invoice: { confirmation_secret: { client_secret: "cs_new" } } });
 			};
 			return { intent, checkout, land };
