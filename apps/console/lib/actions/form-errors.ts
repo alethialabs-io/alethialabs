@@ -51,7 +51,7 @@ export interface CustomErrorTarget {
 
 /**
  * A plain callback for a `validation` result, for a hook with no form of its own
- * (`useConnectionTest`, `useDeployRunner`): its host decides where the messages go.
+ * (`useConnectionTest`, the add-on hooks): its host decides where the messages go.
  */
 export type FieldErrorsCallback = FieldErrorTarget["applyFieldErrors"];
 

@@ -24,6 +24,7 @@ import {
 } from "@/components/forms/accordion-form";
 import { authActionError } from "@/components/settings/members/auth-action";
 import type { ActionResult } from "@/lib/actions/result";
+import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys } from "@/lib/query/use-sso-query";
 import {
@@ -178,8 +179,6 @@ export function ProviderSheet({
 	// per protocol) are rebuilt on a protocol switch.
 	const type = useWatch({ control: form.control, name: "type" });
 	const errors = form.formState.errors;
-	/** The IdP plugin's refusal of the last save or registration, shown above the footer. */
-	const serverError = errors.root?.server?.message;
 
 	/** The edit (the server action) or the registration (the plugin's endpoint) for these values. */
 	function saveProvider(v: SsoProviderInput): Promise<ActionResult<unknown>> {
@@ -443,14 +442,9 @@ export function ProviderSheet({
 							open={openSection}
 							onOpenChange={setOpenSection}
 						/>
-						{serverError && (
-							<p
-								role="alert"
-								className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-ui-sm text-destructive"
-							>
-								{serverError}
-							</p>
-						)}
+						{/* The IdP plugin's refusal of the last save or registration, and a server message about
+						    no field the sheet renders. */}
+						<FormRootError form={form} className="mt-4" />
 					</div>
 					<SheetFooter className="flex-row items-center justify-between border-t border-border/60 p-4">
 						<Button
