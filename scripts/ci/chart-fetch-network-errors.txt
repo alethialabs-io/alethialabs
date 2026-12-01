@@ -71,3 +71,14 @@ no route to host
 502 Bad Gateway
 503 Service Unavailable
 504 Gateway Time-?out
+
+# helm's getter, on any response that is not a 200: `failed to fetch <url> : <resp.Status>`. Which
+# statuses mean "come back later" is the whole question, so it is answered by CODE, not wording:
+#   429            rate limited
+#   5xx            the upstream failed to serve
+#   600+ / <100    not an HTTP status at all. Go prints a bare code when it has no reason text, so
+#                  on 2026-12-01 every chart on github.com release assets failed as `… : 618` at
+#                  once (PRs #8305, #8325 dequeued as "charts that do not render").
+# Every other 4xx — 404 above all — is a host that ANSWERED "not there", and stays a real failure.
+# The trailing `([^0-9]|$)` stops `5000` or a `404` prefix from matching a shorter alternative.
+failed to fetch [^ ]+ : (429|5[0-9][0-9]|[6-9][0-9][0-9]|[0-9]{4,}|[0-9]{1,2})([^0-9]|$)
