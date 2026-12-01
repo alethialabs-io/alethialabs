@@ -149,7 +149,7 @@
 			"kind": "network",
 			"key": "provision_network",
 			"type": "switch",
-			"label": "Provision a new network",
+			"label": "Deploy a new network",
 			"gated": false,
 			"offeredOn": [
 				"aws",

@@ -53,7 +53,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 		<section className="space-y-5">
 			<div className="flex items-center justify-between gap-4">
 				<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-					Provision the future.
+					Deploy the future.
 				</h1>
 				{canCollaborate ? (
 					<Link

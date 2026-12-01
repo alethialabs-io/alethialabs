@@ -21,7 +21,7 @@ const NOUNS: Record<string, string> = {
 	runner: "runner",
 	job: "job",
 	fleet: "fleet pool",
-	cloud_identity: "cloud identity",
+	cloud_identity: "cloud account",
 	connector: "connector",
 	member: "member",
 	invitation: "invitation",
@@ -79,7 +79,7 @@ function deniedTarget(row: ActivityRow, ctx: ActivityContext): string {
 		case "manage_members":
 			return "member management";
 		case "manage_identities":
-			return "cloud-identity management";
+			return "cloud-account management";
 		case "manage_connectors":
 			return "connector management";
 		case "manage_billing":
@@ -131,7 +131,7 @@ function pastPredicate(row: ActivityRow, ctx: ActivityContext): Predicate {
 		case "manage_members":
 			return { lead: "updated", target: "member access" };
 		case "manage_identities":
-			return { lead: "updated", target: "cloud identities" };
+			return { lead: "updated", target: "cloud accounts" };
 		case "manage_connectors":
 			return { lead: "updated", target: "connectors" };
 		case "manage_billing":
@@ -205,9 +205,9 @@ const CATEGORIES: { label: string; types: [string, string][] }[] = [
 		],
 	},
 	{
-		label: "Identity & connectors",
+		label: "Cloud accounts & connectors",
 		types: [
-			["cloud_identity", "Cloud identities"],
+			["cloud_identity", "Cloud accounts"],
 			["connector", "Connectors"],
 		],
 	},

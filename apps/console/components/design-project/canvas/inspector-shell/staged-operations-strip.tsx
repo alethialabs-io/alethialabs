@@ -92,7 +92,7 @@ function Strip({ operations }: { operations: StagedOperation[] }) {
 						apply.submit(operations);
 					}}
 				>
-					{apply.isPending ? "Applying…" : "Apply now"}
+					{apply.isPending ? "Deploying…" : "Deploy now"}
 				</Button>
 			</div>
 		</section>

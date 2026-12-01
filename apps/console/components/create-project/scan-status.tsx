@@ -142,8 +142,8 @@ function ScanBody({
 			return (
 				<div className="space-y-2">
 					<p className="text-ui-sm text-muted-foreground">
-						Found {items.length} {items.length === 1 ? "component" : "components"}. They open on
-						the canvas as a design to review; nothing is provisioned.
+						Found {items.length} {items.length === 1 ? "component" : "components"}. They open in
+						Architecture as a design to review; nothing is provisioned.
 					</p>
 					<ul className="flex flex-wrap gap-1.5" aria-label="Detected stack">
 						{items.map((item, index) => {

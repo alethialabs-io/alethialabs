@@ -167,7 +167,7 @@ function lookup(hold: NewOrgSetupState["hold"]): NewOrgSetupState {
 /** Name → declare, ending on the payment step. Returns the render, for a test that reopens the sheet. */
 async function toPayment(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
 	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -242,7 +242,7 @@ describe("CreateOrgSheet — a refused setup is final (ADR 0002 C57, C78)", () =
 		expect(toast.error).not.toHaveBeenCalledWith(clause);
 
 		await user.click(screen.getByRole("button", { name: "Done" }));
-		expect(screen.queryByText(/close before your team is set up/i)).not.toBeInTheDocument();
+		expect(screen.queryByText(/close before your organization is set up/i)).not.toBeInTheDocument();
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 	});
 
@@ -321,7 +321,7 @@ describe("CreateOrgSheet — a stop for support is final (ADR 0002 §5.6 rule 4)
 describe("CreateOrgSheet — a stop for support is checked again, not replayed", () => {
 	it("a tab whose stored stop support has since fixed asks the server again and finishes the setup", async () => {
 		const stale =
-			"Your payment went through and a team was already created for it, but this account isn't in it. Contact support with the time of the payment.";
+			"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.";
 		window.sessionStorage.setItem(
 			pendingPaidSetupKey("user-holds"),
 			JSON.stringify({
@@ -381,7 +381,7 @@ describe("CreateOrgSheet — opening with a stored record resumes it (#6459)", (
 
 		view.rerender(<CreateOrgSheet open onOpenChange={vi.fn()} />);
 		// The sheet's state (render half): the pay view, on the failed-setup retry.
-		expect(await screen.findByText(/couldn't finish setting up the team/i)).toBeInTheDocument();
+		expect(await screen.findByText(/couldn't finish setting up the organization/i)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /complete setup/i })).toBeEnabled();
 		// The form (effect half): the record's name, which the heading reads through `useWatch`.
 		expect(await screen.findByText("Create Acme Cloud")).toBeInTheDocument();

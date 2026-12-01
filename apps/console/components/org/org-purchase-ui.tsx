@@ -240,7 +240,7 @@ export function InviteView({
 					className="flex items-center justify-center gap-1.5 text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 				>
 					<CreditCard size={13} />
-					Add a payment method to keep your team after the trial
+					Add a payment method to keep your organization after the trial
 				</button>
 			)}
 

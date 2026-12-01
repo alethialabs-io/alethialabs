@@ -99,11 +99,11 @@ export const SLUG_TAKEN = "That slug is taken — try another.";
 
 /** What a run that failed says when no sheet is open to show it: the payment is safe, and where to finish. */
 export const UNATTENDED_FAILURE =
-	"Your payment went through, but we couldn't finish setting up your team. Open Create a team to finish.";
+	"Your payment went through, but we couldn't finish setting up your organization. Open Create an organization to finish.";
 
 /** What a slug refused after payment says when no sheet is open to show it. */
 export const UNATTENDED_SLUG_REFUSAL =
-	"Your payment went through, but your team couldn't be created at the URL you chose. Open Create a team to choose another.";
+	"Your payment went through, but your organization couldn't be created at the URL you chose. Open Create an organization to choose another.";
 
 /** Everything needed to finish a paid setup without a second charge, and how far it has got. */
 export interface PendingPaidSetup {
@@ -414,7 +414,7 @@ export function finishPaidSetup(
 function fieldLabel(field: string): string {
 	switch (field) {
 		case "slug":
-			return "the team URL";
+			return "the organization URL";
 		case "taxValue":
 		case "taxType":
 			return "the tax ID";
@@ -582,13 +582,13 @@ async function runSteps(
 				} else if (error?.code === NEW_ORG_SETUP_IN_PROGRESS_CODE) {
 					// Another create for this charge holds the claim right now (a second tab, or the
 					// first attempt still in flight). A retry finds the team it makes.
-					throw new Error(error.message ?? "This team is already being set up.");
+					throw new Error(error.message ?? "This organization is already being set up.");
 				} else if (error?.code === NEW_ORG_SETUP_ORG_EXISTS_CODE) {
 					// The server holds an organization for this charge that this account is not in
 					// (someone else joined it, or it was left to them). Creating another is refused,
 					// by design; this is for support to untangle.
 					throw new SetupStopped(
-						"Your payment went through and a team was already created for it, but this account isn't in it. Contact support with the time of the payment.",
+						"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
 					);
 				} else {
 					const message = slugRefusalOf(error);
@@ -644,7 +644,7 @@ async function runSteps(
 		return {
 			kind: "failed",
 			message:
-				"Your payment went through, but we couldn't finish setting up the team. Retry to complete setup.",
+				"Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
 			record,
 			retryable: true,
 			recordCleared: false,
@@ -658,7 +658,7 @@ async function runSteps(
 			// The org just created — ambient here is the page's org.
 			await updateOrgPrimaryAddress(billingAddressFrom(record.billing), finishedOrgId);
 		} catch {
-			toast.warning("Couldn't save the billing address as the team's address — set it in settings.");
+			toast.warning("Couldn't save the billing address as the organization's address — set it in settings.");
 		}
 	}
 	// Says what the server reported, not what a finished setup is assumed to mean (#5522): only an

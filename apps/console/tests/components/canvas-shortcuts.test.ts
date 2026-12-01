@@ -86,7 +86,7 @@ describe("the board's shortcut sheet", () => {
 	});
 
 	it("says how to pan, which is React Flow's gesture and not a registry row", () => {
-		expect(row("Pan the canvas")?.keys).toBe("Space-drag");
+		expect(row("Pan Architecture")?.keys).toBe("Space-drag");
 		expect(listShortcuts("canvas").some((binding) => binding.chord.key === " ")).toBe(false);
 	});
 });

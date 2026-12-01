@@ -12,7 +12,7 @@ import { MarkLoader } from "@repo/brand/loader";
 export default function DashboardLoading() {
 	return (
 		<div className="flex min-h-dvh items-center justify-center bg-background text-foreground">
-			<MarkLoader size="page" label="Opening your workspace" />
+			<MarkLoader size="page" label="Opening your organization" />
 		</div>
 	);
 }

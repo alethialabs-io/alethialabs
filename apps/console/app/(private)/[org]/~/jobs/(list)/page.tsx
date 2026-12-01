@@ -10,7 +10,7 @@ import { JobsClient } from "../jobs-client";
 
 export const metadata = pageMetadata({
 	title: "Jobs",
-	description: "Provision job history and execution logs.",
+	description: "Job history and execution logs.",
 });
 
 /**

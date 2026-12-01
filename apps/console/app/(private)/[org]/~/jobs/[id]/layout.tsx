@@ -14,7 +14,7 @@ export async function generateMetadata({
 	const { id } = await params;
 	return pageMetadata({
 		title: `Job ${id.slice(0, 8)}`,
-		description: "Provisioning job logs, status, and execution details.",
+		description: "Job logs, status, and execution details.",
 	});
 }
 

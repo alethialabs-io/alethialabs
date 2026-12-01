@@ -110,7 +110,7 @@ function renderIt() {
 
 /** Types a team name (which derives the slug) and presses Continue once the offer has resolved. */
 async function nameAndContinue(user: ReturnType<typeof userEvent.setup>, name: string) {
-	await user.type(screen.getByLabelText(/team name/i), name);
+	await user.type(screen.getByLabelText(/organization name/i), name);
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -136,7 +136,7 @@ describe("CreateOrgSheet — a slug it refuses", () => {
 		expect(screen.getByRole("alert")).not.toHaveTextContent(/taken/);
 		expect(screen.getByRole("textbox", { name: "URL slug" })).toHaveValue("docs");
 		// It never left the name step.
-		expect(screen.getByLabelText(/team name/i)).toBeInTheDocument();
+		expect(screen.getByLabelText(/organization name/i)).toBeInTheDocument();
 	});
 
 	it("announces a taken slug as an alert and opens the URL editor on it", async () => {

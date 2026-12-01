@@ -153,9 +153,9 @@ describe("3 · no org (personal workspace)", () => {
 		const personal = org("user-1", { name: "Personal", personal: true, roleLabel: "Owner", projects: [] });
 		show(ready({ orgs: [personal] }));
 		expect(screen.queryByRole("radiogroup", { name: "Organization" })).toBeNull();
-		expect(screen.getByText("Your personal workspace")).toBeTruthy();
-		expect(screen.getByText("You aren't in an organization. Claude Code works in your personal workspace.")).toBeTruthy();
-		expect(screen.getByText("Your workspace has no projects yet. Claude Code will see the ones you create.")).toBeTruthy();
+		expect(screen.getByText("Your personal organization")).toBeTruthy();
+		expect(screen.getByText("You aren't in a shared organization. Claude Code works in your personal organization.")).toBeTruthy();
+		expect(screen.getByText("Your personal organization has no projects yet. Claude Code will see the ones you create.")).toBeTruthy();
 	});
 });
 
