@@ -335,6 +335,23 @@ describe("BillingPanel", () => {
 		expect(badge).toHaveTextContent("Past due");
 	});
 
+	// 2026-12-01: a Paddle Pro billed €15.00 net showed "$20.00/mo · $20.00/seat". The card renders
+	// the summary's Money as given — its currency, with the net-of-tax note.
+	it("a EUR subscription's card reads in euros, net of VAT", async () => {
+		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
+		const { container } = renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("excl. VAT")).toBeInTheDocument();
+		expect(container.textContent).toMatch(/€15\.00\/seat · 1 seat/);
+		expect(container.textContent).not.toMatch(/\$20\.00\/seat/);
+	});
+
+	it("a USD subscription's card reads in dollars, net of tax", async () => {
+		reads.summary.mockResolvedValue(summary({ seats: 1 }));
+		const { container } = renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("excl. tax")).toBeInTheDocument();
+		expect(container.textContent).toMatch(/\$20\.00\/seat · 1 seat/);
+	});
+
 	// CON-PB2, R6 F-38: "see the docs" with no link.
 	it("a self-managed deployment links to the licensing docs", async () => {
 		reads.summary.mockResolvedValue(summary({ hosted: false }));

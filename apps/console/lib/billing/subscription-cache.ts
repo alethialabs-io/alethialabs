@@ -38,7 +38,11 @@ export function readSubscription(subscriptionId: string, eventAt: Date | null): 
 	const now = Date.now();
 	const hit = subscriptionReads.get(key);
 	if (hit && now - hit.at < SUBSCRIPTION_CACHE_TTL_MS) return hit.read;
-	const read = getStripe().subscriptions.retrieve(subscriptionId);
+	// `currency_options` so the summary can read the unit amount in the currency the subscription
+	// BILLS in, not the price's base currency (lib/billing/subscription-price.ts).
+	const read = getStripe().subscriptions.retrieve(subscriptionId, {
+		expand: ["items.data.price.currency_options"],
+	});
 	subscriptionReads.set(key, { at: now, read });
 	// A failed read is never served from the cache.
 	read.catch(() => {
