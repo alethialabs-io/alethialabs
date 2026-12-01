@@ -243,14 +243,17 @@ export async function listInstallationRepositories(
  *   - `check`   — read the design file and report the plan check: `contents: read`, `checks: write`.
  *   - `propose` — commit `alethia.yaml` to a branch and open the pull request: `contents: write`,
  *                 `pull_requests: write`.
- * Both add `metadata: read`, and both are minted for ONE repository.
+ *   - `comment` — keep the one plan-summary comment on a pull request current: `pull_requests: write`
+ *                 and nothing else, so the comment path cannot touch the repository's contents.
+ * Each adds `metadata: read`, and each is minted for ONE repository.
  */
-export type PullRequestLoopAccess = "check" | "propose";
+export type PullRequestLoopAccess = "check" | "propose" | "comment";
 
 /** The permissions each {@link PullRequestLoopAccess} asks for, beside `metadata: read`. */
 const LOOP_PERMISSIONS: Record<PullRequestLoopAccess, Record<string, "read" | "write">> = {
 	check: { contents: "read", checks: "write" },
 	propose: { contents: "write", pull_requests: "write" },
+	comment: { pull_requests: "write" },
 };
 
 /**
