@@ -67,12 +67,15 @@ runs:
     # file — NOT aquasecurity/trivy-action / setup-trivy (those actions keep deleting the sub-version
     # tags their releases pin, breaking the job at action-resolution time), and no longer the
     # contrib/install.sh fetched from trivy's moving `main` branch and piped into `sh`: that ran
-    # whatever was on the branch at the time (#8399). Bump TRIVY_VERSION by hand; the checksum
-    # line is looked up by asset name, so a bump needs no other edit.
+    # whatever was on the branch at the time (#8399). Bump TRIVY_VERSION by hand, and only to a
+    # non-prerelease release published at least 7 days earlier: that soak window is the point of
+    # pinning, because a day-zero release has had no time for a compromise or bad build to surface.
+    # v0.76.2 (2026-11-05) was the newest release past it when pinned; v0.77.0 came out 2026-12-01.
+    # Asset and checksum filenames derive from TRIVY_VERSION, so a bump needs no other edit.
     - name: Setup Trivy
       shell: bash
       env:
-        TRIVY_VERSION: "0.77.0"
+        TRIVY_VERSION: "0.76.2"
       run: |
         set -euo pipefail
         tmp="$(mktemp -d)"
