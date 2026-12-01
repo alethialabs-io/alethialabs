@@ -71,14 +71,18 @@ describe("CreditPackDialog — the card checkout", () => {
 		// A one-time pack has no renewal line.
 		expect(summary).not.toHaveTextContent(/per month/);
 		expect(h.elementOptions?.wallets).toEqual({ applePay: "never", googlePay: "never", link: "never" });
-		expect(screen.getByRole("button", { name: /Pay .*22\.80/ })).toBeEnabled();
+		// Submit is enabled only once the Payment Element reports `ready`.
+		await waitFor(() => expect(screen.getByRole("button", { name: /Pay .*22\.80/ })).toBeEnabled());
 	});
 
 	it("confirms inline with a /checkout/return fallback, and says a decline on the form", async () => {
 		h.confirmPayment.mockResolvedValue({ error: { message: "Your card was declined." } });
 		render(<CreditPackDialog open onOpenChange={() => {}} />);
 		fireEvent.click(await screen.findByRole("button", { name: /5,000 credits/ }));
-		fireEvent.click(await screen.findByRole("button", { name: /Pay .*22\.80/ }));
+		// Submit is enabled only once the Payment Element reports `ready`.
+		const pay = await screen.findByRole("button", { name: /Pay .*22\.80/ });
+		await waitFor(() => expect(pay).toBeEnabled());
+		fireEvent.click(pay);
 
 		await waitFor(() => expect(h.confirmPayment).toHaveBeenCalledTimes(1));
 		const [args] = h.confirmPayment.mock.calls[0] ?? [];
