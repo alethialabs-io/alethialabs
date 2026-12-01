@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { immediateStartRequest } from "@repo/legal/commerce";
 import { unnamedControls } from "../support/accessible-names";
 
 vi.mock("@repo/ui/country-select", () => ({
@@ -166,7 +167,7 @@ describe("BillingAddressForm", () => {
 			postalCode: "10001",
 			country: "US",
 			state: "NY",
-		});
+		}, null);
 	});
 
 	it("requires the name, line 1, city and postal code", async () => {
@@ -176,5 +177,58 @@ describe("BillingAddressForm", () => {
 		await user.click(screen.getByRole("button", { name: /Continue/ }));
 		expect(await screen.findByText(/Enter the address/)).toBeInTheDocument();
 		expect(onSubmit).not.toHaveBeenCalled();
+	});
+
+	// CRD art. 14(3): a consumer asks for the immediate start, and acknowledges its price, with an
+	// UNTICKED box; Continue stays disabled until it is ticked, and the consent rides with the address.
+	it("asks a consumer for the immediate-start box, unticked, and continues only once it is ticked", async () => {
+		const user = userEvent.setup();
+		const onSubmit = vi.fn();
+		render(
+			<BillingAddressForm
+				country="DE"
+				state={null}
+				busy={false}
+				submitLabel="Continue to payment"
+				immediateStart={{ locale: "en", purchase: "periodic" }}
+				onSubmit={onSubmit}
+			/>,
+		);
+		await user.type(screen.getByRole("textbox", { name: /Billing name/ }), "Jane Doe");
+		await user.type(screen.getByRole("textbox", { name: /Address line 1/ }), "Hauptstr. 1");
+		await user.type(screen.getByRole("textbox", { name: /City/ }), "Berlin");
+		await user.type(screen.getByRole("textbox", { name: /Postal code/ }), "10115");
+
+		const box = screen.getByRole("checkbox", { name: immediateStartRequest("en", "periodic") });
+		expect(box).not.toBeChecked();
+		const next = screen.getByRole("button", { name: /Continue to payment/ });
+		expect(next).toBeDisabled();
+
+		await user.click(box);
+		expect(next).toBeEnabled();
+		await user.click(next);
+		expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: "Jane Doe", country: "DE" }), {
+			startNow: true,
+			proportionalChargeAcknowledged: true,
+		});
+	});
+
+	it("asks a consumer billed in Bulgaria in Bulgarian", () => {
+		render(
+			<BillingAddressForm
+				country="BG"
+				state={null}
+				busy={false}
+				submitLabel="Continue to payment"
+				immediateStart={{ locale: "bg-BG", purchase: "periodic" }}
+				onSubmit={vi.fn()}
+			/>,
+		);
+		expect(screen.getByRole("checkbox", { name: immediateStartRequest("bg-BG", "periodic") })).toBeInTheDocument();
+	});
+
+	it("asks an organization nothing", () => {
+		render(<BillingAddressForm country="DE" state={null} busy={false} submitLabel="Continue" onSubmit={vi.fn()} />);
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	});
 });

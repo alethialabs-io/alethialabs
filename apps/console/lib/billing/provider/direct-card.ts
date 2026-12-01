@@ -17,8 +17,10 @@
 // Anything else — unset, blank, "true" for the switch, a number with no switch, a switch with no
 // number, both with Stripe Tax off — refuses.
 //
-// ONE waiver: a Stripe TEST-mode key (`sk_test_…` / `rk_test_…`, read through `stripeSecretKey`, the
-// same accessor the Stripe client is built from). A test-mode account cannot charge a card, so no sale
+// ONE waiver: a Stripe TEST-mode key (`sk_test_…` / `rk_test_…`, judged by `isStripeTestModeKey`, which
+// reads the same accessor the Stripe client is built from, and which the paid-conversion gate's
+// Stripe-direct test waiver, `stripeTestModeSaleOpen`, asks too — one reading of "a key that moves no
+// money"). A test-mode account cannot charge a card, so no sale
 // happens and there is nothing for the NRA rule to cover; the release gate drives the real embedded
 // checkout in test mode and must keep doing so. A live key — or no key, or a key of any other shape —
 // gets no waiver.
@@ -28,7 +30,7 @@
 // checkout.ts and the paid-conversion gate call it before anything else, and a test that mocks one of
 // those seams keeps this check real.
 
-import { stripeSecretKey } from "@/lib/billing/stripe-key";
+import { isStripeTestModeKey } from "@/lib/billing/stripe-key";
 import { stripeTaxEnabled } from "@/lib/billing/stripe-tax-switch";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -74,12 +76,6 @@ export type DirectCardCheckoutStatus =
 	| { readonly enabled: true; readonly basis: "configured"; readonly nraEshopNumber: string }
 	| { readonly enabled: true; readonly basis: "test_mode" }
 	| { readonly enabled: false; readonly reason: DirectCardCheckoutRefusal };
-
-/** Whether the configured Stripe key is a TEST-mode key (secret or restricted). */
-function isStripeTestModeKey(env: Env): boolean {
-	const key = stripeSecretKey(env);
-	return key.startsWith("sk_test_") || key.startsWith("rk_test_");
-}
 
 /**
  * The NRA e-shop number's shape as far as it is known: at most 10 letters, digits or hyphens (`e_shop_n`
