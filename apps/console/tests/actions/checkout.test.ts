@@ -188,6 +188,7 @@ describe("startCheckout — routing", () => {
 		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
 		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0000000");
+		vi.stubEnv("STRIPE_TAX_ENABLED", "true");
 		h.providerForOrg.mockReturnValue("stripe");
 		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		vi.unstubAllEnvs();
@@ -391,7 +392,7 @@ describe("portal and lifecycle", () => {
 			ok: true,
 			data: { ok: true },
 		});
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG);
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, null, "paddle");
 		expect(adapter.changePlan).toHaveBeenCalledWith(
 			{ organizationId: ORG, subscriptionId: "sub_ai", slot: "ai" },
 			{ kind: "ai_tier", tier: "ai_max" },
