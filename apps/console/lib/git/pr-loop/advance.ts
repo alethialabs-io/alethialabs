@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Moving a pull request's check forward when one of the loop's jobs ends (spec git-app-pr-loop.md
-// §4.4, GIT-G5). Called by the job-status route.
+// §4.4, GIT-G5). Called by the job-status route, and — for a job that ends without reaching it (refused
+// at claim, failed by the stale-job sweep, cancelled or expired while queued) — by the failure paths
+// through advanceAfterLoopJobEnded (#8417).
 //
 //   DESIGN_FILE ended
 //     → failed, or no plan posted        → check `failure` ("could not be planned")
@@ -143,7 +145,7 @@ function lineForRow(row: HeadPlanRow, result: DesignFilePlanResult | null): Chec
 		case "running":
 			return { name: row.environmentName, state: "planning" };
 		case "failed":
-			return { name: row.environmentName, state: "failed" };
+			return { name: row.environmentName, state: "failed", failure: row.jobNotStarted ? "not_started" : "failed" };
 		case "succeeded": {
 			const verdict = knownVerdict(row.verdict);
 			return {
@@ -201,7 +203,15 @@ export async function advanceAfterDesignFile(
 	if (!key) return;
 	const live = await liveHead(key.pullRequestId, key.headSha, deps);
 	if (!live) return;
-	const result = status === "SUCCESS" ? readDesignFilePlanResult(job.execution_metadata) : null;
+	if (status !== "SUCCESS") {
+		// The job itself did not succeed: say how it ended, read from its row — a job refused at claim or
+		// cancelled while queued never started (#8417).
+		const row = await deps.designFileJobFor(live.project.projectId, designFileJobKey(key.pullRequestId, key.headSha));
+		const failure = row ? (row.startedAt === null ? "not_started" : "failed") : undefined;
+		await report(live, { outcome: "design_failed", ...(failure ? { failure } : {}) }, deps);
+		return;
+	}
+	const result = readDesignFilePlanResult(job.execution_metadata);
 	if (!result) {
 		await report(live, { outcome: "design_failed" }, deps);
 		return;
@@ -271,4 +281,20 @@ export async function advanceAfterPlan(job: LoopJobFields, deps: AdvanceDeps = d
 	const designJob = await deps.designFileJobFor(live.project.projectId, designFileJobKey(head.pullRequestId, head.headSha));
 	const result = designJob ? readDesignFilePlanResult(designJob.executionMetadata) : null;
 	await refreshCheck(live, result, deps);
+}
+
+/**
+ * Advances the loop after any of its jobs ended without succeeding or with a terminal status — the one
+ * entry the failure paths call (lib/jobs/job-failed.ts, and the sweeps and cancels in job-ended.ts), so
+ * a job that never reached the job-status route still moves its pull request's check (#8417). A
+ * candidate PLAN refreshes the check from its rows; a DESIGN_FILE job completes it. Any other job changes
+ * nothing.
+ */
+export async function advanceAfterLoopJobEnded(
+	job: LoopJobFields,
+	status: TerminalStatus,
+	deps: AdvanceDeps = defaultAdvanceDeps,
+): Promise<void> {
+	if (job.job_type === "PLAN") await advanceAfterPlan(job, deps);
+	else if (job.job_type === "DESIGN_FILE") await advanceAfterDesignFile(job, status, deps);
 }

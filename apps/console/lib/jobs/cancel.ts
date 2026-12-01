@@ -94,5 +94,13 @@ export async function cancelJobAs(
 		await notifyRunnerCancel(flipped.runner_id, jobId).catch(() => {});
 		return { kind: "cancelled", signalled: true };
 	}
+	// No runner held it, so none will post CANCELLED to the job-status route: a pull-request loop job
+	// settles its pull request's check here instead (#8417). Loaded on demand, so a cancel of any
+	// other job does not carry the loop's server actions; a failure never fails the cancel.
+	if (job.job_type === "PLAN" || job.job_type === "DESIGN_FILE") {
+		await import("@/lib/git/pr-loop/job-ended")
+			.then((m) => m.settleLoopJobById(jobId, "CANCELLED"))
+			.catch(() => {});
+	}
 	return { kind: "cancelled", signalled: false };
 }

@@ -345,7 +345,8 @@ export async function PUT(
 			// Move the pull request's check forward when one of the loop's jobs ended: a DESIGN_FILE
 			// job queues the candidate plans, a candidate plan completes the check once every
 			// environment has an answer. Best-effort: a GitHub hiccup must not fail a runner callback.
-			if (job && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+			// A FAILED one was advanced by recordJobFailed above, which the claim-time refusals share (#8417).
+			if (job && (status === "SUCCESS" || status === "CANCELLED")) {
 				if (pullRequestPlan) {
 					await advanceAfterPlan(job).catch((err) => jlog.error("advance pull request check error", { err }));
 				} else if (job.job_type === "DESIGN_FILE") {
