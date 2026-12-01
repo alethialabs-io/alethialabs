@@ -96,7 +96,7 @@ export type OverlayResult =
 	| { ok: false; reason: OverlayRefusal; kinds: string[] };
 
 /** The staged type → kind, or null when the design file has no section for it. */
-function kindOfStagedType(componentType: string): string | null {
+export function kindOfStagedType(componentType: string): string | null {
 	return KIND_OF_STAGED_TYPE.get(componentType) ?? null;
 }
 
@@ -110,7 +110,7 @@ function designFields(payload: Readonly<Record<string, unknown>> | null): Record
 }
 
 /** A staged row's component name: its payload's `name`, or "" when it has none. */
-function stagedName(row: StagedRow): string {
+export function stagedName(row: StagedRow): string {
 	const name = row.payload?.name;
 	return typeof name === "string" ? name : "";
 }
