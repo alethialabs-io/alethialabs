@@ -28,16 +28,21 @@
 //           (which count OUR sales by buyer country) — do not apply and are skipped.
 //   stripe  Alethia is the seller → the direct-sale cells (`marketOpenFor("stripe", …)`), but only
 //           while a LIVE direct sale is configured (`directCardCheckoutConfigured`: the switch, the NRA
-//           e-shop number and Stripe Tax). The cells are a rule, not a list, so without that coupling
-//           every EU consumer's cell would read "open" on a deployment that cannot sell — and the
-//           card-less trial, which passes this gate but no card switch, would start there. A cell in
-//           PAID_MARKETS (the Stripe-era table, still empty) also opens a Stripe sale, as it always did.
+//           e-shop number and Stripe Tax) or the console is a Stripe-direct TEST deployment
+//           (`stripeTestModeSaleOpen`, below). The cells are a rule, not a list, so without that
+//           coupling every EU consumer's cell would read "open" on a deployment that cannot sell — and
+//           the card-less trial, which passes this gate but no card switch, would start there. A cell
+//           in PAID_MARKETS (the Stripe-era table, still empty) also opens a Stripe sale, as it always did.
 //   none    no `BILLING_PROVIDER` → PAID_MARKETS alone, the rule as it stood before providers. No sale
 //           can be taken without a provider, so this only keeps a preview's answer what it was.
 //
-// TWO waivers, each only of the market check and each impossible with a key that moves real money:
-//  - `testModeMarketOpen`: a Stripe TEST-mode key with the release gate's flag (#5412). A live key
-//    refuses whatever the flag says.
+// THREE waivers, each only of the market check and each impossible with a key that moves real money:
+//  - `testModeMarketOpen`: a Stripe TEST secret key with the release gate's flag (#5412). It opens
+//    EVERY cell, closed ones included, and a live key refuses whatever the flag says.
+//  - `stripeTestModeSaleOpen`: a Stripe TEST-mode key on a console whose sales provider is Stripe
+//    (`BILLING_PROVIDER=stripe`). It opens only the direct-sale cells — exactly what the live
+//    configuration will open — so a branch env can walk the real checkout to the card step without
+//    the release gate's flag. No flag, because no cell opens here that a live direct sale would not.
 //  - `paddleSandboxMarketOpen`: a complete Paddle SANDBOX configuration (PADDLE_ENVIRONMENT=sandbox and
 //    a sandbox API key), only for a sale that goes to Paddle. A live Paddle key never passes it.
 
@@ -59,7 +64,7 @@ import { parsePaddleConfig } from "@/lib/billing/paddle/config";
 import { paddleApiKey, paddleKeyEnvironment } from "@/lib/billing/paddle-key";
 import { directCardCheckoutConfigured } from "@/lib/billing/provider/direct-card";
 import { salesProvider } from "@/lib/billing/provider/sales-provider";
-import { stripeSecretKey } from "@/lib/billing/stripe-key";
+import { isStripeTestModeKey, stripeSecretKey } from "@/lib/billing/stripe-key";
 import { crossedThresholds, type SaleAmount } from "@/lib/billing/turnover";
 import { getServiceDb } from "@/lib/db";
 import { legalAcceptance, organizationBilling } from "@/lib/db/schema";
@@ -195,10 +200,14 @@ export const TEST_MODE_MARKET_FLAG = "ALETHIA_BILLING_TEST_MARKET";
  * that cannot open a live sale. BOTH halves are required, and each one closes a different hole:
  *
  *  - the key must be a TEST secret (`sk_test_…`). A test-mode Stripe account cannot charge a card,
- *    so a sale this lets through is not a sale. A live key with the flag set — a copied env, a
+ *    so a sale this lets through is not a sale. Deliberately narrower than `isStripeTestModeKey`
+ *    (which also accepts a restricted `rk_test_…` key): the release gate runs on a secret key, and
+ *    a flag that opens EVERY cell is kept to exactly that (tests/billing/paid-conversion-test-mode.test.ts). A live key with the flag set — a copied env, a
  *    mistaken deploy — still refuses, which is the case the maintainer's ruling names.
  *  - the flag must be exactly "1". A test key alone is every sandbox env and every developer's
- *    `.env`; they keep measuring the product as it ships, refusals included.
+ *    `.env`; they keep measuring the product as it ships, refusals included. (A test key on a console
+ *    that also sets `BILLING_PROVIDER=stripe` opens the direct-sale cells, `stripeTestModeSaleOpen`;
+ *    this flag is what opens every OTHER cell.)
  *
  * Only the MARKET check is waived. Terms acceptance, the payer's declared capacity and the billing
  * country are still asked first, so the gate run walks the same declaration a customer does.
@@ -216,6 +225,37 @@ export const TEST_MODE_MARKET_FLAG = "ALETHIA_BILLING_TEST_MARKET";
 export function testModeMarketOpen(env: Env = process.env): boolean {
 	const key = stripeSecretKey(env);
 	return key.startsWith("sk_test_") && env[TEST_MODE_MARKET_FLAG] === "1";
+}
+
+/**
+ * Whether the Stripe DIRECT-SALE cells are open because this console is a Stripe-direct TEST
+ * deployment — the Stripe counterpart of `paddleSandboxMarketOpen`, so a branch env set up with
+ * `pnpm env:set --profile stripe-test … --set BILLING_PROVIDER=stripe` reaches the card step while no
+ * live direct sale is configured.
+ *
+ * Both halves are read, and either refuses alone:
+ *  - the key must be a Stripe TEST key (`isStripeTestModeKey`: `sk_test_…` or `rk_test_…`, the same
+ *    reading the direct-card switch's `test_mode` basis asks). A test-mode account cannot charge a
+ *    card; a live key never passes, whatever else is set.
+ *  - the console's sales provider must be Stripe (`BILLING_PROVIDER=stripe`, read through
+ *    `salesProvider`). A Stripe test key alone is in every developer's `.env`; the provider is what an
+ *    env sets on purpose when it means to sell through Stripe.
+ *
+ * Unlike `testModeMarketOpen` it opens NO cell outside the direct-sale rule (`marketOpenFor("stripe",
+ * …)`): a consumer outside the EU, say, is refused exactly as the live configuration refuses them, so
+ * the env measures the product as it will ship. It needs no flag for the same reason, and
+ * `scripts/check-billing-test-market-flag.mjs` still guards the flag that opens everything else.
+ */
+export function stripeTestModeSaleOpen(env: Env = process.env): boolean {
+	return isStripeTestModeKey(env) && salesProvider(env) === "stripe";
+}
+
+/**
+ * Whether the Stripe direct-sale cells apply on this console: a live direct sale is configured, or it
+ * is a Stripe-direct test deployment (`stripeTestModeSaleOpen`).
+ */
+function directSaleCellsApply(env: Env): boolean {
+	return directCardCheckoutConfigured(env) || stripeTestModeSaleOpen(env);
 }
 
 /**
@@ -261,7 +301,7 @@ export function marketOpen(
 		case "stripe":
 			return (
 				paidMarketEnabled(country, capacity, vatIdGiven) ||
-				(directCardCheckoutConfigured(env) && marketOpenFor("stripe", country, capacity, vatIdGiven)) ||
+				(directSaleCellsApply(env) && marketOpenFor("stripe", country, capacity, vatIdGiven)) ||
 				testModeMarketOpen(env)
 			);
 		case null:
@@ -285,7 +325,7 @@ export function paidSalesOpen(env: Env = process.env): boolean {
 		case "paddle":
 			return MOR_MARKETS.length > 0 || paddleSandboxMarketOpen(env);
 		case "stripe":
-			return anyPaidMarketOpen() || directCardCheckoutConfigured(env) || testModeMarketOpen(env);
+			return anyPaidMarketOpen() || directSaleCellsApply(env) || testModeMarketOpen(env);
 		case null:
 			return anyPaidMarketOpen() || testModeMarketOpen(env);
 	}

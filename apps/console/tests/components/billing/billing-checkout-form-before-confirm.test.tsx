@@ -226,4 +226,56 @@ describe("BillingCheckoutForm — the order summary", () => {
 		expect(summary).toHaveTextContent("Calculated at payment");
 		expect(screen.getByTestId("checkout-total")).toHaveTextContent("+ VAT");
 	});
+
+	// One seat line, not a "N seats" line beside a "1 member $0 Included" row: the owner is one of the
+	// seats the invoice bills, and only viewers are free.
+	it("states a multi-seat plan as ONE seat line, with no free member row", () => {
+		render(
+			<BillingCheckoutForm
+				quote={{
+					net: { minor: 11600, currency: "eur" },
+					tax: { minor: 2320, currency: "eur" },
+					total: { minor: 13920, currency: "eur" },
+					renews: "month",
+				}}
+				meta={{ name: "Pro" }}
+				unitAmount={{ minor: 2900, currency: "eur" }}
+				currency="eur"
+				submitLabel="Upgrade"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		const summary = screen.getByTestId("checkout-order-summary");
+		expect(summary).toHaveTextContent(/4 seats × .*29\.00 per month/);
+		expect(summary).not.toHaveTextContent(/1 member/);
+		expect(summary).not.toHaveTextContent(/Included/);
+		expect(summary).toHaveTextContent("Viewers are free.");
+	});
+
+	it("names a single seat as one seat, and a flat plan as no seats at all", () => {
+		const { unmount } = render(
+			<BillingCheckoutForm
+				quote={null}
+				meta={{ name: "Pro", priceMonthly: { usd: 2900, eur: 2900 } }}
+				currency="eur"
+				submitLabel="Upgrade"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		expect(screen.getByTestId("checkout-order-summary")).toHaveTextContent(/1 seat × .*29\.00 per month/);
+		unmount();
+		render(
+			<BillingCheckoutForm
+				quote={null}
+				meta={{ name: "AI Plus", priceMonthly: { usd: 2000, eur: 2000 } }}
+				currency="eur"
+				perSeat={false}
+				submitLabel="Subscribe"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		const flat = screen.getByTestId("checkout-order-summary");
+		expect(flat).not.toHaveTextContent(/seat/);
+		expect(flat).toHaveTextContent("per month");
+	});
 });

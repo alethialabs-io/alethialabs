@@ -70,8 +70,14 @@ import {
 	preparePaidOrder,
 	recordPaidOrder,
 	requireCustomerBillingAddress,
+	requireOrderPerformance,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
+import {
+	type ImmediateStartConsent,
+	type OrderPerformance,
+	orderPerformanceFor,
+} from "@/lib/billing/immediate-start";
 import type { SaleAmount } from "@/lib/billing/turnover";
 import type { PendingOrgSetupBilling } from "@/types/jsonb.types";
 import { formatDate, type Money, money } from "@repo/format";
@@ -1320,7 +1326,7 @@ function firstInvoiceCharge(
  */
 export async function createCheckoutSession(
 	plan: PaidPlan,
-	opts?: { billingAddress?: OrderBillingAddressInput },
+	opts?: { billingAddress?: OrderBillingAddressInput; immediateStart?: ImmediateStartConsent },
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
@@ -1344,7 +1350,7 @@ export async function createCheckoutSession(
 	// `incomplete`, and Checkout has no sweep, so a Checkout after an unpaid intent still opens a session
 	// beside it (ADR 0004 C21, owned by O6).
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
-		startCheckoutSession(actor, plan, lease, opts?.billingAddress),
+		startCheckoutSession(actor, plan, lease, opts?.billingAddress, opts?.immediateStart),
 	);
 	if (!run.ran) throw new Error(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
@@ -1374,6 +1380,7 @@ async function startCheckoutSession(
 	plan: PaidPlan,
 	lease: PurchaseLease,
 	billingAddress?: OrderBillingAddressInput,
+	immediateStart?: ImmediateStartConsent,
 ): Promise<{ url: string }> {
 	const cfg = getStripeConfig();
 	// §4.4 rule 1: `ensureCustomer` may create the org's customer, a Stripe write.
@@ -1392,6 +1399,8 @@ async function startCheckoutSession(
 		billingAddress,
 		stripe: getStripe(),
 	});
+	// A consumer's immediate-start request and acknowledgement, before the session exists (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, immediateStart);
 	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
 	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
 	const tax = checkoutTaxParams(order.billingCountry);
@@ -1450,7 +1459,7 @@ async function startCheckoutSession(
 			periodDays: 30,
 			renewsAutomatically: true,
 			stripeSubscriptionId: typeof session.subscription === "string" ? session.subscription : null,
-		});
+		}, performance);
 	} catch (err) {
 		await closeOutCheckoutSession(session.id, actor.orgId);
 		throw err;
@@ -1494,6 +1503,14 @@ async function closeOutCheckoutSession(sessionId: string, orgId: string): Promis
 	});
 }
 
+/** What the org-plan and AI intents take from the browser, besides the plan. */
+interface IntentOpts {
+	billingEmail?: string;
+	currency?: SupportedCurrency;
+	billingAddress?: OrderBillingAddressInput;
+	immediateStart?: ImmediateStartConsent;
+}
+
 /** A subscription awaiting its first payment, for the embedded Payment Element. */
 export interface SubscriptionIntent {
 	clientSecret: string;
@@ -1525,6 +1542,11 @@ export async function createSubscriptionIntent(
 		 * is used, and a customer with none is refused.
 		 */
 		billingAddress?: OrderBillingAddressInput;
+		/**
+		 * A consumer's immediate-start request and acknowledgement (lib/billing/immediate-start.ts),
+		 * required of a consumer: without it the intent is refused before the mint.
+		 */
+		immediateStart?: ImmediateStartConsent;
 	},
 ): Promise<SubscriptionIntent | { error: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
@@ -1562,9 +1584,7 @@ export async function createSubscriptionIntent(
 async function startOrgSubscription(
 	actor: { orgId: string; userId: string },
 	plan: PaidPlan,
-	opts:
-		| { billingEmail?: string; currency?: SupportedCurrency; billingAddress?: OrderBillingAddressInput }
-		| undefined,
+	opts: IntentOpts | undefined,
 	lease: PurchaseLease,
 ): Promise<SubscriptionIntent | { error: string }> {
 	const fence = fenceFor(lease);
@@ -1600,6 +1620,8 @@ async function startOrgSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
+	// A consumer's immediate-start request and acknowledgement, before the mint (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
 	const taxParam = subscriptionTaxParams();
 	// Pro is per-seat: seed the quantity from the org's current billable members so an
 	// org that already has a team is billed for them at subscribe time. Enterprise is flat.
@@ -1661,7 +1683,7 @@ async function startOrgSubscription(
 			periodDays: 30,
 			renewsAutomatically: true,
 			stripeSubscriptionId: sub.id,
-		});
+		}, performance);
 	} catch (err) {
 		await closeOutMintedSubscription(sub, mintedOn);
 		throw err;
@@ -1684,6 +1706,8 @@ export async function createAiSubscriptionIntent(
 		currency?: SupportedCurrency;
 		/** As `createSubscriptionIntent`'s: written to the customer before the mint (#7324). */
 		billingAddress?: OrderBillingAddressInput;
+		/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
+		immediateStart?: ImmediateStartConsent;
 	},
 ): Promise<SubscriptionIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
@@ -1721,9 +1745,7 @@ export async function createAiSubscriptionIntent(
 async function startAiSubscription(
 	actor: { orgId: string; userId: string },
 	tier: PaidAiTier,
-	opts:
-		| { billingEmail?: string; currency?: SupportedCurrency; billingAddress?: OrderBillingAddressInput }
-		| undefined,
+	opts: IntentOpts | undefined,
 ): Promise<SubscriptionIntent> {
 	const customerId = await ensureCustomer(
 		actor.orgId,
@@ -1738,6 +1760,8 @@ async function startAiSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
+	// A consumer's immediate-start request and acknowledgement, before the mint (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
 	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): an explicit
 	// selection wins, else the request's geo; an EU consumer is pinned to EUR (`pinnedSaleCurrency`).
@@ -1771,7 +1795,7 @@ async function startAiSubscription(
 		periodDays: 30,
 		renewsAutomatically: true,
 		stripeSubscriptionId: sub.id,
-	}, () => getStripe().subscriptions.cancel(sub.id));
+	}, performance, () => getStripe().subscriptions.cancel(sub.id));
 	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
 }
 
@@ -1783,10 +1807,11 @@ async function startAiSubscription(
 async function recordOrderOrCancel(
 	order: PreparedOrder,
 	charge: PaidOrderCharge,
+	performance: OrderPerformance,
 	undo: () => Promise<unknown>,
 ): Promise<void> {
 	try {
-		await recordPaidOrder(order, charge);
+		await recordPaidOrder(order, charge, performance);
 	} catch (err) {
 		try {
 			await undo();
@@ -2118,6 +2143,13 @@ interface NewOrgSubscriptionOpts {
 	 * customer's existing complete address is used; with neither, the purchase is refused before the mint.
 	 */
 	billingAddress?: OrderBillingAddressInput;
+	/**
+	 * A consumer's immediate-start request and acknowledgement (lib/billing/immediate-start.ts). Required
+	 * of a declared consumer: without it nothing is minted. There is no order row to put it on yet (the
+	 * org does not exist, #7324), so it is stamped on the subscription's metadata as the evidence. Nothing
+	 * reads it back yet: the order this purchase lacks belongs at the link, which is #7324's to add.
+	 */
+	immediateStart?: ImmediateStartConsent;
 }
 
 /**
@@ -2186,6 +2218,9 @@ export async function createNewOrgSubscriptionIntent(
 		provider: "stripe",
 	};
 	await assertPaidConversionAllowed(newOrgContext);
+	// A consumer's immediate-start request and acknowledgement, before any Stripe write (immediate-start.ts).
+	const consent = orderPerformanceFor(opts.payer?.capacity, opts.immediateStart);
+	if (!consent.ok) return { kind: "refused", message: consent.message };
 	// NO ORDER RECORD HERE, and that is a known gap rather than an oversight (#7324): `commerce_order`
 	// names an organization, and this purchase mints before the organization exists. Its order belongs
 	// at the link (`linkSubscriptionToNewOrg`), once the declaration — attestation and VAT facts included
@@ -2194,7 +2229,7 @@ export async function createNewOrgSubscriptionIntent(
 	// One create-a-team purchase per user at a time (#5489): two tabs that each read "nothing in flight"
 	// before either minted would otherwise each mint a payable subscription.
 	const leased = await withUserPurchaseLease(actor.userId, (lease) =>
-		startNewOrgSubscription(actor, plan, opts, lease),
+		startNewOrgSubscription(actor, plan, opts, lease, consent.performance),
 	);
 	if (leased.ran) return leased.value;
 	return { kind: "refused", message: leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS };
@@ -2702,6 +2737,7 @@ async function startNewOrgSubscription(
 	plan: PaidPlan,
 	opts: NewOrgSubscriptionOpts,
 	lease: PurchaseLease,
+	performance: OrderPerformance,
 ): Promise<NewOrgSubscriptionStart> {
 	const fence = fenceFor(lease);
 	// The Stripe customers of the caller's own unfinished setup records (server-written, keyed on the
@@ -2895,7 +2931,7 @@ async function startNewOrgSubscription(
 			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
 			payment_settings: cardOnlySubscriptionPaymentSettings(),
 			expand: ["latest_invoice.confirmation_secret"],
-			metadata: { created_by: actor.userId },
+			metadata: { created_by: actor.userId, ...immediateStartMetadata(performance) },
 			...taxParam,
 		},
 		{ idempotencyKey: `mint-${lease.key}-${lease.holder}` },
@@ -2950,6 +2986,19 @@ async function startNewOrgSubscription(
 		currency,
 		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
+	};
+}
+
+/**
+ * A consumer's immediate-start request and acknowledgement as subscription metadata, for the
+ * create-a-team mint, which has no order row to record them on yet (#7324): the evidence stays on the
+ * subscription the consumer pays. Empty for an organization.
+ */
+function immediateStartMetadata(performance: OrderPerformance): Record<string, string> {
+	if (performance.performanceStart !== "immediate" || !performance.proportionalChargeAcknowledgedAt) return {};
+	return {
+		performance_start: performance.performanceStart,
+		proportional_charge_acknowledged_at: performance.proportionalChargeAcknowledgedAt.toISOString(),
 	};
 }
 
@@ -3825,6 +3874,10 @@ export interface CreditPackIntent {
  */
 export async function createCreditPackIntent(
 	packId: string,
+	opts?: {
+		/** A consumer's immediate-start request and acknowledgement — required of a consumer, before the invoice. */
+		immediateStart?: ImmediateStartConsent;
+	},
 ): Promise<CreditPackIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
@@ -3852,6 +3905,8 @@ export async function createCreditPackIntent(
 		customerId,
 		stripe,
 	});
+	// A consumer's immediate-start request and acknowledgement, before the invoice exists (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
 	// Metadata identifies the purchase on the invoice.payment_succeeded event.
 	const metadata = {
 		organization_id: actor.orgId,
@@ -3906,6 +3961,7 @@ export async function createCreditPackIntent(
 			periodDays: 0,
 			renewsAutomatically: false,
 		},
+		performance,
 		() => stripe.invoices.voidInvoice(invoiceId),
 	);
 	return { clientSecret, invoiceId, quote: quoteFromInvoice(invoice, null) };

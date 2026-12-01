@@ -43,6 +43,7 @@ import type { PaidAiTier } from "@/lib/billing/config";
 import { assertOrgPaidConversionAllowed, PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { getPaddleConfig } from "@/lib/billing/paddle/config";
 import { PaddleTrialUpgradeRefused } from "@/lib/billing/paddle/subscriptions";
+import { NO_CONSUMER_PERFORMANCE } from "@/lib/billing/immediate-start";
 import {
 	attachPaddleTransaction,
 	cancelUnopenedOrder,
@@ -387,7 +388,9 @@ async function startPaddleCheckout(
 		periodDays: purchase.periodDays,
 		renewsAutomatically: purchase.renewsAutomatically,
 		provider: "paddle",
-	});
+		// Paddle, the merchant of record, is the seller a consumer withdraws from on this rail (a stopped
+		// rail since 2026-12-01); the record states no immediate-start facts here, as it never did.
+	}, NO_CONSUMER_PERFORMANCE);
 
 	let start: Awaited<ReturnType<BillingProvider["startPurchase"]>>;
 	try {

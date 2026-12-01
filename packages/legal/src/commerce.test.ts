@@ -9,16 +9,19 @@ import {
 	CONSUMER_PAYMENT_OBLIGATION_LABEL,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL_BG,
 	EU_MEMBER_STATES,
+	IMMEDIATE_START_REQUEST,
 	PAID_MARKETS,
 	type PaidMarketCell,
 	SELLER_COUNTRY,
 	VAT_ID_STATUSES,
 	anyPaidMarketOpen,
 	WITHDRAWAL_BASIS,
+	WITHDRAWAL_PERIOD_DAYS,
 	complimentaryGrantEligible,
 	consumerLocaleFor,
 	directSaleCell,
 	directSaleMarketOpen,
+	immediateStartRequest,
 	marketOpenFor,
 	PAYER_CAPACITIES,
 	SELLER_FOR_PROVIDER,
@@ -336,6 +339,24 @@ describe("contract formation", () => {
 		expect(CONSUMER_PAYMENT_OBLIGATION_LABEL_BG.toLowerCase()).toContain("задължение за плащане");
 		expect(orderButtonLabel("organization", "bg-BG")).not.toBe(CONSUMER_PAYMENT_OBLIGATION_LABEL_BG);
 		expect(orderButtonLabel("consumer", "en")).toBe(CONSUMER_PAYMENT_OBLIGATION_LABEL);
+	});
+
+	// CRD art. 14(3): both halves — the express request AND the acknowledgement of the proportional
+	// charge — in one sentence the checkbox carries, in both languages and for both purchase kinds.
+	it("words the immediate-start request with both halves, in both languages", () => {
+		for (const locale of ["en", "bg-BG"] as const) {
+			for (const purchase of ["periodic", "oneTime"] as const) {
+				const text = immediateStartRequest(locale, purchase);
+				expect(text).toBe(IMMEDIATE_START_REQUEST[locale][purchase]);
+				expect(text).toContain(String(WITHDRAWAL_PERIOD_DAYS));
+			}
+		}
+		expect(immediateStartRequest("en", "periodic")).toMatch(/start straight away/);
+		expect(immediateStartRequest("en", "periodic")).toMatch(/pay for the part I actually used/);
+		expect(immediateStartRequest("en", "periodic")).toMatch(/day by day/);
+		expect(immediateStartRequest("en", "oneTime")).not.toMatch(/day by day/);
+		expect(immediateStartRequest("bg-BG", "periodic")).toMatch(/започне веднага/);
+		expect(immediateStartRequest("bg-BG", "oneTime")).not.toMatch(/ден по ден/);
 	});
 });
 
