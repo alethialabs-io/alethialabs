@@ -47,27 +47,26 @@ describe("with Stripe Tax on", () => {
 			});
 		});
 
-		it(`${cell}: a credit-pack line is ${eu ? "VAT-inclusive" : "tax-exclusive"}`, () => {
-			expect(creditPackLineTaxParams(country)).toEqual({ tax_behavior: eu ? "inclusive" : "exclusive" });
-		});
 	}
+
+	it("a credit-pack line is tax-exclusive for every buyer", () => {
+		expect(creditPackLineTaxParams()).toEqual({ tax_behavior: "exclusive" });
+	});
 
 	it("subscriptions and one-off invoices carry automatic tax", () => {
 		expect(subscriptionTaxParams()).toEqual({ automatic_tax: { enabled: true } });
 		expect(invoiceTaxParams()).toEqual({ automatic_tax: { enabled: true } });
 	});
 
-	it("an undeclared or malformed country fails closed: no tax-ID field, and an EU buyer's inclusive line is not assumed", () => {
+	it("an undeclared or malformed country fails closed: no tax-ID field", () => {
 		for (const country of [null, undefined, "", "  ", "Germany", "E"]) {
 			expect(checkoutTaxParams(country).tax_id_collection).toEqual({ enabled: false });
-			expect(creditPackLineTaxParams(country)).toEqual({ tax_behavior: "exclusive" });
 		}
 	});
 
 	it("reads the country case- and space-insensitively", () => {
 		expect(checkoutMayCollectTaxId(" us ")).toBe(true);
 		expect(checkoutMayCollectTaxId("de")).toBe(false);
-		expect(creditPackLineTaxParams(" bg ")).toEqual({ tax_behavior: "inclusive" });
 	});
 });
 
@@ -79,8 +78,8 @@ describe("with Stripe Tax off", () => {
 	it("sends nothing tax-related, for any buyer", () => {
 		for (const { country } of CELLS) {
 			expect(checkoutTaxParams(country)).toEqual({});
-			expect(creditPackLineTaxParams(country)).toEqual({});
 		}
+		expect(creditPackLineTaxParams()).toEqual({});
 		expect(subscriptionTaxParams()).toEqual({});
 		expect(invoiceTaxParams()).toEqual({});
 	});
@@ -92,7 +91,7 @@ describe("with Stripe Tax off", () => {
 });
 
 describe("TAX_BEHAVIOR_BY_CURRENCY", () => {
-	it("is EUR inclusive (EU consumers see their total) and USD exclusive", () => {
-		expect(TAX_BEHAVIOR_BY_CURRENCY).toEqual({ usd: "exclusive", eur: "inclusive" });
+	it("is exclusive in every currency (founder ruling 2026-12-01: list prices exclude VAT)", () => {
+		expect(TAX_BEHAVIOR_BY_CURRENCY).toEqual({ usd: "exclusive", eur: "exclusive" });
 	});
 });

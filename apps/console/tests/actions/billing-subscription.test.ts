@@ -2777,7 +2777,7 @@ describe("createCreditPackIntent", () => {
 		});
 	});
 
-	it("with Stripe Tax on: automatic tax on the invoice, the line VAT-inclusive for an EU buyer and exclusive otherwise", async () => {
+	it("with Stripe Tax on: automatic tax on the invoice, the line tax-exclusive for every buyer", async () => {
 		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
 		orgBilling.mockResolvedValue({
 			stripeCustomerId: "cus_1",
@@ -2803,7 +2803,7 @@ describe("createCreditPackIntent", () => {
 		});
 		await createCreditPackIntent("m");
 		expect(stripe.invoices.create.mock.calls[1][0]).toMatchObject({ automatic_tax: { enabled: true } });
-		expect(stripe.invoiceItems.create.mock.calls[1][0]).toMatchObject({ tax_behavior: "inclusive" });
+		expect(stripe.invoiceItems.create.mock.calls[1][0]).toMatchObject({ tax_behavior: "exclusive" });
 	});
 
 	it("rejects an unknown pack id", async () => {

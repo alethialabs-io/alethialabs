@@ -30,6 +30,7 @@
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 import type Stripe from "stripe";
 import { isStripeTaxEnabled } from "@/lib/billing/config";
+import { TAX_BEHAVIOR_BY_CURRENCY } from "@/lib/billing/stripe-tax-behavior";
 
 /** True for a two-letter country code in the EU, after trimming and upper-casing. */
 function isEuCountry(country: string | null | undefined): boolean {
@@ -91,14 +92,13 @@ export function invoiceTaxParams(): Pick<Stripe.InvoiceCreateParams, "automatic_
 }
 
 /**
- * The tax behaviour of a credit pack's invoice line for a buyer declared in `billingCountry`, or
- * nothing while Stripe Tax is off. A pack is an ad-hoc USD amount, not a catalog price, so the rule of
- * TAX_BEHAVIOR_BY_CURRENCY (lib/billing/stripe-tax-behavior.ts) is applied by BUYER instead: an EU buyer's amount includes the VAT (the
- * consumer pays the shown amount), anyone else's excludes it (and is untaxed).
+ * The tax behaviour of a credit pack's invoice line, or nothing while Stripe Tax is off. A pack is an
+ * ad-hoc USD amount, not a catalog price, but it follows the same rule as TAX_BEHAVIOR_BY_CURRENCY
+ * (lib/billing/stripe-tax-behavior.ts): the amount EXCLUDES tax for every buyer. An EU consumer pays
+ * the pack amount plus VAT; an EU business under reverse charge and a non-EU business pay the pack
+ * amount. The behaviour therefore does not depend on the buyer.
  */
-export function creditPackLineTaxParams(
-	billingCountry: string | null | undefined,
-): Pick<Stripe.InvoiceItemCreateParams, "tax_behavior"> {
+export function creditPackLineTaxParams(): Pick<Stripe.InvoiceItemCreateParams, "tax_behavior"> {
 	if (!isStripeTaxEnabled()) return {};
-	return { tax_behavior: isEuCountry(billingCountry) ? "inclusive" : "exclusive" };
+	return { tax_behavior: TAX_BEHAVIOR_BY_CURRENCY.usd };
 }

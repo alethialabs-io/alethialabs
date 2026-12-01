@@ -4,7 +4,7 @@
 
 // scripts/stripe-setup.ts as a plan/apply tool (EA-6, #7322), against an in-memory Stripe account
 // (tests/scripts/stripe-fake.ts). Pinned: `--plan` writes nothing; `--apply` converges and a second
-// apply writes nothing; prices are the catalog's amounts, USD exclusive and EUR inclusive of tax; every
+// apply writes nothing; prices are the catalog's amounts, exclusive of tax in every currency; every
 // product carries the SaaS tax code; Stripe Tax is active with one BG small-seller registration and the
 // account tax ID BG208913663, whose invoice-default flag is a by-hand step; a drifted price is
 // replaced, never edited; the portal allows no tax-ID or address edit and carries the headline and legal links; the default payment method
@@ -175,7 +175,7 @@ describe("--plan", () => {
 });
 
 describe("--apply", () => {
-	it("creates the catalog at the plan-catalog amounts, USD exclusive and EUR inclusive of tax, with the SaaS tax code", async () => {
+	it("creates the catalog at the plan-catalog amounts, exclusive of tax in USD and EUR, with the SaaS tax code", async () => {
 		const acct = emptyAccount();
 		expect(await run(acct, ["--apply"])).toBe(0);
 
@@ -191,7 +191,7 @@ describe("--apply", () => {
 			expect(p).toMatchObject({
 				unit_amount: usd,
 				tax_behavior: "exclusive",
-				currency_options: { eur: { unit_amount: eur, tax_behavior: "inclusive" } },
+				currency_options: { eur: { unit_amount: eur, tax_behavior: "exclusive" } },
 				recurring: { interval: "month", usage_type: "licensed" },
 			});
 		};
@@ -200,7 +200,7 @@ describe("--apply", () => {
 		expectFlat("alethia_ai_max_monthly", aiPlanUnitAmountCents("ai_max"), aiPlanUnitAmountCents("ai_max", "eur"));
 		expect(byKey.get("alethia_runner_minutes_pro")).toMatchObject({
 			tax_behavior: "exclusive",
-			currency_options: { eur: { tax_behavior: "inclusive" } },
+			currency_options: { eur: { tax_behavior: "exclusive" } },
 			billing_scheme: "tiered",
 			recurring: { usage_type: "metered", meter: acct.meters[0]?.id },
 			tiers: [
@@ -209,7 +209,7 @@ describe("--apply", () => {
 			],
 		});
 
-		expect(acct.tax.defaults).toEqual({ tax_code: SAAS_TAX_CODE, tax_behavior: "inferred_by_currency" });
+		expect(acct.tax.defaults).toEqual({ tax_code: SAAS_TAX_CODE, tax_behavior: "exclusive" });
 		expect(acct.tax.head_office?.address).toEqual(HEAD_OFFICE);
 		const portal = acct.portals[0]?.features;
 		expect(portal?.customer_update.allowed_updates).toEqual(["email"]);
@@ -486,17 +486,17 @@ describe("Stripe Tax: registration, account tax ID, status", () => {
 		expect(plan.manual).toEqual([expect.stringContaining("could not be read from the account")]);
 	});
 
-	it("replaces a price whose EUR option is still exclusive (the pre-Stripe-direct catalog)", async () => {
+	it("replaces a price whose EUR option is still inclusive (the catalog before the 2026-12-01 ruling)", async () => {
 		const acct = emptyAccount();
 		await run(acct, ["--apply"]);
 		const old = acct.prices.find((p) => p.lookup_key === "alethia_ai_max_monthly");
 		const eur = old?.currency_options?.eur;
 		if (!old || !eur) throw new Error("no ai max EUR option");
-		eur.tax_behavior = "exclusive";
+		eur.tax_behavior = "inclusive";
 		lines = [];
 		expect(await run(acct, ["--plan"])).toBe(0);
 		expect(lines.join("\n")).toContain(
-			`± price alethia_ai_max_monthly: replace ${old.id} (EUR tax_behavior "exclusive" → inclusive)`,
+			`± price alethia_ai_max_monthly: replace ${old.id} (EUR tax_behavior "inclusive" → exclusive)`,
 		);
 	});
 });
