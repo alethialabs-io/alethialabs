@@ -51,7 +51,6 @@ import { RadioCardGroup } from "@/components/design-project/canvas/inspector/rad
 import { useConnectedProviders } from "@/components/design-project/connectors-context";
 import { nodeOfKind } from "@/components/design-project/canvas/graph/types";
 import { attachByoChartAction } from "@/app/server/actions/byo-charts";
-import type { FieldErrors } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { useDesignNodes } from "@/lib/canvas/store/use-board";
 import {
@@ -187,16 +186,6 @@ function defaultNameFromRepo(repoUrl: string): string {
 	return tail || "chart";
 }
 
-/** A server's field refusals, keyed by the wizard field that shows each one. */
-function toWizardFieldErrors(fields: FieldErrors, source: ChartSource): FieldErrors {
-	const mapped: FieldErrors = {};
-	for (const [key, messages] of Object.entries(fields)) {
-		const field = wizardFieldOf(key, source);
-		mapped[field] = [...(mapped[field] ?? []), ...(messages ?? [])];
-	}
-	return mapped;
-}
-
 /** The "attach a Helm chart" dialog: open while the URL names it, its wizard mounted only while open. */
 export function ByoChartDialog({
 	open,
@@ -278,8 +267,8 @@ function ByoChartWizard({
 	// and their described workloads re-read when it settles.
 	const attach = useActionMutation(attachByoChartAction, {
 		invalidates: [orpc.canvas.byoCharts.key(), orpc.canvas.chartWorkloads.key()],
-		onValidationError: (fields) =>
-			wizard.applyFieldErrors(toWizardFieldErrors(fields, wizard.form.getValues("source"))),
+		// The rename depends on the source chosen, read when the refusal lands.
+		form: { target: wizard, keys: (key) => wizardFieldOf(key, wizard.form.getValues("source")) },
 		onRefusal: (error) => wizard.applyFieldErrors({ [FORM_LEVEL_KEY]: [error.message] }),
 		successMessage: (data) => `Chart "${data.id}" attached — deploys on the next sync.`,
 		onSuccess: (data) => {

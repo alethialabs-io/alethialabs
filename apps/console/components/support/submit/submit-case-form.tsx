@@ -149,7 +149,7 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
 	});
 
 	const submit = useSubmitCase(orgSlug, {
-		onValidationError: wizard.applyFieldErrors,
+		form: { target: wizard },
 		onSuccess: () => {
 			const category = wizard.form.getValues("category");
 			if (category) track("support_case_opened", { category });

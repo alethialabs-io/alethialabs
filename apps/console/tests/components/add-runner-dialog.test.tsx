@@ -30,7 +30,7 @@ const acc = vi.hoisted(() => {
 
 const reg = vi.hoisted(() => ({
 	mutateAsync: vi.fn(),
-	onValidationError: undefined as undefined | ((fields: Record<string, string[] | undefined>) => void),
+	onFieldErrors: undefined as undefined | ((fields: Record<string, string[] | undefined>) => void),
 	refresh: vi.fn(),
 	runners: [] as { id: string; name: string; status: string; is_default: boolean; operator: string }[],
 }));
@@ -41,8 +41,8 @@ vi.mock("@/lib/query/use-runners-query", () => ({
 		acc.openArgs.push(open);
 		return { ...acc.state, refetch: acc.refetch };
 	},
-	useRegisterRunner: (onValidationError: (fields: Record<string, string[] | undefined>) => void) => {
-		reg.onValidationError = onValidationError;
+	useRegisterRunner: (onFieldErrors: (fields: Record<string, string[] | undefined>) => void) => {
+		reg.onFieldErrors = onFieldErrors;
 		return { mutateAsync: reg.mutateAsync, isPending: false };
 	},
 }));
@@ -120,7 +120,7 @@ describe("AddRunnerDialog — register path (#6123: useActionMutation)", () => {
 
 	it("a server-side validation refusal lands on the name field, and the form stays", async () => {
 		reg.mutateAsync.mockImplementationOnce(async () => {
-			reg.onValidationError?.({ name: ["That name is taken"] });
+			reg.onFieldErrors?.({ name: ["That name is taken"] });
 			throw new Error("refused");
 		});
 		const user = userEvent.setup();

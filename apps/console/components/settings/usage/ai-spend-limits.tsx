@@ -29,10 +29,8 @@ import {
 	toDollars,
 } from "./spend-limits";
 
-/** Whether a server field name is one of this form's (a narrowing, not a cast). */
-function isServerField(key: string): key is keyof typeof SERVER_TO_FORM_FIELD {
-	return key in SERVER_TO_FORM_FIELD;
-}
+/** The form's inputs, the paths a server message may land under; the rest go to the root error. */
+const FORM_FIELDS = ["orgWeeklyCap", "perUserWeeklyCap"] as const;
 
 /**
  * The two spend-limit fields + a Save. Seeds from the current caps; a blank field clears the
@@ -61,14 +59,7 @@ export function AiSpendLimits({
 		// the same budgets (#6118) — `usage.ai` is the read both render from.
 		invalidates: [orpc.usage.ai.key()],
 		successMessage: "Spend limits saved.",
-		onValidationError: (fields) => {
-			for (const [key, messages] of Object.entries(fields)) {
-				const message = messages?.[0];
-				if (!message) continue;
-				if (isServerField(key)) form.setError(SERVER_TO_FORM_FIELD[key], { message });
-				else form.setError("root", { message });
-			}
-		},
+		form: { instance: form, fields: FORM_FIELDS, keys: SERVER_TO_FORM_FIELD },
 	});
 
 	const onSubmit = form.handleSubmit((values) =>
@@ -112,9 +103,9 @@ export function AiSpendLimits({
 					{save.isPending ? "Saving…" : "Save limits"}
 				</Button>
 			</div>
-			{errors.root?.message ? (
+			{errors.root?.server?.message ? (
 				<p role="alert" className="mt-2 text-ui-xs text-destructive">
-					{errors.root.message}
+					{errors.root.server.message}
 				</p>
 			) : null}
 		</form>

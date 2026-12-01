@@ -203,13 +203,17 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 	 * Ends a failed validation visibly: errors on their fields, then the first failing step with
 	 * its field focused, or `formError` when no field owns the failure.
 	 */
-	function showFailure(located: readonly LocatedMessage<V>[], unowned: readonly string[]): void {
+	function showFailure(
+		located: readonly LocatedMessage<V>[],
+		unowned: readonly string[],
+		fallback: string = UNPLACED_FAILURE_MESSAGE,
+	): void {
 		for (const entry of located) {
 			form.setError(entry.field, { type: "validate", message: entry.message });
 		}
 		const first = located[0];
 		const message =
-			unowned.length > 0 ? unowned.join(" ") : first === undefined ? UNPLACED_FAILURE_MESSAGE : null;
+			unowned.length > 0 ? unowned.join(" ") : first === undefined ? fallback : null;
 		if (first !== undefined) pendingFocus.current = { stepId: first.stepId, field: first.field };
 		setState((previous) => ({
 			...previous,
@@ -402,10 +406,10 @@ export function useWizardEngine<V extends FieldValues, TOut>(
 		return Promise.resolve();
 	}
 
-	/** Places a server's field errors on their steps. */
-	function applyFieldErrors(fields: FieldErrors): void {
+	/** Places a server's field errors on their steps; `summary` stands in when none names a field. */
+	function applyFieldErrors(fields: FieldErrors, summary?: string): void {
 		const sorted = locateFieldErrors(visibleSteps(definition.steps, form.getValues()), fields);
-		showFailure(sorted.fields, sorted.unowned);
+		showFailure(sorted.fields, sorted.unowned, summary);
 	}
 
 	/** Ends the wizard after a successful submit: no draft, no params of its own left in the URL. */
