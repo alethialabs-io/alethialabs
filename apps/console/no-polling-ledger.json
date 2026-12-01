@@ -84,10 +84,6 @@
 			"count": 1,
 			"lifts": "#7005"
 		},
-		"components/org/pending-paid-setup.ts :: setInterval": {
-			"count": 1,
-			"lifts": "#7004"
-		},
 		"lib/stores/elench-drafts/store.ts :: setInterval": {
 			"count": 1,
 			"lifts": "#7006"

@@ -78,6 +78,7 @@ import { and, eq, isNull, ne, or, type SQL } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { paymentHolds } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
+import { emitSetupBillingHint } from "@/lib/realtime/setup-hint";
 
 /** Options controlling side effects of a dispatch. */
 export interface HandleEventOptions {
@@ -91,6 +92,11 @@ export interface HandleEventOptions {
 	suppressPaymentRetry?: boolean;
 	/** The payment-hold reads and hint write; the live store unless a test injects one. */
 	holds?: WebhookHoldPort;
+	/**
+	 * Announces a handled event's subscription to its create-a-team payer (#7004); the live
+	 * `emitSetupBillingHint` unless a test injects one.
+	 */
+	setupHint?: (subscriptionId: string) => void;
 }
 
 /** What a dispatch did that its caller acts on after responding. */
@@ -232,6 +238,31 @@ function paymentMethodIdOf(invoice: Stripe.Invoice): string | null {
 	const ref = invoice.default_payment_method;
 	if (!ref) return null;
 	return typeof ref === "string" ? ref : ref.id;
+}
+
+/**
+ * The id of the subscription a handled event is about, or null: the subscription itself, the one a
+ * subscription invoice belongs to, or the one a checkout session started. A credit-pack invoice and a
+ * refund name none.
+ */
+export function subscriptionIdOfEvent(event: Stripe.Event): string | null {
+	switch (event.type) {
+		case "customer.subscription.created":
+		case "customer.subscription.updated":
+		case "customer.subscription.deleted":
+			return event.data.object.id;
+		case "checkout.session.completed": {
+			const ref = event.data.object.subscription;
+			return typeof ref === "string" ? ref : (ref?.id ?? null);
+		}
+		case "invoice.payment_succeeded":
+		case "invoice.payment_failed": {
+			const ref = event.data.object.parent?.subscription_details?.subscription;
+			return typeof ref === "string" ? ref : (ref?.id ?? null);
+		}
+		default:
+			return null;
+	}
 }
 
 /** Retrieves the subscription an invoice belongs to, or null (e.g. one-off invoices). */
@@ -522,5 +553,11 @@ export async function handleStripeEvent(
 			// Unhandled event types are acknowledged so Stripe stops retrying.
 			break;
 	}
+	// A create-a-team payer's sheet waits on the `billing` topic for its first invoice to settle, from
+	// a page of another org that the new org's billing triggers never reach (lib/realtime/setup-hint.ts).
+	// After the event's writes, so the re-read it prompts sees them; a no-op for a subscription with no
+	// setup record, and it never throws.
+	const settledSubscription = subscriptionIdOfEvent(event);
+	if (settledSubscription) (opts.setupHint ?? emitSetupBillingHint)(settledSubscription);
 	return { nudged };
 }
