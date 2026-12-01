@@ -50,6 +50,7 @@ import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr
 import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
 import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
+import { refreshSyncCheckAfterJob } from "@/lib/git/sync/refresh";
 import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
@@ -369,6 +370,11 @@ export async function PUT(
 					// The sync of a merged design file: commit it, then route each deploy (GIT-G6).
 					await advanceAfterSyncDesignFile(job, status).catch((err) =>
 						jlog.error("merge sync error", { err }),
+					);
+				} else if (job.job_type === "DEPLOY") {
+					// A deploy a merge led to: its "Alethia sync" check says it deployed (#8435).
+					await refreshSyncCheckAfterJob(job).catch((err) =>
+						jlog.error("refresh merge sync check error", { err }),
 					);
 				}
 			}

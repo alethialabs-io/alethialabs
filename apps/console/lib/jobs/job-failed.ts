@@ -39,6 +39,18 @@ async function advanceLoop(job: FailedJob, jlog: Logger): Promise<void> {
 }
 
 /**
+ * Moves the "Alethia sync" check of a merge whose fallback PLAN or DEPLOY ended FAILED (#8435). Loaded
+ * on demand, like the loop above. Logs and never throws.
+ */
+async function refreshMergeSync(job: FailedJob, jlog: Logger): Promise<void> {
+	// A sync's jobs are always keyed; an unkeyed job is never one, so nothing is loaded for it.
+	if (!job.idempotency_key) return;
+	await import("@/lib/git/sync/refresh")
+		.then((m) => m.refreshSyncCheckAfterJob(job))
+		.catch((err) => jlog.error("refresh merge sync check error", { err }));
+}
+
+/**
  * Runs the side effects of `job` (id `jobId`) ending FAILED with `errorMessage`. The caller has already
  * written `jobs.status = FAILED`. In order:
  *
@@ -116,6 +128,8 @@ export async function recordJobFailed(
 		if (job.job_type === "DEPLOY") {
 			await move("deployFailed");
 			await moveIac();
+			// A merge sync's deploy (GIT-G6): its "Alethia sync" check says the deploy failed (#8435).
+			await refreshMergeSync(job, jlog);
 			// A promotion's deploy failed → mark the promotion FAILED (no-op otherwise).
 			await failPromotionForJob(jobId).catch((err) =>
 				jlog.error("fail promotion (deploy) error", { err }),
@@ -125,6 +139,8 @@ export async function recordJobFailed(
 			await moveIac();
 		} else if (job.job_type === "PLAN") {
 			await move("planFailed");
+			// A merge sync's fallback plan (GIT-G6): its "Alethia sync" check says the plan failed (#8435).
+			await refreshMergeSync(job, jlog);
 			await failPromotionForJob(jobId).catch((err) =>
 				jlog.error("fail promotion (plan) error", { err }),
 			);
