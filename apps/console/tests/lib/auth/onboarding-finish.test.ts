@@ -88,7 +88,7 @@ function hobby(overrides: Partial<FinishOnboardingInput> = {}): FinishOnboarding
 /** A Pro-trial submission from a business payer in Germany. */
 function pro(overrides: Partial<FinishOnboardingInput> = {}): FinishOnboardingInput {
 	return hobby({
-		plan: "team",
+		plan: "pro",
 		payer: { capacity: "organization", billingCountry: "de", authorityAttestation: "Founder" },
 		...overrides,
 	});

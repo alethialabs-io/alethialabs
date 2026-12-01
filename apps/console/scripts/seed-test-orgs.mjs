@@ -37,10 +37,10 @@
 
 import process from "node:process";
 
-/** The per-plan test organizations. `team` is the plan sold as Pro. */
+/** The per-plan test organizations. Plan ids are the `billing_plan` enum's. */
 const PLAN_ORGS = [
 	{ slug: "test-hobby", name: "Test · Hobby", plan: "community" },
-	{ slug: "test-pro", name: "Test · Pro", plan: "team" },
+	{ slug: "test-pro", name: "Test · Pro", plan: "pro" },
 	{ slug: "test-enterprise", name: "Test · Enterprise", plan: "enterprise" },
 ];
 

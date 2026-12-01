@@ -61,10 +61,10 @@ export function enterpriseLayout(standing: EnterpriseStanding, plan: BillingPlan
 			return { alert: "grace", planCard: "enterprise", section: null };
 		case "ended":
 			if (plan === "community") return { alert: "ended", planCard: "default", section: "restore" };
-			return { alert: null, planCard: "default", section: plan === "team" ? "sales_pro" : null };
+			return { alert: null, planCard: "default", section: plan === "pro" ? "sales_pro" : null };
 		default:
 			if (plan === "enterprise") return { alert: null, planCard: "default", section: null };
-			return { alert: null, planCard: "default", section: plan === "team" ? "sales_pro" : "sales" };
+			return { alert: null, planCard: "default", section: plan === "pro" ? "sales_pro" : "sales" };
 	}
 }
 

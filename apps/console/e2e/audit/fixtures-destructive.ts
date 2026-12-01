@@ -1364,7 +1364,7 @@ export interface FixtureSeedReport {
  * rows without the grant would leave every one of those controls withheld for a reason that has
  * nothing to do with the fixture — precisely the mis-attribution this whole wave exists to end.
  *
- * See {@link grantEntitlements} for which plan, and why it is not `team`.
+ * See {@link grantEntitlements} for which plan, and why it is not `pro`.
  *
  * It is reported rather than asserted: if the grant fails, the run says so and the `persona: team`
  * controls withhold naming it, instead of 17 controls each blaming a fixture that was written.
@@ -1401,16 +1401,16 @@ export async function seedDestructiveFixtures(
 /**
  * Put the audit's org on the ENTERPRISE plan, active.
  *
- * ⚠ NOT `team`, and the difference decides four fixtures. `lib/billing/plan.ts`'s ladder gives
- * `team` the `organizations`, `alerting` and `byoRunners` entitlements — enough for members,
- * invitations and alerts — but `teams`, `customRoles` and `sso` are ENTERPRISE-ONLY. On a `team`
+ * ⚠ NOT `pro`, and the difference decides four fixtures. `lib/billing/plan.ts`'s ladder gives
+ * `pro` the `organizations`, `alerting` and `byoRunners` entitlements — enough for members,
+ * invitations and alerts — but `teams`, `customRoles` and `sso` are ENTERPRISE-ONLY. On a `pro`
  * plan the Teams page disables the `Manage team` menu that BOTH team controls reach through, the
  * Access page replaces its table with an upsell, and the SSO page replaces its whole surface with
  * one. Four seeded fixtures would then sit in a database behind a paywall, and four controls would
  * withhold saying their trigger is not rendered — which is the exact sentence this unit exists to
  * stop being the only thing a reader is told.
  *
- * `personas.ts` → `grantOrganizationsEntitlement` writes `team`, and is left alone: it is the
+ * `personas.ts` → `grantOrganizationsEntitlement` writes `pro`, and is left alone: it is the
  * fixture for the INVITE flow, several specs depend on that value, and it is not this unit's to
  * change. This writes the same row one rung up for the audit's org only.
  *

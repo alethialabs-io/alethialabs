@@ -10,7 +10,7 @@ import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/billing/config", () => ({
-	planForPriceId: () => "team",
+	planForPriceId: () => "pro",
 	aiTierForPriceId: (id: string) => (id === "price_ai" ? "ai_plus" : null),
 }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));

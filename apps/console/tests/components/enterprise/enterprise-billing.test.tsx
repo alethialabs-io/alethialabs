@@ -47,7 +47,7 @@ const pilot: EnterpriseStanding = {
 	graceEndsAt: "2026-12-25T00:00:00.000Z",
 	day: 12,
 	days: 30,
-	returnsTo: "team",
+	returnsTo: "pro",
 	accountLead: LEAD,
 };
 const grace: EnterpriseStanding = {
@@ -63,13 +63,13 @@ const ended: EnterpriseStanding = { kind: "ended", hobbyAt: "2026-12-14T00:00:00
 describe("enterpriseLayout", () => {
 	it.each([
 		["a1 Hobby", { kind: "none" } as const, "community", { alert: null, planCard: "default", section: "sales" }],
-		["a2 Pro", { kind: "none" } as const, "team", { alert: null, planCard: "default", section: "sales_pro" }],
-		["a3 Pro + pilot", pilot, "team", { alert: null, planCard: "default", section: "pilot" }],
+		["a2 Pro", { kind: "none" } as const, "pro", { alert: null, planCard: "default", section: "sales_pro" }],
+		["a3 Pro + pilot", pilot, "pro", { alert: null, planCard: "default", section: "pilot" }],
 		["a3 Hobby + pilot (row says Enterprise)", pilot, "enterprise", { alert: null, planCard: "pilot_base", section: "pilot" }],
 		["a4 Enterprise active", active, "enterprise", { alert: null, planCard: "enterprise", section: "contract" }],
 		["a5 grace", grace, "enterprise", { alert: "grace", planCard: "enterprise", section: null }],
 		["a6 ended", ended, "community", { alert: "ended", planCard: "default", section: "restore" }],
-		["ended, then bought Pro", ended, "team", { alert: null, planCard: "default", section: "sales_pro" }],
+		["ended, then bought Pro", ended, "pro", { alert: null, planCard: "default", section: "sales_pro" }],
 		["a staff grant with no activation", { kind: "none" } as const, "enterprise", { alert: null, planCard: "default", section: null }],
 	] as const)("%s", (_name, standing, plan, expected) => {
 		expect(enterpriseLayout(standing, plan)).toEqual(expected);
@@ -88,13 +88,13 @@ describe("the Enterprise sections", () => {
 
 	it("a2: a Pro org is told Pro ends at the contract's start with a credit", () => {
 		const v = view({ kind: "none" });
-		renderWithReads(<EnterpriseSection layout={enterpriseLayout(v.standing, "team")} view={v} />);
+		renderWithReads(<EnterpriseSection layout={enterpriseLayout(v.standing, "pro")} view={v} />);
 		expect(screen.getByText(/It ends automatically on the day your Enterprise contract starts/)).toBeVisible();
 	});
 
 	it("a3: the pilot's day, its end, what happens unsigned, and the plan it returns to", () => {
 		const v = view(pilot);
-		renderWithReads(<EnterpriseSection layout={enterpriseLayout(pilot, "team")} view={v} />);
+		renderWithReads(<EnterpriseSection layout={enterpriseLayout(pilot, "pro")} view={v} />);
 		expect(screen.getByRole("progressbar", { name: "Day 12 of 30" })).toBeVisible();
 		expect(screen.getByText("Ends 18 Dec 2026")).toBeVisible();
 		expect(screen.getByText(/until 25 Dec 2026, then turn off and you're back on Pro/)).toBeVisible();

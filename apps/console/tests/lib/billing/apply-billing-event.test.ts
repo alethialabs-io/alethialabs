@@ -177,7 +177,7 @@ function upsert(over: Partial<SubscriptionUpsertedEvent> = {}): SubscriptionUpse
 		slot: "plan",
 		subscriptionId: "sub_a",
 		customerId: "ctm_a",
-		plan: "team",
+		plan: "pro",
 		aiTier: null,
 		status: "active",
 		seats: 3,
@@ -234,7 +234,7 @@ function completed(over: Partial<TransactionCompletedEvent> = {}, custom: Paddle
 		transactionId: "txn_a",
 		subscriptionId: null,
 		customerId: "ctm_a",
-		item: customData.kind === "credit_pack" ? { kind: "credit_pack", credits: customData.credits ?? 0 } : { kind: "plan", plan: "team" },
+		item: customData.kind === "credit_pack" ? { kind: "credit_pack", credits: customData.credits ?? 0 } : { kind: "plan", plan: "pro" },
 		total: money(7080, "EUR"),
 		tax: money(1180, "EUR"),
 		billingPeriodStart: null,
@@ -272,7 +272,7 @@ describe("org resolution", () => {
 			paddleCustomerId: "ctm_a",
 			paddleBusinessId: "biz_a",
 			paddleAddressId: "add_a",
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			seats: 3,
 			currentPeriodStart: at(0),
@@ -396,16 +396,16 @@ describe("cancellation", () => {
 describe("the stored plan per status", () => {
 	it("keeps the plan through past_due (the grace reads it) and drops it when paused", async () => {
 		await applyBillingEvent(upsert({ occurredAt: at(1), status: "past_due" }), deps);
-		expect(store.rows.get(ORG)).toMatchObject({ status: "past_due", plan: "team", currentPeriodEnd: at(30 * 86400) });
+		expect(store.rows.get(ORG)).toMatchObject({ status: "past_due", plan: "pro", currentPeriodEnd: at(30 * 86400) });
 		await applyBillingEvent(upsert({ occurredAt: at(2), status: "none" }), deps);
 		expect(store.rows.get(ORG)).toMatchObject({ status: "none", plan: "community", currentPeriodEnd: null });
 		await applyBillingEvent(upsert({ occurredAt: at(3), status: "active" }), deps);
-		expect(store.rows.get(ORG)).toMatchObject({ status: "active", plan: "team" });
+		expect(store.rows.get(ORG)).toMatchObject({ status: "active", plan: "pro" });
 	});
 
 	it("keeps a scheduled cancellation active until its date, and clears it on resume", async () => {
 		await applyBillingEvent(upsert({ occurredAt: at(1), cancelEffectiveAt: at(30 * 86400) }), deps);
-		expect(store.rows.get(ORG)).toMatchObject({ status: "active", plan: "team", cancelEffectiveAt: at(30 * 86400) });
+		expect(store.rows.get(ORG)).toMatchObject({ status: "active", plan: "pro", cancelEffectiveAt: at(30 * 86400) });
 		await applyBillingEvent(upsert({ occurredAt: at(2), cancelEffectiveAt: null }), deps);
 		expect(store.rows.get(ORG)?.cancelEffectiveAt).toBeNull();
 	});
@@ -445,7 +445,7 @@ describe("one subscription per slot", () => {
 		await applyBillingEvent(upsert(), deps);
 		await applyBillingEvent(canceled(), deps);
 		await applyBillingEvent(upsert({ subscriptionId: "sub_b", occurredAt: at(20) }), deps);
-		expect(store.rows.get(ORG)).toMatchObject({ paddleSubscriptionId: "sub_b", status: "active", plan: "team" });
+		expect(store.rows.get(ORG)).toMatchObject({ paddleSubscriptionId: "sub_b", status: "active", plan: "pro" });
 		expect(alert).not.toHaveBeenCalled();
 	});
 
@@ -464,7 +464,7 @@ describe("one subscription per slot", () => {
 			plan: "enterprise",
 		});
 		await applyBillingEvent(upsert(), deps);
-		expect(store.rows.get(ORG)).toMatchObject({ billingProvider: "paddle", plan: "team", paddleSubscriptionId: "sub_a" });
+		expect(store.rows.get(ORG)).toMatchObject({ billingProvider: "paddle", plan: "pro", paddleSubscriptionId: "sub_a" });
 		expect(alert).toHaveBeenCalledTimes(1);
 	});
 
@@ -490,7 +490,7 @@ describe("Stripe subscriptions on the row", () => {
 			paddleSubscriptionEventAt: null,
 			aiPaddleSubscriptionId: null,
 			aiPaddleSubscriptionEventAt: null,
-			plan: status === "active" ? "team" : "community",
+			plan: status === "active" ? "pro" : "community",
 		};
 	}
 
@@ -753,7 +753,7 @@ describe("a deferred-start line applies only for the order that recorded its pri
 			status: "trialing",
 			transactionId,
 			deferredPriceId: PRICE,
-			customData: { organizationId: ORG, kind: "plan", plan: "team", userId: USER, commerceOrderId: ORDER_ID },
+			customData: { organizationId: ORG, kind: "plan", plan: "pro", userId: USER, commerceOrderId: ORDER_ID },
 			...over,
 		});
 	}
@@ -772,7 +772,7 @@ describe("a deferred-start line applies only for the order that recorded its pri
 	it("applies the order's checkout transaction and links its subscription to the order", async () => {
 		placeOrder();
 		expect(await applyBillingEvent(created("txn_checkout"), deps)).toEqual({ outcome: "applied" });
-		expect(store.rows.get(ORG)).toMatchObject({ plan: "team", status: "trialing", paddleSubscriptionId: "sub_a" });
+		expect(store.rows.get(ORG)).toMatchObject({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_a" });
 		expect(store.deferredOrders[0]?.subscriptionId).toBe("sub_a");
 		// Later events of that subscription name no transaction; the link carries them.
 		const later = upsert({ occurredAt: at(5), status: "active", deferredPriceId: PRICE });
@@ -795,7 +795,7 @@ describe("a deferred-start line applies only for the order that recorded its pri
 		const result = await applyBillingEvent(
 			created("txn_checkout", {
 				organizationId: OTHER_ORG,
-				customData: { organizationId: OTHER_ORG, kind: "plan", plan: "team" },
+				customData: { organizationId: OTHER_ORG, kind: "plan", plan: "pro" },
 			}),
 			deps,
 		);

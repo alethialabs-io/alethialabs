@@ -199,7 +199,7 @@ import { describe, expect, it } from "vitest";
 import { resolvePlanQuotas } from "@/lib/billing/plan";
 
 it("falls back to the community allowances when the subscription isn't live", () => {
-  expect(resolvePlanQuotas("team", "canceled").includedRunnerMinutes).toBe(200);
+  expect(resolvePlanQuotas("pro", "canceled").includedRunnerMinutes).toBe(200);
 });
 ```
 

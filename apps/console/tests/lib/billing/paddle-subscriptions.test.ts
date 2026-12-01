@@ -104,10 +104,10 @@ describe("changePaddleSubscriptionPlan", () => {
 
 	it("downgrades Enterprise → Pro, and fewer Pro seats, at the next renewal", async () => {
 		const ent = fakeClient((req) => (req.method === "GET" ? sub(PRICE_ENTERPRISE) : sub(PRICE_TEAM, 3)));
-		const down = await changePaddleSubscriptionPlan(ent.client, "sub_01", { kind: "plan", plan: "team", seats: 3 }, config);
+		const down = await changePaddleSubscriptionPlan(ent.client, "sub_01", { kind: "plan", plan: "pro", seats: 3 }, config);
 		expect(down.proration).toBe("prorated_next_billing_period");
 		const seats = fakeClient((req) => (req.method === "GET" ? sub(PRICE_TEAM, 5) : sub(PRICE_TEAM, 2)));
-		const fewer = await changePaddleSubscriptionPlan(seats.client, "sub_01", { kind: "plan", plan: "team", seats: 2 }, config);
+		const fewer = await changePaddleSubscriptionPlan(seats.client, "sub_01", { kind: "plan", plan: "pro", seats: 2 }, config);
 		expect(fewer.proration).toBe("prorated_next_billing_period");
 		expect(seats.calls.at(-1)?.body).toEqual({
 			items: [{ price_id: PRICE_TEAM, quantity: 2 }],
@@ -119,7 +119,7 @@ describe("changePaddleSubscriptionPlan", () => {
 		const down = fakeClient((req) =>
 			req.method === "GET" ? sub(PRICE_TEAM, 5, null, "trialing") : sub(PRICE_TEAM, 2, null, "trialing"),
 		);
-		const fewer = await changePaddleSubscriptionPlan(down.client, "sub_01", { kind: "plan", plan: "team", seats: 2 }, config);
+		const fewer = await changePaddleSubscriptionPlan(down.client, "sub_01", { kind: "plan", plan: "pro", seats: 2 }, config);
 		expect(fewer.proration).toBe("do_not_bill");
 		expect(down.calls.at(-1)).toEqual({
 			method: "PATCH",
@@ -129,14 +129,14 @@ describe("changePaddleSubscriptionPlan", () => {
 		// The same plan at the same seats raises nothing, so it is not refused either.
 		const same = fakeClient(() => sub(PRICE_TEAM, 3, null, "trialing"));
 		await expect(
-			changePaddleSubscriptionPlan(same.client, "sub_01", { kind: "plan", plan: "team", seats: 3 }, config),
+			changePaddleSubscriptionPlan(same.client, "sub_01", { kind: "plan", plan: "pro", seats: 3 }, config),
 		).resolves.toMatchObject({ proration: "do_not_bill" });
 	});
 
 	it("refuses an upgrade, more seats or a higher AI tier while the subscription is trialing, sending nothing", async () => {
 		const cases: Array<{ price: string; quantity: number; item: PurchaseItem }> = [
 			{ price: PRICE_TEAM, quantity: 1, item: { kind: "plan", plan: "enterprise" } },
-			{ price: PRICE_TEAM, quantity: 2, item: { kind: "plan", plan: "team", seats: 5 } },
+			{ price: PRICE_TEAM, quantity: 2, item: { kind: "plan", plan: "pro", seats: 5 } },
 			{ price: PRICE_AI_PLUS, quantity: 1, item: { kind: "ai_tier", tier: "ai_max" } },
 		];
 		for (const { price, quantity, item } of cases) {
@@ -153,7 +153,7 @@ describe("changePaddleSubscriptionPlan", () => {
 
 	it("refuses any item swap while trialing — another plan or tier, even a downgrade — sending nothing", async () => {
 		const cases: Array<{ price: string; item: PurchaseItem }> = [
-			{ price: PRICE_ENTERPRISE, item: { kind: "plan", plan: "team", seats: 1 } },
+			{ price: PRICE_ENTERPRISE, item: { kind: "plan", plan: "pro", seats: 1 } },
 			{ price: PRICE_AI_MAX, item: { kind: "ai_tier", tier: "ai_plus" } },
 		];
 		for (const { price, item } of cases) {
@@ -176,7 +176,7 @@ describe("changePaddleSubscriptionPlan", () => {
 			current_billing_period: { starts_at: "2026-11-01T00:00:00Z", ends_at: "2026-12-01T00:00:00Z" },
 		};
 		const { client, calls } = fakeClient(() => keptPro);
-		const res = await changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "team", seats: 3 }, config);
+		const res = await changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "pro", seats: 3 }, config);
 		expect(res.proration).toBe("do_not_bill");
 		expect(calls.at(-1)?.body).toEqual({
 			items: [
@@ -190,14 +190,14 @@ describe("changePaddleSubscriptionPlan", () => {
 	it("still makes the same upgrade on a subscription that is not trialing", async () => {
 		const { client } = fakeClient((req) => (req.method === "GET" ? sub(PRICE_TEAM, 2) : sub(PRICE_TEAM, 5)));
 		await expect(
-			changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "team", seats: 5 }, config),
+			changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "pro", seats: 5 }, config),
 		).resolves.toMatchObject({ proration: "prorated_immediately" });
 	});
 
 	it("never swaps a plan onto an AI subscription", async () => {
 		const { client, calls } = fakeClient(() => sub(PRICE_AI_PLUS));
 		await expect(
-			changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "team" }, config),
+			changePaddleSubscriptionPlan(client, "sub_01", { kind: "plan", plan: "pro" }, config),
 		).rejects.toThrow(/not a plan subscription/);
 		expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
 	});
@@ -278,7 +278,7 @@ describe("live prices (O1)", () => {
 			};
 		});
 		const prices = await paddleLivePrices(client, config);
-		expect(prices.plans.team).toEqual({ usd: { minor: 2000, currency: "usd" }, eur: { minor: 1900, currency: "eur" } });
+		expect(prices.plans.pro).toEqual({ usd: { minor: 2000, currency: "usd" }, eur: { minor: 1900, currency: "eur" } });
 		expect(prices.aiTiers.ai_plus).toEqual({ usd: { minor: 1000, currency: "usd" }, eur: { minor: 900, currency: "eur" } });
 		expect(calls.every((c) => c.path === "/pricing-preview")).toBe(true);
 	});
@@ -290,7 +290,7 @@ describe("live prices (O1)", () => {
 			return { currency_code: "USD", details: { line_items: [{ price: { id: PRICE_TEAM }, unit_totals: { subtotal: "2000" } }] } };
 		});
 		const prices = await paddleLivePrices(client, config);
-		expect(prices.plans.team).toEqual({ usd: { minor: 2000, currency: "usd" } });
+		expect(prices.plans.pro).toEqual({ usd: { minor: 2000, currency: "usd" } });
 	});
 });
 
@@ -312,7 +312,7 @@ describe("the adapter wires L4's methods", () => {
 		const ref = { organizationId: "o", subscriptionId: "sub_01", slot: "plan" as const };
 		await provider.cancelAtPeriodEnd(ref);
 		await provider.resume(ref);
-		await provider.changePlan(ref, { kind: "plan", plan: "team", seats: 4 });
+		await provider.changePlan(ref, { kind: "plan", plan: "pro", seats: 4 });
 		expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
 			"POST /subscriptions/sub_01/cancel",
 			"GET /subscriptions/sub_01",

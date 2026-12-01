@@ -79,7 +79,7 @@ vi.mock("@/lib/billing/config", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/billing/config")>();
 	return {
 		...real,
-		planForPriceId: (id: string) => (id === "price_it_team" ? "team" : null),
+		planForPriceId: (id: string) => (id === "price_it_team" ? "pro" : null),
 		aiTierForPriceId: (id: string) => (id === "price_it_ai_plus" ? "ai_plus" : null),
 	};
 });
@@ -187,7 +187,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(y);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		expect(r?.seats).toBe(5);
 	});
 
@@ -202,7 +202,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(y);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("an ended subscription the org has no row for creates no row", async () => {
@@ -243,7 +243,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 
 		const r = await row(org);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("an ended subscription is not revived by a late live event, even one with no event time", async () => {
@@ -276,7 +276,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(y);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		expect(r?.seats).toBe(5);
 	});
 
@@ -324,7 +324,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		expect(outcome).toBe("applied");
 		const r = await row(org);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("first write with no event time: a trial start creates the row", async () => {
@@ -336,7 +336,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(y);
 		expect(r?.status).toBe("trialing");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		expect(r?.stripeSubscriptionEventAt).toBeNull();
 	});
 
@@ -352,7 +352,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active" }));
 		r = await row(org);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("first write with no event time: a row naming nothing live is taken by the new subscription", async () => {
@@ -366,7 +366,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(y);
 		expect(r?.status).toBe("trialing");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("a PAID superseder replaces a canceled Y, and Y's late events then cannot reclaim the row", async () => {
@@ -380,7 +380,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		let r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(z);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 
 		// Y's deletion is redelivered after Z took over: it names Y, the row names Z — untouched.
 		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "canceled" }), at(2));
@@ -406,7 +406,7 @@ describeIfDb("billing sync: one subscription's events cannot overwrite another's
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(z);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 	});
 
 	it("an off-Stripe grant is not overwritten by an unpaid subscription", async () => {
@@ -553,7 +553,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(x);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		expect(r?.seats).toBe(6);
 		expect(sendSubscriptionCanceledEmail).not.toHaveBeenCalled();
 		expect(twoLiveAlerts()).toEqual([]);
@@ -572,7 +572,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(x);
 		expect(r?.status).toBe("active");
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		expect(r?.stripeSubscriptionEventAt).toEqual(new Date(eventSeconds(10) * 1000));
 		// Y's late deletion now names a subscription the row does not: refused, and silent.
 		await handleStripeEvent(eventOf("customer.subscription.deleted", { ...live, id: y, status: "canceled" }, 11), noHolds);
@@ -610,7 +610,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		await syncSubscriptionToBilling(subscription({ id: x, orgId: org, status: "active" }), at(1));
 		const r = await row(org);
 		expect(r?.stripeSubscriptionId).toBe(x);
-		expect(r?.plan).toBe("team");
+		expect(r?.plan).toBe("pro");
 		const alerts = twoLiveAlerts();
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]?.subject).toBe(x);
@@ -675,7 +675,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		const first = (id: string) =>
 			writeSubscriptionToBilling({
 				organizationId: org,
-				plan: "team",
+				plan: "pro",
 				status: "active",
 				stripeCustomerId: `cus_${org.slice(0, 8)}`,
 				stripeSubscriptionId: id,

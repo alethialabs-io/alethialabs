@@ -31,10 +31,9 @@ import { user } from "./auth";
 import { organization } from "./organizations";
 
 /**
- * The plans a staff gift or a guest pass can carry: Pro only (the `team` plan id is the plan named
- * "Pro"). Enterprise is activated by contract, a separate feature (ruling of 2026-11-28).
+ * The plans a staff gift or a guest pass can carry: Pro only (`pro`). Enterprise is activated by contract, a separate feature (ruling of 2026-11-28).
  */
-export const GIFT_PLANS = ["team"] as const;
+export const GIFT_PLANS = ["pro"] as const;
 
 /** One of `GIFT_PLANS`. */
 export type GiftPlan = (typeof GIFT_PLANS)[number];

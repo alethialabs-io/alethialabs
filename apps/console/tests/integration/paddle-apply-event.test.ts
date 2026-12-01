@@ -66,7 +66,7 @@ async function seedPaddleOrder(orgId: string, transactionId: string, deferredPri
 		vatIdCommunicated: false,
 		totalMinorUnits: 1900,
 		currency: "usd",
-		productId: "team",
+		productId: "pro",
 		periodDays: 30,
 		renewsAutomatically: true,
 		cancellationNoticeDays: 0,
@@ -116,7 +116,7 @@ function upsert(orgId: string | null, subscriptionId: string, over: Partial<Subs
 		slot: "plan",
 		subscriptionId,
 		customerId: "ctm_it",
-		plan: "team",
+		plan: "pro",
 		aiTier: null,
 		status: "active",
 		seats: 2,
@@ -187,7 +187,7 @@ describeIfDb("applyBillingEvent over Postgres", () => {
 			billingProvider: "paddle",
 			paddleSubscriptionId: sub,
 			status: "past_due",
-			plan: "team",
+			plan: "pro",
 			paddleSubscriptionEventAt: at(10),
 		});
 		await applyBillingEvent(
@@ -313,7 +313,7 @@ describeIfDb("applyBillingEvent over Postgres", () => {
 		expect((await applyBillingEvent(deferred(org, pid("sub"), pid("txn")), deps())).outcome).toBe("refused");
 		const sub = pid("sub");
 		expect((await applyBillingEvent(deferred(org, sub, checkout), deps())).outcome).toBe("applied");
-		expect(await rowOf(org)).toMatchObject({ plan: "team", status: "trialing", paddleSubscriptionId: sub });
+		expect(await rowOf(org)).toMatchObject({ plan: "pro", status: "trialing", paddleSubscriptionId: sub });
 		const [order] = await getServiceDb()
 			.select({ sub: commerceOrder.paddleSubscriptionId })
 			.from(commerceOrder)

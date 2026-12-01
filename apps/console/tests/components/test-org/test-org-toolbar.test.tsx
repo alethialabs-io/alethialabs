@@ -22,7 +22,7 @@ import { PLAN_OPTIONS } from "@/lib/test-org/options";
 function renderToolbar() {
 	return render(
 		<QueryClientProvider client={new QueryClient()}>
-			<TestOrgToolbar current={{ plan: "team", aiTier: "ai_plus", usage: "near" }} />
+			<TestOrgToolbar current={{ plan: "pro", aiTier: "ai_plus", usage: "near" }} />
 		</QueryClientProvider>,
 	);
 }
@@ -44,7 +44,7 @@ describe("TestOrgToolbar", () => {
 	it("offers Hobby, Pro and Enterprise, keeping the internal id team for Pro", () => {
 		expect(PLAN_OPTIONS).toEqual([
 			{ value: "community", label: "Hobby" },
-			{ value: "team", label: "Pro" },
+			{ value: "pro", label: "Pro" },
 			{ value: "enterprise", label: "Enterprise" },
 		]);
 	});

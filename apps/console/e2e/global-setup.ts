@@ -178,7 +178,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 		try {
 			await create("ownerTeam", async (page, email) => {
 				const r = await signUpTeamTrial(page, email);
-				if (stripePromised && r.plan !== "team") {
+				if (stripePromised && r.plan !== "pro") {
 					throw new Error(
 						"stripe is PROMISED on this leg (ALETHIA_E2E_CAPABILITIES) but the Pro tile was " +
 							"unavailable and the signup fell back to Hobby — the promise was kept in the " +

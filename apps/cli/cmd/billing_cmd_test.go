@@ -19,7 +19,7 @@ import (
 func sampleBilling() *api.Billing {
 	seats := 5
 	return &api.Billing{
-		Plan: "team", Status: "active", Seats: &seats,
+		Plan: "pro", Status: "active", Seats: &seats,
 		StripeSubscriptionID: "sub_123", TrialEndsAt: "",
 		CurrentPeriodEnd: "2026-02-01T00:00:00.000Z",
 	}
@@ -30,7 +30,7 @@ func TestRunBillingTable(t *testing.T) {
 	if err := runBilling(&fakeClient{billing: sampleBilling()}, &buf, "table"); err != nil {
 		t.Fatalf("runBilling: %v", err)
 	}
-	for _, want := range []string{"team", "active", "5", "sub_123"} {
+	for _, want := range []string{"pro", "active", "5", "sub_123"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("billing table missing %q:\n%s", want, buf.String())
 		}
@@ -45,7 +45,7 @@ func TestRunBillingNilSeats(t *testing.T) {
 		t.Fatalf("runBilling: %v", err)
 	}
 	// A nil seat count renders the dash glyph, not "0".
-	if !strings.Contains(buf.String(), "team") {
+	if !strings.Contains(buf.String(), "pro") {
 		t.Errorf("expected plan present: %s", buf.String())
 	}
 }
@@ -59,7 +59,7 @@ func TestRunBillingJSON(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("invalid json: %v\n%s", err, buf.String())
 	}
-	if got.Plan != "team" || got.Seats == nil || *got.Seats != 5 {
+	if got.Plan != "pro" || got.Seats == nil || *got.Seats != 5 {
 		t.Errorf("unexpected billing json: %+v", got)
 	}
 }
