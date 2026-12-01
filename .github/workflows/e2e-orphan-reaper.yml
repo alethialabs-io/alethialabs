@@ -216,9 +216,16 @@ jobs:
           OIDC_PROVIDER_ARN: ${{ vars.E2E_ALIBABA_OIDC_PROVIDER_ARN }}
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}/aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz" \
-            | tar -xz aliyun
-          sudo mv aliyun /usr/local/bin/aliyun
+          # Retried, downloaded to a file and checked against the release's published SHASUMS256.txt.
+          tmp="$(mktemp -d)"
+          asset="aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz"
+          base="https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/$asset" "$base/$asset"
+          dl -o "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"
+          (cd "$tmp" && grep " ${asset}\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xzf "$tmp/$asset" -C "$tmp" aliyun
+          sudo mv "$tmp/aliyun" /usr/local/bin/aliyun
 
           TOKEN_FILE="${RUNNER_TEMP}/alibaba-oidc-token"
           curl -fsSL "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.aliyuncs.com" \
@@ -263,18 +270,22 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # hetzner needs no federated login — HCLOUD_TOKEN is a static API token already in the job
-      # env — but it is the one cloud whose CLI the runner image does not ship. Pinned and verified
-      # exactly as the nightly does it, including the pipefail note: without it `curl | tar` reports
-      # TAR's status, so a 404 surfaces as a gzip error instead of the HTTP one.
+      # env — but it is the one cloud whose CLI the runner image does not ship. Pinned, retried and
+      # checksum-verified exactly as the nightly does it (#8399).
       - name: Install hcloud CLI
         if: steps.gate.outputs.run == 'true' && matrix.provider == 'hetzner'
         env:
           HCLOUD_CLI_VERSION: v1.67.0
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}/hcloud-linux-amd64.tar.gz" \
-            | tar -xz hcloud
-          sudo mv hcloud /usr/local/bin/hcloud
+          tmp="$(mktemp -d)"
+          base="https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/hcloud-linux-amd64.tar.gz" "$base/hcloud-linux-amd64.tar.gz"
+          dl -o "$tmp/checksums.txt" "$base/checksums.txt"
+          (cd "$tmp" && grep ' hcloud-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          tar -xzf "$tmp/hcloud-linux-amd64.tar.gz" -C "$tmp" hcloud
+          sudo mv "$tmp/hcloud" /usr/local/bin/hcloud
           hcloud version
 
       # ── The sweep. PREFLIGHT=1 is the EXISTING prior-run discovery; the only thing this workflow
