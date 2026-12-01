@@ -17,7 +17,8 @@ import {
 	setDefaultRunnerAction,
 	updateRunnerAction,
 } from "@/app/server/actions/runners";
-import { type FieldErrorsCallback, callbackTarget } from "@/lib/actions/form-errors";
+import type { FieldValues } from "react-hook-form";
+import type { ValidationTarget } from "@/lib/actions/form-errors";
 import { type ActionResult, ok } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { TOPIC_KEYS } from "@/lib/query/topics";
@@ -51,20 +52,20 @@ export function useSetDefaultRunner() {
 	});
 }
 
-/** Deploys a new runner into a cloud account; a validation refusal goes to the form's fields. */
-export function useDeployRunner(onFieldErrors?: FieldErrorsCallback) {
-	return useActionMutation(deployRunnerAction, {
-		invalidates: runnerAndJobKeys(),
-		form: callbackTarget(onFieldErrors),
-	});
+/**
+ * Deploys a new runner into a cloud account. A validation refusal goes to `form` — its fields, and
+ * the root error for a message no field takes — as for every `useActionMutation` form.
+ */
+export function useDeployRunner<F extends FieldValues = FieldValues>(form?: ValidationTarget<F>) {
+	return useActionMutation(deployRunnerAction, { invalidates: runnerAndJobKeys(), form });
 }
 
-/** Registers a self-operated runner; a validation refusal goes to the form's fields. */
-export function useRegisterRunner(onFieldErrors?: FieldErrorsCallback) {
-	return useActionMutation(registerRunnerAction, {
-		invalidates: runnerKeys(),
-		form: callbackTarget(onFieldErrors),
-	});
+/**
+ * Registers a self-operated runner. A validation refusal goes to `form` — its fields, and the root
+ * error for a message no field takes — as for every `useActionMutation` form.
+ */
+export function useRegisterRunner<F extends FieldValues = FieldValues>(form?: ValidationTarget<F>) {
+	return useActionMutation(registerRunnerAction, { invalidates: runnerKeys(), form });
 }
 
 /** Queues a version update for a single runner. */
