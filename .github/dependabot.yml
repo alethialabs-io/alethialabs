@@ -122,6 +122,27 @@ updates:
       nextjs-security:
         applies-to: security-updates
         patterns: ["next", "eslint-config-next", "@next/*"]
+      # The better-auth family moves as ONE unit, in its own PR (#8332). `better-auth` and the
+      # `@better-auth/*` plugins are declared in apps/console AND ee/ (ee pins `@better-auth/sso`
+      # exactly and peers on `better-auth`). #8305, an `npm-minor-patch` bump, raised the console to
+      # 1.7.28 and left ee's manifest behind, so the lock kept a second better-auth /
+      # `@better-auth/core` tree for ee; the ee organization plugin ran inside a newer
+      # `betterAuth()` and accept-invitation 500'd with every PR check green. The one npm entry at
+      # `/` covers every workspace package (ee is one), so this group is one PR across all of them.
+      #
+      # The group only ISOLATES the bump. What holds a split back is
+      # `scripts/ci/check-better-auth-lockstep.mjs` in the `Authz / open-core guards` job: it is red
+      # unless the lock resolves one better-auth, one `@better-auth/core` and one copy of each
+      # plugin, and every manifest's range admits it. If a PR from this group goes red there, raise
+      # the manifest it names (ee/package.json, most likely) by hand and re-lock.
+      # `better-auth-security` does the same for security updates, which a version group does not
+      # cover. Both must stay ABOVE `npm-minor-patch`.
+      better-auth:
+        patterns: ["better-auth", "@better-auth/*"]
+        update-types: [minor, patch]
+      better-auth-security:
+        applies-to: security-updates
+        patterns: ["better-auth", "@better-auth/*"]
       npm-minor-patch:
         update-types: [minor, patch]
 

@@ -3139,6 +3139,14 @@ jobs:
       - name: ...and the lockfile holds one react / react-dom pair and the overridden zod
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci/check-react-pair.mjs
+      # #8332: one better-auth / @better-auth/core / plugin copy, every manifest range admitting it.
+      # Hermetic: reads pnpm-lock.yaml and the importers' manifests.
+      - name: Lockfile resolves one better-auth family (self-test)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/check-better-auth-lockstep.mjs --self-test
+      - name: ...and the lockfile resolves one better-auth family
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/check-better-auth-lockstep.mjs
       # The CLA gate runs from `pull_request_target` — a privileged token, and comment text written
       # by whoever opened the pull request. It is also DORMANT until `pnpm legal:activate-ip` writes
       # cla/ACTIVE, so nothing exercises it until the day it starts gating every external
