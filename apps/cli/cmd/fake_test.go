@@ -34,48 +34,54 @@ type fakeClient struct {
 	signingKeysErr error
 	invite         *api.Invitation
 	createdTeam    *api.Team
-	channels       []api.Channel
-	createdChan    *api.Channel
-	verifiedCh     *api.Channel
-	alertRules     []api.AlertRule
-	createdRule    *api.AlertRule
-	activity       []api.ActivityEntry
-	roles          []api.Role
-	createdRole    *api.Role
-	grants         []api.Grant
-	createdGr      *api.Grant
-	ssoProvs       []api.SsoProvider
-	ssoProv        *api.SsoProvider
-	billing        *api.Billing
-	usage          *api.Usage
-	fleetPools     []api.FleetPool
-	updatedPool    *api.FleetPool
-	createdProj    *api.Project
-	environments   []api.Environment
-	createdEnv     *api.Environment
-	components     []api.Component
-	createdComp    *api.Component
-	classDims      []api.ClassificationDimension
-	classAssigns   []api.ClassificationAssignment
-	configExport   *api.ConfigurationExport
-	exportEnv      string // the env the last ExportConfiguration asked for
-	repos          []api.Repository
-	providerStat   *api.ProviderStatus
-	verifyResult   *api.ConnectIdentityResponse
-	drift          *api.DriftPosture
-	cost           *api.EnvironmentCost
-	protection     []api.ProtectionRule
-	probes         []api.ProbeState
-	addons         *api.ProjectAddons
-	byoCharts      *api.ProjectByoCharts
-	iacSource      *api.IacSource
-	promotions     []api.Promotion
-	promotion      *api.PromotionDetail
-	staged         *api.StagedChanges
-	cloudInv       *api.CloudInventory
-	orgSettings    *api.OrgSettings
-	agents         []api.Agent
-	agent          *api.Agent
+	// Team roster: what ListTeamMembers answers, whether an add reports it changed anything, and the
+	// (team, user) each write was sent for.
+	teamMembers       []api.TeamMember
+	teamMemberExisted bool
+	addedTeamMember   [2]string
+	removedTeamMember [2]string
+	channels          []api.Channel
+	createdChan       *api.Channel
+	verifiedCh        *api.Channel
+	alertRules        []api.AlertRule
+	createdRule       *api.AlertRule
+	activity          []api.ActivityEntry
+	roles             []api.Role
+	createdRole       *api.Role
+	grants            []api.Grant
+	createdGr         *api.Grant
+	ssoProvs          []api.SsoProvider
+	ssoProv           *api.SsoProvider
+	billing           *api.Billing
+	usage             *api.Usage
+	fleetPools        []api.FleetPool
+	updatedPool       *api.FleetPool
+	createdProj       *api.Project
+	environments      []api.Environment
+	createdEnv        *api.Environment
+	components        []api.Component
+	createdComp       *api.Component
+	classDims         []api.ClassificationDimension
+	classAssigns      []api.ClassificationAssignment
+	configExport      *api.ConfigurationExport
+	exportEnv         string // the env the last ExportConfiguration asked for
+	repos             []api.Repository
+	providerStat      *api.ProviderStatus
+	verifyResult      *api.ConnectIdentityResponse
+	drift             *api.DriftPosture
+	cost              *api.EnvironmentCost
+	protection        []api.ProtectionRule
+	probes            []api.ProbeState
+	addons            *api.ProjectAddons
+	byoCharts         *api.ProjectByoCharts
+	iacSource         *api.IacSource
+	promotions        []api.Promotion
+	promotion         *api.PromotionDetail
+	staged            *api.StagedChanges
+	cloudInv          *api.CloudInventory
+	orgSettings       *api.OrgSettings
+	agents            []api.Agent
+	agent             *api.Agent
 
 	// recorded classification calls
 	assignedKind    string
@@ -191,6 +197,23 @@ func (f *fakeClient) CreateTeam(orgID, name string) (*api.Team, error) {
 
 func (f *fakeClient) DeleteTeam(orgID, teamID string) error {
 	f.deletedTeam = teamID
+	return f.err
+}
+
+func (f *fakeClient) ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error) {
+	return f.teamMembers, f.err
+}
+
+func (f *fakeClient) AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error) {
+	f.addedTeamMember = [2]string{teamID, userID}
+	if f.err != nil {
+		return nil, false, f.err
+	}
+	return &api.TeamMember{UserID: userID, Email: userID + "@example.com"}, !f.teamMemberExisted, nil
+}
+
+func (f *fakeClient) RemoveTeamMember(orgID, teamID, userID string) error {
+	f.removedTeamMember = [2]string{teamID, userID}
 	return f.err
 }
 

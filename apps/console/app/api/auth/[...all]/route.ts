@@ -119,9 +119,34 @@ function upgradeRequired(action: string): Response {
 	);
 }
 
+/**
+ * The organization plugin's team-ROSTER writes, which no longer run here (#8316). Adding and removing
+ * a team member is `lib/authz/team-membership.ts`, reached through the console's server actions and
+ * the CLI's `/api/cli/orgs/:id/teams/:teamId/members` routes — one write path. Left open, the
+ * plugin's endpoints would be a second one that asks different questions (it admits a SUSPENDED
+ * member onto a team), which is exactly the drift the shared path exists to end.
+ */
+const RETIRED_ORG_ACTIONS: ReadonlySet<string> = new Set(["add-team-member", "remove-team-member"]);
+
+/** The answer a retired organization action gets: gone, and where the write lives now. */
+function retiredOrgAction(action: string): Response {
+	return Response.json(
+		{
+			code: "ENDPOINT_RETIRED",
+			message:
+				"Team membership is changed from the console's team settings or with `alethia teams members`, not this endpoint.",
+			action,
+		},
+		{ status: 410 },
+	);
+}
+
 export async function POST(req: Request): Promise<Response> {
 	const ingressFailure = trustedIpFailure(req);
 	if (ingressFailure) return ingressFailure;
+
+	const retired = orgAction(new URL(req.url).pathname);
+	if (retired !== null && RETIRED_ORG_ACTIONS.has(retired)) return retiredOrgAction(retired);
 
 	const action = gatedOrgAction(new URL(req.url).pathname);
 	if (action) {

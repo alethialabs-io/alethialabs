@@ -157,7 +157,7 @@ describe("a caller whose membership is not active may not manage the org", () =>
 		expect(h.post).toHaveBeenCalledTimes(2);
 	});
 
-	it.each(["update-member-role", "remove-member", "add-team-member", "update"])(
+	it.each(["update-member-role", "remove-member", "remove-team", "update"])(
 		"refuses %s from a suspended member, with no org in the body (the session's active org is read)",
 		async (action) => {
 			h.byTable.set(member, [{ id: "m-1", status: "suspended" }]);
@@ -362,4 +362,17 @@ describe("update-team targets the org better-auth acts in (#5472)", () => {
 		expect(res.status).toBe(403);
 		expect(h.post).not.toHaveBeenCalled();
 	});
+});
+
+describe("the plugin's team-roster endpoints are retired (#8316)", () => {
+	it.each(["add-team-member", "remove-team-member"])(
+		"answers %s with 410 and never reaches better-auth, even for an active owner",
+		async (action) => {
+			h.byTable.set(member, [{ id: "m-1", status: "active" }]);
+			const res = await POST(orgPost(action, { teamId: "team-1", userId: "user-2" }));
+			expect(res.status).toBe(410);
+			expect(await res.json()).toMatchObject({ code: "ENDPOINT_RETIRED", action });
+			expect(h.post).not.toHaveBeenCalled();
+		},
+	);
 });

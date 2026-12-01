@@ -316,6 +316,14 @@ export const teamWire = z.object({
 	member_count: z.number().int(),
 });
 
+/** One person on a team (GET/POST /api/cli/orgs/:id/teams/:teamId/members). `user_id` is the
+ * USER id — what a grant's principal and the add/remove routes take — not a member id. */
+export const teamMemberWire = z.object({
+	user_id: z.uuid(),
+	email: z.string(),
+	name: z.string().nullable(),
+});
+
 /** A notification channel (GET/POST /api/cli/channels). The encrypted secret
  * envelope is never on the wire; only whether one is configured + the email
  * recipients. Mirrors the `alert_channels` table, client-safe like ChannelDTO. */
@@ -619,6 +627,11 @@ export const cliRepositoriesResponse = z.object({
 export const cliOrgsResponse = z.object({ orgs: z.array(orgWire) });
 export const cliMembersResponse = z.object({ members: z.array(memberWire) });
 export const cliTeamsResponse = z.object({ teams: z.array(teamWire) });
+/** GET /api/cli/orgs/:id/teams/:teamId/members result. */
+export const cliTeamMembersResponse = z.object({ members: z.array(teamMemberWire) });
+/** POST /api/cli/orgs/:id/teams/:teamId/members result: the person, and whether this call put them
+ * on the team (false when they already were). */
+export const cliTeamMemberResponse = z.object({ member: teamMemberWire, added: z.boolean() });
 /** POST /api/cli/orgs/:id/members result. */
 export const cliInvitationResponse = z.object({ invitation: invitationWire });
 /** POST /api/cli/orgs/:id/teams result. */

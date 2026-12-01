@@ -17,7 +17,8 @@ var teamsCmd = &cobra.Command{
 	Use:     "teams",
 	Aliases: []string{"team"},
 	Short:   "Manage organization teams",
-	Long: `List, create and delete the teams of the active organization.
+	Long: `List, create and delete the teams of the active organization, and change who is on
+them with "alethia teams members".
 
 A team is a principal: "alethia grants add --principal-type team" binds a role or a
 permission to everyone in it. A team is named by its name wherever one is asked for.`,

@@ -461,6 +461,12 @@ func hygCliConfirmEnv(t *testing.T) (*hygCliConfirmServer, func(args ...string) 
 			_ = enc.Encode(map[string]interface{}{
 				"id": "tok1", "name": "from-the-form", "token_prefix": "alethia_sat_x", "token": "alethia_sat_x_secret",
 			})
+		// `teams members remove` names its team with --team, a lookup key resolved against this
+		// list; the person is the positional and is sent as given.
+		case strings.HasSuffix(p, "/teams") && r.Method == http.MethodGet:
+			_ = enc.Encode(map[string]interface{}{"teams": []map[string]interface{}{
+				{"id": "t1", "name": "platform", "member_count": 1},
+			}})
 		case p == "/api/jobs" && r.Method == http.MethodPost:
 			_ = enc.Encode(map[string]interface{}{"job": map[string]interface{}{
 				"id": "j1", "job_type": "DESTROY", "status": "PENDING",
@@ -522,6 +528,7 @@ var hygCliConfirmDestructive = []struct {
 	{"runner_destroy", []string{"runner", "destroy", "--runner-id", "r1"}},
 	{"runner_remove", []string{"runner", "remove", "r1"}},
 	{"teams_delete", []string{"teams", "delete", "t1"}},
+	{"teams_members_remove", []string{"teams", "members", "remove", "u1", "--team", "t1"}},
 	// Missing since they were wired — nothing failed, because this list was both the subject AND
 	// the definition of the set. TestHygCliConfirm_BehaviouralListCoversTheDerivedSet now makes
 	// that impossible.
