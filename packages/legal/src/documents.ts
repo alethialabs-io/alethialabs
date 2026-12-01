@@ -50,13 +50,16 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// the Refund Policy at /refunds. That changes what a reader agrees to, so it is a NEW version —
 		// every acceptance recorded against an earlier one stays pinned to the text that existed then,
 		// which is the whole point of the hash.
+		// Re-sealed under the SAME version on 2026-12-01 (founder ruling): the opening paragraph now
+		// gives the VAT number instead of "not registered for VAT". That states a fact about the
+		// operator and changes nothing a reader agrees to, so no re-acceptance is asked for.
 		version: "2026-11-24",
 		effectiveDate: "2026-11-24",
 		path: "/terms",
 		locales: ["en"],
 		acceptanceRequired: true,
 		contentHash:
-			"a49ffc8ddddf0f71883bb506b34266818b9cc996383c1ffded529a277eb020d6",
+			"c84d4655fed6777b52ae98ee19e60580a97678637ce27c190291dc622aa700eb",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -89,13 +92,13 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 	{
 		id: "imprint",
 		title: "Company information",
-		version: "2026-08-12",
-		effectiveDate: "2026-08-12",
+		version: "2026-12-01",
+		effectiveDate: "2026-12-01",
 		path: "/imprint",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"bad66ea9d9064452e50f981e12a2107a449137bdd3e118f215ea24b935d08402",
+			"daced943b8e2b2fc9489f4af9d57483080bedaafb389352513d5754d1653ed15",
 		source: "packages/legal/src/pages/imprint.tsx",
 	},
 	{
