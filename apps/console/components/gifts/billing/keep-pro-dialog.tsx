@@ -28,6 +28,7 @@ export const KEEP_PRO = {
 	plan: "Plan",
 	seats: "Seats",
 	firstCharge: "First charge",
+	vat: "VAT",
 	then: "Then",
 	everyMonth: "every month",
 	firstChargeOn: (amount: string, date: string) => `${amount} on ${date}`,
@@ -60,12 +61,9 @@ export function KeepProDialog({ open, onOpenChange, until, source, seats, onCont
 	const rows: [string, string][] = [
 		[KEEP_PRO.plan, "Pro"],
 		[KEEP_PRO.seats, String(seats)],
-		[
-			KEEP_PRO.firstCharge,
-			total
-				? `${KEEP_PRO.firstChargeOn(formatMoney(total), day)} (${taxExcludedNote(total.currency)}; ${consumerPriceLabel(total)})`
-				: KEEP_PRO.firstChargeDate(day),
-		],
+		[KEEP_PRO.firstCharge, total ? KEEP_PRO.firstChargeOn(formatMoney(total), day) : KEEP_PRO.firstChargeDate(day)],
+		// The first charge is net; beside it, the VAT-inclusive price an EU consumer pays (explainer #15).
+		...(total ? [[KEEP_PRO.vat, `${taxExcludedNote(total.currency)} · ${consumerPriceLabel(total)}`] satisfies [string, string]] : []),
 		[KEEP_PRO.then, KEEP_PRO.everyMonth],
 	];
 	return (
