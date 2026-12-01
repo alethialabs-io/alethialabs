@@ -57,7 +57,7 @@ function ctaFor(plan: PlanId): Cta {
 	switch (plan) {
 		case "community":
 			return { label: "Start provisioning", href: "/signup", variant: "outline" };
-		case "pro":
+		case "team":
 			return {
 				// Solid ink, not the retired blue. Emphasis comes from the column tint
 				// and the POPULAR badge.
@@ -246,13 +246,13 @@ function TierColumn({
  * borders, shadows and raised fills were the odd one out.
  */
 function TierBox({
-	proPriceLabel,
+	teamPriceLabel,
 	currency,
 	onCurrency,
 	paid,
 	trial,
 }: {
-	proPriceLabel: string;
+	teamPriceLabel: string;
 	currency: SupportedCurrency;
 	onCurrency: (c: SupportedCurrency) => void;
 	paid: PaidAvailabilityCopy;
@@ -279,7 +279,7 @@ function TierBox({
 							<TierColumn
 								key={plan.id}
 								plan={plan}
-								priceLabel={plan.id === "pro" ? proPriceLabel : plan.priceLabel}
+								priceLabel={plan.id === "team" ? teamPriceLabel : plan.priceLabel}
 								paid={paid}
 								trial={trial}
 							/>
@@ -336,7 +336,7 @@ interface MatrixGroup {
 	rows: [string, MatrixValue, MatrixValue, MatrixValue][];
 }
 
-// Columns: Hobby (community) · Pro (id `pro`) · Enterprise. Values are substantiated by
+// Columns: Hobby (community) · Pro (id `team`) · Enterprise. Values are substantiated by
 // PLAN_CATALOG.included + enforced entitlements (plan_max_concurrency = 2/8/∞).
 const MATRIX: MatrixGroup[] = [
 	{
@@ -377,7 +377,7 @@ const MATRIX: MatrixGroup[] = [
 	},
 ];
 
-const POP_COL = 1; // Pro (id `pro`), 0-based among the 3 plans
+const POP_COL = 1; // Pro (id `team`), 0-based among the 3 plans
 
 /** One matrix cell — check / dash / text. */
 function MatrixCell({ value, head }: { value: MatrixValue; head: boolean }) {
@@ -410,7 +410,7 @@ function MatrixCell({ value, head }: { value: MatrixValue; head: boolean }) {
  * `<table>` element in the whole marketing app. The Pro column stays tinted, and the
  * group headers keep their spacer cells so the tint runs unbroken down the column.
  */
-function Matrix({ proPriceLabel, query, onQuery }: { proPriceLabel: string; query: string; onQuery: (q: string) => void }) {
+function Matrix({ teamPriceLabel, query, onQuery }: { teamPriceLabel: string; query: string; onQuery: (q: string) => void }) {
 	const q = query.trim().toLowerCase();
 	const groups = q
 		? MATRIX.map((g) => ({ ...g, rows: g.rows.filter((r) => r[0].toLowerCase().includes(q)) })).filter(
@@ -419,7 +419,7 @@ function Matrix({ proPriceLabel, query, onQuery }: { proPriceLabel: string; quer
 		: MATRIX;
 	const matchCount = groups.reduce((n, g) => n + g.rows.length, 0);
 	const colClass = (i: number): string => (i === POP_COL ? "bg-surface-muted" : "");
-	const priceFor = (id: PlanId, fallback: string): string => (id === "pro" ? proPriceLabel : fallback);
+	const priceFor = (id: PlanId, fallback: string): string => (id === "team" ? teamPriceLabel : fallback);
 	return (
 		<section style={{ padding: "72px 0", borderTop: "1px solid var(--border)" }}>
 			<Wrap>
@@ -632,8 +632,8 @@ function PricingClose() {
 }
 
 interface PricingProps {
-	/** Pro (id `pro`) per-seat label per currency, read live from Stripe (catalog fallback). */
-	proPrice: Record<SupportedCurrency, string>;
+	/** Pro (id `team`) per-seat label per currency, read live from Stripe (catalog fallback). */
+	teamPrice: Record<SupportedCurrency, string>;
 	/** Currency to show first (from the visitor's region); the toggle overrides. */
 	initialCurrency: SupportedCurrency;
 	/**
@@ -654,10 +654,10 @@ interface PricingProps {
  * FAQ's billing answer all come from `paidAvailabilityCopy`, so this page cannot word it
  * differently from the console's upgrade sheet.
  */
-export function Pricing({ proPrice, initialCurrency, launch }: PricingProps) {
+export function Pricing({ teamPrice, initialCurrency, launch }: PricingProps) {
 	const [currency, setCurrency] = useState<SupportedCurrency>(initialCurrency);
 	const [query, setQuery] = useState("");
-	const proPriceLabel = proPrice[currency];
+	const teamPriceLabel = teamPrice[currency];
 	const state = launch ?? paidLaunchState();
 	const paid = paidAvailabilityCopy(state.paid, formatLaunchDay, LAUNCH_WORDING);
 	const trial = paidAvailabilityCopy(state.trial, formatLaunchDay, LAUNCH_WORDING);
@@ -665,13 +665,13 @@ export function Pricing({ proPrice, initialCurrency, launch }: PricingProps) {
 		<div id="pricing">
 			<PricingOpen />
 			<TierBox
-				proPriceLabel={proPriceLabel}
+				teamPriceLabel={teamPriceLabel}
 				currency={currency}
 				onCurrency={setCurrency}
 				paid={paid}
 				trial={trial}
 			/>
-			<Matrix proPriceLabel={proPriceLabel} query={query} onQuery={setQuery} />
+			<Matrix teamPriceLabel={teamPriceLabel} query={query} onQuery={setQuery} />
 			<OpenCore />
 			<Faq items={faqFor(paid)} />
 			<PricingClose />

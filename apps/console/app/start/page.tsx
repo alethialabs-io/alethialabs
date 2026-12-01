@@ -18,12 +18,12 @@ interface StartPageProps {
 }
 
 /** This page's own address with the trial intent — where sign-in and the terms return to. */
-const START_TRIAL_PATH ="/start?plan=team&trial=1";
+const START_TRIAL_PATH ="/start?plan=pro&trial=1";
 
 /**
  * Intent carrier for the public "Start free trial" CTA. After sign-in the visitor lands
  * here with `?plan=team&trial=1`; we resolve their active org and drop them straight into
- * Stripe Checkout (Team's one-month trial). When billing isn't hosted (dev / self-managed)
+ * Stripe Checkout (Pro's one-month trial). When billing isn't hosted (dev / self-managed)
  * or the checkout can't be created, we fall back to the org's billing settings surface so
  * the link is never a dead end. Unauthenticated hits bounce back through sign-in.
  *
@@ -47,7 +47,8 @@ const START_TRIAL_PATH ="/start?plan=team&trial=1";
  * accepting them comes straight back here and on to Checkout.
  */
 export default async function StartPage({ searchParams }: StartPageProps) {
-	// Only Team has a self-serve trial today; the param is reserved for future plans.
+	// Only Pro has a self-serve trial today; the param is reserved for future plans, so a link still carrying
+	// the pre-#7989 `plan=team` lands here the same way.
 	await searchParams;
 
 	const userId = await getOwner();

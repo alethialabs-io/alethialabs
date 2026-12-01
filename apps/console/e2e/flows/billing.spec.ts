@@ -443,7 +443,7 @@ test.describe("Billing — Stripe test mode", () => {
 
 		// The abort rejects the navigation — that rejection IS the success path here, so the verdict
 		// is the recorded URL below, never `goto`'s outcome.
-		await page.goto("/start?plan=team&trial=1").catch(() => undefined);
+		await page.goto("/start?plan=pro&trial=1").catch(() => undefined);
 		await expect
 			.poll(() => attempts.length, {
 				timeout: 45_000,
@@ -494,7 +494,7 @@ test.describe("Billing — Stripe test mode", () => {
 
 		// `app/start/page.tsx` falls back to the org's billing page when `createCheckoutSession` throws
 		// anything but the eligibility gate's refusal — the live-plan refusal is one of those.
-		await team.page.goto("/start?plan=team&trial=1").catch(() => undefined);
+		await team.page.goto("/start?plan=pro&trial=1").catch(() => undefined);
 		await expect(team.page).toHaveURL((url) => url.pathname === billingPath(team.orgSlug), { timeout: 45_000 });
 		expect(attempts, "/start navigated to Stripe Checkout beside a live trial").toEqual([]);
 
