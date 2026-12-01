@@ -1,5 +1,12 @@
 # @repo/spend-report
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [29ce36f]
+  - @repo/email@0.1.4
+
 ## 0.0.4
 
 ### Patch Changes
