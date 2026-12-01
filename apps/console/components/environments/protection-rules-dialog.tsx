@@ -38,6 +38,7 @@ import { useId, useLayoutEffect, useState } from "react";
 import { type Control, Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setProtectionRules } from "@/app/server/actions/protection";
+import { FormRootError } from "@/components/forms/form-root-error";
 import { RegionError } from "@repo/ui/region-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
@@ -102,10 +103,11 @@ export function ProtectionRulesDialog({
 }) {
 	const minCountLabelId = useId();
 	const minCountErrorId = useId();
-	const { control, handleSubmit, reset, setError } = useForm<RulesForm>({
+	const form = useForm<RulesForm>({
 		resolver: zodResolver(rulesSchema),
 		defaultValues: DEFAULTS,
 	});
+	const { control, handleSubmit, reset } = form;
 
 	const rulesQuery = useQuery({
 		...orpc.environments.protectionRules.queryOptions({
@@ -153,7 +155,8 @@ export function ProtectionRulesDialog({
 		// The rules editor's own read, and the page's (the env card's "gates into this env" chips).
 		invalidates: [orpc.environments.key()],
 		successMessage: "Protection rules saved",
-		form: { instance: { setError }, fields: RULES_FIELDS, keys: FIELD_OF_PATH },
+		// A message about a field the drawer renders lands under it; any other is shown above the footer.
+		form: { instance: form, fields: RULES_FIELDS, keys: FIELD_OF_PATH },
 		onSuccess: () => onOpenChange(false),
 	});
 
@@ -297,6 +300,8 @@ export function ProtectionRulesDialog({
 							/>
 						</div>
 					)}
+
+					<FormRootError form={form} className="mx-[22px] mb-4" />
 
 					{/* footer */}
 					<div className="flex justify-end gap-2 border-t px-[22px] py-4">

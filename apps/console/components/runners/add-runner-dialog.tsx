@@ -14,7 +14,8 @@ import {
 	useRegisterRunner,
 	useRunnersQuery,
 } from "@/lib/query/use-runners-query";
-import { applyFieldErrors } from "@/lib/actions/form-errors";
+import { FormRootError } from "@/components/forms/form-root-error";
+import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 import type { DeployableAccount } from "@/lib/rpc/procedures/runners";
 import { RUNNER_DEPLOY_PROVIDERS_LABEL } from "@/lib/runners/deploy-providers";
 import { groupRegions } from "@/lib/cloud-providers";
@@ -390,13 +391,18 @@ function DeployForm({
 	}[regionState];
 
 	// A server-side validation refusal lands on the field it is about (the action's input names
-	// `cloudIdentityId`; the form's field is `cloud_identity_id`).
-	const deploy = useDeployRunner((fields) =>
-		applyFieldErrors(form, fields, DEPLOY_FIELDS, { cloudIdentityId: "cloud_identity_id" }),
-	);
+	// `cloudIdentityId`; the form's field is `cloud_identity_id`); one about no field shows above the
+	// button.
+	const deploy = useDeployRunner({
+		instance: form,
+		fields: DEPLOY_FIELDS,
+		keys: { cloudIdentityId: "cloud_identity_id" },
+	});
 
 	const handleDeploy = (assignedRunnerId: string | null) => {
 		if (deploy.isPending) return;
+		// The deploy does not go through `handleSubmit`, which is what clears a root error on submit.
+		form.clearErrors(ROOT_SERVER_ERROR);
 		const data = form.getValues();
 		deploy.mutate(
 			{
@@ -553,6 +559,8 @@ function DeployForm({
 					and executes Terraform in your account.
 				</p>
 
+				<FormRootError form={form} />
+
 				{gateReason ? (
 					// No runner to execute the deploy (or not known yet): the button is disabled and says
 					// why, rather than opening a picker whose only choice is a job nothing can claim.
@@ -645,7 +653,7 @@ function RegisterForm({
 		defaultValues: { name: "" },
 		mode: "onChange",
 	});
-	const register = useRegisterRunner((fields) => applyFieldErrors(form, fields, ["name"]));
+	const register = useRegisterRunner({ instance: form, fields: ["name"] });
 
 	// The credentials ARE the confirmation: they replace the form. The runner list is invalidated by
 	// the mutation, so the new runner shows without a page refresh.
@@ -729,6 +737,8 @@ alethia runner start`}
 					The runner runs in your own infrastructure with your cloud permissions. You&rsquo;ll get a
 					one-time token to start it.
 				</p>
+
+				<FormRootError form={form} />
 
 				<Button
 					type="submit"
