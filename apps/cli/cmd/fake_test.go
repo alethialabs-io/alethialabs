@@ -125,6 +125,10 @@ type fakeClient struct {
 	addedGrant        api.AddGrantParams
 	removedGrant      string
 	ssoGetID          string
+	createdSsoSpec    api.SsoProviderSpec
+	updatedSsoID      string
+	updatedSsoChange  api.SsoProviderChange
+	deletedSso        string
 	setPoolProv       string
 	setPoolUpdate     api.FleetPoolUpdate
 	createdProjP      api.CreateProjectParams
@@ -422,6 +426,32 @@ func (f *fakeClient) GetSsoProvider(id string) (*api.SsoProvider, error) {
 		return f.ssoProv, nil
 	}
 	return &api.SsoProvider{ID: id, ProviderType: "oidc", Domain: "acme.com"}, nil
+}
+
+func (f *fakeClient) CreateSsoProvider(spec api.SsoProviderSpec) (*api.SsoProvider, *api.SsoDomainVerification, error) {
+	f.createdSsoSpec = spec
+	if f.err != nil {
+		return nil, nil, f.err
+	}
+	return &api.SsoProvider{ID: "s1", ProviderType: spec.Type, Domain: spec.Domain, Issuer: spec.Issuer},
+		&api.SsoDomainVerification{Record: "_alethia-sso-" + spec.ProviderID, Token: "tok-1"}, nil
+}
+
+func (f *fakeClient) UpdateSsoProvider(id string, change api.SsoProviderChange) (*api.SsoProvider, error) {
+	f.updatedSsoID, f.updatedSsoChange = id, change
+	if f.err != nil {
+		return nil, f.err
+	}
+	domain := change.Domain
+	if domain == "" {
+		domain = "acme.com"
+	}
+	return &api.SsoProvider{ID: id, ProviderType: "oidc", Domain: domain, Enabled: change.Domain == ""}, nil
+}
+
+func (f *fakeClient) DeleteSsoProvider(id string) error {
+	f.deletedSso = id
+	return f.err
 }
 
 func (f *fakeClient) GetBilling() (*api.Billing, error) { return f.billing, f.err }

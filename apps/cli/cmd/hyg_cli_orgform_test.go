@@ -445,6 +445,9 @@ var orgFormLeafTakesInput = map[string]bool{
 	"alethia grants remove":        true,
 	"alethia sso list":             false,
 	"alethia sso get":              true,
+	"alethia sso create":           true,
+	"alethia sso update":           true,
+	"alethia sso delete":           true,
 }
 
 // TestHygCliOrgForm_EveryGroupLeafIsClassified closes the gap between "the group has a field spec"
@@ -641,6 +644,9 @@ var orgFormRefusalArgs = map[string][]string{
 	"alethia grants add":           {"grants", "add"},
 	"alethia grants remove":        {"grants", "remove"},
 	"alethia sso get":              {"sso", "get"},
+	"alethia sso create":           {"sso", "create"},
+	"alethia sso update":           {"sso", "update"},
+	"alethia sso delete":           {"sso", "delete"},
 }
 
 // orgFormUnanswerable returns the fields of one command that NOTHING answers when the caller types
@@ -761,6 +767,10 @@ func TestHygCliOrgForm_ScriptedSelectorAnswersTheRefusal(t *testing.T) {
 			http.MethodPut, "/api/cli/roles/" + orgFormRoleID},
 		{"sso get --domain", []string{"sso", "get", "--domain", "example.com"},
 			http.MethodGet, "/api/cli/sso/" + orgFormSsoID},
+		{"sso update --domain", []string{"sso", "update", "--domain", "example.com", "--new-domain", "example.io"},
+			http.MethodPatch, "/api/cli/sso/" + orgFormSsoID},
+		{"sso delete --domain", []string{"sso", "delete", "--domain", "example.com", "--yes"},
+			http.MethodDelete, "/api/cli/sso/" + orgFormSsoID},
 		{"teams members list --team", []string{"teams", "members", "list", "--team", "platform"},
 			http.MethodGet, "/api/cli/orgs/o1/teams/" + orgFormTeamID + "/members"},
 		{"teams members add --team --email", []string{"teams", "members", "add", "--team", "platform", "--email", "ada@example.com"},

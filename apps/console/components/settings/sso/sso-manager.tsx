@@ -67,7 +67,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 		orpc.sso.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }),
 	);
 	const bootstrap = bootQuery.data ?? initial;
-	const { canManage, slug, origin, orgId } = bootstrap;
+	const { canManage, slug, origin } = bootstrap;
 
 	// Filter state: the store is the source of truth, the URL mirrors it (shareable views),
 	// and the free text is debounced before it can reach a query key.
@@ -311,7 +311,6 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				onOpenChange={setSheetOpen}
 				provider={editing}
 				canManage={canManage}
-				orgId={orgId}
 			/>
 
 			{/* The console's one confirmation (R6 E-21): it names the provider, stays open while the
