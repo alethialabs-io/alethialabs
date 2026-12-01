@@ -57,7 +57,8 @@ function label(write: CandidateComponentWrite): string {
  * CLI's component write path. Throws {@link CandidateWriteRefusedError} for a write that path refuses
  * before writing (an unknown kind, an unsettable field, a cloud account the actor may not use, a named
  * component the update cannot find), and lets a database refusal propagate: either way the caller's
- * transaction is abandoned.
+ * transaction is abandoned. `writer` is who the gate is told is writing: the rolled-back candidate, or
+ * the committed sync of a merged design.
  */
 export async function applyCandidateWrites(
 	tx: Tx,
@@ -65,10 +66,12 @@ export async function applyCandidateWrites(
 	projectId: string,
 	environmentId: string,
 	writes: readonly CandidateComponentWrite[],
+	writer: "candidate" | "sync" = "candidate",
 ): Promise<void> {
-	// Through the management-mode gate like every component write, as the rolled-back `candidate`
-	// writer that a git-managed project admits (lib/management-mode/gate.ts).
-	await assertComponentWritable(tx, projectId, "candidate");
+	// Through the management-mode gate like every component write: as the rolled-back `candidate`, or
+	// as the `sync` after a merge (lib/git/sync/writes.ts), the two writers a git-managed project
+	// admits (lib/management-mode/gate.ts).
+	await assertComponentWritable(tx, projectId, writer);
 	for (const write of writes) {
 		if (!getKindDef(write.kind)) throw new CandidateWriteRefusedError(label(write), "unknown component kind");
 		const singleton = isSingletonKind(write.kind);

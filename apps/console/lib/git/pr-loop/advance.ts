@@ -30,6 +30,7 @@ import { designRevision } from "@/lib/canvas/design-revision";
 import type { Job } from "@/lib/db/schema";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
+import { parseSyncJobKey } from "@/lib/git/sync/keys";
 import { log } from "@/lib/observability/log";
 import {
 	candidateForEnvironment,
@@ -296,5 +297,13 @@ export async function advanceAfterLoopJobEnded(
 	deps: AdvanceDeps = defaultAdvanceDeps,
 ): Promise<void> {
 	if (job.job_type === "PLAN") await advanceAfterPlan(job, deps);
-	else if (job.job_type === "DESIGN_FILE") await advanceAfterDesignFile(job, status, deps);
+	else if (job.job_type === "DESIGN_FILE") {
+		await advanceAfterDesignFile(job, status, deps);
+		// The sync of a merge (GIT-G6) is a DESIGN_FILE job too: its "Alethia sync" check must leave
+		// `in_progress` on these paths as well. Loaded only for a sync key, so no other job pays for it.
+		if (parseSyncJobKey(job.idempotency_key)) {
+			const { advanceAfterSyncDesignFile } = await import("@/lib/git/sync/sync");
+			await advanceAfterSyncDesignFile(job, status);
+		}
+	}
 }

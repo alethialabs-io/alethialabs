@@ -6,6 +6,7 @@
 // handler it dispatches to.
 
 import { loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import { startMergeSync } from "@/lib/git/sync/sync";
 import { registerWebhookHandler } from "@/lib/git/webhooks/dispatch";
 import { enqueueDesignFilePlan } from "./design-file-job";
 import { loopActor } from "./loop-actor";
@@ -29,6 +30,7 @@ const pullRequestEventDeps: PullRequestEventDeps = {
 	loopActor,
 	installedBy: installationInstaller,
 	enqueueDesignFilePlan,
+	onMerged: (pullRequestId) => startMergeSync(pullRequestId),
 };
 
 registerWebhookHandler("pull_request", (ctx) => handlePullRequestEvent(ctx, pullRequestEventDeps));
