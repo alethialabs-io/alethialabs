@@ -74,11 +74,12 @@ export async function POST(
 		});
 		if (!outcome.ok) return rosterRefusalResponse(outcome.refusal);
 		const { member, added } = outcome.value;
-		return cliJson(
-			cliTeamMemberResponse,
-			{ member: toWire(member), added },
-			{ status: added ? 201 : 200 },
-		);
+		// Two literal answers rather than one with a computed status: the OpenAPI drift test reads
+		// each `cliJson` call's status, and declares both.
+		if (added) {
+			return cliJson(cliTeamMemberResponse, { member: toWire(member), added }, { status: 201 });
+		}
+		return cliJson(cliTeamMemberResponse, { member: toWire(member), added });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
