@@ -6,12 +6,14 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/charmbracelet/huh"
 )
 
 // `roles update` sends the WHOLE role (PUT /api/cli/roles/:id replaces name, description and key
@@ -120,5 +122,92 @@ func TestRunRolesUpdate_Error(t *testing.T) {
 	f := &fakeClient{err: errBoom}
 	if err := runRolesUpdate(f, testPrinter(&buf, "table"), updateTestRoles()[1], roleUpdate{Name: "x"}, false); err == nil {
 		t.Error("expected the client error to propagate")
+	}
+}
+
+// TestPromptRoleUpdate_StartsFromTheCurrentRole drives the form with a stub that accepts what it
+// was shown: the answer is the current name and keys, so an unchanged form changes nothing.
+func TestPromptRoleUpdate_StartsFromTheCurrentRole(t *testing.T) {
+	projTTY(t)
+	prev := runHuhForm
+	t.Cleanup(func() { runHuhForm = prev })
+	asked := 0
+	runHuhForm = func(...*huh.Group) error { asked++; return nil }
+
+	// A key the role carries that the catalog lacks is still offered, so it can be unticked.
+	current := api.Role{ID: "ro2", Name: "deployers", PermissionKeys: []string{"legacy:key"}}
+	got, err := promptRoleUpdate(current, []string{"project:deploy"})
+	if err != nil {
+		t.Fatalf("promptRoleUpdate: %v", err)
+	}
+	want := roleUpdate{Name: "deployers", PermissionKeys: []string{"legacy:key"}}
+	if asked != 1 || !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %d time(s), got %+v, want %+v", asked, got, want)
+	}
+
+	runHuhForm = func(...*huh.Group) error { return errBoom }
+	if _, err := promptRoleUpdate(current, nil); !errors.Is(err, errBoom) {
+		t.Errorf("a dismissed form: err = %v, want errBoom", err)
+	}
+	if _, err := promptRoleUpdate(api.Role{Name: "empty"}, nil); err != errNoPermissionCatalog {
+		t.Errorf("nothing to offer: err = %v, want errNoPermissionCatalog", err)
+	}
+}
+
+// TestRolesUpdate_CommandRefusals drives the real cobra command against the fake control plane:
+// a built-in named by id, nothing to change under --no-input, and a role list that cannot be read.
+// None of them may send the update.
+func TestRolesUpdate_CommandRefusals(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		fail string
+		want string
+	}{
+		{"a built-in by id", []string{"roles", "update", orgFormOwnerID, "--rename", "x"}, "",
+			"owner is a built-in role and cannot be changed"},
+		{"nothing to change", []string{"roles", "update", "--name", "deployers"}, "", "--rename"},
+		{"an unreadable role list", []string{"roles", "update", orgFormRoleID, "--rename", "x"},
+			"/api/cli/roles", "failed to list roles"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, run := orgFormEnv(t, orgFormDefaultPayloads())
+			if tc.fail != "" {
+				s.fail(http.MethodGet, tc.fail)
+			}
+			code, out := run(append(append([]string{}, tc.args...), "--no-input")...)
+			if code == 0 {
+				t.Fatalf("exit code = 0, want a refusal\n       said: %q", strings.TrimSpace(out))
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("output does not say %q:\n       %q", tc.want, strings.TrimSpace(out))
+			}
+			if muts := s.mutations(); len(muts) > 0 {
+				t.Errorf("the update was sent although it was refused: %v", muts)
+			}
+		})
+	}
+}
+
+// TestRolesUpdate_DryRunThroughTheCommand: --dry-run reads the role and sends nothing, in both
+// output formats.
+func TestRolesUpdate_DryRunThroughTheCommand(t *testing.T) {
+	for _, format := range []string{"json", "table"} {
+		t.Run(format, func(t *testing.T) {
+			s := &govFamServer{}
+			run := govFamEnv(t, s)
+			code, stdout, stderr := govFamRun(t, run, "roles", "update", "--name", "deployers",
+				"--permission", "project:plan", "--dry-run", "--output", format, "--no-input")
+			if code != 0 {
+				t.Fatalf("exit %d:\n%s", code, stderr)
+			}
+			if muts := s.mutations(); len(muts) != 0 {
+				t.Errorf("a dry run sent %v", muts)
+			}
+			if !strings.Contains(stdout, "deployers") {
+				t.Errorf("the dry run does not name the role:\n%s", stdout)
+			}
+		})
 	}
 }
