@@ -130,15 +130,35 @@ export interface PaymentFacts {
 /** Looks up the payment of a paid Stripe invoice; null when none is found. Throws on a Stripe error. */
 export type PaymentLookup = (stripeInvoiceId: string) => Promise<PaymentFacts | null>;
 
+/** The charge fields the lookup reads (a `Stripe.Charge` satisfies it). */
+interface ChargeLike {
+	id: string;
+	payment_method_details: {
+		type: string;
+		card?: { brand: string | null; last4: string | null } | null;
+	} | null;
+}
+
+/** The invoice-payment fields the lookup reads (a `Stripe.InvoicePayment` satisfies it). */
+export interface InvoicePaymentLike {
+	status: string;
+	payment: {
+		payment_intent?: string | { id: string; latest_charge: string | ChargeLike | null };
+		charge?: string | ChargeLike;
+	};
+}
+
 /** The Stripe call `stripePaymentLookup` makes, as a structural type a test double can satisfy. */
 export interface InvoicePaymentsReader {
 	invoicePayments: {
-		list(params: Stripe.InvoicePaymentListParams): Promise<{ data: Stripe.InvoicePayment[] }>;
+		list(params: Pick<Stripe.InvoicePaymentListParams, "invoice" | "status" | "limit" | "expand">): Promise<{
+			data: InvoicePaymentLike[];
+		}>;
 	};
 }
 
 /** The method facts of a charge. */
-function chargeFacts(charge: Stripe.Charge | string | null | undefined): Omit<PaymentFacts, "transactionReference"> {
+function chargeFacts(charge: ChargeLike | string | null | undefined): Omit<PaymentFacts, "transactionReference"> {
 	const details = typeof charge === "object" && charge ? charge.payment_method_details : null;
 	return {
 		methodType: details?.type ?? "card",
