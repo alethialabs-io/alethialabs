@@ -1270,9 +1270,10 @@ async function gatePaidConversion(
 	},
 	sale?: SaleAmount | null,
 ): Promise<void> {
-	// The sale is passed only when known, so a trial (no charge) asks the gate exactly as before.
-	if (sale) await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale);
-	else await assertOrgPaidConversionAllowed(actor.userId, actor.orgId);
+	// Every action in this file sells through Stripe, so the gate judges Stripe's market (Alethia as the
+	// seller) whatever the instance's BILLING_PROVIDER says. The sale is passed only when known, so a
+	// trial (no charge) asks without one.
+	await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale ?? null, "stripe");
 }
 
 /**
@@ -2150,6 +2151,7 @@ export async function createNewOrgSubscriptionIntent(
 		vatIdGiven: vatIdGivenOf(opts.payer?.vatIdStatus ?? null),
 		billingState: opts.payer?.billingState ?? null,
 		sale: catalogSale(() => planUnitAmountCents(plan, opts.currency ?? "usd"), opts.currency ?? "usd"),
+		provider: "stripe",
 	};
 	await assertPaidConversionAllowed(newOrgContext);
 	// NO ORDER RECORD HERE, and that is a known gap rather than an oversight (#7324): `commerce_order`

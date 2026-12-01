@@ -25,6 +25,7 @@
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import type Stripe from "stripe";
 import { type EurRate, toEurMinor } from "@/lib/billing/ecb-rate";
+import { NRA_ESHOP_NUMBER_ENV, nraEshopNumber } from "@/lib/billing/provider/direct-card";
 import type { FacturaEshopDocument, FacturaLine, FacturaParty, FacturaSnapshot } from "@/types/jsonb.types";
 import type { FacturaSource, FacturaSourceLine } from "./checks";
 import { minorToDecimal } from "./export";
@@ -266,21 +267,16 @@ function buildRegisteredSnapshot(inv: FacturaSource, input: SnapshotInputs, reg:
 // Pure, like the rest of this file (it runs under plain tsx, lib/billing/nra/demo.ts): the Stripe
 // client is passed in (issue.ts wires the console's).
 
+/** The environment variable holding the e-shop's NRA number, received by email after the Прил. 33 registration. */
+export const ESHOP_NUMBER_ENV = NRA_ESHOP_NUMBER_ENV;
+
 /**
- * The environment variable holding the e-shop's NRA number, received by email after the Прил. 33
- * registration. The checkout lane (S0) owns the config surface for it; this accessor reads the same
- * variable so the фактура does not depend on that lane landing first, and moves onto its accessor
- * once it has.
+ * The e-shop's NRA number, or null when none (or a malformed one) is configured. Read through the
+ * direct card checkout's accessor (provider/direct-card.ts `nraEshopNumber`), the single reading of
+ * NRA_ESHOP_NUMBER: the number that let the sale run is the number this document prints.
  */
-export const ESHOP_NUMBER_ENV = "NRA_ESHOP_NUMBER";
-
-/** The NRA e-shop number's shape as far as it is known: at most 10 characters (`e_shop_n` in the XSD). */
-const ESHOP_NUMBER = /^[0-9A-Za-z-]{1,10}$/;
-
-/** The e-shop's NRA number, or null when none (or a malformed one) is configured. */
 export function eshopNumber(env: { readonly [name: string]: string | undefined } = process.env): string | null {
-	const value = env[ESHOP_NUMBER_ENV]?.trim() ?? "";
-	return ESHOP_NUMBER.test(value) ? value : null;
+	return nraEshopNumber(env);
 }
 
 /**

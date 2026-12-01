@@ -17,25 +17,18 @@
 // adapter imports only lib/billing/paddle/* and types from lib/billing/config).
 
 import { SELLER_FOR_PROVIDER } from "@repo/legal/commerce";
-import { z } from "zod";
 import { paddleApiKey } from "@/lib/billing/paddle-key";
 import { createPaddleProvider } from "@/lib/billing/paddle/provider";
+import { salesProvider } from "@/lib/billing/provider/sales-provider";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
-import { BILLING_PROVIDERS, type BillingProviderId } from "@/lib/db/schema/billing-provider";
+import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingProvider, SellerOfRecord } from "@/lib/billing/provider/types";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-const salesProviderSchema = z.enum(BILLING_PROVIDERS);
-
-/**
- * The instance's sales provider, from `BILLING_PROVIDER` (trimmed, exact lower-case match); null when
- * unset, blank or not one of `BILLING_PROVIDERS`. Fails closed: null means NO provider, never a guess.
- */
-export function salesProvider(env: Env = process.env): BillingProviderId | null {
-	const parsed = salesProviderSchema.safeParse(env.BILLING_PROVIDER?.trim());
-	return parsed.success ? parsed.data : null;
-}
+// The one reading of BILLING_PROVIDER lives in its own import-free module so the paid-conversion gate
+// can share it without importing the adapters below; re-exported so callers keep importing it here.
+export { salesProvider };
 
 /**
  * Who sells in law when a sale goes through `id`: `alethia` for Stripe (our processor; the direct-sale
