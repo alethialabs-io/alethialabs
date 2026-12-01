@@ -8,11 +8,11 @@
 //
 // There are THREE org plans, not four: Hobby (`community`), Pro (`pro`) and Enterprise.
 
-import { aiPlanMeta, planMeta, type AiPlanId, type PlanId } from "@repo/plan-catalog";
+import { aiPlanMeta, planMeta, type AiPlanId, type CatalogPlanId } from "@repo/plan-catalog";
 import type { TestOrgUsagePreset } from "./usage-presets";
 
 /** The org plans, in upgrade order. Kept structurally equal to the `billing_plan` enum. */
-export const PLAN_IDS = ["community", "pro", "enterprise"] as const satisfies readonly PlanId[];
+export const PLAN_IDS = ["community", "pro", "enterprise"] as const satisfies readonly CatalogPlanId[];
 
 /** The AI tiers, in upgrade order. Kept structurally equal to lib/billing/ai-plan.ts `AiTier`. */
 export const AI_TIER_IDS = ["ai_free", "ai_plus", "ai_max"] as const satisfies readonly AiPlanId[];
@@ -42,6 +42,6 @@ export const USAGE_OPTIONS: SwitchOption<TestOrgUsagePreset>[] = [
 ];
 
 /** The staff badge's text: "Test org · Pro". */
-export function testOrgBadgeLabel(plan: PlanId): string {
+export function testOrgBadgeLabel(plan: CatalogPlanId): string {
 	return `Test org · ${planMeta(plan).name}`;
 }

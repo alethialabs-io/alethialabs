@@ -15,7 +15,7 @@ import {
 	Workflow,
 	type LucideIcon,
 } from "lucide-react";
-import type { PlanId } from "@repo/plan-catalog";
+import type { CatalogPlanId } from "@repo/plan-catalog";
 
 /** The plan-gated settings features that show an upsell instead of a hard wall. */
 export type GatedFeature =
@@ -30,7 +30,7 @@ export type GatedFeature =
 export interface FeatureUpsellMeta {
 	/** The lowest plan that unlocks the feature — drives the "Upgrade to {name}" label
 	 *  and whether the enterprise "Contact Sales" CTA is shown. */
-	requiredPlan: Extract<PlanId, "pro" | "enterprise">;
+	requiredPlan: Extract<CatalogPlanId, "pro" | "enterprise">;
 	icon: LucideIcon;
 	/** Action-oriented title, e.g. "Create and manage teams". */
 	title: string;
