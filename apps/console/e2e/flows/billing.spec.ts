@@ -515,10 +515,10 @@ test.describe("Billing — Stripe test mode", () => {
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
 		await expect(dialog.getByText("Card information")).toBeVisible({ timeout: 30_000 });
-		// Number / expiry / CVC are three separate CardElements, each mounted by Stripe.js in its
-		// own cross-origin iframe served from js.stripe.com. Those frames exist only once Elements
-		// has initialised against a real publishable key, so counting them is a measurement of the
-		// pk_test the leg was handed — a rendered <Label> is not.
+		// The card is Stripe's Payment Element (card only, lib/billing/card-checkout.ts), mounted by
+		// Stripe.js in its own cross-origin iframe served from js.stripe.com. That frame exists only
+		// once Elements has initialised against a real publishable key, so counting it is a
+		// measurement of the pk_test the leg was handed — our "Card information" caption is not.
 		// Both shapes, because Stripe.js has shipped each: the frame is served from js.stripe.com
 		// and is NAMED `__privateStripeFrame…`. Either one is unforgeable by the console's own
 		// markup; requiring both would make the test fail on a Stripe release rather than on a
@@ -529,9 +529,9 @@ test.describe("Billing — Stripe test mode", () => {
 		await expect
 			.poll(() => stripeFrames.count(), {
 				timeout: 30_000,
-				message: "Stripe.js mounted no card iframes — Elements never initialised",
+				message: "Stripe.js mounted no card iframe — Elements never initialised",
 			})
-			.toBeGreaterThanOrEqual(3);
+			.toBeGreaterThanOrEqual(1);
 	});
 
 	test("a card attached to the org's real customer appears in Payment methods", { tag: "@needs:stripe" }, async ({
@@ -743,8 +743,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
 		await expect(dialog.getByText("Card information")).toBeVisible({ timeout: 30_000 });
-		// Order summary: a Total row (the seat unit) — a stable, payment-free assertion.
-		await expect(dialog.getByText("Total")).toBeVisible();
+		// Order summary (components/billing/checkout-order-summary.tsx): the net, the VAT on its own
+		// line and what is due today — the first invoice's figures, a stable, payment-free assertion.
+		await expect(dialog.getByText("Subtotal (excl. VAT)")).toBeVisible();
+		await expect(dialog.getByText("Due today")).toBeVisible();
 		// The address was given before the intent (#7324); the checkout form shows it back, read-only.
 		await expect(dialog.getByText(E2E_BILLING_NAME)).toBeVisible();
 	});

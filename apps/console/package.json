@@ -69,7 +69,6 @@
     "stripe:check": "tsx scripts/stripe-check.ts",
     "paddle:setup": "tsx scripts/paddle-setup.ts",
     "paddle:check": "tsx scripts/paddle-check.ts",
-    "paddle:checkout-style": "tsx scripts/paddle-checkout-style.ts",
     "billing:pending-org-setups": "tsx scripts/pending-org-setups.ts",
     "billing:payment-holds": "tsx scripts/payment-holds.ts",
     "factura:export": "tsx scripts/factura-export.ts",

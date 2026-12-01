@@ -11,16 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** A stand-in for the Paddle.js global, capturing the event callback it was initialised with. */
 function installPaddle() {
-	const state: { callback: ((e: { name?: string; data?: unknown }) => void) | null } = { callback: null };
+	const state: { callback: ((e: { name?: string }) => void) | null } = { callback: null };
 	const paddle = {
 		Environment: { set: vi.fn() },
-		Initialize: vi.fn((opts: { token: string; eventCallback?: (e: { name?: string; data?: unknown }) => void }) => {
+		Initialize: vi.fn((opts: { token: string; eventCallback?: (e: { name?: string }) => void }) => {
 			state.callback = opts.eventCallback ?? null;
 		}),
-		Checkout: { open: vi.fn(), close: vi.fn() },
+		Checkout: { open: vi.fn() },
 	};
 	window.Paddle = paddle;
-	return { paddle, emit: (name: string, data?: unknown) => state.callback?.({ name, data }) };
+	return { paddle, emit: (name: string) => state.callback?.({ name }) };
 }
 
 beforeEach(() => {
@@ -70,79 +70,5 @@ describe("openPaddleCheckout", () => {
 		emit("checkout.closed");
 		expect(onClosed).toHaveBeenCalledTimes(1);
 		expect(onCompleted).not.toHaveBeenCalled();
-	});
-});
-
-describe("openPaddleInlineCheckout (CHECKOUT_UI=paddle-inline)", () => {
-	const data = {
-		currency_code: "USD",
-		items: [{ price_name: "Pro", quantity: 1, product: { name: "Alethia Pro" }, totals: { subtotal: 29, tax: 5.8, total: 34.8 } }],
-		totals: { subtotal: 29, tax: 5.8, total: 34.8 },
-	};
-
-	it("opens the one-page frame inline in our container, in the sheet's theme", async () => {
-		const { paddle } = installPaddle();
-		const { openPaddleInlineCheckout } = await import("@/lib/billing/paddle-js");
-		await openPaddleInlineCheckout({
-			transactionId: "txn_1",
-			clientToken: "test_tok",
-			environment: "sandbox",
-			frameTarget: "frame",
-			theme: "dark",
-			onSummary: vi.fn(),
-			onCompleted: vi.fn(),
-			onClosed: vi.fn(),
-		});
-		expect(paddle.Checkout.open).toHaveBeenCalledWith({
-			transactionId: "txn_1",
-			settings: expect.objectContaining({
-				displayMode: "inline",
-				frameTarget: "frame",
-				theme: "dark",
-				variant: "one-page",
-				allowLogout: false,
-			}),
-		});
-	});
-
-	it("hands Paddle's figures to the summary on loaded and updated, and ignores a shape it cannot read", async () => {
-		const { emit } = installPaddle();
-		const { openPaddleInlineCheckout } = await import("@/lib/billing/paddle-js");
-		const onSummary = vi.fn();
-		await openPaddleInlineCheckout({
-			transactionId: "txn_1",
-			clientToken: "test_tok",
-			environment: "sandbox",
-			frameTarget: "frame",
-			theme: "light",
-			onSummary,
-			onCompleted: vi.fn(),
-			onClosed: vi.fn(),
-		});
-		emit("checkout.loaded", data);
-		emit("checkout.updated", { nonsense: true });
-		emit("checkout.updated", { ...data, totals: { subtotal: 58, tax: 11.6, total: 69.6 } });
-		expect(onSummary).toHaveBeenCalledTimes(2);
-		expect(onSummary.mock.calls[1]?.[0]?.total).toEqual({ minor: 6960, currency: "USD" });
-	});
-
-	it("dismissing the frame closes it without reporting a close", async () => {
-		const { paddle, emit } = installPaddle();
-		const { openPaddleInlineCheckout, dismissPaddleCheckout } = await import("@/lib/billing/paddle-js");
-		const onClosed = vi.fn();
-		await openPaddleInlineCheckout({
-			transactionId: "txn_1",
-			clientToken: "test_tok",
-			environment: "sandbox",
-			frameTarget: "frame",
-			theme: "light",
-			onSummary: vi.fn(),
-			onCompleted: vi.fn(),
-			onClosed,
-		});
-		dismissPaddleCheckout();
-		emit("checkout.closed");
-		expect(paddle.Checkout.close).toHaveBeenCalledTimes(1);
-		expect(onClosed).not.toHaveBeenCalled();
 	});
 });

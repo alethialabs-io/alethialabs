@@ -5,7 +5,8 @@
 // Create a paid Pro organization — a two-column purchase modal:
 //   • LEFT (persistent): the "What's included" checklist (PlanChecklist).
 //   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration → State 3 =
-//     the shared BillingCheckoutForm (split-card payment). Then a fourth "invite" view after
+//     the shared BillingCheckoutForm (Stripe's Payment Element, card only, under our own order
+//     summary). Then a fourth "invite" view after
 //     the org exists.
 //
 // THE DECLARATION STEP EXISTS BECAUSE THIS PATH HAS NO ROW TO READ IT FROM (#4633). Every other
@@ -40,7 +41,6 @@ import {
 	useLayoutEffect,
 	useReducer,
 	useRef,
-	useState,
 	useSyncExternalStore,
 } from "react";
 import { type UseFormReturn, useWatch } from "react-hook-form";
@@ -112,8 +112,6 @@ import {
 } from "@/components/org/pending-paid-setup";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
-import { PaddleInlineCheckout, type PaddleInlineStart } from "@/components/billing/paddle-inline-checkout";
-import type { StripeCheckoutUi } from "@/lib/billing/checkout-ui";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { describeActionError } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
@@ -324,11 +322,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		inviteRole,
 	} = state;
 	const screen = screenOf(state);
-	// How this sheet draws the rail it was given (CHECKOUT_UI, lib/billing/checkout-ui.ts — the
-	// Paddle-vs-Stripe-direct prototype). Presentation only: the machine above never sees it. A Paddle
-	// transaction drawn INLINE replaces the panel until it completes or the buyer goes back.
-	const [paddleInline, setPaddleInline] = useState<PaddleInlineStart | null>(null);
-	const [stripeUi, setStripeUi] = useState<StripeCheckoutUi>("split-card");
 	// A refusal is about the declaration that produced it; an edit to any declared fact drops it (F031).
 	const clearRefusal = useCallback(() => dispatch({ type: "refusal-set", message: null }), []);
 	/**
@@ -707,12 +700,10 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// A merchant-of-record rail (Paddle) creates the org FIRST, on Hobby, then checks out for it (O2):
 			// Paddle creates a subscription only after payment, so there is no unpaid subscription to tie to
 			// an org that does not exist yet. Stripe keeps the deferred create below, unchanged.
-			const rail = await checkoutRail();
-			if (rail.provider === "paddle") {
+			if ((await checkoutRail()).provider === "paddle") {
 				await checkoutPaddleNewOrg(next);
 				return;
 			}
-			setStripeUi(rail.ui?.stripe ?? "split-card");
 			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
@@ -739,6 +730,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 				declaration: next,
 			});
@@ -780,10 +772,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (started.data.provider !== "paddle") {
 			// The rail moved between the two reads (a deploy); the Stripe flow needs the sheet reopened.
 			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — close this and try again." });
-			return;
-		}
-		if (started.data.ui === "inline") {
-			setPaddleInline(started.data);
 			return;
 		}
 		await openPaddleCheckout({
@@ -835,6 +823,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 			});
 		} catch {
@@ -1179,24 +1168,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 								<WizardRestoredNotice onStartOver={wizard.discard} />
 							</div>
 						) : null}
-						{paddleInline ? (
-							<PaddleInlineCheckout
-								start={paddleInline}
-								onCompleted={() => {
-									setPaddleInline(null);
-									void fetchWorkspace();
-									toast.success("You're on Pro — invite your team.");
-									dispatch({ type: "provider-paid" });
-								}}
-								onBack={() => {
-									setPaddleInline(null);
-									dispatch({
-										type: "refusal-set",
-										message: `${CHECKOUT_CLOSED_MESSAGE} Your organization was created on the Hobby plan — continue to try again, or upgrade later from Billing.`,
-									});
-								}}
-							/>
-						) : !wizard.ready && screen.kind !== "name" ? (
+						{!wizard.ready && screen.kind !== "name" ? (
 							<div role="status" className="text-ui-sm text-text-tertiary">
 								Checking for a team setup to finish…
 							</div>
@@ -1225,7 +1197,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							onChangeCurrency={changeCurrency}
 							onPaid={(b) => handlePaid(b)}
 							beforeConfirm={saveDetailsBeforeCharge}
-							stripeUi={stripeUi}
 						/>
 						)}
 					</PurchaseLayout>
@@ -1284,7 +1255,6 @@ function PurchasePanel({
 	onChangeCurrency,
 	onPaid,
 	beforeConfirm,
-	stripeUi,
 }: {
 	screen: CreateOrgScreen;
 	/** The gate's sentence when its check failed: shown instead of a way to pay. */
@@ -1311,8 +1281,6 @@ function PurchasePanel({
 	onChangeCurrency: (currency: SupportedCurrency) => void;
 	onPaid: (billing: CollectedBilling) => Promise<void>;
 	beforeConfirm: (billing: CollectedBilling) => Promise<CheckoutRefusal | null>;
-	/** How the Stripe rail takes the card (CHECKOUT_UI). */
-	stripeUi: StripeCheckoutUi;
 }) {
 	if (heldMessage !== null && (screen.kind === "trial" || screen.kind === "checkout")) {
 		return <SetupStoppedPanel message={heldMessage} onClose={onClose} />;
@@ -1423,13 +1391,9 @@ function PurchasePanel({
 							<AlertDescription>{state.intentNotice}</AlertDescription>
 						</Alert>
 					)}
-					<StripeElementsProvider
-						clientSecret={screen.clientSecret}
-						theme={stripeUi === "payment-element" ? "tokens" : "legacy"}
-					>
+					<StripeElementsProvider clientSecret={screen.clientSecret}>
 						<BillingCheckoutForm
-							cardUi={stripeUi}
-							clientSecret={screen.clientSecret}
+							quote={state.quote}
 							meta={meta}
 							unitAmount={proPrice.unitAmount}
 							currency={state.currency}

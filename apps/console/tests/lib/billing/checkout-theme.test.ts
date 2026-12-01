@@ -2,44 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // @vitest-environment node
 
-// The token mappings for the two payment frames (lib/billing/checkout-theme.ts).
+// The token mapping for Stripe's Payment Element (lib/billing/checkout-theme.ts).
 //
-// PADDLE: every value must satisfy Paddle's own request patterns for PATCH /checkout-styles
-// (developer.paddle.com/api-reference/checkout-styles/update-checkout-style) — an invalid value fails
-// the WHOLE request with bad_request and nothing is saved, so a typo here would surface only when the
-// founder runs the apply. The patterns below are transcribed from that page.
-//
-// STRIPE: colorPrimary/colorBackground/colorText/colorDanger take neither rgba() nor var()
-// (docs.stripe.com/elements/appearance-api), and the design system has no hue.
+// colorPrimary/colorBackground/colorText/colorDanger take neither rgba() nor var()
+// (docs.stripe.com/elements/appearance-api), and the design system has no hue — so every one of them
+// must be a literal neutral hex, and each must be the token tokens.css paints in the same place.
 
 import { describe, expect, it } from "vitest";
-import { RAMP } from "@repo/brand/ramp-srgb";
-import {
-	frameTokens,
-	over,
-	PADDLE_CHECKOUT_STYLE,
-	PADDLE_INLINE_FRAME_STYLE,
-	stripeTokenAppearance,
-} from "@/lib/billing/checkout-theme";
-import { styleLeaves } from "../../../scripts/paddle-checkout-style";
-
-const HEX_REQUEST = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
-const RADIUS = /^([0-9]|[1-3][0-9]|4[0-5])px$/;
-const BUTTON_BORDER = /^(0|([0-9]|10)px)$/;
-const BUTTON_FONT = /^(1[2-9]|2[0-9]|30)px$/;
-const HEIGHT = /^([3-5][0-9]|60)px$/;
-const INPUT_BORDER = /^([1-9]|10)px$/;
-const TEXT_FONT = /^(1[2-9]|2[0-6])px$/;
-const BUTTON_WIDTH = /^([7-9][0-9]|100)%$/;
-const FONTS = [
-	"Lato, Helvetica Neue, HelveticaNeue, Helvetica, Arial, sans-serif",
-	"Arial, Helvetica Neue, HelveticaNeue, Helvetica, sans-serif",
-	"Helvetica Neue, HelveticaNeue, Helvetica, Arial, sans-serif",
-	"Verdana, Helvetica Neue, HelveticaNeue, Helvetica, Arial, sans-serif",
-	"Lucida Grande, Lucida Sans Unicode, Helvetica Neue, HelveticaNeue, Helvetica, Arial, sans-serif",
-	"Georgia, serif",
-	"Times New Roman, TimesNewRoman, Times, serif",
-];
+import { RAMP, RAMP_THEME } from "@repo/brand/ramp-srgb";
+import { frameTokens, over, STRIPE_TOKEN_FONTS, stripeTokenAppearance } from "@/lib/billing/checkout-theme";
 
 /** Whether a `#rrggbb` is a neutral (r = g = b) — the ramp has no chroma. */
 function neutral(hex: string): boolean {
@@ -55,58 +26,6 @@ describe("over", () => {
 	});
 });
 
-describe("PADDLE_CHECKOUT_STYLE", () => {
-	const leaves = styleLeaves(PADDLE_CHECKOUT_STYLE);
-	const shared = PADDLE_CHECKOUT_STYLE.shared;
-
-	it("uses one of Paddle's fixed font stacks", () => {
-		expect(FONTS).toContain(shared.globals.font_family);
-	});
-
-	it("matches Paddle's request pattern for every size", () => {
-		for (const b of [shared.buttons.primary, shared.buttons.secondary]) {
-			expect(b.border_radius).toMatch(RADIUS);
-			expect(b.border_width).toMatch(BUTTON_BORDER);
-			expect(b.font_size).toMatch(BUTTON_FONT);
-			expect(b.height).toMatch(HEIGHT);
-		}
-		expect(shared.buttons.width).toMatch(BUTTON_WIDTH);
-		expect(shared.inputs.border_radius).toMatch(RADIUS);
-		expect(shared.inputs.border_width).toMatch(INPUT_BORDER);
-		expect(shared.inputs.font_size).toMatch(TEXT_FONT);
-		expect(shared.inputs.height).toMatch(HEIGHT);
-		expect(shared.inputs.checkbox.border_radius).toMatch(RADIUS);
-		expect(shared.labels.font_size).toMatch(TEXT_FONT);
-		expect(["normal", "bold"]).toContain(shared.labels.font_weight);
-		expect(["left", "top-left"]).toContain(shared.labels.position);
-		expect(shared.links.font_size).toMatch(BUTTON_FONT);
-		expect(shared.notifications.container.border_radius).toMatch(RADIUS);
-		expect(shared.notifications.text.font_size).toMatch(TEXT_FONT);
-	});
-
-	it("gives every colour, in both modes, as a 3- or 6-digit neutral hex", () => {
-		const colours = leaves.filter((l) => l.path.startsWith("modes."));
-		expect(colours.length).toBeGreaterThan(40);
-		for (const leaf of colours) {
-			expect(leaf.value).toMatch(HEX_REQUEST);
-			expect(neutral(String(leaf.value))).toBe(true);
-		}
-	});
-
-	it("keeps the primary button legible in both modes (ink on its foreground)", () => {
-		for (const mode of [PADDLE_CHECKOUT_STYLE.modes.light, PADDLE_CHECKOUT_STYLE.modes.dark]) {
-			expect(mode.buttons.primary.background_color).not.toBe(mode.buttons.primary.color);
-		}
-		expect(PADDLE_CHECKOUT_STYLE.modes.light.buttons.primary.background_color).toBe(RAMP.gray950);
-		expect(PADDLE_CHECKOUT_STYLE.modes.dark.buttons.primary.background_color).toBe(RAMP.gray50);
-	});
-
-	it("keeps the inline frame at or above Paddle's 286px minimum with container padding off", () => {
-		expect(shared.globals.use_container_padding).toBe(false);
-		expect(PADDLE_INLINE_FRAME_STYLE).toContain("min-width: 286px");
-	});
-});
-
 describe("stripeTokenAppearance", () => {
 	it.each([false, true])("uses literal neutral hex for the colours Stripe takes no var() in (dark=%s)", (dark) => {
 		const v = stripeTokenAppearance(dark).variables ?? {};
@@ -119,6 +38,18 @@ describe("stripeTokenAppearance", () => {
 		expect(v.fontFamily).toMatch(/^Geist,/);
 	});
 
+	it.each([
+		["light", false],
+		["dark", true],
+	] as const)("paints the %s theme's surface, text and ink from the ramp", (theme, dark) => {
+		const v = stripeTokenAppearance(dark).variables ?? {};
+		expect(v.colorBackground).toBe(RAMP_THEME[theme].surface);
+		expect(v.colorText).toBe(RAMP_THEME[theme].textPrimary);
+		expect(v.colorTextSecondary).toBe(RAMP_THEME[theme].textSecondary);
+		expect(v.colorTextPlaceholder).toBe(RAMP_THEME[theme].textTertiary);
+		expect(v.colorPrimary).toBe(RAMP_THEME[theme].ink);
+	});
+
 	it("follows the theme's surface and ink", () => {
 		expect(stripeTokenAppearance(false).variables?.colorBackground).toBe(frameTokens(false).surface);
 		expect(stripeTokenAppearance(true).variables?.colorBackground).toBe(frameTokens(true).surface);
@@ -129,5 +60,15 @@ describe("stripeTokenAppearance", () => {
 		const rules = stripeTokenAppearance(false).rules ?? {};
 		expect(rules[".Input:focus"]?.boxShadow).toBe(`0 0 0 3px ${frameTokens(false).ringHalo}`);
 		expect(rules[".Input--invalid"]?.boxShadow).toBe(`0 0 0 3px ${frameTokens(false).ringInvalid}`);
+	});
+
+	it("takes the dark input border and fill as tokens.css composites them over the surface", () => {
+		const input = stripeTokenAppearance(true).rules?.[".Input"];
+		expect(input?.border).toBe(`1px solid ${over(RAMP.gray0, 0.15, RAMP_THEME.dark.surface)}`);
+		expect(input?.backgroundColor).toBe(over(RAMP.gray0, 0.045, RAMP_THEME.dark.surface));
+	});
+
+	it("loads Geist into Stripe's iframe", () => {
+		expect(STRIPE_TOKEN_FONTS).toEqual([{ cssSrc: expect.stringContaining("family=Geist") }]);
 	});
 });

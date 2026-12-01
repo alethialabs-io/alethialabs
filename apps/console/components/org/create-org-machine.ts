@@ -32,6 +32,7 @@ import type {
 	PendingPaidSetup,
 	StoredPaidSetup,
 } from "@/components/org/pending-paid-setup";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import type { NewOrgPlanReport } from "@/lib/billing/new-org-plan-state";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import type { Settlement } from "@/lib/wizard/types";
@@ -66,6 +67,8 @@ export interface CreateOrgState {
 	readonly subscriptionId: string | null;
 	/** The open intent's currency (Stripe locks it). */
 	readonly currency: SupportedCurrency;
+	/** The open intent's first invoice — net, VAT, total — for the order summary. Null with no intent. */
+	readonly quote: CheckoutQuote | null;
 	readonly switchingCurrency: boolean;
 	/** The validated team name the open intent was made for. */
 	readonly checkoutOrgName: string;
@@ -116,6 +119,7 @@ export const INITIAL_CREATE_ORG_STATE: CreateOrgState = {
 	customerId: null,
 	subscriptionId: null,
 	currency: "usd",
+	quote: null,
 	switchingCurrency: false,
 	checkoutOrgName: "",
 	declaration: null,
@@ -156,6 +160,8 @@ export interface OpenedIntent {
 	readonly clientSecret: string;
 	readonly currency: SupportedCurrency;
 	readonly notice: string | null;
+	/** The first invoice's figures (lib/billing/checkout-quote.ts); absent or null without totals. */
+	readonly quote?: CheckoutQuote | null;
 }
 
 /** Everything that can happen to the sheet. Each is named for what happened, not for what it sets. */
@@ -296,6 +302,7 @@ function withIntent(state: CreateOrgState, intent: OpenedIntent): CreateOrgState
 		customerId: intent.customerId,
 		clientSecret: intent.clientSecret,
 		currency: intent.currency,
+		quote: intent.quote ?? null,
 		intentNotice: intent.notice,
 	};
 }
@@ -356,7 +363,7 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 		case "back-to-name":
 			return { ...state, view: "name" };
 		case "back-to-declare":
-			return { ...state, view: "declare", clientSecret: null };
+			return { ...state, view: "declare", clientSecret: null, quote: null };
 		case "recovered-setup-adopted": {
 			const { record } = event;
 			return {
@@ -365,6 +372,7 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 				subscriptionId: record.subscriptionId,
 				customerId: record.customerId,
 				clientSecret: null,
+				quote: null,
 				currency: record.currency,
 				declaration: record.declaration,
 				recovered: null,

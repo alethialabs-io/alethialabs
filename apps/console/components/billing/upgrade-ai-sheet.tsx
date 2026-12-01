@@ -49,6 +49,7 @@ import {
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { track } from "@/lib/analytics/track";
 import type { PaidAiTier } from "@/lib/billing/config";
@@ -120,6 +121,8 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	const [view, setView] = useState<View>("choose");
 	const [tier, setTier] = useState<PaidAiTier | null>(null);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	// `selected` is the explicit currency override (undefined = let the server geo-decide);
 	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
 	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
@@ -204,6 +207,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				...(billingAddress ? { billingAddress } : {}),
 			});
 			if (!alive) return;
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 		})().catch((error) => alive && setError(billingIntentErrorMessage(error)));
@@ -359,6 +363,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							meta={meta}
 							currency={currency}
 							clientSecret={clientSecret}
+							quote={quote}
 							error={error}
 							ownerEmail={ownerEmail}
 							onCurrencyChange={switchCurrency}
@@ -545,6 +550,7 @@ function PayView({
 	meta,
 	currency,
 	clientSecret,
+	quote,
 	error,
 	ownerEmail,
 	prefilled,
@@ -557,6 +563,8 @@ function PayView({
 	meta: AiPlanCatalogEntry | null;
 	currency: SupportedCurrency;
 	clientSecret: string | null;
+	/** The first invoice's net, VAT and total (lib/billing/checkout-quote.ts). */
+	quote: CheckoutQuote | null;
 	error: string | null;
 	ownerEmail: string;
 	/** The address the declaration collected, shown instead of asked again. */
@@ -602,7 +610,7 @@ function PayView({
 			{clientSecret ? (
 				<StripeElementsProvider clientSecret={clientSecret}>
 					<BillingCheckoutForm
-						clientSecret={clientSecret}
+						quote={quote}
 						meta={meta}
 						currency={currency}
 						ownerEmail={ownerEmail}

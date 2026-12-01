@@ -29,11 +29,6 @@
 // a sale can be taken here; `paidLaunchState()` says whether a date has been promised, and the
 // sentence for each comes from `salesClosedCopy` (components/billing/launch-copy.ts) — the same
 // words the public pricing page shows. Announced: "Pro is available from 15 Feb 2027". Closed: "Pro isn't on sale yet".
-//
-// HOW THE PAY STEP IS DRAWN is the server's `ui` on the `startCheckout` answer (CHECKOUT_UI,
-// lib/billing/checkout-ui.ts — the Paddle-vs-Stripe-direct prototype): Paddle's overlay or its frame
-// inline under our own summary (PaddleInlineCheckout); our split card fields or Stripe's Payment
-// Element themed from the tokens. Absent, it is today's overlay and split card.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
@@ -64,8 +59,7 @@ import {
 	type SentInvite,
 } from "@/components/org/org-purchase-ui";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
-import { PaddleInlineCheckout } from "@/components/billing/paddle-inline-checkout";
-import type { StripeCheckoutUi } from "@/lib/billing/checkout-ui";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { describeActionError } from "@/lib/actions/result";
@@ -144,6 +138,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 
 	const [view, setView] = useState<View>("declare");
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	// The declared payer facts. Null until the customer answers, and the intent effect below is
 	// gated on it — this is what keeps the conversion from being attempted undeclared.
@@ -164,10 +160,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// The purchase runs through Paddle's overlay: no card form and no currency toggle here (O1 —
 	// Paddle localises the price by the buyer's country).
 	const [paddle, setPaddle] = useState(false);
-	// The Paddle transaction drawn INLINE in the pay step (CHECKOUT_UI=paddle-inline), else null.
-	const [paddleInline, setPaddleInline] = useState<PaddleCheckoutStart | null>(null);
-	// How the Stripe rail takes the card (CHECKOUT_UI=stripe-elements ⇒ the Payment Element).
-	const [stripeUi, setStripeUi] = useState<StripeCheckoutUi>("split-card");
 
 	const [inviteEmail, setInviteEmail] = useState("");
 	const [inviteRole, setInviteRole] = useState<Role>("operator");
@@ -222,10 +214,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// An effect event, so the purchase effect below does not re-run (and open a second transaction).
 	const openPaddle = useEffectEvent((start: PaddleCheckoutStart) => {
 		setPaddle(true);
-		if (start.ui === "inline") {
-			setPaddleInline(start);
-			return;
-		}
 		return openPaddleCheckout({
 			...start,
 			onCompleted: () => {
@@ -249,7 +237,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			if (!active) return;
 			if (!started.ok) return setError(checkoutErrorMessage(started.error));
 			if (started.data.provider === "paddle") return openPaddle(started.data);
-			setStripeUi(started.data.ui ?? "split-card");
 			const intent = await createSubscriptionIntent("pro", {
 				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
@@ -259,6 +246,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				setError(intent.error);
 				return;
 			}
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 		})().catch((e) => {
@@ -285,8 +273,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		setSelected(undefined);
 		setCurrency("usd");
 		setPaddle(false);
-		setPaddleInline(null);
-		setStripeUi("split-card");
 		setInviteEmail("");
 		setInviteRole("operator");
 		setSent([]);
@@ -536,29 +522,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 									Close
 								</Button>
 							</div>
-						) : paddleInline ? (
-							<PaddleInlineCheckout
-								start={paddleInline}
-								onCompleted={() => {
-									setPaddleInline(null);
-									void fetchWorkspace();
-									invalidateBilling();
-									toast.success("You're on Pro — invite your team.");
-									setView("invite");
-								}}
-								onBack={() => {
-									setPaddleInline(null);
-									setError(CHECKOUT_CLOSED_MESSAGE);
-								}}
-							/>
 						) : clientSecret ? (
-							<StripeElementsProvider
-								clientSecret={clientSecret}
-								theme={stripeUi === "payment-element" ? "tokens" : "legacy"}
-							>
+							<StripeElementsProvider clientSecret={clientSecret}>
 								<BillingCheckoutForm
-									cardUi={stripeUi}
-									clientSecret={clientSecret}
+									quote={quote}
 									meta={meta}
 									unitAmount={proPrice.unitAmount}
 									currency={currency}

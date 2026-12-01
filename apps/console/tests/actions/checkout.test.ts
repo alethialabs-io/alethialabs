@@ -192,8 +192,7 @@ describe("startCheckout — routing", () => {
 		h.providerForOrg.mockReturnValue("stripe");
 		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		vi.unstubAllEnvs();
-		// CHECKOUT_UI unset: today's split card (lib/billing/checkout-ui.ts).
-		expect(res).toEqual({ ok: true, data: { provider: "stripe", ui: "split-card" } });
+		expect(res).toEqual({ ok: true, data: { provider: "stripe" } });
 		expect(h.assertGate).not.toHaveBeenCalled();
 		expect(h.recordPaidOrder).not.toHaveBeenCalled();
 	});
@@ -240,13 +239,7 @@ describe("startCheckout — Paddle", () => {
 		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({
 			ok: true,
-			data: {
-				provider: "paddle",
-				transactionId: "txn_01abc",
-				clientToken: "test_tok",
-				environment: "sandbox",
-				ui: "overlay",
-			},
+			data: { provider: "paddle", transactionId: "txn_01abc", clientToken: "test_tok", environment: "sandbox" },
 		});
 		// Pro is per seat: the gate judges the whole sale.
 		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor: expect.any(Number), currency: "usd" }, "paddle");
@@ -357,10 +350,7 @@ describe("startCheckout — Paddle", () => {
 describe("checkoutRail", () => {
 	it("names the instance's sales provider", async () => {
 		h.salesProvider.mockReturnValue("paddle");
-		await expect(checkoutRail()).resolves.toEqual({
-			provider: "paddle",
-			ui: { paddle: "overlay", stripe: "split-card" },
-		});
+		await expect(checkoutRail()).resolves.toEqual({ provider: "paddle" });
 	});
 });
 
