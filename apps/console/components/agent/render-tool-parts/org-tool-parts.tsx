@@ -35,7 +35,7 @@ interface OrgToolPartsDeps {
 
 /**
  * The org-agent tool-render lanes: `propose_operation` → approval card, repo scan →
- * "Open in canvas", project/job/plan results → "Open in panel" (artifact panel), and
+ * "Open in Architecture", project/job/plan results → "Open in panel" (artifact panel), and
  * framed tables/one-liners for list_* + catalog tools. Every lane renders inside the
  * shared `ToolResultFrame` so multi-tool turns read as a uniform captioned stack.
  * Extracted from the agent page so the shared Elench surface can select it by context.
@@ -83,7 +83,7 @@ export function orgRenderToolPart({
 			return <DashboardPinnedCard part={part} openGrid={openGrid} />;
 		}
 
-		// Repo scan ready → an "Open in canvas" action to review the proposed project.
+		// Repo scan ready → an "Open in Architecture" action to review the proposed project.
 		if (
 			part.type === "tool-get_scan_result" &&
 			part.state === "output-available"
@@ -102,7 +102,7 @@ export function orgRenderToolPart({
 								render={<Link href={parsed.data.openInCanvasUrl} />}
 							>
 								<Telescope className="h-3 w-3" />
-								Open in canvas
+								Open in Architecture
 							</Button>
 						}
 					/>

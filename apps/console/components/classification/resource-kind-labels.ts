@@ -6,7 +6,7 @@ import type { ResourceKind } from "@/lib/db/schema/enums";
 
 /** Human labels for the classifiable resource kinds (drill-down + coverage panels). */
 export const RESOURCE_KIND_LABELS: Record<ResourceKind, string> = {
-	cloud_identity: "Cloud identity",
+	cloud_identity: "Cloud account",
 	connector_credential: "Connector",
 	alert_rule: "Alert rule",
 	alert_channel: "Alert channel",

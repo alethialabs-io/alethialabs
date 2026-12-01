@@ -574,7 +574,7 @@ export function CreateProjectScreen({
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
 					<span className="text-ui-xs text-muted-foreground">
-						Creates a draft. Nothing is provisioned until you deploy from the canvas.
+						Creates a draft. Nothing is provisioned until you deploy from Architecture.
 					</span>
 					<WizardFooter
 						back={null}

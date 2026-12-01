@@ -506,7 +506,7 @@ export function isCreateOrgView(step: string): step is CreateOrgView {
 }
 
 /** What the payment step's gate says while a setup is finishing. */
-export const SETUP_IN_FLIGHT_MESSAGE = "Your payment went through — setting up your team now.";
+export const SETUP_IN_FLIGHT_MESSAGE = "Your payment went through — setting up your organization now.";
 
 /**
  * What the payment gate can say from the machine alone: done once a setup finished (the sheet is on
