@@ -665,7 +665,7 @@ describeIfDb("pending_org_setups — the open-setup guard, its closer and their 
 		const r = await runWithActor(actorIn(CO_OWNER, ORG), () => createSubscriptionIntent("pro"));
 		expect(r).toEqual({
 			error:
-				"Ada Creator started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
+				"Ada Creator started paying for this organization's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
 		});
 		const message = "error" in r ? r.error : "";
 		for (const column of [SUB_OPEN, "cus_it_guard", "Guarded Team", "guarded-team", CREATOR]) {
@@ -679,7 +679,7 @@ describeIfDb("pending_org_setups — the open-setup guard, its closer and their 
 		expect((await pendingOrgSetupFor(CREATOR, SUB_MARKED))?.created_org_id).toBeNull();
 		expect((await openPendingOrgSetupsForOrg(ORG_MARKED)).map((r) => r.subscription_id)).toEqual([SUB_MARKED]);
 		const r = await runWithActor(actorIn(CREATOR, ORG_MARKED), () => createSubscriptionIntent("pro"));
-		expect(r).toEqual({ error: expect.stringMatching(/^Your paid setup for this team has not finished/) });
+		expect(r).toEqual({ error: expect.stringMatching(/^Your paid setup for this organization has not finished/) });
 		expect(fakeStripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 

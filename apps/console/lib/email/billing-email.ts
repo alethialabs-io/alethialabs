@@ -589,7 +589,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Refund issued",
 		heading: "Your refund is on its way.",
 		body: [
-			"A payment for an earlier team setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
+			"A payment for an earlier organization setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
 			"If you buy again before it arrives and that refund fails, you may see both charges until we have refunded it again.",
 		],
 	},
@@ -598,7 +598,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Refunded",
 		heading: "Your payment was refunded in full.",
 		body: [
-			"An earlier payment for a team setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
+			"An earlier payment for an organization setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
 		],
 	},
 	"released:adopted": {
@@ -606,7 +606,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Payment confirmed",
 		heading: "Your payment went through.",
 		body: [
-			"The payment for your earlier team setup went through, and the plan is yours. Open Create a team in Alethia to finish setting up your team.",
+			"The payment for your earlier organization setup went through, and the plan is yours. Open Create an organization in Alethia to finish setting up your organization.",
 		],
 	},
 };
