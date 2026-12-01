@@ -300,15 +300,59 @@ export function render(addon, dir, opts = {}) {
 	const base = opts.sleepBase ?? Number(process.env.ADDON_RENDER_FETCH_SLEEP_BASE ?? 10);
 	const isFetch = opts.isFetch ?? fetchRe();
 	const once = opts.renderOnce ?? renderOnce;
+	const downHosts = opts.downHosts;
 	for (let attempt = 1; ; attempt++) {
 		const stderr = once(addon, dir);
 		if (stderr === null) return null;
 		if (!isFetch.test(stderr)) return { kind: "render", stderr, attempts: attempt };
-		if (attempt >= attempts) return { kind: "fetch", stderr, attempts: attempt };
-		const host = /https?:\/\/[a-zA-Z0-9._-]+/.exec(stderr)?.[0] ?? "a chart repository";
+		const host = failingHost(stderr) ?? "a chart repository";
+		// A host that already exhausted its retries EARLIER IN THIS RUN is not waited on again. On
+		// 2026-12-01 github.com release downloads failed for every chart hosted there at once; at
+		// 10s+20s of backoff per chart that is minutes of sleeping to re-learn one fact, and it
+		// changes no verdict — the first chart already put the run in the red. Only the waiting is
+		// skipped: this chart is still tried once and still reported as a fetch failure.
+		if (attempt >= attempts || downHosts?.has(host)) {
+			if (attempt >= attempts) downHosts?.add(host);
+			return { kind: "fetch", stderr, attempts: attempt };
+		}
 		console.warn(`::warning title=chart fetch flake (#2754)::${addon.label ?? addon.id}: attempt ${attempt}/${attempts} could not reach ${host} — a live third-party fetch, not a chart that fails to render. Retrying in ${attempt * base}s.`);
 		sleepSync(attempt * base);
 	}
+}
+
+/**
+ * The scheme+host of the URL that actually FAILED, which is not always the chart's repository.
+ *
+ * A chart's index lives on its repo host (grafana.github.io) while the tarball the index points at
+ * often lives somewhere else entirely (github.com release assets). helm names the failing URL in
+ * `failed to fetch <url> : <status>`, or in Go's `Get "<url>": …`; prefer those over the first URL
+ * in the text, which inside helm's "cannot be reached" wrapper is the REPOSITORY, not the fetch.
+ *
+ * @param {string} stderr
+ * @returns {string | null}
+ */
+export function failingHost(stderr) {
+	const m = /failed to fetch (https?:\/\/[a-zA-Z0-9._-]+)/i.exec(stderr) ?? /Get "(https?:\/\/[a-zA-Z0-9._-]+)/.exec(stderr) ?? /(https?:\/\/[a-zA-Z0-9._-]+)/.exec(stderr);
+	return m ? m[1] : null;
+}
+
+/**
+ * Did several fetch failures share ONE failing host? Returns the host that accounts for the most
+ * of them when at least two failed there, else null — a single failure is a flake or a repo, not
+ * evidence of a host-wide outage.
+ *
+ * @param {string[]} errs  stderr of each fetch failure
+ * @returns {{host: string, count: number} | null}
+ */
+export function sharedOutage(errs) {
+	const counts = new Map();
+	for (const e of errs) {
+		const h = failingHost(e);
+		if (h) counts.set(h, (counts.get(h) ?? 0) + 1);
+	}
+	let best = null;
+	for (const [host, count] of counts) if (count >= 2 && (!best || count > best.count)) best = { host, count };
+	return best;
 }
 
 /**
@@ -535,9 +579,13 @@ const dir = mkdtempSync(join(tmpdir(), "addon-render-"));
 const failures = [];
 const unreachable = [];
 const outaged = [];
+// Hosts that exhausted their fetch retries this run — see render(). Per-run only, never persisted:
+// the outage LEDGER is the durable, human-written record; this only stops re-waiting on a host
+// this run has already established is not answering.
+const downHosts = new Set();
 try {
 	for (const addon of specs) {
-		const err = render(addon, dir);
+		const err = render(addon, dir, { downHosts });
 		// THREE buckets, not two. A fetch failure against a repository already established as down
 		// and recorded in the ledger is the outage being reported a second time under a name that
 		// says "render" — which is the misdirection this whole check is trying not to produce. It is
@@ -595,6 +643,16 @@ if (unreachable.length > 0) {
 	// single broken host reported itself as "2 chart repositor(ies) unreachable". #3961 was opened
 	// and worked partly on the strength of hunting a second broken upstream that never existed.
 	const hosts = new Set(unreachable.map((f) => f.repo));
+	// AND NAME THE HOST THAT FAILED, which is not always a repository. On 2026-12-01 sixteen charts
+	// across fourteen repositories failed together, every one on a github.com release-asset
+	// download — one outage of one host, which the repository list alone presents as fourteen.
+	const outage = sharedOutage(unreachable.map((f) => f.err));
+	if (outage) {
+		console.error(
+			`::error title=chart host outage (#2754)::${outage.count} of ${unreachable.length} unfetchable chart(s) failed on ONE host, ${outage.host}, across ${new Set(unreachable.filter((f) => failingHost(f.err) === outage.host).map((f) => f.repo)).size} repositor(ies).\n` +
+				"That is an outage of that host, not a defect in these charts or their values. Re-run once it recovers.",
+		);
+	}
 	console.error(
 		`::error title=chart fetch failed (#2754)::${unreachable.length} chart(s) across ${hosts.size} repositor(ies) were unreachable after ${process.env.ADDON_RENDER_FETCH_ATTEMPTS ?? 3} attempts: ${[...hosts].join(", ")}\n` +
 			"This is a FETCH failure, not a render failure. The catalog spans many independent third-party\n" +
@@ -658,6 +716,16 @@ function selfTest() {
 	ok("a missing chart version is NOT a fetch failure", !re.test('Error: chart "harbor" version "1.99.0" not found in https://helm.goharbor.io repository'));
 	ok("an OpenTofu plugin crash is NOT a fetch failure", !re.test("Error: Plugin did not respond ... unexpected EOF"), "the shape deliberately kept out of the shared list");
 	ok("a 404 is NOT a fetch failure — that chart is genuinely not there", !re.test("failed to fetch https://charts.example.com/foo-1.0.0.tgz : 404 Not Found"));
+	// helm's getter wraps a non-200 as `failed to fetch <url> : <status>`. The STATUS decides it.
+	const GH = "Error: failed to fetch https://github.com/grafana/helm-charts/releases/download/tempo-1.10.3/tempo-1.10.3.tgz : ";
+	ok("a non-HTTP status (618, measured 2026-12-01 on github.com) IS a fetch failure", re.test(`${GH}618`));
+	ok("...and so is a 503", re.test(`${GH}503 Service Unavailable`));
+	ok("...and a bare 500", re.test(`${GH}500 Internal Server Error`));
+	ok("...and a 429 rate limit", re.test(`${GH}429 Too Many Requests`));
+	ok("...but a 404 behind the same wrapper is NOT — the host answered", !re.test(`${GH}404 Not Found`));
+	ok("...nor a 403", !re.test(`${GH}403 Forbidden`));
+	ok("...nor a bare 404 with no reason text", !re.test(`${GH}404`));
+	ok("...and isTransport agrees: 618 is transport, 404 is not", isTransport(`${GH}618`, re) && !isTransport(`${GH}404 Not Found`, re));
 
 	// An empty list must REFUSE. Losing the patterns would otherwise mean "retry everything".
 	const tmp = mkdtempSync(join(tmpdir(), "addon-render-selftest-"));
@@ -709,6 +777,31 @@ function selfTest() {
 
 	({ r, calls } = drive([null]));
 	ok("a chart that renders runs once", r === null && calls === 1, `${calls} call(s)`);
+
+	// THE 2026-12-01 SHAPE end to end: retried to the ceiling and reported as a FETCH failure.
+	const GH618 = `${GH}618`;
+	({ r, calls } = drive([GH618]));
+	ok("a `failed to fetch … : 618` is retried to the ceiling", calls === 3, `${calls} call(s)`);
+	ok("...and reported as a fetch failure, not a chart that does not render", r?.kind === "fetch", JSON.stringify(r?.kind));
+	({ r, calls } = drive([`${GH}404 Not Found`]));
+	ok("a `failed to fetch … : 404` is NOT retried and is a render-pass failure", calls === 1 && r?.kind === "render", `${calls} call(s), ${JSON.stringify(r?.kind)}`);
+
+	// A host this run already watched fail is tried ONCE more per chart, not waited on again.
+	const down = new Set();
+	let n = 0;
+	const r1 = render(spec, "/tmp", { attempts: 3, sleepBase: 0, isFetch: re, downHosts: down, renderOnce: () => (n++, GH618) });
+	ok("the first chart on a failing host exhausts its retries and records the host", n === 3 && r1?.kind === "fetch" && down.has("https://github.com"), `${n} call(s), ${[...down]}`);
+	n = 0;
+	const r2 = render(spec, "/tmp", { attempts: 3, sleepBase: 0, isFetch: re, downHosts: down, renderOnce: () => (n++, GH618) });
+	ok("...the next chart on that host is tried once, and is still a fetch failure", n === 1 && r2?.kind === "fetch", `${n} call(s)`);
+	n = 0;
+	const r3 = render(spec, "/tmp", { attempts: 3, sleepBase: 0, isFetch: re, downHosts: down, renderOnce: () => (n++, RENDER_ERR) });
+	ok("...and a chart that does not render is still a render failure, whatever is down", n === 1 && r3?.kind === "render");
+
+	ok("failingHost names the URL that failed, not the repository wrapping it", failingHost('Error: looks like "https://grafana.github.io/helm-charts" is not a valid chart repository or cannot be reached: failed to fetch https://github.com/x.tgz : 618') === "https://github.com");
+	const many = sharedOutage([GH618, `Error: failed to fetch https://github.com/nats-io/k8s/releases/download/nats-2.14.6/nats-2.14.6.tgz : 618`, FETCH_ERR]);
+	ok("many fetch failures on one host are named as ONE host outage", many?.host === "https://github.com" && many.count === 2, JSON.stringify(many));
+	ok("...and a single failure is not called an outage", sharedOutage([GH618]) === null);
 
 	// The case that produced this fix. A timeout kills helm with SIGTERM and an EMPTY stderr, so
 	// before #2754 it was reported as "does not render with the values this repo emits" with a blank
