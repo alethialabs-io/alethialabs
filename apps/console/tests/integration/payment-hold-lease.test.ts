@@ -184,6 +184,8 @@ vi.mock("@/lib/billing/paid-order", () => ({
 		billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
 	})),
 	recordPaidOrder: vi.fn(async () => "order-1"),
+	requireCustomerBillingAddress: vi.fn(async () => ({ billingName: "NewCo", address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" } })),
+	PaidOrderRefusedError: class PaidOrderRefusedError extends Error {},
 	taxIdRefusal: vi.fn(() => ({ ok: true, value: "" })),
 }));
 

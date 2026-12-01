@@ -10,7 +10,7 @@
 // Once the supplier is registered on the payment's date (vat-treatment.ts `registeredOn`), the last two become the
 // registered checks in issue.ts: a VAT treatment is decided per buyer (vat-treatment.ts), and the
 // tax Stripe charged must be the tax that treatment owes (`vatMatches`). A consumer's фактура needs
-// no identification number (`missingRecipientDetails` with `consumer`).
+// the name and address but no identification number (`missingRecipientDetails` with `consumer`).
 // The number's own shape is checked too, on the way out, by `isLegalInvoiceNumber`.
 // Server-only.
 
@@ -38,6 +38,10 @@ const LEGAL_INVOICE_NUMBER = /^[0-9]{10}$/;
  *  - `vat_mismatch`: the tax Stripe charged is not the tax the decided treatment owes (Stripe Tax is
  *    off, or it read the buyer differently); the money taken and the document would disagree.
  *  - `vies_invalid`: the reverse charge was applied, but VIES says the buyer's VAT number is invalid.
+ *  - `vies_unavailable`: the reverse charge was applied, VIES gave no answer, and the same number was
+ *    never confirmed valid before (no earlier фактура, no Stripe-verified tax id). The document is
+ *    HELD: the sweeper asks VIES again every hour inside the Art. 113(4) five days and pages the
+ *    operator from day 3.
  *  - `no_eshop_number`: a card payment needs the чл. 52о data and no NRA e-shop number is configured.
  *  - `no_payment_reference`: a card payment needs its transaction reference and Stripe gave none.
  *  - `no_rate`: the invoice is not in EUR and no ECB rate could be had for the chargeable date.
@@ -55,6 +59,7 @@ export type FacturaFailure =
 	| "no_vat_treatment"
 	| "vat_mismatch"
 	| "vies_invalid"
+	| "vies_unavailable"
 	| "no_eshop_number"
 	| "no_payment_reference"
 	| "no_rate"
@@ -75,7 +80,7 @@ export type FacturaSource = Pick<
 	| "total_excluding_tax"
 	| "status_transitions"
 > &
-	Partial<Pick<Stripe.Invoice, "amount_paid">> & {
+	Partial<Pick<Stripe.Invoice, "amount_paid" | "total_discount_amounts" | "customer">> & {
 		lines?: { data: FacturaSourceLine[] } | null;
 	};
 
@@ -112,10 +117,14 @@ export function noVatGround(supplier: SupplierVatStatus = LEGAL_ENTITY): string 
  * city and country), and an identification number (a VAT or register number in `customer_tax_ids`).
  * Empty when all are present.
  *
- * With `consumer` (a registered supplier's фактура to a buyer who gave no tax id), only the name and
- * the country are required: a non-taxable person has no identification number to print, and the
- * Stripe checkout collects a consumer's country (which decides the VAT) but not always a street.
- * Whether the accountant wants the full address on a consumer's фактура is an open question on the PR.
+ * With `consumer` (a registered supplier's фактура to a buyer who gave no tax id), the name and the
+ * full address are required and the identification number is not: ЗДДС чл. 114, ал. 1, т. 7 asks for
+ * "име и адрес на получателя" with no consumer exception (the чл. 114, ал. 7 relief for documents up
+ * to EUR 100 drops т. 12, 14 and 15, not т. 7), so a country alone is not enough. A non-taxable person
+ * has no identification number to print, and none is asked for (no ЕГН). Every Stripe purchase path
+ * puts the address on the customer before the invoice is finalised (lib/billing/paid-order.ts
+ * `preparePaidOrder`, `requireCustomerBillingAddress`; Checkout's `billing_address_collection:
+ * "required"`). Research: stripe-direct-open-questions-2026-12.md §10.
  */
 export function missingRecipientDetails(
 	inv: Pick<FacturaSource, "customer_name" | "customer_address" | "customer_tax_ids">,
@@ -124,11 +133,8 @@ export function missingRecipientDetails(
 	const missing: string[] = [];
 	if (!inv.customer_name?.trim()) missing.push("name");
 	const addr = inv.customer_address;
-	if (opts.consumer) {
-		if (!addr?.country?.trim()) missing.push("country");
-		return missing;
-	}
 	if (!addr?.line1?.trim() || !addr.city?.trim() || !addr.country?.trim()) missing.push("address");
+	if (opts.consumer) return missing;
 	const hasId = (inv.customer_tax_ids ?? []).some((t) => Boolean(t.value?.trim()));
 	if (!hasId) missing.push("identification number");
 	return missing;

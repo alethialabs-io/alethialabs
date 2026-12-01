@@ -51,6 +51,10 @@ vi.mock("@/emails/credit-pack-receipt", () => ({
 	CreditPackReceiptEmail: vi.fn(),
 	subject: "credit pack",
 }));
+vi.mock("@/emails/credit-note", () => ({
+	CreditNoteEmail: vi.fn(),
+	subject: vi.fn(() => "credit note"),
+}));
 vi.mock("@/emails/payment-failed", () => ({ PaymentFailedEmail: vi.fn(), subject: "failed" }));
 vi.mock("@/emails/receipt", () => ({ ReceiptEmail: vi.fn(), subject: "receipt" }));
 vi.mock("@/emails/order-confirmation", () => ({
@@ -68,10 +72,14 @@ vi.mock("@/emails/welcome-to-plan", () => ({
 }));
 
 import {
+	sendCreditNoteEmail,
 	sendPlanWelcomeEmail,
 	sendSubscriptionCanceledEmail,
 	sendTrialEndingEmail,
 } from "@/lib/email/billing-email";
+import { getStripe } from "@/lib/billing/stripe";
+import { sendGuardedEmail } from "@/lib/email/guard";
+import { CreditNoteEmail } from "@/emails/credit-note";
 import { planForPriceId } from "@/lib/billing/config";
 import { formatDate } from "@repo/format";
 import { planMeta } from "@repo/plan-catalog";
@@ -198,5 +206,51 @@ describe("no licensed line at all", () => {
 		await sendSubscriptionCanceledEmail(sub([], { metadata: { plan: "pro" } }));
 		expect(warn).not.toHaveBeenCalled();
 		warn.mockRestore();
+	});
+});
+
+describe("sendCreditNoteEmail — the refund's credit note reaches the customer", () => {
+	it("goes to the refunded invoice's customer email, with the credit note's PDF attached", async () => {
+		const retrieve = vi.fn(async () => ({ customer: "cus_1", customer_email: "payer@example.test" }));
+		vi.mocked(getStripe).mockReturnValue({ invoices: { retrieve } } as never);
+		const pdf = new Uint8Array([37, 80, 68, 70]);
+
+		await sendCreditNoteEmail({
+			stripeInvoiceId: "in_1",
+			organizationId: "org-1",
+			creditNoteNumber: "0000000002",
+			invoiceNumber: "0000000001",
+			refundedMinor: 6600,
+			currency: "EUR",
+			pdf,
+		});
+
+		expect(retrieve).toHaveBeenCalledWith("in_1");
+		expect(CreditNoteEmail).toHaveBeenCalledWith(
+			expect.objectContaining({ creditNoteNumber: "0000000002", invoiceNumber: "0000000001", amountLabel: "€66.00" }),
+		);
+		expect(sendGuardedEmail).toHaveBeenCalledWith(
+			expect.objectContaining({
+				to: "payer@example.test",
+				attachments: [{ filename: "CreditNote-0000000002.pdf", content: pdf, contentType: "application/pdf" }],
+			}),
+		);
+	});
+
+	it("sends nothing when the invoice names no reachable customer", async () => {
+		const retrieve = vi.fn(async () => ({ customer: null, customer_email: null }));
+		vi.mocked(getStripe).mockReturnValue({ invoices: { retrieve } } as never);
+
+		await sendCreditNoteEmail({
+			stripeInvoiceId: "in_1",
+			organizationId: null,
+			creditNoteNumber: "0000000002",
+			invoiceNumber: "0000000001",
+			refundedMinor: 100,
+			currency: "EUR",
+			pdf: new Uint8Array(),
+		});
+
+		expect(sendGuardedEmail).not.toHaveBeenCalled();
 	});
 });

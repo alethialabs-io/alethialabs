@@ -25,6 +25,7 @@ import { planFromSubscription, planItem } from "@/lib/billing/sync";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
+import { CreditNoteEmail, subject as creditNoteSubject } from "@/emails/credit-note";
 import { CreditPackReceiptEmail, subject as creditPackSubject } from "@/emails/credit-pack-receipt";
 import { PaymentFailedEmail, subject as paymentFailedSubject } from "@/emails/payment-failed";
 import { ReceiptEmail, subject as receiptSubject } from "@/emails/receipt";
@@ -242,6 +243,47 @@ export async function sendReceiptEmail(
 		react: ReceiptEmail(props),
 		attachments: doc.attachment ? [doc.attachment] : undefined,
 		devLog: `receipt ${amountLabel} for ${props.orgName}`,
+	});
+}
+
+/**
+ * The credit note (кредитно известие, ЗДДС чл. 115) of a Stripe refund, emailed to the customer of the
+ * refunded invoice with its PDF attached. The receipt's sender pattern: the same recipient resolution
+ * (the invoice's customer email, else the Stripe customer's), the same suppression-aware guard and
+ * stream. Called once per credit note, by the call that attached its PDF
+ * (lib/billing/factura/credit-note.ts `emailCreditNote`), so it carries no idempotency of its own.
+ */
+export async function sendCreditNoteEmail(input: {
+	stripeInvoiceId: string;
+	organizationId: string | null;
+	creditNoteNumber: string;
+	invoiceNumber: string;
+	/** What was refunded, VAT included, as a positive amount in the currency's minor units. */
+	refundedMinor: number;
+	currency: string;
+	pdf: Uint8Array;
+}): Promise<void> {
+	const invoice = await getStripe().invoices.retrieve(input.stripeInvoiceId);
+	const to = await recipient(invoice.customer, invoice.customer_email);
+	if (!to) return;
+	const amountLabel = money(input.refundedMinor, input.currency);
+	const props = {
+		orgName: await orgName(input.organizationId ?? undefined),
+		amountLabel,
+		creditNoteNumber: input.creditNoteNumber,
+		invoiceNumber: input.invoiceNumber,
+	};
+	const config = getEmailConfig();
+	await sendGuardedEmail({
+		from: config.from.general,
+		configurationSetName: config.configSet.general,
+		to,
+		subject: creditNoteSubject(props),
+		react: CreditNoteEmail(props),
+		attachments: [
+			{ filename: `CreditNote-${input.creditNoteNumber}.pdf`, content: input.pdf, contentType: "application/pdf" },
+		],
+		devLog: `credit note ${input.creditNoteNumber} (${amountLabel}) for ${props.orgName}`,
 	});
 }
 

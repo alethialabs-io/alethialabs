@@ -123,9 +123,9 @@
 				</artenum>
 			</art>
 			<ord_total1>35.00</ord_total1>
-			<ord_disc>0.00</ord_disc>
-			<ord_vat>7.00</ord_vat>
-			<ord_total2>42.00</ord_total2>
+			<ord_disc>5.00</ord_disc>
+			<ord_vat>6.00</ord_vat>
+			<ord_total2>36.00</ord_total2>
 			<paym>4</paym>
 			<trans_n>pi_0000000106</trans_n>
 			<proc_id>FIXTURE-PSP-ID Stripe Payments Europe, Limited</proc_id>

@@ -46,10 +46,15 @@ export interface TaxGroupTotal {
 	vat: number;
 }
 
-/** The figures of a built file, in euro cents, for the operator's summary. */
+/**
+ * The figures of a built file, in euro cents, for the operator's summary. `net` is the taxable amount
+ * actually sold (list price less discounts, Σ ord_total1 − ord_disc), `vat` the VAT actually charged
+ * (Σ ord_vat) and `gross` what the buyers paid (Σ ord_total2); `discount` is Σ ord_disc.
+ */
 export interface AuditTotals {
 	orders: number;
 	net: number;
+	discount: number;
 	vat: number;
 	gross: number;
 	refunds: number;
@@ -123,11 +128,17 @@ interface Line {
 	rate: number;
 }
 
-/** One validated order. */
+/**
+ * One validated order, in cents, as Прил. 38 reports it: `net` is ord_total1 (Σ the lines at list
+ * price, "без отстъпка и без ДДС"), `discount` ord_disc, `vat` ord_vat (the VAT actually charged, on
+ * the discounted base), and ord_total2 = net − discount + vat.
+ */
 interface Order {
 	doc: AuditDocument;
 	lines: Line[];
+	group: TaxGroup;
 	net: number;
+	discount: number;
 	vat: number;
 	paym: number;
 }
@@ -217,6 +228,25 @@ function checkLine(line: AuditLine, defaultGroup: TaxGroup, where: string, probl
 	return { name: line.name, quantity, unit, net, vat, group, rate };
 }
 
+/**
+ * The order's VAT actually charged (ord_vat), on the discounted base `taxable`. Without a discount it
+ * is the sum of the lines' VAT, as before. With one, the lines still carry their pre-discount VAT
+ * (art_vat, as on a fiscal receipt: the discount lives only in ord_disc), so ord_vat is the group's
+ * rate on the discounted base, or the document's own `vatEur` (what Stripe charged, rounded per line)
+ * when it is within one cent per line of that.
+ */
+function orderVat(doc: AuditDocument, lines: Line[], group: TaxGroup, taxable: number, where: string, problems: string[]): number {
+	const rate = TAX_GROUP_RATE[group];
+	const expected = toCents(doc.discountEur) === 0 ? lines.reduce((s, l) => s + l.vat, 0) : percentOf(taxable, rate);
+	if (doc.vatEur === undefined) return expected;
+	const given = toCents(doc.vatEur);
+	const tolerance = rate === 0 ? 0 : Math.max(1, lines.length);
+	if (Math.abs(given - expected) > tolerance) {
+		problems.push(`${where}: vatEur ${doc.vatEur} is not ${rate} % of the discounted net ${centsToDecimal(taxable)} (${centsToDecimal(expected)})`);
+	}
+	return given;
+}
+
 /** Validates the month's documents; returns the orders in document-number order. */
 function checkOrders(input: AuditInput, problems: string[]): Order[] {
 	const w = monthWindow(input.month);
@@ -236,12 +266,16 @@ function checkOrders(input: AuditInput, problems: string[]): Order[] {
 		const group = auditTaxGroupOf(doc, input);
 		const lines = doc.lines.map((l, i) => checkLine(l, group, `${where} line ${i + 1}`, problems));
 		const net = lines.reduce((s, l) => s + l.net, 0);
-		const vat = lines.reduce((s, l) => s + l.vat, 0);
-		if (toCents(doc.totalEur) !== net + vat) {
-			problems.push(`${where}: totalEur ${doc.totalEur} is not the sum of its lines with VAT (${centsToDecimal(net + vat)})`);
+		const discount = toCents(doc.discountEur);
+		if (discount > net) problems.push(`${where}: discountEur ${doc.discountEur} is more than the order's list net (${centsToDecimal(net)})`);
+		const vat = orderVat(doc, lines, group, net - discount, where, problems);
+		if (toCents(doc.totalEur) !== net - discount + vat) {
+			problems.push(
+				`${where}: totalEur ${doc.totalEur} is not ord_total1 − ord_disc + ord_vat (${centsToDecimal(net)} − ${centsToDecimal(discount)} + ${centsToDecimal(vat)} = ${centsToDecimal(net - discount + vat)})`,
+			);
 		}
-		if (net + vat <= 0) problems.push(`${where}: an order of 0.00 is not a sale; leave it out or list its number in otherNumbers`);
-		orders.push({ doc, lines, net, vat, paym });
+		if (net - discount + vat <= 0) problems.push(`${where}: an order of 0.00 is not a sale; leave it out or list its number in otherNumbers`);
+		orders.push({ doc, lines, group, net, discount, vat, paym });
 	}
 	return orders.sort((a, b) => a.doc.number.localeCompare(b.doc.number));
 }
@@ -329,9 +363,9 @@ function renderBody(input: AuditInput, orders: Order[], refunds: RefundRow[], en
 		}
 		out.push(`${tabs(3)}</art>`);
 		out.push(el(3, "ord_total1", centsToDecimal(o.net)));
-		out.push(el(3, "ord_disc", "0.00"));
+		out.push(el(3, "ord_disc", centsToDecimal(o.discount)));
 		out.push(el(3, "ord_vat", centsToDecimal(o.vat)));
-		out.push(el(3, "ord_total2", centsToDecimal(o.net + o.vat)));
+		out.push(el(3, "ord_total2", centsToDecimal(o.net - o.discount + o.vat)));
 		out.push(el(3, "paym", String(o.paym)));
 		const viaStripe = d.paymentMethod === "stripe";
 		if (viaStripe && o.paym === 2 && input.stripe.posNumber !== null) {
@@ -362,20 +396,22 @@ function renderBody(input: AuditInput, orders: Order[], refunds: RefundRow[], en
 
 /** The month's totals, per tax group in А, Б, В, Г order. */
 function totalsOf(orders: Order[], refunds: RefundRow[]): AuditTotals {
+	// Every line of an order is in the order's one group (checkLine refuses another), so the order's
+	// discounted base and VAT go to that group whole.
 	const groups = new Map<TaxGroup, TaxGroupTotal>();
 	for (const o of orders) {
-		for (const l of o.lines) {
-			const t = groups.get(l.group) ?? { group: l.group, ratePercent: l.rate, net: 0, vat: 0 };
-			t.net += l.net;
-			t.vat += l.vat;
-			groups.set(l.group, t);
-		}
+		const t = groups.get(o.group) ?? { group: o.group, ratePercent: TAX_GROUP_RATE[o.group], net: 0, vat: 0 };
+		t.net += o.net - o.discount;
+		t.vat += o.vat;
+		groups.set(o.group, t);
 	}
-	const net = orders.reduce((s, o) => s + o.net, 0);
+	const net = orders.reduce((s, o) => s + o.net - o.discount, 0);
+	const discount = orders.reduce((s, o) => s + o.discount, 0);
 	const vat = orders.reduce((s, o) => s + o.vat, 0);
 	return {
 		orders: orders.length,
 		net,
+		discount,
 		vat,
 		gross: net + vat,
 		refunds: refunds.length,
