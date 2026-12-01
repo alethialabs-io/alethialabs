@@ -47,6 +47,9 @@ const saveDesignInput = environmentInput.extend({ design: designSaveSchema });
  * tables and then DELETES the environment's staged rows (`applyStagedChanges`). The board never
  * stages a change itself — `stageChanges` is called only by the CLI's design route — so the rows
  * this clears are ones staged from there. Answers the environment it resolved.
+ *
+ * In a git-managed project the write is refused as a `conflict` with the `git_managed` code
+ * (lib/management-mode/refusal.ts, decision M18) before anything is written, and the staged rows stay.
  */
 export async function saveDesignAction(raw: z.input<typeof saveDesignInput>) {
 	return defineAction({
