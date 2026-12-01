@@ -4,9 +4,10 @@
 
 // scripts/stripe-setup.ts as a plan/apply tool (EA-6, #7322), against an in-memory Stripe account
 // (tests/scripts/stripe-fake.ts). Pinned: `--plan` writes nothing; `--apply` converges and a second
-// apply writes nothing; prices are the catalog's amounts with `tax_behavior: exclusive`; every
-// product carries the SaaS tax code; a drifted price is replaced, never edited; the portal allows no
-// tax-ID or address edit and carries the headline and legal links; the default payment method
+// apply writes nothing; prices are the catalog's amounts, USD exclusive and EUR inclusive of tax; every
+// product carries the SaaS tax code; Stripe Tax is active with one BG small-seller registration and the
+// account tax ID BG208913663, whose invoice-default flag is a by-hand step; a drifted price is
+// replaced, never edited; the portal allows no tax-ID or address edit and carries the headline and legal links; the default payment method
 // configuration offers exactly card, Apple Pay, Google Pay and Link; the webhook has exactly the
 // handler's events; its signing secret reaches a 0600 file and never the output; a live key needs
 // `--live`; every customer the console creates carries the "not a tax invoice" footer.
@@ -19,8 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	ALL_PAYMENT_METHODS,
 	computePlan,
+	DEFAULT_TAX_BEHAVIOR,
 	DESIRED_PAYMENT_METHODS,
 	DESIRED_PORTAL,
+	DESIRED_TAX_REGISTRATION,
 	HEAD_OFFICE,
 	modeRefusal,
 	parseHeadOffice,
@@ -29,11 +32,20 @@ import {
 	resolveKey,
 	runSetup,
 	SAAS_TAX_CODE,
+	SELLER_VAT_ID,
+	sellerVatId,
 	type StripeKeyEnv,
 	WEBHOOK_EVENTS,
 } from "../../scripts/stripe-setup";
 import { STRIPE_INVOICE_FOOTER } from "../../lib/billing/receipt-footer";
-import { emptyAccount, FAKE_WEBHOOK_SECRET, type FakeAccount, fakeClient, pmSetting } from "./stripe-fake";
+import {
+	emptyAccount,
+	FAKE_WEBHOOK_SECRET,
+	type FakeAccount,
+	fakeClient,
+	pmSetting,
+	setInvoiceDefaultTaxIds,
+} from "./stripe-fake";
 
 const TEST_KEY = "sk_test_unit_000";
 const LIVE_KEY = "sk_live_unit_000";
@@ -123,7 +135,9 @@ describe("--plan", () => {
 		expect(code).toBe(0);
 		expect(acct.writes).toEqual([]);
 		const out = lines.join("\n");
-		expect(out).toContain("Plan: 10 to create, 3 to update, 0 to replace");
+		expect(out).toContain("Plan: 12 to create, 3 to update, 0 to replace");
+		expect(out).toContain("+ tax registration BG standard, small_seller, active from now");
+		expect(out).toContain(`+ account tax ID eu_vat ${SELLER_VAT_ID}`);
 		expect(out).toContain(`+ product pro "Alethia Pro" (tax_code ${SAAS_TAX_CODE})`);
 		expect(out).toContain("+ price alethia_pro_monthly");
 		expect(out).toContain("+ meter alethia_runner_minutes");
@@ -161,7 +175,7 @@ describe("--plan", () => {
 });
 
 describe("--apply", () => {
-	it("creates the catalog at the plan-catalog amounts, exclusive of tax, with the SaaS tax code", async () => {
+	it("creates the catalog at the plan-catalog amounts, USD exclusive and EUR inclusive of tax, with the SaaS tax code", async () => {
 		const acct = emptyAccount();
 		expect(await run(acct, ["--apply"])).toBe(0);
 
@@ -177,7 +191,7 @@ describe("--apply", () => {
 			expect(p).toMatchObject({
 				unit_amount: usd,
 				tax_behavior: "exclusive",
-				currency_options: { eur: { unit_amount: eur, tax_behavior: "exclusive" } },
+				currency_options: { eur: { unit_amount: eur, tax_behavior: "inclusive" } },
 				recurring: { interval: "month", usage_type: "licensed" },
 			});
 		};
@@ -186,6 +200,7 @@ describe("--apply", () => {
 		expectFlat("alethia_ai_max_monthly", aiPlanUnitAmountCents("ai_max"), aiPlanUnitAmountCents("ai_max", "eur"));
 		expect(byKey.get("alethia_runner_minutes_pro")).toMatchObject({
 			tax_behavior: "exclusive",
+			currency_options: { eur: { tax_behavior: "inclusive" } },
 			billing_scheme: "tiered",
 			recurring: { usage_type: "metered", meter: acct.meters[0]?.id },
 			tiers: [
@@ -194,7 +209,7 @@ describe("--apply", () => {
 			],
 		});
 
-		expect(acct.tax.defaults).toEqual({ tax_code: SAAS_TAX_CODE, tax_behavior: "exclusive" });
+		expect(acct.tax.defaults).toEqual({ tax_code: SAAS_TAX_CODE, tax_behavior: "inferred_by_currency" });
 		expect(acct.tax.head_office?.address).toEqual(HEAD_OFFICE);
 		const portal = acct.portals[0]?.features;
 		expect(portal?.customer_update.allowed_updates).toEqual(["email"]);
@@ -348,6 +363,141 @@ describe("--apply", () => {
 		}
 		expect(await run(acct, ["--apply", `--webhook-url=${URL}`])).toBe(1);
 		expect(acct.writes).toEqual([]);
+	});
+});
+
+describe("Stripe Tax: registration, account tax ID, status", () => {
+	it("derives the seller VAT ID from the ЕИК, and refuses a LEGAL_ENTITY VAT number that disagrees", () => {
+		expect(SELLER_VAT_ID).toBe("BG208913663");
+		expect(sellerVatId({ registrationNumber: "208913663", vatNumber: "BG208913663" })).toBe("BG208913663");
+		expect(() => sellerVatId({ registrationNumber: "208913663", vatNumber: "BG999999999" })).toThrow(/ЕИК/);
+	});
+
+	it("--apply turns Stripe Tax on: head office, a BG small-seller registration, the account tax ID", async () => {
+		const acct = emptyAccount();
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(acct.tax.status).toBe("active");
+		expect(acct.tax.defaults.tax_behavior).toBe(DEFAULT_TAX_BEHAVIOR);
+		expect(acct.registrations).toEqual([
+			{
+				id: expect.stringMatching(/^taxreg_/),
+				country: "BG",
+				status: "active",
+				country_options: { bg: { type: "standard", standard: { place_of_supply_scheme: "small_seller" } } },
+			},
+		]);
+		expect(acct.taxIds.map((t) => [t.type, t.value])).toEqual([["eu_vat", "BG208913663"]]);
+		// Making it the invoice default is the dashboard's: reported, not blocking, and nothing wrote it.
+		expect(lines).toContain("✓ Converged: a second plan is empty.");
+		expect(lines.join("\n")).toContain("✋ Still to do by hand: BG208913663 is not a default tax ID on invoices");
+		expect(acct.account.settings?.invoices?.default_account_tax_ids).toBeNull();
+	});
+
+	it("is idempotent across the tax objects, and the by-hand step clears once done", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const taxId = acct.taxIds[0];
+		if (!taxId) throw new Error("no tax id");
+		setInvoiceDefaultTaxIds(acct, [taxId.id]);
+		const writes = acct.writes.length;
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(acct.writes.length).toBe(writes);
+		const plan = computePlan(await readState(fakeClient(acct), undefined));
+		expect(plan.actions).toEqual([]);
+		expect(plan.errors).toEqual([]);
+		expect(plan.manual).toEqual([]);
+		expect(plan.ok).toContain(`invoices carry BG208913663 by default (${taxId.id})`);
+	});
+
+	it("keeps an existing small-seller registration and an existing tax ID rather than creating more", async () => {
+		const acct = emptyAccount();
+		acct.registrations.push({
+			id: "taxreg_kept",
+			country: "BG",
+			status: "active",
+			country_options: { bg: { type: "standard", standard: { place_of_supply_scheme: "small_seller" } } },
+		});
+		acct.taxIds.push({ id: "txi_kept", type: "eu_vat", value: "BG208913663" });
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(acct.registrations.map((r) => r.id)).toEqual(["taxreg_kept"]);
+		expect(acct.taxIds.map((t) => t.id)).toEqual(["txi_kept"]);
+		expect(acct.writes.some((w) => w.startsWith("tax.registrations.create") || w.startsWith("taxIds.create"))).toBe(
+			false,
+		);
+	});
+
+	it("blocks on a BG registration of another scheme: a tax decision, never replaced by the tool", async () => {
+		const acct = emptyAccount();
+		acct.registrations.push({
+			id: "taxreg_std",
+			country: "BG",
+			status: "active",
+			country_options: { bg: { type: "standard", standard: { place_of_supply_scheme: "standard" } } },
+		});
+		expect(await run(acct, ["--apply"])).toBe(1);
+		expect(acct.writes).toEqual([]);
+		const out = lines.join("\n");
+		expect(out).toContain("taxreg_std (BG standard, standard, active)");
+		expect(out).toContain(`want exactly one BG standard, ${DESIRED_TAX_REGISTRATION.placeOfSupplyScheme}`);
+	});
+
+	it("blocks on two live BG registrations even when one matches", async () => {
+		const acct = emptyAccount();
+		for (const id of ["taxreg_a", "taxreg_b"]) {
+			acct.registrations.push({
+				id,
+				country: "BG",
+				status: id === "taxreg_a" ? "active" : "scheduled",
+				country_options: { bg: { type: "standard", standard: { place_of_supply_scheme: "small_seller" } } },
+			});
+		}
+		expect(await run(acct, ["--plan"])).toBe(1);
+		expect(lines.join("\n")).toMatch(/tax registrations in BG are taxreg_a .*, taxreg_b /);
+	});
+
+	it("ignores an expired registration, and plans a new one", async () => {
+		const acct = emptyAccount();
+		acct.registrations.push({
+			id: "taxreg_old",
+			country: "BG",
+			status: "expired",
+			country_options: { bg: { type: "standard", standard: { place_of_supply_scheme: "standard" } } },
+		});
+		expect(await run(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain("+ tax registration BG standard, small_seller");
+	});
+
+	it("blocks when the settings match but Stripe Tax is still not active, naming what Stripe misses", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		acct.tax.status = "pending";
+		acct.tax.status_details = { pending: { missing_fields: ["head_office.address.postal_code"] } };
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(1);
+		expect(lines.join("\n")).toContain("Stripe Tax is pending, not active (missing: head_office.address.postal_code)");
+	});
+
+	it("reports an unreadable invoice-defaults setting as a by-hand check, not as done", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		if (acct.account.settings) delete acct.account.settings.invoices;
+		const plan = computePlan(await readState(fakeClient(acct), undefined));
+		expect(plan.manual).toEqual([expect.stringContaining("could not be read from the account")]);
+	});
+
+	it("replaces a price whose EUR option is still exclusive (the pre-Stripe-direct catalog)", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const old = acct.prices.find((p) => p.lookup_key === "alethia_ai_max_monthly");
+		const eur = old?.currency_options?.eur;
+		if (!old || !eur) throw new Error("no ai max EUR option");
+		eur.tax_behavior = "exclusive";
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain(
+			`± price alethia_ai_max_monthly: replace ${old.id} (EUR tax_behavior "exclusive" → inclusive)`,
+		);
 	});
 });
 
