@@ -58,6 +58,9 @@ const SITES: Record<string, Site> = {
 
 	"app/api/cli/runners/deploy/route.ts": { kind: "never" },
 	"app/server/actions/audit.ts": { kind: "never" },
+	// The pull-request loop's DESIGN_FILE jobs (render, plan): they apply nothing. Its candidate PLANs
+	// are inserted by projects.ts (`planPullRequestCandidate`), not here.
+	"lib/git/pr-loop/design-file-job.ts": { kind: "never" },
 	"app/server/actions/byo-charts.ts": { kind: "never" },
 	"app/server/actions/byo-iac.ts": { kind: "never" },
 	"app/server/actions/canvas-jobs.ts": { kind: "never" },

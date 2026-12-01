@@ -12,6 +12,8 @@
 //     what ties it to the pull request and the head it planned.
 //   - `git-pr-plan:<git_pr_plans row id>` — the PLAN job of one environment's candidate design. The
 //     `git_pr_plans` row also points at it (`plan_job_id`); the key makes the enqueue at most once.
+//   - `git-proposal:<project id>:<nonce>` — the DESIGN_FILE job that renders a project's
+//     `alethia.yaml` for the proposal pull request (proposal.ts). Its end opens the pull request.
 //
 // Because the unique index `uq_jobs_idempotency_key` covers (org, project, user, key), queuing the
 // same head twice — a redelivered webhook, two replicas — inserts one job. That is the handler's
@@ -61,4 +63,24 @@ export function parsePrPlanJobKey(key: string | null | undefined): string | null
 	const parts = key.split(":");
 	if (parts.length !== 2 || parts[0] !== PLAN_PREFIX) return null;
 	return UUID.test(parts[1]) ? parts[1] : null;
+}
+
+/** The prefix of a proposal-render job key. */
+const PROPOSAL_PREFIX = "git-proposal";
+
+/**
+ * The key of the DESIGN_FILE job that renders project `projectId` for a proposal pull request.
+ * `nonce` makes each request its own job: proposing again after a closed proposal must render again.
+ */
+export function proposalJobKey(projectId: string, nonce: number): string {
+	return `${PROPOSAL_PREFIX}:${projectId}:${nonce}`;
+}
+
+/** The project a proposal-render job key names, or null when `key` is not one. */
+export function parseProposalJobKey(key: string | null | undefined): string | null {
+	if (!key) return null;
+	const parts = key.split(":");
+	if (parts.length !== 3 || parts[0] !== PROPOSAL_PREFIX) return null;
+	if (!UUID.test(parts[1]) || !/^[0-9]{1,16}$/.test(parts[2])) return null;
+	return parts[1];
 }

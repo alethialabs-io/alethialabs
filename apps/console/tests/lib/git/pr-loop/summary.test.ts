@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// GIT-G5 (#6879), spec §4.6: a check is rendered from an allow-list of fields. The renderer REFUSES any
+// field outside it — at the top level and inside an environment line — so plan output, refusal text or
+// a log line cannot ride into a check that anyone who can see the repository reads.
+
+import { describe, expect, it } from "vitest";
+import { CheckSummaryRefusedError, renderCheckOutput, safeName } from "@/lib/git/pr-loop/summary";
+
+const DIGEST = "0123456789abcdef".repeat(4);
+
+describe("renderCheckOutput", () => {
+	it("refuses any field outside the allow-list, at any level", () => {
+		const leaks: unknown[] = [
+			{ outcome: "done", plan_output: "aws_db_instance.main will be created" },
+			{ outcome: "design_failed", error: "dial tcp 10.0.0.1: connection refused" },
+			{ outcome: "done", environments: [{ name: "prod", state: "planned", log: "…" }] },
+			{ outcome: "done", environments: [{ name: "prod", state: "not_planned", reason: "secret: hunter2" }] },
+			{ outcome: "done", counts: { environments: 0, components: 1, updates: 0, addon_enables: 0, addon_updates: 0, raw: 1 } },
+			{ outcome: "done", environments: [{ name: "prod", state: "planned", digest: "not-a-digest" }] },
+			{ outcome: "something_else" },
+		];
+		for (const input of leaks) expect(() => renderCheckOutput(input)).toThrow(CheckSummaryRefusedError);
+	});
+
+	it("shows the digest prefix only, the verdict and the counts", () => {
+		const out = renderCheckOutput({
+			outcome: "done",
+			counts: { environments: 0, components: 1, updates: 2, addon_enables: 0, addon_updates: 0 },
+			environments: [{ name: "prod", state: "planned", verdict: "pass", digest: DIGEST }],
+		});
+		expect(out.conclusion).toBe("success");
+		expect(out.summary).toContain("`0123456789ab`");
+		expect(out.summary).not.toContain(DIGEST);
+		expect(out.summary).toContain("verification pass");
+		expect(out.summary).toContain("1 component(s) to create, 2 to update");
+	});
+
+	it("fails on a failed plan or a failing verdict, and is neutral when an environment was not planned", () => {
+		expect(renderCheckOutput({ outcome: "done", environments: [{ name: "a", state: "failed" }] }).conclusion).toBe("failure");
+		expect(
+			renderCheckOutput({ outcome: "done", environments: [{ name: "a", state: "planned", verdict: "fail", digest: DIGEST }] }).conclusion,
+		).toBe("failure");
+		expect(
+			renderCheckOutput({
+				outcome: "done",
+				environments: [
+					{ name: "a", state: "planned", verdict: "pass", digest: DIGEST },
+					{ name: "b", state: "not_planned", reason: "addon_changes" },
+				],
+			}).conclusion,
+		).toBe("neutral");
+		expect(renderCheckOutput({ outcome: "planning" }).conclusion).toBeNull();
+		expect(renderCheckOutput({ outcome: "fork" }).conclusion).toBe("neutral");
+	});
+
+	it("renders names without Markdown or control characters, and short", () => {
+		expect(safeName("prod](https://evil.test)\u0007")).toBe("prodhttpsevil.test");
+		expect(safeName("x".repeat(200))).toHaveLength(63);
+		expect(safeName("``")).toBe("(unnamed)");
+	});
+});

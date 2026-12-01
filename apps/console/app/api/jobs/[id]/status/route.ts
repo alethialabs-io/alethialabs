@@ -47,6 +47,8 @@ import { jobs, projectEnvironments } from "@/lib/db/schema";
 import { scrubExecutionMetadata } from "@/lib/jobs/scrub-metadata";
 import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
 import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
+import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
+import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -339,6 +341,21 @@ export async function PUT(
 				await recordPullRequestPlanOutcome(jobId, job, "CANCELLED", null).catch((err) =>
 					jlog.error("record pull request plan outcome error", { err }),
 				);
+			}
+			// Move the pull request's check forward when one of the loop's jobs ended: a DESIGN_FILE
+			// job queues the candidate plans, a candidate plan completes the check once every
+			// environment has an answer. Best-effort: a GitHub hiccup must not fail a runner callback.
+			if (job && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+				if (pullRequestPlan) {
+					await advanceAfterPlan(job).catch((err) => jlog.error("advance pull request check error", { err }));
+				} else if (job.job_type === "DESIGN_FILE") {
+					await advanceAfterDesignFile(job, status).catch((err) =>
+						jlog.error("advance pull request design plan error", { err }),
+					);
+					await advanceAfterProposalRender(job, status).catch((err) =>
+						jlog.error("open proposal pull request error", { err }),
+					);
+				}
 			}
 
 			// M1: provisioning status lives on the targeted environment (the job carries
