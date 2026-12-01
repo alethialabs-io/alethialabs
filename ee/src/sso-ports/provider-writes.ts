@@ -34,14 +34,22 @@
 // certificate, IdP entity id, claim mapping). Every plugin check that applies to those fields is
 // repeated here; the plugin's checks for fields this path cannot write (IdP/SP metadata XML and its
 // size cap, signature/digest algorithm choices, explicit OIDC endpoints, private_key_jwt) have
-// nothing to check. OIDC discovery is the plugin's own exported `discoverOIDCConfig`, given the
-// authentication server's `isTrustedOrigin` — the same fetch, the same trusted-origin and
-// private-host refusals, the same document validation.
+// nothing to check.
+//
+// OIDC DISCOVERY IS THE CALLER'S (`SsoWriteContext.discoverOidc`, #8362). It used to be the plugin's
+// exported `discoverOIDCConfig`, which reads only from an origin the authentication server's
+// `trustedOrigins` accepts — a list that also governs redirect and callback trust, so a customer's
+// own IdP was refused unless an operator widened that for everyone. The core now reads the issuer's
+// own discovery document through its outbound guard for customer URLs (public https addresses only,
+// redirects re-checked) and validates it; this module stores what that answers. It runs on register,
+// and on an update that moves an OIDC provider to another issuer, so the stored endpoints are always
+// the stored issuer's.
 
 import type {
   PortRefusal,
   PortResult,
   SsoAttributeMapping,
+  SsoDiscoveredOidc,
   SsoOwnedProviderRef,
   SsoProtocolSettings,
   SsoRegistered,
@@ -50,7 +58,6 @@ import type {
   SsoUpdateInput,
   SsoWriteContext,
 } from "@alethia/enterprise-api";
-import { DiscoveryError, discoverOIDCConfig, type HydratedOIDCConfig } from "@better-auth/sso";
 import { generateRandomString } from "better-auth/crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX, countOrgProviders } from "../sso-provider-cap";
@@ -103,6 +110,7 @@ export const SSO_NO_FIELDS_MESSAGE = "No fields provided for update";
 export const SSO_PROVIDER_NOT_FOUND = "Provider not found";
 export const SSO_PRIVATE_KEY_JWT_MESSAGE =
   "private_key_jwt authentication requires either a resolvePrivateKey callback or a privateKey in defaultSSO";
+export const SSO_EDITED_CONCURRENTLY_MESSAGE = "The provider changed while it was being edited. Try again.";
 
 /** A refusal of `reason` with `message`. */
 function refuse(reason: PortRefusal["reason"], message: string): { ok: false; refusal: PortRefusal } {
@@ -133,32 +141,6 @@ function cleanMapping(mapping: SsoAttributeMapping | undefined): SsoAttributeMap
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** The plugin's sentence for a discovery failure, word for word (`mapDiscoveryErrorToAPIError`). */
-export function discoveryRefusalMessage(error: DiscoveryError): string {
-  switch (error.code) {
-    case "discovery_timeout":
-      return `OIDC discovery timed out: ${error.message}`;
-    case "discovery_not_found":
-      return `OIDC discovery endpoint not found. The issuer may not support OIDC discovery, or the URL is incorrect. ${error.message}`;
-    case "discovery_invalid_url":
-      return `Invalid OIDC endpoint URL: ${error.message}`;
-    case "discovery_untrusted_origin":
-      return `Untrusted OIDC discovery URL: ${error.message}`;
-    case "discovery_invalid_json":
-      return `OIDC discovery returned invalid data: ${error.message}`;
-    case "discovery_incomplete":
-      return `OIDC discovery document is missing required fields: ${error.message}`;
-    case "issuer_mismatch":
-      return `OIDC issuer mismatch: ${error.message}`;
-    case "unsupported_token_auth_method":
-      return `Incompatible OIDC provider: ${error.message}`;
-    case "discovery_unexpected_error":
-      return `OIDC discovery failed: ${error.message}`;
-    default:
-      return error.message;
-  }
-}
-
 /** The configuration rules of one protocol's settings that need no network, or null when they hold. */
 export function settingsRefusal(issuer: string, settings: SsoProtocolSettings): string | null {
   if (!isHttpUrl(issuer)) return "The issuer must be a URL";
@@ -183,7 +165,7 @@ export function settingsRefusal(issuer: string, settings: SsoProtocolSettings): 
 
 /** The stored OIDC config JSON the plugin writes for a discovered provider. */
 function oidcConfigJson(
-  hydrated: HydratedOIDCConfig,
+  hydrated: SsoDiscoveredOidc,
   settings: Extract<SsoProtocolSettings, { type: "oidc" }>,
 ): string {
   return JSON.stringify({
@@ -313,20 +295,13 @@ export async function registerProvider(
   let oidcConfig: string | null = null;
   let samlConfig: string | null = null;
   if (input.settings.type === "oidc") {
-    try {
-      const hydrated = await discoverOIDCConfig({
-        issuer: input.issuer,
-        isTrustedOrigin: (url: string) => ctx.isTrustedOrigin(url),
-      });
-      // The plugin refuses private_key_jwt without a key resolver, and index.ts configures none.
-      if (hydrated.tokenEndpointAuthentication === "private_key_jwt") {
-        return refuse("invalid", SSO_PRIVATE_KEY_JWT_MESSAGE);
-      }
-      oidcConfig = oidcConfigJson(hydrated, input.settings);
-    } catch (error) {
-      if (error instanceof DiscoveryError) return refuse("invalid", discoveryRefusalMessage(error));
-      throw error;
+    const discovered = await ctx.discoverOidc(input.issuer);
+    if (!discovered.ok) return refuse("invalid", discovered.message);
+    // The plugin refuses private_key_jwt without a key resolver, and index.ts configures none.
+    if (discovered.config.tokenEndpointAuthentication === "private_key_jwt") {
+      return refuse("invalid", SSO_PRIVATE_KEY_JWT_MESSAGE);
     }
+    oidcConfig = oidcConfigJson(discovered.config, input.settings);
   } else {
     samlConfig = samlConfigJson(input.issuer, input.settings);
   }
@@ -433,8 +408,19 @@ interface ResolvedUpdate {
   identityChanged: boolean;
 }
 
-/** The merged columns of an edit of `row`, or the refusal the plugin would answer. */
-export function resolveUpdate(row: ProviderRow, input: SsoUpdateInput): ResolvedUpdate | PortRefusal {
+/**
+ * The merged columns of an edit of `row`, or the refusal the plugin would answer.
+ *
+ * @param row the stored provider, as the update's transaction holds it
+ * @param input the edit
+ * @param discovered the new issuer's discovery, which an edit moving an OIDC provider to another
+ *   issuer needs: its endpoints replace the old issuer's
+ */
+export function resolveUpdate(
+  row: ProviderRow,
+  input: SsoUpdateInput,
+  discovered?: SsoDiscoveredOidc,
+): ResolvedUpdate | PortRefusal {
   const invalid = (message: string): PortRefusal => ({ reason: "invalid", capability: CAPABILITY, message });
   const columns: ResolvedUpdate["columns"] = {};
   let identityChanged = false;
@@ -489,12 +475,34 @@ export function resolveUpdate(row: ProviderRow, input: SsoUpdateInput): Resolved
     columns.samlConfig = JSON.stringify(merged);
   }
 
-  if (input.oidc) {
+  // An OIDC provider moved to another issuer takes that issuer's endpoints, never keeps the old ones.
+  const rediscover = row.oidcConfig !== null && issuer !== row.issuer;
+  if (rediscover && discovered?.issuer !== issuer) {
+    // The caller discovered for a different issuer than the row now holds: the row moved under it.
+    return { reason: "conflict", capability: CAPABILITY, message: SSO_EDITED_CONCURRENTLY_MESSAGE };
+  }
+  if (rediscover && discovered?.tokenEndpointAuthentication === "private_key_jwt") {
+    return invalid(SSO_PRIVATE_KEY_JWT_MESSAGE);
+  }
+
+  if (input.oidc || rediscover) {
     const current = parseConfig(row.oidcConfig);
     if (!current) return invalid("Cannot update OIDC config for a provider that doesn't have OIDC configured");
-    const edit = input.oidc;
+    const edit: NonNullable<SsoUpdateInput["oidc"]> = input.oidc ?? {};
+    const endpoints: { [field: string]: unknown } =
+      rediscover && discovered
+        ? {
+            discoveryEndpoint: discovered.discoveryEndpoint,
+            authorizationEndpoint: discovered.authorizationEndpoint,
+            tokenEndpoint: discovered.tokenEndpoint,
+            tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
+            jwksEndpoint: discovered.jwksEndpoint,
+            userInfoEndpoint: discovered.userInfoEndpoint,
+          }
+        : {};
     const merged: { [field: string]: unknown } = {
       ...current,
+      ...endpoints,
       issuer,
       pkce: member(current, "pkce") ?? true,
       clientId: edit.clientId ?? member(current, "clientId"),
@@ -523,13 +531,44 @@ function isRefusal(value: ResolvedUpdate | PortRefusal): value is PortRefusal {
 type UpdateOutcome = { ok: true; row: ProviderRow } | { ok: false; refusal: PortRefusal };
 
 /**
+ * The new issuer's discovery when the edit moves an OIDC provider to another issuer, read before the
+ * update's transaction so no row lock is held across the network; undefined when none is needed, or
+ * the refusal discovery answered.
+ */
+async function discoveryForEdit(
+  db: SsoWriteDb,
+  input: SsoUpdateInput,
+  ctx: SsoWriteContext,
+): Promise<{ ok: true; config?: SsoDiscoveredOidc } | { ok: false; refusal: PortRefusal }> {
+  if (input.issuer === undefined) return { ok: true };
+  const rows = await db.execute(sql`select ${PROVIDER_COLUMNS} from sso_provider where provider_id = ${input.providerId}`);
+  if (rows.length === 0) return { ok: true };
+  const row = providerRow(rows[0]);
+  if (row.organizationId !== input.organizationId || row.oidcConfig === null || row.issuer === input.issuer) {
+    return { ok: true };
+  }
+  if (!isHttpUrl(input.issuer)) return { ok: true }; // resolveUpdate refuses it with the plugin's sentence
+  const discovered = await ctx.discoverOidc(input.issuer);
+  if (!discovered.ok) return refuse("invalid", discovered.message);
+  return { ok: true, config: discovered.config };
+}
+
+/**
  * Merges an edit into a provider of `input.organizationId` (whose entitlement the caller decided for
- * the provider's owner): the row is locked, the edit merged and checked, and written.
+ * the provider's owner): the row is locked, the edit merged and checked, and written. An edit moving
+ * an OIDC provider to another issuer discovers that issuer first, outside the lock.
  *
  * @param db the service connection
  * @param input the provider and the edit
+ * @param ctx the authentication server's parts these checks repeat
  */
-export async function updateProvider(db: SsoWriteDb, input: SsoUpdateInput): Promise<PortResult<SsoStoredProvider>> {
+export async function updateProvider(
+  db: SsoWriteDb,
+  input: SsoUpdateInput,
+  ctx: SsoWriteContext,
+): Promise<PortResult<SsoStoredProvider>> {
+  const discovery = await discoveryForEdit(db, input, ctx);
+  if (!discovery.ok) return discovery;
   const outcome = await db.transaction(async (tx): Promise<UpdateOutcome> => {
     const rows = await tx.execute(
       sql`select ${PROVIDER_COLUMNS} from sso_provider where provider_id = ${input.providerId} for update`,
@@ -537,7 +576,7 @@ export async function updateProvider(db: SsoWriteDb, input: SsoUpdateInput): Pro
     if (rows.length === 0) return refuse("not-found", SSO_PROVIDER_NOT_FOUND);
     const row = providerRow(rows[0]);
     if (row.organizationId !== input.organizationId) return refuse("not-found", SSO_PROVIDER_NOT_FOUND);
-    const resolved = resolveUpdate(row, input);
+    const resolved = resolveUpdate(row, input, discovery.config);
     if (isRefusal(resolved)) return { ok: false, refusal: resolved };
     if (resolved.identityChanged) {
       const linked = await tx.execute(sql`select 1 from account where provider_id = ${row.providerId} limit 1`);

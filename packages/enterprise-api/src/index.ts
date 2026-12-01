@@ -487,6 +487,24 @@ export interface SsoStoredProvider {
   domainVerified: boolean;
 }
 
+/** How an OIDC provider's token endpoint authenticates the client. */
+export type SsoTokenEndpointAuthentication = "client_secret_basic" | "client_secret_post" | "private_key_jwt";
+
+/** An OIDC provider's configuration, read and validated from its issuer's discovery document. */
+export interface SsoDiscoveredOidc {
+  /** The issuer the document names — equal, character for character, to the one asked for. */
+  issuer: string;
+  discoveryEndpoint: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksEndpoint: string;
+  userInfoEndpoint?: string;
+  tokenEndpointAuthentication: SsoTokenEndpointAuthentication;
+}
+
+/** A discovery's result: the validated configuration, or a sentence for a person saying why not. */
+export type SsoOidcDiscovery = { ok: true; config: SsoDiscoveredOidc } | { ok: false; message: string };
+
 /**
  * What the caller gives every {@link SsoPort} operation that writes a provider. The port writes the
  * rows itself, so these are the parts of the authentication server it repeats the checks of.
@@ -495,10 +513,14 @@ export interface SsoWriteContext {
   /** The administrator making the change. A new provider is recorded as theirs. */
   actorUserId: string;
   /**
-   * Whether the authentication server trusts a URL's origin. OIDC discovery reads only from a
-   * trusted origin, and an endpoint on a private address is allowed only when trusted.
+   * Reads an OIDC issuer's discovery document (`<issuer>/.well-known/openid-configuration`) through
+   * the server's outbound guard for customer-supplied URLs (https only, public addresses only, every
+   * redirect re-checked) and validates it: the issuer it names is the one asked for, the required
+   * endpoints are present, and every endpoint is https on a public address (#8362). The server's
+   * trusted origins play no part — they govern redirect and callback trust, and are never widened
+   * for an identity provider.
    */
-  isTrustedOrigin: (url: string) => boolean;
+  discoverOidc: (issuer: string) => Promise<SsoOidcDiscovery>;
   /** The provider ids the authentication server already uses for another way of signing in. */
   reservedProviderIds: readonly string[];
   /** Stores a short-lived verification value the way the authentication server stores its own. */

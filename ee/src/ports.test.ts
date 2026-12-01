@@ -137,7 +137,7 @@ function context() {
     transport,
     fetch,
     actorUserId: "11111111-1111-4111-8111-111111111111",
-    isTrustedOrigin: () => false,
+    discoverOidc: async () => ({ ok: false, message: "not under test" }),
     reservedProviderIds: [],
     storeVerificationValue,
   };
