@@ -81,7 +81,7 @@ on:
           - alibaba
         default: hetzner
       region:
-        description: "Cloud region/location override (blank ⇒ the per-provider cheap default: hetzner nbg1, aws us-east-1, azure westeurope, alibaba eu-central-1). hetzner: nbg1/fsn1/hel1. NOTE gcp takes a ZONE: a bare region makes the GKE cluster regional, which multiplies every node count by the zone count AND skips the capacity preflight — so a region is REFUSED here rather than accepted. gcp blank ⇒ one of vars.E2E_GCP_ZONES (default europe-west3-a/-b/-c) is chosen per run, rotating on run id + attempt so a GCE_STOCKOUT does not red the leg every night (#3855); naming a zone PINS it and disables the rotation."
+        description: "Cloud region/location override (blank ⇒ the per-provider cheap default: hetzner nbg1, aws us-east-1, azure swedencentral, alibaba eu-central-1). hetzner: nbg1/fsn1/hel1. NOTE gcp takes a ZONE: a bare region makes the GKE cluster regional, which multiplies every node count by the zone count AND skips the capacity preflight — so a region is REFUSED here rather than accepted. gcp blank ⇒ one of vars.E2E_GCP_ZONES (default europe-west3-a/-b/-c) is chosen per run, rotating on run id + attempt so a GCE_STOCKOUT does not red the leg every night (#3855); naming a zone PINS it and disables the rotation."
         type: string
         default: ""
       dimension:
@@ -715,7 +715,11 @@ jobs:
             # It stays europe-west3-a here so a gcp run that never reaches that step — a gate
             # green-skip — reads exactly as it always did.
             gcp)     DEFAULT_REGION="europe-west3-a" ;;
-            azure)   DEFAULT_REGION="westeurope" ;;
+            # swedencentral since 2026-12-01 (#8384): the sponsored subscription is refused every
+            # regional create in westeurope (403 RequestDisallowedByAzure, "not accepting new
+            # customers", run 46682151362) and is offered D2s_v5/E2s_v5 with NO restriction only in
+            # swedencentral among the 11 EU regions probed. Keep test/e2e/t2_providers.go in step.
+            azure)   DEFAULT_REGION="swedencentral" ;;
             alibaba) DEFAULT_REGION="eu-central-1" ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
@@ -952,9 +956,10 @@ jobs:
             # subscription) until 2026-12-01, when the e2e moved to the sponsored subscription: that one
             # restricts DSv3/ESv3 (NotAvailableForSubscription), and the capacity preflight refused
             # runs 46662390941 (westeurope) and 46668240899 (germanywestcentral) before any spend.
-            # D2s_v5 = the same 2 vCPU/8GiB, DSv5 family, unrestricted in westeurope (the default
-            # region) with a 65-vCPU DSv5 quota. NOT in germanywestcentral: there this subscription
-            # offers only v7 (and E2b*_v6) small sizes, none of them in the product catalog yet.
+            # D2s_v5 = the same 2 vCPU/8GiB, DSv5 family, offered with no Location or Zone restriction
+            # in swedencentral (the default region since #8384) with a 65-vCPU regional quota. NOT in
+            # germanywestcentral (v5 is Location-restricted there) nor usable in westeurope (the
+            # region refuses every create for this subscription, run 46682151362).
             # Not yet proven on a real AKS apply on this subscription — list-skus is not AKS (above).
             azure)   SHAPE='{"instance_types":["Standard_D2s_v5"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
             alibaba) SHAPE='{"instance_types":["ecs.e-c1m2.large"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":40}' ;;
