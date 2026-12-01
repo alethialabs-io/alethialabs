@@ -20,7 +20,7 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { renderFacturaPdf } from "@/lib/billing/factura/document";
 import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
-import { buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
+import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { USD_RATE, paidInvoice } from "./fixtures";
 
 /** The snapshot of фактура 0000000001 for the fixture invoice in `currency`. */
@@ -95,5 +95,56 @@ describe("фактура golden render", () => {
 		const eur = await renderFacturaPdf(snapshotIn("eur"));
 		const usd = await renderFacturaPdf(snapshotIn("usd"));
 		expect(sha256(eur)).not.toBe(sha256(usd));
+	}, 30_000);
+});
+
+/**
+ * A registered supplier's фактура (from 2026-12-01) to a Bulgarian consumer, paid by card: VAT at 20%
+ * with the tax group per line, the supplier's VAT number, and the Н-18 чл. 52о block with its QR code.
+ */
+function registeredSnapshot() {
+	const inv = paidInvoice({
+		id: "in_test_1",
+		customer_name: "Jane Doe",
+		customer_address: { line1: "ул. Шипка 1", line2: null, city: "София", postal_code: "1000", state: null, country: "BG" },
+		customer_tax_ids: [],
+		total: 6600,
+		total_excluding_tax: 5500,
+	});
+	return buildFacturaSnapshot(inv, {
+		number: "0000000007",
+		issueDate: "2027-01-15",
+		chargeableDate: "2027-01-15",
+		noVatGround: "",
+		eurRate: null,
+		registered: {
+			vat: { treatment: "domestic", ratePercent: 20, ground: null },
+			supplierVatNumber: "BG208913663",
+			vatMinor: 1100,
+			eshop: buildEshopDocument({
+				eshopNumber: "RF0001234",
+				orderNumber: "in_test_1",
+				payment: { transactionReference: "pi_test_1", methodType: "card", cardBrand: "visa", cardLast4: "4242" },
+				paidAt: new Date(Date.UTC(2027, 0, 15, 9, 0, 0)),
+				totalEurMinor: 6600,
+			}),
+		},
+	});
+}
+
+describe("a registered supplier's фактура (the Н-18 чл. 52о document)", () => {
+	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", async () => {
+		const text = layoutText(facturaLayout(registeredSnapshot()));
+		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-registered-bg.txt");
+		expect(text).toContain("ДДС № / VAT No.: BG208913663");
+		expect(text).toContain("QR: RF0001234*in_test_1*pi_test_1*2027-01-15*11:00:00*66.00");
+	});
+
+	it("renders a PDF with the QR code, the same bytes every time", async () => {
+		const a = await renderFacturaPdf(registeredSnapshot());
+		const b = await renderFacturaPdf(registeredSnapshot());
+		expect(new TextDecoder().decode(a.subarray(0, 5))).toBe("%PDF-");
+		expect(inflatesCleanly(a).ok).toBe(true);
+		expect(sha256(a)).toBe(sha256(b));
 	}, 30_000);
 });

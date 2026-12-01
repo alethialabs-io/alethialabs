@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { getServiceDb, withOwnerScope } from "@/lib/db";
-import { factura, facturaSeries } from "@/lib/db/schema";
+import { factura, type FacturaInsert, facturaSeries } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { APP_ROLE_DISTINCT, describeIfDb, errorText } from "./db";
 
@@ -71,8 +71,11 @@ describeIfDb("factura series: gap-free counter and immutable фактура", ()
 		return pad(row.lastNumber);
 	}
 
-	/** Takes a number and inserts its фактура in one transaction; returns the row id and number. */
-	async function issue(orgId: string): Promise<{ id: string; number: string }> {
+	/**
+	 * Takes a number and inserts its фактура in one transaction; returns the row id and number. `extra`
+	 * adds or replaces columns (the Н-18 e-shop columns, a credit note's link).
+	 */
+	async function issue(orgId: string, extra: Partial<FacturaInsert> = {}): Promise<{ id: string; number: string }> {
 		const out = await getServiceDb().transaction(async (tx) => {
 			const number = await takeNumber(tx);
 			const [row] = await tx
@@ -85,6 +88,7 @@ describeIfDb("factura series: gap-free counter and immutable фактура", ()
 					issueDate: "2027-01-15",
 					chargeableDate: "2027-01-15",
 					snapshot: snapshot(number),
+					...extra,
 				})
 				.returning({ id: factura.id, number: factura.number });
 			return row;
@@ -267,6 +271,72 @@ describeIfDb("factura series: gap-free counter and immutable фактура", ()
 		const docs = await Promise.all(Array.from({ length: 5 }, () => issue(ORG_B)));
 		const numbers = docs.map((d) => d.number).sort();
 		expect(numbers).toEqual(Array.from({ length: 5 }, (_, i) => pad(before + 1 + i)));
+	});
+
+	// ── 2b. The Наредба Н-18 e-shop columns ─────────────────────────────────────────────────────
+	it("admits one фактура per e-shop order, returning the number of a refused duplicate", async () => {
+		const order = `in_test_${randomUUID()}`;
+		const first = await issue(ORG_A, { stripeInvoiceId: order, orderNumber: order, transactionReference: "pi_1", paymentMethod: "card" });
+		const before = await lastNumber();
+		const err = await issue(ORG_A, { orderNumber: order, transactionReference: "pi_2", paymentMethod: "card" }).then(
+			() => null,
+			(e: unknown) => e,
+		);
+		expect(errorText(err)).toMatch(/factura_order_number_invoice/);
+		expect(await lastNumber()).toBe(before);
+		// A credit note against the order repeats its order number, with the refund as its reference.
+		const credit = await issue(ORG_A, {
+			kind: "credit_note",
+			stripeInvoiceId: order,
+			stripeRefundId: `re_${randomUUID()}`,
+			originalFacturaId: first.id,
+			orderNumber: order,
+			transactionReference: "re_1",
+			paymentMethod: "card",
+		});
+		expect(credit.number).toBe(pad(before + 1));
+	});
+
+	it("refuses an order number without its transaction reference, and on a manual document", async () => {
+		const lone = await issue(ORG_A, { orderNumber: `in_test_${randomUUID()}` }).then(
+			() => null,
+			(e: unknown) => e,
+		);
+		expect(errorText(lone)).toMatch(/factura_eshop_columns_together/);
+		const manual = await issue(ORG_A, {
+			source: "manual",
+			stripeInvoiceId: null,
+			manualKey: `test:${randomUUID()}`,
+			orderNumber: "o_1",
+			transactionReference: "t_1",
+		}).then(
+			() => null,
+			(e: unknown) => e,
+		);
+		expect(errorText(manual)).toMatch(/factura_eshop_stripe_only/);
+	});
+
+	it("keeps the e-shop columns and the VIES evidence immutable", async () => {
+		const doc = await issue(ORG_A, {
+			viesEvidence: {
+				country: "DE",
+				vatNumber: "DE123456789",
+				verdict: "valid",
+				checkedAt: "2027-01-15T09:00:00.000Z",
+				requestIdentifier: null,
+				name: null,
+				reason: null,
+			},
+		});
+		const err = await getServiceDb()
+			.update(factura)
+			.set({ viesEvidence: null })
+			.where(eq(factura.id, doc.id))
+			.then(
+				() => null,
+				(e: unknown) => e,
+			);
+		expect(errorText(err)).toMatch(/factura is issued and immutable: UPDATE/);
 	});
 
 	// ── 3. RLS ───────────────────────────────────────────────────────────────────────────────────
