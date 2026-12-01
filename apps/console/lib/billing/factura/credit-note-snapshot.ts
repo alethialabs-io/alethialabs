@@ -26,11 +26,19 @@ export interface CreditNoteInputs {
 	 * reason; a manual one (manual.ts) passes the operator's.
 	 */
 	reason?: string;
+	/**
+	 * The VAT of a partial credit, when the caller split it out of a gross refund
+	 * (`buildRefundCreditNoteSnapshot`); otherwise the original's rate is charged on `creditMinor`.
+	 */
+	vatMinor?: number;
+	/** The Stripe refund the credit note records, printed on a registered supplier's credit note. */
+	refundReference?: string | null;
 }
 
-/** A line with its amounts negated, for a full refund. */
+/** A line with its amounts (and its VAT, when it carries one) negated, for a full refund. */
 function negated(l: FacturaLine): FacturaLine {
-	return { ...l, unitAmountMinor: -l.unitAmountMinor, amountMinor: -l.amountMinor };
+	const out = { ...l, unitAmountMinor: -l.unitAmountMinor, amountMinor: -l.amountMinor };
+	return l.vatMinor === undefined ? out : { ...out, vatMinor: negate(l.vatMinor) };
 }
 
 /** The EUR equivalent of `amountMinor` at a recorded rate, rounded half away from zero. */
@@ -43,8 +51,16 @@ function negate(n: number): number {
 	return n === 0 ? 0 : -n;
 }
 
-/** The single line of a partial credit note against `original`. */
-function partialLine(original: FacturaSnapshot, creditMinor: number): FacturaLine {
+/** The single line of a partial credit note against `original`, with its VAT when the original's lines carry it. */
+function partialLine(original: FacturaSnapshot, creditMinor: number, vatMinor: number): FacturaLine {
+	const base = partialBaseLine(original, creditMinor);
+	const first = original.lines[0];
+	if (!first?.taxGroup) return base;
+	return { ...base, taxGroup: first.taxGroup, vatRatePercent: first.vatRatePercent ?? 0, vatMinor: negate(vatMinor) };
+}
+
+/** The single line of a partial credit note against `original`, without VAT. */
+function partialBaseLine(original: FacturaSnapshot, creditMinor: number): FacturaLine {
 	const description =
 		original.source === "manual"
 			? `Намаление на данъчната основа по фактура № ${original.number} / Reduction of the taxable amount of invoice No. ${original.number}`
@@ -75,8 +91,8 @@ export function buildCreditNoteSnapshot(
 ): FacturaSnapshot {
 	const full = creditMinor === original.taxBaseMinor;
 	const rate = original.vatRatePercent ?? 0;
-	const vatMinor = full ? original.vatMinor : vatAmountMinor(creditMinor, rate);
-	const lines: FacturaLine[] = full ? original.lines.map(negated) : [partialLine(original, creditMinor)];
+	const vatMinor = full ? original.vatMinor : (input.vatMinor ?? vatAmountMinor(creditMinor, rate));
+	const lines: FacturaLine[] = full ? original.lines.map(negated) : [partialLine(original, creditMinor, vatMinor)];
 	const eur = original.eurEquivalent;
 	return {
 		version: 1,
@@ -112,5 +128,34 @@ export function buildCreditNoteSnapshot(
 		...(original.vatTreatment ? { vatTreatment: original.vatTreatment } : {}),
 		...(original.vatRatePercent ? { vatRatePercent: original.vatRatePercent } : {}),
 		...(original.reference ? { reference: original.reference } : {}),
+		...(input.refundReference ? { refundReference: input.refundReference } : {}),
 	};
+}
+
+/**
+ * Splits a GROSS refund into the taxable amount it reduces and its VAT, at `ratePercent`: the VAT is
+ * the gross's tax fraction, rate / (100 + rate), rounded half away from zero, and the taxable amount
+ * the rest, so the two always add up to exactly what was refunded.
+ */
+export function splitGross(grossMinor: number, ratePercent: number): { baseMinor: number; vatMinor: number } {
+	if (!ratePercent) return { baseMinor: grossMinor, vatMinor: 0 };
+	const vatMinor = Math.round((grossMinor * ratePercent) / (100 + ratePercent));
+	return { baseMinor: grossMinor - vatMinor, vatMinor };
+}
+
+/**
+ * The snapshot of the credit note for a Stripe refund of `refundMinor` (what Stripe returned to the
+ * card: VAT included) against the фактура `original`. A refund of the whole total is a full credit,
+ * which negates the original exactly; a partial one is split into taxable amount and VAT
+ * (`splitGross`) at the original's rate. For a document without VAT (Art. 113(9), reverse charge,
+ * outside scope) the refund IS the taxable amount, exactly as a Stripe credit note always was.
+ */
+export function buildRefundCreditNoteSnapshot(
+	original: FacturaSnapshot,
+	refundMinor: number,
+	input: Omit<CreditNoteInputs, "vatMinor">,
+): FacturaSnapshot {
+	if (refundMinor === original.totalMinor) return buildCreditNoteSnapshot(original, original.taxBaseMinor, input);
+	const { baseMinor, vatMinor } = splitGross(refundMinor, original.vatMinor ? (original.vatRatePercent ?? 0) : 0);
+	return buildCreditNoteSnapshot(original, baseMinor, { ...input, vatMinor });
 }
