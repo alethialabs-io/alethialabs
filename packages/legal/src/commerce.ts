@@ -625,6 +625,50 @@ export function orderButtonLabel(
 		: ORGANIZATION_ORDER_LABEL;
 }
 
+/**
+ * The consumer's express request for performance to start inside the withdrawal period, together
+ * with the acknowledgement of what withdrawing then costs (CRD art. 14(3), as the ЗЗП transposes it).
+ * The checkout renders it beside an UNTICKED checkbox and takes no consumer order without it.
+ *
+ * Kept here, beside the order button's label, for the same reason: it is the text the Consumer rights
+ * page promises ("To start straight away, you ask for it expressly and confirm that you understand the
+ * consequence"), and the withdrawal accounting (`withdrawalOutcome`) retains a proportion only when it
+ * was given. `periodic` is a subscription, whose proportion is counted day by day against the period
+ * paid for; a one-time purchase (an AI credit pack) has no period, so its sentence does not mention one.
+ */
+export const IMMEDIATE_START_REQUEST: Readonly<
+	Record<ConsumerLocale, { readonly periodic: string; readonly oneTime: string }>
+> = {
+	en: {
+		periodic:
+			`I ask for the service to start straight away, within the ${WITHDRAWAL_PERIOD_DAYS}-day ` +
+			"withdrawal period. I understand that if I then withdraw, I pay for the part I actually " +
+			"used — worked out day by day against the period I paid for — and the rest is refunded.",
+		oneTime:
+			`I ask for the service to start straight away, within the ${WITHDRAWAL_PERIOD_DAYS}-day ` +
+			"withdrawal period. I understand that if I then withdraw, I pay for the part I actually " +
+			"used, and the rest is refunded.",
+	},
+	"bg-BG": {
+		periodic:
+			`Искам услугата да започне веднага, в рамките на ${WITHDRAWAL_PERIOD_DAYS}-дневния срок ` +
+			"за отказ. Разбирам, че ако след това се откажа, заплащам действително използваната част " +
+			"от услугата — изчислена ден по ден спрямо платения период — а останалото ми се възстановява.",
+		oneTime:
+			`Искам услугата да започне веднага, в рамките на ${WITHDRAWAL_PERIOD_DAYS}-дневния срок ` +
+			"за отказ. Разбирам, че ако след това се откажа, заплащам действително използваната част " +
+			"от услугата, а останалото ми се възстановява.",
+	},
+};
+
+/** The immediate-start request for a consumer addressed in `locale`, for a subscription or a one-time purchase. */
+export function immediateStartRequest(
+	locale: ConsumerLocale,
+	purchase: "periodic" | "oneTime",
+): string {
+	return IMMEDIATE_START_REQUEST[locale][purchase];
+}
+
 // ── Dispute resolution ──────────────────────────────────────────────────────────────────────────
 
 /** A body a consumer can take a dispute to. */

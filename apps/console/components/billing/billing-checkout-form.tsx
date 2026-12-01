@@ -18,7 +18,7 @@
 import { coerceEnum } from "@/lib/coerce";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { ChevronRight, Info, Lock, Plus, X } from "lucide-react";
+import { Info, Lock, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Controller, type UseFormReturn, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -152,8 +152,8 @@ type FormData = z.infer<typeof schema>;
  * THE `* 100` THIS FILE USED TO CARRY IS GONE (#4176 part b). The catalog handed it MAJOR units
  * (29, 0.5) and `formatMoney` takes minor ones, so a `toCents` sat in the middle rounding a float
  * price; `priceMonthly` and `includedCredit` are minor units at the source now, so there is
- * nothing to round and nothing to convert. A zero is still a real amount — an included member
- * renders `$0.00`, not a blank — which is why this returns a `Money` rather than null.
+ * nothing to round and nothing to convert. A zero is still a real amount (a plan with no included
+ * credit has `$0.00` of it, not a blank), which is why this returns a `Money` rather than null.
  *
  * This file used to carry its own `money()` too, which picked the symbol from a two-entry `€`/`$`
  * table and glued it onto `toLocaleString("en-US")`. It rendered `$29` where every other billing
@@ -195,13 +195,12 @@ interface BillingCheckoutFormProps {
   unitAmount?: Money | null;
   /** The billing currency (drives the money formatting + fallback). */
   currency: SupportedCurrency;
-  /** Owner email for the "1 member" summary row. */
-  ownerEmail?: string;
   /**
-   * Show the seat rows ("1 member", $0) in the order summary. True for the per-seat org
-   * plan; pass false for the standalone AI subscription (no seats — it's a flat product).
+   * Whether the plan is billed per seat: the summary's one product line then reads "N seats × price"
+   * and says who takes a seat. True for the org plan; false for the standalone AI subscription, a
+   * flat product with no seats.
    */
-  showMembers?: boolean;
+  perSeat?: boolean;
   submitLabel?: string;
   /**
    * When true (inside the purchase sheets), the form fills its flex parent: the fields
@@ -240,8 +239,7 @@ export function BillingCheckoutForm({
   meta,
   unitAmount,
   currency,
-  ownerEmail,
-  showMembers = true,
+  perSeat = true,
   submitLabel,
   scrollable = false,
   onPaid,
@@ -255,7 +253,6 @@ export function BillingCheckoutForm({
   const [cardReady, setCardReady] = useState(false);
 
   const [showTaxId, setShowTaxId] = useState(false);
-  const [membersExpanded, setMembersExpanded] = useState(false);
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -285,7 +282,6 @@ export function BillingCheckoutForm({
   const live = unitAmount != null && unitAmount.currency === currency ? unitAmount : null;
   const unit = live ?? catalogMoney(meta.priceMonthly, currency);
   const credit = catalogMoney(meta.includedCredit, currency);
-  const included = money(0, currency);
   // The plan's net: the invoice's when Stripe has computed it (it counts every seat), else the
   // catalog's unit price. The seat count is read back off the two, so the row can say "4 seats".
   const planNet = quote?.net ?? unit;
@@ -573,48 +569,23 @@ export function BillingCheckoutForm({
             Prices exclude VAT; the VAT shown below is added to them.
           </p>
 
-          {/* order summary — net, VAT, total, then the monthly charge */}
+          {/* order summary — net, VAT, total, then the monthly charge. ONE product line: for a
+              per-seat plan it states the seats the invoice bills (the owner is one of them — there
+              is no free "included" member), and the note under it says who takes a seat later. */}
           <CheckoutOrderSummary quote={quote} fallbackNet={planNet}>
             <SummaryProductRow
               label={meta.name}
-              detail={seats > 1 ? `${seats} seats × ${formatMoney(unit)} per month` : "per month"}
+              detail={
+                perSeat
+                  ? `${seats} ${seats === 1 ? "seat" : "seats"} × ${formatMoney(unit)} per month`
+                  : "per month"
+              }
               amount={planNet}
             />
-
-            {/* member row — collapsible (per-seat plans only) */}
-            {showMembers && (
-              <div className="border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setMembersExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between px-4 py-3 text-ui-sm"
-                >
-                  <span className="flex items-center gap-1.5 text-text-secondary">
-                    <ChevronRight
-                      size={14}
-                      className={cn(
-                        "text-text-tertiary transition-transform",
-                        membersExpanded && "rotate-90",
-                      )}
-                    />
-                    1 member
-                  </span>
-                  <span className="font-mono text-ui-sm text-text-secondary">
-                    {formatMoney(included)}
-                  </span>
-                </button>
-                {membersExpanded && ownerEmail && (
-                  <div className="flex items-center justify-between px-4 pb-3 pl-[34px] text-ui-xs text-text-tertiary">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate">{ownerEmail}</span>
-                      <span className="rounded-full border border-border px-1.5 py-px font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
-                        Owner
-                      </span>
-                    </span>
-                    <span className="font-mono text-ui-2xs">Included</span>
-                  </div>
-                )}
-              </div>
+            {perSeat && (
+              <p className="border-t border-border px-4 py-2.5 text-ui-xs text-text-tertiary">
+                Each member is a seat, from the day they join. Viewers are free.
+              </p>
             )}
           </CheckoutOrderSummary>
         </div>

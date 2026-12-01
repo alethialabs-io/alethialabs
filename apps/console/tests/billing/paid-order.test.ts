@@ -43,8 +43,14 @@ import {
 	preparePaidOrder,
 	recordPaidOrder,
 	requireCustomerBillingAddress,
+	requireOrderPerformance,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
+import {
+	IMMEDIATE_START_CONSENT,
+	IMMEDIATE_START_REQUIRED_MESSAGE,
+	NO_CONSUMER_PERFORMANCE,
+} from "@/lib/billing/immediate-start";
 
 /** A Stripe stand-in recording the customer writes `preparePaidOrder` makes. */
 function fakeStripe(customer: Record<string, unknown> = {}) {
@@ -367,7 +373,7 @@ describe("recordPaidOrder", () => {
 	const CHARGE = { productId: "pro", totalMinorUnits: 2900, currency: "EUR", periodDays: 30, renewsAutomatically: true };
 
 	it("records that no VAT number was communicated for a `not_given` organization", async () => {
-		await expect(recordPaidOrder(PREPARED, CHARGE)).resolves.toBe("order-1");
+		await expect(recordPaidOrder(PREPARED, CHARGE, NO_CONSUMER_PERFORMANCE)).resolves.toBe("order-1");
 		expect(db.inserted[0]).toMatchObject({
 			organizationId: "org-1",
 			capacity: "organization",
@@ -377,13 +383,46 @@ describe("recordPaidOrder", () => {
 			totalMinorUnits: 2900,
 			currency: "eur",
 			productId: "pro",
+			// An organization order states none of the consumer-rights facts.
+			performanceStart: null,
+			proportionalChargeAcknowledgedAt: null,
+			withdrawalPeriodEndsAt: null,
 		});
 		const versions = db.inserted[0]?.documentVersions;
 		expect(versions).toMatchObject({ documents: expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]) });
 	});
 
 	it("records the VAT number and `vatIdCommunicated` for a `given` organization", async () => {
-		await recordPaidOrder({ ...PREPARED, billingCountry: "BG", vatIdStatus: "given", vatId: "BG123456789" }, CHARGE);
+		await recordPaidOrder(
+			{ ...PREPARED, billingCountry: "BG", vatIdStatus: "given", vatId: "BG123456789" },
+			CHARGE,
+			NO_CONSUMER_PERFORMANCE,
+		);
 		expect(db.inserted[0]).toMatchObject({ vatIdCommunicated: true, taxId: "BG123456789" });
+	});
+
+	// CRD art. 14(3): the record the withdrawal accounting reads. Written in the action that mints, so
+	// a consumer order carries the request and the acknowledgement from its first row.
+	it("records a consumer's immediate-start request, acknowledgement and withdrawal period", async () => {
+		const performance = requireOrderPerformance("consumer", IMMEDIATE_START_CONSENT);
+		await recordPaidOrder({ ...PREPARED, capacity: "consumer", authorityAttestation: null }, CHARGE, performance);
+		const row = db.inserted[0];
+		expect(row).toMatchObject({ capacity: "consumer", performanceStart: "immediate" });
+		expect(row?.proportionalChargeAcknowledgedAt).toBeInstanceOf(Date);
+		expect(row?.withdrawalPeriodEndsAt).toBeInstanceOf(Date);
+	});
+});
+
+describe("requireOrderPerformance", () => {
+	it("refuses a consumer with no consent, or half of one, before anything is minted", () => {
+		for (const consent of [undefined, null, {}, { startNow: true }, { proportionalChargeAcknowledged: true }, { startNow: "yes", proportionalChargeAcknowledged: true }]) {
+			expect(() => requireOrderPerformance("consumer", consent)).toThrow(PaidOrderRefusedError);
+			expect(() => requireOrderPerformance("consumer", consent)).toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		}
+	});
+
+	it("records nothing for an organization, consent or not", () => {
+		expect(requireOrderPerformance("organization", undefined)).toEqual(NO_CONSUMER_PERFORMANCE);
+		expect(requireOrderPerformance("organization", IMMEDIATE_START_CONSENT)).toEqual(NO_CONSUMER_PERFORMANCE);
 	});
 });
