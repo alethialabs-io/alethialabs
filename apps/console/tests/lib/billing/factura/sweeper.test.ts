@@ -45,6 +45,7 @@ function pending(id: string, daysAgo: number): PendingInvoice {
 		stripeInvoiceId: `in_${id}`,
 		stripeCustomerId: "cus_1",
 		paidAt: new Date(NOW.getTime() - daysAgo * DAY),
+		status: "paid",
 	};
 }
 
@@ -62,7 +63,10 @@ function store(rows: PendingInvoice[], notes: Factura[] = []): SweepStore & {
 			return rows.filter((r) => !marked.has(r.id));
 		},
 		async markIssued(id, doc) {
+			// The compare-and-set: only the first write flips a pending row.
+			if (marked.has(id)) return false;
 			marked.set(id, doc);
+			return true;
 		},
 		async claimAlert(id) {
 			if (claims.includes(id)) return false;
@@ -133,7 +137,7 @@ describe("runFacturaSweep", () => {
 		const document = vi.fn(async () => ISSUED);
 		const alert = vi.fn(async () => true);
 		const report = await runFacturaSweep(NOW, { store: s, stripe: st, request, document, alert });
-		expect(report).toEqual({ retried: 0, issued: 0, alerted: 0, pdfsRendered: 0, failures: 0 });
+		expect(report).toEqual({ retried: 0, issued: 0, delivered: 0, alerted: 0, pdfsRendered: 0, failures: 0 });
 		expect(st.invoices.retrieve).not.toHaveBeenCalled();
 		expect(request).not.toHaveBeenCalled();
 		expect(document).not.toHaveBeenCalled();
@@ -145,7 +149,7 @@ describe("runFacturaSweep", () => {
 	it("writes a фактура that now issues onto its mirror row, and pages nobody", async () => {
 		const s = store([pending("a", 4)]);
 		const alert = vi.fn(async () => true);
-		const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert });
+		const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert, deliver: async () => {} });
 		expect(s.marked.get("a")).toEqual({ number: "0000000007", pdfKey: "org_1/in_a.pdf", hostedInvoiceUrl: "https://pay/in_a" });
 		expect(report).toMatchObject({ retried: 1, issued: 1, alerted: 0, failures: 0 });
 		expect(alert).not.toHaveBeenCalled();
@@ -175,7 +179,7 @@ describe("runFacturaSweep", () => {
 		const s = store([pending("b", 4), pending("c", 1)]);
 		const alert = vi.fn(async () => true);
 		const request = vi.fn(async () => ISSUED);
-		const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(new Set(["in_b"])), request, alert });
+		const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(new Set(["in_b"])), request, alert, deliver: async () => {} });
 		expect(report).toMatchObject({ retried: 2, issued: 1, alerted: 1, failures: 1 });
 		expect(s.marked.has("c")).toBe(true);
 		expect(alert).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining("in_b") }));
@@ -192,5 +196,46 @@ describe("runFacturaSweep", () => {
 		});
 		expect(document).toHaveBeenCalledTimes(1);
 		expect(report.pdfsRendered).toBe(1);
+	});
+
+	// Н-18 чл. 52о ал. 5: a фактура issued late reaches the customer, once.
+	describe("the late receipt", () => {
+		it("is delivered by the pass that issues the фактура", async () => {
+			const s = store([pending("a", 1)]);
+			const deliver = vi.fn(async () => {});
+			const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
+			expect(deliver).toHaveBeenCalledTimes(1);
+			expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ id: "a", stripeInvoiceId: "in_a" }));
+			expect(report.delivered).toBe(1);
+		});
+
+		it("is not delivered by a pass whose write found the row already issued (another pass won)", async () => {
+			const s = store([pending("a", 1)]);
+			s.marked.set("a", { number: "0000000007", pdfKey: "k", hostedInvoiceUrl: null });
+			const raced: SweepStore = { ...s, pendingInvoices: async () => [pending("a", 1)] };
+			const deliver = vi.fn(async () => {});
+			await runFacturaSweep(NOW, { store: raced, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
+			expect(deliver).not.toHaveBeenCalled();
+		});
+
+		it("is not sent for a payment that was refunded or voided", async () => {
+			const s = store([{ ...pending("a", 1), status: "refunded" }, { ...pending("b", 1), status: "void" }]);
+			const deliver = vi.fn(async () => {});
+			const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
+			expect(report.issued).toBe(2);
+			expect(deliver).not.toHaveBeenCalled();
+		});
+
+		it("a delivery that fails is logged, keeps the фактура issued, and is not retried", async () => {
+			const s = store([pending("a", 1)]);
+			const deliver = vi.fn(async () => {
+				throw new Error("ses down");
+			});
+			const report = await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
+			expect(report).toMatchObject({ issued: 1, delivered: 0, failures: 0 });
+			expect(s.marked.has("a")).toBe(true);
+			await runFacturaSweep(NOW, { store: s, stripe: stripe(), request: async () => ISSUED, alert: vi.fn(async () => true), deliver });
+			expect(deliver).toHaveBeenCalledTimes(1);
+		});
 	});
 });

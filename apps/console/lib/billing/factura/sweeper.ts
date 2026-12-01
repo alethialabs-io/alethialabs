@@ -13,6 +13,13 @@
 //      is idempotent: it issues the фактура, or finds the one already issued and renders its PDF.
 //      On success the mirror row gets the number and document, exactly the fields the webhook writes,
 //      and only while the row is still pending. Its `status` (paid, refunded) is never touched.
+//   1a. DELIVER. A фактура issued late was not attached to the receipt the webhook sent at payment
+//      time (that receipt said the invoice follows), and Наредба Н-18 чл. 52о ал. 5 wants the e-shop
+//      document delivered to the customer. So the pass that flips the row from pending to issued —
+//      `markIssued`'s compare-and-set answers true for exactly one pass — sends the SAME receipt email
+//      again, now with the фактура attached (`deliverLateReceipt`). Only for a row still `paid`: a
+//      refunded or voided payment gets no receipt. A send that fails is logged and not retried: the
+//      flip is the claim, so a retry could send twice, and the фактура stays downloadable in Billing.
 //   2. ALERT BY DAY 3. A фактура still owed three days after the payment pages the operator, with
 //      the deadline (payment + 5 days) and the reason, and again each day after that until it is
 //      issued. The alert is claimed with a compare-and-set on `invoice.factura_alerted_at`, so
@@ -59,7 +66,10 @@ const PDF_GRACE_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The mirror-row fields the sweep reads. */
-export type PendingInvoice = Pick<Invoice, "id" | "organizationId" | "stripeInvoiceId" | "stripeCustomerId" | "paidAt">;
+export type PendingInvoice = Pick<
+	Invoice,
+	"id" | "organizationId" | "stripeInvoiceId" | "stripeCustomerId" | "paidAt" | "status"
+>;
 
 /** The document fields a success writes onto the mirror row (the webhook writes the same ones). */
 export interface IssuedDocument {
@@ -72,8 +82,11 @@ export interface IssuedDocument {
 export interface SweepStore {
 	/** Invoices whose фактура is still owed, oldest payment first. */
 	pendingInvoices(limit: number): Promise<PendingInvoice[]>;
-	/** Writes the issued document onto the mirror row, only while it is still pending. */
-	markIssued(invoiceRowId: string, doc: IssuedDocument): Promise<void>;
+	/**
+	 * Writes the issued document onto the mirror row, only while it is still pending. True when THIS
+	 * call flipped it (so exactly one pass delivers the late receipt), false when it was no longer pending.
+	 */
+	markIssued(invoiceRowId: string, doc: IssuedDocument): Promise<boolean>;
 	/**
 	 * Claims the right to page about this invoice now: true, and `factura_alerted_at` set to `now`,
 	 * when it was never paged or last paged before `before`; false when another pass already did.
@@ -98,12 +111,16 @@ export interface SweepDeps {
 	request: (inv: SweepInvoice, orgId: string) => Promise<FacturaOutcome>;
 	document: (row: Factura) => Promise<FacturaOutcome>;
 	alert: typeof alertOperator;
+	/** Sends the receipt again, with the фактура now attached, for a row this pass flipped to issued. */
+	deliver: (row: PendingInvoice) => Promise<void>;
 }
 
 /** What one pass did (a type alias, so the reconcile loop's heartbeat can record it). */
 export type SweepReport = {
 	retried: number;
 	issued: number;
+	/** Late receipts sent with their фактура (step 1a). */
+	delivered: number;
 	alerted: number;
 	pdfsRendered: number;
 	failures: number;
@@ -119,6 +136,7 @@ export const dbSweepStore: SweepStore = {
 				stripeInvoiceId: invoice.stripeInvoiceId,
 				stripeCustomerId: invoice.stripeCustomerId,
 				paidAt: invoice.paidAt,
+				status: invoice.status,
 			})
 			.from(invoice)
 			.where(eq(invoice.facturaStatus, "pending"))
@@ -126,10 +144,12 @@ export const dbSweepStore: SweepStore = {
 			.limit(limit);
 	},
 	async markIssued(invoiceRowId, doc) {
-		await getServiceDb()
+		const flipped = await getServiceDb()
 			.update(invoice)
 			.set({ ...doc, facturaStatus: "issued", updatedAt: new Date() })
-			.where(and(eq(invoice.id, invoiceRowId), eq(invoice.facturaStatus, "pending")));
+			.where(and(eq(invoice.id, invoiceRowId), eq(invoice.facturaStatus, "pending")))
+			.returning({ id: invoice.id });
+		return flipped.length > 0;
 	},
 	async claimAlert(invoiceRowId, now, before) {
 		const claimed = await getServiceDb()
@@ -171,7 +191,30 @@ function withDefaults(deps: Partial<SweepDeps>): SweepDeps {
 			deps.document ??
 			((row) => documentFor(row, { store: dbFacturaStore, pdfStorage: storage, render: renderFacturaPdf })),
 		alert: deps.alert ?? alertOperator,
+		deliver: deps.deliver ?? deliverLateReceipt,
 	};
+}
+
+/**
+ * Step 1a: the receipt the webhook sends for a paid invoice (lib/email/billing-email.ts), sent again
+ * now that its фактура exists, so it carries the PDF. The same sender, so the same words, recipient
+ * and guards: `receiptInvoice` attaches the issued фактура; a $0 invoice and a customer with no email
+ * get nothing, as at payment time. A subscription invoice gets the subscription receipt, an AI credit
+ * pack its own receipt; any other invoice none. Read fresh from Stripe, because the sender needs the
+ * whole invoice and the subscription. The email module is imported here, at use, so the sweep's own
+ * import graph (booted by the reconcile loop) does not carry the email templates.
+ */
+async function deliverLateReceipt(row: PendingInvoice): Promise<void> {
+	const stripe = getStripe();
+	const inv = await stripe.invoices.retrieve(row.stripeInvoiceId);
+	const email = await import("@/lib/email/billing-email");
+	const subRef = inv.parent?.subscription_details?.subscription;
+	const subId = typeof subRef === "string" ? subRef : (subRef?.id ?? null);
+	if (subId) {
+		await email.sendReceiptEmail(await stripe.subscriptions.retrieve(subId), inv);
+		return;
+	}
+	if (inv.metadata?.product_type === "ai_credits") await email.sendCreditPackReceiptEmail(inv);
 }
 
 /** YYYY-MM-DD (UTC) of `d`. */
@@ -192,13 +235,24 @@ async function alertOwed(row: PendingInvoice, paidAt: Date, why: string, deps: S
 	});
 }
 
+/** Step 1a for one row: true when the receipt went out; a failure is logged, never thrown or retried. */
+async function deliverOnce(row: PendingInvoice, deps: SweepDeps): Promise<boolean> {
+	try {
+		await deps.deliver(row);
+		return true;
+	} catch (err) {
+		log.error("[factura] late receipt delivery failed", { err, invoice: row.stripeInvoiceId });
+		return false;
+	}
+}
+
 /**
  * One sweep pass at `now`: retries every owed фактура, pages the operator for those owed three
  * days or more, and renders missing credit-note PDFs. Never throws for one document; a database
  * read that fails throws, so the reconcile loop records the pass as failed.
  */
 export async function runFacturaSweep(now: Date = new Date(), deps: Partial<SweepDeps> = {}): Promise<SweepReport> {
-	const report: SweepReport = { retried: 0, issued: 0, alerted: 0, pdfsRendered: 0, failures: 0 };
+	const report: SweepReport = { retried: 0, issued: 0, delivered: 0, alerted: 0, pdfsRendered: 0, failures: 0 };
 	// Only Alethia's hosted instance issues фактури, so elsewhere none is owed and there is nothing to sweep.
 	if (!issuesFacturi()) return report;
 	const all = withDefaults(deps);
@@ -210,12 +264,13 @@ export async function runFacturaSweep(now: Date = new Date(), deps: Partial<Swee
 			const inv = await all.stripe.invoices.retrieve(row.stripeInvoiceId);
 			const outcome = await all.request(inv, row.organizationId);
 			if (outcome.ok) {
-				await all.store.markIssued(row.id, {
+				const flipped = await all.store.markIssued(row.id, {
 					number: outcome.factura.number,
 					pdfKey: outcome.factura.pdfKey,
 					hostedInvoiceUrl: inv.hosted_invoice_url ?? null,
 				});
 				report.issued++;
+				if (flipped && row.status === "paid" && (await deliverOnce(row, all))) report.delivered++;
 				continue;
 			}
 			why = `${outcome.reason} — ${outcome.detail}`;
