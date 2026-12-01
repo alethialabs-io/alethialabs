@@ -2,31 +2,31 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// THE shared, fully-custom checkout form (the project's "State 2"). Stripe's SPLIT card
-// elements (Card Number / Expiry / CVC, styled by us) + our own name / address / tax-id
-// fields + a derived order summary. On submit it confirms the subscription's first
-// payment via stripe.confirmCardPayment(clientSecret) (cards only; 3-D Secure inline),
-// then hands the collected billing details to the consumer's `onPaid` which persists them
-// (standalone customer vs active org) and advances the flow. Render inside
-// <StripeElementsProvider clientSecret={…}>. Reused by the create-org sheet, /onboarding,
-// the upgrade-org sheet, and billing settings.
+// THE shared checkout form for a subscription (the project's "State 2"): Stripe's Payment Element
+// for the card — card only, themed from the design tokens (components/billing/stripe-elements.tsx) —
+// plus our own name / address / tax-id fields and our own order summary (CheckoutOrderSummary: net,
+// VAT on its own line, total, then the monthly charge — the first invoice's figures, never a guess).
+// On submit it confirms the subscription's first payment with stripe.confirmPayment (3-D Secure
+// inline; a forced full-page redirect returns to /checkout/return, lib/billing/checkout-return.ts),
+// then hands the collected billing details to the consumer's `onPaid`, which persists them and
+// advances the flow. Render inside <StripeElementsProvider clientSecret={…}>. Used by the
+// create-a-team sheet, the upgrade-to-Pro sheet and the AI tier sheet.
+//
+// The Payment Element is told not to ask for the name or address (`fields.billingDetails: never`):
+// this form's fields stay the one place they are typed, and they are sent with the confirmation.
 
 import { coerceEnum } from "@/lib/coerce";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  CardCvcElement,
-  CardExpiryElement,
-  CardNumberElement,
-  useElements,
-  useStripe,
-} from "@stripe/react-stripe-js";
+import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { ChevronRight, Info, Lock, Plus, X } from "lucide-react";
-import { useTheme } from "next-themes";
 import { useId, useState } from "react";
 import { Controller, type UseFormReturn, useForm } from "react-hook-form";
 import { z } from "zod";
-import { cardElementStyle } from "@/components/billing/stripe-elements";
+import { CheckoutOrderSummary, SummaryProductRow } from "@/components/billing/checkout-order-summary";
 import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
+import { CARD_PAYMENT_ELEMENT_OPTIONS, confirmCardPayment } from "@/lib/billing/card-checkout";
+import { currentCheckoutReturnUrl } from "@/lib/billing/checkout-return";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import {
   DEFAULT_TAX_ID_TYPE,
   TAX_ID_TYPES,
@@ -39,7 +39,6 @@ import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { CountrySelect } from "@repo/ui/country-select";
 import { Input } from "@repo/ui/input";
-import { Label } from "@repo/ui/label";
 import {
   Select,
   SelectContent,
@@ -183,8 +182,12 @@ export interface CheckoutPrefill {
 }
 
 interface BillingCheckoutFormProps {
-  /** The subscription intent's client secret (confirmed here). */
-  clientSecret: string;
+  /**
+   * The first invoice's net, VAT and total (lib/billing/checkout-quote.ts) — what the card will be
+   * charged. Null only when Stripe's answer carried no totals; the summary then shows the net and
+   * says the VAT is calculated at payment.
+   */
+  quote: CheckoutQuote | null;
   /** Catalog display fields — drives the name, included credit, and price copy. */
   meta: CheckoutMeta;
   /** Live per-seat price from Stripe — authoritative; falls back to the catalog. MUST be quoted
@@ -233,7 +236,7 @@ interface BillingCheckoutFormProps {
 }
 
 export function BillingCheckoutForm({
-  clientSecret,
+  quote,
   meta,
   unitAmount,
   currency,
@@ -248,8 +251,8 @@ export function BillingCheckoutForm({
 }: BillingCheckoutFormProps) {
   const stripe = useStripe();
   const elements = useElements();
-  const { resolvedTheme } = useTheme();
-  const style = cardElementStyle(resolvedTheme === "dark");
+  // The Payment Element reported `ready`: until then there is nothing to confirm.
+  const [cardReady, setCardReady] = useState(false);
 
   const [showTaxId, setShowTaxId] = useState(false);
   const [membersExpanded, setMembersExpanded] = useState(false);
@@ -283,26 +286,21 @@ export function BillingCheckoutForm({
   const unit = live ?? catalogMoney(meta.priceMonthly, currency);
   const credit = catalogMoney(meta.includedCredit, currency);
   const included = money(0, currency);
-  // Order summary line items — base product + (per-seat plans only) the included member at $0.
-  const lineItems = [
-    { label: meta.name, cost: unit },
-    ...(showMembers ? [{ label: "1 member", cost: included, member: true }] : []),
-  ];
-  // Summed in MINOR units and re-attached to `currency`, so the total is in the same currency as
-  // every line above it by construction rather than by a third variable everyone has to pass.
-  const total = money(
-    lineItems.reduce((sum, li) => sum + li.cost.minor, 0),
-    currency,
-  );
+  // The plan's net: the invoice's when Stripe has computed it (it counts every seat), else the
+  // catalog's unit price. The seat count is read back off the two, so the row can say "4 seats".
+  const planNet = quote?.net ?? unit;
+  const seats = unit.minor > 0 && planNet.minor % unit.minor === 0 ? planNet.minor / unit.minor : 1;
+  // What the legal sentence names: the invoice's total (VAT included) or, without one, the net plus VAT.
+  const chargeNow = quote ? formatMoney(quote.total) : `${formatMoney(planNet)} plus VAT`;
 
   const submitting = form.formState.isSubmitting;
-  const cardOptions = { style, showIcon: true } as const;
 
   async function onValid(values: FormData) {
     if (!stripe || !elements) return;
-    const card = elements.getElement(CardNumberElement);
-    if (!card) {
-      form.setError("root", { message: "Card details are not ready yet." });
+    // Validates the Payment Element's own fields before anything is saved or charged.
+    const submitted = await elements.submit();
+    if (submitted.error) {
+      form.setError("root", { message: submitted.error.message ?? "Check your card details." });
       return;
     }
     const billing: CollectedBilling = {
@@ -333,26 +331,23 @@ export function BillingCheckoutForm({
         return;
       }
     }
-    const result = await stripe.confirmCardPayment(clientSecret, {
-      payment_method: {
-        card,
-        billing_details: {
-          name: values.name,
-          address: {
-            line1: values.line1,
-            line2: values.line2 || undefined,
-            city: values.city,
-            state: values.state || undefined,
-            postal_code: values.postalCode,
-            country: values.country,
-          },
+    const result = await confirmCardPayment(stripe, elements, {
+      returnUrl: currentCheckoutReturnUrl(),
+      // `fields.billingDetails: never` obliges us to send every field, empty or not.
+      billingDetails: {
+        name: values.name,
+        address: {
+          line1: values.line1,
+          line2: values.line2,
+          city: values.city,
+          state: values.state,
+          postal_code: values.postalCode,
+          country: values.country,
         },
       },
     });
-    if (result.error) {
-      form.setError("root", {
-        message: result.error.message ?? "Your card couldn't be charged.",
-      });
+    if (!result.ok) {
+      form.setError("root", { message: result.message });
       return;
     }
     // Charge confirmed — hand off; the consumer persists + swaps the view. Errors
@@ -402,20 +397,16 @@ export function BillingCheckoutForm({
             </div>
           )}
 
-          {/* card row — number full-width, expiry + cvc below */}
+          {/* the card — Stripe's Payment Element, card only (lib/billing/card-checkout.ts) */}
           <div className="space-y-2">
-            <Label className="text-ui-md">Card information</Label>
-            <CardField>
-              <CardNumberElement options={cardOptions} />
-            </CardField>
-            <div className="grid grid-cols-2 gap-2">
-              <CardField>
-                <CardExpiryElement options={cardOptions} />
-              </CardField>
-              <CardField>
-                <CardCvcElement options={cardOptions} />
-              </CardField>
-            </div>
+            <p className="text-ui-md font-medium text-text-primary">Card information</p>
+            <PaymentElement
+              options={{
+                ...CARD_PAYMENT_ELEMENT_OPTIONS,
+                fields: { billingDetails: { name: "never", address: "never" } },
+              }}
+              onReady={() => setCardReady(true)}
+            />
             <p className="flex items-center gap-1.5 text-ui-xs text-text-tertiary">
               <Lock size={11} />
               You authorize Alethia to charge your card for this and future
@@ -578,26 +569,17 @@ export function BillingCheckoutForm({
           {/* legal paragraph */}
           <p className="text-ui-xs leading-relaxed text-text-tertiary">
             By clicking {submitLabel ?? "Create"}, you authorize a charge of{" "}
-            {formatMoney(total)} now and the same amount each month until
-            you cancel. Any applicable tax is estimated and finalized on your
-            invoice.
+            {chargeNow} now and the same amount each month until you cancel.
+            Prices exclude VAT; the VAT shown below is added to them.
           </p>
 
-          {/* order summary */}
-          <div className="rounded-lg border border-border">
-            {/* header */}
-            <div className="flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-              <span>Product</span>
-              <span>Cost</span>
-            </div>
-
-            {/* plan row */}
-            <div className="flex items-center justify-between px-4 py-3 text-ui-sm">
-              <span className="font-medium text-text-primary">{meta.name}</span>
-              <span className="font-mono text-ui-sm text-text-secondary">
-                {formatMoney(unit)}
-              </span>
-            </div>
+          {/* order summary — net, VAT, total, then the monthly charge */}
+          <CheckoutOrderSummary quote={quote} fallbackNet={planNet}>
+            <SummaryProductRow
+              label={meta.name}
+              detail={seats > 1 ? `${seats} seats × ${formatMoney(unit)} per month` : "per month"}
+              amount={planNet}
+            />
 
             {/* member row — collapsible (per-seat plans only) */}
             {showMembers && (
@@ -634,21 +616,7 @@ export function BillingCheckoutForm({
                 )}
               </div>
             )}
-
-            {/* total — below divider, right-aligned */}
-            <div className="flex items-center justify-end gap-3 border-t border-border px-4 py-3">
-              <span className="text-ui-md font-medium text-text-primary">
-                Total
-              </span>
-              <span className="font-display text-ui-xl font-semibold text-text-primary">
-                {formatMoney(total)}
-                <span className="font-mono text-ui-xs font-normal text-text-tertiary">
-                  {" "}
-                  / month
-                </span>
-              </span>
-            </div>
-          </div>
+          </CheckoutOrderSummary>
         </div>
 
         <div
@@ -658,7 +626,7 @@ export function BillingCheckoutForm({
           )}
         >
           {form.formState.errors.root?.message && (
-            <p className="text-ui-sm text-destructive">
+            <p role="alert" className="text-ui-sm text-destructive">
               {form.formState.errors.root.message}
             </p>
           )}
@@ -666,11 +634,10 @@ export function BillingCheckoutForm({
           <Button
             type="submit"
             className="w-full"
-            disabled={!stripe || submitting}
+            pending={submitting}
+            disabled={!stripe || !cardReady}
           >
-            {submitting
-              ? "Processing…"
-              : (submitLabel ?? `Create — ${formatMoney(total)}`)}
+            {submitting ? "Processing…" : (submitLabel ?? "Create")}
           </Button>
         </div>
       </form>
@@ -762,15 +729,6 @@ function TaxIdSection({
           {form.formState.errors.taxValue?.message ?? form.formState.errors.taxType?.message}
         </p>
       )}
-    </div>
-  );
-}
-
-/** A bordered shell that frames a Stripe split-card element like our text inputs. */
-function CardField({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex h-9 items-center rounded-sm border border-input bg-transparent px-3 transition-shadow focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&>*]:w-full">
-      {children}
     </div>
   );
 }

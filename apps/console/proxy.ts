@@ -16,8 +16,9 @@ import {
 } from "@/lib/cli/version";
 
 // Routes that require a session. The post-signup onboarding flow (/onboarding) is
-// gated too so unauthenticated hits bounce to /login instead of erroring server-side.
-const PRIVATE_ROUTES = ["/dashboard", "/cli", "/onboarding"];
+// gated too so unauthenticated hits bounce to /login instead of erroring server-side, and so is
+// the card payment's 3-D Secure return (/checkout/return).
+const PRIVATE_ROUTES = ["/dashboard", "/cli", "/onboarding", "/checkout"];
 
 // Public auth UI pages — never bounce these (avoids redirect loops on a stale cookie).
 const AUTH_ROUTES = ["/login", "/signup", "/auth"];

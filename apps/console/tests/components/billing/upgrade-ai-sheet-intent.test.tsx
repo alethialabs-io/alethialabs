@@ -24,8 +24,9 @@ vi.mock("@/app/server/actions/checkout", () => ({
 	startCheckout: async () => ({ ok: true, data: { provider: "stripe" } }),
 }));
 import type { LaunchState } from "@repo/legal/launch";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 
-type Intent = { clientSecret: string; currency: "usd" | "eur" };
+type Intent = { clientSecret: string; currency: "usd" | "eur"; quote?: CheckoutQuote | null };
 
 const h = vi.hoisted(() => ({
 	createAiSubscriptionIntent: vi.fn(),
@@ -92,10 +93,18 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/billing/billing-checkout-form", () => ({
 	billingAddressFrom: vi.fn(),
-	BillingCheckoutForm: ({ clientSecret }: { clientSecret: string }) => <p>pay with {clientSecret}</p>,
+	BillingCheckoutForm: ({ quote }: { quote: CheckoutQuote | null }) => (
+		<p>summary total {quote ? quote.total.minor : "none"}</p>
+	),
 }));
+// The provider names the intent it was created for — the Payment Element confirms that intent.
 vi.mock("@/components/billing/stripe-elements", () => ({
-	StripeElementsProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+	StripeElementsProvider: ({ clientSecret, children }: { clientSecret: string; children: ReactNode }) => (
+		<>
+			<p>pay with {clientSecret}</p>
+			{children}
+		</>
+	),
 }));
 vi.mock("@/components/billing/currency-toggle", () => ({
 	CurrencyToggle: ({ onChange }: { onChange: (c: "eur") => void }) => (
@@ -173,6 +182,23 @@ describe("UpgradeAiSheet — the subscription intent", () => {
 
 		await act(async () => second.resolve({ clientSecret: "cs_second", currency: "usd" }));
 		expect(screen.getByText("pay with cs_second")).toBeTruthy();
+	});
+
+	it("draws the Payment Element path with the intent's own invoice figures as the order summary", async () => {
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({
+			clientSecret: "cs_quoted",
+			currency: "eur",
+			quote: {
+				net: { minor: 2000, currency: "eur" },
+				tax: { minor: 400, currency: "eur" },
+				total: { minor: 2400, currency: "eur" },
+				renews: "month",
+			},
+		});
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		await chooseAndDeclare();
+		expect(await screen.findByText("pay with cs_quoted")).toBeTruthy();
+		expect(screen.getByText("summary total 2400")).toBeTruthy();
 	});
 });
 

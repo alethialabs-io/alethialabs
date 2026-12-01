@@ -55,10 +55,11 @@ const (
 	RouteOrgSupport                    = "/[org]/~/support"
 	RouteOrgSupportSubmit              = "/[org]/~/support/submit"
 	RouteOrgUsage                      = "/[org]/~/usage"
+	RouteCheckoutReturn                = "/checkout/return"
 	RouteCliLogin                      = "/cli/login"
 )
 
-// Routes is every pattern above, in manifest order — 44 routes.
+// Routes is every pattern above, in manifest order — 45 routes.
 var Routes = []string{
 	RouteOrgProjectArchitecture,
 	RouteOrgProjectClusters,
@@ -103,5 +104,6 @@ var Routes = []string{
 	RouteOrgSupport,
 	RouteOrgSupportSubmit,
 	RouteOrgUsage,
+	RouteCheckoutReturn,
 	RouteCliLogin,
 }

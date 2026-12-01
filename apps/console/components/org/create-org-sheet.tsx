@@ -5,7 +5,8 @@
 // Create a paid Pro organization — a two-column purchase modal:
 //   • LEFT (persistent): the "What's included" checklist (PlanChecklist).
 //   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration → State 3 =
-//     the shared BillingCheckoutForm (split-card payment). Then a fourth "invite" view after
+//     the shared BillingCheckoutForm (Stripe's Payment Element, card only, under our own order
+//     summary). Then a fourth "invite" view after
 //     the org exists.
 //
 // THE DECLARATION STEP EXISTS BECAUSE THIS PATH HAS NO ROW TO READ IT FROM (#4633). Every other
@@ -729,6 +730,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 				declaration: next,
 			});
@@ -821,6 +823,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 			});
 		} catch {
@@ -1390,7 +1393,7 @@ function PurchasePanel({
 					)}
 					<StripeElementsProvider clientSecret={screen.clientSecret}>
 						<BillingCheckoutForm
-							clientSecret={screen.clientSecret}
+							quote={state.quote}
 							meta={meta}
 							unitAmount={proPrice.unitAmount}
 							currency={state.currency}

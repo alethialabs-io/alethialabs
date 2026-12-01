@@ -559,6 +559,8 @@ describe("createCheckoutSession", () => {
 			customer: "cus_1",
 			line_items: [{ price: "price_pro", quantity: 1 }],
 			allow_promotion_codes: true,
+			// Card only at launch (lib/billing/card-checkout.ts).
+			payment_method_types: ["card"],
 			success_url:
 				"https://app.test/dashboard/settings/billing?checkout=success",
 			cancel_url:
@@ -726,15 +728,42 @@ describe("createSubscriptionIntent", () => {
 
 		const r = await createSubscriptionIntent("pro" as never);
 
-		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd" });
+		// This invoice double carries no totals, so there is no quote to show (lib/billing/checkout-quote.ts).
+		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", quote: null });
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
 			items: [{ price: "price_pro", quantity: 4 }],
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: { save_default_payment_method: "on_subscription", payment_method_types: ["card"] },
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { organization_id: "org-1" },
+		});
+	});
+
+	it("returns the first invoice's net, VAT and total as the order summary's quote", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: {
+				confirmation_secret: { client_secret: "cs_1" },
+				total: 3480,
+				total_excluding_tax: 2900,
+				currency: "eur",
+			},
+		} as never);
+
+		const r = await createSubscriptionIntent("pro" as never);
+
+		expect(r).toMatchObject({
+			quote: {
+				net: { minor: 2900, currency: "eur" },
+				tax: { minor: 580, currency: "eur" },
+				total: { minor: 3480, currency: "eur" },
+				renews: "month",
+			},
 		});
 	});
 
@@ -1516,6 +1545,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			subscriptionId: "sub_2",
 			customerId: "cus_new",
 			currency: "usd",
+			quote: null,
 		});
 		expect(stripe.customers.create).toHaveBeenCalledWith({
 			email: "owner@test.io",
@@ -1526,6 +1556,11 @@ describe("createNewOrgSubscriptionIntent", () => {
 		const subArgs = stripe.subscriptions.create.mock.calls[0][0];
 		expect(subArgs.items).toEqual([{ price: "price_pro", quantity: 1 }]);
 		expect(subArgs.metadata).toEqual({ created_by: "user-1" });
+		// Card only at launch (lib/billing/card-checkout.ts).
+		expect(subArgs.payment_settings).toEqual({
+			save_default_payment_method: "on_subscription",
+			payment_method_types: ["card"],
+		});
 	});
 
 	it("reuses a prior customer this actor owns instead of minting a new one", async () => {
@@ -2853,13 +2888,15 @@ describe("createCreditPackIntent", () => {
 
 		const r = await createCreditPackIntent("m"); // 20,000 credits / 5900 cents (real catalog)
 
-		expect(r).toEqual({ clientSecret: "ics_1", invoiceId: "in_1" });
+		expect(r).toEqual({ clientSecret: "ics_1", invoiceId: "in_1", quote: null });
 		expect(stripe.invoices.create).toHaveBeenCalledWith({
 			customer: "cus_1",
 			currency: "usd",
 			collection_method: "charge_automatically",
 			auto_advance: false,
 			description: "20,000 AI credits",
+			// Card only at launch (lib/billing/card-checkout.ts).
+			payment_settings: { payment_method_types: ["card"] },
 			metadata: {
 				organization_id: "org-1",
 				user_id: "user-1",
@@ -4007,6 +4044,11 @@ describe("ADR 0002 S1 (#5714)", () => {
 			mintSucceeds();
 			await expect(createAiSubscriptionIntent("ai_plus")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(openPendingOrgSetupsForOrg).not.toHaveBeenCalled();
+			// Card only at launch, as on every mint the Payment Element confirms (lib/billing/card-checkout.ts).
+			expect(stripe.subscriptions.create.mock.calls[0]?.[0].payment_settings).toEqual({
+				save_default_payment_method: "on_subscription",
+				payment_method_types: ["card"],
+			});
 		});
 
 		it("a setup already closed, or already linked, refuses nothing", async () => {
