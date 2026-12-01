@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { WithdrawalSection } from "@/components/billing/withdrawal-section";
 import { BillingPanel } from "@/components/settings/billing/billing-panel";
 import { RECENT_INVOICES_INPUT } from "@/components/settings/billing/invoices-filters";
 import { getQueryClient } from "@/lib/query/client";
+import { StreamedHydrationBoundary } from "@/lib/query/streamed-hydration-boundary";
+import { dehydrateStreamed } from "@/lib/query/streamed-reads";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
@@ -32,6 +33,9 @@ export const metadata = pageMetadata({
  * on another, and `loading.tsx` covers only the summary read. A streamed read that fails reaches the
  * browser without its type, so it is never the section's final answer: the section asks once more
  * from the browser (`useAwaitingBrowserAnswer`) and renders that answer — a refusal stays a refusal.
+ * The state goes out through `dehydrateStreamed` and `StreamedHydrationBoundary` (#8281): a read that
+ * fails resolves to a marker in the RSC payload instead of rejecting there, so Next does not log an
+ * expected, handled failure as an uncaught request error on every view.
  * See `lib/query/README.md`, "Streaming page sections".
  *
  * The consumer withdrawal section (#7221) follows the panel for a hosted org's billing admin — the
@@ -71,9 +75,9 @@ export default async function BillingPage() {
 	const showWithdrawal = Boolean(summary?.hosted && summary.hasOrg && summary.canManageBilling);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient)}>
+		<StreamedHydrationBoundary state={dehydrateStreamed(queryClient)}>
 			<BillingPanel />
 			{showWithdrawal ? <WithdrawalSection /> : null}
-		</HydrationBoundary>
+		</StreamedHydrationBoundary>
 	);
 }
