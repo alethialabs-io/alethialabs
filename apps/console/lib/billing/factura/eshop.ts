@@ -30,7 +30,7 @@ export const ESHOP_NUMBER_ENV = "NRA_ESHOP_NUMBER";
 const ESHOP_NUMBER = /^[0-9A-Za-z-]{1,10}$/;
 
 /** The e-shop's NRA number, or null when none (or a malformed one) is configured. */
-export function eshopNumber(env: NodeJS.ProcessEnv = process.env): string | null {
+export function eshopNumber(env: { readonly [name: string]: string | undefined } = process.env): string | null {
 	const value = env[ESHOP_NUMBER_ENV]?.trim() ?? "";
 	return ESHOP_NUMBER.test(value) ? value : null;
 }
