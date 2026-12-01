@@ -724,6 +724,12 @@ interface FollowOptions {
  * answer is no longer settling, or reports an open hold on the setup (ADR 0002 §5.6: a hold is not a
  * settling state, and only its end changes the answer), or after `timeoutMs`. A failed read is skipped:
  * the next hint asks again, and the screen keeps the last true state. Returns the stop function.
+ *
+ * The bound is a TIMER that ends the follow, not a `Date.now() < deadline` test (#8348). A timer can
+ * fire with the wall clock still a hair short of the deadline it was sized from (Node schedules against
+ * the event loop's cached time, and a wall clock can step back), and the comparison then made one more
+ * read that no hint asked for. Only the bound timer ends the loop now. A read already in flight when
+ * the bound passes still reports its answer; stopping by the sheet drops it.
  */
 export function followSettlingPlanState(
 	ids: { subscriptionId: string; customerId: string },
@@ -739,17 +745,20 @@ export function followSettlingPlanState(
 	const observer = new QueryObserver(queryClient, { queryKey: key, queryFn: skipToken });
 	const unobserve = observer.subscribe(() => {});
 	const wait = createTopicWait(queryClient, key);
-	const controller = new AbortController();
-	const deadline = Date.now() + (opts.timeoutMs ?? PLAN_STATE_FOLLOW_MS);
+	// `stopped`: the sheet stopped the follow, so even an answer in flight is dropped. `ended`: no more
+	// reads — aborted by the bound timer, and by a stop.
+	const stopped = new AbortController();
+	const ended = new AbortController();
+	const bound = setTimeout(() => ended.abort(), opts.timeoutMs ?? PLAN_STATE_FOLLOW_MS);
 	let last = initial;
 
 	/** Reads the setup each time the entry is invalidated, until the state settles or the bound passes. */
 	const follow = async (): Promise<void> => {
-		while (!controller.signal.aborted && Date.now() < deadline) {
+		while (!ended.signal.aborted) {
 			wait.arm();
 			try {
 				const state = await resolveNewOrgSetup(ids);
-				if (controller.signal.aborted) return;
+				if (stopped.signal.aborted) return;
 				if (state) {
 					if (state.planState !== last) {
 						last = state.planState;
@@ -760,9 +769,16 @@ export function followSettlingPlanState(
 			} catch {
 				// Skipped: the next hint asks again, and the screen keeps the last true state.
 			}
-			await wait.changed(deadline, controller.signal);
+			// No deadline of its own: the wait ends on a hint, a tab shown again, or `ended`.
+			await wait.changed(Number.POSITIVE_INFINITY, ended.signal);
 		}
 	};
-	void follow().finally(unobserve);
-	return () => controller.abort();
+	void follow().finally(() => {
+		clearTimeout(bound);
+		unobserve();
+	});
+	return () => {
+		stopped.abort();
+		ended.abort();
+	};
 }
