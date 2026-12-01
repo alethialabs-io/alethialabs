@@ -15,7 +15,7 @@
 // So every read of a plan id from those two sources accepts BOTH ids and maps the old one to `pro`.
 // Nothing here is ever written: new subscriptions and every database row carry `pro` only.
 //
-// The alias is removed by #FOLLOWUP once that release has shipped.
+// The alias is removed by #8323 once that release has shipped.
 
 import { billingPlan } from "@/lib/db/schema/enums";
 import type { BillingPlan } from "@/lib/db/schema/enums";

@@ -9,7 +9,7 @@
 // PADDLE_PRICE_TEAM, and printed credit-pack price names nothing read.
 //
 // The Pro plan's slot is `pro` (#7989), but its env var keeps the deployed name PADDLE_PRICE_TEAM until
-// the secret stores are renamed in step (#FOLLOWUP).
+// the secret stores are renamed in step (#8323).
 //
 // No imports and no secrets: safe for a script, a test or a client bundle to import.
 
