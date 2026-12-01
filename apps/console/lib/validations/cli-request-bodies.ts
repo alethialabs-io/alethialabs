@@ -224,6 +224,17 @@ export const createRoleBody = z.object({
 	permission_keys: z.array(z.string()).default([]),
 });
 
+/** Body of PUT /api/cli/roles/:id — a custom role's WHOLE new state, as the console's updateRole
+ * takes it: the name, the description and the complete key set. A field left out is not "keep";
+ * the CLI reads the role first and sends what it is not changing, so the rewrite is explicit.
+ * The bounds are updateRole's own (app/server/actions/roles.ts), so neither surface accepts a role
+ * the other would refuse. */
+export const updateRoleBody = z.object({
+	name: z.string().trim().min(1).max(120),
+	description: z.string().max(500).optional(),
+	permission_keys: z.array(z.string().max(200)).max(500),
+});
+
 /** Body of POST /api/cli/grants — bind a principal to EXACTLY one of a role or a
  * single permission, at a resource scope, as allow or deny. resource_id omitted =
  * org-wide.

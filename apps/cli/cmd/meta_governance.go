@@ -103,6 +103,14 @@ var metaGovernance = []cmdmeta.Meta{
 		},
 	},
 	{
+		Path: "alethia roles update", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia roles update --name deployers --permission project:deploy --permission project:plan", Note: "Replace the role's permissions with these two"},
+			{Cmd: "alethia roles update --name deployers --rename release-managers", Note: "Rename a role and keep its permissions"},
+			{Cmd: "alethia roles update --name deployers", Note: "Edit the name and tick the permissions on a form"},
+		},
+	},
+	{
 		Path: "alethia roles delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia roles delete --name deployers", Note: "Delete a custom role; you type its name to confirm"},
