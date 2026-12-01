@@ -10,10 +10,12 @@
 // `getSsoPort` in lib/enterprise.ts). Each port operation decides the Enterprise `sso` entitlement
 // inside the ee/ engine; the entitlement check in `requireSsoAdmin` is defence in depth and answers
 // the upsell early. With no ee/ loaded there is no port, and every mutation answers that same
-// refusal. The endpoint-backed operations reach @better-auth/sso's own endpoints through
-// `callAuth` (which additionally enforce org-admin), so provider CRUD is never hand-rolled. The
-// provider id addresses a row of the ADDRESSED org only (`ownedProvider`): another org's id is
-// answered exactly as an unknown one is.
+// refusal. The provider id addresses a row of the ADDRESSED org only (`ownedProvider`): another
+// org's id is answered exactly as an unknown one is.
+//
+// Registering, editing and removing a provider go through lib/sso/provider-writes.ts — the write
+// path the CLI's `alethia sso create|update|delete` shares (#8317), where the port writes the rows
+// itself. Domain verification still reaches @better-auth/sso's own endpoints through `callAuth`.
 
 import type {
 	PortResult,
@@ -34,12 +36,19 @@ import { auth } from "@/lib/auth";
 import { recordActivity } from "@/lib/authz/activity";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
-import type { Actor } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
 import { getSsoPort } from "@/lib/enterprise";
 import { safeFetch } from "@/lib/net/ssrf-guard";
 import { ssoProviderType } from "@/lib/rpc/procedures/sso";
+import {
+	deleteSsoProviderAs,
+	registerSsoProviderAs,
+	type SsoProviderEdit,
+	type SsoWriteRefusal,
+	updateSsoProviderAs,
+} from "@/lib/sso/provider-writes";
 
 /** OIDC or SAML — `unknown` when neither config is present (a broken/partial row). */
 export type SsoProviderType = "oidc" | "saml" | "unknown";
@@ -97,6 +106,21 @@ async function requireSsoAdmin(): Promise<{ actor: Actor; port: SsoPort }> {
 	const port = getSsoPort();
 	if (!port) throw new ActionRefusal("entitlement", SSO_UPSELL, "sso");
 	return { actor, port };
+}
+
+/** A shared write's refusal thrown as the matching action refusal, its sentence kept verbatim. */
+function throwWriteRefusal(refusal: SsoWriteRefusal): never {
+	switch (refusal.kind) {
+		case "forbidden":
+			throw new ForbiddenError("manage_members", { type: "member" }, refusal.message);
+		case "not-entitled":
+			throw new ActionRefusal("entitlement", refusal.message, "sso");
+		case "not-found":
+			throw new ActionRefusal("not-found", refusal.message);
+		case "invalid":
+		case "conflict":
+			throw new ActionRefusal("conflict", refusal.message);
+	}
 }
 
 /** The value of a port operation, or its refusal thrown as the matching `ActionRefusal`. */
@@ -199,6 +223,53 @@ async function ownedProvider(actor: Actor, id: string) {
 /** A provider addressed by its row id. */
 const providerIdInput = z.object({ id: z.string().uuid() });
 
+/** A claim mapping: IdP claim → user field. Only the two the form offers. */
+const mappingInput = z.object({ email: z.string().max(256).optional(), name: z.string().max(256).optional() });
+
+/** A registration, as the provider sheet sends it. */
+const registerInput = z.object({
+	providerId: z.string().trim().min(1).max(64).regex(/^[a-z0-9-]+$/),
+	domain: z.string().trim().min(1).max(253),
+	issuer: z.string().trim().min(1).max(2048),
+	settings: z.discriminatedUnion("type", [
+		z.object({
+			type: z.literal("oidc"),
+			clientId: z.string().trim().min(1).max(512),
+			clientSecret: z.string().trim().min(1).max(4096),
+			mapping: mappingInput.optional(),
+		}),
+		z.object({
+			type: z.literal("saml"),
+			entryPoint: z.string().trim().min(1).max(2048),
+			cert: z.string().trim().min(1).max(20_000),
+			mapping: mappingInput.optional(),
+		}),
+	]),
+});
+
+/** What the provider sheet sends to register a provider ({@link registerSsoProvider}). */
+export type SsoRegisterInput = z.input<typeof registerInput>;
+
+/**
+ * Registers a provider for the ADDRESSED org through the shared write path: the PDP's
+ * `member:manage_members` first, then the caller's active owner/admin membership, the plan, the
+ * provider caps and the configuration's own rules (OIDC discovery included). A SAML provider's IdP
+ * entity id is the issuer the form asks for. The domain is unverified until its TXT record is.
+ */
+export async function registerSsoProvider(
+	raw: SsoRegisterInput,
+): Promise<ActionResult<{ registered: true; providerId: string }>> {
+	return defineAction({
+		input: registerInput,
+		run: async ({ input }) => {
+			const { actor } = await requireSsoAdmin();
+			const outcome = await registerSsoProviderAs(actor, input);
+			if (!outcome.ok) throwWriteRefusal(outcome.refusal);
+			return { registered: true as const, providerId: outcome.value.provider.providerId };
+		},
+	})(raw);
+}
+
 /** An edit: the provider's row id and the fields to merge into its stored config. */
 const updateInput = z.object({
 	id: z.string().uuid(),
@@ -219,72 +290,55 @@ const updateInput = z.object({
 export type SsoUpdateInput = z.input<typeof updateInput>;
 
 /**
- * Updates a provider through @better-auth/sso's own endpoint. The plugin MERGES into the stored
- * oidc/saml config, so omitted secrets (clientSecret, cert) are preserved — a secret is never
- * round-tripped to the browser just to save it back.
+ * Updates a provider through the shared write path. The stored oidc/saml config is MERGED, so
+ * omitted secrets (clientSecret, cert) are preserved — a secret is never round-tripped to the
+ * browser just to save it back. On a SAML provider the form's one "IdP Entity ID (issuer)" value is
+ * both the issuer and the IdP entity id, so a changed issuer moves both.
  */
 export async function updateSsoProvider(raw: SsoUpdateInput): Promise<ActionResult<{ updated: true }>> {
 	return defineAction({
 		input: updateInput,
 		run: async ({ input }) => {
-			const { actor, port } = await requireSsoAdmin();
+			const { actor } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 
 			const type = ssoProviderType(row.oidcConfig, row.samlConfig);
-			const edit: Parameters<SsoPort["update"]>[0] = { providerId: row.providerId };
+			const mapping = input.mapping ? { email: input.mapping.email, name: input.mapping.name } : undefined;
+			const edit: SsoProviderEdit = {};
 			if (input.domain) edit.domain = input.domain;
 			if (input.issuer) edit.issuer = input.issuer;
 			if (type === "oidc") {
-				const oidcConfig: { [field: string]: unknown } = {};
-				if (input.clientId) oidcConfig.clientId = input.clientId;
-				if (input.clientSecret) oidcConfig.clientSecret = input.clientSecret;
-				if (input.mapping) oidcConfig.mapping = input.mapping;
-				if (Object.keys(oidcConfig).length > 0) edit.oidcConfig = oidcConfig;
+				const oidc: NonNullable<SsoProviderEdit["oidc"]> = {};
+				if (input.clientId) oidc.clientId = input.clientId;
+				if (input.clientSecret) oidc.clientSecret = input.clientSecret;
+				if (mapping) oidc.mapping = mapping;
+				if (Object.keys(oidc).length > 0) edit.oidc = oidc;
 			} else if (type === "saml") {
-				const samlConfig: { [field: string]: unknown } = {};
-				if (input.entryPoint) samlConfig.entryPoint = input.entryPoint;
-				if (input.cert) samlConfig.cert = input.cert;
-				if (input.mapping) samlConfig.mapping = input.mapping;
-				if (Object.keys(samlConfig).length > 0) edit.samlConfig = samlConfig;
+				const saml: NonNullable<SsoProviderEdit["saml"]> = {};
+				if (input.entryPoint) saml.entryPoint = input.entryPoint;
+				if (input.cert) saml.cert = input.cert;
+				if (input.issuer && input.issuer !== row.issuer) saml.idpEntityId = input.issuer;
+				if (mapping) saml.mapping = mapping;
+				if (Object.keys(saml).length > 0) edit.saml = saml;
 			}
 
-			portValue(await port.update(edit, portContext));
-
-			emitAlertEventSafe(actor.orgId, "authz.sso.edit", {
-				title: `SSO provider updated: ${row.providerId}`,
-				severity: "warning",
-				actor_id: actor.userId,
-				action: "edit",
-				resource_type: "sso_provider",
-				resource_id: row.id,
-			});
-			recordActivity(actor, "edit", { type: "sso_provider", id: row.id });
+			const outcome = await updateSsoProviderAs(actor, row.id, edit);
+			if (!outcome.ok) throwWriteRefusal(outcome.refusal);
 			return { updated: true as const };
 		},
 	})(raw);
 }
 
-/** Removes a provider (its users can no longer sign in through it). */
+/** Removes a provider (its users can no longer sign in through it), through the shared write path. */
 export async function deleteSsoProvider(
 	raw: z.input<typeof providerIdInput>,
 ): Promise<ActionResult<{ deleted: true }>> {
 	return defineAction({
 		input: providerIdInput,
 		run: async ({ input }) => {
-			const { actor, port } = await requireSsoAdmin();
-			const row = await ownedProvider(actor, input.id);
-
-			portValue(await port.delete({ providerId: row.providerId }, portContext));
-
-			emitAlertEventSafe(actor.orgId, "authz.sso.delete", {
-				title: `SSO provider removed: ${row.providerId}`,
-				severity: "warning",
-				actor_id: actor.userId,
-				action: "delete",
-				resource_type: "sso_provider",
-				resource_id: row.id,
-			});
-			recordActivity(actor, "destroy", { type: "sso_provider", id: row.id });
+			const { actor } = await requireSsoAdmin();
+			const outcome = await deleteSsoProviderAs(actor, input.id);
+			if (!outcome.ok) throwWriteRefusal(outcome.refusal);
 			return { deleted: true as const };
 		},
 	})(raw);

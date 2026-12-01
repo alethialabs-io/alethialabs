@@ -690,6 +690,13 @@ export const cliSsoProvidersResponse = z.object({
 });
 /** GET /api/cli/sso/:id result. */
 export const cliSsoProviderResponse = z.object({ sso_provider: ssoProviderWire });
+/** The DNS TXT record that proves control of a new provider's domain: publish `token` at `record`. */
+export const ssoDomainVerificationWire = z.object({ record: z.string(), token: z.string() });
+/** POST /api/cli/sso result: the registered provider (unverified) and its verification record. */
+export const cliSsoProviderCreatedResponse = z.object({
+	sso_provider: ssoProviderWire,
+	domain_verification: ssoDomainVerificationWire,
+});
 /** GET /api/cli/billing result. */
 export const cliBillingResponse = z.object({ billing: billingWire });
 /** GET /api/cli/usage result. */

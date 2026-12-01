@@ -256,8 +256,11 @@ export function parseEnterpriseEditionReport(
  * - `not-entitled`: the target organization does not hold the capability's entitlement.
  * - `not-found`: the operation names a record the port could not find, so it has no organization
  *   to decide for.
+ * - `invalid`: the input breaks a rule of the capability (a malformed or unusable configuration).
+ * - `conflict`: the input is well formed but the stored state does not allow it (a duplicate, a
+ *   limit reached, a change that linked records forbid).
  */
-export type PortRefusalReason = "not-entitled" | "not-found";
+export type PortRefusalReason = "not-entitled" | "not-found" | "invalid" | "conflict";
 
 /** A port operation's refusal, with a sentence that is safe to show the user as it is. */
 export interface PortRefusal {
@@ -421,22 +424,89 @@ export interface SsoProviderRef {
   providerId: string;
 }
 
+/** Which identity-provider claim fills which user field. An empty mapping keeps the defaults. */
+export interface SsoAttributeMapping {
+  email?: string;
+  name?: string;
+}
+
+/**
+ * A protocol's settings as an administrator gives them. These are the only settings a provider is
+ * written with: OIDC endpoints come from the issuer's discovery document, and SAML is configured
+ * manually (a sign-on URL, a signing certificate and the identity provider's entity id), never from
+ * a metadata document.
+ */
+export type SsoProtocolSettings =
+  | { type: "oidc"; clientId: string; clientSecret: string; mapping?: SsoAttributeMapping }
+  | {
+      type: "saml";
+      entryPoint: string;
+      cert: string;
+      idpEntityId: string;
+      mapping?: SsoAttributeMapping;
+    };
+
 /** A new identity provider for an organization. */
 export interface SsoRegisterInput {
   organizationId: string;
   providerId: string;
   issuer: string;
   domain: string;
-  oidcConfig?: SsoConfigFields;
-  samlConfig?: SsoConfigFields;
+  settings: SsoProtocolSettings;
 }
 
-/** An edit of an identity provider: the fields to merge into what is stored. */
+/**
+ * An edit of one organization's identity provider. Every member left out keeps its stored value; a
+ * secret (`clientSecret`, `cert`) is never needed to save another change. A protocol section that
+ * does not match the stored protocol is refused.
+ */
 export interface SsoUpdateInput extends SsoProviderRef {
+  /** The organization the caller believes owns the provider; any other owner is not-found. */
+  organizationId: string;
   domain?: string;
   issuer?: string;
-  oidcConfig?: SsoConfigFields;
-  samlConfig?: SsoConfigFields;
+  oidc?: { clientId?: string; clientSecret?: string; mapping?: SsoAttributeMapping };
+  saml?: { entryPoint?: string; cert?: string; idpEntityId?: string; mapping?: SsoAttributeMapping };
+}
+
+/** One organization's identity provider, named by its provider id. */
+export interface SsoOwnedProviderRef extends SsoProviderRef {
+  /** The organization the caller believes owns the provider; any other owner is not-found. */
+  organizationId: string;
+}
+
+/** An identity provider as it is stored, without any of its configuration. */
+export interface SsoStoredProvider {
+  /** The row id. */
+  id: string;
+  providerId: string;
+  organizationId: string;
+  domain: string;
+  issuer: string;
+  type: "oidc" | "saml";
+  domainVerified: boolean;
+}
+
+/**
+ * What the caller gives every {@link SsoPort} operation that writes a provider. The port writes the
+ * rows itself, so these are the parts of the authentication server it repeats the checks of.
+ */
+export interface SsoWriteContext {
+  /** The administrator making the change. A new provider is recorded as theirs. */
+  actorUserId: string;
+  /**
+   * Whether the authentication server trusts a URL's origin. OIDC discovery reads only from a
+   * trusted origin, and an endpoint on a private address is allowed only when trusted.
+   */
+  isTrustedOrigin: (url: string) => boolean;
+  /** The provider ids the authentication server already uses for another way of signing in. */
+  reservedProviderIds: readonly string[];
+  /** Stores a short-lived verification value the way the authentication server stores its own. */
+  storeVerificationValue: (value: {
+    identifier: string;
+    value: string;
+    expiresAt: Date;
+  }) => Promise<void>;
 }
 
 /** The DNS TXT record an administrator publishes to prove control of a provider's domain. */
@@ -445,6 +515,12 @@ export interface SsoDomainVerificationToken {
   record: string;
   /** The record's value. */
   token: string;
+}
+
+/** A registered provider and the DNS TXT record that will verify its domain. */
+export interface SsoRegistered {
+  provider: SsoStoredProvider;
+  domainVerification: SsoDomainVerificationToken;
 }
 
 /** One check of a connection test. */
@@ -467,18 +543,26 @@ export interface SsoConnectionTestResult {
  * organization holds the `sso` entitlement.
  */
 export interface SsoPort {
+  /**
+   * Validates and writes a new provider, and stores its domain-verification token. Refuses an
+   * organization at its provider limit, a provider id already taken or reserved, and a configuration
+   * the identity provider's own checks reject.
+   */
   register(
     input: SsoRegisterInput,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ registered: true }>>;
+    ctx: SsoWriteContext,
+  ): Promise<PortResult<SsoRegistered>>;
+  /**
+   * Merges an edit into a provider. Changing the domain un-verifies it; changing who the provider's
+   * identities are (the issuer, the client id, the IdP entity id or sign-on URL) is refused while
+   * any account still signs in through it.
+   */
   update(
     input: SsoUpdateInput,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ updated: true }>>;
-  delete(
-    input: SsoProviderRef,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ deleted: true }>>;
+    ctx: SsoWriteContext,
+  ): Promise<PortResult<SsoStoredProvider>>;
+  /** Removes a provider and the sign-in accounts linked through it. */
+  delete(input: SsoOwnedProviderRef): Promise<PortResult<{ deleted: true }>>;
   requestDomainVerification(
     input: SsoProviderRef,
     ctx: SsoPortContext,

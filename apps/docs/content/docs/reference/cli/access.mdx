@@ -1,6 +1,6 @@
 ---
 title: Access (Roles, Grants & SSO)
-description: Manage RBAC roles and access grants, and inspect SSO providers, from the alethia CLI.
+description: Manage RBAC roles, access grants and SSO identity providers from the alethia CLI.
 ---
 
 Alethia's authorization model has three CLI-manageable parts:
@@ -10,7 +10,7 @@ Alethia's authorization model has three CLI-manageable parts:
   and editable.
 - **Grants** bind a **principal** (a user or a team) to a role **or** a single permission, at a
   resource scope, as an **allow** or an explicit **deny** (deny wins).
-- **SSO providers** are the configured OIDC/SAML identity providers (read-only from the CLI).
+- **SSO providers** are the organization's OIDC and SAML identity providers.
 
 All commands operate on the **active organization**, set with
 [`alethia org switch`](/reference/cli/organizations), or on the organization named by the global
@@ -19,15 +19,16 @@ organization you are not a member of is refused with `403`. Every command accept
 global [`-o, --output <table|json|csv>`](/reference/cli/identity#output-formats) and `--no-input` flags.
 
 <Callout type="info">
-Authoring **custom roles** and **access grants** requires an **Enterprise** license. Listing roles
-(the built-in templates) and reading SSO providers work on any plan. SSO provider secrets and
-config JSON are never returned by the API.
+Authoring **custom roles** and **access grants**, and registering, changing or removing **SSO
+providers**, requires an **Enterprise** license. Listing roles (the built-in templates) and reading
+SSO providers work on any plan. SSO provider secrets and config JSON are never returned by the API.
 </Callout>
 
 <Callout type="info">
 No command here asks you to copy an id out of another one. `roles update` and `roles delete` take
-`--name`, `sso get` takes `--domain`, `grants add` takes an email or a role name wherever it takes an id, and
-`grants remove` offers a picker — so `--no-input` always has a flag to reach for.
+`--name`, `sso get`, `sso update` and `sso delete` take `--domain`, `grants add` takes an email or a
+role name wherever it takes an id, and `grants remove` offers a picker — so `--no-input` always has a
+flag to reach for.
 </Callout>
 
 Every command that changes something prints one sentence, or one result under `-o json`, and takes
@@ -231,9 +232,8 @@ nothing.
 
 ## `alethia sso list`
 
-Lists the active organization's configured SSO identity providers (OIDC and SAML). Read-only —
-registering a provider is done in the console. Secrets and config JSON are never shown; `Enabled`
-reflects whether the provider's domain is verified.
+Lists the active organization's configured SSO identity providers (OIDC and SAML). Secrets and
+config JSON are never shown; `Enabled` reflects whether the provider's domain is verified.
 
 ```bash
 alethia sso list
@@ -255,3 +255,103 @@ alethia sso get
 | Field | What it is | Flag or argument | Name it by |
 | ----- | ---------- | ---------------- | ---------- |
 | Provider | Which configured provider to show; name it by its email domain | `[id]` | `--domain` |
+
+## `alethia sso create`
+
+Registers an identity provider for the active organization. It runs the same checks as the
+console's SSO settings: you must be an active owner or admin, the organization needs an Enterprise
+plan and room under its provider limit, and the identity provider's own configuration checks must
+pass.
+
+- **OIDC.** `--issuer` is the issuer URL. The control plane reads its discovery document and checks
+  it before anything is saved. Pass `--client-id` and the client secret.
+- **SAML.** `--entry-point` is the identity provider's sign-on URL and `--cert-file` is a file with
+  its signing certificate (PEM). `--idp-entity-id` is the identity provider's entity ID; without
+  it, the issuer is used.
+
+On a terminal, the form asks for the client secret and masks it. In a script, pipe it in with
+`--client-secret-stdin`. A value passed with `--client-secret` stays in your shell history and in
+the process list. The CLI never prints the secret or the certificate back, in any output format.
+
+```bash
+alethia sso create okta --type oidc --domain example.com --issuer https://example.okta.com --client-id 0oa1example
+alethia sso create adfs --type saml --domain example.com --issuer https://example.com/sso/sp --entry-point https://adfs.example.com/adfs/ls --cert-file adfs-signing.pem --idp-entity-id http://adfs.example.com/adfs/services/trust
+alethia sso create
+```
+
+{/* fieldspec: alethia sso create */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Provider id | A short lowercase slug for the provider, used in sign-in URLs and in the DNS record that verifies its domain | `[provider_id]` | — |
+| Protocol | Which standard the identity provider speaks: oidc or saml | `--type` | — |
+| Domain | The email domain the provider signs people in for | `--domain` | — |
+| Issuer | The issuer URL; for OIDC, where its discovery document is read | `--issuer` | — |
+| Client ID | OIDC: the client id of the application registered at the identity provider | `--client-id` | — |
+| Client secret | OIDC: the application's client secret; pipe it in with --client-secret-stdin | `--client-secret` | — |
+| Sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
+| Signing certificate | SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file | `--cert-file` | — |
+| IdP entity ID | SAML: the identity provider's entity id; the issuer when left out | `--idp-entity-id` | — |
+
+On a terminal, anything you leave out is asked for: the protocol first, then the settings that
+protocol takes. With `--no-input`, the command exits and names the flags that are still missing.
+`--mapping-email` and `--mapping-name` name the claims that carry a person's email and name; without
+them, each protocol's defaults apply.
+
+A new provider starts **unverified**. The command prints a DNS TXT record: publish it, then verify
+the domain in the console's SSO settings. Nobody can sign in through the provider until then. A
+provider id that is taken or reserved, or an organization at its provider limit, is refused with
+`409`. `--dry-run` checks the input and sends nothing.
+
+## `alethia sso update`
+
+Changes a configured provider. Name it by the email domain it serves, or pick from the
+organization's providers. Pass only what changes; every setting you leave out keeps its stored
+value, including the client secret and the certificate.
+
+```bash
+alethia sso update --domain example.com --cert-file adfs-signing-2027.pem
+alethia sso update --domain example.com --client-secret-stdin
+alethia sso update --domain example.com
+```
+
+{/* fieldspec: alethia sso update */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Provider | Which configured provider to change; name it by its email domain | `[id]` | `--domain` |
+| Domain | The email domain the provider serves from now on; it must be verified again | `--new-domain` | — |
+| Issuer | The issuer URL; changing it is refused while anyone signs in through the provider | `--issuer` | — |
+| Client ID | OIDC: the client id of the application registered at the identity provider | `--client-id` | — |
+| Client secret | OIDC: the application's client secret; pipe it in with --client-secret-stdin | `--client-secret` | — |
+| Sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
+| Signing certificate | SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file | `--cert-file` | — |
+| IdP entity ID | SAML: the identity provider's entity id; the issuer when left out | `--idp-entity-id` | — |
+
+With nothing to change on a terminal, a form opens with the provider's current domain and issuer
+filled in. Secrets are never shown there; leave a secret blank to keep it. `--mapping-email` or
+`--mapping-name` replaces the stored claim mapping as a whole.
+
+A new domain must be verified again. Changing **who the provider's identities are** (the issuer,
+the OIDC client ID, the SAML entity ID or sign-on URL) is refused with `409` while any account
+signs in through the provider. `--dry-run` shows the change and sends nothing.
+
+## `alethia sso delete`
+
+Removes a provider. The people who signed in through it can no longer do so, and their sign-in
+links to it are removed. This can't be undone.
+
+```bash
+alethia sso delete --domain example.com
+alethia sso delete --domain example.com --yes
+```
+
+{/* fieldspec: alethia sso delete */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Provider | Which configured provider to remove; name it by its email domain | `[id]` | `--domain` |
+
+Destructive, so it asks you to type the provider's domain to confirm. `--yes` skips the prompt and
+is required with `--no-input`; without it the command exits `9` and removes nothing. `--dry-run`
+names the provider that would be removed and removes nothing.

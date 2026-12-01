@@ -286,7 +286,7 @@ describe("a failed invitation cancel after a committed exit is logged, not answe
 });
 
 describe("a suspended admin may not change the org's SSO providers (#5484)", () => {
-	it.each(["update-provider", "delete-provider", "request-domain-verification", "verify-domain"])(
+	it.each(["request-domain-verification", "verify-domain"])(
 		"refuses %s for a provider in an org where the caller is suspended, before the plugin runs",
 		async (action) => {
 			h.byTable.set(ssoProvider, [{ organizationId: "org-1" }]);
@@ -298,19 +298,15 @@ describe("a suspended admin may not change the org's SSO providers (#5484)", () 
 		},
 	);
 
-	it("refuses register into an org the body names; an active admin, a signed-out request and an SSO read reach the plugin", async () => {
-		h.memberByOrg.set("org-1", [{ id: "m-1", status: "suspended" }]);
-		const refused = await POST(ssoPost("register", { organizationId: "org-1", providerId: "okta" }));
-		expect(refused.status).toBe(403);
-		expect(h.post).not.toHaveBeenCalled();
-
-		h.memberByOrg.set("org-1", [{ id: "m-1", status: "active" }]);
-		await POST(ssoPost("register", { organizationId: "org-1", providerId: "okta" }));
+	it("lets an active admin, a signed-out request and an SSO sign-in reach the plugin", async () => {
+		h.byTable.set(ssoProvider, [{ organizationId: "org-1" }]);
+		h.byTable.set(member, [{ id: "m-1", status: "active" }]);
+		await POST(ssoPost("verify-domain", { providerId: "okta" }));
 		expect(h.post).toHaveBeenCalledTimes(1);
 
 		h.caller = null;
-		h.memberByOrg.set("org-1", [{ id: "m-1", status: "suspended" }]);
-		await POST(ssoPost("register", { organizationId: "org-1", providerId: "okta" }));
+		h.byTable.set(member, [{ id: "m-1", status: "suspended" }]);
+		await POST(ssoPost("verify-domain", { providerId: "okta" }));
 		expect(h.post).toHaveBeenCalledTimes(2);
 
 		// The sign-in flow is not a management action.
@@ -321,9 +317,30 @@ describe("a suspended admin may not change the org's SSO providers (#5484)", () 
 
 	it("answers a 500 and never reaches the plugin when the session read throws", async () => {
 		h.lookupFails = true;
-		const res = await POST(ssoPost("delete-provider", { providerId: "okta" }));
+		const res = await POST(ssoPost("verify-domain", { providerId: "okta" }));
 		expect(res.status).toBe(500);
 		expect(h.post).not.toHaveBeenCalled();
+	});
+});
+
+describe("the plugin's identity-provider writes are retired (#8317)", () => {
+	it.each(["register", "update-provider", "delete-provider"])(
+		"answers %s with 410 and never reaches better-auth, even for an active owner",
+		async (action) => {
+			h.byTable.set(ssoProvider, [{ organizationId: "org-1" }]);
+			h.byTable.set(member, [{ id: "m-1", status: "active" }]);
+			h.memberByOrg.set("org-1", [{ id: "m-1", status: "active" }]);
+			const res = await POST(ssoPost(action, { organizationId: "org-1", providerId: "okta" }));
+			expect(res.status).toBe(410);
+			expect(await res.json()).toMatchObject({ code: "ENDPOINT_RETIRED", action });
+			expect(h.post).not.toHaveBeenCalled();
+		},
+	);
+
+	it("is answered before the session is read", async () => {
+		h.lookupFails = true;
+		const res = await POST(ssoPost("register", { organizationId: "org-1", providerId: "okta" }));
+		expect(res.status).toBe(410);
 	});
 });
 

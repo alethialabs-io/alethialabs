@@ -12,6 +12,11 @@
 // any non-500 5xx carrying a better-auth `code` (the plugin's 502 `DOMAIN_VERIFICATION_FAILED` for a
 // TXT record not visible yet). A 500, and a 5xx with no `code`, is the server failing: an
 // `unexpected` result whose text never reaches the browser.
+//
+// #8317: registering, editing and removing a provider no longer reach the plugin — they go through
+// the shared write path (lib/sso/provider-writes.ts, held in tests/lib/sso/provider-writes.test.ts).
+// What is held here for them is how the action turns that path's refusals into results. The
+// endpoint-backed cases below are the domain-verification operations, which still reach the plugin.
 
 import type { SsoPort } from "@alethia/enterprise-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,20 +34,15 @@ function stringField(value: unknown, field: string): string {
  * A stand-in for the ee/ port that is entitled: each endpoint-backed operation sends its request
  * through the transport the action hands it, which is where `callAuth` runs. The real port and its
  * gates are ee/src/ports.test.ts; this suite is about how the action reads the endpoint's answer.
+ * The provider writes are never reached here: the shared write path is mocked below.
  */
+const notReached = async (): Promise<never> => {
+	throw new Error("the provider writes go through the mocked shared write path");
+};
 const forwardingPort: SsoPort = {
-	register: async (input, ctx) => {
-		await ctx.transport("/sso/register", { ...input });
-		return { ok: true, value: { registered: true } };
-	},
-	update: async (input, ctx) => {
-		await ctx.transport("/sso/update-provider", { ...input });
-		return { ok: true, value: { updated: true } };
-	},
-	delete: async (input, ctx) => {
-		await ctx.transport("/sso/delete-provider", { providerId: input.providerId });
-		return { ok: true, value: { deleted: true } };
-	},
+	register: notReached,
+	update: notReached,
+	delete: notReached,
 	requestDomainVerification: async (input, ctx) => {
 		const answer = await ctx.transport("/sso/request-domain-verification", { providerId: input.providerId });
 		return {
@@ -75,6 +75,12 @@ vi.mock("@/lib/enterprise", () => ({ getSsoPort: () => enterprise.port }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
+const writes = vi.hoisted(() => ({ register: vi.fn(), update: vi.fn(), remove: vi.fn() }));
+vi.mock("@/lib/sso/provider-writes", () => ({
+	registerSsoProviderAs: writes.register,
+	updateSsoProviderAs: writes.update,
+	deleteSsoProviderAs: writes.remove,
+}));
 // `ownedProvider`'s read: one OIDC provider row belonging to the actor's org.
 vi.mock("@/lib/db", () => {
 	const row = {
@@ -98,6 +104,7 @@ vi.mock("@/lib/db", () => {
 
 import {
 	deleteSsoProvider,
+	registerSsoProvider,
 	requestSsoDomainVerification,
 	updateSsoProvider,
 	verifySsoDomain,
@@ -122,17 +129,13 @@ const NOT_VERIFIED = "Unable to verify domain ownership for acme.com. Try again 
 
 beforeEach(() => {
 	handler.mockReset();
+	writes.register.mockReset();
+	writes.update.mockReset();
+	writes.remove.mockReset();
 	enterprise.port = forwardingPort;
 });
 
 describe("SSO mutations — a plugin refusal is a value", () => {
-	it("returns the IdP update refusal for the edit form to show", async () => {
-		handler.mockImplementation(async () => answer(400, { message: "issuer must be a valid URL" }));
-		await expect(updateSsoProvider({ id: ID, issuer: "not a url" })).resolves.toEqual(
-			refused("issuer must be a valid URL"),
-		);
-	});
-
 	it("returns the domain-verification refusal — the commonest answer before DNS propagates", async () => {
 		// The plugin's own status for "no TXT record yet" is 502 BAD_GATEWAY, not a 4xx.
 		handler.mockImplementation(async () =>
@@ -141,9 +144,8 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 		await expect(verifySsoDomain({ id: ID })).resolves.toEqual(refused(NOT_VERIFIED));
 	});
 
-	it("returns delete and token-mint refusals too", async () => {
+	it("returns token-mint refusals too", async () => {
 		handler.mockImplementation(async () => answer(404, { message: "Provider not found" }));
-		await expect(deleteSsoProvider({ id: ID })).resolves.toEqual(refused("Provider not found"));
 		await expect(requestSsoDomainVerification({ id: ID })).resolves.toEqual(refused("Provider not found"));
 	});
 
@@ -154,11 +156,11 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 		handler.mockImplementation(async () =>
 			answer(403, { code: "FORBIDDEN", message: "You don't have access to this provider" }),
 		);
-		await expect(deleteSsoProvider({ id: ID })).resolves.toEqual(refused("You don't have access to this provider"));
+		await expect(verifySsoDomain({ id: ID })).resolves.toEqual(refused("You don't have access to this provider"));
 		handler.mockImplementation(async () =>
 			answer(401, { code: "UNAUTHORIZED", message: "Provider domain has not been verified" }),
 		);
-		await expect(updateSsoProvider({ id: ID, issuer: "https://x" })).resolves.toEqual(
+		await expect(requestSsoDomainVerification({ id: ID })).resolves.toEqual(
 			refused("Provider domain has not been verified"),
 		);
 	});
@@ -167,7 +169,7 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 		handler.mockImplementation(async () =>
 			answer(500, { code: "DOMAIN_VERIFICATION_FAILED", message: "relation sso_provider does not exist" }),
 		);
-		const failed = await updateSsoProvider({ id: ID, issuer: "https://x" });
+		const failed = await verifySsoDomain({ id: ID });
 		expect(failed).toMatchObject({ ok: false, error: { kind: "unexpected" } });
 		expect(JSON.stringify(failed)).not.toContain("relation sso_provider");
 		handler.mockImplementation(async () => new Response("upstream timed out", { status: 504 }));
@@ -176,20 +178,17 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 		expect(JSON.stringify(timedOut)).not.toContain("upstream timed out");
 	});
 
-	it("refuses a malformed provider id before calling the plugin", async () => {
+	it("refuses a malformed provider id before calling anything", async () => {
 		await expect(deleteSsoProvider({ id: "sp-1" })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "validation" },
 		});
 		expect(handler).not.toHaveBeenCalled();
+		expect(writes.remove).not.toHaveBeenCalled();
 	});
 
 	it("answers success with the result, and the minted record", async () => {
 		handler.mockImplementation(async () => answer(200, {}));
-		await expect(updateSsoProvider({ id: ID, domain: "acme.io" })).resolves.toEqual({
-			ok: true,
-			data: { updated: true },
-		});
 		await expect(verifySsoDomain({ id: ID })).resolves.toEqual({ ok: true, data: { verified: true } });
 
 		handler.mockImplementation(async () => answer(200, { domainVerificationToken: "tok-1" }));
@@ -197,6 +196,64 @@ describe("SSO mutations — a plugin refusal is a value", () => {
 			ok: true,
 			data: { record: "_alethia-sso-okta", token: "tok-1" },
 		});
+	});
+});
+
+describe("SSO provider writes — the shared write path's refusals (#8317)", () => {
+	it.each([
+		["invalid", "issuer must be a valid URL", { kind: "conflict", message: "issuer must be a valid URL" }],
+		["conflict", "SSO provider with this providerId already exists", { kind: "conflict", message: "SSO provider with this providerId already exists" }],
+		["not-found", "Provider not found", { kind: "not-found", message: "Provider not found" }],
+		["not-entitled", "Single Sign-On requires an Enterprise plan.", { kind: "entitlement", message: "Single Sign-On requires an Enterprise plan." }],
+	] as const)("answers a %s refusal as a value the form shows", async (kind, message, error) => {
+		writes.update.mockResolvedValue({ ok: false, refusal: { kind, message } });
+		await expect(updateSsoProvider({ id: ID, issuer: "https://x" })).resolves.toEqual({
+			ok: false,
+			error: expect.objectContaining(error),
+		});
+	});
+
+	it("answers a caller who is not an active owner or admin as forbidden", async () => {
+		writes.remove.mockResolvedValue({ ok: false, refusal: { kind: "forbidden", message: "Only an owner." } });
+		await expect(deleteSsoProvider({ id: ID })).resolves.toMatchObject({ ok: false, error: { kind: "forbidden" } });
+	});
+
+	it("registers through the shared path with the form's settings", async () => {
+		writes.register.mockResolvedValue({
+			ok: true,
+			value: { provider: { providerId: "okta" }, domainVerification: { record: "r", token: "t" } },
+		});
+		await expect(
+			registerSsoProvider({
+				providerId: "okta",
+				domain: "acme.com",
+				issuer: "https://acme.okta.com",
+				settings: { type: "oidc", clientId: "abc", clientSecret: "s" },
+			}),
+		).resolves.toEqual({ ok: true, data: { registered: true, providerId: "okta" } });
+		expect(writes.register).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", userId: "user-1" }),
+			expect.objectContaining({ providerId: "okta", settings: expect.objectContaining({ type: "oidc" }) }),
+		);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it("sends an edit's OIDC fields in the OIDC section, and omits what was not changed", async () => {
+		writes.update.mockResolvedValue({ ok: true, value: {} });
+		await expect(updateSsoProvider({ id: ID, domain: "acme.io", clientSecret: "new" })).resolves.toEqual({
+			ok: true,
+			data: { updated: true },
+		});
+		expect(writes.update).toHaveBeenCalledWith(expect.anything(), ID, {
+			domain: "acme.io",
+			oidc: { clientSecret: "new" },
+		});
+	});
+
+	it("removes through the shared path", async () => {
+		writes.remove.mockResolvedValue({ ok: true, value: { id: ID, providerId: "okta", domain: "acme.com" } });
+		await expect(deleteSsoProvider({ id: ID })).resolves.toEqual({ ok: true, data: { deleted: true } });
+		expect(handler).not.toHaveBeenCalled();
 	});
 });
 
