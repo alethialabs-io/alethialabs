@@ -6246,6 +6246,7 @@ describe("a consumer's immediate-start consent", () => {
 	});
 
 	it("the AI intent: refused without it, recorded with it", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
 		await expect(createAiSubscriptionIntent("ai_plus")).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
