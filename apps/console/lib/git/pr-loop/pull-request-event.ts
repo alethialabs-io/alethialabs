@@ -211,7 +211,6 @@ export async function handlePullRequestEvent(ctx: WebhookContext, deps: PullRequ
 		if (file.value) valuesFiles[relative] = file.value.content;
 	}
 
-	await report({ outcome: "planning" });
 	const queued = await deps.enqueueDesignFilePlan(actor, {
 		projectId: project.projectId,
 		pullRequestId: row.id,
@@ -219,5 +218,11 @@ export async function handlePullRequestEvent(ctx: WebhookContext, deps: PullRequ
 		content: atHead.value.content,
 		valuesFiles,
 	});
-	if (!queued) await report({ outcome: "no_actor" });
+	if (!queued) {
+		await report({ outcome: "no_actor" });
+		return;
+	}
+	// Only a NEW job opens the check. A redelivery, an `edited` title or a reopen of a head already
+	// queued must not move a check that may already have completed back to in progress.
+	if (queued.created) await report({ outcome: "planning" });
 }

@@ -112,6 +112,15 @@ describe("pull_request handler", () => {
 		});
 	});
 
+	it("leaves the check alone for a head whose design plan is already queued", async () => {
+		const gh = fakeGitHub({ [HEAD]: { "infra/alethia.yaml": { sha: "b".repeat(40), content: "project: shop\n" } } });
+		const d = deps(gh);
+		d.enqueueDesignFilePlan.mockResolvedValue({ jobId: "job-1", created: false });
+		await handlePullRequestEvent(ctx("edited"), d);
+		expect(d.enqueueDesignFilePlan).toHaveBeenCalledOnce();
+		expect(gh.checks()).toEqual([]);
+	});
+
 	it("does nothing more for a head that leaves the design file as the base has it", async () => {
 		const same = { sha: "b".repeat(40), content: DESIGN };
 		const gh = fakeGitHub({ [HEAD]: { "infra/alethia.yaml": same }, main: { "infra/alethia.yaml": same } });
