@@ -28,6 +28,7 @@
 // (`directCardCheckoutEnabled()`, lane S0), which has to require this flag.
 
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
+import type { SupportedCurrency } from "@repo/plan-catalog";
 import type Stripe from "stripe";
 import { isStripeTaxEnabled } from "@/lib/billing/config";
 
@@ -101,4 +102,75 @@ export function creditPackLineTaxParams(
 ): Pick<Stripe.InvoiceItemCreateParams, "tax_behavior"> {
 	if (!isStripeTaxEnabled()) return {};
 	return { tax_behavior: isEuCountry(billingCountry) ? "inclusive" : "exclusive" };
+}
+
+/** The buyer facts a currency or tax-location decision reads: the declared capacity and country. */
+export interface DeclaredBuyer {
+	/** `consumer` or `organization` as declared; anything else (or nothing) is not a consumer. */
+	readonly capacity: string | null | undefined;
+	readonly billingCountry: string | null | undefined;
+}
+
+/** Whether the buyer is a CONSUMER declared in an EU member state (Bulgaria included). */
+function isEuConsumer(buyer: DeclaredBuyer): boolean {
+	return buyer.capacity === "consumer" && isEuCountry(buyer.billingCountry);
+}
+
+/**
+ * The currency a Stripe subscription (or hosted Checkout) for this buyer is created in. An EU CONSUMER
+ * is PINNED TO EUR while Stripe Tax is on, whatever was requested: the EUR price option is tax-
+ * INCLUSIVE and the USD price tax-EXCLUSIVE (stripe-tax-behavior.ts), and a consumer must be shown the
+ * total including VAT (Directive 2011/83/EU art. 6(1)(e)), which only the EUR price is. Every other
+ * buyer keeps the requested currency: a business may be quoted net, and outside the EU no VAT is due.
+ * With Stripe Tax off no tax is charged in either currency, so nothing is pinned.
+ */
+export function pinnedSaleCurrency(buyer: DeclaredBuyer, requested: SupportedCurrency): SupportedCurrency {
+	if (!isStripeTaxEnabled()) return requested;
+	return isEuConsumer(buyer) ? "eur" : requested;
+}
+
+/**
+ * The hosted Checkout `currency` param for this buyer: `"eur"` when `pinnedSaleCurrency` pins it,
+ * nothing otherwise (Checkout then picks among the price's currency options as before).
+ */
+export function checkoutCurrencyParams(buyer: DeclaredBuyer): Pick<Stripe.Checkout.SessionCreateParams, "currency"> {
+	if (!isStripeTaxEnabled() || !isEuConsumer(buyer)) return {};
+	return { currency: "eur" };
+}
+
+/** Countries where Stripe Tax needs a postal code, not only the country, to place a customer. */
+const POSTAL_CODE_REQUIRED: readonly string[] = ["US", "CA"];
+
+/** A customer address as far as Stripe Tax's location check reads it. */
+export interface TaxLocationAddress {
+	readonly country?: string | null;
+	readonly postal_code?: string | null;
+}
+
+/**
+ * Whether Stripe Tax can place a customer with this address. Stripe refuses to create a subscription
+ * with automatic tax for a customer whose tax location is invalid (`customer_tax_location_invalid`):
+ * a country is enough everywhere except the US and Canada, which also need a postal code.
+ */
+export function hasStripeTaxLocation(address: TaxLocationAddress | null | undefined): boolean {
+	const country = address?.country?.trim().toUpperCase() ?? "";
+	if (country.length !== 2) return false;
+	if (!POSTAL_CODE_REQUIRED.includes(country)) return true;
+	return (address?.postal_code?.trim() ?? "") !== "";
+}
+
+/**
+ * The tax params of the card-less Pro TRIAL's subscription; empty while Stripe Tax is off. Stripe
+ * accepts automatic tax on a trialing subscription only when the customer can be placed
+ * (`hasStripeTaxLocation`), and it then applies to every invoice the subscription raises — including
+ * the first one when the trial converts, which is what this exists for (a trial minted without it
+ * converted into an untaxed invoice). A customer that cannot be placed (a US or Canadian customer with
+ * no postal code) gets none: those buyers are outside the scope of EU VAT, so no tax is due on their
+ * invoice either way, and refusing the trial for a missing postal code would be refusing it for nothing.
+ */
+export function trialTaxParams(
+	address: TaxLocationAddress | null | undefined,
+): Pick<Stripe.SubscriptionCreateParams, "automatic_tax"> {
+	if (!isStripeTaxEnabled() || !hasStripeTaxLocation(address)) return {};
+	return { automatic_tax: { enabled: true } };
 }

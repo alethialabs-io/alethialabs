@@ -18,6 +18,7 @@ import {
 	getStripeConfig,
 	isBillingConfigured,
 	isStripeConfigured,
+	isStripeTaxEnabled,
 	meterPriceIdForPlan,
 	type PaidAiTier,
 	type PaidPlan,
@@ -37,10 +38,13 @@ import { canOrgInvite } from "@/lib/billing/collaboration";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
 import {
+	checkoutCurrencyParams,
 	checkoutTaxParams,
 	creditPackLineTaxParams,
 	invoiceTaxParams,
+	pinnedSaleCurrency,
 	subscriptionTaxParams,
+	trialTaxParams,
 } from "@/lib/billing/stripe-tax";
 import {
 	type PaidConversionContext,
@@ -1379,6 +1383,8 @@ async function startCheckoutSession(
 	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
 	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
 	const tax = checkoutTaxParams(order.billingCountry);
+	// An EU consumer pays in EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
+	const pinnedCurrency = checkoutCurrencyParams(order);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
@@ -1397,6 +1403,7 @@ async function startCheckoutSession(
 			},
 			allow_promotion_codes: true,
 			...tax,
+			...pinnedCurrency,
 			success_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=success`,
 			cancel_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=cancelled`,
 		},
@@ -1580,9 +1587,10 @@ async function startOrgSubscription(
 	const quantity =
 		plan === "pro" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
 	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it): an
-	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry).
+	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry) — except that
+	// an EU consumer is pinned to EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
 	// The Price must carry this currency's option (scripts/stripe-setup.ts).
-	const currency = opts?.currency ?? (await currencyFromRequest());
+	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
 	// must leave the lease more than `mintDeadlineMs()`. A mint that outlives the lease anyway is caught by
 	// the artifact gate below (rule 3).
@@ -1712,9 +1720,9 @@ async function startAiSubscription(
 	});
 	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): an explicit
-	// selection wins, else the request's geo. The AI Price must carry this currency's option
-	// (scripts/stripe-setup.ts provisions USD + EUR).
-	const currency = opts?.currency ?? (await currencyFromRequest());
+	// selection wins, else the request's geo; an EU consumer is pinned to EUR (`pinnedSaleCurrency`).
+	// The AI Price must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
+	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
 	const sub = await getStripe().subscriptions.create({
 		customer: customerId,
 		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
@@ -1880,6 +1888,31 @@ export async function startProTrial(opts?: {
 }
 
 /**
+ * The trial customer's tax location (stripe-tax.ts `hasStripeTaxLocation`): its address as Stripe has
+ * it, or — when it has no country yet — the DECLARED billing country (and US state), written onto the
+ * customer first. The card-less trial collects no address, and without a location Stripe refuses
+ * automatic tax on the subscription. Only the country is written, and only when the customer has none:
+ * an address the customer gave is never overwritten. Null when Stripe no longer has the customer.
+ */
+async function trialTaxLocation(
+	customerId: string,
+	declared: { billingCountry: string | null; billingState: string | null } | null,
+	fence: () => Promise<void>,
+): Promise<{ country: string | null; postal_code: string | null } | null> {
+	const customer = await getStripe().customers.retrieve(customerId);
+	if (customer.deleted) return null;
+	const current = customer.address;
+	if (current?.country) return { country: current.country, postal_code: current.postal_code };
+	const country = declared?.billingCountry?.trim().toUpperCase() ?? "";
+	if (country.length !== 2) return null;
+	await fence();
+	await getPurchaseStripe().customers.update(customerId, {
+		address: { country, ...(country === "US" && declared?.billingState ? { state: declared.billingState } : {}) },
+	});
+	return { country, postal_code: null };
+}
+
+/**
  * The body of `startProTrial`, run under the org's `org-plan:<org>` lease: resolves the customer, mints
  * the card-less trial, syncs it, and burns the account's one trial. Each Stripe write renews the lease
  * first (ADR 0002 §4.4 rule 1), and the mint demands the mint deadline (rule 2) on the purchase client,
@@ -1895,9 +1928,18 @@ async function startOrgTrial(
 	const fence = fenceFor(lease);
 	await fence();
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
+	// The declared payer (the gate already required it) decides the currency pin and the tax location.
+	const declared = await getOrgBilling(actor.orgId);
 	// Pin the currency now so the trial's eventual paid invoice bills correctly (Stripe
-	// locks it at creation); explicit selection wins, else the request geo.
-	const currency = requestedCurrency ?? (await currencyFromRequest());
+	// locks it at creation); explicit selection wins, else the request geo — and an EU consumer is
+	// pinned to EUR, the tax-inclusive price (`pinnedSaleCurrency`).
+	const currency = pinnedSaleCurrency(
+		{ capacity: declared?.payerCapacity, billingCountry: declared?.billingCountry },
+		requestedCurrency ?? (await currencyFromRequest()),
+	);
+	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
+	// `trialTaxParams`). Stripe needs a tax location for it; §4.4 rule 1 fences that customer write.
+	const taxParam = isStripeTaxEnabled() ? trialTaxParams(await trialTaxLocation(customerId, declared, fence)) : {};
 	// THE MINT DEADLINE (§4.4 rule 2): the trial has no gate, so this renewal is what keeps its mint from
 	// starting on a lease too short to outlast the purchase client's worst case.
 	await fenceFor(lease, mintDeadlineMs())();
@@ -1909,6 +1951,7 @@ async function startOrgTrial(
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
 			metadata: { organization_id: actor.orgId },
+			...taxParam,
 		},
 		// Names this HOLDER, as the other two mints' keys do.
 		{ idempotencyKey: `trial-${lease.key}-${lease.holder}` },
@@ -2777,8 +2820,12 @@ async function startNewOrgSubscription(
 
 	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): explicit
-	// selection wins, else the request geo.
-	const currency = opts.currency ?? (await currencyFromRequest());
+	// selection wins, else the request geo; an EU consumer, as declared, is pinned to EUR
+	// (`pinnedSaleCurrency`).
+	const currency = pinnedSaleCurrency(
+		{ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry },
+		opts.currency ?? (await currencyFromRequest()),
+	);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
 	// `mintDeadlineMs()`. It does not stop the lease lapsing while Stripe is still answering — the timeout
 	// is per-stage inactivity, not a total cap — so a mint that outlives the lease is caught by the

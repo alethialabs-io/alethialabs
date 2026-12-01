@@ -8,11 +8,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "@/lib/billing/stripe-tax-behavior";
 import {
+	checkoutCurrencyParams,
 	checkoutMayCollectTaxId,
 	checkoutTaxParams,
 	creditPackLineTaxParams,
+	hasStripeTaxLocation,
 	invoiceTaxParams,
+	pinnedSaleCurrency,
 	subscriptionTaxParams,
+	trialTaxParams,
 } from "@/lib/billing/stripe-tax";
 
 const ORIGINAL = process.env.STRIPE_TAX_ENABLED;
@@ -94,5 +98,52 @@ describe("with Stripe Tax off", () => {
 describe("TAX_BEHAVIOR_BY_CURRENCY", () => {
 	it("is EUR inclusive (EU consumers see their total) and USD exclusive", () => {
 		expect(TAX_BEHAVIOR_BY_CURRENCY).toEqual({ usd: "exclusive", eur: "inclusive" });
+	});
+});
+
+describe("pinnedSaleCurrency / checkoutCurrencyParams — an EU consumer pays the tax-inclusive EUR price", () => {
+	const BUYERS = [
+		{ buyer: { capacity: "consumer", billingCountry: "BG" }, pinned: true },
+		{ buyer: { capacity: "consumer", billingCountry: " fr " }, pinned: true },
+		{ buyer: { capacity: "organization", billingCountry: "DE" }, pinned: false },
+		{ buyer: { capacity: "organization", billingCountry: "BG" }, pinned: false },
+		{ buyer: { capacity: "organization", billingCountry: "US" }, pinned: false },
+		{ buyer: { capacity: "consumer", billingCountry: "CH" }, pinned: false },
+		{ buyer: { capacity: null, billingCountry: "BG" }, pinned: false },
+		{ buyer: { capacity: "consumer", billingCountry: null }, pinned: false },
+	] as const;
+
+	it.each(BUYERS)("tax on: $buyer.capacity in $buyer.billingCountry → pinned=$pinned", ({ buyer, pinned }) => {
+		process.env.STRIPE_TAX_ENABLED = "true";
+		expect(pinnedSaleCurrency(buyer, "usd")).toBe(pinned ? "eur" : "usd");
+		expect(pinnedSaleCurrency(buyer, "eur")).toBe("eur");
+		expect(checkoutCurrencyParams(buyer)).toEqual(pinned ? { currency: "eur" } : {});
+	});
+
+	it("pins nothing while Stripe Tax is off (no tax in either currency)", () => {
+		delete process.env.STRIPE_TAX_ENABLED;
+		for (const { buyer } of BUYERS) {
+			expect(pinnedSaleCurrency(buyer, "usd")).toBe("usd");
+			expect(checkoutCurrencyParams(buyer)).toEqual({});
+		}
+	});
+});
+
+describe("hasStripeTaxLocation / trialTaxParams — the trial converts into a taxed invoice", () => {
+	it.each([
+		[{ country: "BG" }, true],
+		[{ country: "de" }, true],
+		[{ country: "CH" }, true],
+		[{ country: "US" }, false],
+		[{ country: "US", postal_code: "94105" }, true],
+		[{ country: "CA", postal_code: " " }, false],
+		[{ country: "" }, false],
+		[null, false],
+	])("%j → %s", (address, placed) => {
+		expect(hasStripeTaxLocation(address)).toBe(placed);
+		process.env.STRIPE_TAX_ENABLED = "true";
+		expect(trialTaxParams(address)).toEqual(placed ? { automatic_tax: { enabled: true } } : {});
+		delete process.env.STRIPE_TAX_ENABLED;
+		expect(trialTaxParams(address)).toEqual({});
 	});
 });

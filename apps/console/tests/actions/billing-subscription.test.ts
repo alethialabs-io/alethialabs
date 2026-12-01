@@ -646,6 +646,8 @@ describe("createCheckoutSession", () => {
 				expect(args.billing_address_collection).toBe("required");
 				expect(args.tax_id_collection).toEqual({ enabled: taxIdField });
 				expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
+				// Every consumer cell here is in the EU: pinned to the tax-inclusive EUR price.
+				expect(args.currency).toBe(payer.capacity === "consumer" ? "eur" : undefined);
 			});
 		}
 
@@ -656,7 +658,7 @@ describe("createCheckoutSession", () => {
 			await createCheckoutSession("pro" as never);
 
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
-			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update"]) {
+			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update", "currency"]) {
 				expect(args[key]).toBeUndefined();
 			}
 		});
@@ -750,6 +752,40 @@ describe("createSubscriptionIntent", () => {
 		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
 		await createSubscriptionIntent("pro" as never);
 		expect(stripe.subscriptions.create.mock.calls[1][0].automatic_tax).toEqual({ enabled: true });
+	});
+
+	it("pins an EU consumer to EUR (the tax-inclusive price) while Stripe Tax is on, whatever was asked", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		const r = await createSubscriptionIntent("pro" as never, { currency: "usd" });
+
+		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("eur");
+		expect(r).toMatchObject({ currency: "eur" });
+	});
+
+	it("keeps the requested currency for a business, and for anyone while Stripe Tax is off", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("usd");
+
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, billingCountry: "DE" });
+		await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		expect(stripe.subscriptions.create.mock.calls[1][0].currency).toBe("usd");
 	});
 
 	it("floors the seat quantity at 1 when there are no billable members", async () => {
@@ -1231,6 +1267,65 @@ describe("startProTrial", () => {
 		expect(syncSubscriptionToBilling).toHaveBeenCalledWith({ id: "sub_trial" });
 		// The trial flag is stamped only AFTER Stripe accepts the sub.
 		expect(db.update).toHaveBeenCalledTimes(1);
+	});
+
+	// A trial minted without automatic tax converted into an untaxed invoice.
+	it("mints the trial with automatic tax when Stripe Tax is on, placing the customer by the declared country", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			status: "none",
+			payerCapacity: "consumer",
+			billingCountry: "DE",
+			billingState: null,
+		} as never);
+		stripe.customers.retrieve.mockResolvedValue({ id: "cus_1", address: null } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial({ currency: "usd" });
+
+		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", { address: { country: "DE" } });
+		const args = stripe.subscriptions.create.mock.calls[0][0];
+		expect(args.automatic_tax).toEqual({ enabled: true });
+		// A German consumer is pinned to the tax-inclusive EUR price.
+		expect(args.currency).toBe("eur");
+	});
+
+	it("keeps an address the customer already has, and skips automatic tax where Stripe cannot place it", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			status: "none",
+			payerCapacity: "organization",
+			billingCountry: "US",
+			billingState: "NY",
+		} as never);
+		stripe.customers.retrieve.mockResolvedValue({ id: "cus_1", address: { country: "US", postal_code: null } } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial();
+
+		expect(stripe.customers.update).not.toHaveBeenCalledWith("cus_1", expect.objectContaining({ address: expect.anything() }));
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
+	});
+
+	it("with Stripe Tax off, reads no customer and sends no automatic tax", async () => {
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial();
+
+		expect(stripe.customers.retrieve).not.toHaveBeenCalled();
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
 	});
 
 	it("refuses when the account already consumed its trial (flag set)", async () => {
