@@ -19,6 +19,11 @@ vi.mock("@/lib/runners/cancel-signal", () => ({
 	notifyRunnerCancel: (runnerId: string, jobId: string) => notifyRunnerCancel(runnerId, jobId),
 }));
 
+const settleLoopJobById = vi.fn(async (_jobId: string, _status: string) => ({ pullRequestPlan: true }));
+vi.mock("@/lib/git/pr-loop/job-ended", () => ({
+	settleLoopJobById: (jobId: string, status: string) => settleLoopJobById(jobId, status),
+}));
+
 import { ForbiddenError } from "@/lib/authz/types";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 
@@ -63,6 +68,7 @@ const text = (w: unknown) => (is(w, SQL) ? dialect.sqlToQuery(w).sql : "");
 beforeEach(() => {
 	enforce.mockReset();
 	notifyRunnerCancel.mockClear();
+	settleLoopJobById.mockClear();
 });
 
 describe("cancelJobAs", () => {
@@ -130,5 +136,21 @@ describe("cancelJobAs", () => {
 		notifyRunnerCancel.mockRejectedValueOnce(new Error("unreachable"));
 		const db = fakeDb([[{ status: "PROCESSING", job_type: "AUDIT", project_id: null, environment_id: null, config_snapshot: {} }]], [{ runner_id: "runner-7" }]);
 		expect(await cancelJobAs(ACTOR, JOB, SCOPE, db.run)).toEqual({ kind: "cancelled", signalled: true });
+	});
+});
+
+describe("cancelJobAs — a pull-request loop job (#8417)", () => {
+	it("settles the check of a loop job cancelled while queued, which no runner will report", async () => {
+		const db = fakeDb([[{ status: "QUEUED", job_type: "DESIGN_FILE", project_id: "p-1", environment_id: null, config_snapshot: {} }]], [{ runner_id: null }]);
+		expect(await cancelJobAs(ACTOR, JOB, SCOPE, db.run)).toEqual({ kind: "cancelled", signalled: false });
+		expect(settleLoopJobById).toHaveBeenCalledWith(JOB, "CANCELLED");
+	});
+
+	it("leaves a claimed one to the runner's own CANCELLED post, and ignores other job types", async () => {
+		const claimed = fakeDb([[{ status: "PROCESSING", job_type: "DESIGN_FILE", project_id: "p-1", environment_id: null, config_snapshot: {} }]], [{ runner_id: "runner-7" }]);
+		await cancelJobAs(ACTOR, JOB, SCOPE, claimed.run);
+		const other = fakeDb([[{ status: "QUEUED", job_type: "AUDIT", project_id: null, environment_id: null, config_snapshot: {} }]], [{ runner_id: null }]);
+		await cancelJobAs(ACTOR, JOB, SCOPE, other.run);
+		expect(settleLoopJobById).not.toHaveBeenCalled();
 	});
 });

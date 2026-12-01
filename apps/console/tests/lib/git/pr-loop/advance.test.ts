@@ -19,7 +19,12 @@ vi.mock("@/app/server/actions/projects", () => ({
 }));
 
 import type { Actor } from "@/lib/authz/types";
-import { type AdvanceDeps, advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
+import {
+	type AdvanceDeps,
+	advanceAfterDesignFile,
+	advanceAfterLoopJobEnded,
+	advanceAfterPlan,
+} from "@/lib/git/pr-loop/advance";
 import { githubLoopHost } from "@/lib/git/pr-loop/github-host";
 import { designFileJobKey, prPlanJobKey } from "@/lib/git/pr-loop/job-keys";
 import type { HeadPlanRow, LoopContext } from "@/lib/git/pr-loop/store";
@@ -88,7 +93,13 @@ function deps(gh: FakeGitHub, rows: HeadPlanRow[], headSha = HEAD) {
 		createPlanRows: vi.fn(async () => [{ id: ROW, environmentId: ENV, status: QUEUED }]),
 		setPlanRowStatus: vi.fn(async () => {}),
 		recordCheckRun: vi.fn(async () => {}),
-		designFileJobFor: vi.fn(async () => ({ status: "SUCCESS", executionMetadata: designResult() })),
+		designFileJobFor: vi.fn(
+			async (): Promise<{ status: string; executionMetadata: unknown; startedAt: Date | null } | null> => ({
+				status: "SUCCESS",
+				executionMetadata: designResult(),
+				startedAt: new Date(),
+			}),
+		),
 		loadApp: vi.fn(async () => TEST_APP),
 		host: vi.fn(async () => githubLoopHost("https://api.github.test", "tok", gh.fetch)),
 		loopActor: vi.fn(async () => ACTOR),
@@ -102,7 +113,7 @@ describe("advanceAfterDesignFile", () => {
 	it("queues one candidate plan per changed environment and shows the check planning", async () => {
 		const gh = fakeGitHub({ [HEAD]: { "alethia.yaml": { sha: BLOB, content: "project: shop\n" } } });
 		const d = deps(gh, [
-			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "queued", planSha256: null, verdict: null },
+			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "queued", planSha256: null, verdict: null, jobNotStarted: false },
 		]);
 		await advanceAfterDesignFile(
 			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: designResult() },
@@ -156,13 +167,69 @@ describe("advanceAfterDesignFile", () => {
 		);
 		expect(gh.checks()[0]).toMatchObject({ status: "completed", conclusion: "failure" });
 	});
+
+	it("names a design job that ended before a runner started it — a claim-time refusal (#8417)", async () => {
+		const gh = fakeGitHub();
+		const d = deps(gh, []);
+		d.designFileJobFor.mockResolvedValue({ status: "FAILED", executionMetadata: null, startedAt: null });
+		await advanceAfterDesignFile(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: null },
+			"FAILED",
+			d,
+		);
+		expect(d.designFileJobFor).toHaveBeenCalledWith("proj-1", designFileJobKey(PR, HEAD));
+		const [check] = gh.checks();
+		expect(check).toMatchObject({ status: "completed", conclusion: "failure" });
+		expect(JSON.stringify(check)).toContain("The design-file plan job ended before a runner started it");
+	});
+
+	it("names a design job a runner started and failed", async () => {
+		const gh = fakeGitHub();
+		const d = deps(gh, []);
+		d.designFileJobFor.mockResolvedValue({ status: "FAILED", executionMetadata: null, startedAt: new Date() });
+		await advanceAfterDesignFile(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: null },
+			"FAILED",
+			d,
+		);
+		expect(JSON.stringify(gh.checks()[0])).toContain("The design-file plan job failed");
+	});
+});
+
+describe("advanceAfterLoopJobEnded", () => {
+	it("completes the check when the last candidate plan never started — refused at claim (#8417)", async () => {
+		const gh = fakeGitHub();
+		const d = deps(gh, [
+			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "failed", planSha256: null, verdict: null, jobNotStarted: true },
+		]);
+		await advanceAfterLoopJobEnded({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, "FAILED", d);
+		const [check] = gh.checks();
+		expect(check).toMatchObject({ status: "completed", conclusion: "failure" });
+		expect(JSON.stringify(check)).toContain("the candidate plan job ended before a runner started it");
+	});
+
+	it("completes the check for a failed design job, and ignores any other job type", async () => {
+		const gh = fakeGitHub();
+		const d = deps(gh, []);
+		await advanceAfterLoopJobEnded(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: null },
+			"CANCELLED",
+			d,
+		);
+		expect(gh.checks()[0]).toMatchObject({ status: "completed", conclusion: "failure" });
+		const other = fakeGitHub();
+		const d2 = deps(other, []);
+		await advanceAfterLoopJobEnded({ job_type: "DEPLOY", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, "FAILED", d2);
+		expect(d2.loadLoopContext).not.toHaveBeenCalled();
+		expect(other.calls).toEqual([]);
+	});
 });
 
 describe("advanceAfterPlan", () => {
 	it("completes the check with the digest prefix once every environment planned", async () => {
 		const gh = fakeGitHub();
 		const d = deps(gh, [
-			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "succeeded", planSha256: DIGEST, verdict: "pass" },
+			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "succeeded", planSha256: DIGEST, verdict: "pass", jobNotStarted: false },
 		]);
 		await advanceAfterPlan({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, d);
 		const [check] = gh.checks();
@@ -175,8 +242,8 @@ describe("advanceAfterPlan", () => {
 	it("keeps the check open while an environment is still planning", async () => {
 		const gh = fakeGitHub();
 		const d = deps(gh, [
-			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "succeeded", planSha256: DIGEST, verdict: "pass" },
-			{ id: "r2", environmentId: "e2", environmentName: "staging", status: "running", planSha256: null, verdict: null },
+			{ id: ROW, environmentId: ENV, environmentName: "prod", status: "succeeded", planSha256: DIGEST, verdict: "pass", jobNotStarted: false },
+			{ id: "r2", environmentId: "e2", environmentName: "staging", status: "running", planSha256: null, verdict: null, jobNotStarted: false },
 		]);
 		await advanceAfterPlan({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, d);
 		expect(gh.checks()[0]).toMatchObject({ status: "in_progress" });
