@@ -3,9 +3,9 @@
 
 import "server-only";
 
-import { type Money, money } from "@repo/format";
+import type { Money } from "@repo/format";
 import { planMeta } from "@repo/plan-catalog";
-import { count, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
@@ -20,10 +20,24 @@ import { providerForOrg } from "@/lib/billing/provider/select";
 import { getOrgBilling } from "@/lib/billing/queries";
 import { getStripe } from "@/lib/billing/stripe";
 import { readSubscription } from "@/lib/billing/subscription-cache";
+import {
+	listedAmountIn,
+	type PaddlePlanTransactionView,
+	paddleSubscriptionUnitAmount,
+	stripeSubscriptionUnitAmount,
+} from "@/lib/billing/subscription-price";
 import { mapStatus } from "@/lib/billing/sync";
 import { getServiceDb } from "@/lib/db";
 import { giftHistoryEntries, giftHoldsPlan, readCreditFacts } from "@/lib/gifts/plan-history";
-import { type Invoice, member, type OrganizationBilling, organization, type PaddleTransaction, user } from "@/lib/db/schema";
+import {
+	type Invoice,
+	member,
+	type OrganizationBilling,
+	organization,
+	type PaddleTransaction,
+	paddleTransaction,
+	user,
+} from "@/lib/db/schema";
 import { type EnterpriseStanding, publicStanding, readEnterpriseStanding } from "@/lib/enterprise-plan/standing";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
@@ -128,9 +142,11 @@ export interface BillingSummary {
 	memberCount: number;
 	/**
 	 * The actual per-seat (or flat) monthly amount the org is billed, in MINOR units WITH ITS
-	 * CURRENCY — read live from the subscription's Stripe price (so a grandfathered sub shows its
-	 * real amount), or the live plan price when there's no sub. null = custom/unknown. Stripe is
-	 * authoritative; never compute the displayed amount from the catalog.
+	 * CURRENCY, NET of tax (VAT or sales tax is added at checkout) — in the currency the
+	 * SUBSCRIPTION bills in (`lib/billing/subscription-price.ts`): a Stripe subscription's own price
+	 * in `subscription.currency`, a Paddle subscription's price in the currency its mirrored
+	 * transactions are in. With no subscription, the live plan price in its base currency.
+	 * null = custom/unknown. Never compute the displayed amount from the catalog.
 	 *
 	 * THIS WAS `unitAmountUsd: number` PLUS A SEPARATE `currency: string` (#4176 part b). The name
 	 * was false from the day the live-subscription branch read the price's own currency — a EUR
@@ -193,6 +209,9 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 	// Authoritative price: the subscription's OWN flat (non-metered) Stripe price — this
 	// reflects what the org is actually charged, including grandfathered amounts.
 	let unitAmount: Money | null = null;
+	// The currency the org's subscription bills in, once known — the fallback below looks the amount
+	// up in THIS currency, never in the price list's base one.
+	let billedCurrency: string | null = null;
 	if (billing?.stripeSubscriptionId && isStripeConfigured()) {
 		try {
 			const sub = await readSubscription(
@@ -204,16 +223,18 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 			const flat = sub.items.data.find(
 				(i) => i.price.recurring?.usage_type !== "metered",
 			);
+			billedCurrency = sub.currency;
 			// Only a LIVE (active/trialing) sub reflects what the org is actually billed. A
 			// canceled/past_due sub has reverted to Hobby, so its old price must NOT leak
 			// through (otherwise a canceled org shows "Hobby · $20/mo"). Same gate applies to
 			// the period end — a lapsed sub shows no renewal/cancellation date.
 			const live = status === "active" || status === "trialing";
-			if (live && typeof flat?.price.unit_amount === "number") {
-				// Stripe's `unit_amount` is already minor units, and so is `Money.minor` — no
-				// conversion, which is the point of #4176 part (b). The currency is the price's
-				// own, whatever Stripe says it is; nothing here narrows it.
-				unitAmount = money(flat.price.unit_amount, flat.price.currency);
+			if (live) {
+				// Minor units straight from Stripe — no conversion (#4176 part b). In the currency the
+				// SUBSCRIPTION bills in: a EUR subscription on a USD-based price bills
+				// `currency_options.eur`, and the price's own `unit_amount` is the USD figure
+				// (2026-12-01 — the card showed the base currency's amount).
+				unitAmount = stripeSubscriptionUnitAmount(sub);
 			}
 			currentPeriodEnd =
 				live && flat?.current_period_end
@@ -247,7 +268,17 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		// the plan's price as before.
 		const price =
 			provider === "paddle" ? (await getAllPlanPrices())[effectivePlan] : await getPlanPrice(effectivePlan);
-		unitAmount = price.amounts[price.currency] ?? null;
+		// A Paddle subscription bills in the currency of its mirrored transactions — €15 for a
+		// eurozone buyer, where the list's base figure is $20 (2026-12-01: the card showed the base).
+		const paddleUnit =
+			provider === "paddle" && billing?.paddleSubscriptionId
+				? paddleSubscriptionUnitAmount(
+						await readPaddlePlanTransactions(billing.organizationId, billing.paddleSubscriptionId),
+						price,
+						billing.seats ?? Math.max(1, memberCount),
+					)
+				: undefined;
+		unitAmount = paddleUnit !== undefined ? paddleUnit : listedAmountIn(price, billedCurrency);
 	}
 
 	return {
@@ -267,6 +298,33 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		provider,
 		pastDueGraceEndsAt,
 	};
+}
+
+/**
+ * The Paddle subscription's mirrored transactions, newest first — the currency it bills in and what
+ * it billed, read from the local mirror the webhook keeps (never a Paddle call on page render). A
+ * handful is enough: the newest gives the currency, and a full-period one is never far behind it.
+ */
+async function readPaddlePlanTransactions(
+	organizationId: string,
+	subscriptionId: string,
+): Promise<PaddlePlanTransactionView[]> {
+	return getServiceDb()
+		.select({
+			currency: paddleTransaction.currency,
+			subtotalMinor: paddleTransaction.subtotalMinor,
+			origin: paddleTransaction.origin,
+			status: paddleTransaction.status,
+		})
+		.from(paddleTransaction)
+		.where(
+			and(
+				eq(paddleTransaction.organizationId, organizationId),
+				eq(paddleTransaction.paddleSubscriptionId, subscriptionId),
+			),
+		)
+		.orderBy(desc(paddleTransaction.createdAt))
+		.limit(10);
 }
 
 /** The plan-card fields of a Paddle-routed billing row (pure; `now` for the grace and lapse checks). */
