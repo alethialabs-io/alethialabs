@@ -58,6 +58,7 @@ const (
 	orgFieldKeyResource      = "resource"
 	orgFieldKeyGrant         = "grant"
 	orgFieldKeyProvider      = "provider"
+	orgFieldKeyRename        = "rename"
 )
 
 // Docs pages, relative to the repository root.
@@ -133,6 +134,31 @@ var orgFields = []orgField{
 		Key:         orgFieldKeyPermissions,
 		Title:       "Permissions",
 		Description: "The resource:action keys the role carries, offered from the server's own catalog",
+		Flag:        "permission",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia roles update",
+		Key:         orgFieldKeyRole,
+		Title:       "Role",
+		Description: "Which custom role to change; built-in templates cannot be changed",
+		Arg:         "[role_id]",
+		Selector:    "name",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia roles update",
+		Key:         orgFieldKeyRename,
+		Title:       "New name",
+		Description: "What the role is called from now on; unchanged when not given",
+		Flag:        "rename",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia roles update",
+		Key:         orgFieldKeyPermissions,
+		Title:       "Permissions",
+		Description: "The role's whole new set of resource:action keys, offered with the current ones ticked; unchanged when not given",
 		Flag:        "permission",
 		Page:        docsAccessPage,
 	},

@@ -6,6 +6,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 )
 
@@ -22,7 +24,7 @@ var rolesCmd = &cobra.Command{
 	Short:   "Manage RBAC roles",
 	Long: `Roles are permission bundles. The four built-in templates (owner, admin,
 operator, viewer) are read-only; custom roles are org-scoped and editable. List,
-create, and delete the active organization's roles. Custom roles require an
+create, update, and delete the active organization's roles. Custom roles require an
 Enterprise license.`,
 }
 
@@ -152,6 +154,196 @@ func runRolesCreate(c apiClient, p *Printer, name string, permissionKeys []strin
 		fmt.Sprintf("Created role %s (%s) with %d permission(s)", role.Name, role.ID, len(role.PermissionKeys)))
 }
 
+// rolesUpdateName is the --name selector: name the custom role to change instead of copying a role
+// id out of `roles list`.
+var rolesUpdateName string
+
+// rolesUpdateRename is --rename: the role's new name. Empty keeps the current one.
+var rolesUpdateRename string
+
+// rolesUpdatePermissions is --permission on `roles update`: the role's WHOLE new key set. Not given
+// keeps the current keys.
+var rolesUpdatePermissions []string
+
+var rolesUpdateCmd = &cobra.Command{
+	Use:   "update [role_id]",
+	Short: "Change a custom role's name or permissions",
+	Long: `Change a custom role: give it a new name with --rename, or a new set of permissions with
+--permission (repeat it for each resource:action key). --permission REPLACES the role's keys:
+the role carries exactly the keys you pass, and every grant that binds the role picks up the
+change. What you do not pass stays as it is.
+
+Name the role with --name, or pass the role id; with neither on a terminal, pick from the
+organization's custom roles. With no --rename and no --permission on a terminal, you are asked
+for both, starting from the role's current name and with its current keys ticked. --dry-run
+shows the role as it would be saved and changes nothing.
+
+The four built-in templates cannot be changed. Changing custom roles requires an Enterprise
+license.`,
+	Args: cobra.MaximumNArgs(1),
+	Run: func(cmd *cobra.Command, args []string) {
+		if err := runRolesUpdateCmd(cmd, args); err != nil {
+			fail(governanceError(err))
+		}
+	},
+}
+
+// updatableRolePickSpec is how `roles update` asks which role: the custom roles only, since a
+// built-in template cannot be changed.
+var updatableRolePickSpec = orgPickSpec{
+	Field:   mustOrgField("alethia roles update", orgFieldKeyRole),
+	Noun:    "custom role",
+	ListCmd: "alethia roles list",
+	Empty: "this organization has no custom roles — the four built-in templates " +
+		"(owner, admin, operator, viewer) cannot be changed",
+}
+
+// roleUpdate is what `roles update` will save: the role's whole new state.
+type roleUpdate struct {
+	Name           string
+	PermissionKeys []string
+}
+
+// roleUpdateRequest is the request `roles update` sends, as a dry run reports it.
+type roleUpdateRequest struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	PermissionKeys []string `json:"permission_keys"`
+}
+
+// findCustomRole returns the role with id among roles. A built-in template is refused, as it is by
+// `roles delete`: the route answers 404 for one, and saying why is the better answer. An id the
+// list does not carry is not-found, because the update needs the role's current state to keep what
+// the caller is not changing.
+func findCustomRole(roles []api.Role, id string) (api.Role, error) {
+	for _, r := range roles {
+		if r.ID != id {
+			continue
+		}
+		if r.IsBuiltin {
+			return r, refusal(clierr.CodeConflict, "alethia roles list",
+				"%s is a built-in role and cannot be changed; only custom roles can", r.Name)
+		}
+		return r, nil
+	}
+	return api.Role{}, updatableRolePickSpec.notFound("no custom role with id %q", id)
+}
+
+// resolveRoleUpdate decides what `roles update` saves from what was passed. Each of --rename and
+// --permission replaces its own half and leaves the other as it is. With neither, the form asks for
+// both, starting from the current role; with neither and no form, the refusal names both flags.
+func resolveRoleUpdate(current api.Role, catalog []string, rename string, permissions []string, permissionsGiven bool) (roleUpdate, error) {
+	rename = strings.TrimSpace(rename)
+	if rename == "" && !permissionsGiven {
+		return promptRoleUpdate(current, catalog)
+	}
+	out := roleUpdate{Name: current.Name, PermissionKeys: append([]string{}, current.PermissionKeys...)}
+	if rename != "" {
+		out.Name = rename
+	}
+	if permissionsGiven {
+		out.PermissionKeys = append([]string{}, permissions...)
+	}
+	return out, nil
+}
+
+// promptRoleUpdate asks for a role's new name and keys, starting from its current ones.
+//
+// The key list is the server's own catalog (permissionCatalog), plus any key the role already
+// carries that the catalog does not, so a key can be unticked even if it has left the catalog.
+func promptRoleUpdate(current api.Role, catalog []string) (roleUpdate, error) {
+	nameField := mustOrgField("alethia roles update", orgFieldKeyRename)
+	permField := mustOrgField("alethia roles update", orgFieldKeyPermissions)
+	if !canPromptForm() {
+		return roleUpdate{}, refuseNoForm(nameField, permField)
+	}
+	keys := append([]string{}, catalog...)
+	for _, k := range current.PermissionKeys {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return roleUpdate{}, errNoPermissionCatalog
+	}
+	options := make([]huh.Option[string], len(keys))
+	for i, k := range keys {
+		options[i] = huh.NewOption(k, k)
+	}
+	name := current.Name
+	chosen := append([]string{}, current.PermissionKeys...)
+	if err := runHuhForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title(nameField.Title).
+				Description(nameField.Description).
+				Value(&name).
+				Validate(requireNonEmpty("name")),
+			huh.NewMultiSelect[string]().
+				Title(permField.Title).
+				Description(permField.Description).
+				Options(options...).
+				Value(&chosen),
+		),
+	); err != nil {
+		return roleUpdate{}, err
+	}
+	return roleUpdate{Name: strings.TrimSpace(name), PermissionKeys: chosen}, nil
+}
+
+// runRolesUpdateCmd is `roles update`: it resolves the role, reads its current state, works out the
+// new one from the flags or the form, and saves it.
+func runRolesUpdateCmd(cmd *cobra.Command, args []string) error {
+	p := resultPrinter(cmd)
+	token, err := getAuthToken()
+	if err != nil {
+		return err
+	}
+	client := api.NewClient(token)
+	id := ""
+	if len(args) > 0 {
+		id = args[0]
+	}
+	ref, err := resolveOrgChoice(updatableRolePickSpec, id, rolesUpdateName, deletableRoleChoices(client))
+	if err != nil {
+		return err
+	}
+	roles, err := client.ListRoles()
+	if err != nil {
+		return err
+	}
+	current, err := findCustomRole(roles, ref.ID)
+	if err != nil {
+		return err
+	}
+	change, err := resolveRoleUpdate(current, permissionCatalog(roles), rolesUpdateRename,
+		rolesUpdatePermissions, cmd.Flags().Changed("permission"))
+	if err != nil {
+		return err
+	}
+	return runRolesUpdate(client, p, current, change, cmdmeta.DryRunRequested(cmd))
+}
+
+// runRolesUpdate saves a custom role's new name and keys, keeping its description, and confirms it.
+func runRolesUpdate(c apiClient, p *Printer, current api.Role, change roleUpdate, dryRun bool) error {
+	keys := append([]string{}, change.PermissionKeys...)
+	if dryRun {
+		return printDryRun(p, MutationResult{
+			ID: current.ID, Kind: govKindRole, Action: ResultUpdated,
+			Object: plannedRequest{Request: roleUpdateRequest{ID: current.ID, Name: change.Name, PermissionKeys: keys}},
+		}, fmt.Sprintf("Would update role %s to %s with %d permission(s)", current.Name, change.Name, len(keys)))
+	}
+	role, err := c.UpdateRole(current.ID, change.Name, current.Description, keys)
+	if err != nil {
+		return notFoundHint(err, updatableRolePickSpec.ListCmd)
+	}
+	if role == nil {
+		return errNoRecord("role")
+	}
+	return printChange(p, MutationResult{ID: role.ID, Kind: govKindRole, Action: ResultUpdated, Object: role},
+		fmt.Sprintf("Updated role %s (%s) with %d permission(s)", role.Name, role.ID, len(role.PermissionKeys)))
+}
+
 // rolesDeleteYes is the --yes opt-in: skip the confirmation prompt (and make the
 // command usable with --no-input).
 var rolesDeleteYes bool
@@ -256,8 +448,14 @@ func init() {
 	rolesCreateCmd.Flags().StringArrayVar(&rolePermissions, "permission", nil, "Permission key to grant (repeatable, e.g. project:deploy)")
 	rolesDeleteCmd.Flags().StringVar(&rolesDeleteName, "name", "",
 		"Delete the custom role with this name, instead of naming a role id")
+	rolesUpdateCmd.Flags().StringVar(&rolesUpdateName, "name", "",
+		"Change the custom role with this name, instead of naming a role id")
+	rolesUpdateCmd.Flags().StringVar(&rolesUpdateRename, "rename", "", "Give the role this new name")
+	rolesUpdateCmd.Flags().StringArrayVar(&rolesUpdatePermissions, "permission", nil,
+		"Permission key the role carries from now on (repeatable; replaces the current set)")
 	rolesCmd.AddCommand(rolesListCmd)
 	rolesCmd.AddCommand(rolesCreateCmd)
+	rolesCmd.AddCommand(rolesUpdateCmd)
 	rolesCmd.AddCommand(rolesDeleteCmd)
 	rootCmd.AddCommand(rolesCmd)
 }
