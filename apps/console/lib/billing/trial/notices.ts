@@ -16,7 +16,7 @@
 // by a write. Without this sweep, a Paddle-era org found out its trial was over by hitting Hobby's
 // limits. The three-day lead is Stripe's, so both kinds of trial are warned the same distance out.
 //
-// WHICH ROWS. Exactly `isLocalTrialRow`'s predicate, in SQL: trialing, Pro (`team`), and backed by no
+// WHICH ROWS. Exactly `isLocalTrialRow`'s predicate, in SQL: trialing, Pro (`pro`), and backed by no
 // Stripe AND no Paddle subscription. A checkout completed during the trial puts a Paddle subscription
 // id on the row, so a converted org is never told its trial is ending — not even by a pass that
 // selected it a moment before, because the claim re-checks the predicate in the same statement.
@@ -162,7 +162,7 @@ function localTrialPredicate(): SQL | undefined {
 	const ob = organizationBilling;
 	return and(
 		eq(ob.status, "trialing"),
-		eq(ob.plan, "team"),
+		eq(ob.plan, "pro"),
 		isNull(ob.stripeSubscriptionId),
 		isNull(ob.paddleSubscriptionId),
 	);

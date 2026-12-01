@@ -57,7 +57,7 @@ afterEach(() => {
 
 describe("set-org-plan.mjs", () => {
 	it("clears only the Stripe subscription id on conflict, keeping the customer id", async () => {
-		expect(await runScript(["acme", "team", "--status", "past_due"])).toBe(0);
+		expect(await runScript(["acme", "pro", "--status", "past_due"])).toBe(0);
 		const upsert = queries.find((q) => q.includes("on conflict"));
 		expect(upsert).toBeDefined();
 		expect(upsert).toMatch(/stripe_subscription_id\s*=\s*null/);

@@ -102,9 +102,9 @@ export function transactionItems(
 ): PaddleTransactionItem[] {
 	switch (item.kind) {
 		case "plan": {
-			const priceId = item.plan === "team" ? config.prices.team : config.prices.enterprise;
+			const priceId = item.plan === "pro" ? config.prices.pro : config.prices.enterprise;
 			if (!priceId) throw new PaddleCatalogError(`No Paddle price is configured for the ${item.plan} plan.`);
-			return [{ price_id: priceId, quantity: item.plan === "team" ? Math.max(1, item.seats ?? 1) : 1 }];
+			return [{ price_id: priceId, quantity: item.plan === "pro" ? Math.max(1, item.seats ?? 1) : 1 }];
 		}
 		case "ai_tier": {
 			const priceId = item.tier === "ai_plus" ? config.prices.aiPlus : config.prices.aiMax;
@@ -220,8 +220,8 @@ export async function deferredPlanItems(
 	config: Pick<PaddleConfig, "prices">,
 	input: { seats: number; firstChargeAt: Date; now: Date },
 ): Promise<PaddleTransactionItem[]> {
-	const priceId = config.prices.team;
-	if (!priceId) throw new PaddleCatalogError("No Paddle price is configured for the team plan.");
+	const priceId = config.prices.pro;
+	if (!priceId) throw new PaddleCatalogError("No Paddle price is configured for the Pro plan.");
 	const trialDays = trialDaysUntil(input.firstChargeAt, input.now);
 	if (trialDays === null) throw new PaddleCatalogError("The first charge cannot be deferred to that date.");
 	const catalog = await client.request(

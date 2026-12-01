@@ -76,7 +76,7 @@ import { failed, reads, refused, renderWithReads, resetReads } from "./billing-r
 const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	hosted: true,
 	hasOrg: true,
-	plan: "team",
+	plan: "pro",
 	status: "active",
 	state: "active",
 	currentPeriodEnd: "2026-07-01T00:00:00.000Z",
@@ -351,7 +351,7 @@ describe("BillingPanel", () => {
 				{
 					id: "c1",
 					source: "gift",
-					plan: "team",
+					plan: "pro",
 					applied: "granted",
 					startsAt: "2026-11-28T09:30:00.000Z",
 					endsAt: "2027-02-28T09:30:00.000Z",
@@ -382,7 +382,7 @@ describe("BillingPanel", () => {
 				{
 					id: "c1",
 					source: "guest_pass",
-					plan: "team",
+					plan: "pro",
 					applied: "granted",
 					startsAt: "2026-11-28T09:30:00.000Z",
 					endsAt: "2026-12-12T09:30:00.000Z",
@@ -409,7 +409,7 @@ describe("BillingPanel", () => {
 				{
 					id: "c1",
 					source: "gift",
-					plan: "team",
+					plan: "pro",
 					applied: "granted",
 					startsAt: "2026-11-28T09:30:00.000Z",
 					endsAt: "2027-02-28T09:30:00.000Z",

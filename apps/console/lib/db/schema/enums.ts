@@ -467,12 +467,12 @@ export const connectorHealthStatus = pgEnum("connector_health_status", [
 ]);
 
 // Billing plan an organization is subscribed to. Drives entitlements via the
-// granular ladder in lib/billing/plan.ts (community → all off; team → orgs/teams;
+// granular ladder in lib/billing/plan.ts (community → all off; pro → orgs/teams;
 // enterprise → + custom roles + activity export + SSO). `community` is also the
 // implicit plan for any org with no billing row.
 export const billingPlan = pgEnum("billing_plan", [
 	"community",
-	"team",
+	"pro",
 	"enterprise",
 ]);
 // Subscription lifecycle state (mirrors Stripe). Only `trialing`/`active` grant the

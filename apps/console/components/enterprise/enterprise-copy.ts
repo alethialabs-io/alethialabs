@@ -7,7 +7,7 @@
 // every fact here is passed in from the plan catalogue or the org's activation.
 
 import { formatDate, formatMoney } from "@repo/format";
-import { planMeta, type PlanId } from "@repo/plan-catalog";
+import { planMeta, type CatalogPlanId } from "@repo/plan-catalog";
 import { PILOT_MAX_DAYS, PILOT_MIN_DAYS } from "@/lib/enterprise-plan/constants";
 
 /** A contract or pilot date: day, month and year, pinned to UTC so server and browser agree. */
@@ -21,7 +21,7 @@ export function dayCount(n: number): string {
 }
 
 /** The plan's name as the catalogue spells it ("Pro", "Hobby"). */
-export function planName(plan: PlanId): string {
+export function planName(plan: CatalogPlanId): string {
 	return planMeta(plan).name;
 }
 
