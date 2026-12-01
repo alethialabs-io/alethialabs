@@ -7,6 +7,7 @@
 // module-level copy, so closing (and unmounting) the create-a-team sheet still does not lose the
 // charge it refers to; a reload does, which the file header and the close confirmation both state.
 
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
@@ -40,11 +41,11 @@ vi.mock("sonner", () => ({ toast: actions.toast }));
 
 import {
 	finishPaidSetup,
+	followSettlingPlanState,
 	type PaidSetupOutcome,
 	type PendingPaidSetup,
 	pendingPaidSetupKey,
 	pendingPaidSetupInPageOnly,
-	pollSettlingPlanState,
 	readPendingPaidSetup,
 	readStoredPaidSetup,
 	recoverUnfinishedPaidSetup,
@@ -55,6 +56,7 @@ import {
 } from "@/components/org/pending-paid-setup";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import type { OpenPaymentHoldState } from "@/lib/db/schema/payment-holds";
+import { NEW_ORG_PLAN_WAIT_KEY } from "@/lib/query/topics";
 
 const record: PendingPaidSetup = {
 	subscriptionId: "sub_1",
@@ -545,21 +547,19 @@ describe("a stop for support is final, and is not said twice (ADR 0002 §5.6 rul
 	});
 });
 
-describe("the settling re-read stops on a reported hold (ADR 0002 §5.6)", () => {
-	afterEach(() => {
-		vi.useRealTimers();
-	});
-
+describe("the settling follow stops on a reported hold (ADR 0002 §5.6)", () => {
 	it("stops asking once the lookup reports an open hold, though the plan state still reads settling", async () => {
 		vi.clearAllMocks();
-		vi.useFakeTimers();
 		actions.resolveNewOrgSetup.mockResolvedValue(lookup("sub_poll_hold", { org: true, hold: "closing" }));
+		const queryClient = new QueryClient();
 
-		pollSettlingPlanState({ subscriptionId: "sub_poll_hold", customerId: "cus_1" }, "confirming", vi.fn(), {
-			intervalMs: 3_000,
-			timeoutMs: 60_000,
+		followSettlingPlanState({ subscriptionId: "sub_poll_hold", customerId: "cus_1" }, "confirming", vi.fn(), {
+			queryClient,
 		});
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.waitFor(() => expect(actions.resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		// What a `billing` hint does to the wait entry: it would read again if the follow were still on.
+		await queryClient.invalidateQueries({ queryKey: [...NEW_ORG_PLAN_WAIT_KEY] });
+		await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
 		expect(actions.resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 	});

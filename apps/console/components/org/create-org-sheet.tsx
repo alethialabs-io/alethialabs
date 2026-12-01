@@ -105,7 +105,7 @@ import {
 	readStoredPaidSetup,
 	recoverUnfinishedPaidSetup,
 	SLUG_TAKEN,
-	pollSettlingPlanState,
+	followSettlingPlanState,
 	watchPaidSetup,
 	writePendingPaidSetup,
 } from "@/components/org/pending-paid-setup";
@@ -521,20 +521,20 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		};
 	}, [watchedSubscription]);
 
-	// A paid setup that finished while its payment was still settling re-reads the server for a
-	// minute, so the badge flips to active when Stripe settles the invoice (#5522). Armed once per
-	// charge — the poll follows later answers itself, so its one-minute bound is never re-started.
+	// A paid setup that finished while its payment was still settling is followed on the `billing`
+	// topic, so the badge flips to active when Stripe settles the invoice (#5522, #7004). Armed once per
+	// charge — the follow reads later answers itself, so its bound is never re-started.
 	const settlingSub = paidPlan ? paidPlan.subscriptionId : null;
 	const settlingCustomer = paidPlan?.customerId ?? null;
 	const armedState = useRef(paidPlan?.planState ?? null);
-	// Kept current after commit, never during render; this effect runs before the poll's below.
+	// Kept current after commit, never during render; this effect runs before the follow's below.
 	useEffect(() => {
 		armedState.current = paidPlan?.planState ?? null;
 	});
 	useEffect(() => {
 		const initial = armedState.current;
 		if (!settlingSub || !settlingCustomer || !initial) return;
-		return pollSettlingPlanState(
+		return followSettlingPlanState(
 			{ subscriptionId: settlingSub, customerId: settlingCustomer },
 			initial,
 			(report) => dispatch({ type: "plan-reported", subscriptionId: settlingSub, report }),

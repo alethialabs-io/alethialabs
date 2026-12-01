@@ -10,6 +10,7 @@
 // every non-active state got the "Subscription active" toast, the outcome carried no state, and the
 // view showed none — so each case fails there.
 
+import { QueryClient } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +37,7 @@ import { InviteView } from "@/components/org/org-purchase-ui";
 import {
 	finishPaidSetup,
 	type PendingPaidSetup,
-	pollSettlingPlanState,
+	followSettlingPlanState,
 } from "@/components/org/pending-paid-setup";
 import {
 	actionNeededNextStep,
@@ -45,6 +46,9 @@ import {
 	type NewOrgPlanState,
 } from "@/lib/billing/new-org-plan-state";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
+import { TOPIC_KEYS } from "@/lib/query/topics";
+import { createCoalescer } from "@/lib/realtime/client/coalescer";
+import type { Topic } from "@/lib/realtime/topics";
 
 /** A paid setup whose org already exists and whose link has not landed yet. */
 function record(subscriptionId: string, linked = false): PendingPaidSetup {
@@ -176,56 +180,108 @@ describe("an already-linked setup reports the state from the RESUME lookup (#552
 	}
 });
 
-describe("a settling state is re-read from the server for a bounded time (#5522)", () => {
-	const ids = { subscriptionId: "sub_poll", customerId: "cus_1" };
+// #7004: the settling state follows the `billing` topic instead of a 3-second timer. Each case drives
+// the REAL client path a hint takes — the coalescer the change stream feeds, over the real `TOPIC_KEYS`
+// — into a real QueryClient, so a `billing` hint that did not reach the wait entry turns them red.
+describe("a settling state follows the change stream, not a timer (#5522, #7004)", () => {
+	const ids = { subscriptionId: "sub_follow", customerId: "cus_1" };
 
-	it("flips to active when the server says so, then stops asking", async () => {
-		vi.useFakeTimers();
+	/** A real QueryClient and the stream's coalescer over it, flushing each hint on the next tick. */
+	function stream() {
+		const queryClient = new QueryClient();
+		const coalescer = createCoalescer({
+			queryClient,
+			topicKeys: TOPIC_KEYS,
+			isVisible: () => true,
+			random: () => 0,
+			timers: { setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout: (h) => clearTimeout(h) },
+		});
+		return { queryClient, hint: (t: Topic) => coalescer.hint({ t }) };
+	}
+
+	/** Lets pending promises and zero-delay timers run. */
+	const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+	it("reads once at once, then again only when a billing hint arrives, and flips to active", async () => {
 		resolveNewOrgSetup
-			.mockResolvedValueOnce(serverSays("sub_poll", true, "processing"))
-			.mockResolvedValueOnce(serverSays("sub_poll", true, "active"));
+			.mockResolvedValueOnce(serverSays("sub_follow", true, "processing"))
+			.mockResolvedValueOnce(serverSays("sub_follow", true, "active"));
 		const onReport = vi.fn();
+		const { queryClient, hint } = stream();
 
-		const stop = pollSettlingPlanState(ids, "processing", onReport, { intervalMs: 3_000, timeoutMs: 60_000 });
-		await vi.advanceTimersByTimeAsync(3_000);
+		const stop = followSettlingPlanState(ids, "processing", onReport, { queryClient });
+		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		await settle();
+		// Nothing moved, so nothing is asked: there is no timer behind the wait.
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 		expect(onReport).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(3_000);
-		expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null });
-		await vi.advanceTimersByTimeAsync(30_000);
+
+		hint("billing");
+		await vi.waitFor(() => expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null }));
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
+
+		// Settled: a later hint asks nothing.
+		hint("billing");
+		await settle();
 		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
 		stop();
 	});
 
-	it("gives up after the bound and keeps the last true state", async () => {
-		vi.useFakeTimers();
-		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_poll", true, "processing"));
-		const onReport = vi.fn();
+	it("a hint on another topic is not a reason to read", async () => {
+		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_follow", true, "processing"));
+		const { queryClient, hint } = stream();
 
-		pollSettlingPlanState(ids, "processing", onReport, { intervalMs: 3_000, timeoutMs: 60_000 });
-		await vi.advanceTimersByTimeAsync(120_000);
-		const asked = resolveNewOrgSetup.mock.calls.length;
-		expect(asked).toBeLessThanOrEqual(20);
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(asked);
-		expect(onReport).not.toHaveBeenCalled();
+		const stop = followSettlingPlanState(ids, "processing", vi.fn(), { queryClient });
+		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		hint("jobs");
+		hint("usage");
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+		stop();
 	});
 
-	it("a failed read is skipped, and the next one is still made", async () => {
-		vi.useFakeTimers();
+	it("a failed read is skipped, and the next hint still reads", async () => {
 		resolveNewOrgSetup
 			.mockRejectedValueOnce(new Error("Failed to fetch"))
-			.mockResolvedValueOnce(serverSays("sub_poll", true, "active"));
+			.mockResolvedValueOnce(serverSays("sub_follow", true, "active"));
 		const onReport = vi.fn();
+		const { queryClient, hint } = stream();
 
-		pollSettlingPlanState(ids, "unconfirmed", onReport, { intervalMs: 3_000, timeoutMs: 60_000 });
-		await vi.advanceTimersByTimeAsync(6_000);
-		expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null });
+		followSettlingPlanState(ids, "unconfirmed", onReport, { queryClient });
+		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		hint("billing");
+		await vi.waitFor(() => expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null }));
 	});
 
-	it("a state that is not settling is never polled", async () => {
-		vi.useFakeTimers();
-		pollSettlingPlanState(ids, "action_needed", vi.fn());
-		await vi.advanceTimersByTimeAsync(120_000);
+	it("stops at its bound, and a hint after it reads nothing", async () => {
+		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_follow", true, "processing"));
+		const { queryClient, hint } = stream();
+
+		followSettlingPlanState(ids, "processing", vi.fn(), { queryClient, timeoutMs: 30 });
+		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		await new Promise<void>((resolve) => setTimeout(resolve, 60));
+		hint("billing");
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+	});
+
+	it("stopped by the sheet, it reads nothing more", async () => {
+		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_follow", true, "processing"));
+		const { queryClient, hint } = stream();
+
+		const stop = followSettlingPlanState(ids, "processing", vi.fn(), { queryClient });
+		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		stop();
+		hint("billing");
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+	});
+
+	it("a state that is not settling is never followed", async () => {
+		const { queryClient, hint } = stream();
+		followSettlingPlanState(ids, "action_needed", vi.fn(), { queryClient });
+		hint("billing");
+		await settle();
 		expect(resolveNewOrgSetup).not.toHaveBeenCalled();
 	});
 });
