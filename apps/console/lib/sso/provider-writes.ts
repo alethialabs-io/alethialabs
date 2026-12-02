@@ -175,7 +175,13 @@ async function writeContext(actor: Actor): Promise<SsoWriteContext> {
 		discoverOidc: discoverOidcProvider,
 		reservedProviderIds: [...reserved],
 		storeVerificationValue: async (value) => {
-			await ctx.internalAdapter.createVerificationValue(value);
+			// better-auth 1.7.29 types this as `Verification | null`: null means a
+			// `verification.create.before` hook kept the value from being stored. The port's contract
+			// is "stored, or rejected", so a token nothing stored must never be handed out as valid.
+			const stored = await ctx.internalAdapter.createVerificationValue(value);
+			if (stored === null) {
+				throw new Error(`The verification value ${value.identifier} was not stored.`);
+			}
 		},
 	};
 }

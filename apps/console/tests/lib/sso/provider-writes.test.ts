@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
 	rows,
 	emit: vi.fn(),
 	record: vi.fn(),
-	createVerificationValue: vi.fn(async () => ({})),
+	createVerificationValue: vi.fn(async (): Promise<object | null> => ({})),
 	discoverOidcProvider: vi.fn(async (_issuer: string): Promise<SsoOidcDiscovery> => ({ ok: false, message: "not under test" })),
 	};
 });
@@ -173,6 +173,12 @@ describe("registering", () => {
 		const expiresAt = new Date();
 		await write?.storeVerificationValue({ identifier: "_x", value: "v", expiresAt });
 		expect(h.createVerificationValue).toHaveBeenCalledWith({ identifier: "_x", value: "v", expiresAt });
+		// A hook that blocks the store resolves null (better-auth 1.7.29): the port rejects rather
+		// than letting a token nothing stored be handed out.
+		h.createVerificationValue.mockResolvedValueOnce(null);
+		await expect(write?.storeVerificationValue({ identifier: "_y", value: "w", expiresAt })).rejects.toThrow(
+			"The verification value _y was not stored.",
+		);
 		expect(h.emit).toHaveBeenCalledWith(
 			ORG,
 			"authz.sso.edit",
