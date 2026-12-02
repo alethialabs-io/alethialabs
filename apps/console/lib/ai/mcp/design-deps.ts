@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The default dependencies of the MCP design tools (lib/ai/mcp/design.ts): the server actions the
-// canvas and the CLI design route write through, and the revision and key reads of
-// lib/ai/mcp/design-store.ts.
+// canvas and the CLI design route write through, the revision and key reads of
+// lib/ai/mcp/design-store.ts, and the change-PR request the CLI's `changes open-pr` route makes.
 
 import "server-only";
 import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { z } from "zod";
 import { authorize } from "@/lib/authz/guard";
+import { changeRefusalText } from "@/lib/git/change-pr/refusal-message";
+import { requestChangePullRequest } from "@/lib/git/change-pr/request";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
@@ -46,6 +49,16 @@ export const defaultDesignDeps: DesignDeps = {
 			}
 			throw err;
 		}
+	},
+	openChangePullRequest: async (_actor, projectId, origin) => {
+		// The writer reads the project by id; anything else is a project this caller cannot name.
+		if (!z.string().uuid().safeParse(projectId).success) {
+			const text = changeRefusalText("not_found");
+			return { ok: false, reason: "not_found", kinds: [], message: text.message, hint: text.hint };
+		}
+		// The board's verb: `edit` on the project, held to the token's ceiling (scopes and projects).
+		const actor = await authorize("edit", { type: "project", id: projectId });
+		return requestChangePullRequest(actor, projectId, origin);
 	},
 	createProject: async ({ design, keyHash }) => {
 		const created = await tryCreateProject(design, { idempotencyKey: keyHash });

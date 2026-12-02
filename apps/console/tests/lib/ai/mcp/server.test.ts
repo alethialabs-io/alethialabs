@@ -108,9 +108,9 @@ function tool(name: string): Registered {
 const WRITES = ["apply_design_patch", "create_project", "scan_repo", "plan", "request_apply", "request_destroy", "cancel_job"];
 
 describe("buildMcpServer — what is listed", () => {
-	it("lists all 19 declared tools, in declaration order, to a token with every scope", () => {
+	it("lists all 20 declared tools, in declaration order, to a token with every scope", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
-		expect(names).toHaveLength(19);
+		expect(names).toHaveLength(20);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
