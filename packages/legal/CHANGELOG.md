@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [563f543]
+  - @repo/plan-catalog@1.0.2
+
 ## 0.7.1
 
 ### Patch Changes
