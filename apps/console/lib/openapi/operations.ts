@@ -42,7 +42,9 @@ import {
 	cliPromotionResponse,
 	cliPromotionsResponse,
 	cliChangePullRequestResponse,
+	cliProjectManagementResponse,
 	cliProjectSwitchesResponse,
+	cliSyncRetryResponse,
 	cliProtectionResponse,
 	cliStagedChangesResponse,
 	jobWire,
@@ -60,6 +62,7 @@ import {
 	requestApprovalBody,
 	scanChartBody,
 	updateComponentBody,
+	updateProjectManagementBody,
 	updateProjectSettingsBody,
 } from "@/lib/validations/cli-request-bodies";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
@@ -636,6 +639,40 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "edit", resource: "project" },
 		body: updateProjectSettingsBody,
 		responses: [ok(cliProjectSwitchesResponse, "The switches as stored."), badRequest, notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/projects/{id}/settings/management",
+		operationId: "getProjectManagement",
+		tag: "Projects",
+		summary: "Get where the project's design lives",
+		description:
+			"`ui` (the console is the design's truth) or `git` (a file in a repository is), the repository, branch and path, a switch to git still waiting on its pull request or its first sync, and a git-managed project's last sync.",
+		permission: { action: "view", resource: "project" },
+		responses: [ok(cliProjectManagementResponse, "The project's management mode."), notFound, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/settings/management",
+		operationId: "updateProjectManagement",
+		tag: "Projects",
+		summary: "Switch the project between console and git management",
+		description:
+			"`switch_to_git` records the repository, branch and path and opens a pull request adding the design file; the project switches only after that pull request merges and its first sync plans no change. `cancel_switch` closes that pull request if it is open and clears the target. `switch_to_ui` needs `confirm: true` and an organization owner.",
+		permission: { action: "edit", resource: "project" },
+		body: updateProjectManagementBody,
+		responses: [ok(cliProjectManagementResponse, "The management mode after the change."), badRequest, forbidden, notFound, conflict, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/sync/retry",
+		operationId: "retryProjectSync",
+		tag: "Projects",
+		summary: "Retry the project's last failed sync",
+		description:
+			"Queues the sync of the project's last merge again, as attempt N+1 of the same merge commit. While an attempt runs, answers with it instead. Refused with 409 when nothing failed.",
+		permission: { action: "edit", resource: "project" },
+		responses: [ok(cliSyncRetryResponse, "The sync job of the retried merge."), notFound, conflict, serverError],
 	},
 	{
 		method: "get",

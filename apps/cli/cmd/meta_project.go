@@ -89,6 +89,19 @@ var metaProject = []cmdmeta.Meta{
 			{Cmd: "alethia project update boutique --rescan-on-push", Note: "Re-scan a source repository after each push"},
 			{Cmd: "alethia project update boutique --rescan-on-push=false", Note: "Turn re-scan on push off again"},
 			{Cmd: "alethia project update --project boutique --rescan-on-push --dry-run --output json", Note: "Print the request, without changing anything"},
+			{Cmd: "alethia project update boutique --manage-in git --repo acme/boutique", Note: "Manage the design from alethia.yaml on main: opens the pull request that adds it"},
+			{Cmd: "alethia project update boutique --cancel-switch", Note: "Cancel a switch to git that is still waiting"},
+			{Cmd: "alethia project update boutique --manage-in ui --yes", Note: "Manage the design in the console again (an organization owner)"},
+		},
+	},
+	// Not idempotent: once a retried attempt has failed, the next run queues another. While one runs,
+	// a second run returns it instead of queueing.
+	{
+		Path: "alethia project retry-sync", Mutates: true, LongRunning: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia project retry-sync boutique", Note: "Run the last failed sync again"},
+			{Cmd: "alethia project retry-sync --project boutique --wait --timeout 10m --output json", Note: "From a script: wait for the sync job, and read it as JSON"},
+			{Cmd: "alethia project retry-sync boutique --dry-run", Note: "Print the request, without queueing anything"},
 		},
 	},
 	{

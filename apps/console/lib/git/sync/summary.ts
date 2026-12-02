@@ -42,6 +42,22 @@ export const SYNC_FAILURES = [
 export type SyncFailure = (typeof SYNC_FAILURES)[number];
 
 /**
+ * Why the first sync of a ui → git switch (#8485) did not flip the project to git. Closed; each is
+ * stated in fixed words, and the project stays UI-managed in every case.
+ *
+ *   - `plans_change`    — the merged file plans a change against the project: the switch flips only
+ *                         on a file that matches what Alethia holds (spec §4.3, the export round trip).
+ *   - `design_failed`   — the merged file could not be read or planned.
+ *   - `design_refused`  — the merged file plans with problems.
+ *   - `new_environment` — the merged file declares an environment the project does not have.
+ *   - `no_actor`        — the installation's installer can no longer edit this project.
+ */
+export const SWITCH_REFUSALS = ["plans_change", "design_failed", "design_refused", "new_environment", "no_actor"] as const;
+
+/** One of {@link SWITCH_REFUSALS}. */
+export type SwitchRefusal = (typeof SWITCH_REFUSALS)[number];
+
+/**
  * Where one synced environment's deploy stands.
  *
  *   - `deploying`         — the merge was its approval; a DEPLOY of the reviewed plan is queued.
@@ -94,6 +110,8 @@ const syncCheckInput = z.discriminatedUnion("outcome", [
 	z.object({ outcome: z.literal("superseded") }).strict(),
 	z.object({ outcome: z.literal("failed"), reason: z.enum(SYNC_FAILURES) }).strict(),
 	z.object({ outcome: z.literal("synced"), environments: z.array(environmentLine) }).strict(),
+	z.object({ outcome: z.literal("switched") }).strict(),
+	z.object({ outcome: z.literal("switch_refused"), reason: z.enum(SWITCH_REFUSALS) }).strict(),
 ]);
 
 /** What the sync check is asked to say. */
@@ -115,6 +133,16 @@ const FAILURE_TEXT: Record<SyncFailure, string> = {
 	addon_changes: "The merged file enables or changes an add-on, which the sync does not write yet.",
 	write_refused: "A component in the merged file could not be written as declared.",
 	no_actor: "The person who installed the Alethia app can no longer act on this project.",
+};
+
+/** The fixed sentence of each {@link SwitchRefusal}. */
+const SWITCH_REFUSAL_TEXT: Record<SwitchRefusal, string> = {
+	plans_change:
+		"The merged file plans a change against the project, so the project was not switched. It switches only when the file matches the design Alethia holds.",
+	design_failed: "The merged design file could not be read or planned, so the project was not switched.",
+	design_refused: "The merged design file has problems, so the project was not switched.",
+	new_environment: "The merged file declares an environment the project does not have, so the project was not switched.",
+	no_actor: "The person who installed the Alethia app can no longer edit this project, so it was not switched.",
 };
 
 /** The fixed words of each merge-approval blocker. */
@@ -182,6 +210,18 @@ export function renderSyncCheck(input: SyncCheckInput): SyncCheckOutput {
 			return { conclusion: "neutral", title: "Superseded by a later merge", summary: "A later merge was synced first; this one was not applied." };
 		case "failed":
 			return { conclusion: "failure", title: "The merged design was not synced", summary: `${FAILURE_TEXT[parsed.reason]} The project was not changed.` };
+		case "switched":
+			return {
+				conclusion: "success",
+				title: "Managed in git from this commit",
+				summary: "The merged file matches the project, so the project is now managed from it. Change the design with a pull request.",
+			};
+		case "switch_refused":
+			return {
+				conclusion: "neutral",
+				title: "Not switched to git",
+				summary: `${SWITCH_REFUSAL_TEXT[parsed.reason]} It is still managed in the console.`,
+			};
 		case "synced": {
 			const lines = parsed.environments.map((e) => {
 				const blockers = e.blockers && e.blockers.length > 0 ? ` (${e.blockers.map((b) => BLOCKER_TEXT[b]).join("; ")})` : "";
