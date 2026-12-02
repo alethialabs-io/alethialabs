@@ -94,6 +94,13 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 							return { pullRequestPlan: false };
 						})
 				: { pullRequestPlan: false };
+		// A DEPLOY that reported PROCESSING has a GitHub Deployment `in_progress`; no runner will now
+		// report its end, so it is settled here (GIT-G12). Never throws; loaded on demand like the loop.
+		if (j.job_type === "DEPLOY") {
+			await import("@/lib/git/deployments/record")
+				.then((m) => m.settleGitHubDeploymentById(j.job_id, "FAILED"))
+				.catch((err) => rlog.error("settle github deployment error", { err, job_id: j.job_id }));
+		}
 		const ctx = loop.pullRequestPlan ? null : envFailContextFor(j.job_type);
 		if (ctx && j.environment_id) {
 			await transitionEnv(db, j.environment_id, ctx, j.job_id, {

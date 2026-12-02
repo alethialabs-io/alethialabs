@@ -11,7 +11,9 @@
 //
 // It does not matter which road queued the DEPLOY — the merge as its approval, or a console approval
 // after the sync (GIT-G6) — the record hangs off the job's status, reported once per transition by the
-// job-status route. That route is the one call site.
+// job-status route. A DEPLOY can also end where no runner reports: failed by the stale-job sweep, or
+// cancelled while no runner held it. Those two call settleGitHubDeploymentById, which moves the
+// Deployment the job already has and creates none.
 //
 // WHICH COMMIT. In a git-managed project the sync is the only writer of the component tables
 // (lib/management-mode/gate.ts), so the design an apply deploys is the design at `last_synced_sha`, read
@@ -25,7 +27,9 @@
 //
 // NEVER THROWS, never blocks the callback: GitHub being down costs the record, not the apply.
 
-import type { Job } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { getServiceDb } from "@/lib/db";
+import { type Job, jobs } from "@/lib/db/schema";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { log } from "@/lib/observability/log";
@@ -101,7 +105,7 @@ export async function recordGitHubDeployment(
 	deps: DeploymentRecordDeps = defaultDeploymentRecordDeps,
 ): Promise<DeploymentRecordOutcome> {
 	try {
-		return await record(job, status, deps);
+		return await record(job, status, deps, true);
 	} catch (err) {
 		log.warn("[git-deployments] recording a deployment failed", { err, jobId: job.id });
 		return { kind: "unavailable" };
@@ -113,6 +117,7 @@ async function record(
 	job: DeploymentJobFields,
 	status: DeployJobStatus,
 	deps: DeploymentRecordDeps,
+	createIfMissing: boolean,
 ): Promise<DeploymentRecordOutcome> {
 	if (job.job_type !== "DEPLOY" || !job.project_id || !job.environment_id || !job.org_id) return { kind: "ignored" };
 	const target = await deps.loadTarget(job.org_id, job.project_id, job.environment_id);
@@ -129,6 +134,7 @@ async function record(
 		return { kind: "failed", step: "find" };
 	}
 	let deploymentId = found.value;
+	if (deploymentId === null && !createIfMissing) return { kind: "ignored" };
 	const created = deploymentId === null;
 	if (deploymentId === null) {
 		const made = await host.createDeployment({
@@ -157,4 +163,51 @@ async function record(
 		return { kind: "failed", step: "status" };
 	}
 	return { kind: "recorded", deploymentId, state, created };
+}
+
+// ── a DEPLOY that ended off the status route ────────────────────────────────────────────────
+
+/** Reads the fields the record needs of job `jobId`, or null when there is no such job. Service role. */
+async function deploymentJobById(jobId: string): Promise<DeploymentJobFields | null> {
+	const [row] = await getServiceDb()
+		.select({
+			id: jobs.id,
+			job_type: jobs.job_type,
+			project_id: jobs.project_id,
+			environment_id: jobs.environment_id,
+			org_id: jobs.org_id,
+		})
+		.from(jobs)
+		.where(eq(jobs.id, jobId))
+		.limit(1);
+	return row ?? null;
+}
+
+/** The collaborators of {@link settleGitHubDeploymentById}, replaceable in tests. */
+export interface DeploymentSettleDeps extends DeploymentRecordDeps {
+	jobById: (jobId: string) => Promise<DeploymentJobFields | null>;
+}
+
+const defaultSettleDeps: DeploymentSettleDeps = { ...defaultDeploymentRecordDeps, jobById: deploymentJobById };
+
+/**
+ * Settles the GitHub Deployment of DEPLOY job `jobId`, which ended `status` WITHOUT reaching the
+ * job-status route: failed by the stale-job sweep (lib/jobs/recovery.ts), or cancelled while no runner
+ * held it (lib/jobs/cancel.ts). Only a Deployment the job already has is moved — one reported
+ * `in_progress` before its runner died or before it was re-queued. A job that never reported
+ * PROCESSING never started an apply, so nothing is created for it. Never throws.
+ */
+export async function settleGitHubDeploymentById(
+	jobId: string,
+	status: "FAILED" | "CANCELLED",
+	deps: DeploymentSettleDeps = defaultSettleDeps,
+): Promise<DeploymentRecordOutcome> {
+	try {
+		const job = await deps.jobById(jobId);
+		if (!job) return { kind: "ignored" };
+		return await record(job, status, deps, false);
+	} catch (err) {
+		log.warn("[git-deployments] settling a deployment off the status route failed", { err, jobId });
+		return { kind: "unavailable" };
+	}
 }

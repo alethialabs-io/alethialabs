@@ -102,5 +102,12 @@ export async function cancelJobAs(
 			.then((m) => m.settleLoopJobById(jobId, "CANCELLED"))
 			.catch(() => {});
 	}
+	// A DEPLOY re-queued after its runner died may hold a GitHub Deployment `in_progress`; no runner
+	// will report this cancel, so it is settled here (GIT-G12). Never fails the cancel.
+	if (job.job_type === "DEPLOY") {
+		await import("@/lib/git/deployments/record")
+			.then((m) => m.settleGitHubDeploymentById(jobId, "CANCELLED"))
+			.catch(() => {});
+	}
 	return { kind: "cancelled", signalled: false };
 }
