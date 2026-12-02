@@ -1,0 +1,7 @@
+{
+	"job_id": "string",
+	"created": false,
+	"merge_sha": "string",
+	"pull_request_number": 0,
+	"attempt": 0
+}
