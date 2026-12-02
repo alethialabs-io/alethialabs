@@ -74,6 +74,11 @@ const planCommentInput = z
 	.object({
 		head_sha: z.string().regex(/^[0-9a-f]{40}$/),
 		environments: z.array(environmentRow).max(10_000),
+		/**
+		 * Set when the pull request is no longer planned at all: `not_git_managed` — the project was
+		 * switched back to the console (git → ui, #8501). The environments are then not rendered.
+		 */
+		status: z.enum(["not_git_managed"]).optional(),
 	})
 	.strict();
 
@@ -161,9 +166,15 @@ function totalDelta(rows: readonly PlanCommentRow[]): { amount: number; currency
 export function renderPlanComment(input: unknown): string {
 	const parsed = planCommentInput.safeParse(input);
 	if (!parsed.success) throw new PlanCommentRefusedError(parsed.error.issues[0]?.path.join(".") ?? "");
-	const { head_sha: headSha, environments } = parsed.data;
+	const { head_sha: headSha, environments, status } = parsed.data;
 	const commit = `\`${headSha.slice(0, SHA_PREFIX_LENGTH)}\``;
 	const parts: string[] = ["### Alethia plan"];
+	if (status === "not_git_managed") {
+		parts.push(
+			`Commit ${commit}: this project is no longer managed in git, so this pull request is no longer planned. Its design is now edited in the Alethia console; the design file stays in the repository and is not read.`,
+		);
+		return parts.join("\n\n");
+	}
 	if (environments.length === 0) {
 		parts.push(`Commit ${commit}: no existing environment is planned by this change.`);
 	} else {
