@@ -357,6 +357,7 @@ describe("ConnectorsPage — ~/connectors?search=…", () => {
 				platformConfigured: {},
 				offeredClouds: [],
 				keylessReadiness: { ready: true },
+				githubAppInstallRequest: null,
 			}),
 		);
 		await settleWithoutTime();
