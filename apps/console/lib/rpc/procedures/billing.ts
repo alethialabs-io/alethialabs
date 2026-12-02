@@ -4,12 +4,13 @@
 import "server-only";
 
 import type { Money } from "@repo/format";
-import { planMeta } from "@repo/plan-catalog";
+import { planMeta, type SupportedCurrency } from "@repo/plan-catalog";
 import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
+import { currencyFromRequest } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
@@ -655,14 +656,27 @@ async function readLiveAiPrices(): Promise<LiveAiPriceMap> {
 
 // ── Is Pro on sale ────────────────────────────────────────────────────────────────────────────────
 
+/** The upgrade sheet's opening read: whether Pro is on sale, and the currency this request is priced in. */
+export interface SalesOpenView {
+	open: boolean;
+	/**
+	 * The currency a subscription minted from this request defaults to (`currencyFromRequest`, the
+	 * request's geo). The sheet prices its plan summary in it until the payer is declared — an EU
+	 * consumer is then shown EUR, the currency `pinnedSaleCurrency` will charge — and until the
+	 * intent says what it was actually minted in.
+	 */
+	currency: SupportedCurrency;
+}
+
 /**
  * Whether Pro is on sale anywhere — the upgrade sheet's first question (#6132, F030). The answer is
  * the same for every org (the market is a property of the product, not the tenant); it is a read
  * procedure so the sheet asks it over GET like every other read, signed-in only because the route
- * handler resolved the actor before this runs.
+ * handler resolved the actor before this runs. It also carries the request's default currency, so the
+ * sheet's price never starts in a currency the buyer will not be charged in.
  */
-function readSalesOpen(): { open: boolean } {
-	return { open: paidSalesOpen() };
+async function readSalesOpen(): Promise<SalesOpenView> {
+	return { open: paidSalesOpen(), currency: await currencyFromRequest() };
 }
 
 /** The Enterprise screens' read (#8255): where the org stands, and who the contact-sales form is from. */
