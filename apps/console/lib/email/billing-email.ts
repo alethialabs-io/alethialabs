@@ -543,7 +543,6 @@ export async function sendOrderConfirmationEmail(order: {
 	renewsAutomatically: boolean;
 	termsVersion: string;
 	withdrawalPeriodEndsAt: Date | null;
-	immediatePerformance: boolean;
 }): Promise<void> {
 	if (!order.billingEmail) return;
 	const config = getEmailConfig();
@@ -565,7 +564,6 @@ export async function sendOrderConfirmationEmail(order: {
 				order.capacity === "consumer" && order.withdrawalPeriodEndsAt
 					? fmtDate(Math.floor(order.withdrawalPeriodEndsAt.getTime() / 1000))
 					: undefined,
-			immediatePerformance: order.immediatePerformance,
 		}),
 		devLog: `order confirmation ${order.productLabel} for ${order.organizationId}`,
 	});
