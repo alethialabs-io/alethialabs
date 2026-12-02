@@ -7,11 +7,20 @@ import type { ReactNode } from "react";
 import { Mark } from "./mark";
 import { colors, fonts } from "./theme";
 
+/** The languages an email can be written in: `en` everywhere, `bg` for a Bulgarian consumer. */
+export type EmailLanguage = "en" | "bg";
+
 /** One link in the footer row. */
 interface FootLink {
 	label: string;
 	href: string;
 }
+
+/** The footer row's link labels, per language. Navigation words, not legal text. */
+const FOOT_LABELS = {
+	en: { docs: "Documentation", console: "Console", github: "GitHub", status: "Status" },
+	bg: { docs: "Документация", console: "Конзола", github: "GitHub", status: "Статус" },
+} as const satisfies Record<EmailLanguage, Record<"docs" | "console" | "github" | "status", string>>;
 
 /**
  * The footer's resource links. The Status link is the configured status page (`NEXT_PUBLIC_STATUS_URL`,
@@ -19,13 +28,14 @@ interface FootLink {
  * hard-code status.alethialabs.io, which had no DNS record, and a self-hoster's mail has no business
  * pointing at our status page at all.
  */
-function footLinks(statusUrl: string | null | undefined): FootLink[] {
+function footLinks(statusUrl: string | null | undefined, lang: EmailLanguage = "en"): FootLink[] {
+	const labels = FOOT_LABELS[lang];
 	const links: FootLink[] = [
-		{ label: "Documentation", href: "https://alethialabs.io/docs" },
-		{ label: "Console", href: "https://alethialabs.io" },
-		{ label: "GitHub", href: "https://github.com/alethialabs-io" },
+		{ label: labels.docs, href: "https://alethialabs.io/docs" },
+		{ label: labels.console, href: "https://alethialabs.io" },
+		{ label: labels.github, href: "https://github.com/alethialabs-io" },
 	];
-	if (statusUrl) links.push({ label: "Status", href: statusUrl });
+	if (statusUrl) links.push({ label: labels.status, href: statusUrl });
 	return links;
 }
 
@@ -34,10 +44,16 @@ interface EmailFooterProps {
 	legal: ReactNode;
 	/** The status page to link; defaults to `NEXT_PUBLIC_STATUS_URL`. Empty or unset hides the link. */
 	statusUrl?: string | null;
+	/** The language of the footer's link labels; English unless the email is Bulgarian. */
+	lang?: EmailLanguage;
 }
 
 /** Shared email footer — mark, resource links, legal line, copyright. */
-export function EmailFooter({ legal, statusUrl = env("NEXT_PUBLIC_STATUS_URL") }: EmailFooterProps) {
+export function EmailFooter({
+	legal,
+	statusUrl = env("NEXT_PUBLIC_STATUS_URL"),
+	lang = "en",
+}: EmailFooterProps) {
 	return (
 		<Section
 			className="a-border"
@@ -78,7 +94,7 @@ export function EmailFooter({ legal, statusUrl = env("NEXT_PUBLIC_STATUS_URL") }
 			</Section>
 
 			<Section style={{ marginBottom: "18px" }}>
-				{footLinks(statusUrl).map((link) => (
+				{footLinks(statusUrl, lang).map((link) => (
 					<Link
 						key={link.label}
 						href={link.href}

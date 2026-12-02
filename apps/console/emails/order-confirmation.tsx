@@ -6,7 +6,7 @@ import { EmailLayout } from "@repo/email/components/layout";
 import { text } from "@repo/email/components/theme";
 import { type ConsumerLocale, WITHDRAWAL_PERIOD_DAYS } from "@repo/legal/commerce";
 import type { ReactNode } from "react";
-import { BillingLegal, Callout, SummaryTable } from "./billing-shared";
+import { BillingLegal, Callout, emailLanguage, SummaryTable } from "./billing-shared";
 
 export interface OrderConfirmationEmailProps {
 	orgName: string;
@@ -27,6 +27,8 @@ export interface OrderConfirmationEmailProps {
 	billingUrl?: string;
 	/** The model withdrawal form (CRD Annex I(B); ЗЗП Приложение № 6) on the Consumer rights page. */
 	withdrawalFormUrl?: string;
+	/** The Refund Policy the Terms' refunds paragraph links, in the email's language (`#bg` for Bulgarian). */
+	refundPolicyUrl?: string;
 	/**
 	 * The language of the whole email: `bg-BG` for a consumer whose billing country is BG
 	 * (`consumerLocaleFor` in `@repo/legal/commerce`, the rule the checkout uses), `en` otherwise.
@@ -55,6 +57,7 @@ export function subject(locale: ConsumerLocale = "en"): string {
  *   · terms §13 = packages/legal/src/pages/terms.tsx, section `#bg`, "13. Приложимо право, спорове и
  *     потребители".
  *   · terms §5 = the same file, `#bg`, "Подновяване и прекратяване".
+ *   · terms §5 refunds = the same file, `#bg`, "Възстановяване на суми".
  *   · consumer-rights = packages/legal/src/pages/consumer-rights.tsx, section `#bg`.
  */
 export const BG_LEGAL_SENTENCES = {
@@ -89,6 +92,32 @@ export const BG_LEGAL_SENTENCES = {
 	/** terms §5, "Подновяване и прекратяване". */
 	cancelEffect:
 		"Прекратяването спира следващото подновяване, а достъпът продължава до края на вече платения период.",
+	/** terms §5, "Възстановяване на суми" (its first sentence); the link is the Refund Policy. */
+	refunds: {
+		before: "Възстановяването на суми се урежда от нашата",
+		link: "Политика за възстановяване на суми",
+		after:
+			": първото плащане по абонамент и годишното подновяване се възстановяват изцяло, ако поискате в срок от 14 дни; месечното подновяване не се възстановява, но можете да прекратите абонамента, така че той да приключи в края на периода; неизползван пакет кредити за AI се възстановява, ако поискате в срок от 14 дни от покупката; таксите за използване и за превишение не се възстановяват, освен при грешка в таксуването; а грешка в таксуването винаги се възстановява.",
+	},
+} as const;
+
+/**
+ * The English legal sentences this email takes from the sealed English Terms
+ * (packages/legal/src/pages/terms.tsx, before `#bg`), verbatim and held there by the same test.
+ * The rest of the English email is the text #8519 shipped.
+ */
+export const EN_LEGAL_SENTENCES = {
+	/**
+	 * terms §5, "Refunds" (its first sentence); the link is the Refund Policy. It replaced "There is no
+	 * refund for the unused part.", which contradicted it: a first payment and an annual renewal ARE
+	 * refundable within 14 days (#8542).
+	 */
+	refunds: {
+		before: "Refunds follow our",
+		link: "Refund Policy",
+		after:
+			": a first subscription payment and an annual renewal are refunded in full if you ask within 14 days; a monthly renewal is not refunded, but you can cancel it so that it ends at the end of the period; an unused AI credit pack is refunded if you ask within 14 days of buying it; usage and overage charges are not refunded, except for a billing error; and a billing error is always refunded.",
+	},
 } as const;
 
 /** The links a withdrawal/cancellation paragraph points at. */
@@ -96,6 +125,7 @@ interface CopyLinks {
 	consumerRightsUrl: string;
 	withdrawalFormUrl: string;
 	billingUrl: string;
+	refundPolicyUrl: string;
 }
 
 /** Every word the email shows, in one language. */
@@ -119,6 +149,14 @@ interface OrderConfirmationCopy {
 	cancelling: (links: CopyLinks) => ReactNode;
 }
 
+/**
+ * Whether a date label already ends its sentence. A Bulgarian date from `@repo/format` ends in the
+ * abbreviation „г.“ (`16.12.2026 г.`), and a second full stop after it would read as a typo.
+ */
+function endsWithFullStop(label: string): boolean {
+	return label.endsWith(".");
+}
+
 /** `{before} <Link>{link}</Link>{after}` — a sentence split around its link. */
 function linked(parts: { before: string; link: string; after: string }, href: string): ReactNode {
 	return (
@@ -130,10 +168,10 @@ function linked(parts: { before: string; link: string; after: string }, href: st
 }
 
 /**
- * The email's words per language. English is the text #8519 shipped, unchanged. In Bulgarian the
- * functional words (labels, eyebrow, heading, subject, the intro) are translated here; every legal
- * sentence is {@link BG_LEGAL_SENTENCES}. The English "There is no refund for the unused part." has no
- * Bulgarian counterpart in the sealed texts, so the Bulgarian cancellation paragraph omits it.
+ * The email's words per language. English is the text #8519 shipped, except that its refund sentence
+ * is now the Terms' own ({@link EN_LEGAL_SENTENCES}). In Bulgarian the functional words (labels,
+ * eyebrow, heading, subject, the intro) are translated here; every legal sentence is
+ * {@link BG_LEGAL_SENTENCES}.
  */
 export const COPY: Readonly<Record<ConsumerLocale, OrderConfirmationCopy>> = {
 	en: {
@@ -170,8 +208,8 @@ export const COPY: Readonly<Record<ConsumerLocale, OrderConfirmationCopy>> = {
 		cancelling: (links) => (
 			<>
 				Cancelling stops the next renewal and your access continues to the end of the period you
-				have already paid for. There is no refund for the unused part. Manage it at{" "}
-				{links.billingUrl}.
+				have already paid for. Manage it at {links.billingUrl}.{" "}
+				{linked(EN_LEGAL_SENTENCES.refunds, links.refundPolicyUrl)}
 			</>
 		),
 	},
@@ -197,7 +235,8 @@ export const COPY: Readonly<Record<ConsumerLocale, OrderConfirmationCopy>> = {
 		withdrawalLabel: `Право на отказ в срок от ${WITHDRAWAL_PERIOD_DAYS} дни`,
 		withdrawal: (endsLabel, links) => (
 			<>
-				{BG_LEGAL_SENTENCES.right} Срок за отказ: до <strong>{endsLabel}</strong>.{" "}
+				{BG_LEGAL_SENTENCES.right} Срок за отказ: до <strong>{endsLabel}</strong>
+				{endsWithFullStop(endsLabel) ? "" : "."}{" "}
 				{BG_LEGAL_SENTENCES.immediateStart} {BG_LEGAL_SENTENCES.proportional}{" "}
 				{BG_LEGAL_SENTENCES.toldBefore}{" "}
 				{linked(BG_LEGAL_SENTENCES.howToWithdraw, links.withdrawalFormUrl)}{" "}
@@ -207,7 +246,8 @@ export const COPY: Readonly<Record<ConsumerLocale, OrderConfirmationCopy>> = {
 		cancellingLabel: "Прекратяване",
 		cancelling: (links) => (
 			<>
-				{linked(BG_LEGAL_SENTENCES.cancelAnyTime, links.billingUrl)} {BG_LEGAL_SENTENCES.cancelEffect}
+				{linked(BG_LEGAL_SENTENCES.cancelAnyTime, links.billingUrl)} {BG_LEGAL_SENTENCES.cancelEffect}{" "}
+				{linked(BG_LEGAL_SENTENCES.refunds, links.refundPolicyUrl)}
 			</>
 		),
 	},
@@ -229,8 +269,11 @@ export const COPY: Readonly<Record<ConsumerLocale, OrderConfirmationCopy>> = {
  * withdrawal right, and telling a business it has one would be a promise we then could not keep
  * consistently.
  *
- * LANGUAGE. A consumer whose billing country is BG gets the whole email in Bulgarian (ЗЗП: contract
- * information in Bulgarian); everyone else gets English. The words live in {@link COPY}.
+ * LANGUAGE. A consumer whose billing country is BG gets the email in Bulgarian (ЗЗП: contract
+ * information in Bulgarian), including the document `lang`, the dates and the footer's links;
+ * everyone else gets English. The words live in {@link COPY}. One footer sentence stays English —
+ * why the recipient gets a billing email — because no sealed text has a Bulgarian version of it
+ * (`BillingLegal`).
  */
 export function OrderConfirmationEmail({
 	orgName,
@@ -244,13 +287,18 @@ export function OrderConfirmationEmail({
 	consumerRightsUrl = "https://alethialabs.io/consumer-rights",
 	billingUrl = "https://alethialabs.io/dashboard/settings/billing",
 	withdrawalFormUrl = "https://alethialabs.io/consumer-rights#withdrawal-form",
+	refundPolicyUrl = "https://alethialabs.io/refunds",
 	locale = "en",
 }: OrderConfirmationEmailProps) {
 	const copy = COPY[locale];
-	const links = { consumerRightsUrl, withdrawalFormUrl, billingUrl };
+	const links = { consumerRightsUrl, withdrawalFormUrl, billingUrl, refundPolicyUrl };
 	const isConsumer = capacity === "consumer";
 	return (
-		<EmailLayout preview={copy.preview(productLabel, totalLabel)} legal={<BillingLegal />}>
+		<EmailLayout
+			preview={copy.preview(productLabel, totalLabel)}
+			legal={<BillingLegal locale={locale} />}
+			lang={emailLanguage(locale)}
+		>
 			<Text className="a-text-3" style={text.eyebrow}>
 				{copy.eyebrow}
 			</Text>
