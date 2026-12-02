@@ -48,7 +48,7 @@ function inputs(): DesignFileInputs {
 		component_schema: {},
 		addon_catalog: {},
 		provider_config_keys: {},
-		environments: [{ id: ENV, name: "prod", is_default: true }],
+		environments: [{ id: ENV }],
 		environment_reads: {
 			[ENV]: { components: [], addons: { environment: "prod", addons: [] }, byo_charts: { environment: "prod", charts: [] }, iac_source: null },
 		},
