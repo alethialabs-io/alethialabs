@@ -27,6 +27,7 @@ import {
 	gitAppRegistrations,
 	gitInstallationRepos,
 	gitInstallations,
+	gitInstallRequests,
 	gitPrPlans,
 	gitPullRequests,
 	projectEnvironments,
@@ -39,7 +40,14 @@ const ORG_A = randomUUID();
 const ORG_B = randomUUID();
 const SHA = "a".repeat(40);
 
-const ORG_BOUNDED = ["design_proposals", "git_installations", "git_installation_repos", "git_pull_requests", "git_pr_plans"];
+const ORG_BOUNDED = [
+	"design_proposals",
+	"git_installations",
+	"git_installation_repos",
+	"git_pull_requests",
+	"git_pr_plans",
+	"git_install_requests",
+];
 const SERVICE_ONLY = ["git_app_registrations", "git_webhook_deliveries"];
 
 const rlsRows = z.array(z.object({ name: z.string(), rls: z.boolean() }));
@@ -121,7 +129,7 @@ describeIfDb("git wave schema and row security (GIT-S1)", () => {
 
 	// ── 1. The catalog ─────────────────────────────────────────────────────────────────────────
 
-	it("enables RLS on all seven tables", async () => {
+	it("enables RLS on every table of the wave", async () => {
 		const rows = rlsRows.parse(
 			await getServiceDb().execute(sql`
 				select relname as name, relrowsecurity as rls from pg_class
@@ -201,6 +209,20 @@ describeIfDb("git wave schema and row security (GIT-S1)", () => {
 		await seedInstallation(ORG_A, id);
 		const text = await refusalText(() => seedInstallation(ORG_B, id));
 		expect(text).toMatch(/uq_git_installations_app_installation/);
+	});
+
+	it("holds one pending install request per org and App, and any number of resolved ones", async () => {
+		const db = getServiceDb();
+		const base = { org_id: ORG_B, requested_by: ORG_B, expires_at: new Date(Date.now() + 86_400_000) };
+		const resolved = { resolved_at: new Date(), resolution: "superseded" as const };
+		await db.insert(gitInstallRequests).values({ ...base, ...resolved });
+		await db.insert(gitInstallRequests).values({ ...base, ...resolved });
+		await db.insert(gitInstallRequests).values(base);
+		const text = await refusalText(() => db.insert(gitInstallRequests).values(base));
+		expect(text).toMatch(/uq_git_install_requests_open/);
+		const shape = await refusalText(() => db.insert(gitInstallRequests).values({ ...base, resolved_at: new Date() }));
+		expect(shape).toMatch(/git_install_requests_resolved_shape/);
+		await db.delete(gitInstallRequests).where(eq(gitInstallRequests.org_id, ORG_B));
 	});
 
 	it("holds one open proposal per project, and any number of closed ones", async () => {

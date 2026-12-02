@@ -20,6 +20,7 @@
 // `push` and `check_run`; this unit registers the installation lifecycle (installation-events.ts). An
 // event with no handler is acknowledged and ignored.
 
+import { installationAccountIdOf, resolveInstallRequestsForAccount } from "@/lib/git/github-app/install-requests";
 import type { VerifiedWebhookDelivery } from "@/lib/git/provider/git-provider";
 import {
 	findInstallation,
@@ -61,9 +62,14 @@ export const LIFECYCLE_EVENTS: ReadonlySet<string> = new Set(["installation", "i
 export interface DispatchDeps {
 	findInstallation: typeof findInstallation;
 	findInstallationRepository: typeof findInstallationRepository;
+	resolveInstallRequests?: typeof resolveInstallRequestsForAccount;
 }
 
-const defaultDeps: DispatchDeps = { findInstallation, findInstallationRepository };
+const defaultDeps: DispatchDeps = {
+	findInstallation,
+	findInstallationRepository,
+	resolveInstallRequests: resolveInstallRequestsForAccount,
+};
 
 const handlers = new Map<string, WebhookHandler>();
 
@@ -100,7 +106,16 @@ export async function dispatchDelivery(
 ): Promise<DispatchResult> {
 	if (delivery.installationId === null) return { outcome: "ignored", reason: "no_installation", installation: null };
 	const installation = await deps.findInstallation(registrationId, delivery.installationId);
-	if (!installation) return { outcome: "ignored", reason: "unbound_installation", installation: null };
+	if (!installation) {
+		// An owner approving a member's install REQUEST arrives as `installation.created` for an
+		// installation nobody has bound yet. It ends the "Waiting for an owner" state of the requests
+		// for that account (#8484) and binds nothing: binding stays with the install callback.
+		const accountId = delivery.event === "installation" && delivery.action === "created"
+			? installationAccountIdOf(delivery.payload)
+			: null;
+		if (accountId !== null) await deps.resolveInstallRequests?.(registrationId, accountId);
+		return { outcome: "ignored", reason: "unbound_installation", installation: null };
+	}
 
 	const lifecycle = LIFECYCLE_EVENTS.has(delivery.event);
 	if (!lifecycle && installation.status !== "active") {

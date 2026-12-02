@@ -785,6 +785,23 @@ export const gitInstallationStatus = pgEnum("git_installation_status", [
 	"removed",
 ]);
 
+/**
+ * How a stored GitHub App install REQUEST stopped being pending (`git_install_requests`, #8484). A
+ * request still waiting has none.
+ *
+ *   - `installed`  — this org bound an installation of the App through the install callback.
+ *   - `approved`   — an owner installed the App on the requested account (an `installation.created`
+ *                    webhook for that account); the binding still goes through the install callback.
+ *   - `withdrawn`  — GitHub no longer lists the request as pending: cancelled or denied there.
+ *   - `superseded` — a later request from the same org replaced it.
+ */
+export const gitInstallRequestResolution = pgEnum("git_install_request_resolution", [
+	"installed",
+	"approved",
+	"withdrawn",
+	"superseded",
+]);
+
 /** A pull request's state on the host. `merged` is a closed pull request whose head was merged. */
 export const gitPullRequestState = pgEnum("git_pull_request_state", ["open", "closed", "merged"]);
 
@@ -825,6 +842,7 @@ export const gitWebhookOutcome = pgEnum("git_webhook_outcome", [
 export type ProjectManagementMode = (typeof projectManagementMode.enumValues)[number];
 export type DesignProposalStatus = (typeof designProposalStatus.enumValues)[number];
 export type GitInstallationStatus = (typeof gitInstallationStatus.enumValues)[number];
+export type GitInstallRequestResolution = (typeof gitInstallRequestResolution.enumValues)[number];
 export type GitPullRequestKind = (typeof gitPullRequestKind.enumValues)[number];
 export type GitPrPlanStatus = (typeof gitPrPlanStatus.enumValues)[number];
 export type GitWebhookOutcome = (typeof gitWebhookOutcome.enumValues)[number];
