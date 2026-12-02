@@ -693,4 +693,60 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		const winner = (await row(org))?.stripeSubscriptionId;
 		expect(refused[0]).toEqual({ applied: false, before: { subscriptionId: winner, status: "active", currentPeriodEnd: null } });
 	});
+
+	it("two concurrent FIRST writes for one org from two different customers: one inserts, the other is refused against its row", async () => {
+		const org = await freshOrg();
+		/** Each subscription's own customer. */
+		const customerOf = new Map([
+			[subId("a"), `cus_${org.slice(0, 8)}_a`],
+			[subId("b"), `cus_${org.slice(0, 8)}_b`],
+		]);
+		/** One first write of subscription `id` under its own customer, as `active`, with no row yet. */
+		const first = (id: string) =>
+			writeSubscriptionToBilling({
+				organizationId: org,
+				plan: "pro",
+				status: "active",
+				stripeCustomerId: customerOf.get(id) ?? "",
+				stripeSubscriptionId: id,
+				seats: 1,
+				currentPeriodEnd: null,
+				eventAt: null,
+			});
+		const reports = await Promise.all([...customerOf.keys()].map(first));
+		const inserted = reports.filter((w) => w.before === null);
+		const refused = reports.filter((w) => w.before !== null);
+		expect(inserted).toEqual([{ applied: true, before: null }]);
+		expect(refused).toHaveLength(1);
+		const winner = await row(org);
+		expect(refused[0]).toEqual({
+			applied: false,
+			before: { subscriptionId: winner?.stripeSubscriptionId, status: "active", currentPeriodEnd: null },
+		});
+		// The refused write left the winner's customer on the row, not its own.
+		expect(winner?.stripeCustomerId).toBe(customerOf.get(winner?.stripeSubscriptionId ?? ""));
+	});
+
+	it("two concurrent FIRST writes of ONE subscription (the trial action's sync and its created webhook): one inserts, the other reports that row and never throws", async () => {
+		const org = await freshOrg();
+		const id = subId("trial");
+		/** One first write of the same subscription and customer, as `trialing`, with no row yet. */
+		const first = () =>
+			writeSubscriptionToBilling({
+				organizationId: org,
+				plan: "pro",
+				status: "trialing",
+				stripeCustomerId: `cus_${org.slice(0, 8)}`,
+				stripeSubscriptionId: id,
+				seats: 1,
+				currentPeriodEnd: null,
+				eventAt: null,
+			});
+		const reports = await Promise.all([first(), first()]);
+		expect(reports.filter((w) => w.before === null)).toEqual([{ applied: true, before: null }]);
+		const second = reports.filter((w) => w.before !== null);
+		expect(second).toHaveLength(1);
+		expect(second[0]?.before).toEqual({ subscriptionId: id, status: "trialing", currentPeriodEnd: null });
+		expect((await row(org))?.stripeSubscriptionId).toBe(id);
+	});
 });

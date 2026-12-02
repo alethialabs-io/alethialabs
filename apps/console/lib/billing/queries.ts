@@ -326,10 +326,23 @@ export async function applySubscriptionToBilling(
  * `FOR UPDATE`, then the same guarded statement runs, so no other write lands between the read and the
  * decision. `RETURNING` alone cannot say this, because it gives only the new values.
  *
- * When the org has no row, the read locks nothing, so a concurrent first write could insert one between
- * the read and the upsert. The insert therefore runs as `ON CONFLICT DO NOTHING` first: when it inserts,
- * nothing was replaced; when it conflicts, the racer's row is read `FOR UPDATE` (it is committed by then)
- * and the guarded upsert decides against it.
+ * Writes for one org run ONE AT A TIME (#8504). When the org has no row, `FOR UPDATE` locks nothing, so
+ * two first writes both read "no row" and both insert. `ON CONFLICT (organization_id) DO NOTHING` does
+ * not make that safe on its own: it absorbs a conflict on `organization_id` only, and the row has other
+ * unique columns (`stripe_customer_id`, `stripe_subscription_id`). Two first writes for one Stripe
+ * customer — the trial action's own sync and the `customer.subscription.created` webhook for the same
+ * subscription, or two subscriptions of one customer — could reach the customer index first, and the
+ * loser then failed with a unique violation (23505) instead of deciding against the winner's row. So
+ * the transaction first takes `pg_advisory_xact_lock` on `billing-plan-slot:<org>`, which only this
+ * function takes. The second write waits for the first to commit, reads its row `FOR UPDATE`, and the
+ * guarded upsert decides against it — under either commit order. The `ON CONFLICT DO NOTHING` insert
+ * stays as a second line of defence for a writer that does not take the lock.
+ *
+ * Lock order: this advisory lock, then the org's `organization_billing` row. Nothing takes the row
+ * first and then this lock, and the key is distinct from every other billing advisory key
+ * (`purchase:<key>` in purchase-lock.ts, `trial-ceiling:<key>`, `<provider>:<eventId>` in
+ * webhook-events.ts, `billing:turnover`), so it cannot form a cycle with them. A webhook delivery holds
+ * its per-event lock on a lock-pool connection while it waits here; it waits on nothing else.
  */
 export async function writeSubscriptionToBilling(
 	input: SubscriptionBillingWrite,
@@ -363,6 +376,10 @@ export async function writeSubscriptionToBilling(
 				.for("update");
 			return row ?? null;
 		};
+		// Serialize every write to this org's plan slot, before the row lock (see the lock order above).
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${`billing-plan-slot:${input.organizationId}`}, 0))`,
+		);
 		let before = await lockSlot();
 		if (input.status === "canceled") {
 			// An ended subscription touches only the row that names it — never inserts, never lands on a
