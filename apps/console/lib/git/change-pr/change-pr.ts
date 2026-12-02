@@ -42,13 +42,22 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
-import { gitInstallationRepos, gitInstallations, jobs, projectChanges, projects } from "@/lib/db/schema";
+import { gitInstallationRepos, gitInstallations, gitPullRequests, jobs, projectChanges, projects } from "@/lib/db/schema";
 import { type ChangeHost, githubChangeHost } from "@/lib/git/change-conflict/branch";
 import { conflictRowsDigest } from "@/lib/git/change-conflict/identity";
 import type { FetchLike } from "@/lib/git/github-app/api";
 import { mintPullRequestLoopToken } from "@/lib/git/github-app/app-client";
 import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import { insertDesignFileJob } from "@/lib/git/pr-loop/design-file-job";
+import {
+	agentBodyMarker,
+	agentTrailer,
+	describeAttribution,
+	type PullRequestAttribution,
+	type PullRequestOpenedVia,
+	parseRequestedVia,
+	type RequestedVia,
+} from "@/lib/git/pr-loop/opened-via";
 import { upsertPullRequest } from "@/lib/git/pr-loop/store";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { type DesignFileInputs, packDesignFileSnapshot, readDesignFileInputs } from "@/lib/jobs/design-file-snapshot";
@@ -90,12 +99,13 @@ interface Attempt {
  * Which surface asked for a change pull request, when it was not the console's board: the CLI
  * (`alethia changes open-pr`), or an MCP client, named by its OAuth client id. Absent means the board.
  */
-export type OpenedVia = "cli" | `mcp:${string}`;
+export type OpenedVia = RequestedVia;
 
 /**
- * Who asked, beyond the actor. A SEAM for agent labelling (#8482): the start carries it, and logs it,
- * but does not yet record it on the job or the pull request. When #8482 lands, the marker is written
- * from here, so the CLI and MCP callers need no change.
+ * Who asked, beyond the actor (#8482). The start records it on the render job (`jobs.requested_via`);
+ * the render's end copies it onto the pull request row as `opened_via`, with the actor as the person it
+ * acted for, and marks a CLI or MCP commit and body (lib/git/pr-loop/opened-via.ts). Display only —
+ * never an authorization input: the actor's `edit` permission is what the caller checked.
  */
 export interface ChangeOrigin {
 	openedVia?: OpenedVia;
@@ -185,7 +195,13 @@ export interface ChangeStartDeps {
 	readInputs: (actor: Actor, projectId: string) => Promise<DesignFileInputs | null>;
 	pack: (inputs: DesignFileInputs) => Promise<Record<string, unknown>>;
 	latestAttempt: (actor: Actor, projectId: string, stem: string) => Promise<Attempt | null>;
-	insertJob: (actor: Actor, projectId: string, snapshot: Record<string, unknown>, key: string) => Promise<{ jobId: string; created: boolean }>;
+	insertJob: (
+		actor: Actor,
+		projectId: string,
+		snapshot: Record<string, unknown>,
+		key: string,
+		requestedVia?: RequestedVia | null,
+	) => Promise<{ jobId: string; created: boolean }>;
 	readOpenChange: (actor: Actor, projectId: string) => Promise<ChangeHistory>;
 }
 
@@ -245,9 +261,6 @@ export async function startChangePullRequest(
 	kind: ChangeKind = "change",
 	origin: ChangeOrigin = {},
 ): Promise<ChangeStart> {
-	if (origin.openedVia !== undefined) {
-		log.info("[change-pr] start requested", { projectId, kind, openedVia: origin.openedVia });
-	}
 	const target = await deps.readStartTarget(actor, projectId);
 	if (typeof target === "string") return { ok: false, reason: target };
 	const rows = await deps.readStagedRows(actor, projectId);
@@ -273,7 +286,8 @@ export async function startChangePullRequest(
 	}
 	const snapshot = await deps.pack(overlaid.inputs);
 	const key = latest ? changeJobKey(projectId, target.lastSyncedSha, digest, now, kind) : stem;
-	const job = await deps.insertJob(actor, projectId, snapshot, key);
+	// A re-scan is the loop's, not a person's surface: only a change carries the requester's surface.
+	const job = await deps.insertJob(actor, projectId, snapshot, key, kind === "change" ? (origin.openedVia ?? null) : null);
 	return { ok: true, jobId: job.jobId, branch, created: job.created };
 }
 
@@ -388,6 +402,18 @@ export interface ChangeEndDeps {
 	recordOutcome: (jobId: string, outcome: ChangeOutcome) => Promise<void>;
 	/** The project's open change pull request, not counting render `excludeJobId`. */
 	readOpenChange: (projectId: string, excludeJobId: string) => Promise<ChangeHistory>;
+	/** The surface that asked for render `jobId` (`jobs.requested_via`); left out, the board. */
+	readRequestedVia?: (jobId: string) => Promise<RequestedVia | null>;
+}
+
+/** The surface recorded on render job `jobId`, or null for the board. Service role. */
+async function readRequestedVia(jobId: string): Promise<RequestedVia | null> {
+	const [row] = await getServiceDb()
+		.select({ requestedVia: jobs.requested_via })
+		.from(jobs)
+		.where(eq(jobs.id, jobId))
+		.limit(1);
+	return parseRequestedVia(row?.requestedVia);
 }
 
 const defaultEndDeps: ChangeEndDeps = {
@@ -397,6 +423,7 @@ const defaultEndDeps: ChangeEndDeps = {
 	upsertPullRequest,
 	recordOutcome,
 	readOpenChange: (projectId, excludeJobId) => readOpenChange(projectId, null, excludeJobId),
+	readRequestedVia,
 };
 
 /** The parts of `before` that `after` no longer matches. A path recorded before G9b is not compared. */
@@ -413,6 +440,32 @@ interface ChangeJobFields {
 	job_type: string;
 	idempotency_key: string | null;
 	execution_metadata: unknown;
+	/** The person who asked for the render: whom the pull request is recorded as opened for. */
+	user_id?: string | null;
+}
+
+/**
+ * How a change render's pull request is recorded as opened (#8482): a re-scan is `rescan` and acted
+ * for nobody; a change is the surface that asked (`board` when none was recorded), for the person who
+ * asked. Display only — never an authorization input.
+ */
+export function changeOrigin(
+	kind: ChangeKind,
+	requestedVia: RequestedVia | null,
+	userId: string | null,
+): { openedVia: PullRequestOpenedVia; openedForUserId: string | null } {
+	if (kind === "rescan") return { openedVia: "rescan", openedForUserId: null };
+	return { openedVia: requestedVia ?? "board", openedForUserId: userId };
+}
+
+/** `text` with the agent marker for `via` appended, as a git trailer block; unchanged for the board. */
+function withTrailer(text: string, via: RequestedVia | null): string {
+	return via ? `${text}\n\n${agentTrailer(via)}` : text;
+}
+
+/** `body` with the hidden agent marker for `via` appended; unchanged for the board. */
+function withBodyMarker(body: string, via: RequestedVia | null): string {
+	return via ? `${body}\n\n${agentBodyMarker(via)}` : body;
 }
 
 /** The pull request body: what the file is and what merging it does, nothing from the repository. */
@@ -541,13 +594,16 @@ async function openChange(
 			return refused("github_unavailable");
 		}
 	}
+	// The CLI or MCP client that asked marks the commit and the body (#8482). Only a change carries one.
+	const requestedVia = kind === "change" && deps.readRequestedVia ? await deps.readRequestedVia(jobId) : null;
 	const opened = await host.openChangeRequest({
 		repo: target.repo,
 		baseBranch: target.branch,
 		headBranch: branch,
 		title: kind === "rescan" ? `Re-scan ${target.projectName}: update ${target.path}` : `Change ${target.projectName}: update ${target.path}`,
-		body: kind === "rescan" ? rescanBody(target, baseSha) : changeBody(target, baseSha),
-		commitMessage: kind === "rescan" ? `chore(alethia): re-scan ${target.path}` : `chore(alethia): update ${target.path}`,
+		body: kind === "rescan" ? rescanBody(target, baseSha) : withBodyMarker(changeBody(target, baseSha), requestedVia),
+		commitMessage:
+			kind === "rescan" ? `chore(alethia): re-scan ${target.path}` : withTrailer(`chore(alethia): update ${target.path}`, requestedVia),
 		files: [{ path: target.path, content: rendered.data.file, expectedBlobSha: syncedBlob }],
 	});
 	if (!opened.ok) {
@@ -569,6 +625,7 @@ async function openChange(
 		mergedByLogin: null,
 		mergeCommitSha: null,
 		mergedAt: null,
+		origin: changeOrigin(kind, requestedVia, job.user_id ?? null),
 	});
 	return {
 		status: "opened",
@@ -584,11 +641,31 @@ async function openChange(
 
 // ── reading where it stands ─────────────────────────────────────────────────────────────────
 
-/** Where a project's latest change pull request stands, for the board (GIT-G7b). */
+/**
+ * Where a project's latest change pull request stands, for the board (GIT-G7b). An opened one carries
+ * `openedBy` (#8482): how it was opened and for whom, or null when the loop has no row for it yet.
+ * Display only — never an authorization input.
+ */
 export type ChangePullRequestState =
 	| { phase: "none" }
 	| { phase: "rendering"; jobId: string }
-	| ({ phase: "done"; jobId: string } & ChangeOutcome);
+	| ({ phase: "done"; jobId: string; openedBy?: PullRequestAttribution | null } & ChangeOutcome);
+
+/** The attribution of pull request `number` of repository row `repoRowId`, read as `actor`, or null. */
+async function readAttribution(actor: Actor, repoRowId: string, number: number): Promise<PullRequestAttribution | null> {
+	const [row] = await withActorScope(actor, (tx) =>
+		tx
+			.select({
+				openedVia: gitPullRequests.opened_via,
+				openedForUserId: gitPullRequests.opened_for_user_id,
+				agentHint: gitPullRequests.agent_hint,
+			})
+			.from(gitPullRequests)
+			.where(and(eq(gitPullRequests.repo_id, repoRowId), eq(gitPullRequests.number, number)))
+			.limit(1),
+	);
+	return row ? describeAttribution(row) : null;
+}
 
 /**
  * Where the latest change pull request of `projectId` stands, read as `actor`: none asked for, its
@@ -613,6 +690,10 @@ export async function readChangePullRequestState(actor: Actor, projectId: string
 	);
 	if (!row) return { phase: "none" };
 	const outcome = readChangeOutcome(row.executionMetadata);
+	if (outcome?.status === "opened" && outcome.target) {
+		const openedBy = await readAttribution(actor, outcome.target.repo_row_id, outcome.number);
+		return { phase: "done", jobId: row.id, ...outcome, openedBy };
+	}
 	if (outcome) return { phase: "done", jobId: row.id, ...outcome };
 	if (row.status === "FAILED" || row.status === "CANCELLED") {
 		return { phase: "done", jobId: row.id, ...refused("render_failed") };
