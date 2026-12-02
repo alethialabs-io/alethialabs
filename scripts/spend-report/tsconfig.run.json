@@ -1,0 +1,13 @@
+// The tsconfig `pnpm start` runs under (`tsx --tsconfig tsconfig.run.json`), not the one tsc reads.
+//
+// tsx applies a tsconfig's compilerOptions ONLY to the files its `include` matches. @repo/email's
+// layout (../../packages/email/src) is outside tsconfig.json's `include`, so tsx compiled it with
+// esbuild's default CLASSIC JSX transform — `React.createElement` with no `React` in scope — and
+// every send failed with "React is not defined" (red on every scheduled run from 2026-11-16, #8468).
+// vitest and tsc both apply the automatic runtime everywhere, which is why neither saw it.
+//
+// tests/start-script.test.ts runs the exact `start` command, so a regression here goes red in CI.
+{
+	"extends": "./tsconfig.json",
+	"include": ["src", "../../packages/email/src"]
+}

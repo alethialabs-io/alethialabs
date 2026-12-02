@@ -4,7 +4,7 @@
   "private": true,
   "description": "The weekly cloud-spend email (.github/workflows/spend-report.yml). See README.md.",
   "scripts": {
-    "start": "tsx src/main.ts",
+    "start": "tsx --tsconfig tsconfig.run.json src/main.ts",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run"

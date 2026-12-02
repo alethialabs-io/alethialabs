@@ -80,8 +80,13 @@ jobs:
             # they are read positionally downstream — deriving them from two separate queries would
             # let them fall out of step and silently attribute one run's job state to another's
             # conclusion.
-            runs="$(gh run list --workflow="$wf" --limit 5 --json databaseId,conclusion,event \
-                     -q '[.[] | select(.conclusion != null)]' 2>/dev/null || echo '[]')"
+            # The newest 5 runs that DID something (#8468). A run that concluded `skipped` skipped
+            # every job, so it says nothing to either question asked below — and release-gate skips
+            # the whole workflow on every unlabelled dev PR, so its newest 5 runs were routinely all
+            # skipped and its correct declaration read as `misdeclared`. 100 is one page of the API,
+            # deep enough to reach the promotions behind a busy queue.
+            runs="$(gh run list --workflow="$wf" --limit 100 --json databaseId,conclusion,event \
+                     -q '[.[] | select(.conclusion != null and .conclusion != "skipped")] | .[:5]' 2>/dev/null || echo '[]')"
             [ -z "$runs" ] && runs='[]'
             c="$(printf '%s' "$runs" | jq -c '[.[].conclusion]')"
             ev="$(printf '%s' "$runs" | jq -c '[.[].event]')"
