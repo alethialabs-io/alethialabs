@@ -64,8 +64,9 @@ export async function cancelProjectModeSwitch(raw: z.input<typeof projectInput>)
 }
 
 /**
- * Switches a git-managed project back to the console. Needs `edit` on the project, an org owner (the
- * PDP), and `confirm: true`.
+ * Switches a git-managed project back to the console. Needs `edit` on the project,
+ * `project:leave_git_mode` on it (owner-only by default; asked inside lib/management-mode/switch.ts),
+ * and `confirm: true`.
  */
 export async function switchProjectToUi(raw: z.input<typeof switchToUiInput>): Promise<ActionResult<ManagementState>> {
 	return defineAction({
