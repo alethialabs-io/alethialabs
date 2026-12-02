@@ -266,6 +266,8 @@ func runProjectUpdateCmd(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to update project: %w", err)
 		}
 		return nil
+	case opRescan:
+		// Below: the re-scan switch, the command's original change.
 	}
 	value, _ := cmd.Flags().GetBool("rescan-on-push")
 	on, asked, err := resolveRescanOnPush(cmd.Flags().Changed("rescan-on-push"), value, askRescanOnPush)
