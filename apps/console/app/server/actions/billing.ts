@@ -93,6 +93,7 @@ import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from
 import { startLocalTrial } from "@/lib/billing/trial/local";
 import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 import { providerForOrg } from "@/lib/billing/provider/select";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
@@ -3858,7 +3859,7 @@ export async function attachTaxIdToCustomer(input: {
 		value: input.value,
 		country: customer.address?.country ?? null,
 		vatIdStatus: null,
-		vatRegistered: LEGAL_ENTITY.vatRegistered,
+		vatRegistered: sellerVatRegistered(),
 	});
 	if (!verdict.ok) throw new Error(verdict.message);
 
@@ -4460,7 +4461,7 @@ export async function saveTaxId(
 		value,
 		country: billing.billingCountry ?? null,
 		vatIdStatus: billing.vatIdStatus ?? null,
-		vatRegistered: LEGAL_ENTITY.vatRegistered,
+		vatRegistered: sellerVatRegistered(),
 	});
 	if (!verdict.ok) throw new Error(verdict.message);
 
