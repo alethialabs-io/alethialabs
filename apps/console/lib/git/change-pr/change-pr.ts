@@ -53,7 +53,14 @@ import { upsertPullRequest } from "@/lib/git/pr-loop/store";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { type DesignFileInputs, packDesignFileSnapshot, readDesignFileInputs } from "@/lib/jobs/design-file-snapshot";
 import { log } from "@/lib/observability/log";
-import { changeBranch, changeJobKey, changeJobKeyProjectPrefix, changeJobKeyStem, parseChangeJobKey } from "./keys";
+import {
+	type ChangeKind,
+	changeBranch,
+	changeJobKey,
+	changeJobKeyProjectPrefix,
+	changeJobKeyStem,
+	parseChangeJobKeyOfAnyKind,
+} from "./keys";
 import { type ChangeHistory, type OpenChange, type OpenChangeTarget, readOpenChange } from "./open-change";
 import {
 	type ChangeOutcome,
@@ -167,7 +174,7 @@ export interface ChangeStartDeps {
 	readOpenChange: (actor: Actor, projectId: string) => Promise<ChangeHistory>;
 }
 
-const defaultStartDeps: ChangeStartDeps = {
+export const defaultStartDeps: ChangeStartDeps = {
 	readStartTarget,
 	readStagedRows,
 	readInputs: readDesignFileInputs,
@@ -208,23 +215,30 @@ function needsNewAttempt(attempt: Attempt): boolean {
  * authorized for `edit`): renders the stored design with every staged row laid over it, in a
  * DESIGN_FILE job whose end commits the file and opens or updates the pull request. The same staged
  * state on the same synced commit is rendered once; asking again answers with that job.
+ *
+ * `kind` `rescan` (GIT-G12, lib/git/rescan/**) renders the rows `deps.readStagedRows` answers — a
+ * re-scan's proposal, not the person's staged edits — under its own keys and branch. The open change
+ * pull request's conflict state (G9b) belongs to the person's edits, so it does not stop a re-scan.
  */
 export async function startChangePullRequest(
 	actor: Actor,
 	projectId: string,
 	now: number = Date.now(),
 	deps: ChangeStartDeps = defaultStartDeps,
+	kind: ChangeKind = "change",
 ): Promise<ChangeStart> {
 	const target = await deps.readStartTarget(actor, projectId);
 	if (typeof target === "string") return { ok: false, reason: target };
 	const rows = await deps.readStagedRows(actor, projectId);
 	if (rows.length === 0) return { ok: false, reason: "nothing_staged" };
-	const blocked = openChangeBlock((await deps.readOpenChange(actor, projectId)).open, rows);
-	if (blocked) return { ok: false, reason: blocked.reason, kinds: blocked.kinds };
+	if (kind === "change") {
+		const blocked = openChangeBlock((await deps.readOpenChange(actor, projectId)).open, rows);
+		if (blocked) return { ok: false, reason: blocked.reason, kinds: blocked.kinds };
+	}
 
-	const branch = changeBranch(projectId, target.lastSyncedSha);
+	const branch = changeBranch(projectId, target.lastSyncedSha, kind);
 	const digest = stagedDigest(target.lastSyncedSha, rows);
-	const stem = changeJobKeyStem(projectId, target.lastSyncedSha, digest);
+	const stem = changeJobKeyStem(projectId, target.lastSyncedSha, digest, kind);
 	const latest = await deps.latestAttempt(actor, projectId, stem);
 	if (latest && !needsNewAttempt(latest)) return { ok: true, jobId: latest.jobId, branch, created: false };
 
@@ -237,7 +251,7 @@ export async function startChangePullRequest(
 			: { ok: false, reason: overlaid.reason };
 	}
 	const snapshot = await deps.pack(overlaid.inputs);
-	const key = latest ? changeJobKey(projectId, target.lastSyncedSha, digest, now) : stem;
+	const key = latest ? changeJobKey(projectId, target.lastSyncedSha, digest, now, kind) : stem;
 	const job = await deps.insertJob(actor, projectId, snapshot, key);
 	return { ok: true, jobId: job.jobId, branch, created: job.created };
 }
@@ -391,6 +405,39 @@ function changeBody(target: ChangeTarget, baseSha: string): string {
 	].join("\n");
 }
 
+/** A re-scan pull request's body: what the file is, what merging it does, nothing from the repository. */
+function rescanBody(target: ChangeTarget, baseSha: string): string {
+	return [
+		`This pull request changes \`${target.path}\` with what Alethia found when it scanned the source repository of ${target.projectName} again after a push.`,
+		"",
+		`The file is the design Alethia holds, synced from ${baseSha.slice(0, 12)}, with the components the new scan needs added to it. A component the design already has is not changed. The Alethia plan check on this pull request shows what they change.`,
+		"",
+		"The next push that changes what the scan finds updates this pull request. When it merges, the sync that follows records the new design.",
+	].join("\n");
+}
+
+/**
+ * Moves the project's re-scan branch onto the design branch's head before a re-scan commits, so an
+ * earlier re-scan's commits never stack under the new file. Only once that head holds exactly the file
+ * the render started from (`syncedBlob`). A branch that does not exist yet is created by the commit.
+ * Null when the commit may go ahead; the refusal otherwise.
+ */
+async function moveRescanBranch(
+	host: ChangeHost,
+	target: ChangeTarget,
+	projectId: string,
+	syncedBlob: string | null,
+): Promise<ChangeOutcome | null> {
+	const head = await host.readFile({ repo: target.repo, path: target.path, ref: target.branch });
+	if (!head.ok) return refused("github_unavailable");
+	if ((head.value?.blobSha ?? null) !== syncedBlob) return refused("base_moved");
+	const reset = await host.resetBranch({ repo: target.repo, branch: changeBranch(projectId, "", "rescan"), toBranch: target.branch });
+	// `not_found` / `conflict` is a branch GitHub does not have yet: openChangeRequest creates it.
+	if (reset.ok || reset.reason === "not_found" || reset.reason === "conflict") return null;
+	log.warn("[change-pr] moving the re-scan branch onto the design branch failed", { reason: reset.reason, projectId });
+	return refused("github_unavailable");
+}
+
 /**
  * Opens or updates the change pull request after its render job ended, and records the outcome on
  * the job. A job that is not a change render changes nothing and answers null. The file is committed
@@ -404,9 +451,9 @@ export async function advanceAfterChangeRender(
 	deps: ChangeEndDeps = defaultEndDeps,
 ): Promise<ChangeOutcome | null> {
 	if (job.job_type !== "DESIGN_FILE") return null;
-	const key = parseChangeJobKey(job.idempotency_key);
+	const key = parseChangeJobKeyOfAnyKind(job.idempotency_key);
 	if (!key) return null;
-	const outcome = await openChange(jobId, key.projectId, key.baseSha, job, status, deps);
+	const outcome = await openChange(jobId, key.projectId, key.baseSha, job, status, deps, key.kind);
 	await deps.recordOutcome(jobId, outcome);
 	return outcome;
 }
@@ -419,6 +466,7 @@ async function openChange(
 	job: ChangeJobFields,
 	status: "SUCCESS" | "FAILED" | "CANCELLED",
 	deps: ChangeEndDeps,
+	kind: ChangeKind,
 ): Promise<ChangeOutcome> {
 	if (status !== "SUCCESS") return refused("render_failed");
 	const meta = job.execution_metadata;
@@ -445,15 +493,21 @@ async function openChange(
 	if (!synced.ok) return refused("github_unavailable");
 	const syncedBlob = synced.value?.blobSha ?? null;
 
+	if (kind === "rescan") {
+		const moved = await moveRescanBranch(host, target, projectId, syncedBlob);
+		if (moved) return moved;
+	}
+
 	// An open change pull request is carried forward: its branch is the one written, so an edit after a
-	// sync updates the same pull request. One open on another target is never followed (G9b).
-	const prior = (await deps.readOpenChange(projectId, jobId)).open;
+	// sync updates the same pull request. One open on another target is never followed (G9b). A
+	// re-scan writes its own branch, never the person's.
+	const prior = kind === "change" ? (await deps.readOpenChange(projectId, jobId)).open : null;
 	const here = { repoRowId: target.repoRowId, branch: target.branch, path: target.path };
 	if (prior) {
 		const moved = movedTargetParts(prior.target, here);
 		if (moved.length > 0) return refused("target_moved", moved);
 	}
-	const branch = prior?.outcome.branch ?? changeBranch(projectId, baseSha);
+	const branch = prior?.outcome.branch ?? changeBranch(projectId, baseSha, kind);
 	if (prior && prior.baseSha !== baseSha) {
 		// A rebase: the branch was cut from an older design. Move it onto the design branch's head —
 		// only once that head holds exactly the file this render started from — then commit on top.
@@ -470,9 +524,9 @@ async function openChange(
 		repo: target.repo,
 		baseBranch: target.branch,
 		headBranch: branch,
-		title: `Change ${target.projectName}: update ${target.path}`,
-		body: changeBody(target, baseSha),
-		commitMessage: `chore(alethia): update ${target.path}`,
+		title: kind === "rescan" ? `Re-scan ${target.projectName}: update ${target.path}` : `Change ${target.projectName}: update ${target.path}`,
+		body: kind === "rescan" ? rescanBody(target, baseSha) : changeBody(target, baseSha),
+		commitMessage: kind === "rescan" ? `chore(alethia): re-scan ${target.path}` : `chore(alethia): update ${target.path}`,
 		files: [{ path: target.path, content: rendered.data.file, expectedBlobSha: syncedBlob }],
 	});
 	if (!opened.ok) {

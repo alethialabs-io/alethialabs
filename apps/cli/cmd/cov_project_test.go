@@ -404,6 +404,13 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = enc.Encode(map[string]any{"environments": envs})
+	case strings.HasSuffix(p, "/settings"):
+		// `project update`: the switches as stored, echoing what was sent (recordPost has read the body).
+		on := false
+		if last, ok := s.lastPost(); ok {
+			on, _ = last.Body["rescan_on_push"].(bool)
+		}
+		_ = enc.Encode(map[string]any{"project_id": "p1", "rescan_on_push": on})
 	case strings.HasSuffix(p, "/design"):
 		// The mode is read back off the query, so a dry run cannot be mistaken for an apply
 		// in a test the way it must not be in the product: the CLI prints a different thing
@@ -2386,6 +2393,11 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 			"--cloud-account", "prod-account", "--stage", "development",
 			"--placement-mode", "dedicated", "--iac-version", "1.11.4"},
 		asks: true,
+	}},
+	"alethia project update": {{
+		interactive: []string{"project", "update"},
+		scripted:    []string{"project", "update", "web", "--rescan-on-push"},
+		asks:        true,
 	}},
 	"alethia project preview": {{
 		interactive: []string{"project", "preview"},

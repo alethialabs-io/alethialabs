@@ -75,6 +75,7 @@ type apiClient interface {
 	GetProjectDrift(project, env string) (*api.DriftPosture, error)
 	GetEnvironmentCost(project, env string) (*api.EnvironmentCost, error)
 	GetProjectProtection(project string) ([]api.ProtectionRule, error)
+	UpdateProjectSwitches(project string, rescanOnPush bool) (*api.ProjectSwitches, error)
 	GetProjectProbes(project string) ([]api.ProbeState, error)
 	GetProjectAddons(project, env string) (*api.ProjectAddons, error)
 	AttachChart(p api.AttachChartParams) (*api.ByoAttachResult, error)

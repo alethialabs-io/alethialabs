@@ -81,9 +81,10 @@ export interface PullRequestFacts {
 }
 
 /** The kind a pull request is opened as, from its head branch: the loop's own branches, or a person's. */
-function kindForHeadRef(headRef: string): GitPullRequestKind {
+export function kindForHeadRef(headRef: string): GitPullRequestKind {
 	if (headRef.startsWith("alethia/proposal-")) return "proposal";
-	if (headRef.startsWith("alethia/change-")) return "change";
+	// A re-scan pull request (GIT-G12) is a change to the design file like a person's: planned the same way.
+	if (headRef.startsWith("alethia/change-") || headRef.startsWith("alethia/rescan-")) return "change";
 	return "external";
 }
 
