@@ -37,7 +37,7 @@ import { EmailLayout } from "@repo/email/components/layout";
 import { text } from "@repo/email/components/theme";
 import type { ConsumerLocale } from "@repo/legal/commerce";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
-import { BillingLegal, SummaryTable } from "./billing-shared";
+import { BillingLegal, emailLanguage, SummaryTable } from "./billing-shared";
 
 /**
  * The sentences this email takes from the sealed Consumer rights page, verbatim, per language. A test
@@ -183,7 +183,11 @@ export function WithdrawalAcknowledgementEmail({
 	const support = SUPPORT_SENTENCE[locale];
 	const link = CONSUMER_RIGHTS_LINK[locale];
 	return (
-		<EmailLayout preview={wording.heading} legal={<BillingLegal />}>
+		<EmailLayout
+			preview={wording.heading}
+			legal={<BillingLegal locale={locale} />}
+			lang={emailLanguage(locale)}
+		>
 			<Text className="a-text-3" style={text.eyebrow}>
 				{wording.eyebrow}
 			</Text>

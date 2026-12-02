@@ -197,6 +197,12 @@ describe("sending the acknowledgement", () => {
 		const text = (await render(args?.react, { plainText: true })).replace(/\s+/g, " ");
 		expect(text).toContain(WITHDRAWAL_BASIS["bg-BG"].deferred);
 		expect(text).toContain(PAGE_SENTENCES["bg-BG"].refundArranged);
+		// #8542: the instant in Bulgarian, the document's language, and the Bulgarian footer links.
+		expect(text).toMatch(/24\.08\.2026 г\., 12:00/);
+		expect(text).not.toContain("Aug");
+		const html = await render(args?.react);
+		expect(html).toContain('lang="bg"');
+		expect(html).toContain("https://alethialabs.io/terms#bg");
 	});
 
 	it("does not alert the operator when the send went out", async () => {
