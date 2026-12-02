@@ -128,7 +128,7 @@ allow:
     reason: the MCP `cancel_job` tool, not a control a person clicks. It runs as the person under the token's plan scope, and cancelJob applies the same authorization the job page's Cancel does
   - mutation: cancelJobAs
     surface: apps/console/lib/git/pr-loop/leave-git.ts
-    reason: not a control a person clicks. When an org owner switches a project from git back to the console (a confirmed switch, `switchToUi`), the still-QUEUED read-only plan jobs of its open pull requests are cancelled as that owner, through the same PDP check the job page's Cancel takes, so they do not run against a project no longer managed in git (#8501)
+    reason: not a control a person clicks. When someone holding `project:leave_git_mode` (the built-in owner role by default, #8500) switches a project from git back to the console (a confirmed switch, `switchToUi`), the still-QUEUED read-only plan jobs of its open pull requests are cancelled as that person, through the same PDP check the job page's Cancel takes, so they do not run against a project no longer managed in git (#8501)
 
   - mutation: discardChooserOrganization
     surface: apps/console/components/gifts/redeem/redeem-screen.tsx
