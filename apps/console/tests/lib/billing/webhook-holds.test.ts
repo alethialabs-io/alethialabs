@@ -54,6 +54,9 @@ vi.mock("@/lib/email/billing-email", () => ({
 	sendSubscriptionCanceledEmail: vi.fn(),
 	sendTrialEndingEmail: vi.fn(),
 }));
+// The consumer order confirmation's own rules are tests/lib/billing/order-confirmation.test.ts; here it
+// is a spy, so the route cases below can count how often a delivery reached it.
+vi.mock("@/lib/billing/order-confirmation", () => ({ sendOrderConfirmationForInvoice: vi.fn() }));
 vi.mock("@/lib/billing/payment-holds/store", () => ({
 	nudgeHold: vi.fn(),
 	writeHoldState: vi.fn(),
@@ -108,7 +111,8 @@ import { wakePaymentHoldSweeper } from "@/lib/billing/payment-holds/sweeper";
 import { setInvoiceStatus } from "@/lib/billing/invoices";
 import { attemptBackupPayment } from "@/lib/billing/payment-methods";
 import { syncSubscriptionToBilling } from "@/lib/billing/sync";
-import { claimWebhookEvent } from "@/lib/billing/webhook-events";
+import { sendOrderConfirmationForInvoice } from "@/lib/billing/order-confirmation";
+import { claimWebhookEvent, runWebhookEventExactlyOnce } from "@/lib/billing/webhook-events";
 import {
 	handleStripeEvent,
 	liveWebhookHolds,
@@ -545,5 +549,66 @@ describe("the route: signature first, sweeper woken only after the 2xx", () => {
 		expect(res.status).toBe(500);
 		expect(after).not.toHaveBeenCalled();
 		expect(wakePaymentHoldSweeper).not.toHaveBeenCalled();
+	});
+});
+
+describe("the consumer order confirmation rides the receipt's exactly-once delivery", () => {
+	/** Lets the next delivery run the REAL dispatcher, over an empty in-memory hold table (no database). */
+	async function realDispatchOnce(): Promise<void> {
+		const real = await vi.importActual<typeof import("@/lib/billing/webhook-handler")>("@/lib/billing/webhook-handler");
+		vi.mocked(handleStripeEvent).mockImplementationOnce((event) => real.handleStripeEvent(event, { holds: holdTable([]) }));
+	}
+
+	it("the first paid invoice reaches the confirmation once, beside the receipt", async () => {
+		stripeMock.retrieve.mockResolvedValue(sub("active"));
+		stripeMock.constructEventAsync.mockResolvedValueOnce(eventOf("invoice.payment_succeeded", invoice()));
+		await realDispatchOnce();
+		const res = await POST(delivery());
+		expect(res.status).toBe(200);
+		expect(sendReceiptEmail).toHaveBeenCalledTimes(1);
+		expect(sendOrderConfirmationForInvoice).toHaveBeenCalledTimes(1);
+		expect(sendOrderConfirmationForInvoice).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "sub_x" }),
+			expect.objectContaining({ id: "in_1", billing_reason: "subscription_create" }),
+		);
+	});
+
+	it("a redelivery of an already-done event is acknowledged without sending the confirmation again", async () => {
+		stripeMock.retrieve.mockResolvedValue(sub("active"));
+		const event = eventOf("invoice.payment_succeeded", invoice());
+		stripeMock.constructEventAsync.mockResolvedValueOnce(event).mockResolvedValueOnce(event);
+		await realDispatchOnce();
+		expect((await POST(delivery())).status).toBe(200);
+		expect(sendOrderConfirmationForInvoice).toHaveBeenCalledTimes(1);
+		vi.mocked(claimWebhookEvent).mockResolvedValueOnce({ claimed: false, alreadyDone: true });
+		const retry = await POST(delivery());
+		expect(retry.status).toBe(200);
+		expect(await retry.json()).toEqual({ received: true, duplicate: true });
+		expect(sendOrderConfirmationForInvoice).toHaveBeenCalledTimes(1);
+		expect(sendReceiptEmail).toHaveBeenCalledTimes(1);
+	});
+
+	it("a duplicate that arrives while the first is in flight is skipped by the per-event lock, and sends nothing", async () => {
+		stripeMock.retrieve.mockResolvedValue(sub("active"));
+		stripeMock.constructEventAsync.mockResolvedValueOnce(eventOf("invoice.payment_succeeded", invoice()));
+		vi.mocked(runWebhookEventExactlyOnce).mockResolvedValueOnce("skipped_done");
+		const res = await POST(delivery());
+		expect(await res.json()).toEqual({ received: true, duplicate: true });
+		expect(sendOrderConfirmationForInvoice).not.toHaveBeenCalled();
+	});
+
+	it("a break-glass replay (suppressEmails) never sends it", async () => {
+		stripeMock.retrieve.mockResolvedValue(sub("active"));
+		await handleStripeEvent(eventOf("invoice.payment_succeeded", invoice()), {
+			holds: holdTable([]),
+			suppressEmails: true,
+		});
+		expect(sendOrderConfirmationForInvoice).not.toHaveBeenCalled();
+	});
+
+	it("a held invoice paid on an ENDED subscription (being refunded) sends no confirmation", async () => {
+		stripeMock.retrieve.mockResolvedValue(sub("canceled"));
+		await handleStripeEvent(eventOf("invoice.payment_succeeded", invoice()), { holds: holdTable([hold()]) });
+		expect(sendOrderConfirmationForInvoice).not.toHaveBeenCalled();
 	});
 });

@@ -535,6 +535,9 @@ export async function sendOrderConfirmationEmail(order: {
 	billingEmail: string | null;
 	capacity: "consumer" | "organization";
 	productLabel: string;
+	/** The Consumer rights page, and its model withdrawal form, in the consumer's language. */
+	consumerRightsUrl?: string;
+	withdrawalFormUrl?: string;
 	totalMinorUnits: number;
 	currency: string;
 	renewsAutomatically: boolean;
@@ -556,6 +559,8 @@ export async function sendOrderConfirmationEmail(order: {
 			capacity: order.capacity,
 			renewsAutomatically: order.renewsAutomatically,
 			termsVersion: order.termsVersion,
+			consumerRightsUrl: order.consumerRightsUrl,
+			withdrawalFormUrl: order.withdrawalFormUrl,
 			withdrawalEndsLabel:
 				order.capacity === "consumer" && order.withdrawalPeriodEndsAt
 					? fmtDate(Math.floor(order.withdrawalPeriodEndsAt.getTime() / 1000))
