@@ -39,20 +39,14 @@ Removing either is a **deliberate two-step**, never one PR:
 2. Only then a second change that performs the destroy or replacement, after the data on the
    volume has a verified backup somewhere off the box.
 
-## Expected plan (adopting `get` and turning on protection)
+## Expected plan
 
-Against the current state, the next plan for this stack is expected to read:
-
-- `cloudflare_record.admin` — **create** (proxied CNAME `admin` onto the tunnel).
-- `cloudflare_record.get` — **import** (`dns-imports.tf`). The record was created by hand and
-  already exists, so without the import the create fails with "record already exists". If the
-  live record matches the declaration there is no further change for it.
-- `cloudflare_zero_trust_tunnel_cloudflared_config.cp` — **update in-place** (ingress rules for
-  `admin.` and `get.`).
-- `hcloud_server.cp` — **update in-place**: `delete_protection` and `rebuild_protection`
-  `false → true`. This is a protection API call; it does not reboot or rebuild the server.
-- `hcloud_volume.data` — **update in-place**: `delete_protection` `false → true`. No detach, no
-  resize.
+The `get` adoption, the `admin` record and delete protection are applied: on 2026-12-02 a read-only
+plan showed the server, volume, firewall, the apex, `www`, `admin` and `get` records and the tunnel
+config in state with no diff. The next plan after this file's mail change reads **4 to import,
+4 to change, 0 to add, 0 to destroy** — the four Workspace records below, each imported and then
+updated in place only to write back the `content` the importer leaves out of state (same value) and
+`allow_overwrite = false`. Name, type, zone, TTL and record id do not change.
 
 Nothing in this stack should show **destroy** or **replace**; if it does, stop and read why.
 
