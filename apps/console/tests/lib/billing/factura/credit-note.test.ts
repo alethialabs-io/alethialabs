@@ -10,6 +10,7 @@
 // or past the фактура's total.
 
 import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
@@ -168,7 +169,24 @@ function deps(store: CreditNoteStore, pdfStorage = memoryStorage()): CreditNoteD
 	};
 }
 
-describe("credit note golden render", () => {
+// #8535: the golden comparison is an explicit read of the file and a string compare, not
+// `toMatchFileSnapshot`. Under a saturated merge-queue shard that API failed both cases with
+// "The snapshot state for '…credit-note.test.ts' is not found", although each call was awaited
+// inside its own test; a plain read has no snapshot state to lose. A missing golden fails the test,
+// it is never created silently. An intended change to the document: regenerate with
+//   UPDATE_GOLDEN=1 pnpm -F console exec vitest run tests/lib/billing/factura/credit-note.test.ts
+// and review the golden file's diff in the same PR.
+/** Asserts `actual` equals golden/<name> byte for byte; with UPDATE_GOLDEN=1 rewrites the file instead. */
+function expectGolden(actual: string, name: string): void {
+	const file = new URL(`./golden/${name}`, import.meta.url);
+	if (process.env.UPDATE_GOLDEN === "1") {
+		writeFileSync(file, actual);
+		return;
+	}
+	expect(actual).toBe(readFileSync(file, "utf8"));
+}
+
+describe("credit note golden render", { repeats: 30 }, () => {
 	it("prints the full USD credit note exactly as golden/credit-note-usd-full.txt", async () => {
 		const s = buildCreditNoteSnapshot(originalSnapshot("usd"), 5500, {
 			number: "0000000002",
@@ -176,7 +194,7 @@ describe("credit note golden render", () => {
 			chargeableDate: "2027-01-20",
 		});
 		const text = layoutText(facturaLayout(s));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/credit-note-usd-full.txt");
+		expectGolden(`${text}\n`, "credit-note-usd-full.txt");
 		expect(text).toContain("КРЕДИТНО ИЗВЕСТИЕ / Credit note");
 		expect(text).toContain("Към фактура / Corrects invoice: № 0000000001 от 16.01.2027");
 		// A full refund nets the EUR equivalent to exactly zero against the фактура's €50.60.
@@ -190,7 +208,7 @@ describe("credit note golden render", () => {
 			chargeableDate: "2027-01-20",
 		});
 		const text = layoutText(facturaLayout(s));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/credit-note-eur-partial.txt");
+		expectGolden(`${text}\n`, "credit-note-eur-partial.txt");
 		expect(s.totalMinor).toBe(-2000);
 		expect(s.lines).toHaveLength(1);
 		expect(s.eurEquivalent).toBeNull();
