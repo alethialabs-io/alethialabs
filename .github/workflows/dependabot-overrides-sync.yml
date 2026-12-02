@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Keeps a Dependabot PR installable when it bumps an overridden package (#8498).
+#
+# Dependabot rewrites pnpm-lock.yaml's `overrides:` block but never root package.json
+# `pnpm.overrides`, so pnpm refuses every install with ERR_PNPM_LOCKFILE_CONFIG_MISMATCH and every CI
+# job goes red until a person copies the lock's version into package.json (#8476). This job makes
+# that copy, and adds the changeset scripts/release/check-changeset.mjs would demand. The rules —
+# copy only, never choose; refuse and fail on anything else — live in
+# scripts/ci/sync-pnpm-overrides.mjs, whose --self-test runs in ci.yml.
+#
+# ── WHY pull_request_target, AND WHY IT IS SAFE HERE ─────────────────────────────────────────────
+# A Dependabot `pull_request` run gets a read-only token and no secrets, so it cannot push the fix.
+# `pull_request_target` runs in the BASE branch's context with its secrets, which is dangerous only
+# if PR code runs. Here it never does:
+#   · the checkout is the BASE commit (`base.sha`), with no credentials persisted;
+#   · the PR's package.json and pnpm-lock.yaml are fetched through the contents API as DATA;
+#   · nothing is installed and no PR script runs; the only code executed is the base's script;
+#   · the job runs only for a Dependabot-authored PR on a same-repo `dependabot/` branch, pushed by
+#     Dependabot, and the script additionally requires every commit on the PR to be Dependabot's;
+#   · the app token is minted after the checkout, scoped to this repository with `contents: write`
+#     and `pull-requests: read` only.
+# The push goes through the git data API as a fast-forward of the dependabot branch only. An app
+# token (not GITHUB_TOKEN) makes that push start CI, which a GITHUB_TOKEN push would not.
+#
+# Pushing to a Dependabot branch means Dependabot stops rebasing that PR on its own, the same as
+# after the hand repair it replaces; `@dependabot recreate` starts it over and this job runs again.
+
+name: Dependabot overrides sync
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches: [dev]
+
+# Keyed on the PR number: under pull_request_target `github.ref` is the BASE branch, so a ref-keyed
+# group would make every open PR cancel every other (the trap cla.yml documents).
+concurrency:
+  group: dependabot-overrides-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync root pnpm.overrides to the lockfile
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out trusted base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Mint token (GitHub App)
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.TAP_APP_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: alethialabs
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Copy the lockfile's override versions into package.json
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: node scripts/ci/sync-pnpm-overrides.mjs
