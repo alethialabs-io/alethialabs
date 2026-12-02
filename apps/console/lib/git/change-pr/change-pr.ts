@@ -86,6 +86,21 @@ interface Attempt {
 	outcome: ChangeOutcome | null;
 }
 
+/**
+ * Which surface asked for a change pull request, when it was not the console's board: the CLI
+ * (`alethia changes open-pr`), or an MCP client, named by its OAuth client id. Absent means the board.
+ */
+export type OpenedVia = "cli" | `mcp:${string}`;
+
+/**
+ * Who asked, beyond the actor. A SEAM for agent labelling (#8482): the start carries it, and logs it,
+ * but does not yet record it on the job or the pull request. When #8482 lands, the marker is written
+ * from here, so the CLI and MCP callers need no change.
+ */
+export interface ChangeOrigin {
+	openedVia?: OpenedVia;
+}
+
 /** What {@link startChangePullRequest} came to. */
 export type ChangeStart =
 	| { ok: true; jobId: string; branch: string; created: boolean }
@@ -219,6 +234,8 @@ function needsNewAttempt(attempt: Attempt): boolean {
  * `kind` `rescan` (GIT-G12, lib/git/rescan/**) renders the rows `deps.readStagedRows` answers — a
  * re-scan's proposal, not the person's staged edits — under its own keys and branch. The open change
  * pull request's conflict state (G9b) belongs to the person's edits, so it does not stop a re-scan.
+ *
+ * `origin` says which surface asked (the CLI or an MCP client); see {@link ChangeOrigin}.
  */
 export async function startChangePullRequest(
 	actor: Actor,
@@ -226,7 +243,11 @@ export async function startChangePullRequest(
 	now: number = Date.now(),
 	deps: ChangeStartDeps = defaultStartDeps,
 	kind: ChangeKind = "change",
+	origin: ChangeOrigin = {},
 ): Promise<ChangeStart> {
+	if (origin.openedVia !== undefined) {
+		log.info("[change-pr] start requested", { projectId, kind, openedVia: origin.openedVia });
+	}
 	const target = await deps.readStartTarget(actor, projectId);
 	if (typeof target === "string") return { ok: false, reason: target };
 	const rows = await deps.readStagedRows(actor, projectId);

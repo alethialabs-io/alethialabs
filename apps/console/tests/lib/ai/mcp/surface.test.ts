@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 19 tools, 12
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 20 tools, 12
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -61,10 +61,11 @@ import {
 import { buildExternalAgentTools } from "@/lib/ai/tools";
 import { isExternalTool } from "@/lib/ai/tools/registry";
 
-/** The seven tools `?readonly` removes, in listing order. */
+/** The eight tools `?readonly` removes, in listing order. */
 const WRITE_TOOLS: ExternalToolName[] = [
 	"apply_design_patch",
 	"create_project",
+	"open_change_pull_request",
 	"scan_repo",
 	"plan",
 	"request_apply",
@@ -96,7 +97,7 @@ function names(tools: { name: string }[]): string[] {
 
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
-		expect(HANDLED_TOOL_NAMES).toHaveLength(19);
+		expect(HANDLED_TOOL_NAMES).toHaveLength(20);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -120,9 +121,9 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 19 tools: 11 reads, 7 writes and feedback", () => {
+	it("declares 20 tools: 11 reads, 8 writes and feedback", () => {
 		const tools = listExternalTools();
-		expect(tools).toHaveLength(19);
+		expect(tools).toHaveLength(20);
 		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
@@ -150,6 +151,7 @@ describe("external tool contract — the declared tools", () => {
 		expect(scopeOf).toMatchObject({
 			apply_design_patch: "design",
 			create_project: "design",
+			open_change_pull_request: "design",
 			scan_repo: "plan",
 			plan: "plan",
 			cancel_job: "plan",
@@ -179,6 +181,19 @@ describe("external tool contract — the declared tools", () => {
 			.filter((tool) => "idempotency_key" in tool.inputSchema.shape)
 			.map((tool) => tool.name);
 		expect(keyed).toEqual(["apply_design_patch", "create_project", "scan_repo", "plan"]);
+	});
+
+	it("keys open_change_pull_request on the staged state rather than a caller's key", () => {
+		// The writer keys its render on the project, the synced commit and a digest of the staged rows
+		// (lib/git/change-pr/keys.ts), so a repeat answers with the same render without a key; the tool
+		// says so with idempotentHint, and touches GitHub, so it is open-world.
+		expect("idempotency_key" in EXTERNAL_TOOLS.open_change_pull_request.inputSchema.shape).toBe(false);
+		expect(EXTERNAL_TOOLS.open_change_pull_request.annotations).toEqual({
+			readOnlyHint: false,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: true,
+		});
 	});
 });
 
@@ -555,8 +570,8 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 19 tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES })).toHaveLength(19);
+	it("lists all 20 tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES })).toHaveLength(20);
 	});
 
 	it("lists 12 tools under readonly, none of them a write", () => {

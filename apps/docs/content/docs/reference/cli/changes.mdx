@@ -1,0 +1,79 @@
+---
+title: Change Pull Request Commands
+description: Propose the staged changes of a git-managed project as a pull request against its alethia.yaml.
+---
+
+In a git-managed project, the design lives in a repository, in `alethia.yaml`. Changes staged on the
+board are not applied there. They are proposed as a pull request against that file, and the sync
+after a person merges it records them. The `changes` group opens that pull request from the
+terminal.
+
+<Callout type="info">
+The CLI is a client of the same Console API. `changes open-pr` calls
+`/cli/projects/PROJECT/changes/pull-request` with your [CLI token](/reference/cli/authentication).
+It runs the same code as **Open pull request** on the board, so it opens the same pull request and
+is refused for the same reasons. An agent does the same with the MCP tool
+[`open_change_pull_request`](/agents/tools).
+</Callout>
+
+## `alethia changes open-pr`
+
+Open a pull request from a project's staged changes.
+
+```bash
+alethia changes open-pr --project my-project
+alethia changes open-pr -p my-project -o json
+alethia changes open-pr -p my-project --dry-run
+```
+
+The command renders every staged change of the project into its design file and opens a pull
+request against it. If a change pull request is already open, the command updates it. It applies
+nothing and changes no component: you review and merge the pull request.
+
+A job renders the file. The first run prints the job and the branch, and the pull request opens
+when the job ends. Run the command again with nothing staged since, and it prints the pull request.
+If the open pull request conflicts with the design file, the output says so.
+
+| Flag | What it is |
+|---|---|
+| `--project`, `-p` | The project, by name or id. On a terminal, leave it out and you are asked. |
+| `--dry-run` | Name the project and send nothing. |
+
+With `--no-input`, with `-o json`, or with the output redirected to a file, `--project` is required.
+
+You need permission to edit the project. Backing call:
+`POST /cli/projects/PROJECT/changes/pull-request`.
+
+### When it is refused
+
+The command prints the reason and the next step. It is refused when:
+
+- the project is not git-managed;
+- the project's design repository was removed, or the GitHub App installation is not active;
+- the project has not synced `alethia.yaml` yet;
+- nothing is staged;
+- a staged change has no section in the design file, or targets an environment the project no
+  longer has;
+- the open pull request and the synced file change the same components;
+- the design repository, branch or path changed while a pull request is open on the old one.
+
+## Output and exit codes
+
+The result is the only thing the command writes on stdout, and it writes nothing there when it
+fails. A failure exits with the code of its kind, and stderr says what happened and what to run
+next:
+
+| Exit | Meaning on this page |
+|------|----------------------|
+| `4` | You are not signed in, or the session has expired |
+| `5` | You are not permitted to edit this project |
+| `6` | The project that you named does not exist |
+| `7` | The project's state refuses the pull request: one of the reasons above |
+| `9` | `--project` was left out and nothing can ask for it (`--no-input`, a pipe, or `-o json`) |
+
+The codes mean the same on every command of the CLI.
+
+## See also
+
+- [Staged Change Commands](/reference/cli/staged): what is staged in an environment.
+- [Command Reference](/reference/cli): the full command tree and global flags.
