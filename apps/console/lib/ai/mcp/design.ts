@@ -188,7 +188,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			const result = await deps.openChangePullRequest(ctx.actor, input.project_id, { openedVia: mcpOpenedVia(ctx.actor) });
 			if (!result.ok) {
 				return {
-					status: "refused",
+					status: "refused" as const,
 					job_id: null,
 					branch: null,
 					pull_request_url: null,
