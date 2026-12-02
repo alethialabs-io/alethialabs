@@ -667,7 +667,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		expect(sendSubscriptionCanceledEmail).toHaveBeenCalledTimes(1);
 	});
 
-	it("two concurrent FIRST writes for one org: one inserts and reports nothing replaced, the other reports the row the first wrote", async () => {
+	it("two concurrent FIRST writes for one org: one inserts and reports nothing replaced, the other reports the row the first wrote", { repeats: 30 }, async () => {
 		const org = await freshOrg();
 		const a = subId("a");
 		const b = subId("b");
@@ -694,7 +694,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		expect(refused[0]).toEqual({ applied: false, before: { subscriptionId: winner, status: "active", currentPeriodEnd: null } });
 	});
 
-	it("two concurrent FIRST writes for one org from two different customers: one inserts, the other is refused against its row", async () => {
+	it("two concurrent FIRST writes for one org from two different customers: one inserts, the other is refused against its row", { repeats: 30 }, async () => {
 		const org = await freshOrg();
 		/** Each subscription's own customer. */
 		const customerOf = new Map([
@@ -727,7 +727,7 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		expect(winner?.stripeCustomerId).toBe(customerOf.get(winner?.stripeSubscriptionId ?? ""));
 	});
 
-	it("two concurrent FIRST writes of ONE subscription (the trial action's sync and its created webhook): one inserts, the other reports that row and never throws", async () => {
+	it("two concurrent FIRST writes of ONE subscription (the trial action's sync and its created webhook): one inserts, the other reports that row and never throws", { repeats: 30 }, async () => {
 		const org = await freshOrg();
 		const id = subId("trial");
 		/** One first write of the same subscription and customer, as `trialing`, with no row yet. */
