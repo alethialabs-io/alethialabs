@@ -9,7 +9,9 @@
 //   1. the `state` is the one this person started for this org (install-state.ts);
 //   2. an install that is only a REQUEST (`setup_action=request`, an organization member asking its
 //      owner) stops here as `pending_owner`: GitHub has created no installation yet, so there is
-//      nothing to verify or bind — the owner's approval arrives later as an `installation` event;
+//      nothing to verify or bind — the owner's approval arrives later as an `installation` event. The
+//      request is RECORDED for the org (install-requests.ts), matched to GitHub's record of it when the
+//      callback carries a `code` naming the requester; matching failing never fails the callback;
 //   3. the `code` is exchanged for a user token, and the installation must be one that token's user
 //      can see on GitHub — an `installation_id` typed into the URL is otherwise anyone's;
 //   4. only then is the installation read as the App, its repositories listed, and the binding
@@ -19,7 +21,15 @@ import type { FetchLike } from "./api";
 import { getInstallation, isGitHubId, listInstallationRepositories } from "./app-client";
 import { type BindingActor, type BindingResult, bindInstallation } from "./binding";
 import { type GitHubAppCredentials, loadAppCredentials } from "./credentials";
-import { type PendingInstall, pendingInstallProblem } from "./install-state";
+import {
+	type GitHubInstallRequest,
+	getAuthenticatedUser,
+	listInstallRequests,
+	newestRequestBy,
+	recordInstallRequest,
+	resolveInstallRequestsForOrg,
+} from "./install-requests";
+import { type PendingInstall, parseInstallReturnTo, pendingInstallProblem } from "./install-state";
 import { exchangeUserCode, userCanSeeInstallation } from "./user-client";
 
 /**
@@ -63,6 +73,8 @@ export interface InstallCallbackDeps {
 	fetchImpl?: FetchLike;
 	loadApp?: () => Promise<GitHubAppCredentials | null>;
 	bind?: typeof bindInstallation;
+	recordRequest?: typeof recordInstallRequest;
+	resolveRequests?: typeof resolveInstallRequestsForOrg;
 	now?: Date;
 }
 
@@ -89,7 +101,13 @@ export async function completeInstallCallback(
 	if (pendingInstallProblem(pending, query.state, actor, deps.now) !== null) {
 		return { outcome: "state_invalid" };
 	}
-	if (query.setupAction === "request") return { outcome: "pending_owner" };
+	if (query.setupAction === "request") {
+		const app = await (deps.loadApp ?? loadAppCredentials)();
+		if (!app) return { outcome: "not_configured" };
+		const matched = query.code ? await matchInstallRequest(app, query.code, deps.fetchImpl) : null;
+		await (deps.recordRequest ?? recordInstallRequest)(actor, app.registrationId, matched, deps.now);
+		return { outcome: "pending_owner" };
+	}
 	if (query.installationId === null || !isGitHubId(query.installationId) || !query.code) {
 		return { outcome: "bad_request" };
 	}
@@ -125,17 +143,44 @@ export async function completeInstallCallback(
 		repositories: repositories.value,
 	});
 	if (!bound.ok) return { outcome: "bound_to_another_org" };
+	await (deps.resolveRequests ?? resolveInstallRequestsForOrg)(actor, app.registrationId, deps.now);
 	return { outcome: "bound", gitInstallationId: bound.gitInstallationId };
 }
 
 /**
- * Where a person lands after the install flow, carrying how it ended. The dashboard is the one
- * console page every person can reach without an org in the address; the connect page (GIT-G3) is
- * what will read `github_app` and say what happened, and can move this target when it exists.
+ * GitHub's record of the request the person behind `code` just made: the newest pending request for
+ * the App whose requester is that GitHub user. Null when the code is not accepted, GitHub cannot be
+ * asked, or that user has no pending request — the request is then stored unmatched, never matched to
+ * someone else's.
+ */
+async function matchInstallRequest(
+	app: GitHubAppCredentials,
+	code: string,
+	fetchImpl?: FetchLike,
+): Promise<GitHubInstallRequest | null> {
+	const userToken = await exchangeUserCode(app, code, fetchImpl);
+	if (!userToken.ok) return null;
+	const user = await getAuthenticatedUser(app, userToken.value, fetchImpl);
+	if (!user.ok) return null;
+	const requests = await listInstallRequests(app, fetchImpl);
+	if (!requests.ok) return null;
+	return newestRequestBy(requests.value, user.value.id);
+}
+
+/**
+ * Where a person lands after the install flow when the install did not say where it started. The
+ * dashboard is the one console page every person can reach without an org in the address.
  */
 export const INSTALL_RETURN_PATH = "/dashboard";
 
-/** The relative `Location` for an outcome. Relative, because the request host is internal behind the tunnel. */
-export function installReturnLocation(outcome: InstallCallbackOutcome | "forbidden"): string {
-	return `${INSTALL_RETURN_PATH}?github_app=${outcome}`;
+/**
+ * The relative `Location` for an outcome: the page the install started from (`returnTo`, an allowed
+ * return path — install-state.ts `parseInstallReturnTo`, re-checked here) or the dashboard, carrying
+ * `github_app=<outcome>`. Relative, because the request host is internal behind the tunnel.
+ */
+export function installReturnLocation(
+	outcome: InstallCallbackOutcome | "forbidden",
+	returnTo: string | null = null,
+): string {
+	return `${parseInstallReturnTo(returnTo) ?? INSTALL_RETURN_PATH}?github_app=${outcome}`;
 }
