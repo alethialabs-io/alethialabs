@@ -131,6 +131,14 @@ what is not established is that a message carrying it is actually delivered on a
 
 ## Merchant-of-record cells (`MOR_MARKETS`)
 
+> **Superseded on 2026-12-01 (founder decision).** Paddle is stopped. ALETHIA LABS sells
+> self-serve plans directly by card through Stripe from 2027-01-01, under the e-shop route of
+> Наредба Н-18, so self-serve card sales are `PAID_MARKETS`/direct-sale cells again
+> (`directSaleCell` in `packages/legal/src/commerce.ts`, switched on by the console's
+> `directCardCheckoutEnabled()`). The public legal pages no longer name Paddle. `MOR_MARKETS`
+> stays empty and nothing below is to be pursued; the section is kept as the record of the
+> 2026-11-24 decision until the Paddle code is removed.
+
 Decided 2026-11-24 (decision D6′ in the paddle-billing plan): self-serve card sales —
 subscriptions, usage and AI credit packs — move to **Paddle** (Paddle.com Market Ltd, UK, and
 Paddle.com Inc. for US buyers) as **reseller and merchant of record**. Paddle sells to the buyer

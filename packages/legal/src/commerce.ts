@@ -9,6 +9,7 @@
 // public page without three copies drifting apart — the failure mode #2371 already recorded for the
 // processing register.
 
+import { formatMoney, type Money, money } from "@repo/format";
 import type { LegalDocumentLocale } from "./documents";
 import { MOR_MARKETS, matchMorMarketCell } from "./mor-markets";
 import { PAID_MARKETS } from "./paid-markets";
@@ -292,6 +293,36 @@ export const SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSell
 
 /** The standard Bulgarian VAT rate, in percent (ЗДДС Art. 66(1), point 1). */
 export const BG_STANDARD_VAT_RATE_PERCENT = 20;
+
+/**
+ * The price an EU consumer pays for a list price: the net amount plus Bulgarian VAT at
+ * {@link BG_STANDARD_VAT_RATE_PERCENT}.
+ *
+ * List prices exclude VAT (founder ruling 2026-12-01, console `lib/billing/stripe-tax-behavior.ts`),
+ * and a consumer in the EU pays Bulgarian VAT on top (Terms section 5; `directSaleCell` gives every
+ * consumer cell `bg_vat`). EU consumer law expects the price shown to a consumer to be the one they
+ * pay (Directive 2011/83/EU art. 6(1)(e)), so every price a buyer sees carries this figure beside it
+ * (explainer item 15, accepted 2026-12-01). The VAT is rounded to a whole minor unit, as on the
+ * фактура; at 20% of an integer amount it is never exactly half a unit, so the direction of the
+ * rounding cannot matter.
+ *
+ * @param net the list price, excluding VAT, in minor units.
+ */
+export function consumerGrossPrice(net: Money): Money {
+	const vat = Math.round((net.minor * BG_STANDARD_VAT_RATE_PERCENT) / 100);
+	return money(net.minor + vat, net.currency);
+}
+
+/**
+ * The line shown next to a list price for consumers — `"€18.00 incl. 20% VAT for EU consumers"` for
+ * a €15.00 list price. The ONE place that sentence is written, so the console's plan cards and the
+ * pricing page cannot state the consumer price in two ways or at two rates.
+ *
+ * @param net the list price, excluding VAT, in minor units.
+ */
+export function consumerPriceLabel(net: Money): string {
+	return `${formatMoney(consumerGrossPrice(net))} incl. ${BG_STANDARD_VAT_RATE_PERCENT}% VAT for EU consumers`;
+}
 
 /**
  * How VAT applies to a direct sale in an open cell.
@@ -631,8 +662,8 @@ export function orderButtonLabel(
  * The checkout renders it beside an UNTICKED checkbox and takes no consumer order without it.
  *
  * Kept here, beside the order button's label, for the same reason: it is the text the Consumer rights
- * page promises ("To start straight away, you ask for it expressly and confirm that you understand the
- * consequence"), and the withdrawal accounting (`withdrawalOutcome`) retains a proportion only when it
+ * page promises ("Before you order, you tick a box asking for the service to start straight away … and
+ * confirming that you understand what withdrawing then costs"), and the withdrawal accounting (`withdrawalOutcome`) retains a proportion only when it
  * was given. `periodic` is a subscription, whose proportion is counted day by day against the period
  * paid for; a one-time purchase (an AI credit pack) has no period, so its sentence does not mention one.
  */

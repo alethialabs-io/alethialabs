@@ -32,12 +32,17 @@ export const metadata: Metadata = {
  * in this one file, so the hash in `LEGAL_DOCUMENTS` covers both, and the withdrawal acknowledgement
  * email quotes sentences from each verbatim (tests/lib/email/withdrawal-acknowledgement.test.ts in
  * the console).
+ *
+ * THE MODEL WITHDRAWAL FORM (Directive 2011/83/EU Annex I(B); ЗЗП Приложение № 6) is reproduced in
+ * both languages with our name, registered address and email filled in from `LEGAL_ENTITY`, so a
+ * change of address reaches the form without an edit here. The Terms link to it at
+ * `#withdrawal-form`.
  */
 export default function ConsumerRightsPage() {
 	const sellsToConsumers = PAID_MARKETS.some((c) => c.capacity === "consumer");
 
 	return (
-		<LegalShell title="Consumer rights" lastUpdated="November 24, 2026">
+		<LegalShell title="Consumer rights" lastUpdated="December 3, 2026">
 			<p>
 				This page is for people buying Alethia as an individual, outside a trade,
 				business or profession. If you are buying on behalf of a company, these
@@ -65,15 +70,19 @@ export default function ConsumerRightsPage() {
 
 			<h2>Before you order</h2>
 			<p>
-				We show the total price you will pay, including any tax, before you
-				order — not a price that grows at the last step. We tell you whether the
+				Our price lists show prices for business buyers, excluding VAT. Next
+				to each price we also show the price including VAT that you
+				pay as a consumer in the European Union. Before you order, the
+				checkout adds the VAT and shows the total price you will pay, including
+				VAT, next to the button that places the order. We tell you whether the
 				subscription renews, when, and how to stop it. The button that places the
 				order says “{CONSUMER_PAYMENT_OBLIGATION_LABEL}”, because an order that
 				costs money should say so on the button and not in a paragraph above it.
 			</p>
 			<p>
 				After you order we send you a confirmation you can keep, containing what
-				you bought, what you paid, and these rights.
+				you bought, what you paid, and these rights, and the invoice (фактура)
+				for your payment.
 			</p>
 
 			<h2>Your {WITHDRAWAL_PERIOD_DAYS}-day right to withdraw</h2>
@@ -88,39 +97,32 @@ export default function ConsumerRightsPage() {
 				takes effect. You can also withdraw from the billing settings in the
 				console, which shows what you will get back before you confirm.
 			</p>
-			<p>
-				A card purchase is sold to you by our reseller, Paddle, so you can also
-				withdraw directly with Paddle, at{" "}
-				<a href="https://www.paddle.net" rel="noopener noreferrer" target="_blank">
-					paddle.net
-				</a>{" "}
-				or through Paddle’s buyer support. If you write to us instead, we pass
-				your withdrawal on to Paddle for you — you never have to do it twice.
-			</p>
 
 			<h3>What withdrawing costs you</h3>
 			<p>
-				That depends on one choice you make when you order — whether the service
-				should start straight away, or wait until the {WITHDRAWAL_PERIOD_DAYS}{" "}
-				days are up.
+				Everything we sell — a subscription, usage, or an AI credit pack — is a
+				service, and it starts as soon as you order: a plan unlocks, and a credit
+				pack can be spent, the moment you pay. That is how the service is
+				provided, so the checkout asks you to request it. Before you order, you
+				tick a box asking for the service to start straight away, within the{" "}
+				{WITHDRAWAL_PERIOD_DAYS}-day withdrawal period, and confirming that you
+				understand what withdrawing then costs. The checkout does not take a
+				consumer order without it. Starting straight away does not take away
+				your right to withdraw: you keep it for the full{" "}
+				{WITHDRAWAL_PERIOD_DAYS} days.
 			</p>
 			<ul>
 				<li>
-					<strong>If you asked us to wait</strong>, nothing was supplied, and you
-					get the whole amount back.
+					<strong>If you withdraw</strong>, you pay only for the part of the
+					service we provided before you withdrew — worked out day by day against
+					the period you paid for — and we refund the rest. Any fraction of a
+					cent goes to you, not to us.
 				</li>
 				<li>
-					<strong>If you asked us to start straight away</strong> and confirmed
-					you understood the consequence, you pay for the part you actually used
-					— worked out day by day against the period you paid for — and we refund
-					the rest. Any fraction of a cent goes to you, not to us.
-				</li>
-				<li>
-					<strong>If you asked us to start straight away but were never asked to
-					confirm that consequence</strong>, you owe nothing at all, even though
-					the service ran. That is the law’s sanction on us for not asking
-					properly, and we apply it to ourselves rather than making you argue
-					for it.
+					<strong>If we ever failed to ask you to confirm that
+					consequence</strong>, you owe nothing at all, even though the service
+					ran. That is the law’s sanction on us for not asking properly, and we
+					apply it to ourselves rather than making you argue for it.
 				</li>
 			</ul>
 			<p>
@@ -128,9 +130,35 @@ export default function ConsumerRightsPage() {
 				same payment method you paid with, without a fee. If we cannot refund
 				automatically, for example because there was no card payment to refund
 				against, we contact you within 14 days to arrange it.
-				For a card purchase, the refund is issued by Paddle, the seller of that
-				purchase.
+				We issue the refund through Stripe, our payment processor, and issue a
+				credit note (кредитно известие) for it, which we email to you.
 			</p>
+
+			<h3 id="withdrawal-form">Model withdrawal form</h3>
+			<p>
+				You may use this form, but you do not have to: any clear statement that
+				you withdraw is enough, by email or from the console. Complete and
+				return it only if you wish to withdraw from the contract.
+			</p>
+			<blockquote>
+				<p>
+					— To: {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.registeredAddress},
+					email{" "}
+					<a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>
+						{LEGAL_ENTITY.contactEmail}
+					</a>
+					<br />— I/We (*) hereby give notice that I/We (*) withdraw from my/our
+					(*) contract of sale of the following goods (*)/for the provision of
+					the following service (*),
+					<br />— Ordered on (*)/received on (*),
+					<br />— Name of consumer(s),
+					<br />— Address of consumer(s),
+					<br />— Signature of consumer(s) (only if this form is notified on
+					paper),
+					<br />— Date
+				</p>
+				<p>(*) Delete as appropriate.</p>
+			</blockquote>
 
 			<h2>Cancelling is a different thing</h2>
 			<p>
@@ -178,28 +206,19 @@ export default function ConsumerRightsPage() {
 				cited on other traders’ sites.
 			</p>
 
-			<h2>Who sells to you, and who provides the service</h2>
+			<h2>Who you are contracting with</h2>
 			<p>
-				A card purchase — a subscription, usage charges or a credit pack — is
-				sold to you by Paddle.com Market Ltd (Paddle.com Inc. if you are in the
-				United States), our reseller and merchant of record. Paddle takes your
-				payment, adds and pays the tax, issues your invoice and processes
-				refunds, under{" "}
-				<a
-					href="https://www.paddle.com/legal/checkout-buyer-terms"
-					rel="noopener noreferrer"
-					target="_blank"
-				>
-					Paddle’s Buyer Terms
-				</a>
-				. The service itself is provided to you by:
+				Everything you buy — a subscription, usage charges or a credit pack — is
+				sold to you, and the service is provided to you, by:
 			</p>
 			<p>
 				{LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.legalForm.toLowerCase()},
 				registered in {LEGAL_ENTITY.jurisdiction} under EIK{" "}
 				{LEGAL_ENTITY.registrationNumber}, at {LEGAL_ENTITY.registeredAddress}.
 				Full details are on the <Link href="/imprint">company information</Link>{" "}
-				page.
+				page. Card payments are processed for us by Stripe Payments Europe,
+				Limited (Ireland), our payment processor, which is not a party to your
+				contract.
 			</p>
 
 			<section id="bg" lang="bg">
@@ -231,16 +250,19 @@ export default function ConsumerRightsPage() {
 
 				<h3>Преди да поръчате</h3>
 				<p>
-					Преди да поръчате, Ви показваме общата цена, която ще платите,
-					включително всички данъци — а не цена, която нараства на последната
-					стъпка. Казваме Ви дали абонаментът се подновява, кога и как да го
+					Цените в ценоразписа ни са посочени за бизнес клиенти, без ДДС. До
+					всяка цена показваме и цената с включен ДДС, която
+					плащате като потребител в Европейския съюз. Преди да поръчате, при плащането
+					добавяме ДДС и Ви показваме общата цена, която ще платите, с
+					включен ДДС, до бутона, с който се прави поръчката. Казваме Ви дали абонаментът се подновява, кога и как да го
 					спрете. Бутонът, с който се прави поръчката, гласи „
 					{CONSUMER_PAYMENT_OBLIGATION_LABEL_BG}“, защото поръчка, която струва
 					пари, трябва да казва това на бутона, а не в абзац над него.
 				</p>
 				<p>
 					След поръчката Ви изпращаме потвърждение, което можете да запазите и
-					което съдържа какво сте купили, колко сте платили и тези права.
+					което съдържа какво сте купили, колко сте платили и тези права, както
+					и фактурата за плащането Ви.
 				</p>
 
 				<h3>Право на отказ в срок от {WITHDRAWAL_PERIOD_DAYS} дни</h3>
@@ -257,41 +279,33 @@ export default function ConsumerRightsPage() {
 					конзолата, които показват какво ще получите обратно, преди да
 					потвърдите.
 				</p>
-				<p>
-					Покупката с карта Ви се продава от нашия препродавач Paddle, затова
-					можете да се откажете и директно чрез Paddle — на{" "}
-					<a href="https://www.paddle.net" rel="noopener noreferrer" target="_blank">
-						paddle.net
-					</a>{" "}
-					или чрез службата за поддръжка на купувачи на Paddle. Ако вместо това
-					ни пишете на нас, ние предаваме отказа Ви на Paddle — никога не се
-					налага да го правите два пъти.
-				</p>
 
 				<h4>Какво Ви струва отказът</h4>
 				<p>
-					Това зависи от един избор, който правите при поръчката — дали услугата
-					да започне веднага, или да изчака изтичането на{" "}
-					{WITHDRAWAL_PERIOD_DAYS}-те дни.
+					Всичко, което продаваме — абонамент, използване или пакет кредити за
+					AI — е услуга и тя започва веднага щом поръчате: планът се отключва, а
+					пакетът кредити може да се използва, в момента на плащането. Така се
+					предоставя услугата, затова при поръчката Ви молим да го поискате.
+					Преди да поръчате, отбелязвате поле, с което искате услугата да
+					започне веднага, в рамките на {WITHDRAWAL_PERIOD_DAYS}-дневния срок за
+					отказ, и потвърждавате, че разбирате какво Ви струва отказът тогава.
+					Без това поръчка от потребител не се приема. Започването веднага не
+					отнема правото Ви на отказ: запазвате го за всичките{" "}
+					{WITHDRAWAL_PERIOD_DAYS} дни.
 				</p>
 				<ul>
 					<li>
-						<strong>Ако сте поискали да изчакаме</strong>, нищо не е
-						предоставено и получавате обратно цялата сума.
-					</li>
-					<li>
-						<strong>Ако сте поискали да започнем веднага</strong> и сте
-						потвърдили, че разбирате последицата, заплащате частта, която
-						действително сте използвали — изчислена ден по ден спрямо платения
+						<strong>Ако се откажете</strong>, заплащате само частта от услугата,
+						предоставена преди отказа — изчислена ден по ден спрямо платения
 						период — а останалото Ви възстановяваме. Всяка част от цент остава
 						за Вас, а не за нас.
 					</li>
 					<li>
-						<strong>Ако сте поискали да започнем веднага, но никога не сте
-						били помолени да потвърдите тази последица</strong>, не дължите
-						нищо, въпреки че услугата е била предоставяна. Това е санкцията,
-						която законът налага на нас, задето не сме попитали както трябва, и
-						ние я прилагаме сами, вместо да Ви караме да я отстоявате.
+						<strong>Ако някога не сме Ви помолили да потвърдите тази
+						последица</strong>, не дължите нищо, въпреки че услугата е била
+						предоставяна. Това е санкцията, която законът налага на нас, задето
+						не сме попитали както трябва, и ние я прилагаме сами, вместо да Ви
+						караме да я отстоявате.
 					</li>
 				</ul>
 				<p>
@@ -300,9 +314,38 @@ export default function ConsumerRightsPage() {
 					можем да възстановим сумата автоматично, например защото няма плащане
 					с карта, срещу което да я възстановим, се свързваме с Вас в срок от 14
 					дни, за да уредим възстановяването.
-					При покупка с карта сумата се възстановява от Paddle — продавача по
-					тази покупка.
+					Възстановяваме сумата чрез Stripe, нашия доставчик на платежни услуги,
+					и издаваме кредитно известие за нея, което Ви изпращаме по имейл.
 				</p>
+
+				<h4 id="bg-withdrawal-form">
+					Стандартен формуляр за упражняване на правото на отказ
+				</h4>
+				<p>
+					Можете да използвате този формуляр, но не сте длъжни: достатъчно е
+					всяко ясно изявление, че се отказвате, по имейл или от конзолата.
+					Попълнете и изпратете този формуляр единствено ако желаете да се
+					откажете от договора.
+				</p>
+				<blockquote>
+					<p>
+						— До: {LEGAL_ENTITY.legalNameBulgarian},{" "}
+						{LEGAL_ENTITY.registeredAddressBulgarian}, електронна поща{" "}
+						<a href={`mailto:${LEGAL_ENTITY.contactEmail}`}>
+							{LEGAL_ENTITY.contactEmail}
+						</a>
+						<br />— С настоящото уведомявам/уведомяваме (*), че се
+						отказвам/отказваме (*) от сключения от мен/нас (*) договор за покупка
+						на следните стоки (*)/за предоставяне на следната услуга (*)
+						<br />— Поръчано на (*)/получено на (*)
+						<br />— Име на потребителя/потребителите
+						<br />— Адрес на потребителя/потребителите
+						<br />— Подпис на потребителя/потребителите (само в случай че този
+						формуляр е на хартия)
+						<br />— Дата
+					</p>
+					<p>(*) Ненужното се зачертава.</p>
+				</blockquote>
 
 				<h3>Прекратяването е нещо различно</h3>
 				<p>
@@ -353,22 +396,10 @@ export default function ConsumerRightsPage() {
 					сайтовете на други търговци.
 				</p>
 
-				<h3>Кой Ви продава и кой предоставя услугата</h3>
+				<h3>С кого сключвате договора</h3>
 				<p>
-					Покупката с карта — абонамент, такси за използване или пакет кредити —
-					Ви се продава от Paddle.com Market Ltd (Paddle.com Inc., ако се
-					намирате в Съединените щати), наш препродавач и търговец по
-					продажбата (merchant of record). Paddle приема плащането Ви, начислява
-					и внася данъка, издава Вашата фактура и извършва възстановяванията
-					съгласно{" "}
-					<a
-						href="https://www.paddle.com/legal/checkout-buyer-terms"
-						rel="noopener noreferrer"
-						target="_blank"
-					>
-						Условията за купувачи на Paddle
-					</a>
-					. Самата услуга Ви се предоставя от:
+					Всичко, което купувате — абонамент, такси за използване или пакет
+					кредити — Ви се продава, а услугата Ви се предоставя, от:
 				</p>
 				<p>
 					{LEGAL_ENTITY.legalNameBulgarian},{" "}
@@ -377,6 +408,9 @@ export default function ConsumerRightsPage() {
 					{LEGAL_ENTITY.registrationNumber}, със седалище и адрес на управление{" "}
 					{LEGAL_ENTITY.registeredAddressBulgarian}. Пълните данни са на
 					страницата с <Link href="/imprint">информация за дружеството</Link>.
+					Плащанията с карта се обработват за нас от Stripe Payments Europe,
+					Limited (Ирландия), нашият доставчик на платежни услуги, който не е
+					страна по договора Ви.
 				</p>
 			</section>
 		</LegalShell>

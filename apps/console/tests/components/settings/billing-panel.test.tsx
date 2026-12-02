@@ -341,6 +341,8 @@ describe("BillingPanel", () => {
 		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
 		const { container } = renderWithReads(<BillingPanel />);
 		expect(await screen.findByText("excl. VAT")).toBeInTheDocument();
+		// Beside the net price, the price an EU consumer pays with Bulgarian VAT (explainer #15).
+		expect(screen.getByText("€18.00 incl. 20% VAT for EU consumers")).toBeInTheDocument();
 		expect(container.textContent).toMatch(/€15\.00\/seat · 1 seat/);
 		expect(container.textContent).not.toMatch(/\$20\.00\/seat/);
 	});
@@ -386,6 +388,8 @@ describe("BillingPanel", () => {
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByText("Add a payment method now. You won't be charged until the gift ends.")).toBeInTheDocument();
 		expect(within(dialog).getByText(/on 28 Feb 2027$/)).toBeInTheDocument();
+		// The net first charge has its own VAT row with the EU consumer price (explainer #15).
+		expect(within(dialog).getByText(/incl\. 20% VAT for EU consumers$/)).toBeInTheDocument();
 		expect(within(dialog).getByText("Cancel any time before 28 Feb 2027 and nothing is charged.")).toBeInTheDocument();
 		fireEvent.click(within(dialog).getByRole("button", { name: "Add payment and keep Pro" }));
 		expect(openUpgrade).toHaveBeenCalledTimes(1);

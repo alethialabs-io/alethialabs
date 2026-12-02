@@ -39,7 +39,8 @@ applies it when it re-seals. The unsealed pages were corrected directly.
 | Social sign-in providers; email one-time code | claim `privacy.sign-in-methods` |
 | Cloud connections keep only federation configuration; "Alethia does not store static cloud access keys" | finding `privacy.static-cloud-keys` (LEG-L2): true only for the federated clouds |
 | Stripe is the payment processor | claim `privacy.subprocessor.stripe` (LEG-S1) |
-| Card fields are Stripe-hosted | claim `privacy.card-fields-stripe-hosted` (replaced on 2026-11-24 by `privacy.card-fields-paddle-checkout` when card sales moved to Paddle) |
+| Card fields are Stripe-hosted | claim `privacy.card-fields-stripe-hosted` (replaced on 2026-11-24 by `privacy.card-fields-paddle-checkout` when card sales moved to Paddle; restored on 2026-12-01, tied to the Payment Element, when Paddle was stopped) |
+| Invoices and accounting records kept 10 years | claim `privacy.factura-retention-ten-years` (2026-12-01) |
 | No session replay; GPC honoured; withdrawal purges storage | claims `privacy.no-session-replay`, `privacy.global-privacy-control`, `privacy.withdrawal-purges-storage` |
 | Analytics uses internal identifiers | claim `privacy.analytics-internal-ids` |
 | Server errors and operational logs go to PostHog | claim `privacy.operational-data-posthog` |
@@ -52,7 +53,7 @@ applies it when it re-seals. The unsealed pages were corrected directly.
 | Support correspondence up to 3 years | finding `privacy.support-retention-not-enforced` (LEG-L4, #7220): nothing deletes it |
 | Backup rotation; restores re-apply deletion | claim `privacy.backup-rotation-and-replay` (outside-repo: that the timers run in production) |
 | Account records deleted or anonymized after closure | read against `apps/console/lib/privacy/erasure-plan.ts`; deletion is a case a person fulfils, and no staff screen exists yet (#7222) |
-| Invoices kept for the statutory period | not tied: the period is unconfirmed, as `GDPR_ACCOUNTABILITY.md` already records |
+| Invoices kept for the statutory period | superseded on 2026-12-01 by `privacy.factura-retention-ten-years` |
 | PostHog retention "available on request" | not tied: provider configuration, recorded as not established in `GDPR_ACCOUNTABILITY.md` |
 
 ### Cookie Notice (`/cookies`, sealed)
@@ -144,6 +145,60 @@ receives data.
 ### Acceptable Use Policy, legal index, source offer
 
 Read. No data statements beyond enforcement wording; nothing to tie.
+
+### 2026-12-01: Paddle stopped, Alethia sells by card through Stripe
+
+The founder's decision of 2026-12-01 removed Paddle from every public page. New versions
+2026-12-03 (effective the same day; first sealed as 2026-12-31, re-dated before any deployment on the founder's
+instruction of 2026-12-02 to publish now) of the Terms, the Privacy Policy, the Consumer rights page and
+the imprint; the Refund Policy and the subprocessors page are unsealed and changed in place.
+
+| Statement | Result |
+| --- | --- |
+| Alethia is the seller and the contracting party | claims `terms.alethia-seller`, `consumer-rights.alethia-seller` (the Stripe provider's seller is `alethia`; direct checkout needs the NRA e-shop number) |
+| No sale to consumers outside the EU; EU businesses outside Bulgaria need a VAT number | claim `terms.who-can-buy` |
+| Prices exclude VAT, VAT added at checkout | claim `terms.prices-exclude-vat` |
+| The фактура is the Н-18 document, with the e-shop number and QR code, emailed at payment | claim `terms.factura-eshop-document` |
+| Refund to the card, with a credit note | claim `terms.refund-credit-note` |
+| 30 days' notice of a price change | claim `terms.price-change-notice` (outside-repo: a procedure; the founder confirmed 30 days on 2026-12-01) |
+| Stripe is the processor and computes the VAT | claim `privacy.subprocessor.stripe`, re-quoted |
+| The e-shop number is shown once issued, and the line is absent until then | claim `imprint.eshop-number-hidden-until-issued` (replaces `imprint.eshop-number-pending`) |
+| The checkout records the immediate-start request and acknowledgement | resolved below ("Same date, later"): claims `consumer-rights.immediate-start-required` and `terms.immediate-start-requested` |
+
+#### Same date: the founder's acceptance of the explainer's legal items (15–25)
+
+The founder accepted all of the stripe-direct explainer's recommendations on 2026-12-01. The
+sealed pages were re-sealed under the same version (then 2026-12-31, now 2026-12-03), which no user had accepted
+(it was not yet deployed).
+
+| Item | Statement | Result |
+| --- | --- | --- |
+| 15 | Next to each list price (excl. VAT) the VAT-inclusive EU consumer price is shown | claims `terms.consumer-vat-inclusive-price`, `consumer-rights.consumer-vat-inclusive-price` and their `.bg.` twins (one helper, `consumerPriceLabel` in `@repo/legal/commerce`; the console's plan cards render it); claim `terms.consumer-price-on-website` (outside-repo, LEG-L2): the pricing page is in the private web repo, see below |
+| 16 | The Terms, the Consumer rights page and the Refund Policy in Bulgarian (`#bg`), one version and hash per page | claim `terms.bulgarian-version`; the Terms' commerce claims have `terms.bg.*` twins quoting the Bulgarian text |
+| 17 | The model withdrawal form (Directive 2011/83/EU Annex I(B)) in English and Bulgarian, with our name, address and email | claims `consumer-rights.model-withdrawal-form`, `consumer-rights.bg.model-withdrawal-form`; the Terms link it from section 13 |
+| 18 | Plans, usage and AI credit packs are services (art. 14(3)) | claim `consumer-rights.services-basis`; the checkout capture is claim `consumer-rights.immediate-start-required` (below) |
+| 19, 20, 21, 23 | 30 days' notice; "the rate that applies to the sale"; 10 years from 1 January of the following year; Stripe as processor and independent controller | kept as drafted (claims `terms.price-change-notice`, `privacy.factura-retention-ten-years`, `privacy.subprocessor.stripe`) |
+| 22 | The imprint hides the e-shop line while no number is issued | claim `imprint.eshop-number-hidden-until-issued` |
+| 25 | Credit notes are emailed when issued | claims `terms.credit-note-emailed`, `consumer-rights.credit-note-emailed`, `refunds.credit-note-emailed` and their `.bg.` twins (were findings until #8420, below) |
+
+#### Same date, later: the checkout and the credit-note email landed (#8434, #8420)
+
+Two dev changes made the open findings above false; the pages were re-read against them and the
+Terms and the Consumer rights page re-sealed again under the same undeployed version (then 2026-12-31, now 2026-12-03).
+
+| Statement | Result |
+| --- | --- |
+| The service starts as soon as a consumer orders; the checkout asks for that start and the acknowledgement of the proportional charge, and takes no consumer order without them; the 14-day right remains, and on withdrawal the consumer pays only for the part provided | claims `consumer-rights.immediate-start-required`, `terms.immediate-start-requested` and their `.bg.` twins (`requireOrderPerformance` before every mint; `recordPaidOrder` writes `performance_start`, `proportional_charge_acknowledged_at`, `withdrawal_period_ends_at`). Replaces finding `consumer-rights.immediate-start-not-captured`. The pages no longer present "start now or wait 14 days" as a checkout choice: there is no deferred start |
+| The order button reads „Поръчка със задължение за плащане“ for a Bulgarian consumer | claim `consumer-rights.bg-payment-obligation-label` now also points at `orderLabelFor`, which the purchase surfaces render |
+| Credit notes are emailed when issued | claims `*.credit-note-emailed` and their `.bg.` twins, tied to `emailCreditNote` → `sendCreditNoteEmail` (PDF attached) |
+| The VAT-inclusive consumer price is shown on the public pricing page | claim `terms.consumer-price-on-website`, `outside-repo`: alethialabs-io/web PR #33 renders it and ships with this change; settled by reading the production pricing page |
+
+The sentences the withdrawal-acknowledgement email quotes from the Consumer rights page
+(`PAGE_SENTENCES`, `SUPPORT_SENTENCE` in `apps/console/emails/withdrawal-acknowledgement.tsx`) were
+left word for word.
+
+Removed with Paddle: `privacy.card-fields-paddle-checkout`, `privacy.paddle-independent-controller`,
+`terms.paddle-reseller`, `consumer-rights.paddle-seller`, and the `paddle` party in `processing.ts`.
 
 ## Internal records
 

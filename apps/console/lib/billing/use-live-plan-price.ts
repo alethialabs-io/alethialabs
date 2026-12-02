@@ -14,6 +14,7 @@
 
 import { useEffect, useState } from "react";
 import { type Money, money } from "@repo/format";
+import { consumerPriceLabel } from "@repo/legal/commerce";
 import {
 	type AiPlanId,
 	aiPlanMeta,
@@ -59,6 +60,12 @@ export interface LivePlanPriceView {
 	currency: SupportedCurrency;
 	/** Formatted label for the selected currency, e.g. "€18 / seat / mo". */
 	label: string;
+	/**
+	 * The VAT-inclusive price an EU consumer pays, shown next to `label` (which excludes VAT), e.g.
+	 * "€21.60 incl. 20% VAT for EU consumers". Null when there is no amount to show: a custom
+	 * (Enterprise) price or a free tier.
+	 */
+	consumerLabel: string | null;
 	loading: boolean;
 }
 
@@ -75,6 +82,11 @@ function catalogAmount(
 ): Money | null {
 	const minor = prices?.[currency];
 	return minor == null ? null : money(minor, currency);
+}
+
+/** The consumer price line for a list amount, or null when there is no charge to state. */
+function consumerLabelOf(unitAmount: Money | null): string | null {
+	return unitAmount === null || unitAmount.minor === 0 ? null : consumerPriceLabel(unitAmount);
 }
 
 /**
@@ -123,7 +135,7 @@ export function useLivePlanPrice(
 				? formatSeatPrice(unitAmount.minor, currency, interval)
 				: `${formatPriceLabel(unitAmount.minor, currency)} / ${shortInterval(interval)}`;
 
-	return { unitAmount, currency, label, loading: data === null };
+	return { unitAmount, currency, label, consumerLabel: consumerLabelOf(unitAmount), loading: data === null };
 }
 
 /**
@@ -147,5 +159,5 @@ export function aiPriceView(
 			? meta.priceLabel
 			: `${formatPriceLabel(unitAmount.minor, currency)} / ${shortInterval(interval)}`;
 
-	return { unitAmount, currency, label, loading: data == null };
+	return { unitAmount, currency, label, consumerLabel: consumerLabelOf(unitAmount), loading: data == null };
 }

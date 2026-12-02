@@ -60,6 +60,7 @@ import { SettingsSection } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
 import { taxExcludedNote } from "@/lib/billing/subscription-price";
+import { consumerPriceLabel } from "@repo/legal/commerce";
 import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
@@ -394,9 +395,15 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 								)}
 								{/* Every plan figure is net: VAT or sales tax is added at checkout (the pricing ruling). */}
 								{monthly !== null && monthly.minor > 0 && (
-									<div className="font-mono text-ui-2xs text-text-tertiary">
-										{taxExcludedNote(monthly.currency)}
-									</div>
+									<>
+										<div className="font-mono text-ui-2xs text-text-tertiary">
+											{taxExcludedNote(monthly.currency)}
+										</div>
+										{/* The VAT-inclusive price an EU consumer pays (explainer item 15). */}
+										<div className="font-mono text-ui-2xs text-text-tertiary">
+											{consumerPriceLabel(monthly)}
+										</div>
+									</>
 								)}
 								{showNextCharge && monthly !== null && summary.currentPeriodEnd && (
 									<div className="font-mono text-ui-2xs text-text-tertiary">
