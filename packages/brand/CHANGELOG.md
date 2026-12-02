@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.3.11
+
+### Patch Changes
+
+- @repo/legal@0.7.2
+
 ## 0.3.10
 
 ### Patch Changes
