@@ -145,6 +145,13 @@ export const jobs = pgTable(
 		// same proposal resolves to this row instead of queuing another plan or deploy. NULL for
 		// every enqueue that passes no key (the CLI, the canvas, the reconcilers).
 		idempotency_key: text(),
+		// The surface that asked for this job when it was not the console's own board (#8482): `cli`, or
+		// `mcp:<OAuth client id>`. Written only on a change pull request's DESIGN_FILE render, at insert,
+		// by the console; the runner has no path to it (update_job_status writes status, error and
+		// execution_metadata only). The render's end copies it onto the pull request row as `opened_via`.
+		// Display only — never an authorization input. No CHECK, so adding it does not scan this table:
+		// every read goes through parseRequestedVia (lib/git/pr-loop/opened-via.ts), which drops anything else.
+		requested_via: text(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
