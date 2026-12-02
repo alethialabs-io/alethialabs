@@ -282,7 +282,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia project get` | Show one project's configuration | Reads only |
 | `alethia project list` | List the projects in the active organization | Reads only |
 | `alethia project preview` | Preview what a deploy would change | Changes, queues a job, `--dry-run` |
-| `alethia project update` | Change a project's switches, such as re-scan on push | Changes, `--dry-run` |
+| `alethia project retry-sync` | Run a git-managed project's last failed sync again | Changes, queues a job, `--dry-run` |
+| `alethia project update` | Change a project's switches: re-scan on push, or where its design lives | Changes, `--dry-run` |
 | `alethia runner deploy` | Have Alethia build a runner inside your AWS account | Changes, queues a job, `--dry-run` |
 | `alethia runner destroy` | Tear down a deployed runner's cloud resources | Removes, queues a job, `--dry-run` |
 | `alethia runner list` | List the runners that can take your jobs | Reads only |

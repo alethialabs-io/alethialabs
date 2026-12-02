@@ -11,6 +11,7 @@ import {
 	environmentStage,
 	placementMode,
 } from "@/lib/db/schema/enums";
+import { designBranchSchema, designPathSchema } from "@/lib/management-mode/design-target";
 import { isNotReservedTfvarKey, RESERVED_TFVAR_MESSAGE } from "@/lib/validations/byo-iac";
 import { resourceKindSchema } from "@/lib/validations/classification";
 import { cliProjectNodeShapeRequest } from "@/lib/validations/cli-contract";
@@ -213,6 +214,25 @@ export const updateProjectSettingsBody = z
 	.object({ rescan_on_push: z.boolean().optional() })
 	.strict()
 	.refine((b) => b.rescan_on_push !== undefined, { message: "send at least one setting" });
+
+/**
+ * Body of POST /api/cli/projects/:id/settings/management — change who writes the project's design
+ * (#8485). `switch_to_git` names the repository (`owner/name`, resolved against the org's active
+ * installations), branch and path; `switch_to_ui` must carry `confirm: true`; `cancel_switch` takes
+ * nothing. `strict` makes any other key a 400. The branch and path rules are the proposal's own.
+ */
+export const updateProjectManagementBody = z.discriminatedUnion("action", [
+	z
+		.object({
+			action: z.literal("switch_to_git"),
+			repository: z.string().regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, "repository must be owner/name"),
+			branch: designBranchSchema,
+			path: designPathSchema,
+		})
+		.strict(),
+	z.object({ action: z.literal("switch_to_ui"), confirm: z.boolean() }).strict(),
+	z.object({ action: z.literal("cancel_switch") }).strict(),
+]);
 
 // ── Organization administration ────────────────────────────────────────────────────────────────
 

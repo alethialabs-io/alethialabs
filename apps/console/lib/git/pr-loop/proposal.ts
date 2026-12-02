@@ -29,38 +29,15 @@ import { type GitHubAppCredentials, loadAppCredentialsFor } from "@/lib/git/gith
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import { buildDesignFileSnapshot } from "@/lib/jobs/design-file-snapshot";
 import { log } from "@/lib/observability/log";
+import type { DesignTarget } from "@/lib/management-mode/design-target";
 import { insertDesignFileJob } from "./design-file-job";
 import { githubProposeHost, type ProposalHost } from "./github-host";
 import { parseProposalJobKey, proposalJobKey } from "./job-keys";
 import { upsertPullRequest } from "./store";
 
-/** A git ref name the loop accepts: plain segments, no `..`, no leading or trailing `/` or `-`. */
-const branchSchema = z
-	.string()
-	.min(1)
-	.max(200)
-	.regex(/^[A-Za-z0-9._/-]+$/)
-	.refine((b) => !b.includes("..") && !b.startsWith("/") && !b.endsWith("/") && !b.startsWith("-") && !b.includes("//"), {
-		message: "not a plain branch name",
-	});
-
-/** A repository-relative path of a YAML file: plain segments only. */
-const designPathSchema = z
-	.string()
-	.min(1)
-	.max(300)
-	.regex(/^[A-Za-z0-9._/-]+\.ya?ml$/)
-	.refine((p) => p.split("/").every((s) => s !== "" && s !== "." && s !== ".."), { message: "not a plain path" });
-
-/** Where a project's design file is to live: a repository the project's org's installation holds. */
-export const designTargetSchema = z.object({
-	repoRowId: z.string().uuid(),
-	branch: branchSchema,
-	path: designPathSchema,
-});
-
-/** A parsed design target. */
-export type DesignTarget = z.infer<typeof designTargetSchema>;
+// The target's schema lives with management mode, which owns the switch it starts (#8485); it is
+// re-exported here for the callers that already import it from the proposal.
+export { type DesignTarget, designTargetSchema } from "@/lib/management-mode/design-target";
 
 /** Why a proposal was not started. */
 export type ProposalRefusal = "not_ui_managed" | "repository_not_available" | "not_found";
