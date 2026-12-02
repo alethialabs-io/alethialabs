@@ -150,6 +150,7 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
 import { finishPaidSetup, pendingPaidSetupKey } from "@/components/org/pending-paid-setup";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
@@ -179,7 +180,7 @@ function lookup(hold: NewOrgSetupState["hold"]): NewOrgSetupState {
 
 /** Name → declare, ending on the payment step. Returns the render, for a test that reopens the sheet. */
 async function toPayment(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
-	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
+	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -289,7 +290,7 @@ describe("CreateOrgSheet — a held setup is not offered to finish (ADR 0002 §5
 		const notice =
 			"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization.";
 		m.findUnfinished.mockResolvedValue(lookup({ state: "needs_operator", notice }));
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		expect(await screen.findByRole("alert")).toHaveTextContent(notice);
 		expect(screen.queryByRole("button", { name: "Declare payer" })).not.toBeInTheDocument();
@@ -355,7 +356,7 @@ describe("CreateOrgSheet — a stop for support is checked again, not replayed",
 		);
 		// Support added this account to the team: the server now reports it as the caller's.
 		m.resolveSetup.mockResolvedValue({ ...lookup(null), org: { id: "org-1", slug: "acme-cloud" } });
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await vi.waitFor(() => expect(m.linkSubscription).toHaveBeenCalledTimes(1));
 		expect(m.resolveSetup).toHaveBeenCalled();
@@ -389,7 +390,7 @@ describe("CreateOrgSheet — opening with a stored record resumes it (#6459)", (
 				stopped: null,
 			}),
 		);
-		const view = render(<CreateOrgSheet open={false} onOpenChange={vi.fn()} />);
+		const view = render(<CreateOrgSheet open={false} onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(screen.queryByRole("button", { name: /complete setup/i })).toBeNull();
 
 		view.rerender(<CreateOrgSheet open onOpenChange={vi.fn()} />);

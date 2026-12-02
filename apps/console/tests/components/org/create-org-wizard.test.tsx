@@ -166,6 +166,7 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { createOrgWizard } from "@/components/org/create-org.wizard";
 import {
 	resetTestPage,
@@ -175,7 +176,7 @@ import {
 
 /** Opens the sheet, names the team and continues to the declaration. */
 async function toDeclaration(user: ReturnType<typeof userEvent.setup>) {
-	const view = render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+	const view = render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -270,7 +271,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		const first = await toDeclaration(user);
 		first.unmount();
 
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByRole("button", { name: "Declare payer" })).toBeInTheDocument();
 		expect(screen.getByText("Create Acme Cloud")).toBeInTheDocument();
 		expect(testParam("step")).toBe("declare");
@@ -286,7 +287,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		first.unmount();
 		isOrgSlugAvailable.mockResolvedValue(false);
 
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByRole("alert")).toHaveTextContent(/taken/i);
 		expect(screen.queryByRole("button", { name: "Declare payer" })).toBeNull();
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
@@ -294,7 +295,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 
 	it("?step=invite with no confirmed org clamps to name", async () => {
 		setTestSearch("wizard=create-org&step=invite");
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
 	});
@@ -305,7 +306,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		first.unmount();
 		setTestSearch("wizard=create-org&step=invite");
 
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
 		expect(screen.getByLabelText(/organization name/i)).toHaveValue("Acme Cloud");
 		expect(screen.queryByRole("button", { name: "Declare payer" })).toBeNull();
@@ -318,7 +319,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		first.unmount();
 		setTestSearch("wizard=create-org&step=pay");
 
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await vi.waitFor(() => expect(testParam("step")).toBe("name"));
 		expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
 		expect(createIntent).toHaveBeenCalledTimes(0);
@@ -368,7 +369,7 @@ describe("CreateOrgSheet on the wizard shell — invite", () => {
 		getProOffer.mockResolvedValue({ kind: "trial", trialDays: 30 });
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -405,7 +406,7 @@ describe("CreateOrgSheet on the wizard shell — the draft", () => {
 	it("closing keeps the draft: the next open starts from the name typed", async () => {
 		const user = userEvent.setup();
 		const onOpenChange = vi.fn();
-		const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
+		const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />, { wrapper: QuietQueryClient });
 		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		await user.keyboard("{Escape}");
 		await vi.waitFor(() => expect(testParam("wizard")).toBeNull());
