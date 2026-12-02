@@ -16,6 +16,11 @@ vi.mock("@/lib/git/pr-loop/job-ended", () => ({
 	settleLoopJobById: (jobId: string, status: string) => settleLoopJobById(jobId, status),
 }));
 
+const settleGitHubDeploymentById = vi.fn(async (_jobId: string, _status: string) => ({ kind: "ignored" }));
+vi.mock("@/lib/git/deployments/record", () => ({
+	settleGitHubDeploymentById: (jobId: string, status: string) => settleGitHubDeploymentById(jobId, status),
+}));
+
 import { recoverStaleJobs, startStaleJobRecovery } from "@/lib/jobs/recovery";
 import { transitionEnv } from "@/lib/db/env-status";
 import { getServiceDb } from "@/lib/db";
@@ -126,5 +131,25 @@ describe("recoverStaleJobs — pull-request loop jobs (#8417)", () => {
 		]);
 		// The candidate's environment is not the plan's; an ordinary PLAN and a DEPLOY still move theirs.
 		expect(vi.mocked(transitionEnv).mock.calls.map((c) => c[1])).toEqual(["e2", "e3"]);
+	});
+});
+
+describe("recoverStaleJobs — GitHub Deployments (GIT-G12)", () => {
+	it("settles a failed DEPLOY's Deployment, and only a DEPLOY's", async () => {
+		const execute = vi.fn().mockResolvedValueOnce([
+			{ job_id: "j-deploy", job_type: "DEPLOY", environment_id: "e1", org_id: "o1", project_id: "p1", reason: "apply_started" },
+			{ job_id: "j-plan", job_type: "PLAN", environment_id: "e2", org_id: "o1", project_id: "p1", reason: "max_attempts" },
+		]);
+		await recoverStaleJobs({ execute } as never);
+		expect(settleGitHubDeploymentById.mock.calls).toEqual([["j-deploy", "FAILED"]]);
+	});
+
+	it("a settle that throws does not stop the environment's own transition", async () => {
+		settleGitHubDeploymentById.mockRejectedValueOnce(new Error("boom"));
+		const execute = vi.fn().mockResolvedValueOnce([
+			{ job_id: "j-deploy", job_type: "DEPLOY", environment_id: "e1", org_id: "o1", project_id: "p1", reason: "max_attempts" },
+		]);
+		await recoverStaleJobs({ execute } as never);
+		expect(vi.mocked(transitionEnv).mock.calls.map((c) => c[1])).toEqual(["e1"]);
 	});
 });

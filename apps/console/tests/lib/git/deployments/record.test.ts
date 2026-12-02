@@ -15,6 +15,7 @@ import {
 	type DeploymentRecordDeps,
 	githubEnvironmentName,
 	recordGitHubDeployment,
+	settleGitHubDeploymentById,
 } from "@/lib/git/deployments/record";
 import { type DeploymentTargetRow, deploymentTargetFrom } from "@/lib/git/deployments/store";
 import { gitFailure, gitOk } from "@/lib/git/provider/git-provider";
@@ -132,6 +133,35 @@ describe("recordGitHubDeployment", () => {
 	it("never throws", async () => {
 		const d = deps(memoryHost(), { loadTarget: vi.fn(async () => Promise.reject(new Error("db down"))) });
 		expect(await recordGitHubDeployment(JOB, "SUCCESS", d)).toEqual({ kind: "unavailable" });
+	});
+});
+
+describe("settleGitHubDeploymentById — a DEPLOY that ended off the status route", () => {
+	it("moves the Deployment the job already has to its final state", async () => {
+		const host = memoryHost();
+		const d = deps(host);
+		await recordGitHubDeployment(JOB, "PROCESSING", d);
+		const settled = await settleGitHubDeploymentById("job-1", "FAILED", { ...d, jobById: vi.fn(async () => JOB) });
+		expect(settled).toEqual({ kind: "recorded", deploymentId: "100", state: "failure", created: false });
+		expect(host.made).toHaveLength(1);
+		expect(host.statuses.map((s) => s.state)).toEqual(["in_progress", "failure"]);
+	});
+
+	it("creates nothing for a job that never reported PROCESSING", async () => {
+		const host = memoryHost();
+		const settled = await settleGitHubDeploymentById("job-1", "CANCELLED", { ...deps(host), jobById: vi.fn(async () => JOB) });
+		expect(settled).toEqual({ kind: "ignored" });
+		expect(host.createDeployment).not.toHaveBeenCalled();
+		expect(host.setDeploymentStatus).not.toHaveBeenCalled();
+	});
+
+	it("ignores a missing job and a job that is not a DEPLOY, and never throws", async () => {
+		const host = memoryHost();
+		expect(await settleGitHubDeploymentById("gone", "FAILED", { ...deps(host), jobById: vi.fn(async () => null) })).toEqual({ kind: "ignored" });
+		const plan = { ...JOB, job_type: "PLAN" as const };
+		expect(await settleGitHubDeploymentById("job-1", "FAILED", { ...deps(host), jobById: vi.fn(async () => plan) })).toEqual({ kind: "ignored" });
+		const broken = { ...deps(host), jobById: vi.fn(async () => Promise.reject(new Error("db down"))) };
+		expect(await settleGitHubDeploymentById("job-1", "FAILED", broken)).toEqual({ kind: "unavailable" });
 	});
 });
 
