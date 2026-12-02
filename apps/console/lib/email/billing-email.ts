@@ -13,6 +13,7 @@ import type { InvoiceDocument } from "@alethia/billing-api";
 import type Stripe from "stripe";
 import { formatDate, formatMoney } from "@repo/format";
 import { planMeta } from "@repo/plan-catalog";
+import type { ConsumerLocale } from "@repo/legal/commerce";
 import { getEmailConfig } from "@repo/email/config";
 import type { EmailAttachment } from "@repo/email/send";
 import { and, asc, eq } from "drizzle-orm";
@@ -538,6 +539,8 @@ export async function sendOrderConfirmationEmail(order: {
 	/** The Consumer rights page, and its model withdrawal form, in the consumer's language. */
 	consumerRightsUrl?: string;
 	withdrawalFormUrl?: string;
+	/** The email's language: `bg-BG` for a BG billing country (`consumerLocaleFor`), else `en`. */
+	locale?: ConsumerLocale;
 	totalMinorUnits: number;
 	currency: string;
 	renewsAutomatically: boolean;
@@ -550,7 +553,7 @@ export async function sendOrderConfirmationEmail(order: {
 		from: config.from.general,
 		configurationSetName: config.configSet.general,
 		to: order.billingEmail,
-		subject: orderConfirmationSubject,
+		subject: orderConfirmationSubject(order.locale),
 		react: OrderConfirmationEmail({
 			orgName: await orgName(order.organizationId),
 			productLabel: order.productLabel,
@@ -560,6 +563,7 @@ export async function sendOrderConfirmationEmail(order: {
 			termsVersion: order.termsVersion,
 			consumerRightsUrl: order.consumerRightsUrl,
 			withdrawalFormUrl: order.withdrawalFormUrl,
+			locale: order.locale,
 			withdrawalEndsLabel:
 				order.capacity === "consumer" && order.withdrawalPeriodEndsAt
 					? fmtDate(Math.floor(order.withdrawalPeriodEndsAt.getTime() / 1000))
