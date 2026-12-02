@@ -523,7 +523,8 @@ through the CLI, and the error names the field: `Invalid design document at clus
 
 ## `alethia project update`
 
-Change a project's own switches: re-scan on push, and where the project's design lives.
+Change a project's own switches: re-scan on push, where the project's design lives, and which
+environments are planned on a pull request.
 
 ```bash
 # Re-scan a source repository after each push
@@ -547,6 +548,12 @@ alethia project update boutique --cancel-switch
 # Manage the design in the console again (an organization owner)
 alethia project update boutique --manage-in ui --yes
 
+# Plan only staging and dev on a pull request; the other changed environments plan after the merge
+alethia project update boutique --pr-plan-environments staging,dev
+
+# Plan every changed environment on a pull request again (the default)
+alethia project update boutique --pr-plan-environments all
+
 # Asks which project, and whether to turn re-scan on push on
 alethia project update
 ```
@@ -561,10 +568,11 @@ alethia project update
 | `--branch` | No | With `--manage-in git`: the branch the design file lives on. The default is `main`. |
 | `--path` | No | With `--manage-in git`: the design file's path in the repository. The default is `alethia.yaml`. |
 | `--cancel-switch` | No | Cancel a switch to git that is still waiting. |
+| `--pr-plan-environments` | No | The environments planned on a pull request: names separated by commas, or `all`. The default is `all`. |
 | `--yes`, `-y` | With `--manage-in ui` from a script | Confirm `--manage-in ui` without a prompt. |
 | `--dry-run` | No | Check the input and print the request. Nothing is changed. |
 
-Pass one of `--rescan-on-push`, `--manage-in` and `--cancel-switch` in one run. Every change needs
+Pass one of `--rescan-on-push`, `--manage-in`, `--cancel-switch` and `--pr-plan-environments` in one run. Every change needs
 `edit` on the project.
 
 ### Re-scan on push
@@ -606,6 +614,23 @@ staged changes are kept.
 With `--output json` the result's `object` is the project's mode after the change: `mode`,
 `repository`, `branch`, `path`, a `switch` that is still waiting, and a git-managed project's
 `last_sync`.
+
+### Which environments plan on a pull request
+
+In a git-managed project, a pull request to the design file gets a candidate plan for each
+environment it changes. `--pr-plan-environments` limits that to the environments you name, for
+example staging on the pull request and production after the merge. Name environments as
+`alethia project env list` shows them, separated by commas. `all` plans every changed environment
+again, which is the default.
+
+Every changed environment outside the list is skipped on the pull request. The "Alethia plan" check
+and the plan comment name it as skipped by this setting, and it is planned after the merge. A
+skipped environment does not change the check's result. When the setting skips every changed
+environment, the check is neutral.
+
+A name the project does not have is refused, and nothing is changed. The setting keeps an
+environment selected when it is renamed. With `--output json` the result's `object` is the stored
+switches, with `pr_plan_environments` listing the names, or `null` for every changed environment.
 
 ## `alethia project retry-sync`
 

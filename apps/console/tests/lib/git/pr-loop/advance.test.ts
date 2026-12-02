@@ -257,3 +257,95 @@ describe("advanceAfterPlan", () => {
 		expect(gh.calls).toEqual([]);
 	});
 });
+
+// #8483: the project's `pr_plan_environments` setting limits which changed environments plan here.
+describe("the pull-request plan setting", () => {
+	const STAGING = "22222222-2222-4222-8222-222222222222";
+
+	/** A DESIGN_FILE plan result where both `prod` (ENV) and `staging` update their cluster. */
+	function twoEnvResult() {
+		const env = (name: string, id: string) => ({
+			name,
+			action: "unchanged",
+			id,
+			components: [{ kind: "cluster", action: "update", changes: [{ field: "node_desired_size", to: 3 }] }],
+		});
+		return {
+			design_file_result: {
+				mode: "plan",
+				project: "shop",
+				has_changes: true,
+				refusal: "",
+				counts: { environments: 0, components: 0, updates: 2, addon_enables: 0, addon_updates: 0 },
+				plan: { project_id: "proj-1", environments: [env("prod", ENV), env("staging", STAGING)] },
+			},
+		};
+	}
+
+	/** The live context with the setting `ids`. */
+	function contextWith(ids: readonly string[] | null): LoopContext {
+		const ctx = context();
+		return { ...ctx, project: ctx.project ? { ...ctx.project, prPlanEnvironmentIds: ids } : null };
+	}
+
+	it("plans only the selected environment and names the other as skipped by the setting", async () => {
+		const gh = fakeGitHub({ [HEAD]: { "alethia.yaml": { sha: BLOB, content: "project: shop\n" } } });
+		const d = deps(gh, [
+			{ id: ROW, environmentId: STAGING, environmentName: "staging", status: "queued", planSha256: null, verdict: null, jobNotStarted: false },
+		]);
+		d.loadLoopContext.mockResolvedValue(contextWith([STAGING]));
+		d.createPlanRows.mockResolvedValue([{ id: ROW, environmentId: STAGING, status: QUEUED }]);
+		await advanceAfterDesignFile(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: twoEnvResult() },
+			"SUCCESS",
+			d,
+		);
+		expect(d.createPlanRows).toHaveBeenCalledWith(PR, HEAD, BLOB, [STAGING], new Map([[STAGING, "rev-1"]]));
+		expect(d.designRevisionOf).toHaveBeenCalledTimes(1);
+		const summary = JSON.stringify(gh.checks());
+		expect(summary).toContain("**prod**: skipped");
+		expect(summary).not.toContain("**staging**: skipped");
+	});
+
+	it("completes neutral, planning nothing, when the setting skips every changed environment", async () => {
+		const gh = fakeGitHub({ [HEAD]: { "alethia.yaml": { sha: BLOB, content: "project: shop\n" } } });
+		const planComment = vi.fn(async () => {});
+		const d = { ...deps(gh, []), planComment };
+		d.loadLoopContext.mockResolvedValue(contextWith(["33333333-3333-4333-8333-333333333333"]));
+		await advanceAfterDesignFile(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: twoEnvResult() },
+			"SUCCESS",
+			d,
+		);
+		expect(d.createPlanRows).not.toHaveBeenCalled();
+		expect(d.planCandidate).not.toHaveBeenCalled();
+		const [check] = gh.checks();
+		expect(check).toMatchObject({ status: "completed", conclusion: "neutral" });
+		expect(JSON.stringify(check)).toContain("skip every changed environment");
+		expect(planComment).toHaveBeenCalledWith(expect.objectContaining({ pullRequestId: PR }), [], ["prod", "staging"]);
+	});
+
+	it("keeps success when every selected environment planned, whatever was skipped", async () => {
+		const gh = fakeGitHub();
+		const d = deps(gh, [
+			{ id: ROW, environmentId: STAGING, environmentName: "staging", status: "succeeded", planSha256: DIGEST, verdict: "pass", jobNotStarted: false },
+		]);
+		d.designFileJobFor.mockResolvedValue({ status: "SUCCESS", executionMetadata: twoEnvResult(), startedAt: new Date() });
+		await advanceAfterPlan({ job_type: "PLAN", idempotency_key: prPlanJobKey(ROW), execution_metadata: null }, d);
+		const [check] = gh.checks();
+		expect(check).toMatchObject({ status: "completed", conclusion: "success" });
+		expect(JSON.stringify(check)).toContain("**prod**: skipped");
+	});
+
+	it("plans every changed environment when the setting is the default", async () => {
+		const gh = fakeGitHub({ [HEAD]: { "alethia.yaml": { sha: BLOB, content: "project: shop\n" } } });
+		const d = deps(gh, []);
+		d.loadLoopContext.mockResolvedValue(contextWith(null));
+		await advanceAfterDesignFile(
+			{ job_type: "DESIGN_FILE", idempotency_key: designFileJobKey(PR, HEAD), execution_metadata: twoEnvResult() },
+			"SUCCESS",
+			d,
+		);
+		expect(d.createPlanRows).toHaveBeenCalledWith(PR, HEAD, BLOB, [ENV, STAGING], expect.any(Map));
+	});
+});

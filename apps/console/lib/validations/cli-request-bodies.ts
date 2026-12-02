@@ -209,11 +209,20 @@ export const updateComponentBody = z
 	.strict();
 
 /** Body of PATCH /api/cli/projects/:id/settings — the project's switches. Every one is optional, at
- * least one must be sent, and `strict` makes any other key a 400. */
+ * least one must be sent, and `strict` makes any other key a 400. `pr_plan_environments` (#8483) is
+ * `"all"` (every changed environment plans on a pull request, the default) or the names of the
+ * environments that do; the route refuses a name the project does not have. */
 export const updateProjectSettingsBody = z
-	.object({ rescan_on_push: z.boolean().optional() })
+	.object({
+		rescan_on_push: z.boolean().optional(),
+		pr_plan_environments: z
+			.union([z.literal("all"), z.array(z.string().trim().min(1).max(253)).min(1).max(200)])
+			.optional(),
+	})
 	.strict()
-	.refine((b) => b.rescan_on_push !== undefined, { message: "send at least one setting" });
+	.refine((b) => b.rescan_on_push !== undefined || b.pr_plan_environments !== undefined, {
+		message: "send at least one setting",
+	});
 
 /**
  * Body of POST /api/cli/projects/:id/settings/management — change who writes the project's design

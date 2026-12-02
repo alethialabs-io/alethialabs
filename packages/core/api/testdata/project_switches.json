@@ -1,4 +1,7 @@
 {
 	"project_id": "string",
-	"rescan_on_push": false
+	"rescan_on_push": false,
+	"pr_plan_environments": [
+		"string"
+	]
 }

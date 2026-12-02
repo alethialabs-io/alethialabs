@@ -46,7 +46,7 @@ func TestProjectUpdateOp_OneChangePerRun(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := projectUpdateOpOf(c.rescan, c.manageIn, c.cancel, c.target)
+			got, err := projectUpdateOpOf(c.rescan, c.manageIn, c.cancel, c.target, false)
 			if c.wantCode != "" {
 				var ce *clierr.Error
 				if !errors.As(err, &ce) || ce.Code != c.wantCode {

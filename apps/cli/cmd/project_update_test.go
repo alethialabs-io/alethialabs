@@ -192,3 +192,110 @@ func TestProjectUpdate_ReplayLine(t *testing.T) {
 		t.Errorf("off: %q", got)
 	}
 }
+
+// `alethia project update --pr-plan-environments` (#8483): which environments plan on a pull request.
+
+func TestProjectUpdate_ParsePlanEnvironments(t *testing.T) {
+	for _, all := range []string{"all", " ALL "} {
+		names, err := parsePlanEnvironments(all)
+		if err != nil || names != nil {
+			t.Errorf("%q should mean every environment (nil): (%v, %v)", all, names, err)
+		}
+	}
+	names, err := parsePlanEnvironments(" staging, dev ,staging,, ")
+	if err != nil || strings.Join(names, "|") != "staging|dev" {
+		t.Errorf("names should be trimmed, de-duplicated and kept in order: (%v, %v)", names, err)
+	}
+	for _, empty := range []string{"", " , ,"} {
+		_, err := parsePlanEnvironments(empty)
+		var ce *clierr.Error
+		if !errors.As(err, &ce) || ce.Code != clierr.CodeInvalidFlag || !strings.Contains(err.Error(), prPlanEnvironmentsFlag) {
+			t.Errorf("%q should be refused naming the flag: %v", empty, err)
+		}
+	}
+}
+
+func TestProjectUpdate_PlanEnvironmentsIsItsOwnChange(t *testing.T) {
+	op, err := projectUpdateOpOf(false, "", false, false, true)
+	if err != nil || op != opPlanEnvironments {
+		t.Errorf("the flag alone should choose its change: (%v, %v)", op, err)
+	}
+	if _, err := projectUpdateOpOf(true, "", false, false, true); err == nil || !strings.Contains(err.Error(), prPlanEnvironmentsFlag) {
+		t.Errorf("two changes in one run should be refused naming the flag: %v", err)
+	}
+	if _, err := projectUpdateOpOf(false, "", false, true, true); err == nil {
+		t.Error("--repo outside --manage-in git should still be refused")
+	}
+}
+
+func TestProjectUpdate_RunPlanEnvironmentsSendsTheNames(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{}
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "table"), "boutique", []string{"staging", "dev"}, false); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !f.planEnvCalled || f.updatedSwitchProj != "boutique" || strings.Join(f.planEnvNames, ",") != "staging,dev" {
+		t.Errorf("call not recorded: %+v", f)
+	}
+	if !strings.Contains(buf.String(), "Pull requests of boutique plan staging, dev") {
+		t.Errorf("result line: %q", buf.String())
+	}
+}
+
+func TestProjectUpdate_RunPlanEnvironmentsAllAndStoredAnswer(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{}
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "table"), "boutique", nil, false); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !f.planEnvCalled || f.planEnvNames != nil {
+		t.Errorf("all should send nil names: %+v", f.planEnvNames)
+	}
+	if !strings.Contains(buf.String(), "plan every changed environment") {
+		t.Errorf("result line: %q", buf.String())
+	}
+	buf.Reset()
+	f = &fakeClient{switches: &api.ProjectSwitches{ProjectID: "p-9", PrPlanEnvironments: []string{}}}
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "table"), "boutique", []string{"gone"}, false); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !strings.Contains(buf.String(), "no environment") {
+		t.Errorf("a setting whose environments were all deleted should say so: %q", buf.String())
+	}
+}
+
+func TestProjectUpdate_RunPlanEnvironmentsDryRunSendsNothing(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{}
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "json"), "boutique", []string{"staging"}, true); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if f.planEnvCalled {
+		t.Error("a dry run must not call the server")
+	}
+	if !strings.Contains(buf.String(), `"pr_plan_environments": [`) || !strings.Contains(buf.String(), `"dry_run": true`) {
+		t.Errorf("dry run should print the request: %s", buf.String())
+	}
+	buf.Reset()
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "json"), "boutique", nil, true); err != nil {
+		t.Fatalf("dry run all: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"pr_plan_environments": "all"`) {
+		t.Errorf("a dry run of all should print \"all\": %s", buf.String())
+	}
+	buf.Reset()
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "table"), "boutique", nil, true); err != nil {
+		t.Fatalf("dry run table: %v", err)
+	}
+	if !strings.Contains(buf.String(), "Would plan every changed environment on pull requests of boutique") {
+		t.Errorf("table dry run: %s", buf.String())
+	}
+}
+
+func TestProjectUpdate_RunPlanEnvironmentsPropagatesTheError(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{err: errBoom}
+	if err := runProjectPlanEnvironments(f, testPrinter(&buf, "table"), "boutique", []string{"prd"}, false); !errors.Is(err, errBoom) {
+		t.Errorf("want the client's error, got %v", err)
+	}
+}
