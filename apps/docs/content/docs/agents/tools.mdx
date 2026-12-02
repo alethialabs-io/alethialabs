@@ -52,7 +52,7 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. |
-| `open_change_pull_request` | `design` | `project_id` | Opens a pull request of the staged changes ([git mode](/reference/cli/changes)). |
+| `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), applied in order, all or
 none. Read the design with `get_resource` and pass its `revision` as `base_revision`. If the design
