@@ -98,6 +98,12 @@ updates:
       # PR, to the versions the manifests now name (react and react-dom to the SAME version), and
       # re-locks with `pnpm install`.
       #
+      # One half of that is automated (#8498). When Dependabot's lock already carries the new value
+      # in its `overrides:` block and only root package.json lags (#8476: every install failed with
+      # ERR_PNPM_LOCKFILE_CONFIG_MISMATCH), .github/workflows/dependabot-overrides-sync.yml copies the
+      # lock's value into `pnpm.overrides` and pushes it to the PR. It only copies, never chooses: a
+      # PR whose lock kept the old override still needs the hand move above.
+      #
       # Groups here cover VERSION updates only. A SECURITY update to one of these five packages
       # arrives as its own PR outside this group, and it fails the same check the same way.
       # Must stay ABOVE `npm-minor-patch`.
