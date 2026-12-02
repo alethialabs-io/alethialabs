@@ -406,7 +406,6 @@ jobs:
               - 'apps/e2e-issuer/**'
               - 'ee/**'
               - 'packages/!(core)/**'
-              - 'scripts/spend-report/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
@@ -549,7 +548,6 @@ jobs:
               - '!packages/typescript-config/**'
               - '!packages/ui/**'
               - '!packages/workload-identity/**'
-              - '!scripts/spend-report/**'
       - id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}

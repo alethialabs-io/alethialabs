@@ -258,15 +258,16 @@ hours, before you need it.
 The drill restores the newest copy onto a throwaway machine. It times the run from an empty machine to a
 console whose readiness body says `healthy`, and writes the B7 record. Run it once at setup and again at
 the release candidate. The record must be newer than 45 days for B7 to pass. It runs on EC2 in the
-backup account, not on Hetzner. Normally `.github/workflows/restore-drill.yml` runs it every week
-(below). The manual steps further down are for a drill with a specific copy or commit, or for when the
+backup account, not on Hetzner. Normally the weekly `restore-drill.yml` workflow in the private
+`alethialabs-io/ops` repository runs it (below; it moved there from this repository in #7970).
+The instance it launches still clones THIS repository and runs `scripts/ops/restore-drill.sh` from it. The manual steps further down are for a drill with a specific copy or commit, or for when the
 workflow cannot run.
 
 ### The weekly automated drill
 
-`.github/workflows/restore-drill.yml` runs on Mondays at 06:41 UTC, and on a manual dispatch from
-`main`. It needs three repository **variables** (not secrets), all taken from
-`tofu output` in `infra/backup-account`:
+`restore-drill.yml` runs in `alethialabs-io/ops` on Mondays at 06:41 UTC, and on a manual dispatch
+from that repository's `main`. It needs three repository **variables** there (not secrets), all taken
+from `tofu output` in `infra/backup-account`:
 
 | Variable | Output |
 |---|---|
@@ -291,15 +292,17 @@ What one run does:
    to `evidence/<instance id>/` in the bucket, and powers off.
 3. The workflow waits for the power-off, then **always** terminates the instance, even after a
    failure or a cancelled run. It downloads the evidence.
-4. On a pass, it opens a PR into `dev` (branch `chore/restore-drill-evidence`) that adds the record and
-   log under `docs/beta/evidence/b7/`. Merge it like any other PR.
+4. On a pass, it opens a PR into this repository's `dev` (branch `chore/restore-drill-evidence`) that
+   adds the record and log under `docs/beta/evidence/b7/`. Mergify lands it like any other PR.
 5. Any other outcome turns the run red and opens or updates one issue, **Restore drill failing**. The
    next pass closes it. The possible outcomes are `fail` (the record says which step), `missing` (no
    result; read the instance's system log in the EC2 console), `timeout` or `launch-failed` (spot
    capacity, quota or the role).
 
-`scripts/ops/restore-drill-launch.sh` holds every step of the workflow. On a pull request the workflow
-runs only the three scripts' self-tests and launches nothing.
+`scripts/ops/restore-drill-launch.sh` holds every step of the workflow; the copy that runs is the one
+in `alethialabs-io/ops`. On a pull request there, the workflow runs only the three scripts' self-tests
+and launches nothing. Here, `.github/workflows/restore-drill-selftest.yml` runs the same self-tests on
+any pull request that touches the drill scripts or `deploy/prod/backup/lib.sh`.
 
 ### What the drill script refuses and protects
 

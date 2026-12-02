@@ -23,6 +23,8 @@
 #
 # Usage:  scripts/programme-fetch.sh [output-path]
 #         GH_REPO=owner/repo scripts/programme-fetch.sh   # override the target repo
+#         BACKUP_STATUS_REPO=owner/repo      # where backup-status.yml runs (default alethialabs-io/ops)
+#         BACKUP_STATUS_GH_TOKEN=<token>     # a token that can read that repo's runs (default: gh's own auth)
 set -euo pipefail
 
 OUT="${1:-docs/testing/programme-snapshot.json}"
@@ -383,24 +385,39 @@ fi
 
 # ── B7's off-box backup reading (BKP-L2, #7244). ──
 #
+# backup-status.yml runs in the private alethialabs-io/ops repo since #7970, not here, so its runs are
+# listed in BACKUP_STATUS_REPO with BACKUP_STATUS_GH_TOKEN (programme.yml mints that token from the CI
+# App, scoped to ops). With no BACKUP_STATUS_GH_TOKEN the calls use gh's own auth (GH_TOKEN, or a
+# local login); a token that cannot read ops makes the listing fail, and the previous observation is
+# carried forward exactly as below.
+#
 # backup-status.yml publishes one `backup-status-result-<run id>` artifact per run holding exactly
 # backup-status.json. The NEWEST readable one from a run on `main` becomes `backup_status_observation`;
 # the rollup judges its age against this snapshot's instant. Only `main`'s runs are listed: the role
 # that reads the store trusts main alone, so a result from any other branch measured nothing and is
 # not evidence. A walk that finds nothing usable carries the previous observation forward (it ages
 # out on its own in the rollup) rather than erasing it.
+BACKUP_STATUS_REPO="${BACKUP_STATUS_REPO:-alethialabs-io/ops}"
+# gh, authenticated for the backup-status repo. Only these calls see BACKUP_STATUS_GH_TOKEN.
+bs_gh() {
+	if [ -n "${BACKUP_STATUS_GH_TOKEN:-}" ]; then
+		GH_TOKEN="$BACKUP_STATUS_GH_TOKEN" gh "$@"
+	else
+		gh "$@"
+	fi
+}
 backup_status_observation="$prev_backup_status"
-if backup_runs="$(gh api "repos/$REPO/actions/workflows/backup-status.yml/runs?branch=main&status=completed&per_page=20" \
+if backup_runs="$(bs_gh api "repos/$BACKUP_STATUS_REPO/actions/workflows/backup-status.yml/runs?branch=main&status=completed&per_page=20" \
 	--jq '[.workflow_runs[] | {id, event, head_branch, updated_at}]' 2>/dev/null)"; then
 	while IFS=$'\t' read -r bs_run_id bs_event bs_branch bs_completed_at; do
 		[ -n "$bs_run_id" ] || continue
 		[ "$bs_branch" = "main" ] || continue
-		artifacts="$(gh api "repos/$REPO/actions/runs/$bs_run_id/artifacts?per_page=100" 2>/dev/null)" || continue
+		artifacts="$(bs_gh api "repos/$BACKUP_STATUS_REPO/actions/runs/$bs_run_id/artifacts?per_page=100" 2>/dev/null)" || continue
 		artifact_id="$(printf '%s' "$artifacts" | jq -r --arg n "backup-status-result-${bs_run_id}" '.artifacts[]? | select(.name == $n and .expired == false) | .id' | head -1)"
 		[ -n "$artifact_id" ] || continue
 		zip="$reaper_tmp/backup-status-${bs_run_id}.zip"
 		raw="$reaper_tmp/backup-status-${bs_run_id}.json"
-		gh api "repos/$REPO/actions/artifacts/$artifact_id/zip" >"$zip" 2>/dev/null || continue
+		bs_gh api "repos/$BACKUP_STATUS_REPO/actions/artifacts/$artifact_id/zip" >"$zip" 2>/dev/null || continue
 		if [ "$(unzip -Z1 "$zip" 2>/dev/null)" != "backup-status.json" ] || ! unzip -p "$zip" backup-status.json >"$raw"; then
 			echo "::warning::programme-fetch: backup-status artifact $artifact_id did not contain exactly backup-status.json; refusing it." >&2
 			continue
@@ -415,7 +432,7 @@ if backup_runs="$(gh api "repos/$REPO/actions/workflows/backup-status.yml/runs?b
 		break
 	done < <(printf '%s' "$backup_runs" | jq -r '.[] | [.id, .event, .head_branch, .updated_at] | @tsv')
 else
-	echo "programme-fetch: could not list backup-status.yml runs (not on the default branch yet?); carrying the previous observation forward." >&2
+	echo "programme-fetch: could not list backup-status.yml runs in $BACKUP_STATUS_REPO (no token that can read it, or not on its default branch yet?); carrying the previous observation forward." >&2
 fi
 
 # ── B7's public-hosts reading (#7392). ──

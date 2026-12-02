@@ -45,16 +45,6 @@
 			"reason": "[] makes the 'the e2e region must not be a prod region' check (checks.tf:101) vacuously true — a safety check satisfied by the absence of its own input. Deliberate for now: there is no Alibaba production estate for an e2e region to collide with. The moment one exists this must be filled in, and the check starts meaning something."
 		},
 		{
-			"stack": "infra/aws-oidc",
-			"variable": "admin_principal_arns",
-			"reason": "[] removes the AdminAssume statement from the deploy-role and e2e-nightly trust policies (main.tf:65, e2e-nightly.tf:92). It narrows to OIDC-only, which is the SAFE direction — but it silently removes a human break-glass path, and re-adding it later is an IAM change. Deliberate: nobody should hold standing assume rights on these roles."
-		},
-		{
-			"stack": "infra/aws-oidc",
-			"variable": "oidc_provider_arn",
-			"reason": "\"\" falls back to a data lookup of the account's existing GitHub OIDC provider (main.tf:20) rather than gating anything. Benign, and the fallback is the intended path — the variable exists to override it in an account where the provider is named unusually."
-		},
-		{
 			"stack": "infra/aws-secrets-e2e",
 			"variable": "external_id",
 			"reason": "\"\" drops the sts:ExternalId confused-deputy condition from the cross-account trust (main.tf:59), leaving the ArnLike aws:PrincipalArn condition alone. Stays optional on purpose: this stack MIRRORS the connector's own optional external_id field, and requiring it here would test something the product does not require. What it must not be is silent, so checks.tf now carries `external_id_is_a_decision_not_a_default`, which says on every plan that the control is absent."

@@ -140,7 +140,7 @@ perms verify needs); admin creds work too.
 
 Inbound to `support@`/`sales@`/… was handled by Cloudflare Email Routing. To *reply as* them, add them in Gmail as
 "Send mail as" aliases that relay through **SES SMTP** — automated by
-[`scripts/gmail-inbox/`](../../scripts/gmail-inbox/README.md). SMTP needs a username +
+`scripts/gmail-inbox/` (in the private `alethialabs-io/ops` repo since #7970). SMTP needs a username +
 password minted from the least-priv `alethia-ses-smtp-gmail` IAM user (created by
 `bootstrap/`, scoped to `ses:SendRawEmail` on the apex identity):
 

@@ -134,6 +134,12 @@ export const CLASSES = [
 		id: "company-estate-infra",
 		why: "Infrastructure that runs the company's own accounts, mail, backups and books.",
 		goes: "a private ops repo (#7970)",
+		// #7970 moved aws-oidc, backup-account, books-archive, email-ses-account, spend-report,
+		// gmail-inbox and their workflows to alethialabs-io/ops and deleted them here. Their prefixes
+		// stay, so a copy added back is new company content and fails rather than an unclassed path.
+		// infra/github, infra/sandbox, infra/email-ses and the e2e issuer are still here (ledgered):
+		// something public still reads or promises each of them (alethialabs-io/ops UPSTREAM-7970.md,
+		// "Not moved yet").
 		prefixes: [
 			"infra/aws-oidc/",
 			"infra/backup-account/",
