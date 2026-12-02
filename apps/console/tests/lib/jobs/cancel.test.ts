@@ -24,6 +24,11 @@ vi.mock("@/lib/git/pr-loop/job-ended", () => ({
 	settleLoopJobById: (jobId: string, status: string) => settleLoopJobById(jobId, status),
 }));
 
+const settleGitHubDeploymentById = vi.fn(async (_jobId: string, _status: string) => ({ kind: "ignored" }));
+vi.mock("@/lib/git/deployments/record", () => ({
+	settleGitHubDeploymentById: (jobId: string, status: string) => settleGitHubDeploymentById(jobId, status),
+}));
+
 import { ForbiddenError } from "@/lib/authz/types";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 
@@ -69,6 +74,7 @@ beforeEach(() => {
 	enforce.mockReset();
 	notifyRunnerCancel.mockClear();
 	settleLoopJobById.mockClear();
+	settleGitHubDeploymentById.mockClear();
 });
 
 describe("cancelJobAs", () => {
@@ -152,5 +158,22 @@ describe("cancelJobAs — a pull-request loop job (#8417)", () => {
 		const other = fakeDb([[{ status: "QUEUED", job_type: "AUDIT", project_id: null, environment_id: null, config_snapshot: {} }]], [{ runner_id: null }]);
 		await cancelJobAs(ACTOR, JOB, SCOPE, other.run);
 		expect(settleLoopJobById).not.toHaveBeenCalled();
+	});
+});
+
+describe("cancelJobAs — a DEPLOY's GitHub Deployment (GIT-G12)", () => {
+	it("settles the Deployment of a DEPLOY cancelled while queued, which no runner will report", async () => {
+		const db = fakeDb([[{ status: "QUEUED", job_type: "DEPLOY", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: null }]);
+		expect(await cancelJobAs(ACTOR, JOB, SCOPE, db.run)).toEqual({ kind: "cancelled", signalled: false });
+		expect(settleGitHubDeploymentById).toHaveBeenCalledWith(JOB, "CANCELLED");
+	});
+
+	it("leaves a claimed DEPLOY to the runner's own CANCELLED post, and a settle that throws never fails the cancel", async () => {
+		const claimed = fakeDb([[{ status: "PROCESSING", job_type: "DEPLOY", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: "runner-7" }]);
+		await cancelJobAs(ACTOR, JOB, SCOPE, claimed.run);
+		expect(settleGitHubDeploymentById).not.toHaveBeenCalled();
+		settleGitHubDeploymentById.mockRejectedValueOnce(new Error("boom"));
+		const queued = fakeDb([[{ status: "QUEUED", job_type: "DEPLOY", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }]], [{ runner_id: null }]);
+		expect(await cancelJobAs(ACTOR, JOB, SCOPE, queued.run)).toEqual({ kind: "cancelled", signalled: false });
 	});
 });
