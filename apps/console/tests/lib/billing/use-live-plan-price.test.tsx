@@ -166,6 +166,8 @@ describe("useLivePlanPrice", () => {
 		await waitFor(() => expect(eur.result.current.loading).toBe(false));
 		expect(eur.result.current.label).toBe("€22 / seat / mo");
 		expect(eur.result.current.currency).toBe("eur");
+		// The list price excludes VAT; the consumer line beside it adds Bulgarian VAT (explainer #15).
+		expect(eur.result.current.consumerLabel).toBe("€26.40 incl. 20% VAT for EU consumers");
 
 		// Not per-seat: a flat "<amount> / <interval>" label rather than the per-seat one.
 		const flat = renderHook(() => useLivePlanPrice("community"));
@@ -177,6 +179,8 @@ describe("useLivePlanPrice", () => {
 		await waitFor(() => expect(custom.result.current.loading).toBe(false));
 		expect(custom.result.current.unitAmount).toBeNull();
 		expect(custom.result.current.label).toBe(planMeta("enterprise").priceLabel);
+		// No amount, so no consumer price either.
+		expect(custom.result.current.consumerLabel).toBeNull();
 
 		// ZERO further fetches across three more mounts — the map is fetched once and shared, which
 		// is the point of the module cache.
@@ -196,6 +200,7 @@ describe("aiPriceView", () => {
 		expect(view.loading).toBe(false);
 		expect(view.label).toBe("$25 / mo");
 		expect(view.unitAmount).toEqual(money(2500, "usd"));
+		expect(view.consumerLabel).toBe("$30.00 incl. 20% VAT for EU consumers");
 	});
 
 	it("prices in the asked currency from Stripe's own amount, not the catalog's", () => {
@@ -206,5 +211,6 @@ describe("aiPriceView", () => {
 		const view = aiPriceView("ai_free", aiPrices.ai_free);
 		expect(view.unitAmount).toEqual(money(0, "usd"));
 		expect(view.label).toBe(aiPlanMeta("ai_free").priceLabel);
+		expect(view.consumerLabel).toBeNull();
 	});
 });

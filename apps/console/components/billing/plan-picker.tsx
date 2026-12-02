@@ -96,8 +96,16 @@ export function PlanPicker({
 	);
 }
 
-/** The plan's price label, read live from Stripe (catalog fallback while loading). */
+/**
+ * The plan's price label, read live from Stripe (catalog fallback while loading), with the
+ * VAT-inclusive price an EU consumer pays beside it, since the list price excludes VAT.
+ */
 function PlanPriceLabel({ plan }: { plan: CatalogPlanId }) {
-	const { label } = useLivePlanPrice(plan);
-	return <p className="text-sm font-medium text-foreground">{label}</p>;
+	const { label, consumerLabel } = useLivePlanPrice(plan);
+	return (
+		<div>
+			<p className="text-sm font-medium text-foreground">{label}</p>
+			{consumerLabel && <p className="text-ui-2xs text-text-tertiary">{consumerLabel}</p>}
+		</div>
+	);
 }
