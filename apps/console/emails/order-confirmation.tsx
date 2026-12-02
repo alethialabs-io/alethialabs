@@ -21,8 +21,6 @@ export interface OrderConfirmationEmailProps {
 	termsVersion: string;
 	/** Last day of the statutory withdrawal period — consumer orders only. */
 	withdrawalEndsLabel?: string;
-	/** Whether the consumer asked for the service to start inside that period. */
-	immediatePerformance?: boolean;
 	consumerRightsUrl?: string;
 	billingUrl?: string;
 	/** The model withdrawal form (CRD Annex I(B); ЗЗП Приложение № 6) on the Consumer rights page. */
@@ -39,6 +37,10 @@ export const subject = "Your Alethia order";
  * the pre-contractual information becomes something they hold, so the total, the renewal terms, the
  * document version and the withdrawal position all have to be IN it rather than linked from it.
  *
+ * A consumer order always starts straight away: since #8434 checkout refuses a consumer who has not
+ * requested immediate performance and acknowledged its consequence (lib/billing/immediate-start.ts),
+ * so the withdrawal block states that position and has no "you asked us to wait" form.
+ *
  * The withdrawal block renders for a consumer only. An organization purchase carries no statutory
  * withdrawal right, and telling a business it has one would be a promise we then could not keep
  * consistently.
@@ -52,7 +54,6 @@ export function OrderConfirmationEmail({
 	renewalLabel,
 	termsVersion,
 	withdrawalEndsLabel,
-	immediatePerformance = false,
 	consumerRightsUrl = "https://alethialabs.io/consumer-rights",
 	billingUrl = "https://alethialabs.io/dashboard/settings/billing",
 	withdrawalFormUrl = "https://alethialabs.io/consumer-rights#withdrawal-form",
@@ -96,11 +97,9 @@ export function OrderConfirmationEmail({
 				<Callout label="Your 14-day right to withdraw">
 					You can withdraw from this contract until{" "}
 					<strong>{withdrawalEndsLabel}</strong>, without giving a reason.{" "}
-					{immediatePerformance
-						? "Because you asked us to start straight away and confirmed you understood the " +
-							"consequence, you would pay only for the part supplied before you withdraw — we show " +
-							"you the exact amount before you confirm."
-						: "Because you asked us to wait until the period ends, withdrawing costs you nothing."}{" "}
+					Because you asked us to start straight away and confirmed you understood the
+					consequence, you would pay only for the part supplied before you withdraw — we show
+					you the exact amount before you confirm.{" "}
 					Withdraw from billing settings, or read the full details at {consumerRightsUrl}.
 					{" "}To withdraw in writing instead, you can use the model withdrawal form at {withdrawalFormUrl}.
 				</Callout>
@@ -124,7 +123,6 @@ OrderConfirmationEmail.PreviewProps = {
 	renewalLabel: "Monthly, until cancelled",
 	termsVersion: "2026-08-24",
 	withdrawalEndsLabel: "Sep 7, 2026",
-	immediatePerformance: true,
 } satisfies OrderConfirmationEmailProps;
 
 export default OrderConfirmationEmail;
