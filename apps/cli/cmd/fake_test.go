@@ -71,6 +71,10 @@ type fakeClient struct {
 	drift             *api.DriftPosture
 	cost              *api.EnvironmentCost
 	protection        []api.ProtectionRule
+	// `project update`: the switches the fake answers, and the call it recorded.
+	switches          *api.ProjectSwitches
+	updatedSwitchProj string
+	updatedRescan     *bool
 	probes            []api.ProbeState
 	addons            *api.ProjectAddons
 	byoCharts         *api.ProjectByoCharts
@@ -529,6 +533,18 @@ func (f *fakeClient) GetEnvironmentCost(project, env string) (*api.EnvironmentCo
 
 func (f *fakeClient) GetProjectProtection(project string) ([]api.ProtectionRule, error) {
 	return f.protection, f.err
+}
+
+func (f *fakeClient) UpdateProjectSwitches(project string, rescanOnPush bool) (*api.ProjectSwitches, error) {
+	f.updatedSwitchProj = project
+	f.updatedRescan = &rescanOnPush
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.switches != nil {
+		return f.switches, nil
+	}
+	return &api.ProjectSwitches{ProjectID: "p-1", RescanOnPush: rescanOnPush}, nil
 }
 
 func (f *fakeClient) GetProjectProbes(project string) ([]api.ProbeState, error) {

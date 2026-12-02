@@ -207,6 +207,13 @@ export const updateComponentBody = z
 	.object({ fields: z.record(z.string(), z.unknown()) })
 	.strict();
 
+/** Body of PATCH /api/cli/projects/:id/settings — the project's switches. Every one is optional, at
+ * least one must be sent, and `strict` makes any other key a 400. */
+export const updateProjectSettingsBody = z
+	.object({ rescan_on_push: z.boolean().optional() })
+	.strict()
+	.refine((b) => b.rescan_on_push !== undefined, { message: "send at least one setting" });
+
 // ── Organization administration ────────────────────────────────────────────────────────────────
 
 /** Body of POST /api/cli/orgs/:id/teams — create a team. */

@@ -41,6 +41,7 @@ import {
 	cliProjectResponse,
 	cliPromotionResponse,
 	cliPromotionsResponse,
+	cliProjectSwitchesResponse,
 	cliProtectionResponse,
 	cliStagedChangesResponse,
 	jobWire,
@@ -58,6 +59,7 @@ import {
 	requestApprovalBody,
 	scanChartBody,
 	updateComponentBody,
+	updateProjectSettingsBody,
 } from "@/lib/validations/cli-request-bodies";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 
@@ -611,6 +613,28 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Get promotion protection rules",
 		permission: { action: "view", resource: "project" },
 		responses: [ok(cliProtectionResponse, "Each environment's protection rules."), notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/projects/{id}/settings",
+		operationId: "getProjectSettings",
+		tag: "Projects",
+		summary: "Get the project's switches",
+		description: "Today one switch: `rescan_on_push`, the opt-in to a re-scan on push.",
+		permission: { action: "view", resource: "project" },
+		responses: [ok(cliProjectSwitchesResponse, "The project's switches."), notFound, serverError],
+	},
+	{
+		method: "patch",
+		path: "/api/cli/projects/{id}/settings",
+		operationId: "updateProjectSettings",
+		tag: "Projects",
+		summary: "Change the project's switches",
+		description:
+			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says.",
+		permission: { action: "edit", resource: "project" },
+		body: updateProjectSettingsBody,
+		responses: [ok(cliProjectSwitchesResponse, "The switches as stored."), badRequest, notFound, serverError],
 	},
 	{
 		method: "get",

@@ -53,6 +53,7 @@ import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
 import { refreshSyncCheckAfterJob } from "@/lib/git/sync/refresh";
 import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
 import { recordGitHubDeployment } from "@/lib/git/deployments/record";
+import { advanceAfterRescan } from "@/lib/git/rescan/rescan";
 import { reconcileChangePullRequest } from "@/lib/git/change-conflict/reconcile";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
@@ -385,6 +386,12 @@ export async function PUT(
 						jlog.error("refresh merge sync check error", { err }),
 					);
 				}
+			}
+
+			// A re-scan on push (GIT-G12): its end infers the stack, opens a re-scan pull request when it
+			// gained a need, and catches up with the branch head. Any other scan is ignored. Never throws.
+			if (job && job.job_type === "ANALYZE_REPO" && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+				await advanceAfterRescan({ ...job, id: jobId }, status);
 			}
 
 			// Each apply of a git-managed project is one GitHub Deployment on its synced commit, moved to

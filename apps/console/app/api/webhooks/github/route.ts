@@ -12,6 +12,8 @@ import { receiveGitHubWebhook } from "@/lib/git/webhooks/receive";
 import "@/lib/git/webhooks/installation-events";
 // Registers the pull-request loop's `pull_request` handler (GIT-G5).
 import "@/lib/git/pr-loop/webhook";
+// Registers the re-scan on push's `push` handler (GIT-G12).
+import "@/lib/git/rescan/webhook";
 
 // node:crypto HMAC verification needs the Node runtime, not edge.
 export const runtime = "nodejs";

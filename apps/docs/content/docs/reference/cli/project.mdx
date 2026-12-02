@@ -521,6 +521,44 @@ The document is validated by the **console form's own schema**, including its cr
 node min/max/desired ordering, the VPC rule). A document the form would reject cannot be smuggled in
 through the CLI, and the error names the field: `Invalid design document at cluster.node_min_size: …`.
 
+## `alethia project update`
+
+Change a project's own switches. Today there is one, re-scan on push.
+
+```bash
+# Re-scan a source repository after each push
+alethia project update boutique --rescan-on-push
+
+# Turn it off again
+alethia project update boutique --rescan-on-push=false
+
+# Print the request, and change nothing
+alethia project update --project boutique --rescan-on-push --dry-run --output json
+
+# Asks which project, and whether to turn it on
+alethia project update
+```
+
+| Argument / Flag | Required | Description |
+|------|----------|-------------|
+| `[name]` | No | Project name or id (positional). Omit it on a terminal to pick from a list. |
+| `--project` | No | The same project, as a flag. Pass the argument or the flag, not both. |
+| `--rescan-on-push` | Yes* | `--rescan-on-push` turns it on, `--rescan-on-push=false` turns it off. *Asked for on a terminal when omitted. |
+| `--dry-run` | No | Check the input and print the request. Nothing is changed. |
+
+With re-scan on push on, a push to one of the project's source repositories scans that repository
+again. When the stack the scan finds has changed, Alethia opens a re-scan pull request against the
+project's `alethia.yaml` with the components the new stack needs. This pull request is separate
+from the one your own edits open, and both can be open at once.
+
+Re-scan on push works only for a project managed from git. It never runs on the Hobby plan,
+whatever the switch says. It is off until you turn it on, and changing it needs `edit` on the
+project.
+
+The interactive form asks one question, on or off, and prints the same command with the flag so it
+can go in a script. With no value and no terminal to ask on, the command exits `9` and names
+`--rescan-on-push`. With `--output json` the result's `object` is the stored switches.
+
 ## `alethia project env`
 
 A project owns N independently-provisionable environments. The project is named with `--project`

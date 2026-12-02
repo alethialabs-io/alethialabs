@@ -839,6 +839,16 @@ export const cliProtectionResponse = z.object({
 	rules: z.array(protectionRuleWire),
 });
 
+/**
+ * GET/PATCH /api/cli/projects/:id/settings result — the project's own switches (`alethia project
+ * update`). `rescan_on_push` is the opt-in for a re-scan on push (GIT-G12); the trigger still refuses
+ * a Hobby org or a project that is not git-managed, whatever it says.
+ */
+export const cliProjectSwitchesResponse = z.object({
+	project_id: z.string(),
+	rescan_on_push: z.boolean(),
+});
+
 /** One environment's latest cluster-alive probe state (mirrors ProbeState). */
 export const probeStateWire = z.object({
 	environment_id: z.string(),
@@ -1359,6 +1369,7 @@ export const cliContract = {
 	DriftResponse: cliDriftResponse,
 	CostResponse: cliCostResponse,
 	ProtectionResponse: cliProtectionResponse,
+	ProjectSwitchesResponse: cliProjectSwitchesResponse,
 	ProbesResponse: cliProbesResponse,
 	AddonsResponse: cliAddonsResponse,
 	AddonCatalogResponse: cliAddonCatalogResponse,
