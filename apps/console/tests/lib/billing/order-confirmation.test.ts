@@ -116,7 +116,6 @@ describe("sendOrderConfirmationForInvoice", () => {
 			renewsAutomatically: true,
 			termsVersion: "2026-11-23",
 			withdrawalPeriodEndsAt: WITHDRAWAL_ENDS,
-			immediatePerformance: true,
 		});
 	});
 
