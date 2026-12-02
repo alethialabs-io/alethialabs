@@ -1,5 +1,5 @@
 {
-  "id": "f3eaeecd-680e-40e3-817f-085a25b0b94d",
+  "id": "1b1349fa-f96a-4243-a308-98aca9aa63c1",
   "prevId": "d803b8e2-22fd-4ab8-80e6-70e9b25d7d53",
   "version": "7",
   "dialect": "postgresql",
@@ -24894,7 +24894,7 @@
         },
         "git_pull_requests_opened_via_shape": {
           "name": "git_pull_requests_opened_via_shape",
-          "value": "opened_via IS NULL OR opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]{1,512})$'"
+          "value": "opened_via IS NULL OR (opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]+)$' AND char_length(opened_via) <= 516)"
         },
         "git_pull_requests_agent_hint_length": {
           "name": "git_pull_requests_agent_hint_length",

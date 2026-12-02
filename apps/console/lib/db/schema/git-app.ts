@@ -286,7 +286,9 @@ export const gitPullRequests = pgTable(
 		derivedOrgRequired("git_pull_requests", t.org_id),
 		check(
 			"git_pull_requests_opened_via_shape",
-			sql`opened_via IS NULL OR opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]{1,512})$'`,
+			// The length is a separate test: a Postgres regex repetition count stops at 255 (RE_DUPMAX), so
+			// `{1,512}` fails at evaluation time, not when the constraint is added.
+			sql`opened_via IS NULL OR (opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]+)$' AND char_length(opened_via) <= 516)`,
 		),
 		check("git_pull_requests_agent_hint_length", sql`agent_hint IS NULL OR char_length(agent_hint) <= 128`),
 		unique("git_pull_requests_repo_number_key").on(t.repo_id, t.number),
