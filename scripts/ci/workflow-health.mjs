@@ -87,10 +87,15 @@ export function substantiveVerdict(w) {
 	if (!w.substantiveJob) return null;
 	const events = w.events ?? [];
 	const states = (w.substantive ?? []).map((s, i) => (s === "skipped" && events[i] === "pull_request" ? "absent" : s));
-	if (states.length === 0) return null;
-	// Never seen, in any run we looked at: the marker names a job that does not exist under that
-	// name. Reported, never inferred away — the alternative is a check that silently stopped asking.
-	if (states.every((s) => s === "absent")) return "misdeclared";
+	// Only a DECIDED run is evidence either way (#8468). A run that concluded `skipped` skipped every
+	// job in it, so its substantive job is skipped too — and on a pull_request run that is discounted
+	// to `absent` above. release-gate's last five runs are routinely five unlabelled dev PRs that each
+	// skipped the whole workflow, so counting them made a correct declaration read as `misdeclared`.
+	const observed = states.filter((_, i) => BAD.has(w.conclusions[i]) || GOOD.has(w.conclusions[i]));
+	if (observed.length === 0) return null;
+	// Never seen, in any decided run we looked at: the marker names a job that does not exist under
+	// that name. Reported, never inferred away — the alternative is a check that silently stopped asking.
+	if (observed.every((s) => s === "absent")) return "misdeclared";
 	// Pair each state with its run's conclusion, keep the decided ones, and judge that window.
 	const paired = w.conclusions
 		.map((c, i) => ({ c, s: states[i] ?? "absent" }))
@@ -319,6 +324,15 @@ function selfTest() {
 	ok("a pull_request SKIP is not vacuity evidence",
 		substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: PR3, substantive: ["skipped", "skipped", "skipped"] }) === "misdeclared"
 		&& substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: ["pull_request", "schedule", "schedule"], substantive: ["skipped", "skipped", "skipped"] }) === "vacuous");
+	// #8468: release-gate's sample was five dev PRs that skipped the whole workflow (run conclusion
+	// `skipped`), and the job named by a correct declaration read as `misdeclared` from them.
+	const SK3 = ["skipped", "skipped", "skipped"];
+	ok("a run that skipped the whole workflow is not evidence of a misdeclaration (#8468)",
+		substantiveVerdict({ substantiveJob: LEGS, conclusions: SK3, events: PR3, substantive: SK3 }) === null
+		&& assess([{ name: "release-gate", conclusions: SK3, events: PR3, substantiveJob: LEGS, substantive: SK3 }]).rows[0].state === "insufficient");
+	ok("...but skipped runs mixed with decided ones still judge the decided ones",
+		substantiveVerdict({ substantiveJob: LEGS, conclusions: ["skipped", ...G3], events: ["pull_request", ...PR3], substantive: ["skipped", "ran", "ran", "ran"] }) === null
+		&& substantiveVerdict({ substantiveJob: "gone", conclusions: ["skipped", ...G3], events: ["pull_request", ...PR3], substantive: ["skipped", "absent", "absent", "absent"] }) === "misdeclared");
 	ok("...while the same skips on scheduled runs still are",
 		substantiveVerdict({ substantiveJob: SUB, conclusions: G3, events: ["schedule", "schedule", "schedule"], substantive: ["skipped", "skipped", "skipped"] }) === "vacuous");
 

@@ -1,9 +1,13 @@
+// tsx applies compilerOptions ONLY to files this `include` matches. @repo/email's layout is
+// listed so `pnpm start` (tsx) compiles its JSX with the automatic runtime; outside `include`, tsx
+// fell back to the classic transform and every send died with "React is not defined" (#8468).
+// tests/render.test.tsx runs the exact `start` command, so dropping this line goes red in CI.
 {
   "extends": "@repo/typescript-config/react-library.json",
   "compilerOptions": {
     "outDir": "dist",
     "noEmit": true
   },
-  "include": ["src", "tests", "vitest.config.ts"],
+  "include": ["src", "tests", "vitest.config.ts", "../../packages/email/src"],
   "exclude": ["node_modules", "dist"]
 }
