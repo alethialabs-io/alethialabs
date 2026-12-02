@@ -88,7 +88,7 @@ describe("requestChangePullRequest", () => {
 
 	it("has a sentence for every refusal the writer can answer", () => {
 		for (const reason of CHANGE_PULL_REQUEST_REFUSALS) {
-			expect(changeRefusalText(reason).message.length, reason).toBeGreaterThan(0);
+			expect({ reason, empty: changeRefusalText(reason).message.length === 0 }).toEqual({ reason, empty: false });
 		}
 	});
 });
