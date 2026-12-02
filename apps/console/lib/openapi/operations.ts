@@ -41,6 +41,7 @@ import {
 	cliProjectResponse,
 	cliPromotionResponse,
 	cliPromotionsResponse,
+	cliChangePullRequestResponse,
 	cliProjectSwitchesResponse,
 	cliProtectionResponse,
 	cliStagedChangesResponse,
@@ -645,6 +646,23 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "view", resource: "project" },
 		query: [envQuery, ...pageQuery],
 		responses: [ok(cliStagedChangesResponse, "One page of staged changes."), badRequest, notFound, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/changes/pull-request",
+		operationId: "openChangePullRequest",
+		tag: "Projects",
+		summary: "Open a change pull request from the staged changes",
+		description:
+			"In a git-managed project, renders every staged change into the design file and opens a pull request against it, or updates the change pull request already open. Nothing is applied: the merge's sync records the change. A refusal is a 404 or a 409 whose `code` says why: `not_git_managed`, `repository_not_available`, `not_synced`, `nothing_staged`, `unsupported_component`, `unknown_environment`, `invalid_staged_row`, `component_conflict` or `target_moved` (with `kinds` naming what conflicts or moved).",
+		permission: { action: "edit", resource: "project" },
+		responses: [
+			ok(cliChangePullRequestResponse, "The render was queued; the pull request opens when it ends.", 201),
+			ok(cliChangePullRequestResponse, "The same staged changes were already rendering, or had opened their pull request (`pull_request`)."),
+			notFound,
+			conflict,
+			serverError,
+		],
 	},
 ];
 

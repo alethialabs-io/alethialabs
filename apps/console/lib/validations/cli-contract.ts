@@ -24,6 +24,7 @@ import {
 	kubeconfigMintShape,
 	kubeconfigMintTier,
 } from "@/lib/db/schema/enums";
+import { CHANGE_CONFLICT_STATUSES } from "@/lib/git/change-pr/outcome";
 import type { NodeSize } from "@/types/jsonb.types";
 
 /**
@@ -1046,6 +1047,29 @@ export const cliStagedChangesResponse = z.object({
 	page: pageInfoSchema,
 });
 
+/**
+ * POST /api/cli/projects/:id/changes/pull-request result — `alethia changes open-pr` (#8481). The
+ * staged rows are rendered into the design file by a DESIGN_FILE job; when it ends, the pull request
+ * is opened (or the open one updated) on `branch`. `state` is `rendering` while that job runs and
+ * `opened` when the same staged state already opened its pull request, which `pull_request` then
+ * names. A refusal is not this shape: it is a 404 or 409 with `{ error, code, hint }`, `code` being
+ * one of CHANGE_PULL_REQUEST_REFUSALS (lib/git/change-pr/outcome.ts).
+ */
+export const cliChangePullRequestResponse = z.object({
+	project_id: z.string(),
+	job_id: z.string(),
+	branch: z.string(),
+	created: z.boolean(),
+	state: z.enum(["rendering", "opened"]),
+	pull_request: z
+		.object({
+			number: z.number().int().positive(),
+			url: z.string(),
+			conflict: z.enum(CHANGE_CONFLICT_STATUSES),
+		})
+		.nullable(),
+});
+
 /** One discovered network in a cloud identity's inventory. */
 export const cloudNetworkWire = z.object({
 	native_id: z.string(),
@@ -1378,6 +1402,7 @@ export const cliContract = {
 	PromotionsResponse: cliPromotionsResponse,
 	PromotionResponse: cliPromotionResponse,
 	StagedChangesResponse: cliStagedChangesResponse,
+	ChangePullRequestResponse: cliChangePullRequestResponse,
 	CloudInventoryResponse: cliCloudInventoryResponse,
 	OrgSettingsResponse: cliOrgSettingsResponse,
 	AgentsResponse: cliAgentsResponse,
