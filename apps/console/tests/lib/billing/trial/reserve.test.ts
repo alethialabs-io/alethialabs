@@ -16,6 +16,13 @@ const store = vi.hoisted(() => ({
 vi.mock("@/lib/billing/trial/store", () => store);
 const request = vi.hoisted(() => ({ headers: vi.fn() }));
 vi.mock("next/headers", () => request);
+// A live direct sale needs NRA_ESHOP_NUMBER to equal the number the imprint publishes
+// (LEGAL_ENTITY.eShopRegistrationNumber, null until the NRA issues it), so the live fixtures below run
+// against a package that publishes theirs.
+vi.mock("@repo/legal/entity", async (importActual) => {
+	const actual = await importActual<typeof import("@repo/legal/entity")>();
+	return { ...actual, LEGAL_ENTITY: { ...actual.LEGAL_ENTITY, eShopRegistrationNumber: "RF0001234" } };
+});
 
 import { ABUSE_LIMITS } from "@/lib/abuse/limits";
 import { paidSalesOpen, TEST_MODE_MARKET_FLAG } from "@/lib/billing/eligibility";

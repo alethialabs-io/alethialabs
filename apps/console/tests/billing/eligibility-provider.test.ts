@@ -26,6 +26,13 @@ vi.mock("@/lib/db", () => {
 	return { getServiceDb: () => chain };
 });
 const crossed = vi.hoisted((): { value: unknown[]; calls: number } => ({ value: [], calls: 0 }));
+// A live direct sale needs NRA_ESHOP_NUMBER to equal the number the imprint publishes
+// (LEGAL_ENTITY.eShopRegistrationNumber, null until the NRA issues it), so the live fixtures below run
+// against a package that publishes theirs.
+vi.mock("@repo/legal/entity", async (importActual) => {
+	const actual = await importActual<typeof import("@repo/legal/entity")>();
+	return { ...actual, LEGAL_ENTITY: { ...actual.LEGAL_ENTITY, eShopRegistrationNumber: "RF0001234" } };
+});
 vi.mock("@/lib/billing/turnover", () => ({
 	crossedThresholds: vi.fn(async () => {
 		crossed.calls += 1;
@@ -228,6 +235,30 @@ describe("Stripe: the direct-sale cells, only while a live direct sale is config
 		expect(await verdict({ ...org, billingCountry: "DE", vatIdGiven: false })).toBe("market_closed");
 		expect(await verdict({ ...org, billingCountry: "US", billingState: "CA" })).toBe("allowed");
 		expect(await verdict({ ...org, billingCountry: "CH" })).toBe("allowed");
+	});
+
+	// The commerce switch (`sellerVatRegistered`, lib/billing/seller-vat.ts) follows the live
+	// configuration: an EU business with a VAT number is routed to the complimentary grant until a live
+	// direct sale is configured, and sold to (reverse charge) from the same deploy that opens checkout.
+	it("routes an EU business with a VAT number to the grant until live, then sells to it", async () => {
+		const euBusiness: PaidConversionContext = {
+			...stripe,
+			capacity: "organization",
+			billingCountry: "DE",
+			vatIdGiven: true,
+		};
+		setEnv({ STRIPE_SECRET_KEY: "sk_live_example" });
+		expect(await verdict(euBusiness)).toBe("complimentary_grant");
+		setEnv({ ...STRIPE_DIRECT_LIVE, STRIPE_CARD_CHECKOUT: undefined });
+		expect(await verdict(euBusiness)).toBe("complimentary_grant");
+		setEnv(STRIPE_DIRECT_LIVE);
+		expect(await verdict(euBusiness)).toBe("allowed");
+	});
+
+	it("stays closed when the deploy's NRA number is not the published one", async () => {
+		setEnv({ ...STRIPE_DIRECT_LIVE, NRA_ESHOP_NUMBER: "RF0009999" });
+		expect(directCardCheckoutStatus()).toEqual({ enabled: false, reason: "nra_eshop_number_unpublished" });
+		expect(await verdict(stripe)).toBe("market_closed");
 	});
 
 	it("keeps the release gate's waiver (test key + flag)", async () => {

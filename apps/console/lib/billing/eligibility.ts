@@ -57,13 +57,13 @@ import {
 	vatIdStatusRequired,
 } from "@repo/legal/commerce";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { MOR_MARKETS } from "@repo/legal/mor-markets";
 import { usStateThreshold } from "@repo/legal/thresholds";
 import { parsePaddleConfig } from "@/lib/billing/paddle/config";
 import { paddleApiKey, paddleKeyEnvironment } from "@/lib/billing/paddle-key";
 import { directCardCheckoutConfigured } from "@/lib/billing/provider/direct-card";
 import { salesProvider } from "@/lib/billing/provider/sales-provider";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import { isStripeTestModeKey, stripeSecretKey } from "@/lib/billing/stripe-key";
 import { crossedThresholds, type SaleAmount } from "@/lib/billing/turnover";
 import { getServiceDb } from "@/lib/db";
@@ -80,7 +80,8 @@ type Env = Readonly<Record<string, string | undefined>>;
  *    said whether it has a VAT number. The answer decides the paid-market cell, so it is not guessed.
  *  - `state_missing` — a US buyer gave no state (or one that is not a USPS code): the sale could not
  *    be counted against any state's threshold.
- *  - `complimentary_grant` — an EU business with a VAT number, while the seller is not VAT-registered.
+ *  - `complimentary_grant` — an EU business with a VAT number, while sales are not yet made as a
+ *    VAT-registered supplier (`sellerVatRegistered`, lib/billing/seller-vat.ts).
  *    Selling to it needs an Art. 97a registration first; it is routed to the complimentary Early
  *    Access request (EA-3) instead. Callers link to `EARLY_ACCESS_REQUEST_PATH`.
  *  - `us_state_closed` — the buyer's US state's economic-nexus threshold would be reached by this sale.
@@ -388,7 +389,7 @@ export async function assertPaidConversionAllowed(
 	const weAreTheSeller = provider !== "paddle";
 	if (
 		weAreTheSeller &&
-		complimentaryGrantEligible(country, ctx.capacity, vatIdGiven, LEGAL_ENTITY.vatRegistered)
+		complimentaryGrantEligible(country, ctx.capacity, vatIdGiven, sellerVatRegistered())
 	) {
 		throw new PaidConversionNotAllowedError(
 			"complimentary_grant",

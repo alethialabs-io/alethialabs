@@ -1,7 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+/** The number the mocked package publishes on the imprint (LEGAL_ENTITY.eShopRegistrationNumber). */
+const PUBLISHED = "RF0001234";
+
+// A live sale needs the deploy's number to equal the published one; the real package publishes none
+// until the NRA issues it, so the rule is measured against a package that publishes PUBLISHED.
+vi.mock("@repo/legal/entity", async (importActual) => {
+	const actual = await importActual<typeof import("@repo/legal/entity")>();
+	return { ...actual, LEGAL_ENTITY: { ...actual.LEGAL_ENTITY, eShopRegistrationNumber: "RF0001234" } };
+});
 import {
 	assertDirectCardCheckoutEnabled,
 	DIRECT_CARD_CHECKOUT_REFUSALS,
@@ -34,6 +44,7 @@ const NUMBER_VALUES: ReadonlyArray<readonly [string | undefined, string | null]>
 	["   \n", null],
 	["RF0001234", "RF0001234"],
 	[" RF0001234 \n", "RF0001234"],
+	["RF0009999", "RF0009999"],
 	["12345678901", null],
 	["RF 1*2", null],
 ];
@@ -77,10 +88,11 @@ function expectedStatus(
 	tax: boolean,
 	testMode: boolean,
 ): DirectCardCheckoutStatus {
-	if (on && trimmed !== null && tax) return { enabled: true, basis: "configured", nraEshopNumber: trimmed };
+	if (on && trimmed === PUBLISHED && tax) return { enabled: true, basis: "configured", nraEshopNumber: trimmed };
 	if (testMode) return { enabled: true, basis: "test_mode" };
 	if (!on) return { enabled: false, reason: "card_checkout_disabled" };
 	if (trimmed === null) return { enabled: false, reason: "nra_eshop_number_missing" };
+	if (trimmed !== PUBLISHED) return { enabled: false, reason: "nra_eshop_number_unpublished" };
 	return { enabled: false, reason: "stripe_tax_disabled" };
 }
 
@@ -123,13 +135,13 @@ describe("directCardCheckoutEnabled — the cases that matter", () => {
 
 	it("refuses a live key with the NRA number but the switch off", () => {
 		expect(
-			directCardCheckoutStatus({ STRIPE_SECRET_KEY: "sk_live_x", NRA_ESHOP_NUMBER: "RF1" }),
+			directCardCheckoutStatus({ STRIPE_SECRET_KEY: "sk_live_x", NRA_ESHOP_NUMBER: PUBLISHED }),
 		).toEqual({ enabled: false, reason: "card_checkout_disabled" });
 	});
 
 	it("refuses a live key with the switch and the number but Stripe Tax off — it would invoice with no VAT", () => {
 		expect(
-			directCardCheckoutStatus({ STRIPE_SECRET_KEY: "sk_live_x", STRIPE_CARD_CHECKOUT: "1", NRA_ESHOP_NUMBER: "RF1" }),
+			directCardCheckoutStatus({ STRIPE_SECRET_KEY: "sk_live_x", STRIPE_CARD_CHECKOUT: "1", NRA_ESHOP_NUMBER: PUBLISHED }),
 		).toEqual({ enabled: false, reason: "stripe_tax_disabled" });
 	});
 
@@ -138,10 +150,21 @@ describe("directCardCheckoutEnabled — the cases that matter", () => {
 			directCardCheckoutStatus({
 				STRIPE_SECRET_KEY: "sk_live_x",
 				STRIPE_CARD_CHECKOUT: "1",
-				NRA_ESHOP_NUMBER: "RF1",
+				NRA_ESHOP_NUMBER: PUBLISHED,
 				STRIPE_TAX_ENABLED: "true",
 			}),
-		).toEqual({ enabled: true, basis: "configured", nraEshopNumber: "RF1" });
+		).toEqual({ enabled: true, basis: "configured", nraEshopNumber: PUBLISHED });
+	});
+
+	it("refuses a live key whose number is not the one the imprint publishes", () => {
+		expect(
+			directCardCheckoutStatus({
+				STRIPE_SECRET_KEY: "sk_live_x",
+				STRIPE_CARD_CHECKOUT: "1",
+				NRA_ESHOP_NUMBER: "RF0009999",
+				STRIPE_TAX_ENABLED: "true",
+			}),
+		).toEqual({ enabled: false, reason: "nra_eshop_number_unpublished" });
 	});
 
 	it("the test-mode waiver is not the live configuration", () => {
@@ -179,6 +202,7 @@ describe("isDirectCardCheckoutRefusal", () => {
 	it("accepts exactly the closed set", () => {
 		expect(isDirectCardCheckoutRefusal("card_checkout_disabled")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("nra_eshop_number_missing")).toBe(true);
+		expect(isDirectCardCheckoutRefusal("nra_eshop_number_unpublished")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("stripe_tax_disabled")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("market_closed")).toBe(false);
 		expect(isDirectCardCheckoutRefusal(undefined)).toBe(false);

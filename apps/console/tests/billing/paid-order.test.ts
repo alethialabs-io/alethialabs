@@ -37,6 +37,7 @@ vi.mock("@/lib/db", () => {
 
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
+import { sellerVatRegistered } from "@/lib/billing/seller-vat";
 import {
 	euVatNumberMayBeRecorded,
 	PaidOrderRefusedError,
@@ -88,8 +89,9 @@ beforeEach(() => {
 });
 
 describe("the premise", () => {
-	it("the seller is not VAT-registered", () => {
+	it("sales are not made as a VAT-registered supplier without a live direct sale configured", () => {
 		expect(LEGAL_ENTITY.vatRegistered).toBe(false);
+		expect(sellerVatRegistered()).toBe(false);
 	});
 });
 
@@ -164,7 +166,7 @@ describe("no EU VAT number for a paying non-BG EU organization", () => {
 		}
 		// And the one helper that writes without `taxIdRefusal` is only ever called behind the rule.
 		const order = readFileSync(join(root, "lib/billing/paid-order.ts"), "utf8");
-		expect(order).toMatch(/euVatNumberMayBeRecorded\(billingCountry, LEGAL_ENTITY\.vatRegistered\)\)\s*\{\s*await ensureEuVatTaxId/);
+		expect(order).toMatch(/euVatNumberMayBeRecorded\(billingCountry, sellerVatRegistered\(\)\)\)\s*\{\s*await ensureEuVatTaxId/);
 	});
 });
 

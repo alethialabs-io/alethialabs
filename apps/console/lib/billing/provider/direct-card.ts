@@ -17,6 +17,13 @@
 // Anything else — unset, blank, "true" for the switch, a number with no switch, a switch with no
 // number, both with Stripe Tax off — refuses.
 //
+// AND THE NUMBER MUST BE THE PUBLISHED ONE. The same number is printed in two places that two different
+// things read: the фактура's чл. 52о block reads this deploy's NRA_ESHOP_NUMBER (`nraEshopNumber`), and
+// the imprint reads `LEGAL_ENTITY.eShopRegistrationNumber` (@repo/legal, rendered by the console and by
+// the web repo's site, which has no access to this environment). A live sale is refused unless the two
+// are equal, so the imprint can never lack, or show a different, number from the one on the documents.
+// While the package still says `null` (the NRA has not issued it), no live sale can run.
+//
 // ONE waiver: a Stripe TEST-mode key (`sk_test_…` / `rk_test_…`, judged by `isStripeTestModeKey`, which
 // reads the same accessor the Stripe client is built from, and which the paid-conversion gate's
 // Stripe-direct test waiver, `stripeTestModeSaleOpen`, asks too — one reading of "a key that moves no
@@ -30,6 +37,7 @@
 // checkout.ts and the paid-conversion gate call it before anything else, and a test that mocks one of
 // those seams keeps this check real.
 
+import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { isStripeTestModeKey } from "@/lib/billing/stripe-key";
 import { stripeTaxEnabled } from "@/lib/billing/stripe-tax-switch";
 
@@ -46,17 +54,21 @@ export const NRA_ESHOP_NUMBER_ENV = "NRA_ESHOP_NUMBER";
  *
  *  - `card_checkout_disabled` — `STRIPE_CARD_CHECKOUT` is not exactly "1".
  *  - `nra_eshop_number_missing` — the switch is on but `NRA_ESHOP_NUMBER` is unset, blank or malformed.
+ *  - `nra_eshop_number_unpublished` — the switch and a well-formed number are set, but the number is not
+ *    the one the imprint publishes (`LEGAL_ENTITY.eShopRegistrationNumber`), or none is published yet.
  *  - `stripe_tax_disabled` — the switch and the number are set but `STRIPE_TAX_ENABLED` is not "true".
  */
 export type DirectCardCheckoutRefusal =
 	| "card_checkout_disabled"
 	| "nra_eshop_number_missing"
+	| "nra_eshop_number_unpublished"
 	| "stripe_tax_disabled";
 
 /** Every refusal reason, for a client's type guard and for tests. */
 export const DIRECT_CARD_CHECKOUT_REFUSALS: readonly DirectCardCheckoutRefusal[] = [
 	"card_checkout_disabled",
 	"nra_eshop_number_missing",
+	"nra_eshop_number_unpublished",
 	"stripe_tax_disabled",
 ];
 
@@ -95,17 +107,31 @@ export function nraEshopNumber(env: Env = process.env): string | null {
 	return NRA_ESHOP_NUMBER_SHAPE.test(number) ? number : null;
 }
 
-/** Why a LIVE direct sale may not run, or null when the switch, the number and Stripe Tax are all set. */
+/**
+ * The e-shop number the imprint publishes, trimmed, or null while none is. The value arrives as a
+ * `string | null` parameter (defaulting to the package's) because the package's field is the literal
+ * `null` until the NRA issues the number, and a local typed from it would narrow to `null`.
+ */
+function publishedEshopNumber(published: string | null = LEGAL_ENTITY.eShopRegistrationNumber): string | null {
+	const trimmed = published?.trim() ?? "";
+	return trimmed === "" ? null : trimmed;
+}
+
+/**
+ * Why a LIVE direct sale may not run, or null when the switch, the published number and Stripe Tax are
+ * all set.
+ */
 function configuredRefusal(env: Env, switchedOn: boolean, number: string | null): DirectCardCheckoutRefusal | null {
 	if (!switchedOn) return "card_checkout_disabled";
 	if (number === null) return "nra_eshop_number_missing";
+	if (number !== publishedEshopNumber()) return "nra_eshop_number_unpublished";
 	if (!stripeTaxEnabled(env)) return "stripe_tax_disabled";
 	return null;
 }
 
 /**
  * The direct card checkout status for this environment — see the header for the rule: `configured`
- * needs the switch, the NRA e-shop number AND Stripe Tax; failing that, a Stripe test-mode key is the
+ * needs the switch, the NRA e-shop number (equal to the published one) AND Stripe Tax; failing that, a Stripe test-mode key is the
  * one waiver; failing that, the FIRST missing piece of the live configuration is the reason. Read
  * from `process.env` at call time, so a deploy's change takes effect without a rebuild and a test can
  * flip it between calls.
