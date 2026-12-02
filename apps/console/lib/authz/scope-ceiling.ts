@@ -89,6 +89,7 @@ export function requiredScopes(action: Action, resource: Resource): readonly Age
 		case "manage_support":
 		case "manage_tokens":
 		case "manage_agents":
+		case "leave_git_mode":
 		case "access_admin":
 			return AGENT_SCOPES;
 		default: {
