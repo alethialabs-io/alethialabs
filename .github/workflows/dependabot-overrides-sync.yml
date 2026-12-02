@@ -19,8 +19,10 @@
 #   · nothing is installed and no PR script runs; the only code executed is the base's script;
 #   · the job runs only for a Dependabot-authored PR on a same-repo `dependabot/` branch, pushed by
 #     Dependabot, and the script additionally requires every commit on the PR to be Dependabot's;
-#   · the app token is minted after the checkout, scoped to this repository with `contents: write`
-#     and `pull-requests: read` only.
+#   · the token comes from a DEDICATED GitHub App, "Alethia Dependabot Sync" (DEPS_SYNC_APP_*),
+#     whose only grants are contents:write, pull_requests:read and metadata:read. It is used by no
+#     other workflow, so this job cannot borrow a wider app's reach. The token is minted after the
+#     checkout and narrowed again to this repository, `contents: write` and `pull-requests: read`.
 # The push goes through the git data API as a fast-forward of the dependabot branch only. An app
 # token (not GITHUB_TOKEN) makes that push start CI, which a GITHUB_TOKEN push would not.
 #
@@ -66,8 +68,8 @@ jobs:
         id: app_token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.TAP_APP_ID }}
-          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          app-id: ${{ secrets.DEPS_SYNC_APP_ID }}
+          private-key: ${{ secrets.DEPS_SYNC_APP_PRIVATE_KEY }}
           owner: alethialabs-io
           repositories: alethialabs
           permission-contents: write
