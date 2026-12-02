@@ -188,6 +188,7 @@ describe("the empty month", () => {
 		expect(r.status).toBe("no_file");
 		if (r.status !== "no_file") return;
 		expect(r.reason).toContain("requires at least one <orderenum>");
+		expect(r.reason).toContain("none is due: the NRA confirmed in writing on 2026-12-02");
 		expect(r.dueDate).toBe("2027-02-15");
 	});
 
