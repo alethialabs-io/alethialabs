@@ -49,6 +49,7 @@ import {
 } from "@/components/billing/immediate-start-consent";
 import {
 	BillingAddressForm,
+	type DeclarationDraft,
 	declaredPayerFacts,
 	PayerDeclarationForm,
 	type PayerDeclaration,
@@ -58,6 +59,7 @@ import { updateOrgPrimaryAddress } from "@/app/server/actions/org-settings";
 import {
 	InviteView,
 	isValidInviteEmail,
+	type PurchasePrice,
 	PurchaseLayout,
 	type Role,
 	type SentInvite,
@@ -75,6 +77,7 @@ import { legalUrl } from "@/lib/legal";
 import { globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
+import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import {
 	billingIntentErrorMessage,
 	CHECKOUT_CLOSED_MESSAGE,
@@ -161,6 +164,12 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
 	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
 	const [currency, setCurrency] = useState<SupportedCurrency>("usd");
+	// Whether the server decided that currency whatever was asked (an EU consumer — #8378). Read only
+	// beside `clientSecret`, like `currency`.
+	const [currencyPinned, setCurrencyPinned] = useState(false);
+	// The capacity and country as the payer is filling them in, before the declaration is submitted —
+	// enough to price the plan summary for this buyer (an EU consumer sees EUR) while they answer.
+	const [draft, setDraft] = useState<DeclarationDraft | null>(null);
 	// The purchase runs through Paddle's overlay: no card form and no currency toggle here (O1 —
 	// Paddle localises the price by the buyer's country).
 	const [paddle, setPaddle] = useState(false);
@@ -170,23 +179,45 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const [sent, setSent] = useState<SentInvite[]>([]);
 
 	const meta = planMeta("pro");
-	const proPrice = useLivePlanPrice("pro", currency);
 
 	// Is Pro on sale anywhere? Asked the first time the sheet opens (never while it is closed) and
 	// then kept for the page's life: the answer moves with a deploy, not with anything a viewer
-	// does, so `staleTime: Infinity` keeps a reopen or a window focus from asking again.
+	// does, so `staleTime: Infinity` keeps a reopen or a window focus from asking again. It also
+	// carries the request's default currency, which prices the summary before anything is declared.
 	const sales = useQuery(
 		orpc.billing.salesOpen.queryOptions({ enabled: open, staleTime: Infinity, retry: 1 }),
 	);
+
+	// The plan is priced in the currency this buyer will be charged in (lib/billing/sheet-currency.ts):
+	// the intent's once it exists, else EUR for a declared (or declaring) EU consumer, else the
+	// request's default. It used to be the intent's currency only, which is USD until the payment step
+	// — so the summary said "$20 / seat / mo" beside an order summary of €18.00 + VAT.
+	const buyer = declaration ?? declared ?? draft;
+	const intentCurrency = clientSecret ? { currency, currencyPinned } : null;
+	const displayCurrency = sheetCurrency({
+		intent: intentCurrency,
+		buyer,
+		requestCurrency: sales.data?.currency ?? null,
+	});
+	const proPrice = useLivePlanPrice("pro", displayCurrency);
+	const price: PurchasePrice = {
+		currency: displayCurrency,
+		label: proPrice.label,
+		consumerLabel: showsConsumerPrice(buyer, displayCurrency) ? proPrice.consumerLabel : null,
+	};
+	// No USD/EUR toggle for a buyer the server pins to EUR: it would re-mint in the same currency.
+	const currencyChoice = offersCurrencyChoice(intentCurrency, buyer);
 	const gate = salesGateView(sales);
 	const closedCopy = gate === "closed" ? salesClosedCopy() : null;
 
 	// A refusal describes the declaration that produced it. Once the payer changes a fact it is a
 	// sentence about an answer they no longer give (F031) — it names the previous country — so any
-	// edit drops it. Stable identity, so the form subscribes once.
-	const clearRefusal = useCallback(() => {
+	// edit drops it. The same edit hands over the capacity and country as they now stand, which price
+	// the summary. Stable identity, so the form subscribes once.
+	const handleDraft = useCallback((facts: DeclarationDraft) => {
 		setRefusal(null);
 		setRefusalAction(null);
+		setDraft(facts);
 	}, []);
 
 	// Announce the attempt when the sheet opens, but open NOTHING: the subscription intent is an
@@ -256,6 +287,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
+			setCurrencyPinned(intent.currencyPinned);
 		})().catch((e) => {
 			if (!active) return;
 			// Keep the real cause where an engineer can read it, and show the customer a
@@ -279,6 +311,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		setRefusalAction(null);
 		setSelected(undefined);
 		setCurrency("usd");
+		setCurrencyPinned(false);
+		setDraft(null);
 		setPaddle(false);
 		setInviteEmail("");
 		setInviteRole("operator");
@@ -436,6 +470,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				{view === "declare" && closedCopy ? (
 					<PurchaseLayout
 						meta={meta}
+						price={price}
 						heading={closedCopy.heading}
 						subheading={closedCopy.body}
 						onClose={() => handleOpenChange(false)}
@@ -458,6 +493,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				) : view === "declare" && gate === "checking" ? (
 					<PurchaseLayout
 						meta={meta}
+						price={price}
 						heading="Upgrade to Pro"
 						subheading="Tell us who this purchase is for, then add a payment method."
 						onClose={() => handleOpenChange(false)}
@@ -471,6 +507,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				) : view === "declare" ? (
 					<PurchaseLayout
 						meta={meta}
+						price={price}
 						heading="Upgrade to Pro"
 						subheading="Tell us who this purchase is for, then add a payment method."
 						onClose={() => handleOpenChange(false)}
@@ -479,7 +516,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 							busy={declaring}
 							refusal={refusal}
 							refusalAction={refusalAction}
-								onEdit={clearRefusal}
+								onEdit={handleDraft}
 							submitLabel="Continue to payment"
 							onDeclare={(d) => void handleDeclare(d)}
 						/>
@@ -487,12 +524,14 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				) : view === "address" && declared ? (
 						<PurchaseLayout
 							meta={meta}
+							price={price}
 							heading="Upgrade to Pro"
 							subheading="Where should the invoice be addressed?"
 							onClose={() => handleOpenChange(false)}
 						>
 							<BillingAddressForm
 								country={declared.billingCountry}
+								capacity={declared.capacity}
 								state={declared.billingState ?? null}
 								busy={false}
 								submitLabel="Continue to payment"
@@ -507,15 +546,16 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 					) : view === "pay" ? (
 					<PurchaseLayout
 						meta={meta}
+						price={price}
 						heading="Upgrade to Pro"
 						subheading="Add a payment method to unlock collaboration and higher limits."
 						onClose={() => handleOpenChange(false)}
 					>
-						{!error && !paddle && (
+						{!error && !paddle && currencyChoice && (
 							<div className="mb-3 flex items-center justify-between">
 								<span className="text-ui-sm text-text-secondary">Billing currency</span>
 								<CurrencyToggle
-									value={currency}
+									value={displayCurrency}
 									onChange={switchCurrency}
 									disabled={!clientSecret}
 								/>

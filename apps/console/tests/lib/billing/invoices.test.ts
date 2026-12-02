@@ -39,7 +39,7 @@ vi.mock("@/lib/billing/invoice-documents", () => ({
 }));
 
 import { NOT_ISSUED_HERE } from "@alethia/billing-api";
-import { mirrorPaidInvoice } from "@/lib/billing/invoices";
+import { mirrorPaidInvoice, servicePeriodOf } from "@/lib/billing/invoices";
 import type { FacturaFailure } from "@/lib/billing/factura/checks";
 import { alertOperator } from "@/lib/billing/operator-alert";
 
@@ -204,5 +204,57 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		await mirrorPaidInvoice({ ...paidInvoice(), id: "" }, "org_1");
 		expect(issueForPaidInvoice).not.toHaveBeenCalled();
 		expect(insertValues).not.toHaveBeenCalled();
+	});
+});
+
+// The Invoices list read "2 Dec 2026 – 2 Dec 2026" for the first invoice of a monthly subscription,
+// whose фактура billed 02.12.2026 – 02.01.2027. Stripe's invoice-level period_start/period_end is the
+// usage window, and for an invoice billed in advance at creation it is a single instant; the service
+// period is on the lines.
+describe("servicePeriodOf", () => {
+	const DEC_2 = Date.UTC(2026, 11, 2, 10, 0, 0) / 1000;
+	const JAN_2 = Date.UTC(2027, 0, 2, 10, 0, 0) / 1000;
+
+	/** A subscription's first invoice: an empty invoice-level period, the real one on the lines. */
+	function firstInvoice(lines: { period?: { start: number; end: number } }[]): Stripe.Invoice {
+		// Test-only: a fixture carries the fields the reader uses, not all of Stripe's ~90.
+		return { ...paidInvoice(), period_start: DEC_2, period_end: DEC_2, lines: { data: lines } } as unknown as Stripe.Invoice;
+	}
+
+	it("reads the service period off the lines, not the invoice's empty usage window", () => {
+		const period = servicePeriodOf(firstInvoice([{ period: { start: DEC_2, end: JAN_2 } }]));
+		expect(period).toEqual({ start: new Date(DEC_2 * 1000), end: new Date(JAN_2 * 1000) });
+	});
+
+	it("spans every line: earliest start to latest end, skipping a line with an empty period", () => {
+		const MID = DEC_2 + 10 * 86400;
+		const period = servicePeriodOf(
+			firstInvoice([
+				{ period: { start: MID, end: JAN_2 } },
+				{ period: { start: DEC_2, end: MID } },
+				{ period: { start: JAN_2 + 99, end: JAN_2 + 99 } },
+			]),
+		);
+		expect(period).toEqual({ start: new Date(DEC_2 * 1000), end: new Date(JAN_2 * 1000) });
+	});
+
+	it("falls back to the invoice's own period when no line has one, and to none when that is empty too", () => {
+		expect(servicePeriodOf(paidInvoice())).toEqual({
+			start: new Date(PAID_AT * 1000),
+			end: new Date((PAID_AT + 30 * 86400) * 1000),
+		});
+		expect(servicePeriodOf(firstInvoice([{}]))).toBeNull();
+	});
+
+	it("is what the mirror stores, on insert and on a replay", async () => {
+		issueForPaidInvoice.mockResolvedValueOnce(issued());
+		await mirrorPaidInvoice(firstInvoice([{ period: { start: DEC_2, end: JAN_2 } }]), "org_1");
+		const row = insertValues.mock.calls.at(-1)?.[0];
+		expect(row.periodStart).toEqual(new Date(DEC_2 * 1000));
+		expect(row.periodEnd).toEqual(new Date(JAN_2 * 1000));
+		// A replay corrects a row mirrored with the empty window before this.
+		const set = conflictSet.mock.calls.at(-1)?.[0];
+		expect(set.periodStart).toEqual(new Date(DEC_2 * 1000));
+		expect(set.periodEnd).toEqual(new Date(JAN_2 * 1000));
 	});
 });

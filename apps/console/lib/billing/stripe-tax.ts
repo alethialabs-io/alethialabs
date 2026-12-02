@@ -27,17 +27,11 @@
 // card sale must never run with it off; that rule belongs to the direct-checkout gate
 // (`directCardCheckoutEnabled()`, lane S0), which has to require this flag.
 
-import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 import type { SupportedCurrency } from "@repo/plan-catalog";
 import type Stripe from "stripe";
 import { isStripeTaxEnabled } from "@/lib/billing/config";
+import { type DeclaredBuyer, isEuConsumer, isEuCountry } from "@/lib/billing/eu-consumer";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "@/lib/billing/stripe-tax-behavior";
-
-/** True for a two-letter country code in the EU, after trimming and upper-casing. */
-function isEuCountry(country: string | null | undefined): boolean {
-	const iso = country?.trim().toUpperCase() ?? "";
-	return iso.length === 2 && EU_MEMBER_STATES.includes(iso);
-}
 
 /**
  * Whether hosted Checkout may show its own tax-ID field to this buyer.
@@ -104,18 +98,6 @@ export function creditPackLineTaxParams(): Pick<Stripe.InvoiceItemCreateParams, 
 	return { tax_behavior: TAX_BEHAVIOR_BY_CURRENCY.usd };
 }
 
-/** The buyer facts a currency or tax-location decision reads: the declared capacity and country. */
-export interface DeclaredBuyer {
-	/** `consumer` or `organization` as declared; anything else (or nothing) is not a consumer. */
-	readonly capacity: string | null | undefined;
-	readonly billingCountry: string | null | undefined;
-}
-
-/** Whether the buyer is a CONSUMER declared in an EU member state (Bulgaria included). */
-function isEuConsumer(buyer: DeclaredBuyer): boolean {
-	return buyer.capacity === "consumer" && isEuCountry(buyer.billingCountry);
-}
-
 /**
  * The currency a Stripe subscription (or hosted Checkout) for this buyer is created in. An EU CONSUMER
  * is PINNED TO EUR while Stripe Tax is on, whatever was requested: the EUR price option is tax-
@@ -125,8 +107,16 @@ function isEuConsumer(buyer: DeclaredBuyer): boolean {
  * With Stripe Tax off no tax is charged in either currency, so nothing is pinned.
  */
 export function pinnedSaleCurrency(buyer: DeclaredBuyer, requested: SupportedCurrency): SupportedCurrency {
-	if (!isStripeTaxEnabled()) return requested;
-	return isEuConsumer(buyer) ? "eur" : requested;
+	return saleCurrencyPinned(buyer) ? "eur" : requested;
+}
+
+/**
+ * Whether `pinnedSaleCurrency` ignores the requested currency for this buyer — an EU consumer while
+ * Stripe Tax is on. A purchase sheet reads it off the intent to stop offering a currency choice the
+ * server would not honour: a USD request from such a buyer is minted in EUR all the same.
+ */
+export function saleCurrencyPinned(buyer: DeclaredBuyer): boolean {
+	return isStripeTaxEnabled() && isEuConsumer(buyer);
 }
 
 /**
@@ -134,7 +124,7 @@ export function pinnedSaleCurrency(buyer: DeclaredBuyer, requested: SupportedCur
  * nothing otherwise (Checkout then picks among the price's currency options as before).
  */
 export function checkoutCurrencyParams(buyer: DeclaredBuyer): Pick<Stripe.Checkout.SessionCreateParams, "currency"> {
-	if (!isStripeTaxEnabled() || !isEuConsumer(buyer)) return {};
+	if (!saleCurrencyPinned(buyer)) return {};
 	return { currency: "eur" };
 }
 
