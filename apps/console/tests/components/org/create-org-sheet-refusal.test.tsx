@@ -111,6 +111,7 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
 
 const RESERVED = "That slug is reserved — try another.";
@@ -118,7 +119,7 @@ const TAKEN = "That slug is taken — try another.";
 
 /** Renders the open sheet. */
 function renderIt() {
-	return render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+	return render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 }
 
 /** Types a team name (which derives the slug) and presses Continue once the offer has resolved. */
