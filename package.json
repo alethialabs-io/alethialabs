@@ -142,7 +142,7 @@
       "@ai-sdk/provider-utils": "4.0.64",
       "react": "19.3.1",
       "react-dom": "19.3.1",
-      "@types/react": "19.3.0",
+      "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
       "zod": "4.6.7",
       "kysely": "0.29.4",
