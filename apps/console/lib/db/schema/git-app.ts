@@ -262,11 +262,35 @@ export const gitPullRequests = pgTable(
 		merged_by_login: text(),
 		merge_commit_sha: text(),
 		merged_at: timestamp({ withTimezone: true }),
+		/**
+		 * How the pull request was opened (#8482): `board`, `cli` or `mcp:<OAuth client id>` when Alethia's
+		 * own writer opened it (recorded at open time, authoritative), `rescan` for a re-scan's pull
+		 * request, `push` for one a person opened from a branch they pushed. NULL while a pull request on
+		 * one of Alethia's own branches has been seen by the webhook but not yet recorded by its writer,
+		 * and on rows from before #8482. The first value recorded is kept. Display only — never an
+		 * authorization input (lib/git/pr-loop/opened-via.ts).
+		 */
+		opened_via: text(),
+		/** The Alethia user Alethia's writer acted for when it opened the pull request. No FK, like `jobs.user_id`. */
+		opened_for_user_id: uuid(),
+		/**
+		 * The client an `alethia-agent` marker in the pull request's BODY names, as the webhook last saw it.
+		 * Anyone who can edit the body can write it, so it is ADVISORY: shown, never trusted, never an
+		 * authorization input.
+		 */
+		agent_hint: text(),
 		created_at: ts(),
 		updated_at: ts(),
 	},
 	(t) => [
 		derivedOrgRequired("git_pull_requests", t.org_id),
+		check(
+			"git_pull_requests_opened_via_shape",
+			// The length is a separate test: a Postgres regex repetition count stops at 255 (RE_DUPMAX), so
+			// `{1,512}` fails at evaluation time, not when the constraint is added.
+			sql`opened_via IS NULL OR (opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]+)$' AND char_length(opened_via) <= 516)`,
+		),
+		check("git_pull_requests_agent_hint_length", sql`agent_hint IS NULL OR char_length(agent_hint) <= 128`),
 		unique("git_pull_requests_repo_number_key").on(t.repo_id, t.number),
 		index("idx_git_pull_requests_org").on(t.org_id),
 		index("idx_git_pull_requests_proposal").on(t.proposal_id),
