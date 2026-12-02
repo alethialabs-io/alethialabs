@@ -85,10 +85,20 @@ export function qrPath(matrix: boolean[][]): string {
 	return parts.join("");
 }
 
+/** The page's body text size and line height (a multiple of the size). */
+const BODY_FONT_SIZE = 9;
+const LINE_HEIGHT = 1.35;
+
+// EVERY TEXT STYLE THAT CHANGES THE FONT SIZE RESTATES THE LINE HEIGHT. @react-pdf resolves a unitless
+// `lineHeight` against the font size of the node that DECLARES it and hands the children the resolved
+// POINTS: the page's 1.35 becomes 12.15 pt, and a 16 pt title inheriting it was laid out in a 12.15 pt
+// line — shorter than its own glyphs — so "ФАКТУРА / Invoice" overprinted the "№ 0000000001" line
+// under it. Restated on the style, 1.35 resolves against that style's own size.
+// tests/lib/billing/factura/render.test.ts measures the gap in the rendered PDF.
 const styles = StyleSheet.create({
-	page: { fontFamily: FAMILY, fontSize: 9, padding: 40, lineHeight: 1.35 },
-	title: { fontSize: 16, fontWeight: 700 },
-	number: { fontSize: 12, fontWeight: 700, marginBottom: 8 },
+	page: { fontFamily: FAMILY, fontSize: BODY_FONT_SIZE, padding: 40, lineHeight: LINE_HEIGHT },
+	title: { fontSize: 16, fontWeight: 700, lineHeight: LINE_HEIGHT, marginBottom: 2 },
+	number: { fontSize: 12, fontWeight: 700, lineHeight: LINE_HEIGHT, marginBottom: 8 },
 	row: { flexDirection: "row" },
 	parties: { flexDirection: "row", marginTop: 12, marginBottom: 12 },
 	party: { flex: 1, paddingRight: 12 },

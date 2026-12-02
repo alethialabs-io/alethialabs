@@ -49,6 +49,7 @@ import {
 	creditPackLineTaxParams,
 	invoiceTaxParams,
 	pinnedSaleCurrency,
+	saleCurrencyPinned,
 	subscriptionTaxParams,
 	trialTaxParams,
 } from "@/lib/billing/stripe-tax";
@@ -1518,6 +1519,12 @@ export interface SubscriptionIntent {
 	/** The currency the subscription was created in (Stripe locks it) — drives the UI toggle. */
 	currency: SupportedCurrency;
 	/**
+	 * True when `currency` was decided for this buyer whatever they asked for — an EU consumer while
+	 * Stripe Tax is on (stripe-tax.ts `saleCurrencyPinned`). The sheet then offers no currency toggle:
+	 * a USD request would be minted in EUR all the same.
+	 */
+	currencyPinned: boolean;
+	/**
 	 * The first invoice's net, VAT and total — the order summary beside the card (lib/billing/
 	 * checkout-quote.ts). Null only when Stripe's invoice carried no totals.
 	 */
@@ -1688,7 +1695,13 @@ async function startOrgSubscription(
 		await closeOutMintedSubscription(sub, mintedOn);
 		throw err;
 	}
-	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
+	return {
+		clientSecret,
+		subscriptionId: sub.id,
+		currency,
+		currencyPinned: saleCurrencyPinned(order),
+		quote: quoteFromInvoice(invoice, "month"),
+	};
 }
 
 /**
@@ -1796,7 +1809,13 @@ async function startAiSubscription(
 		renewsAutomatically: true,
 		stripeSubscriptionId: sub.id,
 	}, performance, () => getStripe().subscriptions.cancel(sub.id));
-	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
+	return {
+		clientSecret,
+		subscriptionId: sub.id,
+		currency,
+		currencyPinned: saleCurrencyPinned(order),
+		quote: quoteFromInvoice(invoice, "month"),
+	};
 }
 
 /**
@@ -2984,6 +3003,7 @@ async function startNewOrgSubscription(
 		subscriptionId: sub.id,
 		customerId,
 		currency,
+		currencyPinned: saleCurrencyPinned({ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry }),
 		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
 	};
