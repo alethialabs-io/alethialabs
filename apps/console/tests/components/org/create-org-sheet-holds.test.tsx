@@ -432,6 +432,7 @@ describe("CreateOrgSheet — a resumed run starts once, even under StrictMode (#
 			<StrictMode>
 				<CreateOrgSheet open onOpenChange={vi.fn()} />
 			</StrictMode>,
+			{ wrapper: QuietQueryClient },
 		);
 
 		await vi.waitFor(() =>
