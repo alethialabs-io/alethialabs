@@ -123,6 +123,5 @@ export async function sendOrderConfirmationForInvoice(
 		// The order's own end of the period; the same fallback the withdrawal action computes with.
 		withdrawalPeriodEndsAt:
 			order.withdrawalPeriodEndsAt ?? new Date(order.placedAt.getTime() + WITHDRAWAL_PERIOD_DAYS * DAY_MS),
-		immediatePerformance: order.performanceStart === "immediate",
 	});
 }
