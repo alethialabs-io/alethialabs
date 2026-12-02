@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "rescan_on_push" boolean DEFAULT false NOT NULL;

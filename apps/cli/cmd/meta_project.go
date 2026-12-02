@@ -82,6 +82,15 @@ var metaProject = []cmdmeta.Meta{
 			{Cmd: "alethia project destroy --project boutique --env dev-1 --yes --wait --timeout 45m", Note: "From a script: confirm with --yes and wait for the job"},
 		},
 	},
+	// Sets a switch to the value given, so a second run with the same input changes nothing.
+	{
+		Path: "alethia project update", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia project update boutique --rescan-on-push", Note: "Re-scan a source repository after each push"},
+			{Cmd: "alethia project update boutique --rescan-on-push=false", Note: "Turn re-scan on push off again"},
+			{Cmd: "alethia project update --project boutique --rescan-on-push --dry-run --output json", Note: "Print the request, without changing anything"},
+		},
+	},
 	{
 		Path: "alethia project env list", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{

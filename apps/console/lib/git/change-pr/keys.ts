@@ -18,9 +18,20 @@
 //
 // It cannot collide with the loop's own keys (`git-pr-design:`, `git-pr-plan:`, `git-proposal:`) or
 // with an approval key (64 hex characters, no colon).
+//
+// TWO KINDS SHARE THE WRITER (GIT-G12). A `change` is the person's staged edits; a `rescan` is what a
+// re-scan on push proposes (lib/git/rescan/**). A re-scan render is keyed `git-rescan:…` with the same
+// parts and commits to `alethia/rescan-<project>`, so the two never find each other's jobs or write each
+// other's branch, and both pull requests can be open at once. Every name below defaults to `change`.
+
+/** What a change pull request carries: the person's staged edits, or a re-scan's proposal. */
+export type ChangeKind = "change" | "rescan";
 
 /** The prefix of a change-render job key. */
 const CHANGE_PREFIX = "git-change";
+
+/** The key prefix of each kind's render jobs. */
+const PREFIX_OF: Record<ChangeKind, string> = { change: CHANGE_PREFIX, rescan: "git-rescan" };
 
 /** A row id: a lowercase UUID, as Postgres returns them. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -39,32 +50,45 @@ export interface ChangeJobKey {
 }
 
 /** The key of the job that renders `digest`'s staged state of `projectId` onto synced commit `baseSha`. */
-export function changeJobKey(projectId: string, baseSha: string, digest: string, nonce?: number): string {
-	const key = `${CHANGE_PREFIX}:${projectId}:${baseSha}:${digest}`;
+export function changeJobKey(projectId: string, baseSha: string, digest: string, nonce?: number, kind: ChangeKind = "change"): string {
+	const key = `${PREFIX_OF[kind]}:${projectId}:${baseSha}:${digest}`;
 	return nonce === undefined ? key : `${key}:${nonce}`;
 }
 
 /** The prefix every attempt of one (project, base, digest) shares — the first attempt's key and its retries. */
-export function changeJobKeyStem(projectId: string, baseSha: string, digest: string): string {
-	return changeJobKey(projectId, baseSha, digest);
+export function changeJobKeyStem(projectId: string, baseSha: string, digest: string, kind: ChangeKind = "change"): string {
+	return changeJobKey(projectId, baseSha, digest, undefined, kind);
 }
 
 /** The prefix of every change-render job key of `projectId`. */
-export function changeJobKeyProjectPrefix(projectId: string): string {
-	return `${CHANGE_PREFIX}:${projectId}:`;
+export function changeJobKeyProjectPrefix(projectId: string, kind: ChangeKind = "change"): string {
+	return `${PREFIX_OF[kind]}:${projectId}:`;
 }
 
-/** What a change-render job key names, or null when `key` is not one. */
-export function parseChangeJobKey(key: string | null | undefined): ChangeJobKey | null {
+/** What a `kind` render job key names, or null when `key` is not one of that kind. */
+function parseKeyOfKind(key: string | null | undefined, kind: ChangeKind): ChangeJobKey | null {
 	if (!key) return null;
 	const parts = key.split(":");
 	if (parts.length !== 4 && parts.length !== 5) return null;
 	const [prefix, projectId, baseSha, digest, nonce] = parts;
-	if (prefix !== CHANGE_PREFIX || !UUID.test(projectId) || !COMMIT_SHA.test(baseSha) || !DIGEST.test(digest)) {
+	if (prefix !== PREFIX_OF[kind] || !UUID.test(projectId) || !COMMIT_SHA.test(baseSha) || !DIGEST.test(digest)) {
 		return null;
 	}
 	if (nonce !== undefined && !/^[0-9]{1,16}$/.test(nonce)) return null;
 	return { projectId, baseSha, digest };
+}
+
+/** What a change-render job key names, or null when `key` is not one. A re-scan key is not one. */
+export function parseChangeJobKey(key: string | null | undefined): ChangeJobKey | null {
+	return parseKeyOfKind(key, "change");
+}
+
+/** What a render job key of EITHER kind names, with its kind, or null when `key` is neither. */
+export function parseChangeJobKeyOfAnyKind(key: string | null | undefined): (ChangeJobKey & { kind: ChangeKind }) | null {
+	const change = parseKeyOfKind(key, "change");
+	if (change) return { ...change, kind: "change" };
+	const rescan = parseKeyOfKind(key, "rescan");
+	return rescan ? { ...rescan, kind: "rescan" } : null;
 }
 
 /**
@@ -76,6 +100,18 @@ export function parseChangeJobKey(key: string | null | undefined): ChangeJobKey 
  * stacked onto a file this change was not rendered from. The `alethia/change-` prefix is what the
  * loop records the pull request as kind `change` by (lib/git/pr-loop/store.ts).
  */
-export function changeBranch(projectId: string, baseSha: string): string {
+export function changeBranch(projectId: string, baseSha: string, kind: ChangeKind = "change"): string {
+	if (kind === "rescan") return rescanBranch(projectId);
 	return `alethia/change-${projectId.slice(0, 8)}-${baseSha.slice(0, 12)}`;
+}
+
+/**
+ * The ONE branch a project's re-scan pull request is committed to (GIT-G12). Unlike a change branch it
+ * does not name the synced commit: each re-scan that proposes something moves it onto the design
+ * branch's head first and commits the new render on top, so an open re-scan pull request is updated
+ * rather than a second one opened. The `alethia/rescan-` prefix is what the loop records it by
+ * (lib/git/pr-loop/store.ts), and the only other prefix the change host force-moves.
+ */
+export function rescanBranch(projectId: string): string {
+	return `alethia/rescan-${projectId.slice(0, 8)}`;
 }

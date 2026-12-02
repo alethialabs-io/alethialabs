@@ -831,6 +831,8 @@ export interface ExecutionMetadata {
 	plan_file_sha256?: string;
 	// ANALYZE_REPO jobs: the runner's static repo analysis (packages/core/scanner).
 	repo_digest?: RepoDigest;
+	// ANALYZE_REPO jobs queued by a re-scan on push (GIT-G12, lib/git/rescan/**): what its end came to.
+	rescan?: RescanRecord;
 	// PLAN/DEPLOY jobs: the elench verification gate's result for the plan
 	// (packages/core/verify). On DEPLOY a blocking verdict stops apply.
 	verify_result?: VerifyReport;
@@ -1231,6 +1233,37 @@ export interface RepoFile {
 
 // Deterministic static analysis of a repository (ANALYZE_REPO job). Mirrors the Go
 // `RepoDigest` (packages/core/types/repo_digest.go); fed to the model to infer a Project.
+/**
+ * What a re-scan on push came to (GIT-G12, lib/git/rescan/rescan.ts), recorded on its ANALYZE_REPO job
+ * as `execution_metadata.rescan`. `signature` is the inferred stack's needs as sorted `<kind>:<engine>`
+ * (lib/git/rescan/stack.ts), present once the stack was inferred; the next re-scan of the same source
+ * compares against it.
+ */
+export interface RescanRecord {
+	project_id: string;
+	source_id: string;
+	sha: string;
+	signature?: string[];
+	outcome: RescanOutcomeKind;
+	/** `proposed`: the re-scan render job the change-PR writer queued. */
+	render_job_id?: string;
+	/** `refused`: why the writer refused to start. */
+	reason?: string;
+}
+
+/** What one re-scan's end came to. */
+export type RescanOutcomeKind =
+	| "scan_failed"
+	| "disabled"
+	| "plan_refused"
+	| "baseline"
+	| "unchanged"
+	| "nothing_to_add"
+	| "no_actor"
+	| "not_found"
+	| "proposed"
+	| "refused";
+
 export interface RepoDigest {
 	repo_url: string;
 	ref?: string;
