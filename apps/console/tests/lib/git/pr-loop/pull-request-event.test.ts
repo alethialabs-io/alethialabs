@@ -159,3 +159,33 @@ describe("pull_request handler", () => {
 		expect(d.enqueueDesignFilePlan).not.toHaveBeenCalled();
 	});
 });
+
+// #8485: a closed pull request into a branch no git-managed project reads may be the proposal of a
+// ui → git switch. The handler hands exactly that case to management mode and nothing else.
+describe("pull_request handler: a switch's proposal", () => {
+	it("hands a closed pull request with no git-managed project to the switch, with its org", async () => {
+		const gh = fakeGitHub();
+		const onSwitchPullRequestClosed = vi.fn(async () => {});
+		const d = { ...deps(gh, null), onSwitchPullRequestClosed };
+		await handlePullRequestEvent(ctx("closed"), d);
+		expect(onSwitchPullRequestClosed).toHaveBeenCalledWith(
+			expect.objectContaining({ repoRowId: "repo-row", number: 7, headRef: "feature", baseRef: "main", state: "closed" }),
+			ORG,
+		);
+		expect(d.upsertPullRequest).not.toHaveBeenCalled();
+		expect(gh.calls).toEqual([]);
+	});
+
+	it("does not hand it an open pull request, or one a git-managed project reads, in any org", async () => {
+		for (const [action, org] of [
+			["opened", null],
+			["closed", ORG],
+			["closed", "org-b"],
+		] as const) {
+			const onSwitchPullRequestClosed = vi.fn(async () => {});
+			const d = { ...deps(fakeGitHub(), org), onSwitchPullRequestClosed };
+			await handlePullRequestEvent(ctx(action), d);
+			expect(onSwitchPullRequestClosed).not.toHaveBeenCalled();
+		}
+	});
+});

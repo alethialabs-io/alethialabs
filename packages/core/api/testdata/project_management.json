@@ -1,0 +1,22 @@
+{
+	"project_id": "string",
+	"mode": "ui",
+	"repository": "string",
+	"branch": "string",
+	"path": "string",
+	"last_synced_sha": "string",
+	"switch": {
+		"status": "opening_pull_request",
+		"pull_request_number": 0,
+		"reason": "plans_change"
+	},
+	"last_sync": {
+		"status": "synced",
+		"merge_sha": "string",
+		"pull_request_number": 0
+	},
+	"cancelled_pull_request": {
+		"outcome": "closed",
+		"number": 0
+	}
+}
