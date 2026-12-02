@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 19 tools an outside agent
-  is offered over the remote MCP server. All 19 have a handler and are served under their own
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 20 tools an outside agent
+  is offered over the remote MCP server. All 20 have a handler and are served under their own
   names; each read answers through the in-app tools it stands for.
 
 ## What the MCP route serves today
@@ -30,12 +30,15 @@ schema, answering structured content and the same JSON as text. Their handlers l
   `kind`, money in minor units with a currency, ISO timestamps, an unknown id as a refusal). Two
   reads have no in-app counterpart: a design with its revision, and a plan's counts, digest and cost
   change (`lib/ai/mcp/plan-facts.ts`).
-- **Design** (`lib/ai/mcp/design.ts`): `validate_design`, `apply_design_patch`, `create_project`. A
-  design is the document the canvas saves (`designSaveSchema`); the writes go through
+- **Design** (`lib/ai/mcp/design.ts`): `validate_design`, `apply_design_patch`, `create_project`,
+  `open_change_pull_request`. A design is the document the canvas saves (`designSaveSchema`); the writes go through
   `updateProjectDesign` and `tryCreateProject`, and every problem a caller can fix comes back in
   `errors`. A design's revision is the id of its latest design-write audit row; a stale
   `base_revision` is a conflict. A repeated idempotency key answers with the first result, because
   the key is recorded, hashed with the organization and the person, on that audit row.
+  `open_change_pull_request` proposes a git-managed project's staged rows as a pull request through
+  the board's writer (`lib/git/change-pr/request.ts`), marked as opened over MCP; it needs no key,
+  because the writer keys its render on the staged state.
 - **Operations** (`lib/ai/mcp/handlers.ts`): `scan_repo`, `plan`, `request_apply`,
   `request_destroy`, `wait_for_job`, `get_job_logs`, `cancel_job`, `send_feedback`. A repeated
   `scan_repo` key returns the first scan's job. `send_feedback` emails the team inbox on the hosted
@@ -98,6 +101,7 @@ so change the contract and paste the new rendering rather than editing rows here
 | `validate_design` | read | read | design | T/F/T/F | — |
 | `apply_design_patch` | design | write | design | F/F/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
+| `open_change_pull_request` | design | write | design | F/F/T/T | — |
 | `scan_repo` | plan | write | scan | F/F/T/T | — |
 | `plan` | plan | write | operations | F/F/T/T | — |
 | `request_apply` | apply | write | operations | F/T/T/T | — |
@@ -108,7 +112,7 @@ so change the contract and paste the new rendering rather than editing rows here
 | `send_feedback` | — | meta | feedback | F/F/F/F | — |
 <!-- external-tools:end -->
 
-**Kind.** `read` tools change nothing. `write` tools are the seven that `?readonly` removes. `meta`
+**Kind.** `read` tools change nothing. `write` tools are the eight that `?readonly` removes. `meta`
 is feedback: it needs no scope and stays under `?readonly`, which leaves 12 tools.
 
 **Scope.** `read`, `design`, `plan`, `apply`, `destroy`. A scope is a ceiling on what the caller's own

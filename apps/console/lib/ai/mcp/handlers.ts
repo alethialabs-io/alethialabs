@@ -191,7 +191,7 @@ export type OperationToolName = (typeof OPERATION_TOOL_NAMES)[number];
 /**
  * Every declared tool that has a handler, across the three handler modules: the reads
  * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts) and the ones here. Today that is
- * all nineteen; `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
+ * all twenty; `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
  */
 export const HANDLED_TOOL_NAMES = [
 	...READ_TOOL_NAMES,
