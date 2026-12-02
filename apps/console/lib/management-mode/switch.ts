@@ -43,6 +43,7 @@ import { closeSwitchPullRequest, type SwitchCloseOutcome } from "@/lib/git/sync/
 import { switchRefusalOf } from "@/lib/git/sync/switch-refusal";
 import type { SwitchRefusal } from "@/lib/git/sync/summary";
 import { readDesignFilePlanResult } from "@/lib/git/pr-loop/candidate";
+import { settleLoopOnLeavingGit } from "@/lib/git/pr-loop/leave-git";
 
 /** The machine-readable codes a switch refusal carries (`ActionRefusal.code`); a client branches on these. */
 export const SWITCH_REFUSAL_CODES = {
@@ -360,5 +361,9 @@ export async function switchToUi(actor: Actor, projectId: string, confirmed: boo
 			.set({ management_mode: "ui", design_repo_id: null, design_branch: null, design_path: null, last_synced_sha: null, updated_at: new Date() })
 			.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId), eq(projects.management_mode, "git"))),
 	);
+	// The open pull requests' "Alethia plan" checks end `neutral`, saying why (lib/git/pr-loop/leave-git.ts, #8501).
+	if (source.repoRowId && source.branch) {
+		await settleLoopOnLeavingGit(actor, { projectId, repoRowId: source.repoRowId, branch: source.branch });
+	}
 	return readManagementState(actor, projectId);
 }
