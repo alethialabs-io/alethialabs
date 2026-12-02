@@ -147,7 +147,7 @@ describe("POST /api/cli/projects/:id/settings/management", () => {
 		expect(conflict.status).toBe(409);
 		expect(await conflict.json()).toEqual({ error: "Confirm it.", code: "confirmation_required" });
 
-		calls.switchToUi.mockRejectedValueOnce(new ForbiddenError("manage_agents", { type: "org", id: "org-a" }, "needs an owner"));
+		calls.switchToUi.mockRejectedValueOnce(new ForbiddenError("leave_git_mode", { type: "project", id: "p-1" }, "needs leave_git_mode"));
 		expect((await POST(post({ action: "switch_to_ui", confirm: true }), params)).status).toBe(403);
 
 		calls.readManagementState.mockRejectedValueOnce(new ActionRefusal("not-found", "Project not found."));
