@@ -850,6 +850,59 @@ export const cliProjectSwitchesResponse = z.object({
 	rescan_on_push: z.boolean(),
 });
 
+/**
+ * GET/POST /api/cli/projects/:id/settings/management result — where a project's design lives
+ * (`alethia project update --manage-in`, #8485; lib/management-mode/switch.ts `ManagementState`).
+ * `switch` is a ui → git switch still waiting on its pull request or its first sync; `last_sync` is a
+ * git-managed project's last merge. `cancelled_pull_request` is present only on a cancel's answer.
+ */
+export const cliProjectManagementResponse = z.object({
+	project_id: z.string(),
+	mode: z.enum(["ui", "git"]),
+	repository: z.string().nullable(),
+	branch: z.string().nullable(),
+	path: z.string().nullable(),
+	last_synced_sha: z.string().nullable(),
+	switch: z
+		.object({
+			status: z.enum([
+				"opening_pull_request",
+				"pull_request_not_opened",
+				"awaiting_merge",
+				"pull_request_closed",
+				"syncing",
+				"sync_not_started",
+				"refused",
+			]),
+			pull_request_number: z.number().int().nullable(),
+			reason: z.enum(["plans_change", "design_failed", "design_refused", "new_environment", "no_actor"]).nullable(),
+		})
+		.nullable(),
+	last_sync: z
+		.object({
+			status: z.enum(["synced", "syncing", "failed"]),
+			merge_sha: z.string(),
+			pull_request_number: z.number().int(),
+		})
+		.nullable(),
+	cancelled_pull_request: z
+		.object({ outcome: z.enum(["closed", "none", "left_open"]), number: z.number().int().nullable() })
+		.optional(),
+});
+
+/**
+ * POST /api/cli/projects/:id/sync/retry result — the sync job a retry queued or found running
+ * (`alethia project retry-sync`, #8485; lib/git/sync/retry.ts). `created` is false when an attempt
+ * of that merge commit was already running; `attempt` is its number (0 is the merge's own sync).
+ */
+export const cliSyncRetryResponse = z.object({
+	job_id: z.string(),
+	created: z.boolean(),
+	merge_sha: z.string(),
+	pull_request_number: z.number().int(),
+	attempt: z.number().int(),
+});
+
 /** One environment's latest cluster-alive probe state (mirrors ProbeState). */
 export const probeStateWire = z.object({
 	environment_id: z.string(),
@@ -1394,6 +1447,8 @@ export const cliContract = {
 	CostResponse: cliCostResponse,
 	ProtectionResponse: cliProtectionResponse,
 	ProjectSwitchesResponse: cliProjectSwitchesResponse,
+	ProjectManagementResponse: cliProjectManagementResponse,
+	SyncRetryResponse: cliSyncRetryResponse,
 	ProbesResponse: cliProbesResponse,
 	AddonsResponse: cliAddonsResponse,
 	AddonCatalogResponse: cliAddonCatalogResponse,

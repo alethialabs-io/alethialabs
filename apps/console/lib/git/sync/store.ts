@@ -10,7 +10,7 @@
 // same repository row. The WRITES of the sync are not here: they run as the loop's actor, through
 // the management-mode gate (writes.ts).
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, or } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
@@ -25,10 +25,11 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
+import type { GitPullRequestKind } from "@/lib/db/schema/enums";
 import { findManagedProject, type ManagedProject } from "@/lib/git/pr-loop/store";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
 import type { ReviewedPlanFacts } from "./conditions";
-import { syncDeployStoredKey, syncJobKey, syncPlanStoredKey } from "./keys";
+import { syncDeployStoredKey, syncJobKeyStem, syncPlanStoredKey } from "./keys";
 
 /** A merged pull request of a git-managed project, with everything the sync acts on. */
 export interface MergedPullRequest {
@@ -51,17 +52,23 @@ export interface MergedPullRequest {
 	lastSyncedSha: string | null;
 }
 
+/** The merged pull request row with its repository and installation, before a project is attached. */
+type MergedRow = Omit<MergedPullRequest, "project" | "lastSyncedSha"> & {
+	baseRef: string;
+	kind: GitPullRequestKind;
+};
+
 /**
- * The merged pull request `pullRequestId` and the git-managed project it merged into, or null when the
- * row is gone, is not merged, or merged into a branch no project of the installation's org is managed
- * from.
+ * The pull request row `pullRequestId` with its repository and installation, or null when the row is
+ * gone or is not merged.
  */
-export async function loadMergedPullRequest(pullRequestId: string): Promise<MergedPullRequest | null> {
+async function loadMergedRow(pullRequestId: string): Promise<MergedRow | null> {
 	const [row] = await getServiceDb()
 		.select({
 			pullRequestId: gitPullRequests.id,
 			number: gitPullRequests.number,
 			state: gitPullRequests.state,
+			kind: gitPullRequests.kind,
 			headSha: gitPullRequests.head_sha,
 			baseRef: gitPullRequests.base_ref,
 			mergeSha: gitPullRequests.merge_commit_sha,
@@ -84,13 +91,12 @@ export async function loadMergedPullRequest(pullRequestId: string): Promise<Merg
 		.where(eq(gitPullRequests.id, pullRequestId))
 		.limit(1);
 	if (!row || row.state !== "merged" || row.mergeSha === null || row.mergedAt === null) return null;
-	const project = await findManagedProject(row.repoRowId, row.baseRef);
-	// A project bound to another org than the installation's is never this sync's to write.
-	if (!project || project.orgId !== row.orgId) return null;
 	const [owner, name] = row.fullName.split("/");
 	return {
 		pullRequestId: row.pullRequestId,
 		number: row.number,
+		kind: row.kind,
+		baseRef: row.baseRef,
 		repoRowId: row.repoRowId,
 		headSha: row.headSha,
 		mergeSha: row.mergeSha,
@@ -102,9 +108,71 @@ export async function loadMergedPullRequest(pullRequestId: string): Promise<Merg
 		installationActive: row.installationStatus === "active" && row.removedAt === null,
 		installedBy: row.installedBy,
 		orgId: row.orgId,
-		project,
-		lastSyncedSha: await lastSyncedSha(project.projectId),
 	};
+}
+
+/** `row` with its project attached, dropping the fields only the loaders read. */
+function withProject(row: MergedRow, project: ManagedProject, lastSynced: string | null): MergedPullRequest {
+	return {
+		pullRequestId: row.pullRequestId,
+		number: row.number,
+		repoRowId: row.repoRowId,
+		headSha: row.headSha,
+		mergeSha: row.mergeSha,
+		mergedAt: row.mergedAt,
+		mergedById: row.mergedById,
+		mergedByLogin: row.mergedByLogin,
+		repo: row.repo,
+		registrationId: row.registrationId,
+		installationActive: row.installationActive,
+		installedBy: row.installedBy,
+		orgId: row.orgId,
+		project,
+		lastSyncedSha: lastSynced,
+	};
+}
+
+/**
+ * The merged pull request `pullRequestId` and the git-managed project it merged into, or null when the
+ * row is gone, is not merged, or merged into a branch no project of the installation's org is managed
+ * from.
+ */
+export async function loadMergedPullRequest(pullRequestId: string): Promise<MergedPullRequest | null> {
+	const row = await loadMergedRow(pullRequestId);
+	if (!row) return null;
+	const project = await findManagedProject(row.repoRowId, row.baseRef);
+	// A project bound to another org than the installation's is never this sync's to write.
+	if (!project || project.orgId !== row.orgId) return null;
+	return withProject(row, project, await lastSyncedSha(project.projectId));
+}
+
+/**
+ * The merged PROPOSAL pull request `pullRequestId` of UI-managed project `projectId`, while that
+ * project is switching to git (#8485): the project is still `ui`, its recorded target names the
+ * pull request's repository and base branch, and both belong to the installation's org. Null in every
+ * other case — a cancelled switch, a target moved since, a pull request of another kind.
+ */
+export async function loadSwitchMerge(pullRequestId: string, projectId: string): Promise<MergedPullRequest | null> {
+	const row = await loadMergedRow(pullRequestId);
+	if (!row || row.kind !== "proposal") return null;
+	const [project] = await getServiceDb()
+		.select({ orgId: projects.org_id, branch: projects.design_branch, path: projects.design_path })
+		.from(projects)
+		.where(
+			and(
+				eq(projects.id, projectId),
+				eq(projects.management_mode, "ui"),
+				eq(projects.design_repo_id, row.repoRowId),
+				eq(projects.design_branch, row.baseRef),
+			),
+		)
+		.limit(1);
+	if (!project || project.orgId !== row.orgId || project.branch === null || project.path === null) return null;
+	return withProject(
+		row,
+		{ projectId, orgId: project.orgId, designBranch: project.branch, designPath: project.path },
+		null,
+	);
 }
 
 /** The merge commit project `projectId` was last synced to, or null. */
@@ -239,9 +307,16 @@ export async function loadSyncApproval(approvalId: string): Promise<SyncApproval
 	return { ...facts, consumed: consumedAt !== null || row.status === "consumed" };
 }
 
+/** Every attempt's key of merge commit `mergeSha` of pull request `pullRequestId`, as one predicate. */
+export function anySyncAttempt(pullRequestId: string, mergeSha: string) {
+	const stem = syncJobKeyStem(pullRequestId, mergeSha);
+	return or(eq(jobs.idempotency_key, stem), like(jobs.idempotency_key, `${stem}:%`));
+}
+
 /**
  * The `design_file_result` metadata of the DESIGN_FILE job that synced pull request `pullRequestId`'s
- * merge commit `mergeSha` into project `projectId`, or null when there is no such job.
+ * merge commit `mergeSha` into project `projectId`, or null when there is no such job. With retries
+ * (#8485) it is the newest attempt that succeeded: the one whose plan the sync committed.
  */
 export async function syncDesignFileMetadata(pullRequestId: string, mergeSha: string, projectId: string): Promise<unknown> {
 	const [row] = await getServiceDb()
@@ -251,11 +326,26 @@ export async function syncDesignFileMetadata(pullRequestId: string, mergeSha: st
 			and(
 				eq(jobs.project_id, projectId),
 				eq(jobs.job_type, "DESIGN_FILE"),
-				eq(jobs.idempotency_key, syncJobKey(pullRequestId, mergeSha)),
+				eq(jobs.status, "SUCCESS"),
+				anySyncAttempt(pullRequestId, mergeSha),
 			),
 		)
+		.orderBy(desc(jobs.created_at))
 		.limit(1);
 	return row?.metadata ?? null;
+}
+
+/**
+ * The project of sync job key `key`: the one the DESIGN_FILE job holding it was queued for, or null.
+ * How the end of a switch's sync finds its project — the key names only the pull request and commit.
+ */
+export async function projectOfSyncJob(key: string): Promise<string | null> {
+	const [row] = await getServiceDb()
+		.select({ projectId: jobs.project_id })
+		.from(jobs)
+		.where(and(eq(jobs.job_type, "DESIGN_FILE"), eq(jobs.idempotency_key, key)))
+		.limit(1);
+	return row?.projectId ?? null;
 }
 
 /** A job the sync queued for one environment: its id and where it stands. */
