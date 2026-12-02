@@ -19,8 +19,8 @@
 // no single owner drifts by OMISSION — a word nobody can account for looks exactly like one
 // everybody agreed on.
 //
-// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 37 values
-// across 15 status-bearing enums that this vocabulary has no word for. Every one of them resolves
+// WHAT IS STILL WRONG, counted rather than hidden: StatusVocabularyGaps below holds 40 values
+// across 16 status-bearing enums that this vocabulary has no word for. Every one of them resolves
 // to StatusTierIdle — "present but not doing anything" — on BOTH surfaces, which for an approved
 // promotion or a blocked one is wrong in the same way on both. Fixing that is a vocabulary
 // decision, not a rendering one, and it does not belong to the generator.
@@ -137,7 +137,7 @@ var StatusVocabulary = []StatusWord{
 		Sources: []string{"git_pr_plan_status.succeeded", "promotion_status.SUCCEEDED"},
 		Note:    ""},
 	{Status: "approved", Tier: StatusTierActive, Provenance: StatusFromEnum,
-		Sources: []string{"apply_approval_status.approved", "approval_status.approved", "promotion_status.APPROVED"},
+		Sources: []string{"apply_approval_status.approved", "approval_status.approved", "git_install_request_resolution.approved", "promotion_status.APPROVED"},
 		Note:    "promotion_status.APPROVED and approval_status.approved. Read as ACTIVE rather than pending: on an approval slot the word is terminal and positive — that person decided, and decided yes — and on a promotion it means the gates are satisfied. `pending` would be defensible for the promotion (it is a cleared waypoint, the deploy has not run) and is plainly wrong for the slot; one word gets one tier, so it takes the reading that is never wrong. It drew ○, the idle glyph, until #4117."},
 	{Status: "ready", Tier: StatusTierActive, Provenance: StatusFromEnum,
 		Sources: []string{"design_proposal_status.ready", "kubeconfig_mint_status.ready"},
@@ -287,7 +287,7 @@ type StatusGap struct {
 	Value string
 }
 
-// StatusVocabularyGaps is every such value, derived rather than declared: of the 89 pgEnums in the
+// StatusVocabularyGaps is every such value, derived rather than declared: of the 90 pgEnums in the
 // schema, an enum counts as status-bearing when at least one of ITS OWN values is a vocabulary
 // word. The rule needs no maintenance and cannot quietly stop covering an enum, and it is
 // deliberately a little over-inclusive — audit_action is here only because DESTROYED is both a
@@ -323,6 +323,9 @@ var StatusVocabularyGaps = []StatusGap{
 	{Enum: "connector_status", Value: "coming_soon"},
 	{Enum: "design_proposal_status", Value: "scanning"},
 	{Enum: "design_proposal_status", Value: "closed"},
+	{Enum: "git_install_request_resolution", Value: "installed"},
+	{Enum: "git_install_request_resolution", Value: "withdrawn"},
+	{Enum: "git_install_request_resolution", Value: "superseded"},
 	{Enum: "git_installation_status", Value: "pending_owner"},
 	{Enum: "git_installation_status", Value: "suspended"},
 	{Enum: "git_installation_status", Value: "removed"},
