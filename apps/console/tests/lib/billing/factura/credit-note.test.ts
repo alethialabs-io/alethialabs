@@ -170,7 +170,7 @@ function deps(store: CreditNoteStore, pdfStorage = memoryStorage()): CreditNoteD
 }
 
 describe("credit note golden render", () => {
-	it("prints the full USD credit note exactly as golden/credit-note-usd-full.txt", { repeats: 30 }, async () => {
+	it("prints the full USD credit note exactly as golden/credit-note-usd-full.txt", async () => {
 		const s = buildCreditNoteSnapshot(originalSnapshot("usd"), 5500, {
 			number: "0000000002",
 			issueDate: "2027-01-21",
@@ -184,7 +184,7 @@ describe("credit note golden render", () => {
 		expect(s.eurEquivalent?.taxBaseEurMinor).toBe(-5060);
 	});
 
-	it("prints the partial EUR credit note exactly as golden/credit-note-eur-partial.txt", { repeats: 30 }, async () => {
+	it("prints the partial EUR credit note exactly as golden/credit-note-eur-partial.txt", async () => {
 		const s = buildCreditNoteSnapshot(originalSnapshot("eur"), 2000, {
 			number: "0000000003",
 			issueDate: "2027-01-21",

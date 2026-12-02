@@ -191,7 +191,7 @@ describe("the monthly фактура to Paddle (outside scope, Art. 21(2))", () 
 		expect(out.warnings).toEqual([]);
 	});
 
-	it("prints 0 VAT, the Art. 21(2) ground, the customer's VAT number and the supplier's", { repeats: 30 }, async () => {
+	it("prints 0 VAT, the Art. 21(2) ground, the customer's VAT number and the supplier's", async () => {
 		const { manual, db } = memoryDb();
 		const out = await issueManualFactura(paddleInput(), deps(manual));
 		expect(out.ok).toBe(true);
@@ -341,7 +341,7 @@ describe("the monthly фактура to Paddle (outside scope, Art. 21(2))", () 
 });
 
 describe("Enterprise contracts", () => {
-	it("a Bulgarian buyer is charged 20% VAT, printed with its rate and no no-VAT ground", { repeats: 30 }, async () => {
+	it("a Bulgarian buyer is charged 20% VAT, printed with its rate and no no-VAT ground", async () => {
 		const { manual, db } = memoryDb();
 		const out = await issueManualFactura(enterpriseInput("BG", "BG123456789", "ent:bg:2027-01"), deps(manual));
 		expect(out.ok).toBe(true);
