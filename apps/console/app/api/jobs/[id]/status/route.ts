@@ -53,6 +53,7 @@ import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
 import { refreshSyncCheckAfterJob } from "@/lib/git/sync/refresh";
 import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
 import { recordGitHubDeployment } from "@/lib/git/deployments/record";
+import { reconcileChangePullRequest } from "@/lib/git/change-conflict/reconcile";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -372,6 +373,12 @@ export async function PUT(
 					await advanceAfterSyncDesignFile(job, status).catch((err) =>
 						jlog.error("merge sync error", { err }),
 					);
+					// Last: the sync just above may have moved the design under an open change pull request (GIT-G9b).
+					if (job.project_id) {
+						await reconcileChangePullRequest(job.project_id).catch((err) =>
+							jlog.error("reconcile change pull request error", { err }),
+						);
+					}
 				} else if (job.job_type === "DEPLOY") {
 					// A deploy a merge led to: its "Alethia sync" check says it deployed (#8435).
 					await refreshSyncCheckAfterJob(job).catch((err) =>
