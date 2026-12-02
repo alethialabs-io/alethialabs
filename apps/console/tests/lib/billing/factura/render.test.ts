@@ -69,13 +69,13 @@ function sha256(bytes: Uint8Array): string {
 }
 
 describe("фактура golden render", () => {
-	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", () => {
+	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", { repeats: 30 }, () => {
 		const text = layoutText(facturaLayout(snapshotIn("eur")));
 		expectGolden(`${text}\n`, "factura-eur.txt");
 		expect(text).not.toContain("Курс");
 	});
 
-	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", () => {
+	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", { repeats: 30 }, () => {
 		const text = layoutText(facturaLayout(snapshotIn("usd")));
 		expectGolden(`${text}\n`, "factura-usd.txt");
 		expect(text).toContain("Данъчна основа в EUR / Taxable amount in EUR: €50.60");
@@ -136,7 +136,7 @@ function registeredSnapshot() {
 }
 
 describe("a registered supplier's фактура (the Н-18 чл. 52о document)", () => {
-	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", () => {
+	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", { repeats: 30 }, () => {
 		const text = layoutText(facturaLayout(registeredSnapshot()));
 		expectGolden(`${text}\n`, "factura-registered-bg.txt");
 		expect(text).toContain("ДДС № / VAT No.: BG208913663");
@@ -176,7 +176,7 @@ function reverseChargeSnapshot() {
 }
 
 describe("a reverse-charge фактура (ЗДДС чл. 114, ал. 4)", () => {
-	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", () => {
+	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", { repeats: 30 }, () => {
 		const text = layoutText(facturaLayout(reverseChargeSnapshot()));
 		expectGolden(`${text}\n`, "factura-reverse-charge.txt");
 		expect(text).toContain("обратно начисляване");
