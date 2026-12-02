@@ -32,8 +32,11 @@ export interface ChangeHost extends ProposalHost {
 	resetBranch(input: ResetBranchInput): Promise<GitProviderResult<{ sha: string }>>;
 }
 
-/** The prefix of every branch the change path writes; nothing else is ever force-moved. */
-const CHANGE_BRANCH_PREFIX = "alethia/change-";
+/**
+ * The prefixes of every branch the change path writes — the person's change branches and the re-scan
+ * branch (GIT-G12, `rescanBranch` in lib/git/change-pr/keys.ts); nothing else is ever force-moved.
+ */
+const MOVABLE_BRANCH_PREFIXES = ["alethia/change-", "alethia/rescan-"] as const;
 
 const refSchema = z.object({ object: z.object({ sha: z.string().min(1) }) });
 
@@ -54,7 +57,7 @@ export function githubChangeHost(apiBaseUrl: string, token: string, fetchImpl?: 
 		readFile: propose.readFile,
 		openChangeRequest: propose.openChangeRequest,
 		async resetBranch(input: ResetBranchInput): Promise<GitProviderResult<{ sha: string }>> {
-			if (!input.branch.startsWith(CHANGE_BRANCH_PREFIX)) {
+			if (!MOVABLE_BRANCH_PREFIXES.some((p) => input.branch.startsWith(p))) {
 				return gitFailure("not_found", "only a change branch is ever moved");
 			}
 			const branch = encodeBranch(input.branch);
