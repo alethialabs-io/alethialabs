@@ -177,6 +177,7 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	PromotionsResponse: "promotions.json",
 	PromotionResponse: "promotion.json",
 	StagedChangesResponse: "staged_changes.json",
+	ChangePullRequestResponse: "change_pull_request.json",
 	CloudInventoryResponse: "cloud_inventory.json",
 	OrgSettingsResponse: "org_settings.json",
 	AgentsResponse: "agents.json",

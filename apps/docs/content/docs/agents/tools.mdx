@@ -1,13 +1,13 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 19 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 20 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
 ---
 
 {/* Source of truth: the declared tools in apps/console/lib/ai/mcp/surface.ts (EXTERNAL_TOOLS) and their
     handlers in apps/console/lib/ai/mcp/{reads,design,handlers}.ts (HANDLED_TOOL_NAMES). Change this page
     when either changes. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 19 tools below. Twelve change nothing in your
+The MCP server at `<console origin>/api/mcp` offers the 20 tools below. Twelve change nothing in your
 account, and a client connected with `?readonly` sees only those: the eleven reads and
 `send_feedback`.
 
@@ -30,7 +30,7 @@ The reads are the ones the console's assistant uses.
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched than were returned. |
-| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item in full. A design comes with its `revision`. An unknown id is a tool error. |
+| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. An unknown id is a tool error. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the monthly cost change, the verify verdict and the plan digest (`plan_sha256`). |
 | `catalog` | `provider` (optional) | Every service a design can contain, with each cloud's service name and how it is deployed there. With `provider`, also that cloud's valid regions, instance types, versions and engines. |
 | `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest network CIDR block that fits the hosts and that the cloud's template accepts. |
@@ -52,6 +52,7 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. |
+| `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), applied in order, all or
 none. Read the design with `get_resource` and pass its `revision` as `base_revision`. If the design
@@ -63,11 +64,11 @@ same `idempotency_key` returns the first result.
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
 | `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan that infers what a repository needs. The repository is cloned and parsed, never run. The same key returns the same job. |
-| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan of the design's changes, or with `destroy: true` of a teardown. It changes nothing. The same key returns the same job. |
+| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. The same key returns the same job. |
 | `request_apply` | `apply` | `plan_job_id`, `reason` (optional) | An approval request for that plan: `approval_id`, `status`, `approve_url`, `digest_prefix`, `expires_at` and `job_id`. |
 | `request_destroy` | `destroy` | `project_id`, `environment_id`, `reason` (optional) | The same, to apply the latest `destroy: true` plan. |
 | `cancel_job` | `plan` | `job_id` | The job's status after the cancel. A finished job stays as it is. |
-| `send_feedback` | none | `text`, `missing_capability` (optional) | Whether the Alethia team received it. On a self-managed installation there is no team inbox, so it answers `false`. |
+| `send_feedback` | none | `text`, `missing_capability` (optional) | Whether the team received it (`false` when self-managed). |
 
 ### How an apply or a destroy runs
 
