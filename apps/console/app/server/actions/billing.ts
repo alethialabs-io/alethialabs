@@ -3003,6 +3003,7 @@ async function startNewOrgSubscription(
 		subscriptionId: sub.id,
 		customerId,
 		currency,
+		currencyPinned: saleCurrencyPinned({ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry }),
 		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
 	};
