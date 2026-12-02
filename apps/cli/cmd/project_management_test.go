@@ -354,7 +354,8 @@ func TestProjectManagementCommands_NeedALogin(t *testing.T) {
 		{"project", "retry-sync", "web"},
 	} {
 		h := projEnv(t, &projServer{})
-		t.Setenv("HOME", t.TempDir())
+		// A fresh home with no credentials in it, wherever this OS keeps them.
+		isolatedHome(t)
 		if !h.run(args...) {
 			t.Errorf("%v without a login should have exited", args)
 		}
