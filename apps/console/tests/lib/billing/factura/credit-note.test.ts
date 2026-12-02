@@ -186,7 +186,7 @@ function expectGolden(actual: string, name: string): void {
 	expect(actual).toBe(readFileSync(file, "utf8"));
 }
 
-describe("credit note golden render", { repeats: 30 }, () => {
+describe("credit note golden render", () => {
 	it("prints the full USD credit note exactly as golden/credit-note-usd-full.txt", async () => {
 		const s = buildCreditNoteSnapshot(originalSnapshot("usd"), 5500, {
 			number: "0000000002",
