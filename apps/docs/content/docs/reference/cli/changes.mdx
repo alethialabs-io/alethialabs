@@ -57,6 +57,40 @@ The command prints the reason and the next step. It is refused when:
 - the open pull request and the synced file change the same components;
 - the design repository, branch or path changed while a pull request is open on the old one.
 
+### How the pull request is marked
+
+Alethia records how each pull request on the design branch was opened, and for whom:
+
+| Value | Opened by |
+|---|---|
+| `board` | **Open pull request** on the board |
+| `cli` | `alethia changes open-pr` |
+| `mcp:CLIENT` | An agent, through the MCP tool `open_change_pull_request`. `CLIENT` is the agent's OAuth client. |
+| `rescan` | A re-scan of the source repository |
+| `push` | A person who pushed a branch and opened the pull request |
+
+For `board`, `cli` and `mcp`, Alethia also records the person who asked. The board can then show,
+for example, "opened by Claude Code for Ana". A known agent is named from a fixed list. Any other
+agent is shown by its client ID. A pull request opened from a pushed branch stays attributed to
+the person who pushed it.
+
+When the CLI or an agent asks, the commit carries a trailer, and the pull request body carries a
+hidden marker:
+
+```text
+Alethia-Agent: claude-code
+<!-- alethia-agent: claude-code -->
+```
+
+The CLI writes `alethia-cli`.
+
+<Callout type="warn">
+The marker is information only. Alethia records the value at the time it opens the pull request,
+and never reads it back to decide anything. A marker in a pull request that Alethia did not open
+is shown as unverified, because anyone who can edit the pull request can write one. Permissions,
+plans and approvals never depend on the marker.
+</Callout>
+
 ## Output and exit codes
 
 The result is the only thing the command writes on stdout, and it writes nothing there when it
