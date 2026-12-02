@@ -10,6 +10,7 @@ import {
 	aiPlanMeta,
 	aiPlanUnitAmountCents,
 	asSupportedCurrency,
+	checkoutFeaturesIn,
 	formatSeatPrice,
 	PAID_AI_PLANS,
 	PAID_PLANS,
@@ -81,6 +82,31 @@ describe("Hobby plan clouds", () => {
 		const platform = planMeta("community").included.find((group) => group.label === "Platform");
 		expect(platform?.items).toContain("Multi-cloud provisioning (AWS, GCP, Azure and Hetzner)");
 		expect(JSON.stringify(PLAN_CATALOG)).not.toMatch(/alibaba|digitalocean|civo/i);
+	});
+});
+
+describe("checkoutFeaturesIn", () => {
+	// The purchase sheet's "What's included" rail said "$20/mo" to a buyer whose order summary,
+	// beside it, said "Included credit €18.00".
+	it("states Pro's included credit in the buyer's currency", () => {
+		const credit = (c: "usd" | "eur") =>
+			checkoutFeaturesIn(planMeta("pro"), c).find((f) => f.title === "Flexible usage credit")?.detail;
+		expect(credit("eur")).toBe("€18/mo toward metered runner-minutes");
+		expect(credit("usd")).toBe("$20/mo toward metered runner-minutes");
+	});
+
+	it("leaves every other line as written", () => {
+		const pro = planMeta("pro");
+		const eur = checkoutFeaturesIn(pro, "eur");
+		expect(eur.map((f) => f.title)).toEqual(pro.checkoutFeatures?.map((f) => f.title));
+		const others = eur.filter((f) => f.creditSuffix === undefined);
+		expect(others).toEqual(pro.checkoutFeatures?.filter((f) => f.creditSuffix === undefined));
+	});
+
+	it("keeps the written line when the plan has no credit in that currency", () => {
+		const entry = { checkoutFeatures: [{ title: "Credit", detail: "as written", creditSuffix: "/mo" }], includedCredit: { usd: 500 } };
+		expect(checkoutFeaturesIn(entry, "eur")[0]?.detail).toBe("as written");
+		expect(checkoutFeaturesIn(entry, "usd")[0]?.detail).toBe("$5/mo");
 	});
 });
 

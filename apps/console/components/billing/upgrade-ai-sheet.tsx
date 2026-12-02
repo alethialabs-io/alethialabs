@@ -52,6 +52,7 @@ import {
 	refusalActionFor,
 } from "@/components/billing/payer-declaration-form";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
+import { offersCurrencyChoice } from "@/lib/billing/sheet-currency";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
@@ -129,6 +130,9 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
 	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
 	const [currency, setCurrency] = useState<SupportedCurrency>("usd");
+	// Whether the server decided that currency whatever was asked (an EU consumer — #8378): then the
+	// toggle is not offered, since a USD request would be minted in EUR all the same.
+	const [currencyPinned, setCurrencyPinned] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	// The purchase runs through Paddle's overlay: no card form and no currency toggle (O1).
 	const [paddle, setPaddle] = useState(false);
@@ -215,6 +219,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
+			setCurrencyPinned(intent.currencyPinned);
 		})().catch((error) => alive && setError(billingIntentErrorMessage(error)));
 		return () => {
 			alive = false;
@@ -228,6 +233,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 		setClientSecret(null);
 		setSelected(undefined);
 		setCurrency("usd");
+		setCurrencyPinned(false);
 		setError(null);
 		setDeclaration(null);
 		setDeclared(null);
@@ -360,6 +366,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 					) : view === "address" && declared ? (
 						<BillingAddressForm
 							country={declared.billingCountry}
+							capacity={declared.capacity}
 							state={declared.billingState ?? null}
 							busy={false}
 							submitLabel="Continue to payment"
@@ -379,7 +386,10 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							error={error}
 							immediateStart={immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic")}
 							onCurrencyChange={switchCurrency}
-							showCurrency={!paddle}
+							showCurrency={
+								!paddle &&
+								offersCurrencyChoice(clientSecret ? { currency, currencyPinned } : null, declaration)
+							}
 							prefilled={declaration?.billingAddress ?? null}
 							onBack={() => {
 								setView("choose");

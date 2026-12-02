@@ -20,7 +20,7 @@ import {
 	NEW_ORG_PLAN_COPY,
 	type NewOrgPlanReport,
 } from "@/lib/billing/new-org-plan-state";
-import type { PlanCatalogEntry } from "@repo/plan-catalog";
+import type { PlanCatalogEntry, SupportedCurrency } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import {
@@ -40,15 +40,30 @@ export interface SentInvite {
 	role: Role;
 }
 
-/** The two-column purchase shell: persistent checklist left, dynamic panel right. */
+/** The plan price the purchase shell's summary shows, in the buyer's currency. */
+export interface PurchasePrice {
+	/** The currency the buyer will be charged in, as far as the sheet knows. */
+	currency: SupportedCurrency;
+	/** The list price, excluding VAT — "€18 / seat / mo". */
+	label: string;
+	/** The VAT-inclusive price for an EU consumer, shown under `label`; null when it does not apply. */
+	consumerLabel: string | null;
+}
+
+/**
+ * The two-column purchase shell: persistent checklist left, dynamic panel right. Without a `price`
+ * the summary shows the catalog's own label (USD); a sheet that knows the buyer's currency passes one.
+ */
 export function PurchaseLayout({
 	meta,
+	price,
 	heading,
 	subheading,
 	onClose,
 	children,
 }: {
 	meta: PlanCatalogEntry;
+	price?: PurchasePrice;
 	heading: string;
 	subheading?: string;
 	onClose: () => void;
@@ -60,16 +75,21 @@ export function PurchaseLayout({
 			    summary anchored at the bottom so the panel never looks cut off / empty. */}
 			<aside className="hidden border-r border-border-strong bg-surface-sunken px-7 py-8 lg:flex lg:flex-col">
 
-				<PlanChecklist meta={meta} />
+				<PlanChecklist meta={meta} currency={price?.currency} />
 				<div className="mt-auto border-t border-border pt-5">
 					<div className="flex items-baseline justify-between gap-2">
 						<span className="font-display text-ui-lg font-semibold tracking-[-0.01em] text-text-primary">
 							{meta.name}
 						</span>
 						<span className="font-mono text-ui-xs text-text-tertiary">
-							{meta.priceLabel}
+							{price?.label ?? meta.priceLabel}
 						</span>
 					</div>
+					{price?.consumerLabel && (
+						<p className="mt-1 text-right font-mono text-ui-2xs text-text-tertiary">
+							{price.consumerLabel}
+						</p>
+					)}
 					<p className="mt-1.5 text-ui-xs leading-snug text-text-tertiary">
 						{meta.tagline}
 					</p>
