@@ -11,7 +11,7 @@
 
 import type { InvoiceDocument } from "@alethia/billing-api";
 import type Stripe from "stripe";
-import { formatDate, formatMoney } from "@repo/format";
+import { type DateLocale, formatDate, formatMoney } from "@repo/format";
 import { planMeta } from "@repo/plan-catalog";
 import type { ConsumerLocale } from "@repo/legal/commerce";
 import { getEmailConfig } from "@repo/email/config";
@@ -76,6 +76,11 @@ function money(amountMinor: number, currency: string): string {
  */
 function fmtDate(unixSeconds: number): string {
 	return formatDate(unixSeconds * 1000);
+}
+
+/** The `@repo/format` date language for a consumer locale: Bulgarian for `bg-BG`, `en-GB` otherwise. */
+function dateLocaleFor(locale: ConsumerLocale): DateLocale {
+	return locale === "bg-BG" ? "bg-BG" : "en-GB";
 }
 
 /** "3 Jul 2026 – 3 Aug 2026" from two unix timestamps; undefined if either is missing. */
@@ -536,9 +541,10 @@ export async function sendOrderConfirmationEmail(order: {
 	billingEmail: string | null;
 	capacity: "consumer" | "organization";
 	productLabel: string;
-	/** The Consumer rights page, and its model withdrawal form, in the consumer's language. */
+	/** The Consumer rights page, its model withdrawal form and the Refund Policy, in the consumer's language. */
 	consumerRightsUrl?: string;
 	withdrawalFormUrl?: string;
+	refundPolicyUrl?: string;
 	/** The email's language: `bg-BG` for a BG billing country (`consumerLocaleFor`), else `en`. */
 	locale?: ConsumerLocale;
 	totalMinorUnits: number;
@@ -563,10 +569,17 @@ export async function sendOrderConfirmationEmail(order: {
 			termsVersion: order.termsVersion,
 			consumerRightsUrl: order.consumerRightsUrl,
 			withdrawalFormUrl: order.withdrawalFormUrl,
+			refundPolicyUrl: order.refundPolicyUrl,
 			locale: order.locale,
+			// In the email's language: a Bulgarian email prints `16.12.2026 г.`, not `16 Dec 2026` (#8542).
 			withdrawalEndsLabel:
 				order.capacity === "consumer" && order.withdrawalPeriodEndsAt
-					? fmtDate(Math.floor(order.withdrawalPeriodEndsAt.getTime() / 1000))
+					? formatDate(
+							order.withdrawalPeriodEndsAt,
+							"date",
+							undefined,
+							dateLocaleFor(order.locale ?? "en"),
+						)
 					: undefined,
 		}),
 		devLog: `order confirmation ${order.productLabel} for ${order.organizationId}`,
