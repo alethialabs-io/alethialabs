@@ -1374,6 +1374,7 @@ function PurchasePanel({
 						)}
 						<BillingAddressForm
 							country={declared.billingCountry}
+							capacity={declared.capacity}
 							state={declared.billingState ?? null}
 							busy={state.declaring}
 							submitLabel="Continue to payment"

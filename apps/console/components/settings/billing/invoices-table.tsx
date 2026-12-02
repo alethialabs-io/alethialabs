@@ -46,9 +46,18 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceInfo["status"] }
  * The billing period an invoice covers ("1 Jun 2026 – 1 Jul 2026"), falling back to the
  * paid month when the period isn't known. Both halves render through the shared
  * `formatDate`, so the period can no longer disagree with the "Paid" column beside it.
+ *
+ * A period that does not run forwards (start not before end) is not known either. A subscription's
+ * first Stripe invoice carries an empty usage window as its own period, and rows mirrored before the
+ * mirror read the service period off the lines (`servicePeriodOf`) hold it — they read
+ * "2 Dec 2026 – 2 Dec 2026" beside a фактура billing 02.12.2026 – 02.01.2027.
  */
 export function formatBillingPeriod(invoice: InvoiceInfo): string {
-	if (invoice.periodStart && invoice.periodEnd) {
+	if (
+		invoice.periodStart &&
+		invoice.periodEnd &&
+		Date.parse(invoice.periodStart) < Date.parse(invoice.periodEnd)
+	) {
 		return `${formatDate(invoice.periodStart)} – ${formatDate(invoice.periodEnd)}`;
 	}
 	return formatDate(invoice.paidAt, "month");

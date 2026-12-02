@@ -53,6 +53,7 @@ import {
   TooltipTrigger,
 } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
+import { ADDRESS_PLACEHOLDERS } from "@/components/billing/address-placeholders";
 
 /**
  * The subset of catalog display fields the checkout form actually renders (name + the
@@ -433,7 +434,6 @@ export function BillingCheckoutForm({
             {(id) => (
               <Input
                 id={id}
-                placeholder="Jane Doe"
                 autoComplete="name"
                 {...form.register("name")}
               />
@@ -466,7 +466,7 @@ export function BillingCheckoutForm({
             {(id) => (
               <Input
                 id={id}
-                placeholder="123 Main St"
+                placeholder={ADDRESS_PLACEHOLDERS.line1}
                 autoComplete="address-line1"
                 {...form.register("line1")}
               />
@@ -482,7 +482,7 @@ export function BillingCheckoutForm({
             {(id) => (
               <Input
                 id={id}
-                placeholder="Suite, unit, floor"
+                placeholder={ADDRESS_PLACEHOLDERS.line2}
                 autoComplete="address-line2"
                 {...form.register("line2")}
               />
@@ -495,7 +495,7 @@ export function BillingCheckoutForm({
               {(id) => (
                 <Input
                   id={id}
-                  placeholder="Berlin"
+                  placeholder={ADDRESS_PLACEHOLDERS.city || undefined}
                   autoComplete="address-level2"
                   {...form.register("city")}
                 />
@@ -508,7 +508,7 @@ export function BillingCheckoutForm({
               {(id) => (
                 <Input
                   id={id}
-                  placeholder="10115"
+                  placeholder={ADDRESS_PLACEHOLDERS.postalCode || undefined}
                   autoComplete="postal-code"
                   {...form.register("postalCode")}
                 />
