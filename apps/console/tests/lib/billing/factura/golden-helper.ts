@@ -8,12 +8,19 @@
 // created silently. An intended change to the document: regenerate with
 //   UPDATE_GOLDEN=1 pnpm -F console exec vitest run tests/lib/billing/factura/<file>.test.ts
 // and review the golden file's diff in the same PR.
+//
+// The calling test file must run in the node environment (`// @vitest-environment node`). Under the
+// console's default jsdom environment `import.meta.url` is root-relative, so the golden path resolves
+// to /tests/… and every comparison fails with ENOENT; the helper refuses up front instead.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect } from "vitest";
 
 /** Asserts `actual` equals golden/<name> byte for byte; with UPDATE_GOLDEN=1 rewrites the file instead. */
 export function expectGolden(actual: string, name: string): void {
+	if (typeof window !== "undefined") {
+		throw new Error("expectGolden needs the node test environment: add `// @vitest-environment node` to the test file");
+	}
 	const file = new URL(`./golden/${name}`, import.meta.url);
 	if (process.env.UPDATE_GOLDEN === "1") {
 		writeFileSync(file, actual);
