@@ -80,6 +80,10 @@ const EXEMPT: Readonly<Record<string, { kind: ExemptionKind; reason: string }>> 
 		kind: "runtime",
 		reason: "stores an add-on's observed health",
 	},
+	"lib/git/rescan/store.ts#recordScannedSha": {
+		kind: "runtime",
+		reason: "records the commit a re-scan read (last_scanned_sha) on the source row; the source's settings are not written",
+	},
 	"lib/jobs/finalize-build.ts#finalizeBuild": {
 		kind: "runtime",
 		reason: "stores a finished BUILD's image references and status",
