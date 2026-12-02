@@ -2463,7 +2463,7 @@ DO $$
 DECLARE tbl TEXT;
 BEGIN
   FOR tbl IN SELECT unnest(ARRAY['design_proposals', 'git_installations', 'git_installation_repos',
-                                 'git_pull_requests', 'git_pr_plans']) LOOP
+                                 'git_pull_requests', 'git_pr_plans', 'git_install_requests']) LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
     EXECUTE format('DROP POLICY IF EXISTS owner_all ON public.%I', tbl);
     EXECUTE format(

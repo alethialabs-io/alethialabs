@@ -11,7 +11,7 @@
 //     half is tests/integration/git-app-binding.test.ts);
 //   · tokens are requested for one repository (tests/lib/git/github-app/app-client.test.ts).
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BindingResult, bindInstallation } from "@/lib/git/github-app/binding";
 import {
 	completeInstallCallback,
@@ -25,8 +25,10 @@ import {
 	INSTALL_STATE_COOKIE_PATH,
 	INSTALL_STATE_TTL_SECONDS,
 	newPendingInstall,
+	parseInstallReturnTo,
 	pendingInstallProblem,
 } from "@/lib/git/github-app/install-state";
+import type { recordInstallRequest, resolveInstallRequestsForOrg } from "@/lib/git/github-app/install-requests";
 import { exchangeUserCode, userCanSeeInstallation } from "@/lib/git/github-app/user-client";
 import { fakeGitHub, type FakeRoute, testApp } from "./fake-github";
 
@@ -109,14 +111,64 @@ describe("install state", () => {
 	it("mints a different state every time", () => {
 		expect(newPendingInstall(ACTOR).state).not.toBe(newPendingInstall(ACTOR).state);
 	});
+
+	it("carries an allowed return path through the cookie, and drops one edited into another shape", () => {
+		const p = newPendingInstall(ACTOR, NOW, "/acme/~/new");
+		expect(p.returnTo).toBe("/acme/~/new");
+		expect(decodePendingInstall(encodePendingInstall(p))).toEqual(p);
+		const edited = Buffer.from(
+			JSON.stringify({ s: p.state, o: p.orgId, u: p.userId, t: p.issuedAtMs, r: "https://evil.example/" }),
+		).toString("base64url");
+		expect(decodePendingInstall(edited)?.returnTo).toBeNull();
+		expect(newPendingInstall(ACTOR, NOW, "//evil.example").returnTo).toBeNull();
+	});
+});
+
+describe("parseInstallReturnTo", () => {
+	it("accepts exactly the Connectors board and the create flow of an org", () => {
+		expect(parseInstallReturnTo("/acme/~/connectors")).toBe("/acme/~/connectors");
+		expect(parseInstallReturnTo("/acme-cloud-2/~/new")).toBe("/acme-cloud-2/~/new");
+	});
+
+	it("refuses every other shape, and anything that could leave the console", () => {
+		for (const bad of [
+			null,
+			undefined,
+			"",
+			"https://evil.example/acme/~/connectors",
+			"//evil.example/~/connectors",
+			"/\\evil.example/~/new",
+			"/acme/~/connectors/",
+			"/acme/~/connectors?x=1",
+			"/acme/~/connectors#x",
+			"/acme/~/settings",
+			"/acme/~/../connectors",
+			"/ACME/~/connectors",
+			"/ac%2fme/~/new",
+			"/acme//connectors",
+			"acme/~/connectors",
+			"/dashboard",
+			`/${"a".repeat(130)}/~/new`,
+		]) {
+			expect({ bad, parsed: parseInstallReturnTo(bad) }).toEqual({ bad, parsed: null });
+		}
+	});
 });
 
 describe("completeInstallCallback", () => {
+	const recordRequest = vi.fn<typeof recordInstallRequest>(async () => undefined);
+	const resolveRequests = vi.fn<typeof resolveInstallRequestsForOrg>(async () => undefined);
 	const deps = (gh: ReturnType<typeof github>, bind = binder({ ok: true, gitInstallationId: "gi-1", created: true })) => ({
 		fetchImpl: gh.fetch,
 		loadApp: async () => testApp(),
 		bind,
+		recordRequest,
+		resolveRequests,
 		now: NOW,
+	});
+	beforeEach(() => {
+		recordRequest.mockClear();
+		resolveRequests.mockClear();
 	});
 
 	it("binds an installation the signed-in user can see, with its repositories", async () => {
@@ -134,6 +186,8 @@ describe("completeInstallCallback", () => {
 		// The user token is what asked which installations the user can see.
 		const listing = gh.requests.find((r) => r.url.pathname === "/user/installations");
 		expect(listing?.authorization).toBe("Bearer ghu_user");
+		// Binding ends any request the org had pending for this App.
+		expect(resolveRequests).toHaveBeenCalledWith(ACTOR, null, NOW);
 	});
 
 	it("refuses an installation the signed-in user cannot see, before reading it as the App", async () => {
@@ -176,6 +230,64 @@ describe("completeInstallCallback", () => {
 		);
 		expect(res.outcome).toBe("pending_owner");
 		expect(gh.requests).toHaveLength(0);
+		// Recorded, unmatched: with no code there is nothing that names the requester on GitHub.
+		expect(recordRequest).toHaveBeenCalledWith(ACTOR, null, null, NOW);
+		expect(resolveRequests).not.toHaveBeenCalled();
+	});
+
+	it("matches a request to the GitHub user behind the code, and to no one else", async () => {
+		const requests = [
+			{ id: 501, account: { id: 7, login: "acme" }, requester: { id: 41, login: "someone" }, created_at: "2026-11-29T11:59:30Z" },
+			{ id: 502, account: { id: 7, login: "acme" }, requester: { id: 42, login: "me" }, created_at: "2026-11-29T11:00:00Z" },
+			{ id: 503, account: { id: 8, login: "acme-labs" }, requester: { id: 42, login: "me" }, created_at: "2026-11-29T11:59:00Z" },
+		];
+		const gh = github([], {
+			"GET /user": { body: { id: 42, login: "me" } },
+			"GET /app/installation-requests": { body: requests },
+		});
+		const p = pending();
+		const res = await completeInstallCallback(query(p, { setupAction: "request", installationId: null }), p, ACTOR, deps(gh));
+		expect(res.outcome).toBe("pending_owner");
+		expect(recordRequest).toHaveBeenCalledWith(
+			ACTOR,
+			null,
+			{ requestId: "503", account: { id: "8", login: "acme-labs" }, requester: { id: "42", login: "me" }, createdAt: "2026-11-29T11:59:00Z" },
+			NOW,
+		);
+		// The listing is made as the App, not with the person's token.
+		const listing = gh.requests.find((r) => r.url.pathname === "/app/installation-requests");
+		expect(listing?.authorization).not.toBe("Bearer ghu_user");
+	});
+
+	it("stores a request unmatched when GitHub cannot match it, and still reports pending_owner", async () => {
+		const p = pending();
+		const q = query(p, { setupAction: "request", installationId: null });
+		for (const gh of [
+			github([], { "GET /user": { body: { id: 42, login: "me" } }, "GET /app/installation-requests": { body: [] } }),
+			github([], { "GET /user": { body: { id: 42, login: "me" } }, "GET /app/installation-requests": { status: 503 } }),
+			github([], { "GET /user": { status: 500 } }),
+		]) {
+			recordRequest.mockClear();
+			expect((await completeInstallCallback(q, p, ACTOR, deps(gh))).outcome).toBe("pending_owner");
+			expect(recordRequest).toHaveBeenCalledWith(ACTOR, null, null, NOW);
+		}
+		const stale = github([]);
+		recordRequest.mockClear();
+		await completeInstallCallback({ ...q, code: "stale" }, p, ACTOR, deps(stale));
+		expect(recordRequest).toHaveBeenCalledWith(ACTOR, null, null, NOW);
+	});
+
+	it("records no request for a callback this person did not start", async () => {
+		const gh = github([]);
+		const p = pending();
+		const res = await completeInstallCallback(
+			query({ state: "forged" }, { setupAction: "request", installationId: null }),
+			p,
+			ACTOR,
+			deps(gh),
+		);
+		expect(res.outcome).toBe("state_invalid");
+		expect(recordRequest).not.toHaveBeenCalled();
 	});
 
 	it("refuses a query with no usable installation id or no code", async () => {
@@ -260,6 +372,12 @@ describe("installReturnLocation", () => {
 	it("is a relative path carrying the outcome", () => {
 		expect(installReturnLocation("bound")).toBe("/dashboard?github_app=bound");
 		expect(installReturnLocation("forbidden")).toBe("/dashboard?github_app=forbidden");
+	});
+
+	it("returns to where the install started, when that is an allowed return path", () => {
+		expect(installReturnLocation("pending_owner", "/acme/~/connectors")).toBe("/acme/~/connectors?github_app=pending_owner");
+		expect(installReturnLocation("bound", "/acme/~/new")).toBe("/acme/~/new?github_app=bound");
+		expect(installReturnLocation("bound", "https://evil.example/")).toBe("/dashboard?github_app=bound");
 	});
 
 	it("reads the callback's query", () => {

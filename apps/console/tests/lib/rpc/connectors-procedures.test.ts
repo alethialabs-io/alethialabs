@@ -21,9 +21,11 @@ vi.mock("@/lib/db", () => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
+vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
 
 import { getValidProviderToken } from "@/app/server/actions/identities";
 import { getPdp } from "@/lib/authz";
+import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
@@ -551,6 +553,24 @@ describe("readConnectorsBoard", () => {
 		expect(dbh.spies.insert).not.toHaveBeenCalled();
 		expect(dbh.spies.update).not.toHaveBeenCalled();
 		expect(dbh.spies.delete).not.toHaveBeenCalled();
+	});
+
+	it("carries the org's pending GitHub App install request, read for this actor", async () => {
+		const request = {
+			id: "req-1",
+			accountLogin: "acme",
+			requesterLogin: "me",
+			requestedBy: "user-1",
+			createdAt: "2026-12-02T10:00:00.000Z",
+			expiresAt: "2026-12-16T10:00:00.000Z",
+		};
+		vi.mocked(readPendingInstallRequest).mockResolvedValueOnce(request);
+		dbh.setQueue([[cloudCatalogRow], [], [configuredAws], []]);
+		const board = await readConnectorsBoard(actor);
+		expect(board.githubAppInstallRequest).toEqual(request);
+		expect(vi.mocked(readPendingInstallRequest).mock.calls[0]?.[0]).toBe(actor);
+		dbh.setQueue([[cloudCatalogRow], [], [configuredAws], []]);
+		expect((await readConnectorsBoard(actor)).githubAppInstallRequest).toBeNull();
 	});
 
 	it("never puts a stored secret on the wire: only the named public identifiers travel", async () => {

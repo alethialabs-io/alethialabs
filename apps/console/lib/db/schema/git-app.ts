@@ -12,6 +12,8 @@
 //  4. git_pull_requests      — a pull request the loop follows.
 //  5. git_pr_plans           — one environment's plan of one pull request head.
 //  6. git_webhook_deliveries — every delivery, claimed once by its delivery id.
+//  7. git_install_requests   — an install an org member REQUESTED, waiting for an account owner
+//                              (#8484, added after the seam).
 //
 // THIS FILE DECIDES NOTHING. It is the shape the App core (GIT-G1), the webhook route (GIT-G2) and
 // the PR loop (GIT-G5, G6) build on. Row security, and the triggers that keep each child row's
@@ -43,6 +45,7 @@ import { designProposals } from "./design-proposals";
 import {
 	gitAccountType,
 	gitInstallationStatus,
+	gitInstallRequestResolution,
 	gitPrPlanStatus,
 	gitPullRequestKind,
 	gitPullRequestState,
@@ -142,6 +145,56 @@ export const gitInstallations = pgTable(
 			t.installation_id,
 		),
 		index("idx_git_installations_org").on(t.org_id),
+	],
+);
+
+/**
+ * An install of the App that a member of a GitHub organization REQUESTED and an owner of that
+ * organization has not yet approved (#8484). GitHub creates no installation for a request, so there is
+ * nothing in `git_installations` to show; this row is what lets the GitHub connector keep saying
+ * "Waiting for an owner" after the redirect that reported it.
+ *
+ * Written only by the install callback, after the single-use state proved the person started the
+ * install in this org. The GitHub fields are what `GET /app/installation-requests` said about the
+ * request that person made, and are null when it could not be matched to them: such a row still shows
+ * as pending until it expires, it just cannot be resolved by a webhook.
+ *
+ * A request stops being pending in one of the ways `git_install_request_resolution` names; the row is
+ * kept. At most one request per org and App is pending at a time (`uq_git_install_requests_open`), so
+ * a second request replaces the first.
+ */
+export const gitInstallRequests = pgTable(
+	"git_install_requests",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		/** The App requested; null for the hosted service's App, as on `git_installations`. */
+		registration_id: uuid().references(() => gitAppRegistrations.id, { onDelete: "cascade" }),
+		org_id: uuid().notNull(),
+		/** The Alethia user whose install callback recorded it. No FK, like `jobs.user_id`. */
+		requested_by: uuid().notNull(),
+		/** GitHub's installation request id. */
+		request_id: text(),
+		/** The GitHub account the install was requested on. */
+		account_id: text(),
+		account_login: text(),
+		/** The GitHub user who made the request. */
+		requester_id: text(),
+		requester_login: text(),
+		/** When the connector stops showing the request even if nothing resolved it. */
+		expires_at: timestamp({ withTimezone: true }).notNull(),
+		/** When the request was last compared with GitHub's list of pending requests. */
+		checked_at: timestamp({ withTimezone: true }),
+		resolved_at: timestamp({ withTimezone: true }),
+		resolution: gitInstallRequestResolution(),
+		created_at: ts(),
+		updated_at: ts(),
+	},
+	(t) => [
+		check("git_install_requests_resolved_shape", sql`(${t.resolved_at} IS NULL) = (${t.resolution} IS NULL)`),
+		uniqueIndex("uq_git_install_requests_open")
+			.on(sql`coalesce("registration_id", '00000000-0000-0000-0000-000000000000'::uuid)`, t.org_id)
+			.where(sql`${t.resolved_at} IS NULL`),
+		index("idx_git_install_requests_account").on(t.account_id).where(sql`${t.resolved_at} IS NULL`),
 	],
 );
 
@@ -315,6 +368,7 @@ export const gitWebhookDeliveries = pgTable(
 
 export type GitAppRegistration = typeof gitAppRegistrations.$inferSelect;
 export type GitInstallation = typeof gitInstallations.$inferSelect;
+export type GitInstallRequest = typeof gitInstallRequests.$inferSelect;
 export type GitInstallationRepo = typeof gitInstallationRepos.$inferSelect;
 export type GitPullRequest = typeof gitPullRequests.$inferSelect;
 export type GitPrPlan = typeof gitPrPlans.$inferSelect;
