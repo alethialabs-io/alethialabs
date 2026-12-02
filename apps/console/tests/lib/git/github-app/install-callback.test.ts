@@ -150,7 +150,7 @@ describe("parseInstallReturnTo", () => {
 			"/dashboard",
 			`/${"a".repeat(130)}/~/new`,
 		]) {
-			expect(parseInstallReturnTo(bad), String(bad)).toBeNull();
+			expect({ bad, parsed: parseInstallReturnTo(bad) }).toEqual({ bad, parsed: null });
 		}
 	});
 });
