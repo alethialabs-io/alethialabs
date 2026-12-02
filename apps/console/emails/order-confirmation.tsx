@@ -25,6 +25,8 @@ export interface OrderConfirmationEmailProps {
 	immediatePerformance?: boolean;
 	consumerRightsUrl?: string;
 	billingUrl?: string;
+	/** The model withdrawal form (CRD Annex I(B); ЗЗП Приложение № 6) on the Consumer rights page. */
+	withdrawalFormUrl?: string;
 }
 
 export const subject = "Your Alethia order";
@@ -53,6 +55,7 @@ export function OrderConfirmationEmail({
 	immediatePerformance = false,
 	consumerRightsUrl = "https://alethialabs.io/consumer-rights",
 	billingUrl = "https://alethialabs.io/dashboard/settings/billing",
+	withdrawalFormUrl = "https://alethialabs.io/consumer-rights#withdrawal-form",
 }: OrderConfirmationEmailProps) {
 	const isConsumer = capacity === "consumer";
 	return (
@@ -99,6 +102,7 @@ export function OrderConfirmationEmail({
 							"you the exact amount before you confirm."
 						: "Because you asked us to wait until the period ends, withdrawing costs you nothing."}{" "}
 					Withdraw from billing settings, or read the full details at {consumerRightsUrl}.
+					{" "}To withdraw in writing instead, you can use the model withdrawal form at {withdrawalFormUrl}.
 				</Callout>
 			) : null}
 

@@ -55,6 +55,7 @@ import { grantAiCredits } from "@/lib/billing/ai-quota";
 // instance (lib/billing/factura/register.ts says why each caller imports it).
 import "@/lib/billing/factura/register";
 import { markRefundedInvoice, recordInvoiceFacts } from "@/lib/billing/invoice-facts";
+import { sendOrderConfirmationForInvoice } from "@/lib/billing/order-confirmation";
 import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { mirrorPaidInvoice, setInvoiceStatus } from "@/lib/billing/invoices";
 import {
@@ -478,6 +479,9 @@ export async function handleStripeEvent(
 						billing_reason: invoice.billing_reason,
 					});
 					await safeEmail("receipt", () => sendReceiptEmail(sub, invoice));
+					// A consumer's first paid invoice is the moment their order is paid: the durable
+					// confirmation (CRD art. 8(7)) goes once, beside the receipt (lib/billing/order-confirmation.ts).
+					await safeEmail("order confirmation", () => sendOrderConfirmationForInvoice(sub, invoice));
 				}
 				await nudge(() => holds.nudgeSubscription(sub.id, customerIdOf(sub)));
 			}
