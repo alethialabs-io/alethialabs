@@ -94,7 +94,17 @@ export interface PlanFeatureGroup {
 /** A checkout "What's included" line — a bold title + a sub-label detail. */
 export interface CheckoutFeature {
 	title: string;
+	/**
+	 * The sub-label as written, in USD where it states an amount. A surface that knows the buyer's
+	 * currency reads the line through {@link checkoutFeaturesIn} instead, which restates the amount.
+	 */
 	detail: string;
+	/**
+	 * Set on the included-credit line: the text that follows the plan's `includedCredit` amount
+	 * ("/mo toward metered runner-minutes"). {@link checkoutFeaturesIn} writes the amount in the
+	 * buyer's currency in front of it, so a EUR buyer reads "€18/mo …", not the USD figure.
+	 */
+	creditSuffix?: string;
 }
 
 export interface PlanCatalogEntry {
@@ -178,6 +188,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 			{
 				title: "Flexible usage credit",
 				detail: "$20/mo toward metered runner-minutes",
+				creditSuffix: "/mo toward metered runner-minutes",
 			},
 			{
 				title: "Organizations & teams",
@@ -522,6 +533,23 @@ export function formatPriceLabel(unitAmountCents: number, currency: SupportedCur
 	const amount = unitAmountCents / 100;
 	const value = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
 	return `${symbol}${value}`;
+}
+
+/**
+ * A plan's checkout "What's included" lines in one currency. The included-credit line (the one with a
+ * `creditSuffix`) states the plan's `includedCredit` in `currency` — "€18/mo toward metered
+ * runner-minutes" for a EUR buyer — so the rail cannot quote dollars beside a euro order summary.
+ * Every other line, and a credit line with no amount in that currency, is returned as written.
+ */
+export function checkoutFeaturesIn(
+	entry: Pick<PlanCatalogEntry, "checkoutFeatures" | "includedCredit">,
+	currency: SupportedCurrency,
+): CheckoutFeature[] {
+	return (entry.checkoutFeatures ?? []).map((f) => {
+		const credit = entry.includedCredit?.[currency];
+		if (f.creditSuffix === undefined || credit == null) return f;
+		return { ...f, detail: `${formatPriceLabel(credit, currency)}${f.creditSuffix}` };
+	});
 }
 
 /** Format a Stripe price (MINOR units) into a per-seat label like "$29 / seat / mo". */

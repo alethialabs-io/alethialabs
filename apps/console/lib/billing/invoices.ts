@@ -43,6 +43,34 @@ function toDate(epochSeconds: number | null | undefined): Date | null {
 }
 
 /**
+ * The service period a Stripe invoice bills for: from the earliest line's period start to the latest
+ * line's period end — the period the фактура prints on each line.
+ *
+ * NOT the invoice's own `period_start`/`period_end`. Those describe the window in which USAGE was
+ * collected for the invoice, and for a subscription's FIRST invoice (billed in advance at creation)
+ * they are the same instant — the list read "2 Dec 2026 – 2 Dec 2026" beside a фактура whose line said
+ * 02.12.2026 – 02.01.2027. A line whose period is empty (start not before end) states no period and is
+ * skipped; the invoice's own pair is the fallback only when it is a real span; with neither, the
+ * period is unknown (null) and the list shows the paid month.
+ */
+export function servicePeriodOf(inv: Stripe.Invoice): { start: Date; end: Date } | null {
+	let start: number | null = null;
+	let end: number | null = null;
+	for (const line of inv.lines?.data ?? []) {
+		const p = line.period;
+		if (!p || !(p.start < p.end)) continue;
+		start = start === null ? p.start : Math.min(start, p.start);
+		end = end === null ? p.end : Math.max(end, p.end);
+	}
+	if (start === null || end === null) {
+		if (!(inv.period_start < inv.period_end)) return null;
+		start = inv.period_start;
+		end = inv.period_end;
+	}
+	return { start: new Date(start * 1000), end: new Date(end * 1000) };
+}
+
+/**
  * Tells the operator that a paid invoice has no compliant фактура yet, with the reason, the date
  * Art. 113(4) runs out (the port's `dueBy`), and the remedy. The subject is the Stripe customer (the
  * alert rules know no invoice subject), and the summary names the invoice so two of one customer's
@@ -107,6 +135,7 @@ export async function mirrorPaidInvoice(
 				facturaStatus: "issued",
 			}
 		: null;
+	const period = servicePeriodOf(inv);
 	const values: typeof invoice.$inferInsert = {
 		organizationId: orgId,
 		stripeInvoiceId: inv.id,
@@ -115,8 +144,8 @@ export async function mirrorPaidInvoice(
 		status: "paid",
 		amountTotal: inv.total,
 		currency: inv.currency,
-		periodStart: toDate(inv.period_start),
-		periodEnd: toDate(inv.period_end),
+		periodStart: period?.start ?? null,
+		periodEnd: period?.end ?? null,
 		description: inv.lines?.data[0]?.description ?? inv.description ?? null,
 		pdfKey: document?.pdfKey ?? null,
 		hostedInvoiceUrl: document?.hostedInvoiceUrl ?? null,
@@ -132,6 +161,10 @@ export async function mirrorPaidInvoice(
 			set: {
 				status: values.status,
 				amountTotal: values.amountTotal,
+				// A replay re-derives the service period, which corrects a row mirrored before the
+				// period was read off the lines (it held the first invoice's empty usage window).
+				periodStart: values.periodStart,
+				periodEnd: values.periodEnd,
 				// Only a compliant фактура writes the document fields, so a failed retry never
 				// erases one an earlier attempt stored.
 				...(document ?? {}),

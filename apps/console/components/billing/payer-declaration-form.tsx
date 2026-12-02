@@ -32,6 +32,7 @@ import { useEffect } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { EU_MEMBER_STATES, type PayerCapacity, type VatIdStatus } from "@repo/legal/commerce";
+import { ADDRESS_PLACEHOLDERS } from "@/components/billing/address-placeholders";
 import { Button } from "@repo/ui/button";
 import { CountrySelect } from "@repo/ui/country-select";
 import { Input } from "@repo/ui/input";
@@ -224,6 +225,13 @@ const CAPACITY_OPTIONS: ReadonlyArray<{
 	},
 ];
 
+/** The capacity and country of a declaration still being filled in; either may be unanswered. */
+export interface DeclarationDraft {
+	capacity: PayerCapacity | undefined;
+	/** ISO code, upper-cased; empty while unanswered. */
+	billingCountry: string;
+}
+
 interface PayerDeclarationFormProps {
 	/** Disables the form while the declaration is being recorded and the intent opened. */
 	busy: boolean;
@@ -244,10 +252,12 @@ interface PayerDeclarationFormProps {
 	/**
 	 * Called whenever any declared fact changes, so a sheet can drop a refusal about the PREVIOUS
 	 * answer (F031): the refusal names the capacity and country it judged, and left on screen after
-	 * the payer changes them it describes a declaration nobody is making any more. Pass a stable
-	 * function (`useCallback`) — the form subscribes once per identity.
+	 * the payer changes them it describes a declaration nobody is making any more. It is handed the
+	 * capacity and country as they now stand, so a sheet can price its plan for this buyer before the
+	 * declaration is submitted (an EU consumer is charged in EUR). Pass a stable function
+	 * (`useCallback`) — the form subscribes once per identity.
 	 */
-	onEdit?: () => void;
+	onEdit?: (facts: DeclarationDraft) => void;
 	/** Back to the step before this one, when the sheet has one. */
 	onBack?: () => void;
 	onDeclare: (declaration: PayerDeclaration) => void;
@@ -289,7 +299,11 @@ export function PayerDeclarationForm({
 	// (if any) is about an answer that no longer stands.
 	useEffect(() => {
 		if (!onEdit) return;
-		return form.subscribe({ formState: { values: true }, callback: () => onEdit() });
+		return form.subscribe({
+			formState: { values: true },
+			callback: ({ values }) =>
+				onEdit({ capacity: values.capacity, billingCountry: values.billingCountry.trim().toUpperCase() }),
+		});
 	}, [form, onEdit]);
 
 	/** Normalises the validated values into the shape both server actions accept. */
@@ -524,6 +538,11 @@ interface BillingAddressFormProps {
 	country: string;
 	/** The declared US state, when the country is the US. */
 	state: string | null;
+	/**
+	 * The declared capacity. Only the browser's autofill reads it: a consumer's billing name is their
+	 * own name, an organization's is the company's. Omitted, the field autofills as an organization.
+	 */
+	capacity?: PayerCapacity;
 	busy: boolean;
 	submitLabel: string;
 	/**
@@ -546,6 +565,7 @@ interface BillingAddressFormProps {
 export function BillingAddressForm({
 	country,
 	state,
+	capacity,
 	busy,
 	submitLabel,
 	immediateStart = null,
@@ -596,28 +616,28 @@ export function BillingAddressForm({
 			</p>
 			<Field label="Billing name" required error={errors.name?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Billing name" placeholder="Acme GmbH" autoComplete="organization" disabled={busy} {...form.register("name")} />
+					<Input id={id} aria-label="Billing name" placeholder={ADDRESS_PLACEHOLDERS.name} autoComplete={capacity === "consumer" ? "name" : "organization"} disabled={busy} {...form.register("name")} />
 				)}
 			</Field>
 			<Field label="Address line 1" required error={errors.line1?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Address line 1" placeholder="123 Main St" autoComplete="address-line1" disabled={busy} {...form.register("line1")} />
+					<Input id={id} aria-label="Address line 1" placeholder={ADDRESS_PLACEHOLDERS.line1} autoComplete="address-line1" disabled={busy} {...form.register("line1")} />
 				)}
 			</Field>
 			<Field label="Address line 2" error={errors.line2?.message}>
 				{(id) => (
-					<Input id={id} aria-label="Address line 2" placeholder="Suite, unit, floor" autoComplete="address-line2" disabled={busy} {...form.register("line2")} />
+					<Input id={id} aria-label="Address line 2" placeholder={ADDRESS_PLACEHOLDERS.line2} autoComplete="address-line2" disabled={busy} {...form.register("line2")} />
 				)}
 			</Field>
 			<div className="grid grid-cols-2 gap-3">
 				<Field label="City" required error={errors.city?.message}>
 					{(id) => (
-						<Input id={id} aria-label="City" placeholder="Berlin" autoComplete="address-level2" disabled={busy} {...form.register("city")} />
+						<Input id={id} aria-label="City" placeholder={ADDRESS_PLACEHOLDERS.city || undefined} autoComplete="address-level2" disabled={busy} {...form.register("city")} />
 					)}
 				</Field>
 				<Field label="Postal code" required error={errors.postalCode?.message}>
 					{(id) => (
-						<Input id={id} aria-label="Postal code" placeholder="10115" autoComplete="postal-code" disabled={busy} {...form.register("postalCode")} />
+						<Input id={id} aria-label="Postal code" placeholder={ADDRESS_PLACEHOLDERS.postalCode || undefined} autoComplete="postal-code" disabled={busy} {...form.register("postalCode")} />
 					)}
 				</Field>
 			</div>
