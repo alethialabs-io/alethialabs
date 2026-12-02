@@ -13,7 +13,8 @@
 // The console renders on the server, in Node, so that is the build under test; `inflatesCleanly`
 // is the check that would have caught the corrupt file.
 //
-// An intended change to the document: update the golden file in the same PR and review its diff.
+// An intended change to the document: regenerate the golden file with UPDATE_GOLDEN=1 (see
+// golden-helper.ts) and review its diff in the same PR.
 
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
@@ -23,6 +24,7 @@ import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
 import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { GROUND_EU_REVERSE_CHARGE, GROUND_OUTSIDE_SCOPE } from "@/lib/billing/factura/vat-treatment";
 import { USD_RATE, paidInvoice } from "./fixtures";
+import { expectGolden } from "./golden-helper";
 
 /** The snapshot of фактура 0000000001 for the fixture invoice in `currency`. */
 function snapshotIn(currency: "eur" | "usd") {
@@ -67,15 +69,15 @@ function sha256(bytes: Uint8Array): string {
 }
 
 describe("фактура golden render", () => {
-	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", async () => {
+	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", () => {
 		const text = layoutText(facturaLayout(snapshotIn("eur")));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-eur.txt");
+		expectGolden(`${text}\n`, "factura-eur.txt");
 		expect(text).not.toContain("Курс");
 	});
 
-	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", async () => {
+	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", () => {
 		const text = layoutText(facturaLayout(snapshotIn("usd")));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-usd.txt");
+		expectGolden(`${text}\n`, "factura-usd.txt");
 		expect(text).toContain("Данъчна основа в EUR / Taxable amount in EUR: €50.60");
 	});
 
@@ -134,9 +136,9 @@ function registeredSnapshot() {
 }
 
 describe("a registered supplier's фактура (the Н-18 чл. 52о document)", () => {
-	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", async () => {
+	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", () => {
 		const text = layoutText(facturaLayout(registeredSnapshot()));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-registered-bg.txt");
+		expectGolden(`${text}\n`, "factura-registered-bg.txt");
 		expect(text).toContain("ДДС № / VAT No.: BG208913663");
 		expect(text).toContain("QR: RF0001234**in_test_1*pi_test_1*2027-01-15*11:00:00*66.00");
 	});
@@ -174,9 +176,9 @@ function reverseChargeSnapshot() {
 }
 
 describe("a reverse-charge фактура (ЗДДС чл. 114, ал. 4)", () => {
-	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", async () => {
+	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", () => {
 		const text = layoutText(facturaLayout(reverseChargeSnapshot()));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-reverse-charge.txt");
+		expectGolden(`${text}\n`, "factura-reverse-charge.txt");
 		expect(text).toContain("обратно начисляване");
 		expect(text).not.toContain("(0%)");
 		expect(text).not.toMatch(/ДДС[^\n]*: (€|\$)0\.00/);
