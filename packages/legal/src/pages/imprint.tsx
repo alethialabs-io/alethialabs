@@ -25,7 +25,7 @@ export default function ImprintPage() {
 	const eShopNumber: string | null = LEGAL_ENTITY.eShopRegistrationNumber;
 
 	return (
-		<LegalShell title="Company information" lastUpdated="December 31, 2026">
+		<LegalShell title="Company information" lastUpdated="December 3, 2026">
 			<h2>Service operator</h2>
 			<p>
 				<strong>{LEGAL_ENTITY.legalName}</strong> (

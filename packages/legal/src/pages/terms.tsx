@@ -22,7 +22,7 @@ export const metadata: Metadata = {
  */
 export default function TermsPage() {
 	return (
-		<LegalShell title="Terms of Service" lastUpdated="December 31, 2026">
+		<LegalShell title="Terms of Service" lastUpdated="December 3, 2026">
 			<p>
 				These Terms govern the hosted Alethia control plane, websites, support,
 				and related services (the “Service”) provided by{" "}

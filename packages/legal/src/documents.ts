@@ -60,19 +60,22 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// a 30-day notice of a price change. Section 13 states the immediate-performance request and
 		// acknowledgement. That changes what a reader agrees to and who they contract with, so it is a
 		// NEW version and every user re-accepts.
-		// Still 2026-12-31, re-sealed before it took effect (explainer items 15-25, accepted
+		// Still the same version, re-sealed before it took effect (explainer items 15-25, accepted
 		// 2026-12-01): the Bulgarian version (#bg) is added in the same file, so this one version and
 		// hash cover both languages; section 5 adds the VAT-inclusive consumer price shown beside each
 		// list price, that the contract's Bulgarian text has the same force, and that credit notes are
-		// emailed; section 13 links the model withdrawal form. No user has accepted 2026-12-31 yet —
-		// it is not deployed before 2026-12-31 — so no acceptance points at the earlier bytes.
-		version: "2026-12-31",
-		effectiveDate: "2027-01-01",
+		// emailed; section 13 links the model withdrawal form. No user had accepted it — it was not
+		// deployed — so no acceptance points at the earlier bytes.
+		// Re-dated 2026-12-31 → 2026-12-03 before any deployment (founder, 2026-12-02: publish the
+		// pages now rather than on 31.12). Only the version, the effective date and the displayed
+		// "last updated" date changed. Card sales still start only when the NRA e-shop number exists.
+		version: "2026-12-03",
+		effectiveDate: "2026-12-03",
 		path: "/terms",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"34c179842f0b0b42013f5aa0904db02dd9e1eebbc2d806df7a8f363bd2029a81",
+			"416dadd321aee02b8f2f5dcc22f6f8a6953cd707e03a8b9b4402b2b90777f1ff",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -85,13 +88,13 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// billing data of a card purchase, Stripe is its processor (and an independent controller for
 		// its own fraud and AML duties), the NRA reporting duty is a legal-obligation purpose, and the
 		// retention of фактури and accounting records is stated as 10 years (Accountancy Act).
-		version: "2026-12-31",
-		effectiveDate: "2027-01-01",
+		version: "2026-12-03",
+		effectiveDate: "2026-12-03",
 		path: "/privacy",
 		locales: ["en"],
 		acceptanceRequired: false,
 		contentHash:
-			"958215cf1b3c07104598e6bbf854fd57cf8e5c512c99a94b7c4686f983c85875",
+			"e447926e787a7576444fcab32674b7e66515799f0b690095c79cfb6e47fad6a6",
 		source: "packages/legal/src/pages/privacy.tsx",
 	},
 	{
@@ -109,16 +112,16 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 	{
 		id: "imprint",
 		title: "Company information",
-		// 2026-12-31: adds the NRA e-shop registration number (Наредба Н-18), rendered from
+		// 2026-12-03 (first sealed as 2026-12-31): adds the NRA e-shop registration number (Наредба Н-18), rendered from
 		// LEGAL_ENTITY.eShopRegistrationNumber. While that is null the line is not rendered at all
 		// (explainer item 22); it appears when the launch change sets the number.
-		version: "2026-12-31",
-		effectiveDate: "2027-01-01",
+		version: "2026-12-03",
+		effectiveDate: "2026-12-03",
 		path: "/imprint",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"5f77318caac45360df6509a82fcc833b9883690f2109613ac21d353adc544411",
+			"484cb09b0535dffcdcdf8430f8b6685fa86850abb10e87710f912cdca2dc7a3b",
 		source: "packages/legal/src/pages/imprint.tsx",
 	},
 	{
@@ -130,23 +133,23 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// (paid-markets.ts, condition 3). Bumped on 2026-11-24 (lane L6a) in both languages: Paddle is
 		// named as the seller of card purchases, withdrawal can go through Paddle or us, and the
 		// voluntary money-back of the Refund Policy replaces "no discretionary refunds".
-		// Bumped on 2026-12-31 for the end of Paddle (2026-12-01 decision), in both languages: Alethia
+		// Bumped on 2026-12-03 (first sealed as 2026-12-31) for the end of Paddle (2026-12-01 decision), in both languages: Alethia
 		// is the seller and the contracting party, Stripe is named as payment processor only, prices
 		// are shown excluding VAT with the total including VAT shown before the order, the
 		// confirmation carries the фактура, the immediate-start request is described, and the
 		// refund is issued through Stripe with a credit note. MOR_MARKETS is no longer a route to
 		// consumers; a `consumer` direct-sale cell needs this seal.
-		// Re-sealed under the same 2026-12-31 before it took effect (explainer items 15-25): both
+		// Re-sealed under the same version before it took effect (explainer items 15-25): both
 		// languages add the model withdrawal form (Directive 2011/83/EU Annex I(B)) with our details
 		// filled in, the VAT-inclusive consumer price shown beside each list price, that plans, usage
 		// and AI credit packs are services, and that the credit note is emailed.
-		version: "2026-12-31",
-		effectiveDate: "2027-01-01",
+		version: "2026-12-03",
+		effectiveDate: "2026-12-03",
 		path: "/consumer-rights",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: false,
 		contentHash:
-			"5e60e228fa9aba7f77631cf90a3e2e88d917af993669d71cce503edabafe6fe6",
+			"e1b363730e76dc20924f4d8a9837b64cba21f729a5dee509e5c3d4b810c90580",
 		source: "packages/legal/src/pages/consumer-rights.tsx",
 	},
 ];

@@ -50,7 +50,7 @@ export default function RefundPolicyPage() {
 	);
 
 	return (
-		<LegalShell title="Refund policy" lastUpdated="December 31, 2026">
+		<LegalShell title="Refund policy" lastUpdated="December 3, 2026">
 			<p>
 				This policy explains when we refund a payment for Alethia, how to ask
 				for a refund, and how the money gets back to you. It is written to be

@@ -149,7 +149,8 @@ Read. No data statements beyond enforcement wording; nothing to tie.
 ### 2026-12-01: Paddle stopped, Alethia sells by card through Stripe
 
 The founder's decision of 2026-12-01 removed Paddle from every public page. New versions
-2026-12-31 (effective 2027-01-01) of the Terms, the Privacy Policy, the Consumer rights page and
+2026-12-03 (effective the same day; first sealed as 2026-12-31, re-dated before any deployment on the founder's
+instruction of 2026-12-02 to publish now) of the Terms, the Privacy Policy, the Consumer rights page and
 the imprint; the Refund Policy and the subprocessors page are unsealed and changed in place.
 
 | Statement | Result |
@@ -167,8 +168,8 @@ the imprint; the Refund Policy and the subprocessors page are unsealed and chang
 #### Same date: the founder's acceptance of the explainer's legal items (15–25)
 
 The founder accepted all of the stripe-direct explainer's recommendations on 2026-12-01. The
-sealed pages were re-sealed under the same 2026-12-31 version, which no user has accepted yet
-(it is not deployed before 2026-12-31).
+sealed pages were re-sealed under the same version (then 2026-12-31, now 2026-12-03), which no user had accepted
+(it was not yet deployed).
 
 | Item | Statement | Result |
 | --- | --- | --- |
@@ -183,14 +184,14 @@ sealed pages were re-sealed under the same 2026-12-31 version, which no user has
 #### Same date, later: the checkout and the credit-note email landed (#8434, #8420)
 
 Two dev changes made the open findings above false; the pages were re-read against them and the
-Terms and the Consumer rights page re-sealed again under the same undeployed 2026-12-31 version.
+Terms and the Consumer rights page re-sealed again under the same undeployed version (then 2026-12-31, now 2026-12-03).
 
 | Statement | Result |
 | --- | --- |
 | The service starts as soon as a consumer orders; the checkout asks for that start and the acknowledgement of the proportional charge, and takes no consumer order without them; the 14-day right remains, and on withdrawal the consumer pays only for the part provided | claims `consumer-rights.immediate-start-required`, `terms.immediate-start-requested` and their `.bg.` twins (`requireOrderPerformance` before every mint; `recordPaidOrder` writes `performance_start`, `proportional_charge_acknowledged_at`, `withdrawal_period_ends_at`). Replaces finding `consumer-rights.immediate-start-not-captured`. The pages no longer present "start now or wait 14 days" as a checkout choice: there is no deferred start |
 | The order button reads „Поръчка със задължение за плащане“ for a Bulgarian consumer | claim `consumer-rights.bg-payment-obligation-label` now also points at `orderLabelFor`, which the purchase surfaces render |
 | Credit notes are emailed when issued | claims `*.credit-note-emailed` and their `.bg.` twins, tied to `emailCreditNote` → `sendCreditNoteEmail` (PDF attached) |
-| The VAT-inclusive consumer price is shown on the public pricing page | claim `terms.consumer-price-on-website`, `outside-repo`: alethialabs-io/web PR #33 renders it and ships with this change on 2026-12-31; settled by reading the production pricing page |
+| The VAT-inclusive consumer price is shown on the public pricing page | claim `terms.consumer-price-on-website`, `outside-repo`: alethialabs-io/web PR #33 renders it and ships with this change; settled by reading the production pricing page |
 
 The sentences the withdrawal-acknowledgement email quotes from the Consumer rights page
 (`PAGE_SENTENCES`, `SUPPORT_SENTENCE` in `apps/console/emails/withdrawal-acknowledgement.tsx`) were

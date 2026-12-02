@@ -9,9 +9,9 @@
 			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
-			"contentHash": "34c179842f0b0b42013f5aa0904db02dd9e1eebbc2d806df7a8f363bd2029a81",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "416dadd321aee02b8f2f5dcc22f6f8a6953cd707e03a8b9b4402b2b90777f1ff",
 			"owner": "LEG-L2"
 		},
 		{
@@ -22,9 +22,9 @@
 			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
-			"contentHash": "958215cf1b3c07104598e6bbf854fd57cf8e5c512c99a94b7c4686f983c85875",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "e447926e787a7576444fcab32674b7e66515799f0b690095c79cfb6e47fad6a6",
 			"owner": "LEG-L1"
 		},
 		{
@@ -61,9 +61,9 @@
 			"source": "packages/legal/src/pages/imprint.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
-			"contentHash": "5f77318caac45360df6509a82fcc833b9883690f2109613ac21d353adc544411",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "484cb09b0535dffcdcdf8430f8b6685fa86850abb10e87710f912cdca2dc7a3b",
 			"owner": "LEG-L1"
 		},
 		{
@@ -100,8 +100,8 @@
 			"source": "packages/legal/src/pages/subprocessors.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
 			"contentHash": null,
 			"owner": "LEG-L1"
 		},
@@ -152,8 +152,8 @@
 			"source": "packages/legal/src/pages/refunds.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
 			"contentHash": null,
 			"owner": "LEG-L2"
 		},
@@ -165,9 +165,9 @@
 			"source": "packages/legal/src/pages/consumer-rights.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-31",
-			"displayedDate": "2026-12-31",
-			"contentHash": "5e60e228fa9aba7f77631cf90a3e2e88d917af993669d71cce503edabafe6fe6",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "e1b363730e76dc20924f4d8a9837b64cba21f729a5dee509e5c3d4b810c90580",
 			"owner": "LEG-L1"
 		},
 		{
@@ -897,7 +897,7 @@
 			"document": "terms-acceptance",
 			"kind": "consent",
 			"status": "tied",
-			"quote": "> I have read and accept the Terms of Service (version 2026-12-31).",
+			"quote": "> I have read and accept the Terms of Service (version 2026-12-03).",
 			"evidence": [
 				{
 					"path": "packages/legal/src/documents.ts",
@@ -916,8 +916,8 @@
 				},
 				{
 					"path": "packages/legal/src/documents.ts",
-					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-31\",",
-					"shows": "The Terms of Service are sealed at version 2026-12-31, the version the example prints."
+					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-03\",",
+					"shows": "The Terms of Service are sealed at version 2026-12-03, the version the example prints."
 				}
 			],
 			"owner": "LEG-L5",

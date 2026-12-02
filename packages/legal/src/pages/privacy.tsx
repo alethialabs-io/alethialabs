@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 /** Public GDPR privacy notice for Alethia's website and hosted service. */
 export default function PrivacyPage() {
 	return (
-		<LegalShell title="Privacy Policy" lastUpdated="December 31, 2026">
+		<LegalShell title="Privacy Policy" lastUpdated="December 3, 2026">
 			<p>
 				This notice explains how <strong>{CURRENT_LEGAL_OPERATOR}</strong>, EIK{" "}
 				{LEGAL_ENTITY.registrationNumber}, at {LEGAL_ENTITY.registeredAddress}{" "}
