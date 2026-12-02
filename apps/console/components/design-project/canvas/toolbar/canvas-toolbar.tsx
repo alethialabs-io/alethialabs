@@ -253,7 +253,7 @@ export function CanvasToolbar({
 	return (
 		<div
 			role="toolbar"
-			aria-label="Canvas tools"
+			aria-label="Architecture tools"
 			aria-orientation="horizontal"
 			data-slot="canvas-toolbar"
 			onKeyDown={moveAlongToolbar}

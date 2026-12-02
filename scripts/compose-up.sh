@@ -11,8 +11,8 @@
 # macOS has no native flock, so we use an atomic `mkdir` lock (portable).
 #
 # Usage:
-#   bash scripts/compose-up.sh                       # lite: caddy app docs blog
-#   bash scripts/compose-up.sh caddy app docs blog runner   # full (heavy runner)
+#   bash scripts/compose-up.sh                       # lite: caddy app docs
+#   bash scripts/compose-up.sh caddy app docs runner   # full (heavy runner)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -36,7 +36,7 @@ trap 'rm -rf "$LOCK"' EXIT
 
 # Lite default; pass an explicit service list to override (e.g. add `runner`).
 if [ "$#" -eq 0 ]; then
-  set -- caddy app docs blog
+  set -- caddy app docs
 fi
 
 echo "▶ docker compose up -d --build $*"

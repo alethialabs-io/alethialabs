@@ -59,9 +59,11 @@ pnpm creds stripe-live -- pnpm -C apps/console run stripe:check -- --live \
 | Object | Desired state | How a difference is fixed |
 |---|---|---|
 | Products Alethia Pro, runner minutes, AI Plus, AI Max (found by `metadata.alethia`) | name, and tax code `txcd_10103001` (SaaS, business use) | updated in place |
-| Prices `alethia_pro_monthly`, `alethia_runner_minutes_pro`, `alethia_ai_plus_monthly`, `alethia_ai_max_monthly` (found by lookup key) | the planned amounts in `@repo/plan-catalog`, USD with an EUR option, no discount, `tax_behavior: exclusive` | **replaced**: a price cannot change, so a new price takes the lookup key and the old one is archived. Existing subscriptions keep the old price |
+| Prices `alethia_pro_monthly`, `alethia_runner_minutes_pro`, `alethia_ai_plus_monthly`, `alethia_ai_max_monthly` (found by lookup key) | the planned amounts in `@repo/plan-catalog`, USD with an EUR option, no discount; `tax_behavior: exclusive` in USD and on the EUR option (list prices exclude VAT; Checkout adds it before payment; `lib/billing/stripe-tax-behavior.ts` says why) | **replaced**: a price cannot change, so a new price takes the lookup key and the old one is archived. Existing subscriptions keep the old price |
 | Billing meter `alethia_runner_minutes` | sum, by `stripe_customer_id` | created if missing; a meter with other settings is blocking (meters cannot change) |
-| Tax settings | head office from `LEGAL_ENTITY` (Sofia, BG), default tax code `txcd_10103001`, default behaviour `exclusive` | updated. This does **not** turn on Stripe Tax; that is `STRIPE_TAX_ENABLED` and a dashboard decision (§3) |
+| Tax settings | head office from `LEGAL_ENTITY` (Sofia, BG), default tax code `txcd_10103001`, default behaviour `exclusive`, status `active` | updated. Status not `active` once those match is blocking, with the fields Stripe says are missing |
+| Tax registration (`DESIRED_TAX_REGISTRATION`) | exactly one live registration in Bulgaria: domestic (`standard`), **small-seller** place-of-supply scheme, so EU consumers pay BG VAT while EU cross-border B2C stays under EUR 10,000 a year | created (active from now) if there is none. A BG registration of another type or scheme, or two, is blocking: a registration cannot be edited, and leaving the small-seller scheme is a tax decision (change the constant, expire the old one by hand, register for OSS) |
+| Account tax ID | `eu_vat` `BG208913663` (`SELLER_VAT_ID`: BG + the ЕИК) on the account | created if missing. Making it the **default on invoices** is a dashboard step (§3); the plan lists it as "by hand", it does not block `--apply`, and `stripe:check` fails until it is done |
 | The **default** Customer Portal configuration | customers can change their email only: **no tax-ID edit, no address and so no country change**; no plan change (it would skip the console's purchase gate); cancel at period end; payment method update on; Stripe invoice history **off**; business profile: headline "Alethia: manage your subscription and payment method", privacy link `https://alethialabs.io/privacy`, terms link `https://alethialabs.io/terms` | updated. If the account has no default configuration yet, the plan is blocking: open Settings → Billing → Customer portal in that mode, press Save once, and run again |
 | The **default** payment method configuration (`DESIRED_PAYMENT_METHODS`) | **card, Apple Pay, Google Pay and Link on; every other method the account offers off** (SEPA Direct Debit, Bancontact, iDEAL, Klarna, and the rest). Every offered method gets an explicit preference, so none follows Stripe's default | the drifted methods' display preferences are updated, and only those. A desired method the account does not offer at all is blocking: activate it under Settings → Payments → Payment methods. `payment_methods.available` can still lack Apple Pay until the payment domain is registered; that is not a preference and the script does not report it as drift |
 | Webhook endpoint at `--webhook-url` | exactly the events `lib/billing/webhook-handler.ts` handles, enabled | created, or its events set to exactly that list (a stray event such as `payment_intent.succeeded` is dropped). Two endpoints at one URL is blocking |
@@ -106,7 +108,7 @@ done when instructed):
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_…` (not a secret) |
 | `STRIPE_WEBHOOK_SECRET` | from the 0600 file (§1) |
 | `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_METER_TEAM`, `STRIPE_PRICE_AI_PLUS`, `STRIPE_PRICE_AI_MAX` | from the apply's printed block |
-| `STRIPE_TAX_ENABLED` | unset: Stripe Tax stays off (maintainer, 2026-11-23; §3) |
+| `STRIPE_TAX_ENABLED` | unset until the Stripe-direct go-live; then `true` (§3) |
 
 Hosted production sends email through AWS SES from the `alethia-email` account
 (`EMAIL_PROVIDER=ses`, the `ALETHIA_SES_*` keys; `infra/email-ses-account/README.md`).
@@ -124,8 +126,13 @@ separate). They are the maintainer's.
 2. **Save the Customer Portal settings once** if `--plan` reports no default configuration (§1), and
    open Settings → Payments → Payment methods once if it reports no default payment method
    configuration.
-3. **Stripe Tax stays off** (maintainer, 2026-11-23). Leave `STRIPE_TAX_ENABLED` unset. The head
-   office in Settings → Tax is managed by the script and stays as it is.
+3. **Make BG208913663 the default account tax ID on invoices**: Settings → Billing → Invoices →
+   default account tax IDs. The script creates the tax ID and `stripe:check` reports
+   `tax.account_tax_id_default_on_invoices`, but the setting itself is the dashboard's.
+4. **`STRIPE_TAX_ENABLED`** decides whether the console SENDS automatic tax
+   (`lib/billing/stripe-tax.ts`). Stripe Tax stayed off under the 2026-11-23 ruling; the Stripe-direct
+   plan (approved 2026-12-01) turns it on at go-live, with the direct card checkout, and only after
+   `stripe:check --live` passes. A live direct sale must never run with it unset.
 
 ### The dashboard-only checklist
 
@@ -133,8 +140,8 @@ Set each value exactly. Paths are the dashboard's menu names; the URL follows in
 
 | Area | Dashboard path | Setting | Value |
 |---|---|---|---|
-| Branding | Settings → Business → Branding (`dashboard.stripe.com/settings/branding`) | Icon | PNG export of `apps/marketing/public/brand/alethia-app-icon.svg`, square, at least 128 × 128 px |
-| | | Logo | PNG export of `apps/marketing/public/brand/alethia-lockup-black.svg` |
+| Branding | Settings → Business → Branding (`dashboard.stripe.com/settings/branding`) | Icon | PNG export of alethialabs-io/web's `apps/marketing/public/brand/alethia-app-icon.svg`, square, at least 128 × 128 px |
+| | | Logo | PNG export of alethialabs-io/web's `apps/marketing/public/brand/alethia-lockup-black.svg` |
 | | | Brand colour | `#fafafa` (light background, `RAMP_THEME.light.background` in `packages/brand/src/ramp-srgb.ts`) |
 | | | Accent colour | `#171717` (ink, `RAMP_THEME.light.ink`: the console's `--primary`) |
 | Public business details | Settings → Business → Business details (`dashboard.stripe.com/settings/business-details`) | Statement descriptor | `ALETHIA LABS` |

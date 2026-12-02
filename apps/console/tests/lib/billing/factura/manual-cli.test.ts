@@ -43,6 +43,10 @@ function store() {
 				organizationId: i.organizationId ?? null,
 				source: i.source ?? "stripe",
 				manualKey: i.manualKey ?? null,
+				orderNumber: i.orderNumber ?? null,
+				transactionReference: i.transactionReference ?? null,
+				paymentMethod: i.paymentMethod ?? null,
+				viesEvidence: i.viesEvidence ?? null,
 				number: i.number,
 				kind: i.kind,
 				originalFacturaId: i.originalFacturaId ?? null,
@@ -60,7 +64,9 @@ function store() {
 		},
 		async attachPdf(id, key, sha) {
 			const row = rows.find((r) => r.id === id);
-			if (row) Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			if (!row) return false;
+			Object.assign(row, { pdfKey: key, pdfSha256: sha });
+			return true;
 		},
 		async creditedBaseMinor() {
 			return 0;

@@ -15,7 +15,7 @@ import {
 	Workflow,
 	type LucideIcon,
 } from "lucide-react";
-import type { PlanId } from "@repo/plan-catalog";
+import type { CatalogPlanId } from "@repo/plan-catalog";
 
 /** The plan-gated settings features that show an upsell instead of a hard wall. */
 export type GatedFeature =
@@ -30,7 +30,7 @@ export type GatedFeature =
 export interface FeatureUpsellMeta {
 	/** The lowest plan that unlocks the feature — drives the "Upgrade to {name}" label
 	 *  and whether the enterprise "Contact Sales" CTA is shown. */
-	requiredPlan: Extract<PlanId, "team" | "enterprise">;
+	requiredPlan: Extract<CatalogPlanId, "pro" | "enterprise">;
 	icon: LucideIcon;
 	/** Action-oriented title, e.g. "Create and manage teams". */
 	title: string;
@@ -54,7 +54,7 @@ export const FEATURE_UPSELLS: Record<GatedFeature, FeatureUpsellMeta> = {
 		icon: KeyRound,
 		title: "Fine-grained access",
 		blurb:
-			"Grant scoped access to projects, runners and cloud identities with custom roles — least privilege by default.",
+			"Grant scoped access to projects, runners and cloud accounts with custom roles — least privilege by default.",
 		learnMoreHref: "/docs/guides/access/access-portal",
 	},
 	roles: {
@@ -74,7 +74,7 @@ export const FEATURE_UPSELLS: Record<GatedFeature, FeatureUpsellMeta> = {
 		learnMoreHref: "/docs/guides/access/sso",
 	},
 	invite: {
-		requiredPlan: "team",
+		requiredPlan: "pro",
 		icon: UserPlus,
 		title: "Invite team members",
 		blurb:
@@ -82,7 +82,7 @@ export const FEATURE_UPSELLS: Record<GatedFeature, FeatureUpsellMeta> = {
 		learnMoreHref: "/docs/guides/access/members-and-invitations",
 	},
 	alerting: {
-		requiredPlan: "team",
+		requiredPlan: "pro",
 		icon: BellRing,
 		title: "Alerts & notifications",
 		blurb:
@@ -90,7 +90,7 @@ export const FEATURE_UPSELLS: Record<GatedFeature, FeatureUpsellMeta> = {
 		learnMoreHref: "/docs/guides/alerts",
 	},
 	byoRunners: {
-		requiredPlan: "team",
+		requiredPlan: "pro",
 		icon: Workflow,
 		title: "Bring your own runners",
 		blurb:

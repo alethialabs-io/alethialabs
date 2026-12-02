@@ -46,6 +46,15 @@ import { JOB_NOT_OWNED_SQLSTATE, pgErrorCode } from "@/lib/db/pg-error";
 import { jobs, projectEnvironments } from "@/lib/db/schema";
 import { scrubExecutionMetadata } from "@/lib/jobs/scrub-metadata";
 import { releaseStateLocksForJob } from "@/lib/runners/state-lock";
+import { isPullRequestPlanJob, recordPullRequestPlanOutcome } from "@/lib/git/pr-loop/plan-outcome";
+import { advanceAfterDesignFile, advanceAfterPlan } from "@/lib/git/pr-loop/advance";
+import { advanceAfterProposalRender } from "@/lib/git/pr-loop/proposal";
+import { advanceAfterChangeRender } from "@/lib/git/change-pr/change-pr";
+import { refreshSyncCheckAfterJob } from "@/lib/git/sync/refresh";
+import { advanceAfterSyncDesignFile, advanceSyncAfterPlan } from "@/lib/git/sync/sync";
+import { recordGitHubDeployment } from "@/lib/git/deployments/record";
+import { advanceAfterRescan } from "@/lib/git/rescan/rescan";
+import { reconcileChangePullRequest } from "@/lib/git/change-conflict/reconcile";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
 import { markJobSpan } from "@/lib/observability/trace";
@@ -168,6 +177,7 @@ export async function PUT(
 					config_snapshot: jobs.config_snapshot,
 					execution_metadata: jobs.execution_metadata,
 					destroy_plan: jobs.destroy_plan,
+					idempotency_key: jobs.idempotency_key,
 					provider: jobs.provider,
 					traceparent: jobs.traceparent,
 					created_at: jobs.created_at,
@@ -321,9 +331,78 @@ export async function PUT(
 				await recordJobFailed(db, jobId, job, error_message || null, jlog);
 			}
 
+			// A pull request's candidate PLAN (#6879) plans a design that is not stored, so it is not the
+			// environment's plan: its end moves its `git_pr_plans` row, never the environment's status, its
+			// cost or a promotion. A failure was recorded by recordJobFailed above.
+			const pullRequestPlan = job ? isPullRequestPlanJob(job) : false;
+			if (job && pullRequestPlan && status === "SUCCESS") {
+				// The digest the plan stamp above reads: a candidate plan is never a destroy plan.
+				await recordPullRequestPlanOutcome(
+					jobId,
+					job,
+					"SUCCESS",
+					receiptPlanDigest(job.execution_metadata),
+				).catch((err) => jlog.error("record pull request plan outcome error", { err }));
+			} else if (job && pullRequestPlan && status === "CANCELLED") {
+				await recordPullRequestPlanOutcome(jobId, job, "CANCELLED", null).catch((err) =>
+					jlog.error("record pull request plan outcome error", { err }),
+				);
+			}
+			// Move the pull request's check forward when one of the loop's jobs ended: a DESIGN_FILE
+			// job queues the candidate plans, a candidate plan completes the check once every
+			// environment has an answer. Best-effort: a GitHub hiccup must not fail a runner callback.
+			// A FAILED one was advanced by recordJobFailed above, which the claim-time refusals share (#8417).
+			if (job && (status === "SUCCESS" || status === "CANCELLED")) {
+				if (pullRequestPlan) {
+					await advanceAfterPlan(job).catch((err) => jlog.error("advance pull request check error", { err }));
+				} else if (job.job_type === "PLAN") {
+					// A plan the sync after a merge queued: its end requests the deploy's approval (GIT-G6).
+					await advanceSyncAfterPlan({ ...job, id: jobId }, status).catch((err) =>
+						jlog.error("request merge sync approval error", { err }),
+					);
+				} else if (job.job_type === "DESIGN_FILE") {
+					await advanceAfterDesignFile(job, status).catch((err) =>
+						jlog.error("advance pull request design plan error", { err }),
+					);
+					await advanceAfterProposalRender(job, status).catch((err) =>
+						jlog.error("open proposal pull request error", { err }),
+					);
+					await advanceAfterChangeRender(jobId, job, status).catch((err) =>
+						jlog.error("open change pull request error", { err }),
+					);
+					// The sync of a merged design file: commit it, then route each deploy (GIT-G6).
+					await advanceAfterSyncDesignFile(job, status).catch((err) =>
+						jlog.error("merge sync error", { err }),
+					);
+					// Last: the sync just above may have moved the design under an open change pull request (GIT-G9b).
+					if (job.project_id) {
+						await reconcileChangePullRequest(job.project_id).catch((err) =>
+							jlog.error("reconcile change pull request error", { err }),
+						);
+					}
+				} else if (job.job_type === "DEPLOY") {
+					// A deploy a merge led to: its "Alethia sync" check says it deployed (#8435).
+					await refreshSyncCheckAfterJob(job).catch((err) =>
+						jlog.error("refresh merge sync check error", { err }),
+					);
+				}
+			}
+
+			// A re-scan on push (GIT-G12): its end infers the stack, opens a re-scan pull request when it
+			// gained a need, and catches up with the branch head. Any other scan is ignored. Never throws.
+			if (job && job.job_type === "ANALYZE_REPO" && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+				await advanceAfterRescan({ ...job, id: jobId }, status);
+			}
+
+			// Each apply of a git-managed project is one GitHub Deployment on its synced commit, moved to
+			// in_progress, success, failure or error by this callback (GIT-G12). Never throws.
+			if (job && job.job_type === "DEPLOY") {
+				await recordGitHubDeployment({ ...job, id: jobId }, status);
+			}
+
 			// M1: provisioning status lives on the targeted environment (the job carries
 			// environment_id). Legacy / non-project jobs without one simply skip the update.
-			if (job?.project_id && job.environment_id) {
+			if (job?.project_id && job.environment_id && !pullRequestPlan) {
 				const environmentId = job.environment_id;
 				const projectId = job.project_id;
 				const envMeta = {

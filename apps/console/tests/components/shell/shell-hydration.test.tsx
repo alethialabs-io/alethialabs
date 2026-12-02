@@ -64,7 +64,7 @@ function seeded(): QueryClient {
 	c.setQueryData(orpc.workspace.context.queryKey(), {
 		activeOrgId: "org-acme",
 		organizations: [
-			{ id: "org-acme", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "team", status: "active" },
+			{ id: "org-acme", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "pro", status: "active" },
 		],
 		entitlements: COMMUNITY_ENTITLEMENTS,
 		isHosted: true,

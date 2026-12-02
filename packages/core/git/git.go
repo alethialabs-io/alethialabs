@@ -302,8 +302,10 @@ func (g *GIT) Clone(ctx context.Context, branch string, force bool) error {
 //
 //   - empty (Clone has already folded `HEAD` into empty) → the remote's default branch, shallow;
 //   - a fully-qualified `refs/heads/…` or `refs/tags/…` → exactly that reference, shallow;
-//   - a full 40-hex commit SHA → a full clone, then a fail-closed detached checkout of that
-//     commit (go-git cannot shallow-fetch an arbitrary object id, so history is needed to find it);
+//   - a full 40-hex commit SHA → a depth-1 fetch of exactly that commit (fetchCommitShallow), so
+//     a commit only a pull-request ref reaches still resolves; when the host refuses a want by
+//     object id, a full clone and a lookup in its history. Either way the checkout is detached and
+//     fail-closed: a commit found by neither leaves an error, never some other commit;
 //   - anything else → a branch of that name, and only when the remote has no such branch, a tag.
 //
 // A name that is neither a branch nor a tag FAILS; it never falls back to the default branch,
@@ -340,6 +342,13 @@ func (g *GIT) cloneRef(ctx context.Context, ref string, auth transport.AuthMetho
 		return repo, nil
 
 	case isFullCommitSHA(ref):
+		if repo, err := g.fetchCommitShallow(ctx, ref, auth); err == nil {
+			return repo, nil
+		} else if ctx.Err() != nil {
+			return nil, mapCloneError(g.RepoURL, err)
+		}
+		// The host refused the exact-SHA want (it does not advertise allow-*-sha1-in-want, or the
+		// commit is not one it will serve by id): fetch full history and look the commit up there.
 		repo, err := clone(&gogit.CloneOptions{})
 		if err != nil {
 			return nil, mapCloneError(g.RepoURL, err)
@@ -366,6 +375,47 @@ func (g *GIT) cloneRef(ctx context.Context, ref string, auth transport.AuthMetho
 		return nil, fmt.Errorf("failed to clone repository '%s': ref %q is neither a branch nor a tag on the remote (a commit must be given as its full 40-character SHA)", g.redactedURL(), ref)
 	}
 	return nil, mapCloneError(g.RepoURL, tagErr)
+}
+
+// fetchCommitShallow materialises exactly one commit into a fresh repository at g.LocalPath — the
+// equivalent of `git init` + `git fetch --depth 1 origin <sha>` + `git checkout FETCH_HEAD` — and
+// leaves HEAD detached at it.
+//
+// It reaches commits a normal clone cannot (a pull request's head under refs/pull/…, which no
+// refs/heads/* or tag refspec fetches) and transfers one commit instead of the whole history. It
+// works only where the host serves a want by object id (GitHub and GitLab advertise
+// allow-reachable-sha1-in-want); otherwise go-git refuses before fetching and the caller falls back
+// to a full clone. Any error leaves nothing the caller relies on: the fallback clears the directory.
+func (g *GIT) fetchCommitShallow(ctx context.Context, sha string, auth transport.AuthMethod) (*gogit.Repository, error) {
+	sha = strings.ToLower(sha)
+	_ = os.RemoveAll(g.LocalPath)
+	if err := os.MkdirAll(g.LocalPath, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create clone directory '%s': %w", g.LocalPath, err)
+	}
+	repo, err := gogit.PlainInit(g.LocalPath, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{g.RepoURL}}); err != nil {
+		return nil, err
+	}
+	pinned := plumbing.ReferenceName("refs/remotes/origin/alethia-pinned")
+	err = repo.FetchContext(ctx, &gogit.FetchOptions{
+		RemoteName: "origin",
+		RefSpecs:   []config.RefSpec{config.RefSpec(sha + ":" + pinned.String())},
+		Depth:      1,
+		Tags:       gogit.NoTags,
+		Auth:       auth,
+		Progress:   os.Stdout,
+	})
+	if err != nil && !errors.Is(err, gogit.NoErrAlreadyUpToDate) {
+		return nil, err
+	}
+	g.Repo = repo
+	if err := g.Checkout(sha); err != nil {
+		return nil, err
+	}
+	return repo, nil
 }
 
 // isFullCommitSHA reports whether ref is a full 40-character hex SHA-1 object id.

@@ -87,6 +87,27 @@ var metaGovernance = []cmdmeta.Meta{
 			{Cmd: "alethia teams delete --name platform --yes", Note: "Delete a team from a script"},
 		},
 	},
+	{
+		Path: "alethia teams members list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members list --team platform", Note: "Everyone on the platform team"},
+			{Cmd: "alethia teams members list --team platform --output json"},
+		},
+	},
+	{
+		Path: "alethia teams members add", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members add --team platform --email ada@example.com", Note: "Put a member on a team"},
+			{Cmd: "alethia teams members add", Note: "Pick the team, then the member"},
+		},
+	},
+	{
+		Path: "alethia teams members remove", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia teams members remove --team platform --email ada@example.com", Note: "Take someone off a team; you type their email to confirm"},
+			{Cmd: "alethia teams members remove --team platform --email ada@example.com --yes", Note: "Take someone off a team from a script"},
+		},
+	},
 	{Path: "alethia roles", Group: groupOrganization},
 	{
 		Path: "alethia roles list", Idempotent: true, Output: cmdmeta.OutputTable,
@@ -152,6 +173,29 @@ var metaGovernance = []cmdmeta.Meta{
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia sso get --domain example.com", Note: "The provider that serves one email domain"},
 			{Cmd: "alethia sso get --domain example.com --output json"},
+		},
+	},
+	{
+		Path: "alethia sso create", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso create okta --type oidc --domain example.com --issuer https://example.okta.com --client-id 0oa1example", Note: "Register an OIDC provider; the client secret is asked for, masked"},
+			{Cmd: "alethia sso create adfs --type saml --domain example.com --issuer https://example.com/sso/sp --entry-point https://adfs.example.com/adfs/ls --cert-file adfs-signing.pem --idp-entity-id http://adfs.example.com/adfs/services/trust", Note: "Register a SAML provider"},
+			{Cmd: "alethia sso create", Note: "Answer each setting on a form"},
+		},
+	},
+	{
+		Path: "alethia sso update", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso update --domain example.com --cert-file adfs-signing-2027.pem", Note: "Rotate a SAML provider's signing certificate"},
+			{Cmd: "alethia sso update --domain example.com --client-secret-stdin", Note: "Rotate an OIDC client secret, read from stdin"},
+			{Cmd: "alethia sso update --domain example.com", Note: "Change settings on a form, starting from the current ones"},
+		},
+	},
+	{
+		Path: "alethia sso delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso delete --domain example.com", Note: "Remove a provider; you type its domain to confirm"},
+			{Cmd: "alethia sso delete --domain example.com --yes", Note: "Remove a provider from a script"},
 		},
 	},
 	{Path: "alethia alerts", Group: groupOrganization},

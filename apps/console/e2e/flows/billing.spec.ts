@@ -10,7 +10,7 @@
 //   • /${org}/~/usage — components/settings/usage/usage-panel.tsx (plan & limits, seats vs
 //     members, resources, usage-over-time with the time-range filter, AI usage, hard-cap toggle).
 //
-// Personas: `team` = Pro card-less TRIAL (status trialing, plan team, stripe customer present →
+// Personas: `team` = Pro card-less TRIAL (status trialing, plan pro, stripe customer present →
 // canManage), `owner` = Hobby (community, no live sub → the upgrade path).
 //
 // ── WHY EVERY TEST IN THIS FILE CARRIES `@needs:stripe` ────────────────────────────────────────
@@ -330,7 +330,7 @@ test.describe("Billing settings — Pro trial (team)", () => {
 	test("current-plan card shows the Pro plan name and the Trialing status", { tag: "@needs:stripe" }, async ({ team }) => {
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByText("Trialing")).toBeVisible({ timeout: 30_000 });
-		// meta.name for the `team` plan is "Pro" (plan-catalog).
+		// meta.name for the `pro` plan is "Pro" (plan-catalog).
 		await expect(team.page.getByText("Pro", { exact: true }).first()).toBeVisible();
 	});
 
@@ -443,7 +443,7 @@ test.describe("Billing — Stripe test mode", () => {
 
 		// The abort rejects the navigation — that rejection IS the success path here, so the verdict
 		// is the recorded URL below, never `goto`'s outcome.
-		await page.goto("/start?plan=team&trial=1").catch(() => undefined);
+		await page.goto("/start?plan=pro&trial=1").catch(() => undefined);
 		await expect
 			.poll(() => attempts.length, {
 				timeout: 45_000,
@@ -494,7 +494,7 @@ test.describe("Billing — Stripe test mode", () => {
 
 		// `app/start/page.tsx` falls back to the org's billing page when `createCheckoutSession` throws
 		// anything but the eligibility gate's refusal — the live-plan refusal is one of those.
-		await team.page.goto("/start?plan=team&trial=1").catch(() => undefined);
+		await team.page.goto("/start?plan=pro&trial=1").catch(() => undefined);
 		await expect(team.page).toHaveURL((url) => url.pathname === billingPath(team.orgSlug), { timeout: 45_000 });
 		expect(attempts, "/start navigated to Stripe Checkout beside a live trial").toEqual([]);
 
@@ -515,10 +515,10 @@ test.describe("Billing — Stripe test mode", () => {
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
 		await expect(dialog.getByText("Card information")).toBeVisible({ timeout: 30_000 });
-		// Number / expiry / CVC are three separate CardElements, each mounted by Stripe.js in its
-		// own cross-origin iframe served from js.stripe.com. Those frames exist only once Elements
-		// has initialised against a real publishable key, so counting them is a measurement of the
-		// pk_test the leg was handed — a rendered <Label> is not.
+		// The card is Stripe's Payment Element (card only, lib/billing/card-checkout.ts), mounted by
+		// Stripe.js in its own cross-origin iframe served from js.stripe.com. That frame exists only
+		// once Elements has initialised against a real publishable key, so counting it is a
+		// measurement of the pk_test the leg was handed — our "Card information" caption is not.
 		// Both shapes, because Stripe.js has shipped each: the frame is served from js.stripe.com
 		// and is NAMED `__privateStripeFrame…`. Either one is unforgeable by the console's own
 		// markup; requiring both would make the test fail on a Stripe release rather than on a
@@ -529,9 +529,9 @@ test.describe("Billing — Stripe test mode", () => {
 		await expect
 			.poll(() => stripeFrames.count(), {
 				timeout: 30_000,
-				message: "Stripe.js mounted no card iframes — Elements never initialised",
+				message: "Stripe.js mounted no card iframe — Elements never initialised",
 			})
-			.toBeGreaterThanOrEqual(3);
+			.toBeGreaterThanOrEqual(1);
 	});
 
 	test("a card attached to the org's real customer appears in Payment methods", { tag: "@needs:stripe" }, async ({
@@ -743,8 +743,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
 		await expect(dialog.getByText("Card information")).toBeVisible({ timeout: 30_000 });
-		// Order summary: a Total row (the seat unit) — a stable, payment-free assertion.
-		await expect(dialog.getByText("Total")).toBeVisible();
+		// Order summary (components/billing/checkout-order-summary.tsx): the net, the VAT on its own
+		// line and what is due today — the first invoice's figures, a stable, payment-free assertion.
+		await expect(dialog.getByText("Subtotal (excl. VAT)")).toBeVisible();
+		await expect(dialog.getByText("Due today")).toBeVisible();
 		// The address was given before the intent (#7324); the checkout form shows it back, read-only.
 		await expect(dialog.getByText(E2E_BILLING_NAME)).toBeVisible();
 	});

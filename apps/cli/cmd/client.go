@@ -20,6 +20,9 @@ type apiClient interface {
 	ListTeams(orgID string) ([]api.Team, error)
 	CreateTeam(orgID, name string) (*api.Team, error)
 	DeleteTeam(orgID, teamID string) error
+	ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error)
+	AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error)
+	RemoveTeamMember(orgID, teamID, userID string) error
 	GetRunners() ([]api.Runner, error)
 	RegisterRunner(name, cloudIdentityID string) (*api.RunnerRegistration, error)
 	ApplyDesign(p api.ApplyDesignParams) (*api.DesignApplyResult, error)
@@ -56,6 +59,9 @@ type apiClient interface {
 	RemoveGrant(grantID string) error
 	ListSsoProviders() ([]api.SsoProvider, error)
 	GetSsoProvider(id string) (*api.SsoProvider, error)
+	CreateSsoProvider(spec api.SsoProviderSpec) (*api.SsoProvider, *api.SsoDomainVerification, error)
+	UpdateSsoProvider(id string, change api.SsoProviderChange) (*api.SsoProvider, error)
+	DeleteSsoProvider(id string) error
 	GetBilling() (*api.Billing, error)
 	GetUsage() (*api.Usage, error)
 	ListFleetPools() ([]api.FleetPool, error)
@@ -69,6 +75,7 @@ type apiClient interface {
 	GetProjectDrift(project, env string) (*api.DriftPosture, error)
 	GetEnvironmentCost(project, env string) (*api.EnvironmentCost, error)
 	GetProjectProtection(project string) ([]api.ProtectionRule, error)
+	UpdateProjectSwitches(project string, rescanOnPush bool) (*api.ProjectSwitches, error)
 	GetProjectProbes(project string) ([]api.ProbeState, error)
 	GetProjectAddons(project, env string) (*api.ProjectAddons, error)
 	AttachChart(p api.AttachChartParams) (*api.ByoAttachResult, error)

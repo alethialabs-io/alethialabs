@@ -3,18 +3,28 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	BG_STANDARD_VAT_RATE_PERCENT,
+	type CommerceProvider,
 	CONSUMER_ADR,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL_BG,
 	EU_MEMBER_STATES,
+	IMMEDIATE_START_REQUEST,
 	PAID_MARKETS,
 	type PaidMarketCell,
 	SELLER_COUNTRY,
 	VAT_ID_STATUSES,
 	anyPaidMarketOpen,
 	WITHDRAWAL_BASIS,
+	WITHDRAWAL_PERIOD_DAYS,
 	complimentaryGrantEligible,
 	consumerLocaleFor,
+	directSaleCell,
+	directSaleMarketOpen,
+	immediateStartRequest,
+	marketOpenFor,
+	PAYER_CAPACITIES,
+	SELLER_FOR_PROVIDER,
 	matchPaidMarketCell,
 	orderButtonLabel,
 	paidMarketEnabled,
@@ -25,6 +35,7 @@ import {
 	withdrawalOutcome,
 } from "./commerce";
 import { LEGAL_ENTITY } from "./entity";
+import { MOR_MARKETS } from "./mor-markets";
 import { PAID_MARKETS as PAID_MARKETS_SOURCE } from "./paid-markets";
 
 /** The EU member states other than the seller's own. */
@@ -329,6 +340,24 @@ describe("contract formation", () => {
 		expect(orderButtonLabel("organization", "bg-BG")).not.toBe(CONSUMER_PAYMENT_OBLIGATION_LABEL_BG);
 		expect(orderButtonLabel("consumer", "en")).toBe(CONSUMER_PAYMENT_OBLIGATION_LABEL);
 	});
+
+	// CRD art. 14(3): both halves — the express request AND the acknowledgement of the proportional
+	// charge — in one sentence the checkbox carries, in both languages and for both purchase kinds.
+	it("words the immediate-start request with both halves, in both languages", () => {
+		for (const locale of ["en", "bg-BG"] as const) {
+			for (const purchase of ["periodic", "oneTime"] as const) {
+				const text = immediateStartRequest(locale, purchase);
+				expect(text).toBe(IMMEDIATE_START_REQUEST[locale][purchase]);
+				expect(text).toContain(String(WITHDRAWAL_PERIOD_DAYS));
+			}
+		}
+		expect(immediateStartRequest("en", "periodic")).toMatch(/start straight away/);
+		expect(immediateStartRequest("en", "periodic")).toMatch(/pay for the part I actually used/);
+		expect(immediateStartRequest("en", "periodic")).toMatch(/day by day/);
+		expect(immediateStartRequest("en", "oneTime")).not.toMatch(/day by day/);
+		expect(immediateStartRequest("bg-BG", "periodic")).toMatch(/започне веднага/);
+		expect(immediateStartRequest("bg-BG", "oneTime")).not.toMatch(/ден по ден/);
+	});
 });
 
 describe("consumer dispute resolution", () => {
@@ -350,6 +379,172 @@ describe("consumer dispute resolution", () => {
 		for (const body of CONSUMER_ADR) {
 			expect(body.url).not.toMatch(/ec\.europa\.eu\/consumers\/odr/i);
 			expect(body.url).not.toMatch(/\bodr\b/i);
+		}
+	});
+});
+
+// ── Direct sale (Alethia as the seller) ──
+
+const NON_EU = ["US", "GB", "CH", "NO", "JP", "IN", "BR"];
+
+describe("SELLER_FOR_PROVIDER", () => {
+	it("names Alethia as the seller for Stripe and Paddle for Paddle", () => {
+		expect(SELLER_FOR_PROVIDER).toEqual({ stripe: "alethia", paddle: "paddle" });
+	});
+});
+
+describe("directSaleCell — EU consumers", () => {
+	it("opens every EU member state, Bulgaria included, at Bulgarian VAT 20%", () => {
+		expect(BG_STANDARD_VAT_RATE_PERCENT).toBe(20);
+		for (const country of EU_MEMBER_STATES) {
+			expect(directSaleCell(country, "consumer")).toEqual({
+				open: true,
+				cell: { kind: "eu_consumer", country, capacity: "consumer", vatTreatment: "bg_vat", vatRatePercent: 20 },
+			});
+		}
+	});
+
+	it("ignores the VAT-number status for a consumer", () => {
+		expect(directSaleCell("DE", "consumer", true).open).toBe(true);
+		expect(directSaleCell("DE", "consumer", false).open).toBe(true);
+	});
+});
+
+describe("directSaleCell — consumers outside the EU", () => {
+	it("refuses every non-EU country", () => {
+		for (const country of NON_EU) {
+			expect(directSaleCell(country, "consumer")).toEqual({ open: false, reason: "non_eu_consumer" });
+		}
+	});
+
+	it("reads Greece by its country code, not its VAT prefix", () => {
+		expect(directSaleCell("GR", "consumer").open).toBe(true);
+		expect(directSaleCell("EL", "consumer")).toEqual({ open: false, reason: "non_eu_consumer" });
+	});
+});
+
+describe("directSaleCell — Bulgarian organizations", () => {
+	it("opens at Bulgarian VAT 20% whatever the VAT-number status", () => {
+		for (const vatIdGiven of [true, false, null]) {
+			expect(directSaleCell("BG", "organization", vatIdGiven)).toEqual({
+				open: true,
+				cell: {
+					kind: "bg_organization",
+					country: "BG",
+					capacity: "organization",
+					vatTreatment: "bg_vat",
+					vatRatePercent: 20,
+				},
+			});
+		}
+	});
+});
+
+describe("directSaleCell — organizations elsewhere in the EU", () => {
+	it("opens with a VAT number, under the reverse charge", () => {
+		for (const country of OTHER_MEMBER_STATES) {
+			expect(directSaleCell(country, "organization", true)).toEqual({
+				open: true,
+				cell: {
+					kind: "eu_organization_reverse_charge",
+					country,
+					capacity: "organization",
+					vatTreatment: "eu_reverse_charge",
+					vatRatePercent: 0,
+				},
+			});
+		}
+	});
+
+	it("refuses without a VAT number", () => {
+		for (const country of OTHER_MEMBER_STATES) {
+			expect(directSaleCell(country, "organization", false)).toEqual({ open: false, reason: "vat_id_required" });
+		}
+	});
+
+	it("refuses an undeclared VAT-number status rather than guessing", () => {
+		expect(directSaleCell("DE", "organization", null)).toEqual({ open: false, reason: "vat_status_not_declared" });
+		expect(directSaleCell("DE", "organization")).toEqual({ open: false, reason: "vat_status_not_declared" });
+	});
+});
+
+describe("directSaleCell — organizations outside the EU", () => {
+	it("opens outside the scope of Bulgarian VAT, whatever the VAT-number status", () => {
+		for (const country of NON_EU) {
+			for (const vatIdGiven of [true, false, null]) {
+				expect(directSaleCell(country, "organization", vatIdGiven)).toEqual({
+					open: true,
+					cell: {
+						kind: "non_eu_organization",
+						country,
+						capacity: "organization",
+						vatTreatment: "outside_scope",
+						vatRatePercent: 0,
+					},
+				});
+			}
+		}
+	});
+});
+
+describe("directSaleCell — fail-closed inputs", () => {
+	it("refuses a missing or malformed country", () => {
+		for (const country of [null, undefined, "", "  ", "DEU", "D", "1A", "D-"]) {
+			expect(directSaleCell(country, "consumer")).toEqual({ open: false, reason: "country_missing" });
+		}
+	});
+
+	it("normalises case and surrounding whitespace", () => {
+		expect(directSaleCell(" de ", "consumer").open).toBe(true);
+		expect(directSaleCell("us", "organization").open).toBe(true);
+	});
+
+	it("refuses an undeclared capacity", () => {
+		expect(directSaleCell("BG", null)).toEqual({ open: false, reason: "capacity_not_declared" });
+		expect(directSaleCell("BG", undefined)).toEqual({ open: false, reason: "capacity_not_declared" });
+	});
+});
+
+describe("directSaleMarketOpen", () => {
+	it("agrees with directSaleCell for every capacity and status", () => {
+		for (const country of [...EU_MEMBER_STATES, ...NON_EU]) {
+			for (const capacity of PAYER_CAPACITIES) {
+				for (const vatIdGiven of [true, false, null]) {
+					expect(directSaleMarketOpen(country, capacity, vatIdGiven)).toBe(
+						directSaleCell(country, capacity, vatIdGiven).open,
+					);
+				}
+			}
+		}
+	});
+});
+
+describe("marketOpenFor", () => {
+	it("answers Stripe from the direct-sale rule", () => {
+		expect(marketOpenFor("stripe", "DE", "consumer")).toBe(true);
+		expect(marketOpenFor("stripe", "US", "consumer")).toBe(false);
+		expect(marketOpenFor("stripe", "US", "organization")).toBe(true);
+		expect(marketOpenFor("stripe", "FR", "organization", true)).toBe(true);
+		expect(marketOpenFor("stripe", "FR", "organization", false)).toBe(false);
+		expect(marketOpenFor("stripe", "BG", "organization", null)).toBe(true);
+	});
+
+	it("answers Paddle from MOR_MARKETS, which is empty, so it refuses every buyer", () => {
+		expect(MOR_MARKETS).toEqual([]);
+		for (const country of [...EU_MEMBER_STATES, ...NON_EU]) {
+			for (const capacity of PAYER_CAPACITIES) {
+				for (const vatIdGiven of [true, false, null]) {
+					expect(marketOpenFor("paddle", country, capacity, vatIdGiven)).toBe(false);
+				}
+			}
+		}
+	});
+
+	it("refuses an undeclared buyer for every provider", () => {
+		const providers: readonly CommerceProvider[] = ["stripe", "paddle"];
+		for (const provider of providers) {
+			expect(marketOpenFor(provider, null, "consumer")).toBe(false);
+			expect(marketOpenFor(provider, "DE", null)).toBe(false);
 		}
 	});
 });

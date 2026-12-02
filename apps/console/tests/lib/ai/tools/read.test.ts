@@ -483,7 +483,7 @@ describe("get_cached_resources", () => {
 describe("get_org_usage", () => {
 	it("maps the usage report to the trimmed snake_case metrics shape", async () => {
 		vi.mocked(getOrgUsage).mockResolvedValue({
-			plan: "team",
+			plan: "pro",
 			usedMinutes: 120,
 			includedMinutes: 500,
 			overageMinutes: 0,
@@ -498,7 +498,7 @@ describe("get_org_usage", () => {
 		} as never);
 		const out = (await run(readTools().get_org_usage, {})) as Record<string, unknown>;
 		expect(out).toEqual({
-			plan: "team",
+			plan: "pro",
 			used_minutes: 120,
 			included_minutes: 500,
 			overage_minutes: 0,
@@ -581,7 +581,7 @@ describe("get_billing_summary", () => {
 		vi.mocked(getBillingSummary).mockResolvedValue({
 			hosted: true,
 			hasOrg: true,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			state: "active",
 			seats: 5,
@@ -597,7 +597,7 @@ describe("get_billing_summary", () => {
 		expect(out).toEqual({
 			hosted: true,
 			has_org: true,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			state: "active",
 			seats: 5,
@@ -623,7 +623,7 @@ describe("get_billing_summary", () => {
 		vi.mocked(getBillingSummary).mockResolvedValue({
 			hosted: true,
 			hasOrg: true,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			state: "active",
 			seats: 5,

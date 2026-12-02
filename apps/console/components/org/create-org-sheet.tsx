@@ -4,8 +4,9 @@
 
 // Create a paid Pro organization — a two-column purchase modal:
 //   • LEFT (persistent): the "What's included" checklist (PlanChecklist).
-//   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration → State 3 =
-//     the shared BillingCheckoutForm (split-card payment). Then a fourth "invite" view after
+//   • RIGHT (progressive): State 1 = team name → State 2 = the payer declaration, then the billing
+//     address (with a consumer's immediate-start box) → State 3 = the shared BillingCheckoutForm (Stripe's Payment Element, card only, under our own order
+//     summary). Then a fourth "invite" view after
 //     the org exists.
 //
 // THE DECLARATION STEP EXISTS BECAUSE THIS PATH HAS NO ROW TO READ IT FROM (#4633). Every other
@@ -40,6 +41,7 @@ import {
 	useLayoutEffect,
 	useReducer,
 	useRef,
+	useState,
 	useSyncExternalStore,
 } from "react";
 import { type UseFormReturn, useWatch } from "react-hook-form";
@@ -61,6 +63,11 @@ import {
 	checkoutFieldOf,
 } from "@/components/billing/billing-checkout-form";
 import {
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
+import {
+	BillingAddressForm,
 	declaredPayerFacts,
 	PayerDeclarationForm,
 	type PayerDeclaration,
@@ -188,7 +195,7 @@ interface CreateOrgSheetProps {
 
 /** What the sheet says when the server could not be asked about an unfinished paid setup. */
 const RECOVERY_UNAVAILABLE =
-	"We couldn't check whether you have a team setup to finish. If you just paid for a team, don't pay again — reopen Create a team in a moment, or contact support.";
+	"We couldn't check whether you have an organization setup to finish. If you just paid for an organization, don't pay again — reopen Create an organization in a moment, or contact support.";
 
 /**
  * The gate of the flow that is mounted — one at a time, see "Which sheet answers" below. Set by
@@ -321,6 +328,10 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		inviteRole,
 	} = state;
 	const screen = screenOf(state);
+	// The declaration the gate accepted, waiting for the billing address (and a consumer's
+	// immediate-start box) before the intent opens — both ride WITH the intent. Null on the declaration
+	// form itself. Local, not the machine's: it never outlives the declare screen.
+	const [declared, setDeclared] = useState<PayerDeclaration | null>(null);
 	// A refusal is about the declaration that produced it; an edit to any declared fact drops it (F031).
 	const clearRefusal = useCallback(() => dispatch({ type: "refusal-set", message: null }), []);
 	/**
@@ -332,8 +343,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	/** Set once the sheet has asked to close; see `leave`. */
 	const leaving = useRef(false);
 
-	const meta = planMeta("team");
-	const teamPrice = useLivePlanPrice("team", currency);
+	const meta = planMeta("pro");
+	const proPrice = useLivePlanPrice("pro", currency);
 
 	// Resolve the account's Pro offer (trial vs pay) when the sheet opens.
 	useEffect(() => {
@@ -667,7 +678,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			dispatch({ type: "name-accepted", name: data.name, trial: offer?.kind === "trial" });
 			accepted = true;
 		} catch {
-			toast.error("Couldn't check that team URL — try again.");
+			toast.error("Couldn't check that organization URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 			if (fromUrl && !accepted) env.location.replace(wizardStepPatch(CREATE_ORG_URL, "name"));
@@ -675,8 +686,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	}
 
 	/**
-	 * Step 2 → step 3. Asks the gate whether a sale under these declared facts is permitted, then
-	 * opens the subscription intent CARRYING them.
+	 * Step 2, the declaration. Asks the gate whether a sale under these declared facts is permitted,
+	 * then moves to the billing address — still before any intent.
 	 *
 	 * The verdict is asked for over a return value rather than inferred from a thrown intent,
 	 * because `createNewOrgSubscriptionIntent` refuses by throwing and the reason does not survive
@@ -703,17 +714,38 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				await checkoutPaddleNewOrg(next);
 				return;
 			}
-			const intent = await createNewOrgSubscriptionIntent("team", {
+			setDeclared(next);
+		} catch {
+			dispatch({ type: "refusal-set", message: "Couldn't start the purchase — try again." });
+		} finally {
+			dispatch({ type: "declare-ended" });
+		}
+	}
+
+	/**
+	 * Step 2 → step 3. The billing address the address step collected — and a consumer's immediate-start
+	 * request and acknowledgement — join the accepted declaration, and the subscription intent opens
+	 * CARRYING all of it: the server writes the address to the Stripe customer before the first invoice
+	 * is finalised (the фактура needs it, #8420) and refuses a consumer without the consent.
+	 */
+	async function handleAddress(
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) {
+		if (declaring || !declared) return;
+		const next: PayerDeclaration = { ...declared, billingAddress: address, immediateStart };
+		dispatch({ type: "declare-started" });
+		try {
+			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
 				priorSubscriptionId: subscriptionId ?? undefined,
 				customerId: customerId ?? undefined,
-				payer: {
-					capacity: next.capacity,
-					billingCountry: next.billingCountry,
-				},
+				payer: newOrgPayer(next),
+				...newOrgPurchaseDetails(next),
 			});
 			if (intent.kind === "resume") {
+				setDeclared(null);
 				await resumePaidPrior(intent.setup, next);
 				return;
 			}
@@ -721,6 +753,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				dispatch({ type: "refusal-set", message: intent.message });
 				return;
 			}
+			setDeclared(null);
 			dispatch({
 				type: "intent-opened",
 				intent: {
@@ -729,6 +762,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 				declaration: next,
 			});
@@ -762,7 +796,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			await fetchWorkspace();
 		}
 		await declarePayer(declaredPayerFacts(next), { orgId });
-		const started = await startCheckout({ orgId, item: { kind: "plan", plan: "team" } });
+		const started = await startCheckout({ orgId, item: { kind: "plan", plan: "pro" } });
 		if (!started.ok) {
 			dispatch({ type: "refusal-set", message: checkoutErrorMessage(started.error) });
 			return;
@@ -794,16 +828,14 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (next === currency || switchingCurrency || !checkoutOrgName || !declaration) return;
 		dispatch({ type: "currency-switch-started" });
 		try {
-			const intent = await createNewOrgSubscriptionIntent("team", {
+			const intent = await createNewOrgSubscriptionIntent("pro", {
 				orgName: checkoutOrgName,
 				slug: form.getValues().slug,
 				priorSubscriptionId: subscriptionId ?? undefined,
 				customerId: customerId ?? undefined,
 				currency: next,
-				payer: {
-					capacity: declaration.capacity,
-					billingCountry: declaration.billingCountry,
-				},
+				payer: newOrgPayer(declaration),
+				...newOrgPurchaseDetails(declaration),
 			});
 			if (intent.kind === "resume") {
 				await resumePaidPrior(intent.setup, declaration);
@@ -821,6 +853,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
 					notice: intent.notice ?? null,
+					quote: intent.quote,
 				},
 			});
 		} catch {
@@ -855,7 +888,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
 				await startProTrial({ orgId: org.id });
-				track("trial_started", { plan: "team", context: "create_org" });
+				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.
 				await authClient.organization
@@ -895,7 +928,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// steps would run with no resumable copy. The server still knows the charge, and the sheet
 			// asks it on open (`recoverUnfinishedPaidSetup`) — so a reload is the way back.
 			toast.error(
-				"Your payment went through, but this page hasn't finished loading your account. Reload, then open Create a team to finish.",
+				"Your payment went through, but this page hasn't finished loading your account. Reload, then open Create an organization to finish.",
 				{ duration: Number.POSITIVE_INFINITY },
 			);
 			return;
@@ -968,7 +1001,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		try {
 			data = await validate();
 		} catch {
-			toast.error("Couldn't check that team URL — try again.");
+			toast.error("Couldn't check that organization URL — try again.");
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -985,7 +1018,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		if (!createdOrgId) {
 			// Never fall back to the session's active org: that is the team the customer was in
 			// before, not the one just made.
-			toast.error("Couldn't tell which team to invite into — open the team and invite from Members.");
+			toast.error("Couldn't tell which organization to invite into — open the organization and invite from Members.");
 			return;
 		}
 		const sent = await viaAuth(() =>
@@ -1004,7 +1037,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	}
 
 	const heading =
-		view === "pay" || view === "declare" ? `Create ${name || "team"}` : "Create a team";
+		view === "pay" || view === "declare" ? `Create ${name || "organization"}` : "Create an organization";
 
 	// The resume effect: the record's form values (an external store) and the run it attaches to, or
 	// restarts when an earlier run stopped it for support. That sentence may no longer be true (support
@@ -1069,7 +1102,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Unreadable, and the server has nothing unfinished under it. Said, not dropped: the
 			// customer may still hold a receipt for it.
 			toast.error(
-				"We found an unfinished team setup in this tab that we couldn't read. If you were charged for a team that doesn't exist, contact support with the time of the payment.",
+				"We found an unfinished organization setup in this tab that we couldn't read. If you were charged for an organization that doesn't exist, contact support with the time of the payment.",
 			);
 		}
 		return { kind: "not-started" };
@@ -1149,9 +1182,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				showCloseButton={false}
 				className="w-[92vw] gap-0 overflow-hidden p-0 sm:max-w-3xl"
 			>
-				<SheetTitle className="sr-only">Create a team</SheetTitle>
+				<SheetTitle className="sr-only">Create an organization</SheetTitle>
 				<SheetDescription className="sr-only">
-					Create a Pro team, pay, and invite your teammates.
+					Create a Pro organization, pay, and invite your teammates.
 				</SheetDescription>
 
 				{screen.kind !== "invite" && (
@@ -1167,7 +1200,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 						) : null}
 						{!wizard.ready && screen.kind !== "name" ? (
 							<div role="status" className="text-ui-sm text-text-tertiary">
-								Checking for a team setup to finish…
+								Checking for an organization setup to finish…
 							</div>
 						) : (
 						<PurchasePanel
@@ -1179,14 +1212,19 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							state={state}
 							dispatch={dispatch}
 							viewerId={viewerId}
-							ownerEmail={ownerEmail}
 							meta={meta}
-							teamPrice={teamPrice}
+							proPrice={proPrice}
 							clearRefusal={clearRefusal}
 							onClose={() => handleOpenChange(false)}
 							onContinue={() => void continueToCheckout()}
 							onFinishRecovered={(d) => void finishRecovered(d)}
 							onDeclare={(d) => void handleDeclare(d)}
+							declared={declared}
+							onAddress={(address, immediateStart) => void handleAddress(address, immediateStart)}
+							onAddressBack={() => {
+								clearRefusal();
+								setDeclared(null);
+							}}
 							onCloseKeepingSetup={closeKeepingPaidSetup}
 							onRetryWithNewSlug={() => void retryWithNewSlug()}
 							onRetrySetup={(record) => void runSetup(record)}
@@ -1237,14 +1275,16 @@ function PurchasePanel({
 	state,
 	dispatch,
 	viewerId,
-	ownerEmail,
 	meta,
-	teamPrice,
+	proPrice,
 	clearRefusal,
 	onClose,
 	onContinue,
 	onFinishRecovered,
 	onDeclare,
+	declared,
+	onAddress,
+	onAddressBack,
 	onCloseKeepingSetup,
 	onRetryWithNewSlug,
 	onRetrySetup,
@@ -1263,14 +1303,20 @@ function PurchasePanel({
 	state: CreateOrgState;
 	dispatch: (event: CreateOrgEvent) => void;
 	viewerId: string;
-	ownerEmail: string;
 	meta: ReturnType<typeof planMeta>;
-	teamPrice: ReturnType<typeof useLivePlanPrice>;
+	proPrice: ReturnType<typeof useLivePlanPrice>;
 	clearRefusal: () => void;
 	onClose: () => void;
 	onContinue: () => void;
 	onFinishRecovered: (declaration: PayerDeclaration) => void;
 	onDeclare: (declaration: PayerDeclaration) => void;
+	/** The declaration the gate accepted, awaiting the address step; null on the declaration form. */
+	declared: PayerDeclaration | null;
+	onAddress: (
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) => void;
+	onAddressBack: () => void;
 	onCloseKeepingSetup: () => void;
 	onRetryWithNewSlug: () => void;
 	onRetrySetup: (record: PendingPaidSetup) => void;
@@ -1301,10 +1347,10 @@ function PurchasePanel({
 			return (
 				<div className="space-y-3">
 					<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-						We found a payment for a team that isn&apos;t set up yet. Confirm who is
+						We found a payment for an organization that isn&apos;t set up yet. Confirm who is
 						paying to finish setting it up.
 						{screen.recovered.billing === null &&
-							" The tax ID from checkout didn't reach us — add it in the team's billing settings once it is set up."}
+							" The tax ID from checkout didn't reach us — add it in the organization's billing settings once it is set up."}
 					</p>
 					{!screen.recovered.org && <TeamUrlField form={form} slug={slug} />}
 					<PayerDeclarationForm
@@ -1318,6 +1364,26 @@ function PurchasePanel({
 				</div>
 			);
 		case "declare":
+			if (declared) {
+				return (
+					<div className="flex min-h-0 flex-1 flex-col gap-3">
+						{state.refusal && (
+							<p role="alert" className="shrink-0 text-ui-sm text-destructive">
+								{state.refusal}
+							</p>
+						)}
+						<BillingAddressForm
+							country={declared.billingCountry}
+							state={declared.billingState ?? null}
+							busy={state.declaring}
+							submitLabel="Continue to payment"
+							immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
+							onBack={onAddressBack}
+							onSubmit={onAddress}
+						/>
+					</div>
+				);
+			}
 			return (
 				<PayerDeclarationForm
 					busy={state.declaring}
@@ -1355,7 +1421,7 @@ function PurchasePanel({
 			return (
 				<TrialPanel
 					busy={state.busy}
-					priceLabel={teamPrice.label}
+					priceLabel={proPrice.label}
 					trialDays={state.offer?.trialDays ?? 30}
 					onBack={() => dispatch({ type: "back-to-name" })}
 					onStart={onStartTrial}
@@ -1390,13 +1456,16 @@ function PurchasePanel({
 					)}
 					<StripeElementsProvider clientSecret={screen.clientSecret}>
 						<BillingCheckoutForm
-							clientSecret={screen.clientSecret}
+							quote={state.quote}
 							meta={meta}
-							unitAmount={teamPrice.unitAmount}
+							unitAmount={proPrice.unitAmount}
 							currency={state.currency}
-							ownerEmail={ownerEmail}
-							submitLabel="Create"
+							submitLabel={orderLabelFor(
+								immediateStartAskFor(state.declaration?.capacity, state.declaration?.billingCountry, "periodic"),
+								"Create",
+							)}
 							scrollable
+							prefilled={state.declaration?.billingAddress ?? null}
 							onPaid={onPaid}
 							beforeConfirm={beforeConfirm}
 						/>
@@ -1409,6 +1478,30 @@ function PurchasePanel({
 	}
 }
 
+
+/**
+ * The payer facts `createNewOrgSubscriptionIntent`'s gate judges, from a declaration. One reading, so
+ * the first intent and a currency switch cannot send different facts.
+ */
+function newOrgPayer(declaration: PayerDeclaration) {
+	return {
+		capacity: declaration.capacity,
+		billingCountry: declaration.billingCountry,
+		vatIdStatus: declaration.vatIdStatus ?? null,
+		billingState: declaration.billingState ?? null,
+	};
+}
+
+/**
+ * What rides with the intent besides the payer facts: the billing address the address step collected
+ * and a consumer's immediate-start request and acknowledgement — each only when there is one.
+ */
+function newOrgPurchaseDetails(declaration: PayerDeclaration) {
+	return {
+		...(declaration.billingAddress ? { billingAddress: declaration.billingAddress } : {}),
+		...(declaration.immediateStart ? { immediateStart: declaration.immediateStart } : {}),
+	};
+}
 
 // ── Create-specific views ──────────────────────────────────────────────────────
 
@@ -1445,7 +1538,7 @@ function NamePanel({
 			}}
 			className="flex flex-col gap-4"
 		>
-			<Field label="Team name" required error={form.formState.errors.name?.message}>
+			<Field label="Organization name" required error={form.formState.errors.name?.message}>
 				{(id) => (
 					<>
 						<Input
@@ -1597,7 +1690,7 @@ function RetryWithNewSlug({
 			}}
 		>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
-				Your payment went through, but your team couldn&apos;t be created at that URL — the
+				Your payment went through, but your organization couldn&apos;t be created at that URL — the
 				reason is below. Choose a different URL to finish setting up.
 			</p>
 			<TeamUrlField form={form} slug={slug} />
@@ -1617,7 +1710,7 @@ function TeamUrlField({ form, slug }: { form: CreateOrgForm; slug: string }) {
 	return (
 		<div className="space-y-3">
 			<label htmlFor={inputId} className="block text-ui-md font-medium text-text-primary">
-				Team URL
+				Organization URL
 			</label>
 			<div className="flex h-9 items-center overflow-hidden rounded-sm border border-input bg-transparent focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
 				<span className="whitespace-nowrap pl-3 pr-0.5 font-mono text-ui-sm text-text-tertiary">
@@ -1670,13 +1763,13 @@ function ConfirmCloseUnfinished({
 	return (
 		<div className="space-y-3">
 			<p className="text-ui-md font-medium text-text-primary">
-				Close before your team is set up?
+				Close before your organization is set up?
 			</p>
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
 				{running
 					? "Your payment went through and setup is still running — closing this panel does not stop it. "
-					: "Your payment went through and is kept for this team. "}
-				To finish later, open Create a team again — it picks up at the step that has not
+					: "Your payment went through and is kept for this organization. "}
+				To finish later, open Create an organization again — it picks up at the step that has not
 				finished.{" "}
 				{inPageOnly
 					? "This browser isn't letting the page keep a copy, so after a reload or in another tab it will ask you again who is paying."
@@ -1727,8 +1820,8 @@ function RetrySetup({
 		<div className="space-y-3">
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">
 				{failed
-					? "Your payment went through, but we couldn't finish setting up the team. Retry to complete setup."
-					: "Your payment went through — setting up your team now."}
+					? "Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup."
+					: "Your payment went through — setting up your organization now."}
 			</p>
 			<Button className="w-full" disabled={busy} onClick={onRetry}>
 				{busy ? "Finishing…" : "Complete setup"}

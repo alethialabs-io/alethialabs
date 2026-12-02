@@ -24,14 +24,20 @@ vi.mock("@/app/server/actions/checkout", () => ({
 	startCheckout: async () => ({ ok: true, data: { provider: "stripe" } }),
 }));
 import type { LaunchState } from "@repo/legal/launch";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 
-type Intent = { clientSecret: string; currency: "usd" | "eur" };
+type Intent = { clientSecret: string; currency: "usd" | "eur"; quote?: CheckoutQuote | null };
 
-const h = vi.hoisted(() => ({
-	createAiSubscriptionIntent: vi.fn(),
-	getAiUsageSummary: vi.fn(),
-	salesOpen: vi.fn<() => Promise<{ open: boolean }>>(),
-}));
+const h = vi.hoisted(() => {
+	/** The capacity the stubbed declaration declares; each test may change it. */
+	const capacity = (): "organization" | "consumer" => "organization";
+	return {
+		createAiSubscriptionIntent: vi.fn(),
+		getAiUsageSummary: vi.fn(),
+		salesOpen: vi.fn<() => Promise<{ open: boolean }>>(),
+		capacity: capacity(),
+	};
+});
 
 // The launch state the sheet reads; the beforeEach puts back today's real one (closed).
 const launch = vi.hoisted(() => {
@@ -63,7 +69,7 @@ vi.mock("@/components/billing/payer-declaration-form", () => ({
 			type="button"
 			onClick={() =>
 				onDeclare({
-					capacity: "organization",
+					capacity: h.capacity,
 					billingCountry: "US",
 					authorityAttestation: "CEO",
 					vatIdStatus: null,
@@ -75,8 +81,22 @@ vi.mock("@/components/billing/payer-declaration-form", () => ({
 			declare
 		</button>
 	),
-	BillingAddressForm: ({ onSubmit }: { onSubmit: (a: unknown) => void }) => (
-		<button type="button" onClick={() => onSubmit(ADDRESS)}>
+	// Stands in for the address step: it ticks the immediate-start box exactly when it was asked to
+	// (a consumer), and says whether it was asked.
+	BillingAddressForm: ({
+		onSubmit,
+		immediateStart,
+	}: {
+		onSubmit: (a: unknown, consent: unknown) => void;
+		immediateStart?: { locale: string; purchase: string } | null;
+	}) => (
+		<button
+			type="button"
+			data-asks={immediateStart ? `${immediateStart.locale}/${immediateStart.purchase}` : "nothing"}
+			onClick={() =>
+				onSubmit(ADDRESS, immediateStart ? { startNow: true, proportionalChargeAcknowledged: true } : null)
+			}
+		>
 			address
 		</button>
 	),
@@ -92,10 +112,21 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/billing/billing-checkout-form", () => ({
 	billingAddressFrom: vi.fn(),
-	BillingCheckoutForm: ({ clientSecret }: { clientSecret: string }) => <p>pay with {clientSecret}</p>,
+	BillingCheckoutForm: ({ quote, submitLabel }: { quote: CheckoutQuote | null; submitLabel?: string }) => (
+		<>
+			<p>summary total {quote ? quote.total.minor : "none"}</p>
+			<p>order button: {submitLabel}</p>
+		</>
+	),
 }));
+// The provider names the intent it was created for — the Payment Element confirms that intent.
 vi.mock("@/components/billing/stripe-elements", () => ({
-	StripeElementsProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+	StripeElementsProvider: ({ clientSecret, children }: { clientSecret: string; children: ReactNode }) => (
+		<>
+			<p>pay with {clientSecret}</p>
+			{children}
+		</>
+	),
 }));
 vi.mock("@/components/billing/currency-toggle", () => ({
 	CurrencyToggle: ({ onChange }: { onChange: (c: "eur") => void }) => (
@@ -124,6 +155,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+	h.capacity = "organization";
 	h.createAiSubscriptionIntent.mockReset();
 	h.getAiUsageSummary.mockResolvedValue({ tier: "ai_free", paidTiersEnabled: true });
 	h.salesOpen.mockReset();
@@ -173,6 +205,55 @@ describe("UpgradeAiSheet — the subscription intent", () => {
 
 		await act(async () => second.resolve({ clientSecret: "cs_second", currency: "usd" }));
 		expect(screen.getByText("pay with cs_second")).toBeTruthy();
+	});
+
+	it("draws the Payment Element path with the intent's own invoice figures as the order summary", async () => {
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({
+			clientSecret: "cs_quoted",
+			currency: "eur",
+			quote: {
+				net: { minor: 2000, currency: "eur" },
+				tax: { minor: 400, currency: "eur" },
+				total: { minor: 2400, currency: "eur" },
+				renews: "month",
+			},
+		});
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		await chooseAndDeclare();
+		expect(await screen.findByText("pay with cs_quoted")).toBeTruthy();
+		expect(screen.getByText("summary total 2400")).toBeTruthy();
+	});
+});
+
+describe("UpgradeAiSheet — a consumer's immediate-start consent", () => {
+	it("asks a consumer on the address step, carries the consent to the intent, and labels the order", async () => {
+		h.capacity = "consumer";
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({ clientSecret: "cs_c", currency: "usd", quote: null });
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		fireEvent.click(await screen.findByRole("button", { name: "Upgrade to AI Plus" }));
+		fireEvent.click(await screen.findByRole("button", { name: "declare" }));
+		const address = await screen.findByRole("button", { name: "address" });
+		expect(address.getAttribute("data-asks")).toBe("en/periodic");
+		fireEvent.click(address);
+
+		await waitFor(() =>
+			expect(h.createAiSubscriptionIntent).toHaveBeenCalledWith("ai_plus", {
+				billingAddress: ADDRESS,
+				immediateStart: { startNow: true, proportionalChargeAcknowledged: true },
+			}),
+		);
+		expect(await screen.findByText("order button: Order with an obligation to pay")).toBeTruthy();
+	});
+
+	it("asks an organization nothing, and keeps its own order button", async () => {
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({ clientSecret: "cs_o", currency: "usd", quote: null });
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		fireEvent.click(await screen.findByRole("button", { name: "Upgrade to AI Plus" }));
+		fireEvent.click(await screen.findByRole("button", { name: "declare" }));
+		const address = await screen.findByRole("button", { name: "address" });
+		expect(address.getAttribute("data-asks")).toBe("nothing");
+		fireEvent.click(address);
+		expect(await screen.findByText("order button: Subscribe to AI Plus")).toBeTruthy();
 	});
 });
 

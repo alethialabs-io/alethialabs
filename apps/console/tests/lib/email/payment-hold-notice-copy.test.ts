@@ -47,7 +47,7 @@ const NEW_ORG: Record<PaymentHoldNotifiedState, Copy> = {
 		eyebrow: "Refund issued",
 		heading: "Your refund is on its way.",
 		body: [
-			"A payment for an earlier team setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
+			"A payment for an earlier organization setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
 			"If you buy again before it arrives and that refund fails, you may see both charges until we have refunded it again.",
 		],
 	},
@@ -56,7 +56,7 @@ const NEW_ORG: Record<PaymentHoldNotifiedState, Copy> = {
 		eyebrow: "Refunded",
 		heading: "Your payment was refunded in full.",
 		body: [
-			"An earlier payment for a team setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
+			"An earlier payment for an organization setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
 		],
 	},
 	"released:adopted": {
@@ -64,7 +64,7 @@ const NEW_ORG: Record<PaymentHoldNotifiedState, Copy> = {
 		eyebrow: "Payment confirmed",
 		heading: "Your payment went through.",
 		body: [
-			"The payment for your earlier team setup went through, and the plan is yours. Open Create a team in Alethia to finish setting up your team.",
+			"The payment for your earlier organization setup went through, and the plan is yours. Open Create an organization in Alethia to finish setting up your organization.",
 		],
 	},
 };
@@ -94,7 +94,7 @@ const ORG_PLAN: Record<OrgPlanHoldNotice, Copy> = {
 const ORG_PLAN_NOTICES: OrgPlanHoldNotice[] = ["refund_pending", "released:refunded"];
 
 /** Create-a-team wording: none of it is true of a plan bought for a team that already exists. */
-const CREATE_A_TEAM = /team setup|setup|set up|setting up|create a team|finish|new team/i;
+const CREATE_A_TEAM = /team setup|organization setup|setup|set up|setting up|create a team|create an organization|finish|new team|new organization/i;
 
 /** An amount, a card or an invoice (ADR 0002 I8), or a promise nothing enforces (ADR 0004 O7). */
 const MONEY_DETAIL = /[$€£]\s?\d|\d+[.,]\d{2}\b|\bcard\b|invoice|charged (twice|again)|won't be charged/i;
@@ -158,7 +158,7 @@ describe("payment-hold notice copy — org_plan (#6011; ADR 0004 D8, O7)", () =>
 	});
 
 	it.each(ORG_PLAN_NOTICES)(
-		"%s says nothing about a team setup, and no amount, card or invoice",
+		"%s says nothing about an organization setup, and no amount, card or invoice",
 		async (notice) => {
 			await sendOrgPlanHoldNoticeEmail({ to: "billing@team.example", notice });
 			const sent = await lastSent();

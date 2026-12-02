@@ -60,7 +60,7 @@ const planPrices: LivePlanPriceMap = {
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
 	},
-	team: {
+	pro: {
 		amounts: { usd: money(2500, "usd"), eur: money(2200, "eur") },
 		currency: "usd",
 		interval: "month",
@@ -93,7 +93,7 @@ const aiPrices: LiveAiPriceMap = {
 	// would satisfy the EUR assertion below whether or not the hook ever read Stripe's EUR amount
 	// — inverting the currency branch to prefer the catalog would have left this suite green.
 	// `community`, `enterprise` and `ai_free` still match their catalog rows because their amounts
-	// are 0 or null and there is nothing else to be; `team`, `ai_plus` and now `ai_max` are what
+	// are 0 or null and there is nothing else to be; `pro`, `ai_plus` and now `ai_max` are what
 	// discriminate.
 	ai_max: {
 		amounts: { usd: money(10000, "usd"), eur: money(8800, "eur") },
@@ -107,14 +107,14 @@ describe("useLivePlanPrice", () => {
 	it("shows the catalog price while the live map has not arrived", async () => {
 		vi.mocked(getLivePlanPrices).mockRejectedValueOnce(new Error("stripe down"));
 
-		const { result } = renderHook(() => useLivePlanPrice("team"));
+		const { result } = renderHook(() => useLivePlanPrice("pro"));
 		await waitFor(() => expect(getLivePlanPrices).toHaveBeenCalledTimes(1));
 
 		// Nothing was written, so the catalog value is the whole answer and `loading` stays true.
 		expect(result.current.loading).toBe(true);
-		expect(result.current.label).toBe(planMeta("team").priceLabel);
+		expect(result.current.label).toBe(planMeta("pro").priceLabel);
 		expect(result.current.unitAmount).toEqual(
-			money(planMeta("team").priceMonthly?.usd ?? -1, "usd"),
+			money(planMeta("pro").priceMonthly?.usd ?? -1, "usd"),
 		);
 		expect(result.current.currency).toBe("usd");
 	});
@@ -129,7 +129,7 @@ describe("useLivePlanPrice", () => {
 		// cache claim rather than at the edit. The property being asserted is this mount's own
 		// fetch, so that is what is measured.
 		const before = vi.mocked(getLivePlanPrices).mock.calls.length;
-		const { result } = renderHook(() => useLivePlanPrice("team"));
+		const { result } = renderHook(() => useLivePlanPrice("pro"));
 		// `loading` is `data === null`. It can only go false by way of `setData(m[plan])` — the
 		// statement that is otherwise executed or skipped depending on unmount timing.
 		await waitFor(() => expect(result.current.loading).toBe(false));
@@ -148,7 +148,7 @@ describe("useLivePlanPrice", () => {
 	it("a change of plan reads no row until that plan's arrives", async () => {
 		vi.mocked(getLivePlanPrices).mockResolvedValue(planPrices);
 		const { result, rerender } = renderHook(({ plan }) => useLivePlanPrice(plan), {
-			initialProps: { plan: "team" as "team" | "community" },
+			initialProps: { plan: "pro" as "pro" | "community" },
 		});
 		await waitFor(() => expect(result.current.loading).toBe(false));
 		expect(result.current.unitAmount).toEqual(money(2500, "usd"));
@@ -162,7 +162,7 @@ describe("useLivePlanPrice", () => {
 
 	it("serves every later consumer from one fetch, in either currency", async () => {
 		const before = vi.mocked(getLivePlanPrices).mock.calls.length;
-		const eur = renderHook(() => useLivePlanPrice("team", "eur"));
+		const eur = renderHook(() => useLivePlanPrice("pro", "eur"));
 		await waitFor(() => expect(eur.result.current.loading).toBe(false));
 		expect(eur.result.current.label).toBe("€22 / seat / mo");
 		expect(eur.result.current.currency).toBe("eur");

@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	boolean,
 	check,
 	index,
 	numeric,
@@ -68,6 +69,10 @@ export const projects = pgTable(
 		design_branch: text(),
 		design_path: text(),
 		last_synced_sha: text(),
+		// GIT-G12: a push to one of the project's source repositories re-scans it and opens a re-scan
+		// pull request when the inferred stack changed (lib/git/rescan/**). Opt-in, off by default, and
+		// refused on the Hobby plan at the trigger whatever this column says.
+		rescan_on_push: boolean().default(false).notNull(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},

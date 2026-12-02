@@ -40,6 +40,11 @@ import {
 	type CheckoutPrefill,
 } from "@/components/billing/billing-checkout-form";
 import {
+	type ImmediateStartAsk,
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
+import {
 	BillingAddressForm,
 	declaredPayerFacts,
 	PayerDeclarationForm,
@@ -49,7 +54,7 @@ import {
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
-import { useViewer } from "@/components/providers/viewer-provider";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { track } from "@/lib/analytics/track";
 import type { PaidAiTier } from "@/lib/billing/config";
 import {
@@ -102,8 +107,6 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	const router = useRouter();
 	const params = useParams();
 	const orgSlug = typeof params?.org === "string" ? params.org : null;
-	const { viewer } = useViewer();
-	const ownerEmail = viewer?.email ?? "";
 	// The declared payer facts (#7324). Null until declared; the intent effect waits on them.
 	const [declaration, setDeclaration] = useState<PayerDeclaration | null>(null);
 	// The facts the gate accepted, waiting for the billing address (#7324).
@@ -120,6 +123,8 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	const [view, setView] = useState<View>("choose");
 	const [tier, setTier] = useState<PaidAiTier | null>(null);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	// `selected` is the explicit currency override (undefined = let the server geo-decide);
 	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
 	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
@@ -178,6 +183,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 		if (!open || !tier || !declaration) return;
 		let alive = true;
 		const billingAddress = declaration.billingAddress;
+		const immediateStart = declaration.immediateStart;
 		// `startCheckout` routes by provider: Paddle opens its overlay on a server-created transaction;
 		// Stripe answers "stripe" and the embedded card flow continues as before.
 		void (async () => {
@@ -202,8 +208,11 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			const intent = await createAiSubscriptionIntent(tier, {
 				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
+				// A consumer's immediate-start request and acknowledgement, given on the address step.
+				...(immediateStart ? { immediateStart } : {}),
 			});
 			if (!alive) return;
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 		})().catch((error) => alive && setError(billingIntentErrorMessage(error)));
@@ -272,12 +281,18 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 		}
 	}
 
-	/** The billing address, after the gate said yes and before the intent, which carries it (#7324). */
-	function handleAddress(address: NonNullable<PayerDeclaration["billingAddress"]>) {
+	/**
+	 * The billing address, after the gate said yes and before the intent, which carries it (#7324) —
+	 * with a consumer's immediate-start request and acknowledgement, asked on the same step.
+	 */
+	function handleAddress(
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) {
 		if (!declared) return;
 		setClientSecret(null);
 		setError(null);
-		setDeclaration({ ...declared, billingAddress: address });
+		setDeclaration({ ...declared, billingAddress: address, immediateStart });
 		setView("pay");
 	}
 
@@ -315,7 +330,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 								? "Tell us who this purchase is for, then add a payment method."
 								: view === "pay"
 									? "Add a payment method to raise your session and weekly limits."
-							: "AI is billed separately from your workspace plan. A paid plan raises your session and weekly limits and deepens what Elench can do."}
+							: "AI is billed separately from your organization's plan. A paid plan raises your session and weekly limits and deepens what Elench can do."}
 					</SheetDescription>
 				</SheetHeader>
 
@@ -348,6 +363,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							state={declared.billingState ?? null}
 							busy={false}
 							submitLabel="Continue to payment"
+							immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 							onBack={() => {
 								setDeclared(null);
 								setView("declare");
@@ -359,8 +375,9 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							meta={meta}
 							currency={currency}
 							clientSecret={clientSecret}
+							quote={quote}
 							error={error}
-							ownerEmail={ownerEmail}
+							immediateStart={immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic")}
 							onCurrencyChange={switchCurrency}
 							showCurrency={!paddle}
 							prefilled={declaration?.billingAddress ?? null}
@@ -545,8 +562,9 @@ function PayView({
 	meta,
 	currency,
 	clientSecret,
+	quote,
 	error,
-	ownerEmail,
+	immediateStart,
 	prefilled,
 	onCurrencyChange,
 	showCurrency,
@@ -557,8 +575,11 @@ function PayView({
 	meta: AiPlanCatalogEntry | null;
 	currency: SupportedCurrency;
 	clientSecret: string | null;
+	/** The first invoice's net, VAT and total (lib/billing/checkout-quote.ts). */
+	quote: CheckoutQuote | null;
 	error: string | null;
-	ownerEmail: string;
+	/** A consumer's ask: the order button then carries the payment-obligation label. */
+	immediateStart: ImmediateStartAsk | null;
 	/** The address the declaration collected, shown instead of asked again. */
 	prefilled: CheckoutPrefill | null;
 	onCurrencyChange: (currency: SupportedCurrency) => void;
@@ -602,12 +623,11 @@ function PayView({
 			{clientSecret ? (
 				<StripeElementsProvider clientSecret={clientSecret}>
 					<BillingCheckoutForm
-						clientSecret={clientSecret}
+						quote={quote}
 						meta={meta}
 						currency={currency}
-						ownerEmail={ownerEmail}
-						showMembers={false}
-						submitLabel={`Subscribe to ${meta.name}`}
+						perSeat={false}
+						submitLabel={orderLabelFor(immediateStart, `Subscribe to ${meta.name}`)}
 							scrollable
 							prefilled={prefilled}
 							collectTaxId={false}

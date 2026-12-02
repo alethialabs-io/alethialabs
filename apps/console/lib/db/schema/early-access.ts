@@ -33,7 +33,7 @@ import { user } from "./auth";
 import { organization } from "./organizations";
 
 /** The plans a complimentary grant can be asked for. */
-export const EARLY_ACCESS_PLANS = ["team", "ai_plus", "ai_max"] as const;
+export const EARLY_ACCESS_PLANS = ["pro", "ai_plus", "ai_max"] as const;
 
 /** One of `EARLY_ACCESS_PLANS`. */
 export type EarlyAccessPlan = (typeof EARLY_ACCESS_PLANS)[number];

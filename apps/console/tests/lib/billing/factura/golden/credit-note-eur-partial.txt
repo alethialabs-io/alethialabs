@@ -20,7 +20,7 @@ Hauptstraße 1
 Данъчна основа / Taxable amount: -€20.00
 ДДС / VAT: €0.00
 Сума за възстановяване / Amount refunded: -€20.00
-Основание за издаване / Reason for issue: Частично възстановяване на плащането / Partial refund of the payment
+Основание за издаване / Reason for issue: Намаление на данъчната основа (чл. 115, ал. 1 и 3 ЗДДС) — частично възстановяване на плащането / Reduction of the taxable amount (Art. 115(1) and (3) Bulgarian VAT Act) — partial refund of the payment
 Основание за неначисляване на ДДС / Ground for not charging VAT: чл. 113, ал. 9 ЗДДС
 Възстановено чрез Stripe / Refunded via Stripe
 Референция / Reference: OQDLWV3B-0031

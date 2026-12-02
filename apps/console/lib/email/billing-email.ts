@@ -25,6 +25,7 @@ import { planFromSubscription, planItem } from "@/lib/billing/sync";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
+import { CreditNoteEmail, subject as creditNoteSubject } from "@/emails/credit-note";
 import { CreditPackReceiptEmail, subject as creditPackSubject } from "@/emails/credit-pack-receipt";
 import { PaymentFailedEmail, subject as paymentFailedSubject } from "@/emails/payment-failed";
 import { ReceiptEmail, subject as receiptSubject } from "@/emails/receipt";
@@ -123,7 +124,7 @@ function emailPlanItem(sub: Stripe.Subscription): Stripe.SubscriptionItem | unde
  * below already did — so two emails about one subscription can no longer name two different plans.
  */
 function planLabelFromSub(sub: Stripe.Subscription): string {
-	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price.id) ?? "team").name;
+	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price.id) ?? "pro").name;
 }
 
 // ── Resolution helpers ──────────────────────────────────────────────────────
@@ -245,6 +246,47 @@ export async function sendReceiptEmail(
 	});
 }
 
+/**
+ * The credit note (кредитно известие, ЗДДС чл. 115) of a Stripe refund, emailed to the customer of the
+ * refunded invoice with its PDF attached. The receipt's sender pattern: the same recipient resolution
+ * (the invoice's customer email, else the Stripe customer's), the same suppression-aware guard and
+ * stream. Called once per credit note, by the call that attached its PDF
+ * (lib/billing/factura/credit-note.ts `emailCreditNote`), so it carries no idempotency of its own.
+ */
+export async function sendCreditNoteEmail(input: {
+	stripeInvoiceId: string;
+	organizationId: string | null;
+	creditNoteNumber: string;
+	invoiceNumber: string;
+	/** What was refunded, VAT included, as a positive amount in the currency's minor units. */
+	refundedMinor: number;
+	currency: string;
+	pdf: Uint8Array;
+}): Promise<void> {
+	const invoice = await getStripe().invoices.retrieve(input.stripeInvoiceId);
+	const to = await recipient(invoice.customer, invoice.customer_email);
+	if (!to) return;
+	const amountLabel = money(input.refundedMinor, input.currency);
+	const props = {
+		orgName: await orgName(input.organizationId ?? undefined),
+		amountLabel,
+		creditNoteNumber: input.creditNoteNumber,
+		invoiceNumber: input.invoiceNumber,
+	};
+	const config = getEmailConfig();
+	await sendGuardedEmail({
+		from: config.from.general,
+		configurationSetName: config.configSet.general,
+		to,
+		subject: creditNoteSubject(props),
+		react: CreditNoteEmail(props),
+		attachments: [
+			{ filename: `CreditNote-${input.creditNoteNumber}.pdf`, content: input.pdf, contentType: "application/pdf" },
+		],
+		devLog: `credit note ${input.creditNoteNumber} (${amountLabel}) for ${props.orgName}`,
+	});
+}
+
 /** Dunning email when a subscription payment fails. */
 export async function sendPaymentFailedEmail(
 	sub: Stripe.Subscription,
@@ -361,7 +403,7 @@ export async function sendLocalTrialNoticeEmail(args: {
 	const to = await ownerEmail(args.orgId);
 	if (!to) return false;
 	const name = await orgName(args.orgId);
-	const planLabel = planMeta("team").name;
+	const planLabel = planMeta("pro").name;
 	const trialEndLabel = formatDate(args.trialEnd);
 	const config = getEmailConfig();
 	await sendGuardedEmail({
@@ -415,7 +457,7 @@ export async function sendPlanWelcomeEmailForOrg(args: {
 }): Promise<void> {
 	const to = args.to ?? (await ownerEmail(args.orgId));
 	if (!to) return;
-	const meta = planMeta(args.plan ?? "team");
+	const meta = planMeta(args.plan ?? "pro");
 	const isTrial = args.isTrial;
 	const features: FeatureRow[] = meta.checkoutFeatures?.length
 		? meta.checkoutFeatures.map((f) => ({ title: f.title, detail: f.detail }))
@@ -547,7 +589,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Refund issued",
 		heading: "Your refund is on its way.",
 		body: [
-			"A payment for an earlier team setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
+			"A payment for an earlier organization setup went through after that checkout was cancelled, so nothing was set up for it. We have issued its refund, and it is on its way back to you.",
 			"If you buy again before it arrives and that refund fails, you may see both charges until we have refunded it again.",
 		],
 	},
@@ -556,7 +598,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Refunded",
 		heading: "Your payment was refunded in full.",
 		body: [
-			"An earlier payment for a team setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
+			"An earlier payment for an organization setup was refunded in full. It can take 5–10 business days to reach you, depending on your bank.",
 		],
 	},
 	"released:adopted": {
@@ -564,7 +606,7 @@ const NEW_ORG_HOLD_NOTICE_COPY: Record<PaymentHoldNotifiedState, PaymentHoldNoti
 		eyebrow: "Payment confirmed",
 		heading: "Your payment went through.",
 		body: [
-			"The payment for your earlier team setup went through, and the plan is yours. Open Create a team in Alethia to finish setting up your team.",
+			"The payment for your earlier organization setup went through, and the plan is yours. Open Create an organization in Alethia to finish setting up your organization.",
 		],
 	},
 };

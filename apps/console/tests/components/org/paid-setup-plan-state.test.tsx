@@ -149,7 +149,7 @@ describe("a refused link stops the run with its clause (ADR 0002 C88)", () => {
 		const sub = "sub_refused";
 		resolveNewOrgSetup.mockResolvedValue(serverSays(sub, false, "active"));
 		const clause =
-			"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team.";
+			"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization.";
 		linkSubscriptionToNewOrg.mockResolvedValue({ kind: "refused", clause });
 
 		const outcome = await finishPaidSetup("user-1", record(sub), hooks);
@@ -183,8 +183,16 @@ describe("an already-linked setup reports the state from the RESUME lookup (#552
 // #7004: the settling state follows the `billing` topic instead of a 3-second timer. Each case drives
 // the REAL client path a hint takes — the coalescer the change stream feeds, over the real `TOPIC_KEYS`
 // — into a real QueryClient, so a `billing` hint that did not reach the wait entry turns them red.
+//
+// The clock is FAKE (#8348). The bound case ran on real timers — a 30 ms bound and a 60 ms sleep — and
+// a loaded CI runner read it as a second read. Every case here moves time only by advancing it, so
+// "nothing happened" means nothing happened in that much time, not that the runner was slow.
 describe("a settling state follows the change stream, not a timer (#5522, #7004)", () => {
 	const ids = { subscriptionId: "sub_follow", customerId: "cus_1" };
+
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+	});
 
 	/** A real QueryClient and the stream's coalescer over it, flushing each hint on the next tick. */
 	function stream() {
@@ -199,8 +207,10 @@ describe("a settling state follows the change stream, not a timer (#5522, #7004)
 		return { queryClient, hint: (t: Topic) => coalescer.hint({ t }) };
 	}
 
-	/** Lets pending promises and zero-delay timers run. */
-	const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+	/** Advances the fake clock by `ms`, running pending promises and the timers due on the way. */
+	const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+	/** Lets pending promises and zero-delay timers (a hint's flush) run, without moving time on. */
+	const settle = () => advance(0);
 
 	it("reads once at once, then again only when a billing hint arrives, and flips to active", async () => {
 		resolveNewOrgSetup
@@ -210,14 +220,16 @@ describe("a settling state follows the change stream, not a timer (#5522, #7004)
 		const { queryClient, hint } = stream();
 
 		const stop = followSettlingPlanState(ids, "processing", onReport, { queryClient });
-		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
 		await settle();
-		// Nothing moved, so nothing is asked: there is no timer behind the wait.
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+		// Ten minutes and nothing moved, so nothing is asked: there is no timer behind the wait.
+		await advance(10 * 60_000);
 		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 		expect(onReport).not.toHaveBeenCalled();
 
 		hint("billing");
-		await vi.waitFor(() => expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null }));
+		await settle();
+		expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null });
 		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
 
 		// Settled: a later hint asks nothing.
@@ -232,7 +244,8 @@ describe("a settling state follows the change stream, not a timer (#5522, #7004)
 		const { queryClient, hint } = stream();
 
 		const stop = followSettlingPlanState(ids, "processing", vi.fn(), { queryClient });
-		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 		hint("jobs");
 		hint("usage");
 		await settle();
@@ -247,21 +260,72 @@ describe("a settling state follows the change stream, not a timer (#5522, #7004)
 		const onReport = vi.fn();
 		const { queryClient, hint } = stream();
 
-		followSettlingPlanState(ids, "unconfirmed", onReport, { queryClient });
-		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		const stop = followSettlingPlanState(ids, "unconfirmed", onReport, { queryClient });
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 		hint("billing");
-		await vi.waitFor(() => expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null }));
+		await settle();
+		expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null });
+		stop();
 	});
 
-	it("stops at its bound, and a hint after it reads nothing", async () => {
+	it("follows right up to its bound, stops at it, and a hint after it reads nothing", async () => {
 		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_follow", true, "processing"));
 		const { queryClient, hint } = stream();
 
-		followSettlingPlanState(ids, "processing", vi.fn(), { queryClient, timeoutMs: 30 });
-		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
-		await new Promise<void>((resolve) => setTimeout(resolve, 60));
+		followSettlingPlanState(ids, "processing", vi.fn(), { queryClient, timeoutMs: 30_000 });
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+
+		// Just inside the bound a hint still reads: the bound is where the follow ends, not sooner.
+		await advance(29_000);
 		hint("billing");
 		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
+
+		// Reaching the bound reads nothing by itself (the old wall-clock test re-read here when the
+		// timer fired a hair early, #8348), and no hint after it reads either.
+		await advance(1_000);
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
+		await advance(60_000);
+		hint("billing");
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(2);
+	});
+
+	it("a timer that fires a hair before the bound's wall-clock deadline still ends the follow (#8348)", async () => {
+		resolveNewOrgSetup.mockResolvedValue(serverSays("sub_follow", true, "processing"));
+		const { queryClient, hint } = stream();
+
+		followSettlingPlanState(ids, "processing", vi.fn(), { queryClient, timeoutMs: 30_000 });
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+		// The wall clock steps back 5 ms, as a real one can: when the bound's timer fires, Date.now()
+		// reads just short of the deadline computed from it. No extra read may come of that.
+		vi.setSystemTime(Date.now() - 5);
+		await advance(30_000);
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+		hint("billing");
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
+	});
+
+	it("an answer already in flight when the bound passes is still reported", async () => {
+		let answer: (s: NewOrgSetupState) => void = () => {};
+		resolveNewOrgSetup.mockImplementationOnce(
+			() =>
+				new Promise<NewOrgSetupState>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		const onReport = vi.fn();
+		const { queryClient } = stream();
+
+		followSettlingPlanState(ids, "processing", onReport, { queryClient, timeoutMs: 30_000 });
+		await advance(31_000);
+		answer(serverSays("sub_follow", true, "active"));
+		await settle();
+		expect(onReport).toHaveBeenCalledWith({ planState: "active", paymentUrl: null });
 		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 	});
 
@@ -270,7 +334,8 @@ describe("a settling state follows the change stream, not a timer (#5522, #7004)
 		const { queryClient, hint } = stream();
 
 		const stop = followSettlingPlanState(ids, "processing", vi.fn(), { queryClient });
-		await vi.waitFor(() => expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1));
+		await settle();
+		expect(resolveNewOrgSetup).toHaveBeenCalledTimes(1);
 		stop();
 		hint("billing");
 		await settle();

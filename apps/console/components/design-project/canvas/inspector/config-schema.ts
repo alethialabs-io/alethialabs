@@ -714,7 +714,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "bindings",
 						label: "Backing infrastructure",
 						description:
-							"Connect this service to a resource on the canvas. Alethia injects its endpoint and credentials at deploy — keyless.",
+							"Connect this service to a resource in Architecture. Alethia injects its endpoint and credentials at deploy — keyless.",
 						get: (c) => c.bindings,
 						set: (v) => ({ bindings: z.array(serviceBindingSchema).catch([]).parse(v) }),
 					},
@@ -877,13 +877,13 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 		sections: [
 			{
 				id: "provisioning",
-				title: "Provisioning",
+				title: "Deploy",
 				defaultOpen: true,
 				fields: [
 					{
 						key: "provision_network",
 						type: "switch",
-						label: "Provision a new network",
+						label: "Deploy a new network",
 						description: "Create a fresh VPC/VNet, or attach to an existing one.",
 					},
 					{

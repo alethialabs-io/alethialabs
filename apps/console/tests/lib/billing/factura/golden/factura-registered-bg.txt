@@ -1,0 +1,30 @@
+ФАКТУРА / Invoice
+№ 0000000007
+Дата на издаване / Date of issue: 15.01.2027
+Дата на данъчното събитие / Chargeable date: 15.01.2027
+Доставчик / Supplier
+АЛЕТИЯ ЛАБС ЕДПК
+ул. Сирак Скитник № 9, вх. А, ет. 4, ап. 7
+гр. София 1111, р-н Слатина
+България / Bulgaria
+ЕИК / Company ID: 208913663
+ДДС № / VAT No.: BG208913663
+Получател / Recipient
+Jane Doe
+ул. Шипка 1
+1000 София
+България / Bulgaria
+№ | Вид на услугата / Service | Кол. / Qty | Ед. цена / Unit price | ДДС група / Tax group | ДДС / VAT | Стойност / Amount
+1 | Alethia Pro — 1 seat (15.01.2027 – 15.02.2027) | 1 | €55.00 | Б (20%) | €11.00 | €55.00
+Данъчна основа / Taxable amount: €55.00
+ДДС 20% / VAT 20%: €11.00
+Сума за плащане / Amount payable: €66.00
+Платено чрез Stripe / Paid via Stripe
+Референция / Reference: OQDLWV3B-0031
+Номер на електронния магазин / E-shop No.: RF0001234
+Номер на поръчката / Order No.: in_test_1
+Референтен номер на трансакцията / Transaction reference: pi_test_1
+Начин на плащане / Payment method: Банкова карта / Card (VISA •••• 4242), Stripe
+Дата и час на плащане / Paid on: 15.01.2027 11:00:00
+Документ по чл. 52о от Наредба № Н-18/2006 г. / Document under Art. 52o of Ordinance N-18/2006
+QR: RF0001234**in_test_1*pi_test_1*2027-01-15*11:00:00*66.00

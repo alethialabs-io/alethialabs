@@ -256,8 +256,11 @@ export function parseEnterpriseEditionReport(
  * - `not-entitled`: the target organization does not hold the capability's entitlement.
  * - `not-found`: the operation names a record the port could not find, so it has no organization
  *   to decide for.
+ * - `invalid`: the input breaks a rule of the capability (a malformed or unusable configuration).
+ * - `conflict`: the input is well formed but the stored state does not allow it (a duplicate, a
+ *   limit reached, a change that linked records forbid).
  */
-export type PortRefusalReason = "not-entitled" | "not-found";
+export type PortRefusalReason = "not-entitled" | "not-found" | "invalid" | "conflict";
 
 /** A port operation's refusal, with a sentence that is safe to show the user as it is. */
 export interface PortRefusal {
@@ -421,22 +424,111 @@ export interface SsoProviderRef {
   providerId: string;
 }
 
+/** Which identity-provider claim fills which user field. An empty mapping keeps the defaults. */
+export interface SsoAttributeMapping {
+  email?: string;
+  name?: string;
+}
+
+/**
+ * A protocol's settings as an administrator gives them. These are the only settings a provider is
+ * written with: OIDC endpoints come from the issuer's discovery document, and SAML is configured
+ * manually (a sign-on URL, a signing certificate and the identity provider's entity id), never from
+ * a metadata document.
+ */
+export type SsoProtocolSettings =
+  | { type: "oidc"; clientId: string; clientSecret: string; mapping?: SsoAttributeMapping }
+  | {
+      type: "saml";
+      entryPoint: string;
+      cert: string;
+      idpEntityId: string;
+      mapping?: SsoAttributeMapping;
+    };
+
 /** A new identity provider for an organization. */
 export interface SsoRegisterInput {
   organizationId: string;
   providerId: string;
   issuer: string;
   domain: string;
-  oidcConfig?: SsoConfigFields;
-  samlConfig?: SsoConfigFields;
+  settings: SsoProtocolSettings;
 }
 
-/** An edit of an identity provider: the fields to merge into what is stored. */
+/**
+ * An edit of one organization's identity provider. Every member left out keeps its stored value; a
+ * secret (`clientSecret`, `cert`) is never needed to save another change. A protocol section that
+ * does not match the stored protocol is refused.
+ */
 export interface SsoUpdateInput extends SsoProviderRef {
+  /** The organization the caller believes owns the provider; any other owner is not-found. */
+  organizationId: string;
   domain?: string;
   issuer?: string;
-  oidcConfig?: SsoConfigFields;
-  samlConfig?: SsoConfigFields;
+  oidc?: { clientId?: string; clientSecret?: string; mapping?: SsoAttributeMapping };
+  saml?: { entryPoint?: string; cert?: string; idpEntityId?: string; mapping?: SsoAttributeMapping };
+}
+
+/** One organization's identity provider, named by its provider id. */
+export interface SsoOwnedProviderRef extends SsoProviderRef {
+  /** The organization the caller believes owns the provider; any other owner is not-found. */
+  organizationId: string;
+}
+
+/** An identity provider as it is stored, without any of its configuration. */
+export interface SsoStoredProvider {
+  /** The row id. */
+  id: string;
+  providerId: string;
+  organizationId: string;
+  domain: string;
+  issuer: string;
+  type: "oidc" | "saml";
+  domainVerified: boolean;
+}
+
+/** How an OIDC provider's token endpoint authenticates the client. */
+export type SsoTokenEndpointAuthentication = "client_secret_basic" | "client_secret_post" | "private_key_jwt";
+
+/** An OIDC provider's configuration, read and validated from its issuer's discovery document. */
+export interface SsoDiscoveredOidc {
+  /** The issuer the document names — equal, character for character, to the one asked for. */
+  issuer: string;
+  discoveryEndpoint: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  jwksEndpoint: string;
+  userInfoEndpoint?: string;
+  tokenEndpointAuthentication: SsoTokenEndpointAuthentication;
+}
+
+/** A discovery's result: the validated configuration, or a sentence for a person saying why not. */
+export type SsoOidcDiscovery = { ok: true; config: SsoDiscoveredOidc } | { ok: false; message: string };
+
+/**
+ * What the caller gives every {@link SsoPort} operation that writes a provider. The port writes the
+ * rows itself, so these are the parts of the authentication server it repeats the checks of.
+ */
+export interface SsoWriteContext {
+  /** The administrator making the change. A new provider is recorded as theirs. */
+  actorUserId: string;
+  /**
+   * Reads an OIDC issuer's discovery document (`<issuer>/.well-known/openid-configuration`) through
+   * the server's outbound guard for customer-supplied URLs (https only, public addresses only, every
+   * redirect re-checked) and validates it: the issuer it names is the one asked for, the required
+   * endpoints are present, and every endpoint is https on a public address (#8362). The server's
+   * trusted origins play no part — they govern redirect and callback trust, and are never widened
+   * for an identity provider.
+   */
+  discoverOidc: (issuer: string) => Promise<SsoOidcDiscovery>;
+  /** The provider ids the authentication server already uses for another way of signing in. */
+  reservedProviderIds: readonly string[];
+  /** Stores a short-lived verification value the way the authentication server stores its own. */
+  storeVerificationValue: (value: {
+    identifier: string;
+    value: string;
+    expiresAt: Date;
+  }) => Promise<void>;
 }
 
 /** The DNS TXT record an administrator publishes to prove control of a provider's domain. */
@@ -445,6 +537,12 @@ export interface SsoDomainVerificationToken {
   record: string;
   /** The record's value. */
   token: string;
+}
+
+/** A registered provider and the DNS TXT record that will verify its domain. */
+export interface SsoRegistered {
+  provider: SsoStoredProvider;
+  domainVerification: SsoDomainVerificationToken;
 }
 
 /** One check of a connection test. */
@@ -467,18 +565,26 @@ export interface SsoConnectionTestResult {
  * organization holds the `sso` entitlement.
  */
 export interface SsoPort {
+  /**
+   * Validates and writes a new provider, and stores its domain-verification token. Refuses an
+   * organization at its provider limit, a provider id already taken or reserved, and a configuration
+   * the identity provider's own checks reject.
+   */
   register(
     input: SsoRegisterInput,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ registered: true }>>;
+    ctx: SsoWriteContext,
+  ): Promise<PortResult<SsoRegistered>>;
+  /**
+   * Merges an edit into a provider. Changing the domain un-verifies it; changing who the provider's
+   * identities are (the issuer, the client id, the IdP entity id or sign-on URL) is refused while
+   * any account still signs in through it.
+   */
   update(
     input: SsoUpdateInput,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ updated: true }>>;
-  delete(
-    input: SsoProviderRef,
-    ctx: SsoPortContext,
-  ): Promise<PortResult<{ deleted: true }>>;
+    ctx: SsoWriteContext,
+  ): Promise<PortResult<SsoStoredProvider>>;
+  /** Removes a provider and the sign-in accounts linked through it. */
+  delete(input: SsoOwnedProviderRef): Promise<PortResult<{ deleted: true }>>;
   requestDomainVerification(
     input: SsoProviderRef,
     ctx: SsoPortContext,

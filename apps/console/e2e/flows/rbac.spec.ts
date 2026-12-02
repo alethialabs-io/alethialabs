@@ -466,8 +466,8 @@ test.describe("RBAC — Roles", () => {
 	test("the built-in detail renders the per-service permission matrix", async ({ owner }) => {
 		await owner.page.goto(rolesUrl(owner.orgSlug));
 		await expect(owner.page.getByText("Built-in").first()).toBeVisible({ timeout: 30_000 });
-		// The matrix groups permissions per resource — "Cloud identities" only appears there.
-		await expect(owner.page.getByText("Cloud identities")).toBeVisible();
+		// The matrix groups permissions per resource — "Cloud accounts" only appears there.
+		await expect(owner.page.getByText("Cloud accounts", { exact: true })).toBeVisible();
 	});
 
 	test("searching the rail filters the built-in roles", async ({ owner }) => {

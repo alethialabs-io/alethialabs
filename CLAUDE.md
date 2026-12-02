@@ -221,8 +221,15 @@ named in `.github/workflows/release-gate.yml` passed. A release-please PR into `
 files `release-please-config.json` says it writes) merges the same way under the same checks, and only
 while `dev` holds no commit under that component that `main` lacks — merging earlier hides those
 commits from release-please for good (`docs/releases/README.md`, "A release can miss a commit"). Any other
-merge into `main` is the maintainer's, and `--admin`, which bypasses the queue entirely,
-is never yours. Never merge a red PR.
+merge into this public repo's `main` is the maintainer's, and `--admin`, which bypasses the queue entirely,
+is never yours, in any repo. Never merge a red PR.
+
+**Every other `alethialabs-io` repo is different** (web, books, management, ops, hosted, harness, …):
+there `main` is just the trunk, and agents merge green PRs into it (maintainer ruling 2026-12-01).
+`guard-merge.sh` reads the PR's repository from the URL gh returns and admits
+`gh pr merge <n> -R <owner/repo> --squash|--merge|--rebase --match-head-commit <head sha>` when every
+check on exactly that head passed or was skipped, the PR is not a draft and not conflicting — never
+with `--auto`.
 
 **Claiming board work:** don't hand-pick. Read **`.claude/COORDINATION.md`** and run
 `scripts/claim-work.sh --class backend`, then `pnpm wt` the printed slug. Build only within the
@@ -394,7 +401,7 @@ command-text parser, `.claude/hooks/lib/cmdline.sh`:
 | `.claude/hooks/guard-worktree.sh` | PreToolUse · Bash + edits | Lease enforcement + no commits **or rebases** in the main checkout |
 | `.claude/hooks/guard-runtime.sh` | PreToolUse · Bash | Blocks local dev servers and destructive resets |
 | `.claude/hooks/guard-compose.sh` | PreToolUse · Bash | Blocks a raw `docker compose` bring-up |
-| `.claude/hooks/guard-merge.sh` | PreToolUse · Bash | Resolves a PR's base and head: `dev` is refused (the Mergify queue merges it); a green `release/<sha> → main` promotion (the app's PR, head on dev) or a green release-please PR into `main` whose author and files are release-please's may merge with `--merge`; anything else into `main`, any merge into the retired `staging`, and `--admin`, may not |
+| `.claude/hooks/guard-merge.sh` | PreToolUse · Bash | Resolves a PR's repository, base and head. In this public repo: `dev` is refused (the Mergify queue merges it); a green `release/<sha> → main` promotion (the app's PR, head on dev) or a green release-please PR into `main` whose author and files are release-please's may merge with `--merge`; anything else into `main` and any merge into the retired `staging` may not. In any other repo: a green, non-draft, non-conflicting PR may merge into any base with `--match-head-commit <head sha>`. `--admin` and an unresolvable repository are refused everywhere |
 | `.claude/hooks/guard-spend.sh` | PreToolUse · Bash | Prices each spend action into `~/.alethia/spend-ledger.jsonl` and refuses one that crosses EUR 80 per rolling 7 days — its only refusal besides hcloud's wrong-account check and the ledger's own integrity |
 | `.claude/hooks/guard-secrets.sh` | PreToolUse · Bash | Refuses a command whose effect is to PRINT a secret (env dumps, shell tracing, vault reads to stdout, credential files, a literal key) and names the `pnpm creds` form instead |
 | `.claude/hooks/guard-destroy.sh` | PreToolUse · Bash | Backs up what a destructive command would destroy (remote refs, repos, releases, tfstate, databases, volumes, cloud resources) to `~/.alethia/backups/` or `refs/safety/`, then allows it; refuses only what it cannot back up |

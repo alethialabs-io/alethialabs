@@ -48,6 +48,10 @@ function rowOf(id: string, insert: FacturaInsert): Factura {
 		organizationId: insert.organizationId ?? null,
 		source: insert.source ?? "stripe",
 		manualKey: insert.manualKey ?? null,
+		orderNumber: insert.orderNumber ?? null,
+		transactionReference: insert.transactionReference ?? null,
+		paymentMethod: insert.paymentMethod ?? null,
+		viesEvidence: insert.viesEvidence ?? null,
 		number: insert.number,
 		kind: insert.kind,
 		originalFacturaId: insert.originalFacturaId ?? null,
@@ -76,7 +80,9 @@ function memoryDb() {
 	};
 	const attachPdf = async (id: string, key: string, sha: string) => {
 		const row = db.rows.find((r) => r.id === id);
-		if (row && !row.pdfKey) Object.assign(row, { pdfKey: key, pdfSha256: sha });
+		if (!row || row.pdfKey) return false;
+		Object.assign(row, { pdfKey: key, pdfSha256: sha });
+		return true;
 	};
 	const stripe: FacturaStore = {
 		async findIssued(id) {

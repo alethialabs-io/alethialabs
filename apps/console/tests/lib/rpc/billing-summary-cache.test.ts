@@ -14,7 +14,7 @@ vi.mock("server-only", () => ({}));
 const { retrieve, billingRow } = vi.hoisted(() => ({
 	retrieve: vi.fn(),
 	billingRow: {
-		plan: "team" as const,
+		plan: "pro" as const,
 		status: "active" as const,
 		stripeCustomerId: "cus_1",
 		stripeSubscriptionId: "sub_1",
@@ -50,6 +50,7 @@ import { getBillingSummary } from "@/lib/rpc/procedures/billing";
 function subscription(cancelAtPeriodEnd: boolean) {
 	return {
 		status: "active",
+		currency: "usd",
 		cancel_at_period_end: cancelAtPeriodEnd,
 		items: {
 			data: [

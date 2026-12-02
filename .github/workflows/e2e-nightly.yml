@@ -81,7 +81,7 @@ on:
           - alibaba
         default: hetzner
       region:
-        description: "Cloud region/location override (blank ⇒ the per-provider cheap default: hetzner nbg1, aws us-east-1, azure westeurope, alibaba eu-central-1). hetzner: nbg1/fsn1/hel1. NOTE gcp takes a ZONE: a bare region makes the GKE cluster regional, which multiplies every node count by the zone count AND skips the capacity preflight — so a region is REFUSED here rather than accepted. gcp blank ⇒ one of vars.E2E_GCP_ZONES (default europe-west3-a/-b/-c) is chosen per run, rotating on run id + attempt so a GCE_STOCKOUT does not red the leg every night (#3855); naming a zone PINS it and disables the rotation."
+        description: "Cloud region/location override (blank ⇒ the per-provider cheap default: hetzner nbg1, aws us-east-1, azure swedencentral, alibaba eu-central-1). hetzner: nbg1/fsn1/hel1. NOTE gcp takes a ZONE: a bare region makes the GKE cluster regional, which multiplies every node count by the zone count AND skips the capacity preflight — so a region is REFUSED here rather than accepted. gcp blank ⇒ one of vars.E2E_GCP_ZONES (default europe-west3-a/-b/-c) is chosen per run, rotating on run id + attempt so a GCE_STOCKOUT does not red the leg every night (#3855); naming a zone PINS it and disables the rotation."
         type: string
         default: ""
       dimension:
@@ -281,7 +281,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # amd64 only: every heavy node shape in this workflow is amd64 (t3/e2-standard/E2s_v3/cpx),
+      # amd64 only: every heavy node shape in this workflow is amd64 (t3/e2-standard/E2s_v5/cpx),
       # so the arm64 half deploy-console builds for the fleet would be 5 minutes bought for nothing.
       - name: Build runner-base (amd64)
         uses: docker/build-push-action@v7
@@ -715,7 +715,11 @@ jobs:
             # It stays europe-west3-a here so a gcp run that never reaches that step — a gate
             # green-skip — reads exactly as it always did.
             gcp)     DEFAULT_REGION="europe-west3-a" ;;
-            azure)   DEFAULT_REGION="westeurope" ;;
+            # swedencentral since 2026-12-01 (#8384): the sponsored subscription is refused every
+            # regional create in westeurope (403 RequestDisallowedByAzure, "not accepting new
+            # customers", run 46682151362) and is offered D2s_v5/E2s_v5 with NO restriction only in
+            # swedencentral among the 11 EU regions probed. Keep test/e2e/t2_providers.go in step.
+            azure)   DEFAULT_REGION="swedencentral" ;;
             alibaba) DEFAULT_REGION="eu-central-1" ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
@@ -924,7 +928,7 @@ jobs:
             # SO: 1 x e2-standard-2. Same 2 vCPU on the spec sheet, 1930m allocatable instead of
             # 940m, because a DEDICATED-core node pays 6% of the first core and 1% of the second
             # rather than the flat 1060m. Memory goes 4 GiB -> 8 GiB, matching aws (t3.large) and
-            # azure (Standard_D2s_v3), the two clouds whose floor is green on this same assertion.
+            # azure (Standard_D2s_v3, then), the two clouds whose floor is green on this same assertion.
             #
             # COST (europe-west3, on-demand list, compute only): e2-medium $0.0432/h ->
             # e2-standard-2 $0.0863/h, +$0.0431/h. A floor leg runs ~46 minutes, so ~+$0.03 per
@@ -948,8 +952,16 @@ jobs:
             # Standard_B2s (v1) is NOT offered by AKS on a modern subscription: a real apply fails with
             # "The VM size of Standard_B2s is not allowed in your subscription" — only the v2/v3+
             # generations are served. (`az vm list-skus` disagrees and reports B2s unrestricted; AKS is
-            # authoritative.) D2s_v3 = 2 vCPU/8GiB, DSv3 family, broadly available. Verified on a real AKS apply.
-            azure)   SHAPE='{"instance_types":["Standard_D2s_v3"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
+            # authoritative.) It was Standard_D2s_v3 (DSv3, verified on a real AKS apply on the OLD
+            # subscription) until 2026-12-01, when the e2e moved to the sponsored subscription: that one
+            # restricts DSv3/ESv3 (NotAvailableForSubscription), and the capacity preflight refused
+            # runs 46662390941 (westeurope) and 46668240899 (germanywestcentral) before any spend.
+            # D2s_v5 = the same 2 vCPU/8GiB, DSv5 family, offered with no Location or Zone restriction
+            # in swedencentral (the default region since #8384) with a 65-vCPU regional quota. NOT in
+            # germanywestcentral (v5 is Location-restricted there) nor usable in westeurope (the
+            # region refuses every create for this subscription, run 46682151362).
+            # Not yet proven on a real AKS apply on this subscription — list-skus is not AKS (above).
+            azure)   SHAPE='{"instance_types":["Standard_D2s_v5"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
             alibaba) SHAPE='{"instance_types":["ecs.e-c1m2.large"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":40}' ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
@@ -1065,12 +1077,18 @@ jobs:
           # while HCLOUD_TOKEN was unset, so the pin was never exercised until the gate opened.
           HCLOUD_CLI_VERSION: v1.67.0
         run: |
-          # pipefail is load-bearing: without it `curl | tar` reports TAR's status, so a 404
-          # surfaced as "gzip: stdin: unexpected end of file" instead of the HTTP error.
+          # Downloaded to a file, not piped: `curl | tar` once reported TAR's status, so a 404
+          # surfaced as "gzip: stdin: unexpected end of file" instead of the HTTP error. Retried
+          # (release downloads flake, #8399) and checked against the release's checksums.txt.
           set -euo pipefail
-          curl -fsSL "https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}/hcloud-linux-amd64.tar.gz" \
-            | tar -xz hcloud
-          sudo mv hcloud /usr/local/bin/hcloud
+          tmp="$(mktemp -d)"
+          base="https://github.com/hetznercloud/cli/releases/download/${HCLOUD_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/hcloud-linux-amd64.tar.gz" "$base/hcloud-linux-amd64.tar.gz"
+          dl -o "$tmp/checksums.txt" "$base/checksums.txt"
+          (cd "$tmp" && grep ' hcloud-linux-amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          tar -xzf "$tmp/hcloud-linux-amd64.tar.gz" -C "$tmp" hcloud
+          sudo mv "$tmp/hcloud" /usr/local/bin/hcloud
           hcloud version
 
       - name: Install workspace deps
@@ -1317,9 +1335,16 @@ jobs:
           ROLE_ARN: ${{ vars.E2E_ALIBABA_ROLE_ARN }}
           OIDC_PROVIDER_ARN: ${{ vars.E2E_ALIBABA_OIDC_PROVIDER_ARN }}
         run: |
-          curl -fsSL "https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}/aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz" \
-            | tar -xz aliyun
-          sudo mv aliyun /usr/local/bin/aliyun
+          # Retried, downloaded to a file and checked against the release's published SHASUMS256.txt.
+          tmp="$(mktemp -d)"
+          asset="aliyun-cli-linux-${ALIYUN_CLI_VERSION}-amd64.tgz"
+          base="https://github.com/aliyun/aliyun-cli/releases/download/v${ALIYUN_CLI_VERSION}"
+          dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 "$@"; }
+          dl -o "$tmp/$asset" "$base/$asset"
+          dl -o "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"
+          (cd "$tmp" && grep " ${asset}\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xzf "$tmp/$asset" -C "$tmp" aliyun
+          sudo mv "$tmp/aliyun" /usr/local/bin/aliyun
           aliyun version
           # Fetch the GitHub OIDC token (RAM audience) to a file the CLI + tofu provider both read.
           TOKEN_FILE="${RUNNER_TEMP}/alibaba-oidc-token"

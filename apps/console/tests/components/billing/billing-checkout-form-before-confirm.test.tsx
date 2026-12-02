@@ -15,20 +15,25 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { StripePaymentElementOptions } from "@stripe/stripe-js";
 import type React from "react";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const confirmCardPayment = vi.fn();
+const confirmPayment = vi.fn();
+const elementsSubmit = vi.fn();
+const elementOptions = vi.hoisted(() => ({ last: null as StripePaymentElementOptions | null }));
 
+// The Payment Element reports `ready` once mounted, as Stripe's does; the form waits for it.
 vi.mock("@stripe/react-stripe-js", () => ({
-	CardNumberElement: () => null,
-	CardExpiryElement: () => null,
-	CardCvcElement: () => null,
-	useStripe: () => ({ confirmCardPayment }),
-	useElements: () => ({ getElement: () => ({}) }),
+	PaymentElement: ({ options, onReady }: { options: StripePaymentElementOptions; onReady?: () => void }) => {
+		elementOptions.last = options;
+		useEffect(() => onReady?.(), [onReady]);
+		return <div data-testid="payment-element" />;
+	},
+	useStripe: () => ({ confirmPayment }),
+	useElements: () => ({ submit: elementsSubmit }),
 }));
-vi.mock("@/components/billing/stripe-elements", () => ({ cardElementStyle: () => ({}) }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
 // The real picker is a popover; a native select reports the same value through the same onChange.
 vi.mock("@repo/ui/country-select", () => ({
 	CountrySelect: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
@@ -53,7 +58,7 @@ function renderForm(
 	const user = userEvent.setup();
 	const element: React.ReactElement = (
 		<BillingCheckoutForm
-			clientSecret="pi_secret"
+			quote={null}
 			meta={{ name: "Team" }}
 			currency="eur"
 			submitLabel="Create"
@@ -77,7 +82,8 @@ async function fill(user: ReturnType<typeof userEvent.setup>, line1 = "Hauptstr.
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	confirmCardPayment.mockResolvedValue({ paymentIntent: { status: "succeeded" } });
+	confirmPayment.mockResolvedValue({ paymentIntent: { status: "succeeded" } });
+	elementsSubmit.mockResolvedValue({});
 });
 
 describe("BillingCheckoutForm — the details are saved before the charge", () => {
@@ -87,7 +93,7 @@ describe("BillingCheckoutForm — the details are saved before the charge", () =
 			order.push("save");
 			return null;
 		});
-		confirmCardPayment.mockImplementation(async () => {
+		confirmPayment.mockImplementation(async () => {
 			order.push("charge");
 			return { paymentIntent: { status: "succeeded" } };
 		});
@@ -112,7 +118,7 @@ describe("BillingCheckoutForm — the details are saved before the charge", () =
 		await user.click(screen.getByRole("button", { name: "Create" }));
 
 		expect(await screen.findByText("Use at most 200 characters.")).toBeInTheDocument();
-		expect(confirmCardPayment).not.toHaveBeenCalled();
+		expect(confirmPayment).not.toHaveBeenCalled();
 		expect(onPaid).not.toHaveBeenCalled();
 	});
 
@@ -125,7 +131,7 @@ describe("BillingCheckoutForm — the details are saved before the charge", () =
 		await user.click(screen.getByRole("button", { name: "Create" }));
 
 		expect(await screen.findByText(/you have not been charged/i)).toBeInTheDocument();
-		expect(confirmCardPayment).not.toHaveBeenCalled();
+		expect(confirmPayment).not.toHaveBeenCalled();
 	});
 });
 
@@ -139,6 +145,137 @@ describe("BillingCheckoutForm — the server's caps", () => {
 
 		expect(await screen.findByText("Use at most 200 characters.")).toBeInTheDocument();
 		expect(beforeConfirm).not.toHaveBeenCalled();
-		expect(confirmCardPayment).not.toHaveBeenCalled();
+		expect(confirmPayment).not.toHaveBeenCalled();
+	});
+});
+
+describe("BillingCheckoutForm — the Payment Element, card only", () => {
+	it("draws the Payment Element with no wallets and leaves the name and address to our fields", () => {
+		renderForm(vi.fn(async () => {}));
+		expect(screen.getByTestId("payment-element")).toBeInTheDocument();
+		expect(elementOptions.last?.wallets).toEqual({ applePay: "never", googlePay: "never", link: "never" });
+		expect(elementOptions.last?.fields).toEqual({ billingDetails: { name: "never", address: "never" } });
+	});
+
+	it("confirms inline (3-D Secure in Stripe's modal) with a /checkout/return fallback and the typed details", async () => {
+		const onPaid = vi.fn(async () => {});
+		const user = renderForm(onPaid);
+		await fill(user);
+		await user.click(screen.getByRole("button", { name: "Create" }));
+
+		await vi.waitFor(() => expect(onPaid).toHaveBeenCalledTimes(1));
+		const [args] = confirmPayment.mock.calls[0] ?? [];
+		expect(args.redirect).toBe("if_required");
+		expect(args.confirmParams.return_url).toMatch(/\/checkout\/return\?next=%2F/);
+		expect(args.confirmParams.payment_method_data.billing_details).toEqual({
+			name: "Acme GmbH",
+			address: { line1: "Hauptstr. 1", line2: "", city: "Berlin", state: "", postal_code: "10115", country: "DE" },
+		});
+	});
+
+	it("a declined card is said on the form and nothing is handed on", async () => {
+		confirmPayment.mockResolvedValue({ error: { message: "Your card was declined." } });
+		const onPaid = vi.fn(async () => {});
+		const user = renderForm(onPaid);
+		await fill(user);
+		await user.click(screen.getByRole("button", { name: "Create" }));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent("Your card was declined.");
+		expect(onPaid).not.toHaveBeenCalled();
+	});
+
+	it("incomplete card fields stop the purchase before anything is saved", async () => {
+		elementsSubmit.mockResolvedValue({ error: { message: "Your card number is incomplete." } });
+		const beforeConfirm = vi.fn(async () => null);
+		const user = renderForm(vi.fn(async () => {}), beforeConfirm);
+		await fill(user);
+		await user.click(screen.getByRole("button", { name: "Create" }));
+
+		expect(await screen.findByText("Your card number is incomplete.")).toBeInTheDocument();
+		expect(beforeConfirm).not.toHaveBeenCalled();
+		expect(confirmPayment).not.toHaveBeenCalled();
+	});
+});
+
+describe("BillingCheckoutForm — the order summary", () => {
+	it("shows the invoice's net, its VAT on its own line, the total and the monthly charge", () => {
+		render(
+			<BillingCheckoutForm
+				quote={{
+					net: { minor: 2900, currency: "eur" },
+					tax: { minor: 580, currency: "eur" },
+					total: { minor: 3480, currency: "eur" },
+					renews: "month",
+				}}
+				meta={{ name: "Pro" }}
+				currency="eur"
+				submitLabel="Create"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		const summary = screen.getByTestId("checkout-order-summary");
+		expect(summary).toHaveTextContent("Subtotal (excl. VAT)");
+		expect(summary).toHaveTextContent("VAT (20%)");
+		expect(screen.getByTestId("checkout-total")).toHaveTextContent("34.80");
+		expect(summary).toHaveTextContent(/Then .*34\.80 per month, VAT included/);
+	});
+
+	it("without the invoice's figures, says the VAT is calculated at payment rather than guessing it", () => {
+		renderForm(vi.fn(async () => {}));
+		const summary = screen.getByTestId("checkout-order-summary");
+		expect(summary).toHaveTextContent("Calculated at payment");
+		expect(screen.getByTestId("checkout-total")).toHaveTextContent("+ VAT");
+	});
+
+	// One seat line, not a "N seats" line beside a "1 member $0 Included" row: the owner is one of the
+	// seats the invoice bills, and only viewers are free.
+	it("states a multi-seat plan as ONE seat line, with no free member row", () => {
+		render(
+			<BillingCheckoutForm
+				quote={{
+					net: { minor: 11600, currency: "eur" },
+					tax: { minor: 2320, currency: "eur" },
+					total: { minor: 13920, currency: "eur" },
+					renews: "month",
+				}}
+				meta={{ name: "Pro" }}
+				unitAmount={{ minor: 2900, currency: "eur" }}
+				currency="eur"
+				submitLabel="Upgrade"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		const summary = screen.getByTestId("checkout-order-summary");
+		expect(summary).toHaveTextContent(/4 seats × .*29\.00 per month/);
+		expect(summary).not.toHaveTextContent(/1 member/);
+		expect(summary).not.toHaveTextContent(/Included/);
+		expect(summary).toHaveTextContent("Viewers are free.");
+	});
+
+	it("names a single seat as one seat, and a flat plan as no seats at all", () => {
+		const { unmount } = render(
+			<BillingCheckoutForm
+				quote={null}
+				meta={{ name: "Pro", priceMonthly: { usd: 2900, eur: 2900 } }}
+				currency="eur"
+				submitLabel="Upgrade"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		expect(screen.getByTestId("checkout-order-summary")).toHaveTextContent(/1 seat × .*29\.00 per month/);
+		unmount();
+		render(
+			<BillingCheckoutForm
+				quote={null}
+				meta={{ name: "AI Plus", priceMonthly: { usd: 2000, eur: 2000 } }}
+				currency="eur"
+				perSeat={false}
+				submitLabel="Subscribe"
+				onPaid={vi.fn(async () => {})}
+			/>,
+		);
+		const flat = screen.getByTestId("checkout-order-summary");
+		expect(flat).not.toHaveTextContent(/seat/);
+		expect(flat).toHaveTextContent("per month");
 	});
 });

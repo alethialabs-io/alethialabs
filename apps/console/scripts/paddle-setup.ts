@@ -5,7 +5,7 @@
 // the console sells through. Modelled on stripe-setup.ts.
 //
 //   pnpm creds paddle-sandbox -- pnpm -C apps/console run paddle:setup -- --plan
-//   pnpm creds paddle-sandbox -- pnpm -C apps/console run paddle:setup -- --apply [--webhook-url=<url>]
+//   pnpm creds paddle-sandbox -- pnpm -C apps/console run paddle:setup -- --apply [--webhook-url=<url> [--simulation-traffic]]
 //   pnpm creds paddle-live -- pnpm -C apps/console run paddle:setup -- --live --plan
 //   pnpm creds paddle-live -- pnpm -C apps/console run paddle:setup -- --live --apply \
 //     --webhook-url=https://alethialabs.io/api/webhooks/paddle --client-token
@@ -26,7 +26,10 @@
 //     is archived. The unit price is never PATCHed, so existing subscriptions keep their price. An
 //     active price carrying an `alethia_key` the catalog no longer has is reported as a note.
 //   • With `--webhook-url`: one `url` notification destination at that URL subscribed to exactly
-//     PADDLE_WEBHOOK_EVENTS.
+//     PADDLE_WEBHOOK_EVENTS. Its `traffic_source` is left at Paddle's default (`platform`: real events
+//     only) and not managed, unless `--simulation-traffic` is given: then it is set to `all`, so the
+//     dashboard's webhook simulator can also deliver to it. SANDBOX ONLY — refused with a live key, so
+//     a live destination never accepts simulated events.
 //   • With `--client-token`: one active client-side token named CLIENT_TOKEN_NAME, for Paddle.js.
 //
 // The env lines it prints are named by lib/billing/paddle/env-names.ts, the same definition the
@@ -195,8 +198,8 @@ function amountsLabel(usd: number, eur: number | null): string {
 	return eur === null ? formatPriceLabel(usd, "usd") : `${formatPriceLabel(usd, "usd")} / ${formatPriceLabel(eur, "eur")}`;
 }
 
-const PRO_USD = planUnitAmountCents("team");
-const PRO_EUR = planUnitAmountCents("team", "eur");
+const PRO_USD = planUnitAmountCents("pro");
+const PRO_EUR = planUnitAmountCents("pro", "eur");
 const AI_PLUS_USD = aiPlanUnitAmountCents("ai_plus");
 const AI_PLUS_EUR = aiPlanUnitAmountCents("ai_plus", "eur");
 const AI_MAX_USD = aiPlanUnitAmountCents("ai_max");
@@ -205,7 +208,7 @@ const AI_MAX_EUR = aiPlanUnitAmountCents("ai_max", "eur");
 export const DESIRED_PRICES: DesiredPrice[] = [
 	{
 		key: "alethia_pro_monthly",
-		slot: "team",
+		slot: "pro",
 		productTag: "pro",
 		name: "Alethia Pro (per seat, monthly)",
 		description: `Alethia Pro, ${amountsLabel(PRO_USD, PRO_EUR)} per seat per month`,
@@ -281,7 +284,16 @@ export const notificationSettingSchema = z.object({
 	destination: z.string(),
 	active: z.boolean(),
 	subscribed_events: z.array(z.object({ name: z.string() })),
+	/** Which events Paddle delivers: real ones (`platform`, its default), simulated ones, or `all`. */
+	// A string, not an enum: a value Paddle adds later must not make the whole read fail.
+	traffic_source: z.string().optional(),
 });
+
+/** A destination's `traffic_source`, as Paddle names it. */
+export type PaddleTrafficSource = "platform" | "simulation" | "all";
+
+/** The traffic source `--simulation-traffic` sets: real events AND the dashboard simulator's. */
+export const SIMULATION_TRAFFIC_SOURCE: PaddleTrafficSource = "all";
 
 /** A newly created destination: the only response this tool reads the endpoint secret from. */
 export const createdNotificationSettingSchema = notificationSettingSchema.extend({
@@ -350,12 +362,16 @@ export interface NotificationCreateBody {
 	destination: string;
 	subscribed_events: string[];
 	include_sensitive_fields: false;
+	/** Sent only with `--simulation-traffic`; absent, Paddle's default (`platform`) applies. */
+	traffic_source?: PaddleTrafficSource;
 }
 
 /** The body of PATCH /notification-settings/{id}. */
 export interface NotificationUpdateBody {
 	subscribed_events: string[];
 	active: true;
+	/** Sent only with `--simulation-traffic`. */
+	traffic_source?: PaddleTrafficSource;
 }
 
 /** The body of POST /client-tokens. */
@@ -552,6 +568,11 @@ export interface Observed {
 	manageClientToken: boolean;
 	/** Active client-side tokens named CLIENT_TOKEN_NAME, when managed. */
 	clientTokens: PaddleClientToken[];
+	/**
+	 * Whether the destination must also accept simulated events (`--simulation-traffic`, sandbox only).
+	 * Absent or false, `traffic_source` is not managed at all.
+	 */
+	simulationTraffic?: boolean;
 }
 
 /** Reads the current state of everything in the desired state. Makes no change. */
@@ -559,6 +580,7 @@ export async function readState(
 	client: PaddleClient,
 	webhookUrl: string | undefined,
 	manageClientToken = false,
+	simulationTraffic = false,
 ): Promise<Observed> {
 	const products = new Map<string, PaddleProduct[]>();
 	for (const p of await client.listProducts()) {
@@ -578,7 +600,7 @@ export async function readState(
 	const clientTokens = manageClientToken
 		? (await client.listClientTokens()).filter((t) => t.status === "active" && t.name === CLIENT_TOKEN_NAME)
 		: [];
-	return { products, prices, notifications, webhookUrl, manageClientToken, clientTokens };
+	return { products, prices, notifications, webhookUrl, manageClientToken, clientTokens, simulationTraffic };
 }
 
 // ── The plan ──────────────────────────────────────────────────────────────────────────────────
@@ -762,7 +784,7 @@ export function computePlan(obs: Observed): Plan {
 			plan.actions.push({
 				kind: "notification.create",
 				url,
-				summary: `+ notification destination ${url} (${PADDLE_WEBHOOK_EVENTS.length} events); its secret key goes to a 0600 file`,
+				summary: `+ notification destination ${url} (${PADDLE_WEBHOOK_EVENTS.length} events${obs.simulationTraffic ? `, traffic_source ${SIMULATION_TRAFFIC_SOURCE}` : ""}); its secret key goes to a 0600 file`,
 			});
 		} else if (obs.notifications.length === 1) {
 			const have = new Set(n.subscribed_events.map((e) => e.name));
@@ -773,6 +795,10 @@ export function computePlan(obs: Observed): Plan {
 			if (added.length) changes.push(`+${added.join(" +")}`);
 			if (removed.length) changes.push(`-${removed.join(" -")}`);
 			if (!n.active) changes.push("active false → true");
+			const traffic = n.traffic_source ?? "platform";
+			if (obs.simulationTraffic && traffic !== SIMULATION_TRAFFIC_SOURCE) {
+				changes.push(`traffic_source ${traffic} → ${SIMULATION_TRAFFIC_SOURCE}`);
+			}
 			if (changes.length) {
 				plan.actions.push({ kind: "notification.update", id: n.id, summary: `~ notification destination ${n.id}: ${changes.join("; ")}` });
 			} else {
@@ -906,9 +932,10 @@ export async function applyPlan(client: PaddleClient, obs: Observed, plan: Plan,
 		}
 	}
 
+	const traffic = obs.simulationTraffic ? { traffic_source: SIMULATION_TRAFFIC_SOURCE } : {};
 	for (const a of plan.actions) {
 		if (a.kind === "notification.update") {
-			await client.updateNotificationSetting(a.id, { subscribed_events: [...PADDLE_WEBHOOK_EVENTS], active: true });
+			await client.updateNotificationSetting(a.id, { subscribed_events: [...PADDLE_WEBHOOK_EVENTS], active: true, ...traffic });
 			ctx.log(`  ~ notification destination ${a.id}`);
 		} else if (a.kind === "notification.create") {
 			const n = await client.createNotificationSetting({
@@ -917,6 +944,7 @@ export async function applyPlan(client: PaddleClient, obs: Observed, plan: Plan,
 				destination: a.url,
 				subscribed_events: [...PADDLE_WEBHOOK_EVENTS],
 				include_sensitive_fields: false,
+				...traffic,
 			});
 			result.endpointSecretPath = writeEndpointSecret(ctx.secretDir, ctx.environment, n.id, n.endpoint_secret_key);
 			ctx.log(`  + notification destination ${n.id} → ${a.url}`);
@@ -963,23 +991,42 @@ export interface SetupArgs {
 	webhookUrl: string | undefined;
 	/** Keep one active client-side token named CLIENT_TOKEN_NAME. */
 	clientToken: boolean;
+	/** Let the destination also accept the simulator's events (sandbox only; needs --webhook-url). */
+	simulationTraffic: boolean;
 }
 
-/** Parses the flags; throws on an unknown flag, on neither/both of --plan and --apply, or a non-https URL. */
+/**
+ * Parses the flags; throws on an unknown flag, on neither/both of --plan and --apply, on a non-https URL,
+ * and on --simulation-traffic without --webhook-url or with --live.
+ */
 export function parseSetupArgs(argv: string[]): SetupArgs {
-	const args: SetupArgs = { plan: false, apply: false, live: false, webhookUrl: undefined, clientToken: false };
+	const args: SetupArgs = {
+		plan: false,
+		apply: false,
+		live: false,
+		webhookUrl: undefined,
+		clientToken: false,
+		simulationTraffic: false,
+	};
 	for (const a of argv) {
 		if (a === "--") continue;
 		else if (a === "--plan") args.plan = true;
 		else if (a === "--apply") args.apply = true;
 		else if (a === "--live") args.live = true;
 		else if (a === "--client-token") args.clientToken = true;
+		else if (a === "--simulation-traffic") args.simulationTraffic = true;
 		else if (a.startsWith("--webhook-url=")) args.webhookUrl = a.slice("--webhook-url=".length);
 		else throw new Error(`Unknown argument: ${a}`);
 	}
 	if (args.plan === args.apply) throw new Error("Give exactly one of --plan or --apply.");
 	if (args.webhookUrl !== undefined && !/^https:\/\/\S+$/.test(args.webhookUrl)) {
 		throw new Error("--webhook-url must be an https:// URL.");
+	}
+	if (args.simulationTraffic && args.webhookUrl === undefined) {
+		throw new Error("--simulation-traffic sets the destination's traffic source, so it needs --webhook-url.");
+	}
+	if (args.simulationTraffic && args.live) {
+		throw new Error("--simulation-traffic is for a sandbox destination; a live destination accepts real events only.");
 	}
 	return args;
 }
@@ -1014,7 +1061,7 @@ export async function runSetup(
 	if (!args.clientToken) log("  (no --client-token: the Paddle.js client-side token is not planned)");
 	const client = makeClient(key.key, key.environment);
 
-	const obs = await readState(client, args.webhookUrl, args.clientToken);
+	const obs = await readState(client, args.webhookUrl, args.clientToken, args.simulationTraffic);
 	const plan = computePlan(obs);
 	for (const line of formatPlan(plan)) log(line);
 	if (plan.errors.length) return 1;
@@ -1029,7 +1076,7 @@ export async function runSetup(
 	log(`Applying ${plan.actions.length} change(s) to Paddle ${key.environment}…`);
 	const result = await applyPlan(client, obs, plan, { environment: key.environment, secretDir, log });
 
-	const after = await readState(client, args.webhookUrl, args.clientToken);
+	const after = await readState(client, args.webhookUrl, args.clientToken, args.simulationTraffic);
 	const again = computePlan(after);
 	if (again.actions.length || again.errors.length) {
 		log("✗ The account did not converge; a second plan still has changes:");

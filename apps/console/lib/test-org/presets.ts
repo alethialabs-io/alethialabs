@@ -85,7 +85,7 @@ export function phantomUsageFor(
 }
 
 /**
- * The purchased seat count a switch writes. Only Pro (`team`) is per-seat; the other plans carry no
+ * The purchased seat count a switch writes. Only Pro (`pro`) is per-seat; the other plans carry no
  * seat count, exactly as a real Hobby or Enterprise row does. On Pro: `fresh` buys five seats of
  * headroom, `near` buys about 10% over what the members hold (a seat or two to spare), and
  * `over` buys one fewer than the members hold. One billable member cannot be over: a subscription
@@ -96,7 +96,7 @@ export function presetSeats(
 	plan: BillingPlan,
 	billableMembers: number,
 ): number | null {
-	if (plan !== "team") return null;
+	if (plan !== "pro") return null;
 	const members = Math.max(1, billableMembers);
 	if (preset === "fresh") return members + 5;
 	if (preset === "near") return Math.max(members, Math.ceil(members / 0.9));

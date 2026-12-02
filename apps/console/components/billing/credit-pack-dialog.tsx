@@ -8,12 +8,21 @@
 // plan is always the better first dollar (mirrors the server guard on
 // createCreditPackIntent). Pick a pack → raise a one-time invoice (createCreditPackIntent
 // → the ad-hoc-invoice path) → confirm inline through the SHARED embedded <PaymentForm>
-// (mode="payment") → refresh the purchased balance. Owner-gated server-side. Gated behind
+// (mode="payment": the Payment Element, card only, under our own order summary — the finalised
+// invoice's net, VAT and total) → refresh the purchased balance. Owner-gated server-side. Gated behind
 // the same `paidTiersEnabled` switch as the tier chooser: until the deployment mints its
 // Stripe AI prices the packs render disabled ("Coming soon").
+//
+// A CONSUMER is asked first (lib/billing/immediate-start.ts): picking a pack opens a step with the
+// unticked immediate-start box, and the invoice is raised only once it is ticked — the intent action
+// refuses a consumer without it. The org's declared capacity is read when the dialog opens
+// (`getDeclaredPayer`); the order button then reads "Order with an obligation to pay".
 
-import { formatMoney } from "@repo/format";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { formatMoney, money } from "@repo/format";
 import { useEffect, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -22,10 +31,20 @@ import {
 	getAiUsageSummary,
 } from "@/app/server/actions/billing";
 import { startCheckout } from "@/app/server/actions/checkout";
+import { getDeclaredPayer } from "@/app/server/actions/legal";
+import { CheckoutOrderSummary, SummaryProductRow } from "@/components/billing/checkout-order-summary";
+import {
+	type ImmediateStartAsk,
+	ImmediateStartConsentField,
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
 import { PaymentForm } from "@/components/billing/payment-form";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import { track } from "@/lib/analytics/track";
 import { AI_CREDIT_PACKS, type CreditPack } from "@/lib/billing/ai-credits";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
+import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import {
 	billingIntentErrorMessage,
 	CHECKOUT_CLOSED_MESSAGE,
@@ -89,7 +108,14 @@ export function CreditPackDialog({
 	const [summary, setSummary] = useState<AiUsageSummary | null>(null);
 	const [pack, setPack] = useState<CreditPack | null>(null);
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The pack invoice's net, VAT and total, for the summary above the card.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	// A consumer's immediate-start ask, from the org's declared capacity; null for an organization.
+	// `undefined` until the declaration has been read.
+	const [ask, setAsk] = useState<ImmediateStartAsk | null | undefined>(undefined);
+	// The consumer chose a pack and is on the consent step: no invoice exists yet.
+	const [awaitingConsent, setAwaitingConsent] = useState(false);
 
 	useEffect(() => {
 		if (!open) return;
@@ -98,6 +124,13 @@ export function CreditPackDialog({
 			.then((s) => alive && setSummary(s))
 			.catch(() => {
 				/* best-effort — the list just shows skeletons */
+			});
+		getDeclaredPayer()
+			.then((p) => alive && setAsk(immediateStartAskFor(p.capacity, p.billingCountry, "oneTime")))
+			.catch(() => {
+				// Unknown: no box is shown, and the intent action — which reads the declaration itself —
+				// refuses a consumer without the consent. A refusal, never a consumer order without it.
+				if (alive) setAsk(null);
 			});
 		return () => {
 			alive = false;
@@ -108,7 +141,9 @@ export function CreditPackDialog({
 	function reset() {
 		setPack(null);
 		setClientSecret(null);
+		setQuote(null);
 		setError(null);
+		setAwaitingConsent(false);
 	}
 
 	function handleOpenChange(next: boolean) {
@@ -116,12 +151,26 @@ export function CreditPackDialog({
 		onOpenChange(next);
 	}
 
-	/** Raise the one-time invoice for the chosen pack and reveal the embedded payment form. */
-	async function choose(next: CreditPack) {
+	/**
+	 * A pack was picked: a consumer goes to the consent step first; anyone else straight on to the
+	 * invoice and the embedded payment form.
+	 */
+	function choose(next: CreditPack) {
 		setPack(next);
 		setClientSecret(null);
+		setQuote(null);
 		setError(null);
 		track("upgrade_started", { plan: `credits_${next.id}`, context: "credit_pack_dialog" });
+		if (ask) {
+			setAwaitingConsent(true);
+			return;
+		}
+		void purchase(next, null);
+	}
+
+	/** Raise the one-time invoice for `next` — carrying a consumer's consent — and reveal the payment form. */
+	async function purchase(next: CreditPack, immediateStart: ImmediateStartConsent | null) {
+		setAwaitingConsent(false);
 		try {
 			// `startCheckout` routes by provider: Paddle opens its overlay on a server-created one-time
 			// transaction (O6); Stripe answers "stripe" and the invoice + card form continue as before.
@@ -138,7 +187,11 @@ export function CreditPackDialog({
 				});
 				return;
 			}
-			const intent = await createCreditPackIntent(next.id);
+			const intent = await createCreditPackIntent(
+				next.id,
+				immediateStart ? { immediateStart } : undefined,
+			);
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 		} catch (e) {
 			setError(billingIntentErrorMessage(e));
@@ -169,22 +222,35 @@ export function CreditPackDialog({
 					<DialogTitle>{pack ? "Confirm your purchase" : "Buy AI credits"}</DialogTitle>
 					<DialogDescription>
 						{pack
-							? `${pack.credits.toLocaleString("en-US")} credits for ${usd(pack.amountCents)}. One-time — they stack on your plan and never expire.`
+							? `${pack.credits.toLocaleString("en-US")} credits for ${usd(pack.amountCents)} excl. VAT. One-time — they stack on your plan and never expire.`
 							: freeTier
 								? "Credit packs top up a paid AI plan."
 								: "A one-time purchase. Credits never expire and stack on top of your plan's included usage."}
 					</DialogDescription>
 				</DialogHeader>
 
-				{pack ? (
+				{pack && awaitingConsent && ask ? (
+					<ConsentStep
+						ask={ask}
+						onContinue={(consent) => void purchase(pack, consent)}
+						onBack={() => {
+							setPack(null);
+							setAwaitingConsent(false);
+						}}
+					/>
+				) : pack ? (
 					<PurchaseStep
+						pack={pack}
+						ask={ask ?? null}
 						clientSecret={clientSecret}
+						quote={quote}
 						error={error}
 						onSuccess={() => handleSuccess()}
 						onError={setError}
 						onBack={() => {
 							setPack(null);
 							setClientSecret(null);
+							setQuote(null);
 							setError(null);
 						}}
 					/>
@@ -197,7 +263,7 @@ export function CreditPackDialog({
 					/>
 				) : (
 					<PackList
-						summary={summary}
+						summary={ask === undefined ? null : summary}
 						paidTiersEnabled={paidTiersEnabled}
 						onChoose={choose}
 					/>
@@ -294,22 +360,77 @@ function PackList({
 				</span>
 			</div>
 			<p className="text-ui-xs leading-relaxed text-text-tertiary">
-				Packs are priced above your plan&apos;s included rate — if you hit limits
-				often, upgrading your AI plan is the better deal.
+				Prices exclude VAT. Packs are priced above your plan&apos;s included rate — if
+				you hit limits often, upgrading your AI plan is the better deal.
 			</p>
 		</div>
 	);
 }
 
-/** The confirm step — the shared embedded PaymentForm for the raised invoice. */
+const consentSchema = z.object({ startNow: z.boolean() });
+
+/**
+ * A consumer's step between the pack and its invoice: the unticked immediate-start box, and Continue
+ * disabled until it is ticked. Nothing is raised before it — the intent carries the consent.
+ */
+function ConsentStep({
+	ask,
+	onContinue,
+	onBack,
+}: {
+	ask: ImmediateStartAsk;
+	onContinue: (consent: ImmediateStartConsent) => void;
+	onBack: () => void;
+}) {
+	const form = useForm<z.infer<typeof consentSchema>>({
+		resolver: zodResolver(consentSchema),
+		defaultValues: { startNow: false },
+	});
+	const startNow = useWatch({ control: form.control, name: "startNow" });
+	return (
+		<form
+			className="space-y-3"
+			onSubmit={form.handleSubmit((values) => {
+				if (values.startNow) onContinue(IMMEDIATE_START_CONSENT);
+			})}
+		>
+			<Controller
+				control={form.control}
+				name="startNow"
+				render={({ field }) => (
+					<ImmediateStartConsentField ask={ask} checked={field.value} onCheckedChange={field.onChange} />
+				)}
+			/>
+			<Button type="submit" className="w-full" disabled={!startNow}>
+				Continue to payment
+			</Button>
+			<button
+				type="button"
+				onClick={onBack}
+				className="w-full text-center text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
+			>
+				← Choose a different pack
+			</button>
+		</form>
+	);
+}
+
+/** The confirm step — our order summary and the shared embedded PaymentForm for the raised invoice. */
 function PurchaseStep({
+	pack,
+	ask,
 	clientSecret,
+	quote,
 	error,
 	onSuccess,
 	onError,
 	onBack,
 }: {
+	pack: CreditPack;
+	/** A consumer's ask: the order button then carries the payment-obligation label. */
+	ask: ImmediateStartAsk | null;
 	clientSecret: string | null;
+	quote: CheckoutQuote | null;
 	error: string | null;
 	onSuccess: () => void;
 	onError: (message: string) => void;
@@ -338,7 +459,21 @@ function PurchaseStep({
 	return (
 		<div className="space-y-3">
 			<StripeElementsProvider clientSecret={clientSecret}>
-				<PaymentForm mode="payment" submitLabel="Pay" onSuccess={onSuccess} onError={onError} />
+				<PaymentForm
+					mode="payment"
+					submitLabel={orderLabelFor(ask, quote ? `Pay ${formatMoney(quote.total)}` : "Pay")}
+					onSuccess={onSuccess}
+					onError={onError}
+				>
+					{/* USD: the pack's invoice is raised in USD (createCreditPackIntent). */}
+					<CheckoutOrderSummary quote={quote} fallbackNet={money(pack.amountCents, "usd")}>
+						<SummaryProductRow
+							label={`${pack.credits.toLocaleString("en-US")} AI credits`}
+							detail="One-time · never expire"
+							amount={quote?.net ?? money(pack.amountCents, "usd")}
+						/>
+					</CheckoutOrderSummary>
+				</PaymentForm>
 			</StripeElementsProvider>
 			<button
 				type="button"

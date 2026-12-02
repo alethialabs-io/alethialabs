@@ -184,6 +184,10 @@ vi.mock("@/lib/billing/paid-order", () => ({
 		billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
 	})),
 	recordPaidOrder: vi.fn(async () => "order-1"),
+	// Every order here is an organization's, so the consumer start-now consent (#8434) is never asked for.
+	requireOrderPerformance: vi.fn(() => ({ performanceStart: null, proportionalChargeAcknowledgedAt: null, withdrawalPeriodEndsAt: null })),
+	requireCustomerBillingAddress: vi.fn(async () => ({ billingName: "NewCo", address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" } })),
+	PaidOrderRefusedError: class PaidOrderRefusedError extends Error {},
 	taxIdRefusal: vi.fn(() => ({ ok: true, value: "" })),
 }));
 
@@ -369,7 +373,7 @@ describeIfDb("the create-a-team purchase under the lease — C28, C52 and the ol
 	function purchase(by: string): ReturnType<typeof createNewOrgSubscriptionIntent> {
 		return runWithActor(actor, async () => {
 			fake.state.by = by;
-			return createNewOrgSubscriptionIntent("team", { orgName: "Leased", customerId: CUSTOMER, currency: "eur" });
+			return createNewOrgSubscriptionIntent("pro", { orgName: "Leased", customerId: CUSTOMER, currency: "eur" });
 		});
 	}
 
@@ -533,7 +537,7 @@ describeIfDb("the org-plan purchase under the advisory key AND the org-plan: lea
 	function intent(by: string): ReturnType<typeof createSubscriptionIntent> {
 		return runWithActor(actor, async () => {
 			fake.state.by = by;
-			return createSubscriptionIntent("team", { currency: "eur" });
+			return createSubscriptionIntent("pro", { currency: "eur" });
 		});
 	}
 

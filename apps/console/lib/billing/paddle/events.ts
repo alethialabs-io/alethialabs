@@ -36,6 +36,7 @@ import { money } from "@repo/format";
 import { z } from "zod";
 import type { PaidAiTier, PaidPlan } from "@/lib/billing/config";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
+import { normalizeProviderPlanValue } from "@/lib/billing/legacy-plan-id";
 import type {
 	AdjustmentEvent,
 	NormalizedBillingEvent,
@@ -140,7 +141,8 @@ const adjustmentSchema = z.looseObject({
 const customDataSchema = z.object({
 	organizationId: z.uuid(),
 	kind: z.enum(["plan", "ai_tier", "credit_pack", "usage_charge"]),
-	plan: z.string().optional(),
+	// The pre-#7989 Pro id `team` reads as `pro` (lib/billing/legacy-plan-id.ts).
+	plan: z.string().transform(normalizeProviderPlanValue).optional(),
 	commerceOrderId: z.uuid().optional(),
 	userId: z.uuid().optional(),
 	credits: z.number().int().positive().optional(),
@@ -177,7 +179,7 @@ export type PaddleCatalog = Pick<PaddleConfig, "prices">;
 /** What a price id buys under `catalog`; null for a price we did not create. */
 export function catalogItemForPrice(priceId: string, catalog: PaddleCatalog): CatalogItem | null {
 	const { prices } = catalog;
-	if (priceId === prices.team) return { slot: "plan", plan: "team" };
+	if (priceId === prices.pro) return { slot: "plan", plan: "pro" };
 	if (prices.enterprise && priceId === prices.enterprise) return { slot: "plan", plan: "enterprise" };
 	if (prices.aiPlus && priceId === prices.aiPlus) return { slot: "ai", tier: "ai_plus" };
 	if (prices.aiMax && priceId === prices.aiMax) return { slot: "ai", tier: "ai_max" };
@@ -200,7 +202,7 @@ function deferredBasePrice(customData: unknown): string | null {
 function isDeferredProPrice(price: LinePrice, catalog: PaddleCatalog): boolean {
 	if (catalogItemForPrice(price.id, catalog)) return false;
 	const base = deferredBasePrice(price.custom_data);
-	return base !== null && base === catalog.prices.team;
+	return base !== null && base === catalog.prices.pro;
 }
 
 /**
@@ -210,7 +212,7 @@ function isDeferredProPrice(price: LinePrice, catalog: PaddleCatalog): boolean {
 export function catalogItemForLinePrice(price: LinePrice, catalog: PaddleCatalog): CatalogItem | null {
 	const byId = catalogItemForPrice(price.id, catalog);
 	if (byId) return byId;
-	return isDeferredProPrice(price, catalog) ? { slot: "plan", plan: "team" } : null;
+	return isDeferredProPrice(price, catalog) ? { slot: "plan", plan: "pro" } : null;
 }
 
 /** A recognised line: what it buys, and the deferred-start price id when that is how it was recognised. */
@@ -234,7 +236,7 @@ export function decidingLine<L extends { price?: LinePrice | null }>(
 	}
 	for (const line of lines) {
 		if (line.price && isDeferredProPrice(line.price, catalog)) {
-			return { line, item: { slot: "plan", plan: "team" }, deferredPriceId: line.price.id };
+			return { line, item: { slot: "plan", plan: "pro" }, deferredPriceId: line.price.id };
 		}
 	}
 	return null;

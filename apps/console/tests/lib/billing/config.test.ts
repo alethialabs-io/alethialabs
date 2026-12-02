@@ -61,12 +61,12 @@ describe("price ↔ plan resolution", () => {
 
 	it("priceIdForPlan returns the configured price", async () => {
 		const { priceIdForPlan } = await import("@/lib/billing/config");
-		expect(priceIdForPlan("team")).toBe("price_team");
+		expect(priceIdForPlan("pro")).toBe("price_team");
 	});
 
 	it("planForPriceId is the inverse of priceIdForPlan", async () => {
 		const { planForPriceId } = await import("@/lib/billing/config");
-		expect(planForPriceId("price_team")).toBe("team");
+		expect(planForPriceId("price_team")).toBe("pro");
 		expect(planForPriceId("price_ent")).toBe("enterprise");
 		expect(planForPriceId("price_unknown")).toBeNull();
 	});

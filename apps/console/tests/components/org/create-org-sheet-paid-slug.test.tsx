@@ -87,7 +87,9 @@ vi.mock("next/navigation", () => ({
 }));
 // Stripe and the payer form are other screens' subjects. Each stand-in is one button that does
 // what the real component reports when the customer finishes it.
-vi.mock("@/components/billing/payer-declaration-form", () => ({
+vi.mock("@/components/billing/payer-declaration-form", async () => {
+	const { useEffect } = await import("react");
+	return {
 	PayerDeclarationForm: ({ onDeclare }: { onDeclare: (d: unknown) => void }) => (
 		<button
 			type="button"
@@ -96,7 +98,18 @@ vi.mock("@/components/billing/payer-declaration-form", () => ({
 			Declare payer
 		</button>
 	),
-}));
+	// The address step (with a consumer's immediate-start box) between the declaration and the
+	// intent: its stand-in submits a fixed address as soon as it is shown, so these tests keep
+	// walking declaration → intent. Its own fields are pinned in payer-declaration-form.test.tsx.
+	BillingAddressForm: ({ onSubmit }: { onSubmit: (address: unknown, consent: unknown) => void }) => {
+		useEffect(() => {
+			onSubmit({ name: "Acme GmbH", line1: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "DE" }, null);
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- submits once, when shown
+		}, []);
+		return null;
+	},
+	};
+});
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -133,7 +146,7 @@ const TAKEN = "That slug is taken — try another.";
 /** Name → declare → pay, with the slug free at Continue and claimed at the create. */
 async function payWithClaimedSlug(user: ReturnType<typeof userEvent.setup>) {
 	render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
-	await user.type(screen.getByLabelText(/team name/i), "Acme Cloud");
+	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
 	await user.click(cont);
@@ -174,7 +187,7 @@ describe("CreateOrgSheet — a slug claimed during payment", () => {
 		expect(await screen.findByText(/your payment went through/i)).toBeInTheDocument();
 		// ADR 0002 C32: no sheet outcome promises the customer will not be charged again.
 		expect(screen.queryByText(/charged (again|twice)/i)).not.toBeInTheDocument();
-		const field = screen.getByLabelText("Team URL");
+		const field = screen.getByLabelText("Organization URL");
 		expect(field).toHaveValue("acme-cloud");
 		const alert = screen.getByRole("alert");
 		expect(alert).toHaveTextContent(TAKEN);
@@ -189,7 +202,7 @@ describe("CreateOrgSheet — a slug claimed during payment", () => {
 		const user = userEvent.setup();
 		await payWithClaimedSlug(user);
 
-		const field = await screen.findByLabelText("Team URL");
+		const field = await screen.findByLabelText("Organization URL");
 		await user.clear(field);
 		// Typed, trailing dash and all: the field keeps a typed hyphen and trims the one left at the
 		// end when the slug is submitted (#5453 — it used to have to be pasted).
@@ -217,7 +230,7 @@ describe("CreateOrgSheet — a slug claimed during payment", () => {
 		const user = userEvent.setup();
 		await payWithClaimedSlug(user);
 
-		const field = await screen.findByLabelText("Team URL");
+		const field = await screen.findByLabelText("Organization URL");
 		await user.clear(field);
 		await user.type(field, "docs");
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));

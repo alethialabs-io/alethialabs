@@ -831,6 +831,8 @@ export interface ExecutionMetadata {
 	plan_file_sha256?: string;
 	// ANALYZE_REPO jobs: the runner's static repo analysis (packages/core/scanner).
 	repo_digest?: RepoDigest;
+	// ANALYZE_REPO jobs queued by a re-scan on push (GIT-G12, lib/git/rescan/**): what its end came to.
+	rescan?: RescanRecord;
 	// PLAN/DEPLOY jobs: the elench verification gate's result for the plan
 	// (packages/core/verify). On DEPLOY a blocking verdict stops apply.
 	verify_result?: VerifyReport;
@@ -1231,6 +1233,37 @@ export interface RepoFile {
 
 // Deterministic static analysis of a repository (ANALYZE_REPO job). Mirrors the Go
 // `RepoDigest` (packages/core/types/repo_digest.go); fed to the model to infer a Project.
+/**
+ * What a re-scan on push came to (GIT-G12, lib/git/rescan/rescan.ts), recorded on its ANALYZE_REPO job
+ * as `execution_metadata.rescan`. `signature` is the inferred stack's needs as sorted `<kind>:<engine>`
+ * (lib/git/rescan/stack.ts), present once the stack was inferred; the next re-scan of the same source
+ * compares against it.
+ */
+export interface RescanRecord {
+	project_id: string;
+	source_id: string;
+	sha: string;
+	signature?: string[];
+	outcome: RescanOutcomeKind;
+	/** `proposed`: the re-scan render job the change-PR writer queued. */
+	render_job_id?: string;
+	/** `refused`: why the writer refused to start. */
+	reason?: string;
+}
+
+/** What one re-scan's end came to. */
+export type RescanOutcomeKind =
+	| "scan_failed"
+	| "disabled"
+	| "plan_refused"
+	| "baseline"
+	| "unchanged"
+	| "nothing_to_add"
+	| "no_actor"
+	| "not_found"
+	| "proposed"
+	| "refused";
+
 export interface RepoDigest {
 	repo_url: string;
 	ref?: string;
@@ -1859,6 +1892,93 @@ export interface FacturaLine {
 	/** The service period the line covers (YYYY-MM-DD), when it has one. */
 	periodStart: string | null;
 	periodEnd: string | null;
+	/**
+	 * The Н-18 tax group of the line (Наредба Н-18 чл. 27, ал. 1; lib/billing/factura/vat-treatment.ts
+	 * `taxGroupOf`). Present on a registered supplier's Stripe document, absent on every earlier row.
+	 */
+	taxGroup?: FacturaTaxGroup;
+	/** The line's VAT rate in percent, with `taxGroup`. */
+	vatRatePercent?: number;
+	/** The line's VAT in the currency's minor unit, with `taxGroup`. The lines' VAT adds up to `vatMinor`. */
+	vatMinor?: number;
+}
+
+/** A Наредба Н-18 tax group: "А" no VAT charged, "Б" the standard 20% (чл. 27, ал. 1). */
+export type FacturaTaxGroup = "А" | "Б";
+
+/**
+ * The Наредба Н-18 чл. 52о, ал. 1, т. 3-6 data a фактура carries so that it replaces the e-shop's
+ * per-payment document (чл. 52о, ал. 3): the shop, the order, the payment and its QR code
+ * (lib/billing/factura/snapshot.ts). The lines' tax groups (т. 5) are on the lines.
+ */
+export interface FacturaEshopDocument {
+	/** The e-shop's unique number, as the NRA assigned it on registration (Прил. 33). */
+	eshopNumber: string;
+	/** The unique customer order number (т. 3). */
+	orderNumber: string;
+	/** The reference number of the financial transaction (т. 4): the Stripe PaymentIntent id. */
+	transactionReference: string;
+	/** The payment method (т. 5): a stable code and the printed label. */
+	paymentMethod: { type: string; label: string };
+	/** The moment of payment in Sofia: YYYY-MM-DD and HH:MM:SS, as the QR code encodes it. */
+	paidOn: { date: string; time: string };
+	/** The sale's total in EUR, two decimals with a dot, as the QR code encodes it. */
+	totalEur: string;
+	/**
+	 * The discount Stripe applied to the order, net of VAT, in EUR with two decimals: the Прил. 38
+	 * `ord_disc` of this order (packages/nra audit-input.ts `discountEur`). Absent when there was none,
+	 * and on every document issued before it was recorded.
+	 */
+	discountEur?: string;
+	/** The exact text the QR code encodes (Прил. 18а), ASCII. */
+	qrPayload: string;
+}
+
+/**
+ * `factura.vies_evidence`: what VIES said about the recipient's VAT number when a reverse-charge
+ * фактура was issued (lib/billing/factura/issue.ts). The evidence for Art. 21(2): the number, its
+ * state, the verdict and when it was asked.
+ */
+export interface FacturaViesEvidence {
+	/** ISO 3166-1 alpha-2 of the recipient. */
+	country: string;
+	/** The VAT number checked, with its prefix. */
+	vatNumber: string;
+	/**
+	 * VIES's answer; `unavailable` when no answer could be had. A reverse-charge фактура is issued on an
+	 * `unavailable` answer only with `prior` (lib/billing/factura/issue.ts); without one it is held.
+	 */
+	verdict: "valid" | "invalid" | "unavailable";
+	/** When VIES answered (ISO 8601); null when it did not. */
+	checkedAt: string | null;
+	/** VIES's consultation number, when it gave one. */
+	requestIdentifier: string | null;
+	/** The registered name VIES disclosed, when it did. */
+	name: string | null;
+	/** Why no answer could be had, for `unavailable`. */
+	reason: string | null;
+	/**
+	 * For an `unavailable` answer: the EARLIER confirmation that the same number was valid, on which
+	 * the reverse charge was applied (research stripe-direct-open-questions-2026-12.md §11). Absent on
+	 * every other evidence.
+	 */
+	prior?: FacturaViesPrior;
+}
+
+/** An earlier confirmation that a VAT number was VIES-valid (`FacturaViesEvidence.prior`). */
+export interface FacturaViesPrior {
+	/**
+	 * Where it was found: `factura`, an earlier фактура whose own VIES answer was `valid`;
+	 * `stripe_tax_id`, Stripe's verification of the customer's tax id (`verification.status = verified`,
+	 * which Stripe checks against VIES when the id is entered).
+	 */
+	source: "factura" | "stripe_tax_id";
+	/** The earlier фактура's number, or the Stripe tax id (`txi_…`). */
+	reference: string;
+	/** When VIES confirmed it (ISO 8601), when known. */
+	checkedAt: string | null;
+	/** VIES's consultation number of that confirmation, when known. */
+	requestIdentifier: string | null;
 }
 
 /**
@@ -1930,17 +2050,26 @@ export interface FacturaSnapshot {
 	vatRatePercent?: number | null;
 	/** The operator's reference for a manual document (a contract or payout id), printed as such. */
 	reference?: string | null;
+	/**
+	 * The Н-18 чл. 52о data of a Stripe фактура that is the e-shop's per-payment document (чл. 52о,
+	 * ал. 3). Present on a registered supplier's Stripe фактура for a card payment; absent otherwise.
+	 */
+	eshop?: FacturaEshopDocument | null;
+	/** For a Stripe credit note issued by a registered supplier: the Stripe refund it records. */
+	refundReference?: string | null;
 }
 
 /**
  * The VAT treatment of a фактура (lib/billing/factura/vat-treatment.ts):
  *  - `unregistered`: the supplier is not VAT-registered; no VAT, Art. 113(9);
  *  - `domestic`: a supply in Bulgaria by a registered supplier; VAT at the standard rate;
+ *  - `eu_consumer`: a service to a consumer in another member state, under the EU-wide EUR 10,000
+ *    threshold; Bulgarian VAT at the standard rate (the Stripe checkout only);
  *  - `eu_reverse_charge`: a service to a business in another member state; no VAT, Art. 21(2), the
  *    recipient accounts for it (reverse charge);
  *  - `outside_scope`: a service to a business outside the EU; no VAT, Art. 21(2).
  */
-export type FacturaVatTreatment = "unregistered" | "domestic" | "eu_reverse_charge" | "outside_scope";
+export type FacturaVatTreatment = "unregistered" | "domestic" | "eu_consumer" | "eu_reverse_charge" | "outside_scope";
 
 // ── Paddle Billing (L1) ───────────────────────────────────────────────────────
 
@@ -1954,7 +2083,7 @@ export interface PaddleTransactionCustomData {
 	organizationId: string;
 	/** What is being bought. */
 	kind: "plan" | "ai_tier" | "credit_pack" | "usage_charge";
-	/** The plan (`team`, …) or AI tier (`ai_plus`, …) ordered; absent for packs and charges. */
+	/** The plan (`pro`, …) or AI tier (`ai_plus`, …) ordered; absent for packs and charges. */
 	plan?: string;
 	/** The `commerce_order` row the checkout was opened for, when there is one (uuid). */
 	commerceOrderId?: string;
@@ -1966,8 +2095,8 @@ export interface PaddleTransactionCustomData {
 
 // ── Gifted plan time (#7984) ──────────────────────────────────────────────────
 
-/** The plan a gift or pass carries: Pro only (the `team` id). Mirrors `GIFT_PLANS` (plan-gifts.ts). */
-export type PlanCreditPlan = "team";
+/** The plan a gift or pass carries: Pro only (`pro`). Mirrors `GIFT_PLANS` (plan-gifts.ts). */
+export type PlanCreditPlan = "pro";
 
 /** How a credit was applied. Mirrors `PLAN_CREDIT_MODES` (lib/db/schema/plan-gifts.ts). */
 export type PlanCreditApplied = "granted" | "extended" | "renewal_deferred";
@@ -2069,7 +2198,7 @@ export interface EnterpriseBillingDetails {
  */
 export interface EnterprisePreviousPlan {
 	hadRow: boolean;
-	plan: "community" | "team" | "enterprise";
+	plan: "community" | "pro" | "enterprise";
 	status: "none" | "trialing" | "active" | "past_due" | "canceled";
 	seats: number | null;
 	currentPeriodEnd: string | null;

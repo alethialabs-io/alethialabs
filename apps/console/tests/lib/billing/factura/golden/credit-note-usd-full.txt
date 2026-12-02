@@ -23,7 +23,7 @@ Hauptstraße 1
 Данъчна основа в EUR / Taxable amount in EUR: -€50.60
 ДДС в EUR / VAT in EUR: €0.00
 Курс / Rate: 1 USD = 0.92000000 EUR (ECB, 14.01.2027)
-Основание за издаване / Reason for issue: Пълно възстановяване на плащането / Full refund of the payment
+Основание за издаване / Reason for issue: Разваляне на доставката (чл. 115, ал. 1 и 3 ЗДДС) — пълно възстановяване на плащането / Cancellation of the supply (Art. 115(1) and (3) Bulgarian VAT Act) — full refund of the payment
 Основание за неначисляване на ДДС / Ground for not charging VAT: чл. 113, ал. 9 ЗДДС
 Възстановено чрез Stripe / Refunded via Stripe
 Референция / Reference: OQDLWV3B-0031

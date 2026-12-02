@@ -7,8 +7,11 @@ import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
-import { cliSsoProviderResponse } from "@/lib/validations/cli-contract";
+import { deleteSsoProviderAs, updateSsoProviderAs } from "@/lib/sso/provider-writes";
+import { cliOkResponse, cliSsoProviderResponse } from "@/lib/validations/cli-contract";
+import { updateSsoProviderBody } from "@/lib/validations/cli-request-bodies";
 import { toSsoWire } from "../route";
+import { editOf, ssoRefusalResponse, storedToWire } from "../sso-write";
 
 /** Reads a single SSO identity provider by id, scoped to the active org. Gated on
  * `view` of `org`. 404 when the provider doesn't exist in the org. */
@@ -33,6 +36,64 @@ export async function GET(
 			return NextResponse.json({ error: "SSO provider not found" }, { status: 404 });
 		}
 		return cliJson(cliSsoProviderResponse, { sso_provider: toSsoWire(row) });
+	} catch (err: unknown) {
+		const message = err instanceof Error ? err.message : "Internal Server Error";
+		return NextResponse.json({ error: message }, { status: 500 });
+	}
+}
+
+/**
+ * Changes an identity provider of the active org, through the write path the console's provider
+ * sheet uses (`updateSsoProviderAs`): behind this route's PDP check, an active owner or admin, the
+ * `sso` entitlement, and the configuration's rules on the merged result. An omitted field keeps its
+ * stored value, a secret included. A changed domain is unverified again; a change to who the
+ * provider's identities are is refused (409) while any account signs in through it. A provider of
+ * another org is 404.
+ */
+export async function PATCH(
+	req: Request,
+	{ params }: { params: Promise<{ id: string }> },
+) {
+	const auth = await authorizeCli(req, "manage_members", { type: "member" });
+	if ("error" in auth) return auth.error;
+	const { actor } = auth;
+	const { id } = await params;
+
+	const parsed = updateSsoProviderBody.safeParse(await req.json().catch(() => null));
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		const message = issue ? `${issue.path.join(".") || "body"}: ${issue.message}` : "Invalid request body";
+		return NextResponse.json({ error: message }, { status: 400 });
+	}
+
+	try {
+		const outcome = await updateSsoProviderAs(actor, id, editOf(parsed.data));
+		if (!outcome.ok) return ssoRefusalResponse(outcome.refusal);
+		return cliJson(cliSsoProviderResponse, { sso_provider: storedToWire(outcome.value) });
+	} catch (err: unknown) {
+		const message = err instanceof Error ? err.message : "Internal Server Error";
+		return NextResponse.json({ error: message }, { status: 500 });
+	}
+}
+
+/**
+ * Removes an identity provider of the active org, and the sign-in accounts linked through it,
+ * through the write path the console uses (`deleteSsoProviderAs`). People who signed in through it
+ * can no longer do so. A provider of another org is 404.
+ */
+export async function DELETE(
+	req: Request,
+	{ params }: { params: Promise<{ id: string }> },
+) {
+	const auth = await authorizeCli(req, "manage_members", { type: "member" });
+	if ("error" in auth) return auth.error;
+	const { actor } = auth;
+	const { id } = await params;
+
+	try {
+		const outcome = await deleteSsoProviderAs(actor, id);
+		if (!outcome.ok) return ssoRefusalResponse(outcome.refusal);
+		return cliJson(cliOkResponse, { ok: true });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });

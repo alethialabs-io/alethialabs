@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The SSO provider editor Sheet — the second AccordionForm consumer (Protocol → Identity provider
-// → Domain & mapping → Review) with a persistent footer submit. Registration goes through
-// @better-auth/sso's own /api/auth/sso/register endpoint; edits go through the updateSsoProvider
-// server action (which merges into the stored config, so an untouched secret is preserved).
+// → Domain & mapping → Review) with a persistent footer submit. Registration and edits go through
+// the registerSsoProvider / updateSsoProvider server actions — the write path the CLI shares
+// (#8317). An edit merges into the stored config, so an untouched secret is preserved.
 //
 // #6129: both writes go through `useActionMutation` — pending state that disables the submit (the
 // double-submit guard), field errors under their fields, the plugin's refusal shown in the form
@@ -16,14 +16,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { KeyRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
-import { type SsoProviderRow, updateSsoProvider } from "@/app/server/actions/sso";
+import { registerSsoProvider, type SsoProviderRow, updateSsoProvider } from "@/app/server/actions/sso";
 import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved-guard";
 import {
 	AccordionForm,
 	type FormSectionDef,
 } from "@/components/forms/accordion-form";
-import { authActionError } from "@/components/settings/members/auth-action";
 import type { ActionResult } from "@/lib/actions/result";
+import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys } from "@/lib/query/use-sso-query";
 import {
@@ -50,8 +50,6 @@ interface ProviderSheetProps {
 	/** The provider being edited, or null to register a new one. */
 	provider: SsoProviderRow | null;
 	canManage: boolean;
-	/** The ADDRESSED org (the page's bootstrap): a new provider is registered for this org. */
-	orgId: string;
 }
 
 const BLANK: SsoProviderInput = {
@@ -86,50 +84,24 @@ function mappingOf(v: SsoProviderInput): Record<string, string> | undefined {
 	return Object.keys(m).length > 0 ? m : undefined;
 }
 
-/** The plugin's own message in a refused registration's body, when it wrote one. */
-function messageOf(data: unknown): string | undefined {
-	return typeof data === "object" && data !== null && "message" in data && typeof data.message === "string"
-		? data.message
-		: undefined;
-}
-
-/**
- * Registers a provider through @better-auth/sso's own endpoint (it mints the domain-verification
- * token and enforces the Enterprise entitlement via the ee/ guard), answering in the console's
- * `ActionResult` shape so the registration rides `useActionMutation` like the edit does. A 4xx
- * carries the plugin's sentence; a 5xx or a dropped connection is `unexpected`.
- */
-export async function registerSsoProvider(
-	values: SsoProviderInput,
-	orgId: string,
-): Promise<ActionResult<{ registered: true }>> {
-	const base = { providerId: values.providerId, issuer: values.issuer, domain: values.domain, organizationId: orgId };
-	const body =
-		values.type === "oidc"
-			? {
-					...base,
-					oidcConfig: { clientId: values.clientId, clientSecret: values.clientSecret, mapping: mappingOf(values) },
-				}
-			: {
-					...base,
-					samlConfig: { entryPoint: values.entryPoint, cert: values.cert, mapping: mappingOf(values) },
-				};
-	try {
-		const res = await fetch("/api/auth/sso/register", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(body),
-		});
-		if (res.ok) return { ok: true, data: { registered: true } };
-		const data: unknown = await res.json().catch(() => null);
-		return {
-			ok: false,
-			error: authActionError({ status: res.status, message: messageOf(data) ?? "Couldn't register the provider" }),
-		};
-	} catch {
-		// No server answer: the registration may or may not have landed (R6 E-07).
-		return { ok: false, error: { kind: "network", sent: true } };
-	}
+/** The registration the server action takes, from the form's values. */
+function registrationOf(values: SsoProviderInput) {
+	const base = { providerId: values.providerId, issuer: values.issuer, domain: values.domain };
+	const mapping = mappingOf(values);
+	return values.type === "oidc"
+		? {
+				...base,
+				settings: {
+					type: "oidc" as const,
+					clientId: values.clientId ?? "",
+					clientSecret: values.clientSecret ?? "",
+					mapping,
+				},
+			}
+		: {
+				...base,
+				settings: { type: "saml" as const, entryPoint: values.entryPoint ?? "", cert: values.cert ?? "", mapping },
+			};
 }
 
 export function ProviderSheet({
@@ -137,7 +109,6 @@ export function ProviderSheet({
 	onOpenChange,
 	provider,
 	canManage,
-	orgId,
 }: ProviderSheetProps) {
 	const [openSection, setOpenSection] = useState("protocol");
 	// Asked when the sheet is closed with unsaved changes: discard them, or keep editing.
@@ -178,12 +149,10 @@ export function ProviderSheet({
 	// per protocol) are rebuilt on a protocol switch.
 	const type = useWatch({ control: form.control, name: "type" });
 	const errors = form.formState.errors;
-	/** The IdP plugin's refusal of the last save or registration, shown above the footer. */
-	const serverError = errors.root?.server?.message;
 
-	/** The edit (the server action) or the registration (the plugin's endpoint) for these values. */
+	/** The edit or the registration (both server actions over the shared write path) for these values. */
 	function saveProvider(v: SsoProviderInput): Promise<ActionResult<unknown>> {
-		if (!provider) return registerSsoProvider(v, orgId);
+		if (!provider) return registerSsoProvider(registrationOf(v));
 		return updateSsoProvider({
 			id: provider.id,
 			domain: v.domain || undefined,
@@ -443,14 +412,9 @@ export function ProviderSheet({
 							open={openSection}
 							onOpenChange={setOpenSection}
 						/>
-						{serverError && (
-							<p
-								role="alert"
-								className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-ui-sm text-destructive"
-							>
-								{serverError}
-							</p>
-						)}
+						{/* The IdP plugin's refusal of the last save or registration, and a server message about
+						    no field the sheet renders. */}
+						<FormRootError form={form} className="mt-4" />
 					</div>
 					<SheetFooter className="flex-row items-center justify-between border-t border-border/60 p-4">
 						<Button

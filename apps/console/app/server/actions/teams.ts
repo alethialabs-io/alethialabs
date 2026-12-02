@@ -2,8 +2,22 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+// The team reads, and the two roster WRITES (#8316). Adding and removing a team member used to be
+// Better Auth's organization endpoints called from the browser; they now go through
+// `lib/authz/team-membership.ts`, the write path `alethia teams members add|remove` uses too, so the
+// console and the CLI cannot come to disagree about who may change a roster or what a change does.
+
 import { eq, inArray } from "drizzle-orm";
-import { currentActor } from "@/lib/authz/guard";
+import { z } from "zod";
+import { defineAction } from "@/lib/actions/define-action";
+import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
+import { authorize, currentActor } from "@/lib/authz/guard";
+import {
+	addTeamMembership,
+	removeTeamMembership,
+	type TeamRosterRefusal,
+} from "@/lib/authz/team-membership";
+import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { team, teamMember, user } from "@/lib/db/schema";
 
@@ -68,4 +82,71 @@ export async function getTeams(): Promise<TeamRow[]> {
 		const members = byTeam.get(t.id) ?? [];
 		return { id: t.id, name: t.name, memberCount: members.length, members };
 	});
+}
+
+/** The request both roster actions take: which team, and whose place on it (a USER id). */
+const rosterChangeInput = z.object({
+	teamId: z.uuid(),
+	userId: z.uuid(),
+});
+
+/**
+ * Throws a roster refusal as the action contract's error: the caller's role is a `forbidden`, a team
+ * that is not the org's a `not-found`, and a person the change cannot apply to a `conflict` — each
+ * with the shared write path's sentence.
+ */
+function throwRosterRefusal(refusal: TeamRosterRefusal): never {
+	if (refusal.kind === "forbidden") {
+		throw new ForbiddenError("manage_members", { type: "member" }, refusal.message);
+	}
+	if (refusal.kind === "not-found") throw new ActionRefusal("not-found", refusal.message);
+	throw new ActionRefusal("conflict", refusal.message);
+}
+
+/**
+ * Puts an organization member on a team in the active org: the PDP's `member:manage_members` first,
+ * then the checks and the write `addTeamMembership` makes for the CLI too. Adding someone already on
+ * the team succeeds and changes nothing.
+ */
+export async function addTeamMember(
+	raw: z.input<typeof rosterChangeInput>,
+): Promise<ActionResult<{ added: boolean }>> {
+	return defineAction({
+		input: rosterChangeInput,
+		run: async ({ input }) => {
+			const actor = await authorize("manage_members", { type: "member" });
+			const outcome = await addTeamMembership({
+				actorUserId: actor.userId,
+				orgId: actor.orgId,
+				teamId: input.teamId,
+				userId: input.userId,
+			});
+			if (!outcome.ok) throwRosterRefusal(outcome.refusal);
+			return { added: outcome.value.added };
+		},
+	})(raw);
+}
+
+/**
+ * Takes a member off a team in the active org: the PDP's `member:manage_members` first, then the
+ * checks and the write `removeTeamMembership` makes for the CLI too. Their organization membership
+ * and role are untouched.
+ */
+export async function removeTeamMember(
+	raw: z.input<typeof rosterChangeInput>,
+): Promise<ActionResult<{ removed: true }>> {
+	return defineAction({
+		input: rosterChangeInput,
+		run: async ({ input }) => {
+			const actor = await authorize("manage_members", { type: "member" });
+			const outcome = await removeTeamMembership({
+				actorUserId: actor.userId,
+				orgId: actor.orgId,
+				teamId: input.teamId,
+				userId: input.userId,
+			});
+			if (!outcome.ok) throwRosterRefusal(outcome.refusal);
+			return outcome.value;
+		},
+	})(raw);
 }

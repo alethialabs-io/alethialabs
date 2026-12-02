@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The trial's server seams (lib/billing/trial/index.ts, REL-L19 #6907): the offer reads the launch
-// state, a start spends every ceiling or none, and a refusal names the ceiling that was full. The
+// The trial's server seams (lib/billing/trial/index.ts, REL-L19 #6907): the offer is paid checkout's
+// own seller-aware predicate, a start spends every ceiling or none, and a refusal names the ceiling that was full. The
 // store is replaced (its SQL is exercised against Postgres in tests/integration/trial-ceilings.test.ts);
-// the decision and the launch state are real.
+// the decision and the market predicate are real.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ const request = vi.hoisted(() => ({ headers: vi.fn() }));
 vi.mock("next/headers", () => request);
 
 import { ABUSE_LIMITS } from "@/lib/abuse/limits";
-import { TEST_MODE_MARKET_FLAG } from "@/lib/billing/eligibility";
+import { paidSalesOpen, TEST_MODE_MARKET_FLAG } from "@/lib/billing/eligibility";
 import { trialNetworkKey } from "@/lib/billing/trial/ceilings";
 import {
 	personTrialAvailable,
@@ -51,15 +51,59 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("trialSalesOpen", () => {
-	it("is closed while the launch state has no open market — the trial is the paid state", () => {
-		expect(trialSalesOpen({})).toBe(false);
-	});
+type Env = Readonly<Record<string, string | undefined>>;
 
-	it("opens only on a Stripe test-mode console carrying the release gate's waiver", () => {
-		expect(trialSalesOpen({ STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" })).toBe(true);
-		expect(trialSalesOpen({ STRIPE_SECRET_KEY: "sk_live_x", [TEST_MODE_MARKET_FLAG]: "1" })).toBe(false);
-		expect(trialSalesOpen({ STRIPE_SECRET_KEY: "sk_test_x" })).toBe(false);
+/** A complete, coherent Paddle SANDBOX configuration (fake values of the right shapes). */
+const PADDLE_SANDBOX: Env = {
+	PADDLE_ENVIRONMENT: "sandbox",
+	PADDLE_API_KEY: "pdl_sdbx_apikey_example",
+	PADDLE_WEBHOOK_SECRET: "pdl_ntfset_example",
+	NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "test_example",
+	PADDLE_PRICE_TEAM: "pri_example",
+	NEXT_PUBLIC_APP_URL: "https://console.example.test",
+};
+
+/** The same Paddle configuration on a LIVE key. */
+const PADDLE_LIVE: Env = {
+	...PADDLE_SANDBOX,
+	PADDLE_ENVIRONMENT: "live",
+	PADDLE_API_KEY: "pdl_live_apikey_example",
+	NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "live_example",
+};
+
+/** A LIVE direct (Stripe, Alethia-as-seller) sale, fully configured. */
+const STRIPE_DIRECT_LIVE: Env = {
+	STRIPE_SECRET_KEY: "sk_live_example",
+	STRIPE_CARD_CHECKOUT: "1",
+	NRA_ESHOP_NUMBER: "RF0001234",
+	STRIPE_TAX_ENABLED: "true",
+};
+
+// The offer follows paid checkout, per provider and per basis (#8376's seller-aware rule). Every row is
+// asserted against `paidSalesOpen` too, so the trial and the upgrade sheet cannot drift apart.
+const OFFER_CELLS: ReadonlyArray<[string, Env, boolean]> = [
+	["no provider, nothing set", {}, false],
+	["no provider, Stripe test key + the release gate's flag", { STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" }, true],
+	["no provider, live key + the flag", { STRIPE_SECRET_KEY: "sk_live_x", [TEST_MODE_MARKET_FLAG]: "1" }, false],
+	["no provider, test key without the flag", { STRIPE_SECRET_KEY: "sk_test_x" }, false],
+	["no provider, live direct sale configured (needs a Stripe provider)", STRIPE_DIRECT_LIVE, false],
+	["stripe, live key, direct sale not configured", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_live_x" }, false],
+	["stripe, live direct sale configured", { ...STRIPE_DIRECT_LIVE, BILLING_PROVIDER: "stripe" }, true],
+	["stripe, direct sale without Stripe Tax", { ...STRIPE_DIRECT_LIVE, STRIPE_TAX_ENABLED: undefined, BILLING_PROVIDER: "stripe" }, false],
+	["stripe, direct sale without the NRA e-shop number", { ...STRIPE_DIRECT_LIVE, NRA_ESHOP_NUMBER: undefined, BILLING_PROVIDER: "stripe" }, false],
+	["stripe, test key + the flag", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" }, true],
+	["stripe, a Paddle sandbox set (the waiver is Paddle's only)", { ...PADDLE_SANDBOX, BILLING_PROVIDER: "stripe" }, false],
+	["paddle, nothing set", { BILLING_PROVIDER: "paddle" }, false],
+	["paddle sandbox", { ...PADDLE_SANDBOX, BILLING_PROVIDER: "paddle" }, true],
+	["paddle live key", { ...PADDLE_LIVE, BILLING_PROVIDER: "paddle" }, false],
+	["paddle, a Stripe test key + flag (the waiver is Stripe's only)", { BILLING_PROVIDER: "paddle", STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" }, false],
+	["paddle, a live Stripe direct sale set", { ...STRIPE_DIRECT_LIVE, BILLING_PROVIDER: "paddle" }, false],
+];
+
+describe("trialSalesOpen", () => {
+	it.each(OFFER_CELLS)("%s → %s", (_label, env, open) => {
+		expect(trialSalesOpen(env)).toBe(open);
+		expect(trialSalesOpen(env)).toBe(paidSalesOpen(env));
 	});
 });
 

@@ -5,16 +5,17 @@
 // The roster of one team (#6129). Who is ON the team comes from the team's own row in the teams
 // list (`members.teams`, which the page already holds and which a `members` hint refreshes), and
 // who can be ADDED from the org's member list (`members.list`) — both GET reads, so the dialog no
-// longer fetches into local state on open. Adding and removing go to Better Auth's organization
-// endpoints through `useActionMutation`: each is pending while in flight, and every members read
-// is invalidated when it settles, which is what refreshes the row this dialog renders from.
+// longer fetches into local state on open. Adding and removing are the `addTeamMember` /
+// `removeTeamMember` server actions — the write path `alethia teams members add|remove` shares
+// (lib/authz/team-membership.ts, #8316) — through `useActionMutation`: each is pending while in
+// flight, and every members read is invalidated when it settles, which is what refreshes the row
+// this dialog renders from.
 
 import { X } from "lucide-react";
 import { useState } from "react";
-import type { TeamRow } from "@/app/server/actions/teams";
+import { addTeamMember, removeTeamMember, type TeamRow } from "@/app/server/actions/teams";
 import { Combobox } from "@/components/settings/access/combobox";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { viaAuth } from "@/components/settings/members/auth-action";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import {
@@ -25,7 +26,6 @@ import {
 	DialogTitle,
 } from "@repo/ui/dialog";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { authClient } from "@/lib/auth/client";
 import { useMembersQuery } from "@/lib/query/use-activity-query";
 import { orpc } from "@/lib/rpc/client";
 
@@ -62,13 +62,11 @@ export function ManageTeamDialog({
 	const [pendingName, setPendingName] = useState<string>("");
 
 	const add = useActionMutation(
-		({ userId }: { userId: string }) =>
-			viaAuth(() => authClient.organization.addTeamMember({ teamId: team.id, userId })),
+		({ userId }: { userId: string }) => addTeamMember({ teamId: team.id, userId }),
 		{ invalidates: ROSTER_READS, onSuccess: () => setSelected("") },
 	);
 	const remove = useActionMutation(
-		({ userId }: { userId: string }) =>
-			viaAuth(() => authClient.organization.removeTeamMember({ teamId: team.id, userId })),
+		({ userId }: { userId: string }) => removeTeamMember({ teamId: team.id, userId }),
 		{ invalidates: ROSTER_READS, successMessage: "Removed from the team" },
 	);
 	const removingUserId = remove.isPending ? remove.variables?.userId : undefined;

@@ -4,7 +4,8 @@
 // Issues the credit note (кредитно известие, Art. 115 ЗДДС) for a Stripe refund (#7369). A full or a
 // partial refund of a paid invoice reduces the tax base of the фактура issued for it, and the
 // document of that reduction is a credit note in the SAME ten-digit series, naming the фактура it
-// corrects by number and date (Art. 115(3)).
+// corrects by number and date, and stating the ground for issuing it (ЗДДС чл. 115, ал. 4, т. 2:
+// credit-note-snapshot.ts `CREDIT_NOTE_REASON_FULL` / `CREDIT_NOTE_REASON_PARTIAL`).
 //
 // WHAT IS PRINTED, and where each part comes from:
 //  - supplier and recipient: copied from the original фактура's snapshot, never re-read from Stripe,
@@ -12,11 +13,24 @@
 //  - the lines: a full refund negates every line of the фактура; a partial one is a single line for
 //    the refunded amount, naming the фактура it is against;
 //  - the amounts: negative, the refunded amount (Stripe refunds in the charge's currency, which is
-//    the invoice's); VAT 0 with the same no-VAT ground as the фактура;
+//    the invoice's). A refund is GROSS: on a фактура without VAT it is the taxable amount, with the
+//    same no-VAT ground; on a registered supplier's фактура with VAT a full refund negates its base
+//    and VAT exactly and a partial one is split into base and VAT at its rate
+//    (credit-note-snapshot.ts `buildRefundCreditNoteSnapshot`);
+//  - for a фактура that was the e-shop document (Н-18 чл. 52о), the order number it was issued for
+//    and the Stripe refund id, on the row (for the Прил. 38 refunds block) and printed;
 //  - the EUR equivalent of a non-EUR credit note (Art. 114(5)): at the ORIGINAL фактура's recorded
 //    rate, so a full refund nets the EUR amounts to exactly zero. Whether the accountant wants the
 //    rate of the refund date instead is an open question recorded on the PR;
 //  - the chargeable date: the day of the refund in Sofia (the event that changed the tax base).
+//
+// THE CUSTOMER GETS IT BY EMAIL, once: the call that attaches the credit note's PDF (issue.ts
+// `documentFor`, a one-time compare-and-set) sends it, with the PDF, to the Stripe invoice's customer
+// (`emailCreditNote` → lib/email/billing-email.ts `sendCreditNoteEmail`, the receipt's sender pattern).
+// A replay finds the PDF attached and sends nothing; a credit note whose PDF failed at issue time is
+// emailed by whichever later call renders it (a replay, or the sweeper). A send that fails is logged
+// and not retried, as for the late receipt (sweeper.ts): the attach is the claim, so a retry could send
+// twice, and the credit note stays downloadable in Billing.
 //
 // IDEMPOTENT per refund: the row is unique on (Stripe invoice, kind, refund id), so a replay of
 // `charge.refunded`, the later `charge.refund.updated`, and a racing instance all converge on one
@@ -37,7 +51,7 @@ import { log } from "@/lib/observability/log";
 import { storage } from "@/lib/storage";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { isLegalInvoiceNumber } from "./checks";
-import { buildCreditNoteSnapshot } from "./credit-note-snapshot";
+import { buildRefundCreditNoteSnapshot } from "./credit-note-snapshot";
 import { renderFacturaPdf } from "./render-pdf";
 import {
 	dbFacturaStore,
@@ -47,6 +61,7 @@ import {
 	type FacturaStore,
 	type IssuedFactura,
 	issuesFacturi,
+	type OnPdfAttached,
 	sofiaDay,
 } from "./issue";
 
@@ -91,6 +106,28 @@ export interface CreditNoteDeps {
 	pdfStorage: FacturaPdfStorage;
 	render: typeof renderFacturaPdf;
 	now: () => Date;
+	/** Sends the credit note to the customer; run once, by the call that attached its PDF. */
+	deliver: OnPdfAttached;
+}
+
+/**
+ * Emails a Stripe credit note to its customer, with its PDF (see the header). Only a `stripe` credit
+ * note: a manual one (manual.ts) goes to whoever the operator issued it for, by hand. The email module
+ * is imported here, at use, so the webhook's and the sweeper's import graphs do not carry the templates.
+ */
+export async function emailCreditNote(row: Factura, pdf: Uint8Array): Promise<void> {
+	if (row.kind !== "credit_note" || row.source !== "stripe" || !row.stripeInvoiceId) return;
+	const s = row.snapshot;
+	const email = await import("@/lib/email/billing-email");
+	await email.sendCreditNoteEmail({
+		stripeInvoiceId: row.stripeInvoiceId,
+		organizationId: row.organizationId,
+		creditNoteNumber: row.number,
+		invoiceNumber: s.original?.number ?? "",
+		refundedMinor: Math.abs(s.totalMinor),
+		currency: s.currency,
+		pdf,
+	});
 }
 
 /** The Postgres store, through the service role. */
@@ -121,6 +158,7 @@ const defaultDeps: CreditNoteDeps = {
 	pdfStorage: storage,
 	render: renderFacturaPdf,
 	now: () => new Date(),
+	deliver: emailCreditNote,
 };
 
 
@@ -141,8 +179,9 @@ async function issueFor(stripeInvoiceId: string, refund: RefundSource, deps: Cre
 	if (refund.status !== "succeeded") {
 		return fail("refund_not_succeeded", `refund ${refund.id} is ${refund.status ?? "of unknown status"}, not succeeded`);
 	}
+	const documentDeps = { ...deps, onAttached: deps.deliver };
 	const existing = await deps.store.findCreditNote(refund.id);
-	if (existing) return asCreditNote(await documentFor(existing, deps));
+	if (existing) return asCreditNote(await documentFor(existing, documentDeps));
 
 	const original = await deps.store.findIssued(stripeInvoiceId);
 	if (!original) {
@@ -169,6 +208,7 @@ async function issueFor(stripeInvoiceId: string, refund: RefundSource, deps: Cre
 
 	const chargeableDate = sofiaDay(new Date(refund.created * 1000));
 	const issueDate = sofiaDay(deps.now());
+	const orderNumber = original.orderNumber;
 	const row =
 		(await deps.store.issue((number) => ({
 			organizationId: original.organizationId,
@@ -179,12 +219,20 @@ async function issueFor(stripeInvoiceId: string, refund: RefundSource, deps: Cre
 			stripeRefundId: refund.id,
 			issueDate,
 			chargeableDate,
-			snapshot: buildCreditNoteSnapshot(original.snapshot, refund.amount, { number, issueDate, chargeableDate }),
+			...(orderNumber
+				? { orderNumber, transactionReference: refund.id, paymentMethod: original.paymentMethod }
+				: {}),
+			snapshot: buildRefundCreditNoteSnapshot(original.snapshot, refund.amount, {
+				number,
+				issueDate,
+				chargeableDate,
+				refundReference: original.snapshot.eshop ? refund.id : null,
+			}),
 		}))) ?? (await deps.store.findCreditNote(refund.id));
 	if (!row || !isLegalInvoiceNumber(row.number)) {
 		return fail("store_failed", "the issued credit note could not be read back");
 	}
-	return asCreditNote(await documentFor(row, deps));
+	return asCreditNote(await documentFor(row, documentDeps));
 }
 
 /**

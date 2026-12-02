@@ -26,6 +26,12 @@ import {
 } from "@/lib/billing/config";
 import { creditPack } from "@/lib/billing/ai-credits";
 import {
+	cardOnlyInvoicePaymentSettings,
+	cardOnlyPaymentMethodTypes,
+	cardOnlySubscriptionPaymentSettings,
+} from "@/lib/billing/card-checkout";
+import { type CheckoutQuote, quoteFromInvoice } from "@/lib/billing/checkout-quote";
+import {
 	AI_SESSION_WINDOW_MS,
 	type AiTier,
 	type AiPlanContext,
@@ -38,23 +44,40 @@ import { canOrgInvite } from "@/lib/billing/collaboration";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
 import {
+	checkoutCurrencyParams,
+	checkoutTaxParams,
+	creditPackLineTaxParams,
+	invoiceTaxParams,
+	pinnedSaleCurrency,
+	subscriptionTaxParams,
+	trialTaxParams,
+} from "@/lib/billing/stripe-tax";
+import {
 	type PaidConversionContext,
 	assertOrgPaidConversionAllowed,
 	assertPaidConversionAllowed,
 	hasAcceptedCurrentDocuments,
 } from "@/lib/billing/eligibility";
-import { EU_MEMBER_STATES, type PayerCapacity, vatIdGivenOf } from "@repo/legal/commerce";
+import { type PayerCapacity, vatIdGivenOf } from "@repo/legal/commerce";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { countBillableSeats } from "@/lib/billing/seats";
 import type { TaxIdType } from "@/lib/billing/tax-ids";
 import {
 	type OrderBillingAddressInput,
 	type PaidOrderCharge,
+	PaidOrderRefusedError,
 	type PreparedOrder,
 	preparePaidOrder,
 	recordPaidOrder,
+	requireCustomerBillingAddress,
+	requireOrderPerformance,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
+import {
+	type ImmediateStartConsent,
+	type OrderPerformance,
+	orderPerformanceFor,
+} from "@/lib/billing/immediate-start";
 import type { SaleAmount } from "@/lib/billing/turnover";
 import type { PendingOrgSetupBilling } from "@/types/jsonb.types";
 import { formatDate, type Money, money } from "@repo/format";
@@ -67,7 +90,9 @@ import {
 import { currencyFromRequest } from "@/lib/billing/currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
 import { startLocalTrial } from "@/lib/billing/trial/local";
+import { assertDirectCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 import { providerForOrg } from "@/lib/billing/provider/select";
+import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import { hasPlanSubscription, isManualGrantExpired } from "@/lib/billing/plan";
 import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { getOrgInvoice, listOrgInvoices } from "@/lib/billing/invoices";
@@ -361,7 +386,7 @@ function planCheckoutLineItems(
 /** All configured metered price IDs — to recognize an existing metered sub item. */
 function configuredMeterPriceIds(): Set<string> {
 	const ids = new Set<string>();
-	for (const p of ["team", "enterprise"] as const) {
+	for (const p of ["pro", "enterprise"] as const) {
 		const id = meterPriceIdForPlan(p);
 		if (id) ids.add(id);
 	}
@@ -545,31 +570,31 @@ const LIVE_PLAN_REFUSAL = "This organization already has an active subscription 
  * What the resume lookup tells the creator about an unpaid create-a-team checkout whose team already has
  * another live plan (ADR 0002 §5.5 style, C120): it is not payable here, and left unpaid it closes itself.
  */
-const NOT_PAYABLE_BESIDE_LIVE_PLAN = `This team already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at ${SUPPORT_EMAIL} if you meant to buy this plan for another team.`;
+const NOT_PAYABLE_BESIDE_LIVE_PLAN = `This organization already has an active plan, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Contact support at ${SUPPORT_EMAIL} if you meant to buy this plan for another organization.`;
 
 /** The same, when the team's plan is `past_due`: the path that charges once is fixing that plan's card (ADR 0004 D7). */
-const NOT_PAYABLE_BESIDE_UNPAID_PLAN = `This team's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const NOT_PAYABLE_BESIDE_UNPAID_PLAN = `This organization's plan has an unpaid invoice, so this checkout cannot be completed here. Do not pay it: an unpaid checkout closes on its own. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan flows tell the customer when the org's plan is `past_due` (ADR 0004 D7): the row names
  * a Stripe subscription and reads `past_due`, or the live check finds a `past_due` or `unpaid` one. The
  * path that charges once is fixing the card on that plan, so the copy names it.
  */
-const UNPAID_PLAN_REFUSAL = `This team's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
+const UNPAID_PLAN_REFUSAL = `This organization's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan flows tell the customer when the org's row is a live, unexpired off-Stripe grant
  * (ADR 0004 D5, D8): no Stripe subscription stands behind it, so it names neither an invoice nor a card.
  */
-const CONTRACT_PLAN_REFUSAL = `This team's plan is managed under a contract, so a plan cannot be bought here. Contact support at ${SUPPORT_EMAIL}.`;
+const CONTRACT_PLAN_REFUSAL = `This organization's plan is managed under a contract, so a plan cannot be bought here. Contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan purchase tells the customer when its live check finds a `paused` subscription on the
- * org's customer (ADR 0004 D2 (c)). It says "a subscription on this team's billing account", not "this
- * team's plan", because the check counts every non-AI subscription on the customer (a legacy shared one
+ * org's customer (ADR 0004 D2 (c)). It says "a subscription on this organization's billing account", not
+ * "this organization's plan", because the check counts every non-AI subscription on the customer (a legacy shared one
  * included).
  */
-const PAUSED_PLAN_REFUSAL = `A subscription on this team's billing account is paused, so a second plan was not started. Contact support at ${SUPPORT_EMAIL}.`;
+const PAUSED_PLAN_REFUSAL = `A subscription on this organization's billing account is paused, so a second plan was not started. Contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * What the org-plan purchase tells the customer when its live check (`liveOrgPlanCheck`) met more
@@ -649,14 +674,14 @@ const PURCHASE_STOPPED =
 	"This purchase took too long and was stopped, or another one on this account took over, so nothing new was started. Wait a moment and try again.";
 
 /** Where the open-setup guard sends the setup's creator (ADR 0002 §5.5). */
-const OPEN_SETUP_CREATOR_NEXT = `Open Create a team to see where it stands, or contact support at ${SUPPORT_EMAIL}.`;
+const OPEN_SETUP_CREATOR_NEXT = `Open Create an organization to see where it stands, or contact support at ${SUPPORT_EMAIL}.`;
 
 /**
  * The open-setup guard's refusal, to the setup's creator (ADR 0002 §5.5). When an open payment hold
  * names the setup's subscription, that hold's clause replaces the first sentence (`holdClause`).
  */
 const OPEN_SETUP_CREATOR_FIRST =
-	"Your paid setup for this team has not finished, so a plan cannot be started here yet.";
+	"Your paid setup for this organization has not finished, so a plan cannot be started here yet.";
 const OPEN_SETUP_CREATOR = `${OPEN_SETUP_CREATOR_FIRST} ${OPEN_SETUP_CREATOR_NEXT}`;
 
 /**
@@ -665,12 +690,12 @@ const OPEN_SETUP_CREATOR = `${OPEN_SETUP_CREATOR_FIRST} ${OPEN_SETUP_CREATOR_NEX
  * creator's to complete, and this member can do nothing with that word but misread it as an action.
  */
 function openSetupOtherMember(creator: string): string {
-	return `${creator} started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at ${SUPPORT_EMAIL}.`;
+	return `${creator} started paying for this organization's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at ${SUPPORT_EMAIL}.`;
 }
 
 /** The open-setup guard's refusal when its Stripe read failed — it fails closed (ADR 0002 §5.7). */
 const OPEN_SETUP_UNCHECKED =
-	"We could not check this team's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
+	"We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
 
 /**
  * THE OPEN-SETUP GUARD (ADR 0002 §5.7, #5714). An org is created before its paid create-a-team
@@ -682,7 +707,7 @@ const OPEN_SETUP_UNCHECKED =
  * It reads every OPEN setup naming the org (service role: the buyer may be a co-owner, whom RLS shows
  * nothing of the creator's row) and runs the setup closer on each first, so an ended X, or one already
  * linked in Stripe, never blocks the org. A setup still open after that refuses — the creator is sent to
- * Create a team or support, anyone else is told who started it. Only the creator's display name, from
+ * Create an organization or support, anyone else is told who started it. Only the creator's display name, from
  * the org's own member list, leaves the creator's row. A closer that THROWS refuses the purchase with
  * the try-again clause: a failed read never passes it (fail closed).
  *
@@ -748,7 +773,7 @@ async function creatorRefusal(subscriptionId: string): Promise<string> {
 }
 
 /**
- * The setup creator's name as the org's member list shows it, or "Another member of this team" when
+ * The setup creator's name as the org's member list shows it, or "Another member of this organization" when
  * the creator is no longer a member of the org.
  */
 async function setupCreatorName(orgId: string, userId: string): Promise<string> {
@@ -758,7 +783,7 @@ async function setupCreatorName(orgId: string, userId: string): Promise<string> 
 		.innerJoin(user, eq(user.id, member.userId))
 		.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
 		.limit(1);
-	return creator ? displayName(creator) : "Another member of this team";
+	return creator ? displayName(creator) : "Another member of this organization";
 }
 
 /**
@@ -1259,10 +1284,13 @@ async function gatePaidConversion(
 		orgId: string;
 	},
 	sale?: SaleAmount | null,
+	provider: BillingProviderId = "stripe",
 ): Promise<void> {
-	// The sale is passed only when known, so a trial (no charge) asks the gate exactly as before.
-	if (sale) await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale);
-	else await assertOrgPaidConversionAllowed(actor.userId, actor.orgId);
+	// Every purchase in this file sells through Stripe, so the gate judges Stripe's market (Alethia as
+	// the seller) whatever the instance's BILLING_PROVIDER says. The one exception is the trial, which a
+	// Paddle org starts as a local grant and later converts through Paddle: `startProTrial` passes the
+	// rail it starts on. The sale is passed only when known, so a trial (no charge) asks without one.
+	await assertOrgPaidConversionAllowed(actor.userId, actor.orgId, sale ?? null, provider);
 }
 
 /**
@@ -1276,18 +1304,6 @@ function catalogSale(amountMinor: () => number, currency: SupportedCurrency): Sa
 	} catch {
 		return null;
 	}
-}
-
-/**
- * Whether Checkout may collect a tax id from this org's buyer (#7324). Never for an EU organization,
- * whatever `STRIPE_TAX_ENABLED` says: an EU VAT number reaches the order only through the declaration,
- * where the gate has already judged it, and Checkout's own field would let a non-BG EU business with
- * a VAT number pay — the supply TAX §3.3 forbids before Art. 97a. An org with no declared country is
- * treated as EU: fail-closed.
- */
-function checkoutMayCollectTaxId(billingCountry: string | null | undefined): boolean {
-	const country = billingCountry?.trim().toUpperCase() ?? "";
-	return country.length === 2 && !EU_MEMBER_STATES.includes(country);
 }
 
 /** The first invoice's total and currency on a freshly minted subscription, for the order record. */
@@ -1310,10 +1326,12 @@ function firstInvoiceCharge(
  */
 export async function createCheckoutSession(
 	plan: PaidPlan,
-	opts?: { billingAddress?: OrderBillingAddressInput },
+	opts?: { billingAddress?: OrderBillingAddressInput; immediateStart?: ImmediateStartConsent },
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before subscribing to a plan.");
 	}
@@ -1332,7 +1350,7 @@ export async function createCheckoutSession(
 	// `incomplete`, and Checkout has no sweep, so a Checkout after an unpaid intent still opens a session
 	// beside it (ADR 0004 C21, owned by O6).
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
-		startCheckoutSession(actor, plan, lease, opts?.billingAddress),
+		startCheckoutSession(actor, plan, lease, opts?.billingAddress, opts?.immediateStart),
 	);
 	if (!run.ran) throw new Error(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
@@ -1362,6 +1380,7 @@ async function startCheckoutSession(
 	plan: PaidPlan,
 	lease: PurchaseLease,
 	billingAddress?: OrderBillingAddressInput,
+	immediateStart?: ImmediateStartConsent,
 ): Promise<{ url: string }> {
 	const cfg = getStripeConfig();
 	// §4.4 rule 1: `ensureCustomer` may create the org's customer, a Stripe write.
@@ -1380,17 +1399,13 @@ async function startCheckoutSession(
 		billingAddress,
 		stripe: getStripe(),
 	});
-	// Stripe Tax: compute VAT/sales tax. Tax-id collection is a SEPARATE question (#7324): never for an
-	// EU organization, whose VAT number reaches the order only through the declaration.
-	const tax: Partial<Stripe.Checkout.SessionCreateParams> = isStripeTaxEnabled()
-		? {
-				automatic_tax: { enabled: true },
-				...(checkoutMayCollectTaxId(order.billingCountry)
-					? { tax_id_collection: { enabled: true } }
-					: {}),
-				customer_update: { name: "auto", address: "auto" },
-			}
-		: {};
+	// A consumer's immediate-start request and acknowledgement, before the session exists (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, immediateStart);
+	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
+	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
+	const tax = checkoutTaxParams(order.billingCountry);
+	// An EU consumer pays in EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
+	const pinnedCurrency = checkoutCurrencyParams(order);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
@@ -1403,12 +1418,15 @@ async function startCheckoutSession(
 			expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
 			subscription_data: {
 				metadata: { organization_id: actor.orgId },
-				// Team gets a one-month free trial (the public "Start free trial" CTA).
+				// Pro gets a one-month free trial (the public "Start free trial" CTA).
 				// Flat tiers subscribe immediately.
-				...(plan === "team" ? { trial_period_days: 30 } : {}),
+				...(plan === "pro" ? { trial_period_days: 30 } : {}),
 			},
 			allow_promotion_codes: true,
+			// Card only at launch (lib/billing/card-checkout.ts): no Link, no SEPA, no redirect method.
+			payment_method_types: cardOnlyPaymentMethodTypes(),
 			...tax,
+			...pinnedCurrency,
 			success_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=success`,
 			cancel_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=cancelled`,
 		},
@@ -1441,7 +1459,7 @@ async function startCheckoutSession(
 			periodDays: 30,
 			renewsAutomatically: true,
 			stripeSubscriptionId: typeof session.subscription === "string" ? session.subscription : null,
-		});
+		}, performance);
 	} catch (err) {
 		await closeOutCheckoutSession(session.id, actor.orgId);
 		throw err;
@@ -1485,12 +1503,25 @@ async function closeOutCheckoutSession(sessionId: string, orgId: string): Promis
 	});
 }
 
+/** What the org-plan and AI intents take from the browser, besides the plan. */
+interface IntentOpts {
+	billingEmail?: string;
+	currency?: SupportedCurrency;
+	billingAddress?: OrderBillingAddressInput;
+	immediateStart?: ImmediateStartConsent;
+}
+
 /** A subscription awaiting its first payment, for the embedded Payment Element. */
 export interface SubscriptionIntent {
 	clientSecret: string;
 	subscriptionId: string;
 	/** The currency the subscription was created in (Stripe locks it) — drives the UI toggle. */
 	currency: SupportedCurrency;
+	/**
+	 * The first invoice's net, VAT and total — the order summary beside the card (lib/billing/
+	 * checkout-quote.ts). Null only when Stripe's invoice carried no totals.
+	 */
+	quote: CheckoutQuote | null;
 }
 
 /**
@@ -1511,10 +1542,17 @@ export async function createSubscriptionIntent(
 		 * is used, and a customer with none is refused.
 		 */
 		billingAddress?: OrderBillingAddressInput;
+		/**
+		 * A consumer's immediate-start request and acknowledgement (lib/billing/immediate-start.ts),
+		 * required of a consumer: without it the intent is refused before the mint.
+		 */
+		immediateStart?: ImmediateStartConsent;
 	},
 ): Promise<SubscriptionIntent | { error: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		return { error: "Create an organization before subscribing to a plan." };
 	}
@@ -1546,9 +1584,7 @@ export async function createSubscriptionIntent(
 async function startOrgSubscription(
 	actor: { orgId: string; userId: string },
 	plan: PaidPlan,
-	opts:
-		| { billingEmail?: string; currency?: SupportedCurrency; billingAddress?: OrderBillingAddressInput }
-		| undefined,
+	opts: IntentOpts | undefined,
 	lease: PurchaseLease,
 ): Promise<SubscriptionIntent | { error: string }> {
 	const fence = fenceFor(lease);
@@ -1584,17 +1620,18 @@ async function startOrgSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	// A consumer's immediate-start request and acknowledgement, before the mint (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
+	const taxParam = subscriptionTaxParams();
 	// Pro is per-seat: seed the quantity from the org's current billable members so an
 	// org that already has a team is billed for them at subscribe time. Enterprise is flat.
 	const quantity =
-		plan === "team" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
+		plan === "pro" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
 	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it): an
-	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry).
+	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry) — except that
+	// an EU consumer is pinned to EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
 	// The Price must carry this currency's option (scripts/stripe-setup.ts).
-	const currency = opts?.currency ?? (await currencyFromRequest());
+	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
 	// must leave the lease more than `mintDeadlineMs()`. A mint that outlives the lease anyway is caught by
 	// the artifact gate below (rule 3).
@@ -1605,7 +1642,8 @@ async function startOrgSubscription(
 			items: planCreateItems(plan, quantity),
 			currency,
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: cardOnlySubscriptionPaymentSettings(),
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { organization_id: actor.orgId },
 			...taxParam,
@@ -1645,12 +1683,12 @@ async function startOrgSubscription(
 			periodDays: 30,
 			renewsAutomatically: true,
 			stripeSubscriptionId: sub.id,
-		});
+		}, performance);
 	} catch (err) {
 		await closeOutMintedSubscription(sub, mintedOn);
 		throw err;
 	}
-	return { clientSecret, subscriptionId: sub.id, currency };
+	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
 }
 
 /**
@@ -1668,10 +1706,14 @@ export async function createAiSubscriptionIntent(
 		currency?: SupportedCurrency;
 		/** As `createSubscriptionIntent`'s: written to the customer before the mint (#7324). */
 		billingAddress?: OrderBillingAddressInput;
+		/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
+		immediateStart?: ImmediateStartConsent;
 	},
 ): Promise<SubscriptionIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before subscribing to an AI plan.");
 	}
@@ -1703,9 +1745,7 @@ export async function createAiSubscriptionIntent(
 async function startAiSubscription(
 	actor: { orgId: string; userId: string },
 	tier: PaidAiTier,
-	opts:
-		| { billingEmail?: string; currency?: SupportedCurrency; billingAddress?: OrderBillingAddressInput }
-		| undefined,
+	opts: IntentOpts | undefined,
 ): Promise<SubscriptionIntent> {
 	const customerId = await ensureCustomer(
 		actor.orgId,
@@ -1720,19 +1760,20 @@ async function startAiSubscription(
 		billingAddress: opts?.billingAddress,
 		stripe: getStripe(),
 	});
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	// A consumer's immediate-start request and acknowledgement, before the mint (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
+	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): an explicit
-	// selection wins, else the request's geo. The AI Price must carry this currency's option
-	// (scripts/stripe-setup.ts provisions USD + EUR).
-	const currency = opts?.currency ?? (await currencyFromRequest());
+	// selection wins, else the request's geo; an EU consumer is pinned to EUR (`pinnedSaleCurrency`).
+	// The AI Price must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
+	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
 	const sub = await getStripe().subscriptions.create({
 		customer: customerId,
 		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
 		currency,
 		payment_behavior: "default_incomplete",
-		payment_settings: { save_default_payment_method: "on_subscription" },
+		// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+		payment_settings: cardOnlySubscriptionPaymentSettings(),
 		expand: ["latest_invoice.confirmation_secret"],
 		// product_type lets the webhook recognise an AI sub even before it inspects the
 		// price; organization_id resolves the tenant (same as the org-plan sub).
@@ -1754,8 +1795,8 @@ async function startAiSubscription(
 		periodDays: 30,
 		renewsAutomatically: true,
 		stripeSubscriptionId: sub.id,
-	}, () => getStripe().subscriptions.cancel(sub.id));
-	return { clientSecret, subscriptionId: sub.id, currency };
+	}, performance, () => getStripe().subscriptions.cancel(sub.id));
+	return { clientSecret, subscriptionId: sub.id, currency, quote: quoteFromInvoice(invoice, "month") };
 }
 
 /**
@@ -1766,10 +1807,11 @@ async function startAiSubscription(
 async function recordOrderOrCancel(
 	order: PreparedOrder,
 	charge: PaidOrderCharge,
+	performance: OrderPerformance,
 	undo: () => Promise<unknown>,
 ): Promise<void> {
 	try {
-		await recordPaidOrder(order, charge);
+		await recordPaidOrder(order, charge, performance);
 	} catch (err) {
 		try {
 			await undo();
@@ -1831,8 +1873,14 @@ export async function startProTrial(opts?: {
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before starting a trial.");
 	}
+	// The rail the trial starts on: a LOCAL grant for an org whose billing routes to Paddle, a Stripe
+	// trial for every other org. It decides whose market the gate asks, so the trial is judged by the
+	// same seller that will take the money when it converts — and by the same rule `trialSalesOpen`
+	// offered it under, which follows `paidSalesOpen`.
+	const row = await getOrgBilling(actor.orgId);
+	const rail: BillingProviderId = providerForOrg(row) === "paddle" ? "paddle" : "stripe";
 	// Decision M12 (#6907): the trial passes the purchase gate, and is refused for the same reasons.
-	await gatePaidConversion(actor);
+	await gatePaidConversion(actor, null, rail);
 	// One trial per ACCOUNT (not per org) — so spinning up extra orgs grants no extra
 	// trials. The ledger lives on the user row; getProOffer reads the same flag. The per-person
 	// ceiling below (lib/billing/trial) carries the same rule past the account: it is keyed on the
@@ -1845,7 +1893,6 @@ export async function startProTrial(opts?: {
 	if (u?.proTrialConsumedAt) {
 		throw new Error("Your account has already used its free Pro trial.");
 	}
-	const row = await getOrgBilling(actor.orgId);
 	// A live grant org's own row would make `accountHasLiveSubscription` below answer "already used its
 	// free Pro trial" to its owner, which is false for a grant that never trialled: the contract copy
 	// (ADR 0004 D5, C29) refuses first. Every other row reaches the account check as before.
@@ -1865,7 +1912,7 @@ export async function startProTrial(opts?: {
 	const reservation = await reserveTrial({ orgId: actor.orgId, email: u?.email });
 	// A merchant-of-record org (Paddle): the trial is a local grant with no provider object, so there is
 	// no mint to lease. Every check above has run exactly as for a Stripe trial.
-	if (providerForOrg(row) === "paddle") {
+	if (rail === "paddle") {
 		await startLocalTrial({ orgId: actor.orgId, userId: actor.userId, reservation });
 		return;
 	}
@@ -1892,6 +1939,31 @@ export async function startProTrial(opts?: {
 }
 
 /**
+ * The trial customer's tax location (stripe-tax.ts `hasStripeTaxLocation`): its address as Stripe has
+ * it, or — when it has no country yet — the DECLARED billing country (and US state), written onto the
+ * customer first. The card-less trial collects no address, and without a location Stripe refuses
+ * automatic tax on the subscription. Only the country is written, and only when the customer has none:
+ * an address the customer gave is never overwritten. Null when Stripe no longer has the customer.
+ */
+async function trialTaxLocation(
+	customerId: string,
+	declared: { billingCountry: string | null; billingState: string | null } | null,
+	fence: () => Promise<void>,
+): Promise<{ country: string | null; postal_code: string | null } | null> {
+	const customer = await getStripe().customers.retrieve(customerId);
+	if (customer.deleted) return null;
+	const current = customer.address;
+	if (current?.country) return { country: current.country, postal_code: current.postal_code };
+	const country = declared?.billingCountry?.trim().toUpperCase() ?? "";
+	if (country.length !== 2) return null;
+	await fence();
+	await getPurchaseStripe().customers.update(customerId, {
+		address: { country, ...(country === "US" && declared?.billingState ? { state: declared.billingState } : {}) },
+	});
+	return { country, postal_code: null };
+}
+
+/**
  * The body of `startProTrial`, run under the org's `org-plan:<org>` lease: resolves the customer, mints
  * the card-less trial, syncs it, and burns the account's one trial. Each Stripe write renews the lease
  * first (ADR 0002 §4.4 rule 1), and the mint demands the mint deadline (rule 2) on the purchase client,
@@ -1907,20 +1979,30 @@ async function startOrgTrial(
 	const fence = fenceFor(lease);
 	await fence();
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
+	// The declared payer (the gate already required it) decides the currency pin and the tax location.
+	const declared = await getOrgBilling(actor.orgId);
 	// Pin the currency now so the trial's eventual paid invoice bills correctly (Stripe
-	// locks it at creation); explicit selection wins, else the request geo.
-	const currency = requestedCurrency ?? (await currencyFromRequest());
+	// locks it at creation); explicit selection wins, else the request geo — and an EU consumer is
+	// pinned to EUR, the tax-inclusive price (`pinnedSaleCurrency`).
+	const currency = pinnedSaleCurrency(
+		{ capacity: declared?.payerCapacity, billingCountry: declared?.billingCountry },
+		requestedCurrency ?? (await currencyFromRequest()),
+	);
+	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
+	// `trialTaxParams`). Stripe needs a tax location for it; §4.4 rule 1 fences that customer write.
+	const taxParam = isStripeTaxEnabled() ? trialTaxParams(await trialTaxLocation(customerId, declared, fence)) : {};
 	// THE MINT DEADLINE (§4.4 rule 2): the trial has no gate, so this renewal is what keeps its mint from
 	// starting on a lease too short to outlast the purchase client's worst case.
 	await fenceFor(lease, mintDeadlineMs())();
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems("team", 1),
+			items: planCreateItems("pro", 1),
 			currency,
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
 			metadata: { organization_id: actor.orgId },
+			...taxParam,
 		},
 		// Names this HOLDER, as the other two mints' keys do.
 		{ idempotencyKey: `trial-${lease.key}-${lease.holder}` },
@@ -1972,8 +2054,8 @@ export interface ProOffer {
 export async function getProOffer(): Promise<ProOffer> {
 	// Offered on either rail: a Stripe trial, or a Paddle org's local grant (`startProTrial`).
 	if (!isStripeConfigured() && !isBillingConfigured()) return { kind: "none" };
-	// Decision M12 (#6907): no trial is offered where no purchase could be made — the launch state's
-	// trial is the paid state, so while every market is closed the CTA is not shown.
+	// Decision M12 (#6907): no trial is offered where no purchase could be made — `trialSalesOpen` is
+	// `paidSalesOpen`, so the CTA shows exactly where the upgrade sheet would open checkout.
 	if (!trialSalesOpen()) return { kind: "none" };
 	const actor = await currentActor();
 	const [u] = await getServiceDb()
@@ -2054,6 +2136,20 @@ interface NewOrgSubscriptionOpts {
 		vatIdStatus?: "given" | "not_given" | null;
 		billingState?: string | null;
 	};
+	/**
+	 * The billing address the sheet collected with the payer facts. Written to the Stripe customer
+	 * BEFORE the mint (`requireCustomerBillingAddress`), because the first invoice is finalised at
+	 * creation and the фактура needs the recipient's address (ЗДДС чл. 114, ал. 1, т. 7). Omitted, the
+	 * customer's existing complete address is used; with neither, the purchase is refused before the mint.
+	 */
+	billingAddress?: OrderBillingAddressInput;
+	/**
+	 * A consumer's immediate-start request and acknowledgement (lib/billing/immediate-start.ts). Required
+	 * of a declared consumer: without it nothing is minted. There is no order row to put it on yet (the
+	 * org does not exist, #7324), so it is stamped on the subscription's metadata as the evidence. Nothing
+	 * reads it back yet: the order this purchase lacks belongs at the link, which is #7324's to add.
+	 */
+	immediateStart?: ImmediateStartConsent;
 }
 
 /**
@@ -2106,6 +2202,8 @@ export async function createNewOrgSubscriptionIntent(
 ): Promise<NewOrgSubscriptionStart> {
 	const actor = await currentActor();
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	// The org does not exist yet, so the context is assembled from what the caller declared. Note
 	// `organizationId: actor.userId` — the personal scope — because there is genuinely no org to
 	// name, and inventing an id would put a false one in a record that is meant to be evidence.
@@ -2117,8 +2215,12 @@ export async function createNewOrgSubscriptionIntent(
 		vatIdGiven: vatIdGivenOf(opts.payer?.vatIdStatus ?? null),
 		billingState: opts.payer?.billingState ?? null,
 		sale: catalogSale(() => planUnitAmountCents(plan, opts.currency ?? "usd"), opts.currency ?? "usd"),
+		provider: "stripe",
 	};
 	await assertPaidConversionAllowed(newOrgContext);
+	// A consumer's immediate-start request and acknowledgement, before any Stripe write (immediate-start.ts).
+	const consent = orderPerformanceFor(opts.payer?.capacity, opts.immediateStart);
+	if (!consent.ok) return { kind: "refused", message: consent.message };
 	// NO ORDER RECORD HERE, and that is a known gap rather than an oversight (#7324): `commerce_order`
 	// names an organization, and this purchase mints before the organization exists. Its order belongs
 	// at the link (`linkSubscriptionToNewOrg`), once the declaration — attestation and VAT facts included
@@ -2127,7 +2229,7 @@ export async function createNewOrgSubscriptionIntent(
 	// One create-a-team purchase per user at a time (#5489): two tabs that each read "nothing in flight"
 	// before either minted would otherwise each mint a payable subscription.
 	const leased = await withUserPurchaseLease(actor.userId, (lease) =>
-		startNewOrgSubscription(actor, plan, opts, lease),
+		startNewOrgSubscription(actor, plan, opts, lease, consent.performance),
 	);
 	if (leased.ran) return leased.value;
 	return { kind: "refused", message: leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS };
@@ -2635,6 +2737,7 @@ async function startNewOrgSubscription(
 	plan: PaidPlan,
 	opts: NewOrgSubscriptionOpts,
 	lease: PurchaseLease,
+	performance: OrderPerformance,
 ): Promise<NewOrgSubscriptionStart> {
 	const fence = fenceFor(lease);
 	// The Stripe customers of the caller's own unfinished setup records (server-written, keyed on the
@@ -2783,14 +2886,33 @@ async function startNewOrgSubscription(
 		});
 		customerId = customer.id;
 	}
+	// The payer's address on the customer BEFORE the mint, as every other purchase path does through
+	// `preparePaidOrder`: the first invoice is finalised at creation and snapshots the customer then,
+	// and a фактура without the recipient's address cannot be issued (ЗДДС чл. 114, ал. 1, т. 7).
+	// §4.4 rule 1: a Stripe write renews the lease first.
+	await fence();
+	try {
+		await requireCustomerBillingAddress({
+			stripe: getPurchaseStripe(),
+			customerId,
+			billingCountry: opts.payer?.billingCountry ?? "",
+			billingState: opts.payer?.billingState ?? null,
+			billingAddress: opts.billingAddress,
+		});
+	} catch (err) {
+		if (err instanceof PaidOrderRefusedError) return { kind: "refused", message: err.message };
+		throw err;
+	}
 	const mintedOn: MintedCustomer = { flow: "new_org", customerId, origin: reusedCustomer ? "reused" : "created" };
 
-	const taxParam: Partial<Stripe.SubscriptionCreateParams> = isStripeTaxEnabled()
-		? { automatic_tax: { enabled: true } }
-		: {};
+	const taxParam = subscriptionTaxParams();
 	// Resolve the billing currency before creating the sub (Stripe locks it): explicit
-	// selection wins, else the request geo.
-	const currency = opts.currency ?? (await currencyFromRequest());
+	// selection wins, else the request geo; an EU consumer, as declared, is pinned to EUR
+	// (`pinnedSaleCurrency`).
+	const currency = pinnedSaleCurrency(
+		{ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry },
+		opts.currency ?? (await currencyFromRequest()),
+	);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
 	// `mintDeadlineMs()`. It does not stop the lease lapsing while Stripe is still answering — the timeout
 	// is per-stage inactivity, not a total cap — so a mint that outlives the lease is caught by the
@@ -2806,9 +2928,10 @@ async function startNewOrgSubscription(
 			items: planCreateItems(plan, 1),
 			currency,
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: cardOnlySubscriptionPaymentSettings(),
 			expand: ["latest_invoice.confirmation_secret"],
-			metadata: { created_by: actor.userId },
+			metadata: { created_by: actor.userId, ...immediateStartMetadata(performance) },
 			...taxParam,
 		},
 		{ idempotencyKey: `mint-${lease.key}-${lease.holder}` },
@@ -2861,7 +2984,21 @@ async function startNewOrgSubscription(
 		subscriptionId: sub.id,
 		customerId,
 		currency,
+		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
+	};
+}
+
+/**
+ * A consumer's immediate-start request and acknowledgement as subscription metadata, for the
+ * create-a-team mint, which has no order row to record them on yet (#7324): the evidence stays on the
+ * subscription the consumer pays. Empty for an organization.
+ */
+function immediateStartMetadata(performance: OrderPerformance): Record<string, string> {
+	if (performance.performanceStart !== "immediate" || !performance.proportionalChargeAcknowledgedAt) return {};
+	return {
+		performance_start: performance.performanceStart,
+		proportional_charge_acknowledged_at: performance.proportionalChargeAcknowledgedAt.toISOString(),
 	};
 }
 
@@ -3720,6 +3857,8 @@ export interface CreditPackIntent {
 	clientSecret: string;
 	/** The Stripe invoice raised for this purchase (yields a compliant PDF). */
 	invoiceId: string;
+	/** The finalised invoice's net, VAT and total (lib/billing/checkout-quote.ts); null without totals. */
+	quote: CheckoutQuote | null;
 }
 
 /**
@@ -3735,9 +3874,15 @@ export interface CreditPackIntent {
  */
 export async function createCreditPackIntent(
 	packId: string,
+	opts?: {
+		/** A consumer's immediate-start request and acknowledgement — required of a consumer, before the invoice. */
+		immediateStart?: ImmediateStartConsent;
+	},
 ): Promise<CreditPackIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
+	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
+	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
 		throw new Error("Create an organization before buying AI credits.");
 	}
@@ -3760,6 +3905,8 @@ export async function createCreditPackIntent(
 		customerId,
 		stripe,
 	});
+	// A consumer's immediate-start request and acknowledgement, before the invoice exists (immediate-start.ts).
+	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
 	// Metadata identifies the purchase on the invoice.payment_succeeded event.
 	const metadata = {
 		organization_id: actor.orgId,
@@ -3781,6 +3928,10 @@ export async function createCreditPackIntent(
 		auto_advance: false,
 		description,
 		metadata,
+		// Card only at launch (lib/billing/card-checkout.ts): the invoice's PaymentIntent offers nothing else.
+		payment_settings: cardOnlyInvoicePaymentSettings(),
+		// Stripe Tax on the pack's invoice, as on every subscription invoice (lib/billing/stripe-tax.ts).
+		...invoiceTaxParams(),
 	});
 	if (!draft.id) throw new Error("Stripe did not return an invoice id.");
 	await stripe.invoiceItems.create({
@@ -3790,6 +3941,8 @@ export async function createCreditPackIntent(
 		currency: "usd",
 		description,
 		metadata,
+		// The pack amount excludes tax for every buyer; Stripe Tax adds VAT on top where it is due.
+		...creditPackLineTaxParams(),
 	});
 	const invoice = await stripe.invoices.finalizeInvoice(draft.id, {
 		expand: ["confirmation_secret"],
@@ -3808,9 +3961,10 @@ export async function createCreditPackIntent(
 			periodDays: 0,
 			renewsAutomatically: false,
 		},
+		performance,
 		() => stripe.invoices.voidInvoice(invoiceId),
 	);
-	return { clientSecret, invoiceId };
+	return { clientSecret, invoiceId, quote: quoteFromInvoice(invoice, null) };
 }
 
 // ── Payment methods (embedded card management) ──────────────────────────────
@@ -4013,7 +4167,7 @@ export async function resumeSubscription(): Promise<{ ok: true }> {
 }
 
 /** The order of the paid plans: a move to a higher rank raises the bill. */
-const STRIPE_PLAN_RANK: { readonly [P in PaidPlan]: number } = { team: 1, enterprise: 2 };
+const STRIPE_PLAN_RANK: { readonly [P in PaidPlan]: number } = { pro: 1, enterprise: 2 };
 
 /**
  * Whether moving a Stripe plan subscription from `current` to `next` raises the bill. An unrecognised
@@ -4072,7 +4226,7 @@ export async function changeSubscriptionPlan(
 		// The plan the subscription grants now, resolved as the webhook resolves it (metadata.plan, then
 		// the price map) so a custom-priced Enterprise line still reads as Enterprise.
 		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
-		const currentPlan = granted === "team" || granted === "enterprise" ? granted : null;
+		const currentPlan = granted === "pro" || granted === "enterprise" ? granted : null;
 		if (isStripePlanUpgrade(currentPlan, plan)) {
 			throw new ActionRefusal("conflict", stripeTrialUpgradeRefusalMessage(sub.trial_end ?? null));
 		}

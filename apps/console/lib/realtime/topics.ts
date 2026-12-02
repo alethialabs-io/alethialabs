@@ -19,7 +19,8 @@
  * `members` (members, invitations, teams and team membership) and `access` (grants, custom roles
  * and their permissions, and the org's SSO providers) have trigger producers too (#6129), and so do
  * `classification` (dimensions, values and assignments) and `activity` (a recorded entry in the
- * org's Activity log).
+ * org's Activity log). `turns` (a chat turn's claim started or ended) and `drafts` (an Elench draft
+ * row changed) are the viewer's OWN rows, announced only to their owner's streams (#7005, #7006).
  */
 export const TOPICS = [
 	"jobs",
@@ -39,6 +40,8 @@ export const TOPICS = [
 	"connectors",
 	"classification",
 	"activity",
+	"turns",
+	"drafts",
 ] as const;
 
 /** One topic of {@link TOPICS}. */

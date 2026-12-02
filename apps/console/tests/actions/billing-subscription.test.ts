@@ -11,6 +11,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON for these tests: they drive
+// the Stripe purchase actions past it, and its own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	assertDirectCardCheckoutEnabled: vi.fn(),
+}));
 vi.mock("@/lib/authz/guard", () => {
 	// The billing page's reads enforce `manage_billing` with `authorizeRead` (no activity row per
 	// allowed live refetch, #6127); the writes with `authorize`. One mock answers both, so every test below
@@ -265,6 +271,9 @@ vi.mock("@/lib/billing/paid-order", async (importActual) => {
 			billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
 		})),
 		recordPaidOrder: vi.fn(async () => "order-1"),
+		// The create-a-team purchase's address step (pinned in tests/billing/paid-order.test.ts): here every
+		// address is present, unless a test makes it refuse.
+		requireCustomerBillingAddress: vi.fn(async () => ({ billingName: "NewCo", address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" } })),
 	};
 });
 // The trial's ceilings (REL-L19) count in the bucket table; their decision and store are tested under
@@ -359,6 +368,14 @@ import {
 	unlinkedPendingOrgSetupCustomers,
 } from "@/lib/billing/pending-org-setup";
 import { countBillableSeats } from "@/lib/billing/seats";
+import {
+	PaidOrderRefusedError,
+	type PreparedOrder,
+	preparePaidOrder,
+	recordPaidOrder,
+	requireCustomerBillingAddress,
+} from "@/lib/billing/paid-order";
+import { IMMEDIATE_START_CONSENT, IMMEDIATE_START_REQUIRED_MESSAGE } from "@/lib/billing/immediate-start";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { canOrgInvite } from "@/lib/billing/collaboration";
 import {
@@ -475,7 +492,7 @@ function invoicePayments(...intentStatuses: string[]) {
  * sweep classifies each `incomplete` subscription by it (`isOrgPlanSubscription`, ADR 0002 §10.2 F2), so
  * a sweep fixture needs one to be read as the org's plan.
  */
-const PLAN_ITEMS = { data: [{ price: { id: "price_team", recurring: { usage_type: "licensed" } } }] };
+const PLAN_ITEMS = { data: [{ price: { id: "price_pro", recurring: { usage_type: "licensed" } } }] };
 
 type StripeMock = ReturnType<typeof makeStripe>;
 let stripe: StripeMock;
@@ -521,23 +538,39 @@ beforeEach(() => {
 	vi.mocked(meterPriceIdForPlan).mockReturnValue(undefined);
 });
 
+/** The payer the `preparePaidOrder` mock returns by default: a US business. */
+const US_BUSINESS_PAYER: PreparedOrder = {
+	organizationId: "org-1",
+	placedByUserId: "user-1",
+	capacity: "organization",
+	authorityAttestation: "Director",
+	billingCountry: "US",
+	billingState: "NY",
+	vatIdStatus: null,
+	vatId: null,
+	billingName: "Acme",
+	billingAddress: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
+};
+
 // ── createCheckoutSession ────────────────────────────────────────────────────
 describe("createCheckoutSession", () => {
-	it("builds a subscription Checkout with a 30-day trial for team and returns the url", async () => {
+	it("builds a subscription Checkout with a 30-day trial for Pro and returns the url", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({
 			url: "https://checkout.test/sess",
 		} as never);
 
-		const r = await createCheckoutSession("team" as never);
+		const r = await createCheckoutSession("pro" as never);
 
 		expect(r).toEqual({ url: "https://checkout.test/sess" });
 		const args = stripe.checkout.sessions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			mode: "subscription",
 			customer: "cus_1",
-			line_items: [{ price: "price_team", quantity: 1 }],
+			line_items: [{ price: "price_pro", quantity: 1 }],
 			allow_promotion_codes: true,
+			// Card only at launch (lib/billing/card-checkout.ts).
+			payment_method_types: ["card"],
 			success_url:
 				"https://app.test/dashboard/settings/billing?checkout=success",
 			cancel_url:
@@ -565,15 +598,15 @@ describe("createCheckoutSession", () => {
 	});
 
 	it("adds the metered line item when a runner-minutes meter is configured", async () => {
-		vi.mocked(meterPriceIdForPlan).mockReturnValue("price_meter_team");
+		vi.mocked(meterPriceIdForPlan).mockReturnValue("price_meter_pro");
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-		await createCheckoutSession("team" as never);
+		await createCheckoutSession("pro" as never);
 
 		expect(stripe.checkout.sessions.create.mock.calls[0][0].line_items).toEqual([
-			{ price: "price_team", quantity: 1 },
-			{ price: "price_meter_team" },
+			{ price: "price_pro", quantity: 1 },
+			{ price: "price_meter_pro" },
 		]);
 	});
 
@@ -582,12 +615,66 @@ describe("createCheckoutSession", () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-		await createCheckoutSession("team" as never);
+		await createCheckoutSession("pro" as never);
 
 		const args = stripe.checkout.sessions.create.mock.calls[0][0];
 		expect(args.automatic_tax).toEqual({ enabled: true });
 		expect(args.tax_id_collection).toEqual({ enabled: true });
 		expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
+	});
+
+	// The buyer cells of a Stripe-direct sale (lib/billing/stripe-tax.ts). Stripe Tax computes each cell's
+	// tax from the customer's address and tax ID; what the console must send is the same automatic tax and
+	// required address for all of them, and the tax-ID field only outside the EU.
+	describe("Stripe Tax, per buyer cell", () => {
+		const cells: { cell: string; payer: Partial<PreparedOrder>; taxIdField: boolean }[] = [
+			{ cell: "BG consumer", payer: { capacity: "consumer", billingCountry: "BG" }, taxIdField: false },
+			{ cell: "EU consumer (DE)", payer: { capacity: "consumer", billingCountry: "DE" }, taxIdField: false },
+			{
+				cell: "EU business with a VAT number (DE)",
+				payer: { capacity: "organization", billingCountry: "DE", vatIdStatus: "given", vatId: "DE123456789" },
+				taxIdField: false,
+			},
+			{
+				cell: "BG business with a VAT number",
+				payer: { capacity: "organization", billingCountry: "BG", vatIdStatus: "given", vatId: "BG999999999" },
+				taxIdField: false,
+			},
+			{ cell: "non-EU business (US)", payer: { capacity: "organization", billingCountry: "US" }, taxIdField: true },
+			{ cell: "non-EU business (GB)", payer: { capacity: "organization", billingCountry: "GB" }, taxIdField: true },
+		];
+
+		for (const { cell, payer, taxIdField } of cells) {
+			it(`${cell}: automatic tax, a required billing address, tax-ID field ${taxIdField ? "on" : "off"}`, async () => {
+				vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+				vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, ...payer });
+				orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+				stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+				// A consumer cell needs the immediate-start consent (lib/billing/immediate-start.ts).
+				await createCheckoutSession("pro" as never, { immediateStart: IMMEDIATE_START_CONSENT });
+
+				const args = stripe.checkout.sessions.create.mock.calls[0][0];
+				expect(args.automatic_tax).toEqual({ enabled: true });
+				expect(args.billing_address_collection).toBe("required");
+				expect(args.tax_id_collection).toEqual({ enabled: taxIdField });
+				expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
+				// Every consumer cell here is in the EU: pinned to the tax-inclusive EUR price.
+				expect(args.currency).toBe(payer.capacity === "consumer" ? "eur" : undefined);
+			});
+		}
+
+		it("with Stripe Tax off, sends none of it", async () => {
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+			await createCheckoutSession("pro" as never);
+
+			const args = stripe.checkout.sessions.create.mock.calls[0][0];
+			for (const key of ["automatic_tax", "billing_address_collection", "tax_id_collection", "customer_update", "currency"]) {
+				expect(args[key]).toBeUndefined();
+			}
+		});
 	});
 
 	it("mints + persists a Stripe customer on first use, then checks out", async () => {
@@ -597,7 +684,7 @@ describe("createCheckoutSession", () => {
 		stripe.customers.create.mockResolvedValue({ id: "cus_new" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
 
-		await createCheckoutSession("team" as never);
+		await createCheckoutSession("pro" as never);
 
 		expect(stripe.customers.create).toHaveBeenCalledWith({
 			email: "owner@test.io",
@@ -618,7 +705,7 @@ describe("createCheckoutSession", () => {
 
 	it("refuses the personal scope before any Stripe call", async () => {
 		authz.mockResolvedValue({ orgId: "user-1", userId: "user-1" } as never);
-		await expect(createCheckoutSession("team" as never)).rejects.toThrow(
+		await expect(createCheckoutSession("pro" as never)).rejects.toThrow(
 			/Create an organization/,
 		);
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
@@ -626,7 +713,7 @@ describe("createCheckoutSession", () => {
 
 	it("refuses when hosted billing isn't configured", async () => {
 		vi.mocked(isStripeConfigured).mockReturnValue(false);
-		await expect(createCheckoutSession("team" as never)).rejects.toThrow(
+		await expect(createCheckoutSession("pro" as never)).rejects.toThrow(
 			/not enabled on this deployment/,
 		);
 	});
@@ -634,7 +721,7 @@ describe("createCheckoutSession", () => {
 	it("throws if Stripe returns no checkout url", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		stripe.checkout.sessions.create.mockResolvedValue({ url: null } as never);
-		await expect(createCheckoutSession("team" as never)).rejects.toThrow(
+		await expect(createCheckoutSession("pro" as never)).rejects.toThrow(
 			/did not return a checkout URL/,
 		);
 	});
@@ -650,18 +737,95 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		const r = await createSubscriptionIntent("team" as never);
+		const r = await createSubscriptionIntent("pro" as never);
 
-		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd" });
+		// This invoice double carries no totals, so there is no quote to show (lib/billing/checkout-quote.ts).
+		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", quote: null });
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
-			items: [{ price: "price_team", quantity: 4 }],
+			items: [{ price: "price_pro", quantity: 4 }],
 			payment_behavior: "default_incomplete",
-			payment_settings: { save_default_payment_method: "on_subscription" },
+			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
+			payment_settings: { save_default_payment_method: "on_subscription", payment_method_types: ["card"] },
 			expand: ["latest_invoice.confirmation_secret"],
 			metadata: { organization_id: "org-1" },
 		});
+	});
+
+	it("returns the first invoice's net, VAT and total as the order summary's quote", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: {
+				confirmation_secret: { client_secret: "cs_1" },
+				total: 3480,
+				total_excluding_tax: 2900,
+				currency: "eur",
+			},
+		} as never);
+
+		const r = await createSubscriptionIntent("pro" as never);
+
+		expect(r).toMatchObject({
+			quote: {
+				net: { minor: 2900, currency: "eur" },
+				tax: { minor: 580, currency: "eur" },
+				total: { minor: 3480, currency: "eur" },
+				renews: "month",
+			},
+		});
+	});
+
+	it("mints with automatic tax when Stripe Tax is on, and without it when off", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		await createSubscriptionIntent("pro" as never);
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
+
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		await createSubscriptionIntent("pro" as never);
+		expect(stripe.subscriptions.create.mock.calls[1][0].automatic_tax).toEqual({ enabled: true });
+	});
+
+	it("pins an EU consumer to EUR (the tax-inclusive price) while Stripe Tax is on, whatever was asked", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		const r = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
+
+		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("eur");
+		expect(r).toMatchObject({ currency: "eur" });
+	});
+
+	it("keeps the requested currency for a business, and for anyone while Stripe Tax is off", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_1",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+		} as never);
+
+		await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
+		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("usd");
+
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, billingCountry: "DE" });
+		await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		expect(stripe.subscriptions.create.mock.calls[1][0].currency).toBe("usd");
 	});
 
 	it("floors the seat quantity at 1 when there are no billable members", async () => {
@@ -672,7 +836,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		await createSubscriptionIntent("team" as never);
+		await createSubscriptionIntent("pro" as never);
 		expect(stripe.subscriptions.create.mock.calls[0][0].items[0].quantity).toBe(
 			1,
 		);
@@ -700,7 +864,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		await createSubscriptionIntent("team" as never, {
+		await createSubscriptionIntent("pro" as never, {
 			billingEmail: "ap@test.io",
 		});
 		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", {
@@ -722,7 +886,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		});
 
-		await expect(createSubscriptionIntent("team")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 			error: expect.stringMatching(/still being processed/),
 		});
 		expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
@@ -736,7 +900,7 @@ describe("createSubscriptionIntent", () => {
 			id: "sub_1",
 			latest_invoice: null,
 		} as never);
-		await expect(createSubscriptionIntent("team" as never)).rejects.toThrow(
+		await expect(createSubscriptionIntent("pro" as never)).rejects.toThrow(
 			/did not return an invoice/,
 		);
 	});
@@ -748,7 +912,7 @@ describe("createSubscriptionIntent", () => {
 			id: "sub_1",
 			latest_invoice: { confirmation_secret: { client_secret: null } },
 		} as never);
-		await expect(createSubscriptionIntent("team" as never)).rejects.toThrow(
+		await expect(createSubscriptionIntent("pro" as never)).rejects.toThrow(
 			/did not return a payment client secret/,
 		);
 	});
@@ -762,7 +926,7 @@ describe("createSubscriptionIntent", () => {
 		});
 		stripe.invoicePayments.list.mockResolvedValue(invoicePayments("processing"));
 
-		const r = await createSubscriptionIntent("team");
+		const r = await createSubscriptionIntent("pro");
 
 		expect(r).toEqual({ error: expect.stringMatching(/several business days to settle, and a new purchase stays blocked until it does/) });
 		expect(r).not.toEqual({ error: expect.stringMatching(/in a minute/) });
@@ -787,7 +951,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		await expect(createSubscriptionIntent("team")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 			error: expect.stringMatching(/refunded in full/),
 		});
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_racing");
@@ -822,7 +986,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		const first = await createSubscriptionIntent("team");
+		const first = await createSubscriptionIntent("pro");
 		expect(first).toEqual({ error: expect.stringMatching(/could not confirm that an earlier checkout was closed/) });
 		expect(first).toEqual({ error: expect.stringMatching(/Try again later.*contact support at support@alethialabs\.io/) });
 		expect(first).not.toEqual({ error: expect.stringMatching(/stays blocked|won't be charged twice/) });
@@ -834,7 +998,7 @@ describe("createSubscriptionIntent", () => {
 		);
 
 		// The retry: nothing remembers the refusal, so it mints (#5506).
-		await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+		await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(1);
 		vi.unstubAllEnvs();
 	});
@@ -853,7 +1017,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+		await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_stale");
 		expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_stale");
 		expect(stripe.invoices.voidInvoice.mock.invocationCallOrder[0]).toBeLessThan(
@@ -873,7 +1037,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+		await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 		expect(stripe.invoices.voidInvoice).not.toHaveBeenCalled();
 	});
 
@@ -889,7 +1053,7 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		await expect(createSubscriptionIntent("team")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 			error: expect.stringMatching(/could not confirm that an earlier checkout was closed/),
 		});
 		expect(emitAlertEvent).toHaveBeenCalledWith(
@@ -925,8 +1089,8 @@ describe("createSubscriptionIntent", () => {
 		});
 
 		const [first, second] = await Promise.all([
-			createSubscriptionIntent("team"),
-			createSubscriptionIntent("team"),
+			createSubscriptionIntent("pro"),
+			createSubscriptionIntent("pro"),
 		]);
 
 		expect(first).toMatchObject({ subscriptionId: "sub_1" });
@@ -950,7 +1114,7 @@ describe("createSubscriptionIntent", () => {
 				data: [{ status: "paid", payment: { type: "charge", charge: "ch_1" } }],
 			});
 
-		const r = await createSubscriptionIntent("team");
+		const r = await createSubscriptionIntent("pro");
 
 		expect(r).toEqual({ error: expect.stringMatching(/could not confirm what happened to an earlier payment/) });
 		expect(r).not.toEqual({ error: expect.stringMatching(/went through/) });
@@ -983,7 +1147,7 @@ describe("createSubscriptionIntent", () => {
 			);
 			stripe.subscriptions.retrieve.mockResolvedValue(stale);
 
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 
 			expect(r).toEqual({ error: expect.stringMatching(/nothing new was started/) });
 			expect(r).not.toEqual({ error: expect.stringMatching(/stays blocked|won't be charged twice/) });
@@ -1001,7 +1165,7 @@ describe("createSubscriptionIntent", () => {
 			stripe.subscriptions.cancel.mockRejectedValue(new Error("socket hang up"));
 			stripe.subscriptions.retrieve.mockRejectedValue(new Error("socket hang up"));
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 				error: expect.stringMatching(/nothing new was started/),
 			});
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -1012,7 +1176,7 @@ describe("createSubscriptionIntent", () => {
 			stripe.subscriptions.cancel.mockRejectedValue(new Error("socket hang up"));
 			stripe.subscriptions.retrieve.mockResolvedValue({ ...stale, status: "canceled" });
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 			expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_stale");
 			expect(stripe.invoices.voidInvoice.mock.invocationCallOrder[0]).toBeLessThan(
 				stripe.subscriptions.create.mock.invocationCallOrder[0],
@@ -1026,11 +1190,11 @@ describe("createSubscriptionIntent", () => {
 				.mockResolvedValue({ ...stale, status: "canceled" });
 			stripe.subscriptions.retrieve.mockResolvedValue(stale);
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 				error: expect.stringMatching(/nothing new was started/),
 			});
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(2);
 			expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_stale");
 			expect(stripe.subscriptions.create).toHaveBeenCalledTimes(1);
@@ -1041,14 +1205,14 @@ describe("createSubscriptionIntent", () => {
 			stripe.invoices.retrieve.mockResolvedValueOnce({ status: "open" }).mockResolvedValue({ status: "void" });
 			stripe.invoices.voidInvoice.mockRejectedValue(new Error("socket hang up"));
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ subscriptionId: "sub_second" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ subscriptionId: "sub_second" });
 		});
 
 		it("an invoice that reads paid although no PaymentIntent took money is refused, never minted beside", async () => {
 			stripe.subscriptions.list.mockResolvedValue({ data: [stale] });
 			stripe.invoices.retrieve.mockResolvedValue({ status: "paid" });
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 				error: expect.stringMatching(/could not confirm what happened to an earlier payment/),
 			});
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -1075,7 +1239,7 @@ describe("createSubscriptionIntent", () => {
 		});
 
 		it("no operator org configured: no alert is claimed, and the customer is sent to the support inbox", async () => {
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 
 			expect(r).toEqual({ error: expect.stringMatching(/Contact support at support@alethialabs\.io/) });
 			expect(r).not.toEqual({ error: expect.stringMatching(/alert/i) });
@@ -1086,7 +1250,7 @@ describe("createSubscriptionIntent", () => {
 			vi.stubEnv("ALETHIA_PLATFORM_ALERT_ORG_ID", "org-platform");
 			vi.mocked(emitAlertEvent).mockResolvedValue(0);
 
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 
 			expect(emitAlertEvent).toHaveBeenCalled();
 			expect(r).toEqual({ error: expect.stringMatching(/Contact support at support@alethialabs\.io/) });
@@ -1097,7 +1261,7 @@ describe("createSubscriptionIntent", () => {
 			vi.stubEnv("ALETHIA_PLATFORM_ALERT_ORG_ID", "org-platform");
 			vi.mocked(emitAlertEvent).mockRejectedValue(new Error("database is down"));
 
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 
 			expect(r).toEqual({ error: expect.stringMatching(/Contact support at support@alethialabs\.io/) });
 			expect(r).not.toEqual({ error: expect.stringMatching(/alert/i) });
@@ -1107,7 +1271,7 @@ describe("createSubscriptionIntent", () => {
 			vi.stubEnv("ALETHIA_PLATFORM_ALERT_ORG_ID", "org-platform");
 			vi.mocked(emitAlertEvent).mockResolvedValue(1);
 
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 
 			expect(r).toEqual({ error: expect.stringMatching(/We have raised an alert with our team/) });
 			expect(r).toEqual({ error: expect.stringMatching(/support@alethialabs\.io/) });
@@ -1133,7 +1297,7 @@ describe("startProTrial", () => {
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
-			items: [{ price: "price_team", quantity: 1 }],
+			items: [{ price: "price_pro", quantity: 1 }],
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
 			metadata: { organization_id: "org-1" },
@@ -1143,6 +1307,65 @@ describe("startProTrial", () => {
 		expect(syncSubscriptionToBilling).toHaveBeenCalledWith({ id: "sub_trial" });
 		// The trial flag is stamped only AFTER Stripe accepts the sub.
 		expect(db.update).toHaveBeenCalledTimes(1);
+	});
+
+	// A trial minted without automatic tax converted into an untaxed invoice.
+	it("mints the trial with automatic tax when Stripe Tax is on, placing the customer by the declared country", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			status: "none",
+			payerCapacity: "consumer",
+			billingCountry: "DE",
+			billingState: null,
+		} as never);
+		stripe.customers.retrieve.mockResolvedValue({ id: "cus_1", address: null } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial({ currency: "usd" });
+
+		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", { address: { country: "DE" } });
+		const args = stripe.subscriptions.create.mock.calls[0][0];
+		expect(args.automatic_tax).toEqual({ enabled: true });
+		// A German consumer is pinned to the tax-inclusive EUR price.
+		expect(args.currency).toBe("eur");
+	});
+
+	it("keeps an address the customer already has, and skips automatic tax where Stripe cannot place it", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			status: "none",
+			payerCapacity: "organization",
+			billingCountry: "US",
+			billingState: "NY",
+		} as never);
+		stripe.customers.retrieve.mockResolvedValue({ id: "cus_1", address: { country: "US", postal_code: null } } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial();
+
+		expect(stripe.customers.update).not.toHaveBeenCalledWith("cus_1", expect.objectContaining({ address: expect.anything() }));
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
+	});
+
+	it("with Stripe Tax off, reads no customer and sends no automatic tax", async () => {
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
+		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
+		db.queue.push([]);
+
+		await startProTrial();
+
+		expect(stripe.customers.retrieve).not.toHaveBeenCalled();
+		expect(stripe.subscriptions.create.mock.calls[0][0].automatic_tax).toBeUndefined();
 	});
 
 	it("refuses when the account already consumed its trial (flag set)", async () => {
@@ -1175,9 +1398,22 @@ describe("startProTrial", () => {
 			new Error("Alethia is not yet able to sell to customers in this country"),
 		);
 		await expect(startProTrial()).rejects.toThrow(/not yet able to sell/);
-		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1");
+		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1", null, "stripe");
 		expect(reserveTrial).not.toHaveBeenCalled();
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	// The gate asks the market of the seller the trial starts on: a Paddle org's trial is a local grant
+	// that converts through Paddle (the merchant of record), so it is judged by Paddle's market — the
+	// one `trialSalesOpen` (= `paidSalesOpen`) offered it under on a Paddle instance.
+	it("asks Paddle's market for an org whose billing routes to Paddle", async () => {
+		orgBilling.mockResolvedValue({ billingProvider: "paddle", status: "none" } as never);
+		vi.mocked(assertOrgPaidConversionAllowed).mockRejectedValueOnce(
+			new Error("Alethia is not yet able to sell to customers in this country"),
+		);
+		await expect(startProTrial()).rejects.toThrow(/not yet able to sell/);
+		expect(assertOrgPaidConversionAllowed).toHaveBeenCalledWith("user-1", "org-1", null, "paddle");
+		expect(reserveTrial).not.toHaveBeenCalled();
 	});
 
 	it("reserves the ceilings for the org and the person before the mint", async () => {
@@ -1310,7 +1546,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_2" } },
 		} as never);
 
-		const r = await createNewOrgSubscriptionIntent("team" as never, {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "NewCo",
 		});
 
@@ -1320,6 +1556,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			subscriptionId: "sub_2",
 			customerId: "cus_new",
 			currency: "usd",
+			quote: null,
 		});
 		expect(stripe.customers.create).toHaveBeenCalledWith({
 			email: "owner@test.io",
@@ -1328,8 +1565,13 @@ describe("createNewOrgSubscriptionIntent", () => {
 			invoice_settings: { footer: STRIPE_INVOICE_FOOTER },
 		});
 		const subArgs = stripe.subscriptions.create.mock.calls[0][0];
-		expect(subArgs.items).toEqual([{ price: "price_team", quantity: 1 }]);
+		expect(subArgs.items).toEqual([{ price: "price_pro", quantity: 1 }]);
 		expect(subArgs.metadata).toEqual({ created_by: "user-1" });
+		// Card only at launch (lib/billing/card-checkout.ts).
+		expect(subArgs.payment_settings).toEqual({
+			save_default_payment_method: "on_subscription",
+			payment_method_types: ["card"],
+		});
 	});
 
 	it("reuses a prior customer this actor owns instead of minting a new one", async () => {
@@ -1343,7 +1585,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_3" } },
 		} as never);
 
-		const r = await createNewOrgSubscriptionIntent("team" as never, {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "NewCo",
 			customerId: "cus_prior",
 		});
@@ -1365,7 +1607,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_4" } },
 		} as never);
 
-		const r = await createNewOrgSubscriptionIntent("team" as never, {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "NewCo",
 			customerId: "cus_other",
 		});
@@ -1386,7 +1628,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		holdFake.stays = { state: "cancel_unproven", lastPay: "awaiting" };
 
 		await expect(
-			createNewOrgSubscriptionIntent("team" as never, {
+			createNewOrgSubscriptionIntent("pro" as never, {
 				orgName: "NewCo",
 				priorSubscriptionId: "sub_old",
 			}),
@@ -1417,7 +1659,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		} as never);
 
-		const r = await createNewOrgSubscriptionIntent("team" as never, {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "Acme Cloud",
 			priorSubscriptionId: "sub_paid",
 			customerId: "cus_1",
@@ -1454,7 +1696,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 				latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 			});
 
-			const r = await createNewOrgSubscriptionIntent("team", {
+			const r = await createNewOrgSubscriptionIntent("pro", {
 				orgName: "NewCo",
 				priorSubscriptionId: "sub_inflight",
 			});
@@ -1487,7 +1729,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		});
 
 		await expect(
-			createNewOrgSubscriptionIntent("team", { orgName: "NewCo", priorSubscriptionId: "sub_settled" }),
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priorSubscriptionId: "sub_settled" }),
 		).resolves.toMatchObject({ kind: "refused" });
 		expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 		expect(forgetPendingOrgSetup).not.toHaveBeenCalled();
@@ -1508,7 +1750,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_1" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_1" });
 
 		expect(r).toMatchObject({ kind: "refused" });
 		expect(stripe.customers.create).not.toHaveBeenCalled();
@@ -1536,7 +1778,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		const r = await createNewOrgSubscriptionIntent("team", {
+		const r = await createNewOrgSubscriptionIntent("pro", {
 			orgName: "NewCo",
 			priorSubscriptionId: "sub_paid",
 		});
@@ -1558,7 +1800,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		} as never);
 
 		await expect(
-			createNewOrgSubscriptionIntent("team" as never, {
+			createNewOrgSubscriptionIntent("pro" as never, {
 				orgName: "NewCo",
 				priorSubscriptionId: "sub_theirs",
 			}),
@@ -1582,7 +1824,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_10" } },
 		} as never);
 
-		await createNewOrgSubscriptionIntent("team" as never, {
+		await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "NewCo",
 			priorSubscriptionId: "sub_was_paid",
 		});
@@ -1602,7 +1844,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_12" } },
 		} as never);
 		await expect(
-			createNewOrgSubscriptionIntent("team" as never, {
+			createNewOrgSubscriptionIntent("pro" as never, {
 				orgName: "NewCo",
 				priorSubscriptionId: "sub_old",
 			}),
@@ -1621,7 +1863,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_11" } },
 		} as never);
 
-		await createNewOrgSubscriptionIntent("team" as never, { orgName: "NewCo", customerId: "cus_1" });
+		await createNewOrgSubscriptionIntent("pro" as never, { orgName: "NewCo", customerId: "cus_1" });
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_dangling", {
 			cancellation_details: { comment: "alethia:checkout_closed:hold_sub_dangling" },
 		});
@@ -1641,7 +1883,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_7" } },
 		} as never);
 
-		await createNewOrgSubscriptionIntent("team" as never, {
+		await createNewOrgSubscriptionIntent("pro" as never, {
 			orgName: "Acme Cloud",
 			slug: "acme",
 			priorSubscriptionId: "sub_old",
@@ -1670,7 +1912,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		vi.mocked(recordPendingOrgSetup).mockRejectedValueOnce(new Error("db down"));
 
 		await expect(
-			createNewOrgSubscriptionIntent("team" as never, { orgName: "Acme Cloud" }),
+			createNewOrgSubscriptionIntent("pro" as never, { orgName: "Acme Cloud" }),
 		).rejects.toThrow(/couldn't start the purchase/i);
 		expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_8");
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_8", { cancellation_details: { comment: "alethia:closeout" } });
@@ -1684,7 +1926,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: "in_str",
 		} as never);
 		await expect(
-			createNewOrgSubscriptionIntent("team" as never, { orgName: "NewCo" }),
+			createNewOrgSubscriptionIntent("pro" as never, { orgName: "NewCo" }),
 		).rejects.toThrow(/did not return an invoice/);
 	});
 	// #5463: the prior was read as never paid, then the customer completed the payment before the
@@ -1697,7 +1939,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		stripe.customers.create.mockResolvedValue({ id: "cus_new" });
 		holdFake.stays = { state: "payment_in_flight", lastPay: "in_flight" };
 
-		const r = await createNewOrgSubscriptionIntent("team", {
+		const r = await createNewOrgSubscriptionIntent("pro", {
 			orgName: "NewCo",
 			priorSubscriptionId: "sub_racing",
 		});
@@ -1730,7 +1972,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_second" } },
 		});
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 
 		expect(r).toEqual({ kind: "refused", message: expect.stringMatching(/still being processed/) });
 		expect(stripe.customers.create).not.toHaveBeenCalled();
@@ -1750,7 +1992,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_2" } },
 		});
 
-		await expect(createNewOrgSubscriptionIntent("team", { orgName: "NewCo" })).resolves.toMatchObject({
+		await expect(createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" })).resolves.toMatchObject({
 			kind: "intent",
 			customerId: "cus_first",
 		});
@@ -1774,7 +2016,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 		});
 
 		await expect(
-			createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_prior" }),
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_prior" }),
 		).resolves.toMatchObject({ kind: "refused" });
 		expect(stripe.subscriptions.list).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_older" }));
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -1811,11 +2053,11 @@ describe("createNewOrgSubscriptionIntent", () => {
 			raceThen(() => "processing");
 			holdFake.stays = { state: "payment_in_flight", lastPay: "in_flight" };
 
-			const first = await createNewOrgSubscriptionIntent("team", opts);
+			const first = await createNewOrgSubscriptionIntent("pro", opts);
 			expect(first).toEqual({ kind: "refused", message: expect.stringMatching(/still being processed/) });
 			expect(first).not.toEqual({ kind: "refused", message: expect.stringMatching(/charged (twice|again)/) });
 
-			await expect(createNewOrgSubscriptionIntent("team", opts)).resolves.toEqual({
+			await expect(createNewOrgSubscriptionIntent("pro", opts)).resolves.toEqual({
 				kind: "refused",
 				message: expect.stringMatching(/still being processed/),
 			});
@@ -1843,8 +2085,8 @@ describe("createNewOrgSubscriptionIntent", () => {
 			});
 
 			await Promise.all([
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo" }),
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" }),
 			]);
 
 			expect(overlapped).toBe(false);
@@ -1855,7 +2097,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			raceThen(() => "succeeded");
 			holdFake.stays = { state: "refund_due", lastPay: "succeeded" };
 
-			const r = await createNewOrgSubscriptionIntent("team", opts);
+			const r = await createNewOrgSubscriptionIntent("pro", opts);
 			expect(r).toEqual({ kind: "refused", message: expect.stringMatching(/Its refund has not gone through yet/) });
 			expect(r).not.toEqual({ kind: "refused", message: expect.stringMatching(/stays blocked|alert/) });
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -1878,7 +2120,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			mint();
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
 			).resolves.toEqual({ kind: "refused", message: expect.stringMatching(/nothing new was started/) });
 			// Twice by `readFirstPayment`, then twice more for the kept subscription's copy.
 			expect(stripe.invoicePayments.list).toHaveBeenCalledTimes(4);
@@ -1895,7 +2137,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			mint();
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
 			).resolves.toMatchObject({ kind: "intent", subscriptionId: "sub_new" });
 			expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_sub_prior");
 			expect(stripe.invoices.voidInvoice.mock.invocationCallOrder[0]).toBeLessThan(
@@ -1913,7 +2155,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			mint();
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
 			).resolves.toEqual({
 				kind: "refused",
 				message: expect.stringMatching(/could not yet close an earlier checkout's invoice/),
@@ -1930,7 +2172,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			mint();
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priorSubscriptionId: "sub_prior" }),
 			).resolves.toEqual({
 				kind: "refused",
 				message: expect.stringMatching(/could not yet close an earlier checkout's invoice/),
@@ -2657,13 +2899,15 @@ describe("createCreditPackIntent", () => {
 
 		const r = await createCreditPackIntent("m"); // 20,000 credits / 5900 cents (real catalog)
 
-		expect(r).toEqual({ clientSecret: "ics_1", invoiceId: "in_1" });
+		expect(r).toEqual({ clientSecret: "ics_1", invoiceId: "in_1", quote: null });
 		expect(stripe.invoices.create).toHaveBeenCalledWith({
 			customer: "cus_1",
 			currency: "usd",
 			collection_method: "charge_automatically",
 			auto_advance: false,
 			description: "20,000 AI credits",
+			// Card only at launch (lib/billing/card-checkout.ts).
+			payment_settings: { payment_method_types: ["card"] },
 			metadata: {
 				organization_id: "org-1",
 				user_id: "user-1",
@@ -2687,6 +2931,35 @@ describe("createCreditPackIntent", () => {
 		expect(stripe.invoices.finalizeInvoice).toHaveBeenCalledWith("in_1", {
 			expand: ["confirmation_secret"],
 		});
+	});
+
+	it("with Stripe Tax on: automatic tax on the invoice, the line tax-exclusive for every buyer", async () => {
+		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+		} as never);
+		stripe.invoices.create.mockResolvedValue({ id: "in_1" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({
+			id: "in_1",
+			confirmation_secret: { client_secret: "ics_1" },
+		} as never);
+
+		// The default payer is a US business.
+		await createCreditPackIntent("m");
+		expect(stripe.invoices.create.mock.calls[0][0]).toMatchObject({ automatic_tax: { enabled: true } });
+		expect(stripe.invoiceItems.create.mock.calls[0][0]).toMatchObject({ tax_behavior: "exclusive" });
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce({
+			...US_BUSINESS_PAYER,
+			capacity: "consumer",
+			billingCountry: "BG",
+		});
+		await createCreditPackIntent("m", { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(stripe.invoices.create.mock.calls[1][0]).toMatchObject({ automatic_tax: { enabled: true } });
+		expect(stripe.invoiceItems.create.mock.calls[1][0]).toMatchObject({ tax_behavior: "exclusive" });
 	});
 
 	it("rejects an unknown pack id", async () => {
@@ -2831,7 +3104,7 @@ describe("the eligibility gate is really in the path", () => {
 		);
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 
-		await expect(createCheckoutSession("team")).rejects.toThrow(
+		await expect(createCheckoutSession("pro")).rejects.toThrow(
 			/not yet able to sell/,
 		);
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
@@ -2999,7 +3272,7 @@ describe("changeSubscriptionPlan", () => {
 	it("swaps only the flat item (prorated) when no meter is configured", async () => {
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		expect(await changeSubscriptionPlan("enterprise" as never)).toEqual({
@@ -3013,14 +3286,14 @@ describe("changeSubscriptionPlan", () => {
 
 	it("swaps both the flat AND the existing metered item when meters are configured", async () => {
 		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) =>
-			p === "team" ? "meter_team" : "meter_ent",
+			p === "pro" ? "meter_pro" : "meter_ent",
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			items: {
 				data: [
-					{ id: "si_flat", price: { id: "price_team" } },
-					{ id: "si_meter", price: { id: "meter_team" } },
+					{ id: "si_flat", price: { id: "price_pro" } },
+					{ id: "si_meter", price: { id: "meter_pro" } },
 				],
 			},
 		} as never);
@@ -3036,12 +3309,12 @@ describe("changeSubscriptionPlan", () => {
 	});
 
 	it("refuses an upgrade while the Stripe subscription is trialing, with the trial's end date (#8128)", async () => {
-		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "team" : null));
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "trialing",
 			trial_end: Date.UTC(2026, 11, 15, 10) / 1000,
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toMatchObject({
@@ -3060,7 +3333,7 @@ describe("changeSubscriptionPlan", () => {
 			items: { data: [{ id: "si_flat", price: { id: "price_unknown" } }] },
 		} as never);
 
-		await expect(changeSubscriptionPlan("team" as never)).rejects.toMatchObject({
+		await expect(changeSubscriptionPlan("pro" as never)).rejects.toMatchObject({
 			kind: "conflict",
 			message: "You can upgrade or add seats after your trial ends.",
 		});
@@ -3069,10 +3342,10 @@ describe("changeSubscriptionPlan", () => {
 
 	it("makes a downgrade or a same-plan change in trial without proration", async () => {
 		vi.mocked(planForPriceId).mockImplementation((id: string) =>
-			id === "price_team" ? "team" : id === "price_enterprise" ? "enterprise" : null,
+			id === "price_pro" ? "pro" : id === "price_enterprise" ? "enterprise" : null,
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
-		for (const [from, to] of [["enterprise", "team"], ["team", "team"]] as const) {
+		for (const [from, to] of [["enterprise", "pro"], ["pro", "pro"]] as const) {
 			stripe.subscriptions.update.mockClear();
 			stripe.subscriptions.retrieve.mockResolvedValue({
 				status: "trialing",
@@ -3087,7 +3360,7 @@ describe("changeSubscriptionPlan", () => {
 		}
 	});
 
-	it("reads a custom-priced Enterprise line by its metadata.plan, so a move to Team in trial is a downgrade", async () => {
+	it("reads a custom-priced Enterprise line by its metadata.plan, so a move to Pro in trial is a downgrade", async () => {
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "trialing",
@@ -3095,20 +3368,20 @@ describe("changeSubscriptionPlan", () => {
 			metadata: { plan: "enterprise" },
 			items: { data: [{ id: "si_flat", price: { id: "price_custom_ent" } }] },
 		} as never);
-		expect(await changeSubscriptionPlan("team" as never)).toEqual({ ok: true });
+		expect(await changeSubscriptionPlan("pro" as never)).toEqual({ ok: true });
 		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
-			items: [{ id: "si_flat", price: "price_team" }],
+			items: [{ id: "si_flat", price: "price_pro" }],
 			proration_behavior: "none",
 		});
 	});
 
 	it("still prorates the same upgrade on a subscription that is not trialing", async () => {
-		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_team" ? "team" : null));
+		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		stripe.subscriptions.retrieve.mockResolvedValue({
 			status: "active",
 			trial_end: null,
-			items: { data: [{ id: "si_flat", price: { id: "price_team" } }] },
+			items: { data: [{ id: "si_flat", price: { id: "price_pro" } }] },
 		} as never);
 
 		expect(await changeSubscriptionPlan("enterprise" as never)).toEqual({ ok: true });
@@ -3120,12 +3393,12 @@ describe("changeSubscriptionPlan", () => {
 
 	it("throws when the subscription has no plan line item", async () => {
 		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) =>
-			p === "team" ? "meter_team" : undefined,
+			p === "pro" ? "meter_pro" : undefined,
 		);
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
 		// Every item is a recognised meter → no flat item found.
 		stripe.subscriptions.retrieve.mockResolvedValue({
-			items: { data: [{ id: "si_meter", price: { id: "meter_team" } }] },
+			items: { data: [{ id: "si_meter", price: { id: "meter_pro" } }] },
 		} as never);
 
 		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toThrow(
@@ -3368,7 +3641,7 @@ describe("getPlanHistory", () => {
 			{ name: "Acme", createdAt: new Date("2026-01-01T00:00:00.000Z") },
 		]);
 		orgBilling.mockResolvedValue({
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			currentPeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
 		} as never);
@@ -3739,8 +4012,8 @@ describe("ADR 0002 S1 (#5714)", () => {
 		} as never);
 	}
 
-	const CREATOR_REFUSAL = /^Your paid setup for this team has not finished, so a plan cannot be started here yet\. Open Create a team to see where it stands, or contact support at /;
-	const TRY_AGAIN = "We could not check this team's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
+	const CREATOR_REFUSAL = /^Your paid setup for this organization has not finished, so a plan cannot be started here yet\. Open Create an organization to see where it stands, or contact support at /;
+	const TRY_AGAIN = "We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.";
 
 	describe("C81 — the org's own purchase flows refuse while its paid setup is open", () => {
 		beforeEach(async () => {
@@ -3753,7 +4026,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("createSubscriptionIntent refuses, and mints nothing", async () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 			mintSucceeds();
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 			expect(r).toEqual({ error: expect.stringMatching(CREATOR_REFUSAL) });
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 			expect(stripe.customers.create).not.toHaveBeenCalled();
@@ -3763,7 +4036,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("createCheckoutSession refuses, and opens no Checkout", async () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 			stripe.checkout.sessions.create.mockResolvedValue({ url: "https://checkout.test" } as never);
-			await expect(createCheckoutSession("team")).rejects.toThrow(CREATOR_REFUSAL);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(CREATOR_REFUSAL);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 		});
 
@@ -3782,6 +4055,11 @@ describe("ADR 0002 S1 (#5714)", () => {
 			mintSucceeds();
 			await expect(createAiSubscriptionIntent("ai_plus")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(openPendingOrgSetupsForOrg).not.toHaveBeenCalled();
+			// Card only at launch, as on every mint the Payment Element confirms (lib/billing/card-checkout.ts).
+			expect(stripe.subscriptions.create.mock.calls[0]?.[0].payment_settings).toEqual({
+				save_default_payment_method: "on_subscription",
+				payment_method_types: ["card"],
+			});
 		});
 
 		it("a setup already closed, or already linked, refuses nothing", async () => {
@@ -3789,7 +4067,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			mintSucceeds();
 			for (const done of [{ closed_at: new Date() }, { linked_at: new Date() }]) {
 				vi.mocked(openPendingOrgSetupsForOrg).mockResolvedValueOnce([openRow(done)]);
-				await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+				await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			}
 			expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
 		});
@@ -3803,18 +4081,18 @@ describe("ADR 0002 S1 (#5714)", () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 		});
 
-		it("the creator is sent to Create a team or support", async () => {
-			const r = await createSubscriptionIntent("team");
+		it("the creator is sent to Create an organization or support", async () => {
+			const r = await createSubscriptionIntent("pro");
 			expect(r).toEqual({ error: expect.stringMatching(CREATOR_REFUSAL) });
 		});
 
 		it("a co-owner is told who started it and offered support — never told to finish it, and shown nothing else of the row", async () => {
 			authz.mockResolvedValue({ orgId: "org-1", userId: "user-2" } as never);
 			db.queue.push([{ name: "Ada Lovelace", email: "ada@example.test", username: null }]);
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 			if (!("error" in r)) throw new Error("expected a refusal");
 			expect(r.error).toBe(
-				"Ada Lovelace started paying for this team's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
+				"Ada Lovelace started paying for this organization's plan and it is still being set up, so a plan cannot be started here yet. Ask them, or contact support at support@alethialabs.io.",
 			);
 			// The co-owner's copy never says "finish" or "finished", in any form (#5715 review): the setup
 			// is the creator's to complete, so the word is only ever misread as something to do here.
@@ -3827,9 +4105,9 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("a creator who has left the org reads as another member", async () => {
 			authz.mockResolvedValue({ orgId: "org-1", userId: "user-2" } as never);
 			db.queue.push([]);
-			const r = await createSubscriptionIntent("team");
+			const r = await createSubscriptionIntent("pro");
 			expect(r).toEqual({
-				error: expect.stringMatching(/^Another member of this team started paying for this team's plan/),
+				error: expect.stringMatching(/^Another member of this organization started paying for this organization's plan/),
 			});
 		});
 	});
@@ -3871,7 +4149,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			db.queue.push([openRow({ closed_at: new Date() })]);
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 			mintSucceeds();
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(db.sets).toEqual([expect.objectContaining({ closed_reason: "ended" })]);
 			expect(emitAlertEvent).toHaveBeenCalledTimes(1);
 			expect(emitAlertEvent).toHaveBeenCalledWith(
@@ -3919,12 +4197,12 @@ describe("ADR 0002 S1 (#5714)", () => {
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 			mintSucceeds();
 			stripe.subscriptions.retrieve.mockRejectedValue(Object.assign(new Error("Stripe 500"), { type: "StripeAPIError" }));
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: TRY_AGAIN });
-			await expect(createCheckoutSession("team")).rejects.toThrow(TRY_AGAIN);
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: TRY_AGAIN });
+			await expect(createCheckoutSession("pro")).rejects.toThrow(TRY_AGAIN);
 			// The payments read inside the closer fails too: the same.
 			stripe.subscriptions.retrieve.mockResolvedValue(subX("incomplete_expired"));
 			stripe.invoicePayments.list.mockRejectedValue(new Error("Stripe 503"));
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: TRY_AGAIN });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: TRY_AGAIN });
 			expect(db.update).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
@@ -3933,7 +4211,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("an org whose row is live gets 'change the plan instead', and the guard is not reached", async () => {
 			orgBilling.mockResolvedValue(rowNames("sub_y", "active"));
 			vi.mocked(openPendingOrgSetupsForOrg).mockResolvedValue([openRow()]);
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 				error: "This organization already has an active subscription — change the plan instead.",
 			});
 			expect(openPendingOrgSetupsForOrg).not.toHaveBeenCalled();
@@ -3949,7 +4227,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			]);
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 			mintSucceeds();
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 		});
 	});
 
@@ -3977,7 +4255,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			expect(r).toEqual({
 				kind: "refused",
 				clause:
-					"This team already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right team. We have raised this with support.",
+					"This organization already has an active plan, so this payment was not linked to it. Contact support at support@alethialabs.io, who will refund it or move it to the right organization. We have raised this with support.",
 			});
 			expect(stripe.customers.update).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.update).not.toHaveBeenCalled();
@@ -4083,7 +4361,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			stripe.subscriptions.retrieve.mockResolvedValue(linkedX());
 			orgBilling.mockResolvedValue(rowNames("sub_x", "active"));
 			db.queue.push([openRow({ linked_at: new Date() })]);
-			await expect(createCheckoutSession("team")).rejects.toThrow(/change the plan instead/);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/change the plan instead/);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 			expect(db.sets).toEqual([expect.objectContaining({ linked_at: expect.any(Date) })]);
 			expect(syncSubscriptionToBilling).not.toHaveBeenCalled();
@@ -4108,7 +4386,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			orgBilling.mockResolvedValueOnce(null).mockResolvedValueOnce(rowNames("sub_x", "active")).mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 			vi.mocked(syncSubscriptionToBilling).mockResolvedValue("applied");
 			db.queue.push([openRow({ linked_at: new Date() })]);
-			await expect(createCheckoutSession("team")).resolves.toEqual({ url: "https://checkout.test/s" });
+			await expect(createCheckoutSession("pro")).resolves.toEqual({ url: "https://checkout.test/s" });
 			expect(syncSubscriptionToBilling).toHaveBeenCalledTimes(1);
 			expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linkedX());
 			expect(db.sets).toEqual([expect.objectContaining({ linked_at: expect.any(Date) })]);
@@ -4122,7 +4400,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			vi.mocked(syncSubscriptionToBilling).mockResolvedValue("ignored");
 			db.queue.push([openRow({ closed_at: new Date() })]);
 			// The setup is closed, then the row predicate refuses beside the live Y (ADR 0004 D5, O2).
-			await expect(createCheckoutSession("team")).rejects.toThrow(/change the plan instead/);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/change the plan instead/);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 			expect(db.sets).toEqual([
 				expect.objectContaining({ closed_reason: "org_has_plan", refused_reason: "org_has_plan" }),
@@ -4143,7 +4421,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 				stripe.subscriptions.retrieve.mockResolvedValue(subX("incomplete", { created_by: "user-1", organization_id: "org-1" }));
 				orgBilling.mockResolvedValue(rowNames("sub_y", yStatus));
 				vi.mocked(syncSubscriptionToBilling).mockResolvedValue("ignored");
-				await expect(createCheckoutSession("team")).rejects.toThrow(
+				await expect(createCheckoutSession("pro")).rejects.toThrow(
 					/^This organization already has an active subscription — change the plan instead\.$/,
 				);
 			}
@@ -4161,7 +4439,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			stripe.subscriptions.retrieve.mockResolvedValue(subX("incomplete", { created_by: "user-1", organization_id: "org-1" }));
 			orgBilling.mockResolvedValue(rowNames("sub_y", "past_due"));
 			vi.mocked(syncSubscriptionToBilling).mockResolvedValue("ignored");
-			await expect(createCheckoutSession("team")).rejects.toThrow(/^This team's plan has an unpaid invoice, so a second plan was not started\./);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/^This organization's plan has an unpaid invoice, so a second plan was not started\./);
 			expect(db.update).not.toHaveBeenCalled();
 			expect(emitAlertEvent).not.toHaveBeenCalled();
 		});
@@ -4172,7 +4450,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("fails closed: with an incomplete X, the guard's own billing-row read that throws refuses with the try-again clause and buys nothing", async () => {
 			stripe.subscriptions.retrieve.mockResolvedValue(subX("incomplete"));
 			orgBilling.mockRejectedValue(new Error("db down"));
-			await expect(createCheckoutSession("team")).rejects.toThrow(TRY_AGAIN);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(TRY_AGAIN);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 			expect(db.update).not.toHaveBeenCalled();
 		});
@@ -4180,7 +4458,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 		it("control: metadata naming ANOTHER user is never adopted, and the guard refuses", async () => {
 			stripe.subscriptions.retrieve.mockResolvedValue(subX("active", { created_by: "user-9", organization_id: "org-1" }));
 			orgBilling.mockResolvedValue(rowNames("sub_x", "active"));
-			await expect(createCheckoutSession("team")).rejects.toThrow(CREATOR_REFUSAL);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(CREATOR_REFUSAL);
 			expect(db.update).not.toHaveBeenCalled();
 			expect(syncSubscriptionToBilling).not.toHaveBeenCalled();
 		});
@@ -4195,7 +4473,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			stripe.subscriptions.retrieve.mockRejectedValue(
 				Object.assign(new Error("No such subscription"), { code: "resource_missing" }),
 			);
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: expect.stringMatching(CREATOR_REFUSAL) });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: expect.stringMatching(CREATOR_REFUSAL) });
 			expect(db.update).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		});
@@ -4231,7 +4509,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 			appUrl: "https://app.test",
 			secretKey: "sk_test_unit_never_used",
 			webhookSecret: "whsec_unit_never_used",
-			prices: { team: "price_team" },
+			prices: { pro: "price_pro" },
 		};
 		// One read per client built.
 		vi.mocked(getStripeConfig).mockReturnValueOnce(config).mockReturnValueOnce(config);
@@ -4258,7 +4536,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		purchaseClient.subscriptions.create.mockResolvedValue(minted);
 		purchaseClient.subscriptions.list.mockResolvedValue({ data: [] });
 		vi.mocked(getPurchaseStripe).mockReturnValue(purchaseClient as never);
-		await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 		expect(purchaseClient.subscriptions.create).toHaveBeenCalledTimes(1);
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 
@@ -4268,7 +4546,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 			id: "sub_org",
 			latest_invoice: { confirmation_secret: { client_secret: "cs_org" } },
 		});
-		await createSubscriptionIntent("team");
+		await createSubscriptionIntent("pro");
 		expect(purchaseClient.subscriptions.create).toHaveBeenCalledTimes(1);
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
@@ -4279,7 +4557,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		vi.mocked(recordPendingOrgSetup).mockRejectedValueOnce(new Error("db down"));
 
 		await expect(
-			createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" }),
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
 		).rejects.toThrow(/couldn't start the purchase/i);
 
 		expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_z");
@@ -4309,7 +4587,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		});
 
 		await expect(
-			createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" }),
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
 		).rejects.toThrow(/couldn't start the purchase/i);
 
 		expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_z");
@@ -4319,12 +4597,40 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		});
 	});
 
+	it("puts the billing address on the customer BEFORE the mint, and refuses with no address (ЗДДС чл. 114, ал. 1, т. 7)", async () => {
+		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
+		stripe.subscriptions.create.mockResolvedValue(minted);
+		const billingAddress = { name: "NewCo Ltd", line1: "1 Main St", city: "NYC", postalCode: "10001", country: "US" };
+
+		await expect(
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own", billingAddress }),
+		).resolves.toMatchObject({ kind: "intent" });
+		expect(requireCustomerBillingAddress).toHaveBeenCalledWith(
+			expect.objectContaining({ customerId: "cus_own", billingAddress }),
+		);
+		expect(vi.mocked(requireCustomerBillingAddress).mock.invocationCallOrder.at(-1) ?? 0).toBeLessThan(
+			stripe.subscriptions.create.mock.invocationCallOrder[0] ?? 0,
+		);
+	});
+
+	it("refuses the create-a-team purchase when the address step refuses, and mints nothing", async () => {
+		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
+		stripe.subscriptions.create.mockResolvedValue(minted);
+		vi.mocked(requireCustomerBillingAddress).mockRejectedValueOnce(
+			new PaidOrderRefusedError("Add a billing address before subscribing."),
+		);
+		await expect(
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
+		).resolves.toEqual({ kind: "refused", message: "Add a billing address before subscribing." });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
 	it("takes the user: lease and NO advisory key — S3 dropped S2's one-release new-org: key", async () => {
 		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
 		stripe.subscriptions.create.mockResolvedValue(minted);
 
 		await expect(
-			createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" }),
+			createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
 		).resolves.toMatchObject({ kind: "intent" });
 
 		expect(withPurchaseLease).toHaveBeenCalledWith("user:user-1", expect.any(Function));
@@ -4335,7 +4641,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
 		stripe.subscriptions.create.mockResolvedValue(minted);
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toMatchObject({ kind: "intent", clientSecret: "cs_z" });
 		expect(stripe.subscriptions.create.mock.calls[0][1]).toEqual({ idempotencyKey: "mint-user:user-1-holder-1" });
@@ -4354,7 +4660,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		stripe.customers.retrieve.mockResolvedValue(ownedCustomer);
 		purchaseLease.renewLease.mockImplementation(async (_lease, min) => (min ?? 0) < 50_000);
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_STOPPED });
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -4367,7 +4673,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		});
 		purchaseLease.renewLease.mockResolvedValue(false);
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_STOPPED });
 		expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
@@ -4379,7 +4685,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		db.queue.push([{ email: "owner@test.io", name: "Owner" }]);
 		purchaseLease.renewLease.mockResolvedValue(false);
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_STOPPED });
 		expect(stripe.customers.create).not.toHaveBeenCalled();
@@ -4390,7 +4696,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		stripe.subscriptions.create.mockResolvedValue(minted);
 		loseLeaseAfterMint();
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_IN_PROGRESS });
 		expect(JSON.stringify(r)).not.toContain("cs_z");
@@ -4417,7 +4723,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 			return true;
 		});
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_IN_PROGRESS });
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_z", {
@@ -4432,7 +4738,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		stripe.invoices.voidInvoice.mockRejectedValue(new Error("You can only pass in open invoices."));
 		stripe.invoices.retrieve.mockResolvedValue({ status: "paid" });
 
-		const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(r).toEqual({ kind: "refused", message: PURCHASE_IN_PROGRESS });
 		expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
@@ -4446,7 +4752,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 		stripe.invoices.voidInvoice.mockRejectedValue(new Error("socket hang up"));
 		stripe.invoices.retrieve.mockResolvedValue({ status: "void" });
 
-		await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+		await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 		expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_z", {
 			cancellation_details: { comment: "alethia:closeout" },
@@ -4460,7 +4766,7 @@ describe("ADR 0002 S2 — the user: purchase lease (#5741)", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_org" } },
 		});
 
-		await createSubscriptionIntent("team");
+		await createSubscriptionIntent("pro");
 
 		expect(withPurchaseLock).toHaveBeenCalledWith("org-plan:org-1", expect.any(Function));
 		expect(withPurchaseLease).toHaveBeenCalledTimes(1);
@@ -4564,7 +4870,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			});
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 
 			expect(r).toMatchObject({ kind: "intent", customerId: "cus_new" });
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(1);
@@ -4599,7 +4905,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.invoicePayments.list.mockResolvedValue(invoicePayments("processing"));
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			await expect(createNewOrgSubscriptionIntent("team", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "intent" });
+			await expect(createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "intent" });
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 		});
 	});
@@ -4616,7 +4922,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			);
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 			expect(r).toEqual({ kind: "refused", message: expect.stringMatching(/still being processed/) });
 			expect(stripe.subscriptions.list).toHaveBeenCalledWith(
@@ -4643,7 +4949,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			fullPages(10, true);
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 			expect(r).toEqual({ kind: "refused", message: expect.stringMatching(TOO_MANY) });
 			expect(stripe.subscriptions.list).toHaveBeenCalledTimes(10);
@@ -4661,7 +4967,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			fullPages(10, false);
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 			expect(r).toMatchObject({ kind: "intent" });
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(1000);
@@ -4672,14 +4978,14 @@ describe("ADR 0002 S3 (#5754)", () => {
 			fullPages(10, true);
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: expect.stringMatching(TOO_MANY) });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: expect.stringMatching(TOO_MANY) });
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		});
 
 		it("unfinished setups on more customers than the cap refuse before any Stripe call", async () => {
 			vi.mocked(unlinkedPendingOrgSetupCustomers).mockResolvedValue({ kind: "over_cap" });
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 
 			expect(r).toEqual({ kind: "refused", message: expect.stringMatching(TOO_MANY) });
 			expect(stripe.subscriptions.list).not.toHaveBeenCalled();
@@ -4697,7 +5003,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.customers.create.mockResolvedValue({ id: "cus_new" });
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_org" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_org" });
 
 			expect(r).toMatchObject({ kind: "intent", customerId: "cus_new" });
 			expect(stripe.subscriptions.create).toHaveBeenCalledWith(
@@ -4713,7 +5019,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.customers.create.mockResolvedValue({ id: "cus_new" });
 			stripe.subscriptions.create.mockResolvedValue(minted);
 
-			const r = await createNewOrgSubscriptionIntent("team", { orgName: "NewCo" });
+			const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" });
 
 			expect(r).toMatchObject({ kind: "intent", customerId: "cus_new" });
 			expect(stripe.customers.create).toHaveBeenCalledTimes(1);
@@ -4726,7 +5032,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 		stripe.customers.retrieve.mockResolvedValue({ id: "cus_own", deleted: false, metadata: { created_by: "user-1" } });
 		stripe.subscriptions.create.mockResolvedValue(minted);
 
-		await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own", priorSubscriptionId: "sub_linked_prior" });
+		await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own", priorSubscriptionId: "sub_linked_prior" });
 
 		expect(stripe.invoices.voidInvoice).not.toHaveBeenCalledWith("in_sub_linked_prior");
 		expect(stripe.subscriptions.cancel).not.toHaveBeenCalledWith("sub_linked_prior");
@@ -4748,7 +5054,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.invoices.voidInvoice.mockRejectedValue(new Error("Stripe is unavailable"));
 			stripe.invoices.retrieve.mockResolvedValue({ status: "open" });
 
-			await expect(createNewOrgSubscriptionIntent("team", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "refused" });
+			await expect(createNewOrgSubscriptionIntent("pro", { orgName: "NewCo" })).resolves.toMatchObject({ kind: "refused" });
 
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 			expect(emitAlertEvent).toHaveBeenCalledWith(
@@ -4769,7 +5075,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.invoices.voidInvoice.mockResolvedValue({ status: "void" });
 			stripe.subscriptions.cancel.mockRejectedValue(new Error("Stripe is unavailable"));
 
-			await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+			await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 			expect(emitAlertEvent).toHaveBeenCalledWith(
 				"org-platform",
@@ -4784,7 +5090,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.subscriptions.create.mockResolvedValue(minted);
 			loseLeaseAfterMint();
 
-			await createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" });
+			await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" });
 
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_z", { cancellation_details: { comment: "alethia:closeout" } });
 			expect(emitAlertEvent).not.toHaveBeenCalled();
@@ -4795,7 +5101,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.subscriptions.create.mockResolvedValue({ id: "sub_z", latest_invoice: { id: "in_z", confirmation_secret: null } });
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
 			).rejects.toThrow(/client secret/);
 
 			expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_z");
@@ -4809,7 +5115,7 @@ describe("ADR 0002 S3 (#5754)", () => {
 			stripe.subscriptions.create.mockResolvedValue({ id: "sub_z", latest_invoice: null });
 
 			await expect(
-				createNewOrgSubscriptionIntent("team", { orgName: "NewCo", customerId: "cus_own" }),
+				createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", customerId: "cus_own" }),
 			).rejects.toThrow(/did not return an invoice/);
 
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
@@ -4825,13 +5131,13 @@ describe("ADR 0002 S3 (#5754)", () => {
 // ADR 0004's copy, written out here from the ADR rather than read from billing.ts, so a wording drift fails.
 /** D7: a `past_due` (or `unpaid`) plan. */
 const UNPAID_PLAN_COPY =
-	"This team's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at support@alethialabs.io.";
+	"This organization's plan has an unpaid invoice, so a second plan was not started. Update the payment method in Billing, or contact support at support@alethialabs.io.";
 /** D5 / D8: a live off-Stripe grant. */
 const CONTRACT_PLAN_COPY =
-	"This team's plan is managed under a contract, so a plan cannot be bought here. Contact support at support@alethialabs.io.";
+	"This organization's plan is managed under a contract, so a plan cannot be bought here. Contact support at support@alethialabs.io.";
 /** D2 (c): a `paused` subscription on the org's customer refuses with the contact-support copy. */
 const PAUSED_PLAN_COPY =
-	"A subscription on this team's billing account is paused, so a second plan was not started. Contact support at support@alethialabs.io.";
+	"A subscription on this organization's billing account is paused, so a second plan was not started. Contact support at support@alethialabs.io.";
 
 // ── F3 (ADR 0002 §10.2, #5977) ───────────────────────────────────────────────
 // The org-plan purchase minted a second plan beside a live subscription its webhook had not written
@@ -4839,7 +5145,7 @@ const PAUSED_PLAN_COPY =
 // subscription on the org's customer, paged to the end, and refuse beside a live org-plan one.
 describe("F3 — the org-plan purchase lists the customer's live subscriptions before minting (#5977)", () => {
 	/** A subscription as `subscriptions.list` returns it: one licensed line on `priceId`. */
-	function listedSub(id: string, status: string, priceId = "price_team", metadata: Record<string, string> = { organization_id: "org-1" }) {
+	function listedSub(id: string, status: string, priceId = "price_pro", metadata: Record<string, string> = { organization_id: "org-1" }) {
 		return {
 			id,
 			status,
@@ -4864,7 +5170,7 @@ describe("F3 — the org-plan purchase lists the customer's live subscriptions b
 	const flows = {
 		createSubscriptionIntent: {
 			run: async (): Promise<string | null> => {
-				const r = await createSubscriptionIntent("team");
+				const r = await createSubscriptionIntent("pro");
 				return "error" in r ? r.error : null;
 			},
 			minted: () => stripe.subscriptions.create.mock.calls.length,
@@ -4872,7 +5178,7 @@ describe("F3 — the org-plan purchase lists the customer's live subscriptions b
 		createCheckoutSession: {
 			run: async (): Promise<string | null> => {
 				try {
-					await createCheckoutSession("team");
+					await createCheckoutSession("pro");
 					return null;
 				} catch (e) {
 					return e instanceof Error ? e.message : String(e);
@@ -5027,7 +5333,7 @@ describe("F3 — the org-plan purchase lists the customer's live subscriptions b
 				return { data: params.status === "all" ? subs : subs.filter((s) => s.status === params.status), has_more: false };
 			});
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({
 				error: expect.stringMatching(/change the plan instead/),
 			});
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -5040,7 +5346,7 @@ describe("F3 — the org-plan purchase lists the customer's live subscriptions b
 				return { data: [], has_more: false };
 			});
 
-			await expect(createSubscriptionIntent("team")).rejects.toThrow(/Stripe is unavailable/);
+			await expect(createSubscriptionIntent("pro")).rejects.toThrow(/Stripe is unavailable/);
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		});
 	});
@@ -5058,7 +5364,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 		};
 	}
 	const AI_CHECKOUT = incompleteSub("sub_ai", "price_ai_plus", { organization_id: "org-1", product_type: "ai_subscription" });
-	const PLAN_CHECKOUT = incompleteSub("sub_plan", "price_team", { organization_id: "org-1" });
+	const PLAN_CHECKOUT = incompleteSub("sub_plan", "price_pro", { organization_id: "org-1" });
 
 	/** A promise and the function that resolves it, so a test can hold a Stripe call open. */
 	function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
@@ -5094,7 +5400,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 				has_more: false,
 			}));
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 			expect(stripe.invoices.voidInvoice).not.toHaveBeenCalled();
 			// Not even read: its payment is not this sweep's question.
@@ -5109,7 +5415,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 			}));
 			stripe.invoicePayments.list.mockResolvedValue(invoicePayments("processing"));
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 		});
 
@@ -5119,7 +5425,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 				has_more: false,
 			}));
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_new" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_new" });
 			expect(stripe.subscriptions.cancel.mock.calls.map(([id]) => id)).toEqual(["sub_plan"]);
 			expect(stripe.invoices.voidInvoice.mock.calls.map(([id]) => id)).toEqual(["in_sub_plan"]);
 		});
@@ -5127,7 +5433,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 
 	describe("createCheckoutSession takes `org-plan:<org>`, the key createSubscriptionIntent takes", () => {
 		it("runs under that key", async () => {
-			await createCheckoutSession("team");
+			await createCheckoutSession("pro");
 
 			expect(withPurchaseLock).toHaveBeenCalledWith("org-plan:org-1", expect.any(Function));
 		});
@@ -5146,17 +5452,17 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 				has_more: false,
 			}));
 
-			const intent = createSubscriptionIntent("team");
+			const intent = createSubscriptionIntent("pro");
 			await settle();
 			expect(stripe.subscriptions.create).toHaveBeenCalledTimes(1);
-			const checkout = createCheckoutSession("team");
+			const checkout = createCheckoutSession("pro");
 			await settle();
 			// The intent holds `org-plan:<org>`, so the Checkout has not started its Stripe reads.
 			expect(stripe.subscriptions.list.mock.calls.map(([p]) => p.status)).toEqual(["incomplete", "all"]);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 
 			const land = () => {
-				minted.push({ ...incompleteSub("sub_new", "price_team", { organization_id: "org-1" }), status });
+				minted.push({ ...incompleteSub("sub_new", "price_pro", { organization_id: "org-1" }), status });
 				mint.resolve({ id: "sub_new", latest_invoice: { confirmation_secret: { client_secret: "cs_new" } } });
 			};
 			return { intent, checkout, land };
@@ -5195,7 +5501,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 			orgBilling.mockResolvedValue(null);
 			vi.mocked(withPurchaseLock).mockResolvedValueOnce({ acquired: false });
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(/Another purchase on this account is being started right now/);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/Another purchase on this account is being started right now/);
 			expect(stripe.customers.create).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.list).not.toHaveBeenCalled();
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
@@ -5244,7 +5550,7 @@ describe("F2 — the AI subscription and hosted Checkout take their purchase loc
 				latest_invoice: { confirmation_secret: { client_secret: "cs_ai" } },
 			});
 
-			const plan = createSubscriptionIntent("team");
+			const plan = createSubscriptionIntent("pro");
 			await settle();
 			expect(stripe.subscriptions.create).toHaveBeenCalledTimes(1);
 			await expect(createAiSubscriptionIntent("ai_plus")).resolves.toMatchObject({ subscriptionId: "sub_ai" });
@@ -5275,7 +5581,7 @@ describe("O2 — the row predicates refuse before any Stripe call (ADR 0004 D5, 
 		createSubscriptionIntent: {
 			prepare: () => undefined,
 			run: async (): Promise<string | null> => {
-				const r = await createSubscriptionIntent("team");
+				const r = await createSubscriptionIntent("pro");
 				return "error" in r ? r.error : null;
 			},
 			minted: () => stripe.subscriptions.create.mock.calls.length,
@@ -5284,7 +5590,7 @@ describe("O2 — the row predicates refuse before any Stripe call (ADR 0004 D5, 
 			prepare: () => undefined,
 			run: async (): Promise<string | null> => {
 				try {
-					await createCheckoutSession("team");
+					await createCheckoutSession("pro");
 					return null;
 				} catch (e) {
 					return e instanceof Error ? e.message : String(e);
@@ -5432,7 +5738,7 @@ describe("O2 — the row predicates refuse before any Stripe call (ADR 0004 D5, 
 	it("Checkout reads the row BEFORE it takes the org-plan lock, so a refused row never queues on it", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_y", status: "past_due", currentPeriodEnd: FUTURE } as never);
 
-		await expect(createCheckoutSession("team")).rejects.toThrow(UNPAID_PLAN_COPY);
+		await expect(createCheckoutSession("pro")).rejects.toThrow(UNPAID_PLAN_COPY);
 		expect(withPurchaseLock).not.toHaveBeenCalled();
 	});
 });
@@ -5565,7 +5871,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("createSubscriptionIntent", async () => {
 			const log = recordNesting();
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_org" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_org" });
 
 			expect(log).toEqual(["lock+ org-plan:org-1", "lease+ org-plan:org-1", "lease- org-plan:org-1", "lock- org-plan:org-1"]);
 		});
@@ -5573,7 +5879,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("createCheckoutSession", async () => {
 			const log = recordNesting();
 
-			await expect(createCheckoutSession("team")).resolves.toEqual({ url: "https://checkout.test/sess" });
+			await expect(createCheckoutSession("pro")).resolves.toEqual({ url: "https://checkout.test/sess" });
 
 			expect(log).toEqual(["lock+ org-plan:org-1", "lease+ org-plan:org-1", "lease- org-plan:org-1", "lock- org-plan:org-1"]);
 		});
@@ -5591,7 +5897,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("a lease that stays busy past its wait refuses the intent with the in-progress copy, and no Stripe write is made", async () => {
 			vi.mocked(withPurchaseLease).mockResolvedValueOnce({ acquired: false });
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 			expect(stripe.customers.update).not.toHaveBeenCalled();
 		});
@@ -5616,7 +5922,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("an intent waits on a trial's lease the same way", async () => {
 			const other = await holdOrgPlanLease();
 
-			const intent = createSubscriptionIntent("team");
+			const intent = createSubscriptionIntent("pro");
 			await settle();
 			expect(stripe.subscriptions.list).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
@@ -5641,7 +5947,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			purchaseClient.subscriptions.create.mockResolvedValue(minted);
 			vi.mocked(getPurchaseStripe).mockReturnValue(purchaseClient as never);
 
-			await expect(createSubscriptionIntent("team")).resolves.toMatchObject({ clientSecret: "cs_org", subscriptionId: "sub_org" });
+			await expect(createSubscriptionIntent("pro")).resolves.toMatchObject({ clientSecret: "cs_org", subscriptionId: "sub_org" });
 
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 			expect(purchaseClient.subscriptions.create).toHaveBeenCalledWith(
@@ -5658,7 +5964,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("a mint deadline that is not met mints nothing, and says the purchase was stopped", async () => {
 			purchaseLease.renewLease.mockImplementation(async (_lease, min) => (min ?? 0) < MINT_DEADLINE_MS);
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_STOPPED });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_STOPPED });
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		});
 
@@ -5672,7 +5978,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			}));
 			purchaseLease.renewLease.mockResolvedValue(false);
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_STOPPED });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_STOPPED });
 			expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 			expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		});
@@ -5680,7 +5986,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("C20 (the request's half): a gate that finds the lease lost hands out no secret; its only writes are the void and the stamped cancel", async () => {
 			purchaseLease.renewLease.mockImplementation(async () => stripe.subscriptions.create.mock.calls.length === 0);
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
 
 			expect(stripe.invoices.voidInvoice).toHaveBeenCalledWith("in_org");
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_org", {
@@ -5702,7 +6008,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 				return true;
 			});
 
-			await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
+			await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_org", {
 				cancellation_details: { comment: "alethia:closeout" },
 			});
@@ -5715,7 +6021,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 				stripe.invoices.voidInvoice.mockRejectedValue(new Error("Stripe is unavailable"));
 				stripe.invoices.retrieve.mockResolvedValue({ status: "open" });
 
-				await expect(createSubscriptionIntent("team")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
+				await expect(createSubscriptionIntent("pro")).resolves.toEqual({ error: PURCHASE_IN_PROGRESS });
 				expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
 				expect(emitAlertEvent).toHaveBeenCalledWith(
 					"org-platform",
@@ -5733,7 +6039,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("Stripe's answer with no client secret is closed out before the error is thrown", async () => {
 			stripe.subscriptions.create.mockResolvedValue({ id: "sub_org", latest_invoice: { id: "in_org", confirmation_secret: null } });
 
-			await expect(createSubscriptionIntent("team")).rejects.toThrow(/did not return a payment client secret/);
+			await expect(createSubscriptionIntent("pro")).rejects.toThrow(/did not return a payment client secret/);
 			expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_org", {
 				cancellation_details: { comment: "alethia:closeout" },
 			});
@@ -5749,7 +6055,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("the intent's fence before `ensureCustomer`: a lease lost there writes nothing to the customer", async () => {
 			loseOnlyFirstRenewal();
 
-			await expect(createSubscriptionIntent("team", { billingEmail: "billing@example.test" })).resolves.toEqual({
+			await expect(createSubscriptionIntent("pro", { billingEmail: "billing@example.test" })).resolves.toEqual({
 				error: PURCHASE_STOPPED,
 			});
 			expect(stripe.customers.update).not.toHaveBeenCalled();
@@ -5760,7 +6066,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			orgBilling.mockResolvedValue(null);
 			loseOnlyFirstRenewal();
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(PURCHASE_STOPPED);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(PURCHASE_STOPPED);
 			expect(stripe.customers.create).not.toHaveBeenCalled();
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 		});
@@ -5811,7 +6117,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 					return true;
 				});
 
-				await expect(createSubscriptionIntent("team")).rejects.toBe(dbDown);
+				await expect(createSubscriptionIntent("pro")).rejects.toBe(dbDown);
 
 				expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_old");
 				expect(stripe.invoices.voidInvoice).not.toHaveBeenCalled();
@@ -5834,7 +6140,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			vi.mocked(getPurchaseStripe).mockReturnValue(purchaseClient as never);
 			const before = Math.floor(Date.now() / 1000);
 
-			await expect(createCheckoutSession("team")).resolves.toEqual({ url: "https://checkout.test/sess" });
+			await expect(createCheckoutSession("pro")).resolves.toEqual({ url: "https://checkout.test/sess" });
 
 			const after = Math.floor(Date.now() / 1000);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
@@ -5854,7 +6160,7 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 		it("C22: the renewal after the create matches no row — the URL is not returned, and the session is expired", async () => {
 			purchaseLease.renewLease.mockImplementation(async () => stripe.checkout.sessions.create.mock.calls.length === 0);
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(PURCHASE_IN_PROGRESS);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(PURCHASE_IN_PROGRESS);
 
 			expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_sess_1");
 			expect(stripe.checkout.sessions.expire.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -5866,22 +6172,148 @@ describe("O4 — the org-plan: lease inside the advisory key (ADR 0004 D3, #6037
 			purchaseLease.renewLease.mockImplementation(async () => stripe.checkout.sessions.create.mock.calls.length === 0);
 			stripe.checkout.sessions.expire.mockRejectedValue(new Error("Stripe is unavailable"));
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(PURCHASE_IN_PROGRESS);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(PURCHASE_IN_PROGRESS);
 			expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_sess_1");
 		});
 
 		it("a session Stripe returned with no URL is expired before the error is thrown", async () => {
 			stripe.checkout.sessions.create.mockResolvedValue({ id: "cs_sess_1", url: null });
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(/did not return a checkout URL/);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(/did not return a checkout URL/);
 			expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_sess_1");
 		});
 
 		it("a lease lost before the create opens no session, and says the purchase was stopped", async () => {
 			purchaseLease.renewLease.mockResolvedValue(false);
 
-			await expect(createCheckoutSession("team")).rejects.toThrow(PURCHASE_STOPPED);
+			await expect(createCheckoutSession("pro")).rejects.toThrow(PURCHASE_STOPPED);
 			expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 		});
+	});
+});
+
+// ── A consumer's immediate-start consent (CRD art. 14(3), lib/billing/immediate-start.ts) ──────────
+// Every Stripe purchase action refuses a consumer order without the request and the acknowledgement,
+// BEFORE anything payable exists, and writes both on the order in the same action that mints.
+describe("a consumer's immediate-start consent", () => {
+	const CONSUMER: PreparedOrder = {
+		...US_BUSINESS_PAYER,
+		capacity: "consumer",
+		authorityAttestation: null,
+		billingCountry: "DE",
+		billingState: null,
+	};
+	const RECORDED = expect.objectContaining({
+		performanceStart: "immediate",
+		proportionalChargeAcknowledgedAt: expect.any(Date),
+		withdrawalPeriodEndsAt: expect.any(Date),
+	});
+
+	beforeEach(() => {
+		vi.mocked(countBillableSeats).mockResolvedValue(1);
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_c",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_c" } },
+		} as never);
+	});
+
+	it("the org-plan intent: refused without it, before the mint", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await expect(createSubscriptionIntent("pro" as never)).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		expect(recordPaidOrder).not.toHaveBeenCalled();
+	});
+
+	it("the org-plan intent: recorded on the order with it", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await createSubscriptionIntent("pro" as never, { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(CONSUMER, expect.objectContaining({ productId: "pro" }), RECORDED);
+	});
+
+	it("an organization's org-plan order records none of it", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await createSubscriptionIntent("pro" as never);
+		expect(recordPaidOrder).toHaveBeenCalledWith(
+			US_BUSINESS_PAYER,
+			expect.objectContaining({ productId: "pro" }),
+			{ performanceStart: null, proportionalChargeAcknowledgedAt: null, withdrawalPeriodEndsAt: null },
+		);
+	});
+
+	it("the AI intent: refused without it, recorded with it", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await expect(createAiSubscriptionIntent("ai_plus")).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await createAiSubscriptionIntent("ai_plus", { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(CONSUMER, expect.objectContaining({ productId: "ai_plus" }), RECORDED);
+	});
+
+	it("the credit pack: refused without it before the invoice, recorded with it", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+		} as never);
+		stripe.invoices.create.mockResolvedValue({ id: "in_c" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({
+			id: "in_c",
+			confirmation_secret: { client_secret: "ics_c" },
+		} as never);
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await expect(createCreditPackIntent("m")).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.invoices.create).not.toHaveBeenCalled();
+
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		await createCreditPackIntent("m", { immediateStart: IMMEDIATE_START_CONSENT });
+		expect(recordPaidOrder).toHaveBeenCalledWith(
+			CONSUMER,
+			expect.objectContaining({ productId: "ai_credits:m", periodDays: 0 }),
+			RECORDED,
+		);
+	});
+
+	it("hosted Checkout: refused without it, before the session", async () => {
+		vi.mocked(preparePaidOrder).mockResolvedValueOnce(CONSUMER);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+
+		await expect(createCheckoutSession("pro" as never)).rejects.toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+
+	it("create-a-team: a consumer is refused without it, and nothing is minted", async () => {
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
+			orgName: "NewCo",
+			payer: { capacity: "consumer", billingCountry: "DE" },
+		});
+
+		expect(r).toEqual({ kind: "refused", message: IMMEDIATE_START_REQUIRED_MESSAGE });
+		expect(stripe.customers.create).not.toHaveBeenCalled();
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("create-a-team: with it, the consent is stamped on the subscription (no order row exists yet)", async () => {
+		db.queue.push([{ email: "owner@test.io", name: "Owner" }]);
+		stripe.customers.create.mockResolvedValue({ id: "cus_new" } as never);
+
+		const r = await createNewOrgSubscriptionIntent("pro" as never, {
+			orgName: "NewCo",
+			payer: { capacity: "consumer", billingCountry: "DE" },
+			immediateStart: IMMEDIATE_START_CONSENT,
+		});
+
+		expect(r).toMatchObject({ kind: "intent" });
+		const metadata = stripe.subscriptions.create.mock.calls[0][0].metadata;
+		expect(metadata).toMatchObject({ created_by: "user-1", performance_start: "immediate" });
+		expect(Number.isNaN(Date.parse(metadata.proportional_charge_acknowledged_at))).toBe(false);
 	});
 });

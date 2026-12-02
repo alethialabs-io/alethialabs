@@ -49,7 +49,7 @@ export interface CreateOrgValues {
  * same way and must refuse exactly what this sheet refuses.
  */
 export const createOrgSchema = z.object({
-	name: z.string().trim().min(2, "Give your team a name."),
+	name: z.string().trim().min(2, "Give your organization a name."),
 	slug: z
 		.string()
 		.trim()
@@ -81,7 +81,7 @@ const NO_FIELDS = z.object({});
 /** The first step: the only one with fields. Exported so the sheet validates it the engine's way. */
 export const CREATE_ORG_NAME_STEP: WizardStep<CreateOrgValues> = {
 	id: "name",
-	label: "Team",
+	label: "Organization",
 	fields: ["name", "slug"],
 	schema: createOrgSchema,
 };

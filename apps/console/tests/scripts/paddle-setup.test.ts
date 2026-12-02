@@ -38,6 +38,7 @@ import {
 	type PaddleProduct,
 	type PriceCreateBody,
 	priceEnvVar,
+	parseSetupArgs,
 	readState,
 	resolveKey,
 	runSetup,
@@ -56,13 +57,15 @@ interface FakeAccount {
 	clientTokens: PaddleClientToken[];
 	/** Every write, in order, as "<verb> <id>". */
 	writes: string[];
+	/** The body of every notification destination create, in order. */
+	creates: NotificationCreateBody[];
 	/** The tax mode a created price reads back as (Paddle resolves `account_setting`). */
 	resolvedTaxMode: string;
 }
 
 /** An empty account. */
 function emptyAccount(): FakeAccount {
-	return { products: [], prices: [], notifications: [], clientTokens: [], writes: [], resolvedTaxMode: "location" };
+	return { products: [], prices: [], notifications: [], clientTokens: [], writes: [], creates: [], resolvedTaxMode: "location" };
 }
 
 /** A PaddleClient over `acct`, mimicking Paddle's id prefixes and its tax-mode resolution. */
@@ -118,7 +121,9 @@ function fakeClient(acct: FakeAccount): PaddleClient {
 				destination: body.destination,
 				active: true,
 				subscribed_events: body.subscribed_events.map((name) => ({ name })),
+				traffic_source: body.traffic_source ?? "platform",
 			};
+			acct.creates.push(body);
 			acct.notifications.push(s);
 			acct.writes.push(`notification.create ${s.id}`);
 			return { ...s, endpoint_secret_key: FAKE_SECRET };
@@ -128,6 +133,7 @@ function fakeClient(acct: FakeAccount): PaddleClient {
 			if (!s) throw new Error(`not found ${id}`);
 			s.subscribed_events = body.subscribed_events.map((name) => ({ name }));
 			s.active = body.active;
+			if (body.traffic_source) s.traffic_source = body.traffic_source;
 			acct.writes.push(`notification.update ${id}`);
 			return s;
 		},
@@ -284,9 +290,9 @@ describe("--plan and --apply", () => {
 	it("creates prices at the catalog amounts: USD unit price, EUR override for the euro area, monthly plans", async () => {
 		const acct = await converged();
 		const pro = activePrice(acct, "alethia_pro_monthly");
-		expect(pro.unit_price).toEqual({ amount: String(planUnitAmountCents("team")), currency_code: "USD" });
+		expect(pro.unit_price).toEqual({ amount: String(planUnitAmountCents("pro")), currency_code: "USD" });
 		expect(pro.unit_price_overrides).toEqual([
-			{ country_codes: [...EUROZONE_COUNTRIES], unit_price: { amount: String(planUnitAmountCents("team", "eur")), currency_code: "EUR" } },
+			{ country_codes: [...EUROZONE_COUNTRIES], unit_price: { amount: String(planUnitAmountCents("pro", "eur")), currency_code: "EUR" } },
 		]);
 		expect(pro.billing_cycle).toEqual({ interval: "month", frequency: 1 });
 		expect(pro.quantity).toEqual({ minimum: 1, maximum: 100 });
@@ -325,7 +331,7 @@ describe("--plan and --apply", () => {
 		expect(await run(acct, ["--apply"])).toBe(0);
 		const fresh = activePrice(acct, "alethia_pro_monthly");
 		expect(fresh.id).not.toBe(old.id);
-		expect(fresh.unit_price.amount).toBe(String(planUnitAmountCents("team")));
+		expect(fresh.unit_price.amount).toBe(String(planUnitAmountCents("pro")));
 		expect(old.status).toBe("archived");
 		expect(acct.writes).toEqual([`price.create ${fresh.id}`, `price.archive ${old.id}`]);
 	});
@@ -389,6 +395,75 @@ describe("notification destination", () => {
 		expect(acct.writes).toEqual(["notification.update ntfset_x"]);
 		expect(acct.notifications[0]?.subscribed_events.map((e) => e.name)).toEqual([...PADDLE_WEBHOOK_EVENTS]);
 		expect(acct.notifications[0]?.active).toBe(true);
+	});
+});
+
+// A sandbox destination can accept the dashboard simulator's events; a live one never does, and without
+// the flag the traffic source is not touched at all.
+describe("notification destination traffic source", () => {
+	it("without --simulation-traffic: created with Paddle's default (no traffic_source sent)", async () => {
+		const acct = emptyAccount();
+		expect(await run(acct, ["--apply", `--webhook-url=${URL}`])).toBe(0);
+		expect(acct.creates).toHaveLength(1);
+		expect(acct.creates[0]).not.toHaveProperty("traffic_source");
+		expect(acct.notifications[0]?.traffic_source).toBe("platform");
+	});
+
+	it("without --simulation-traffic: an existing destination's traffic source is left as it is", async () => {
+		const acct = await converged();
+		acct.notifications.push({
+			id: "ntfset_all",
+			type: "url",
+			destination: URL,
+			active: true,
+			subscribed_events: PADDLE_WEBHOOK_EVENTS.map((name) => ({ name })),
+			traffic_source: "all",
+		});
+		expect(await run(acct, ["--apply", `--webhook-url=${URL}`])).toBe(0);
+		expect(acct.writes).toEqual([]);
+	});
+
+	it("--simulation-traffic creates the sandbox destination with traffic_source all, and converges", async () => {
+		const acct = emptyAccount();
+		expect(await run(acct, ["--apply", `--webhook-url=${URL}`, "--simulation-traffic"])).toBe(0);
+		expect(acct.creates[0]?.traffic_source).toBe("all");
+		expect(lines.join("\n")).toContain("Converged");
+	});
+
+	it("--simulation-traffic moves an existing platform-only destination to all", async () => {
+		const acct = await converged();
+		acct.notifications.push({
+			id: "ntfset_p",
+			type: "url",
+			destination: URL,
+			active: true,
+			subscribed_events: PADDLE_WEBHOOK_EVENTS.map((name) => ({ name })),
+			traffic_source: "platform",
+		});
+		expect(await run(acct, ["--apply", `--webhook-url=${URL}`, "--simulation-traffic"])).toBe(0);
+		expect(acct.writes).toEqual(["notification.update ntfset_p"]);
+		expect(acct.notifications[0]?.traffic_source).toBe("all");
+	});
+
+	it("refuses --simulation-traffic with --live, and without --webhook-url", () => {
+		expect(() => parseSetupArgs(["--apply", "--live", `--webhook-url=${URL}`, "--simulation-traffic"])).toThrow(/sandbox/);
+		expect(() => parseSetupArgs(["--plan", "--simulation-traffic"])).toThrow(/--webhook-url/);
+	});
+
+	it("a live key with --simulation-traffic exits 2 before any Paddle call", async () => {
+		let made = false;
+		const code = await runSetup(
+			["--apply", "--live", `--webhook-url=${URL}`, "--simulation-traffic"],
+			{ PADDLE_API_KEY: LIVE_KEY },
+			() => {
+				made = true;
+				return fakeClient(emptyAccount());
+			},
+			(l) => lines.push(l),
+			join(dir, "secrets"),
+		);
+		expect(code).toBe(2);
+		expect(made).toBe(false);
 	});
 });
 
@@ -513,7 +588,7 @@ describe("pinned constants", () => {
 
 	it("catalog amounts equal @repo/plan-catalog", () => {
 		const byKey = new Map(DESIRED_PRICES.map((d) => [d.key, d]));
-		expect(byKey.get("alethia_pro_monthly")).toMatchObject({ usd: planUnitAmountCents("team"), eur: planUnitAmountCents("team", "eur") });
+		expect(byKey.get("alethia_pro_monthly")).toMatchObject({ usd: planUnitAmountCents("pro"), eur: planUnitAmountCents("pro", "eur") });
 		expect(byKey.get("alethia_ai_plus_monthly")).toMatchObject({
 			usd: aiPlanUnitAmountCents("ai_plus"),
 			eur: aiPlanUnitAmountCents("ai_plus", "eur"),

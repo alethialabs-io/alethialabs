@@ -32,7 +32,7 @@ describe("parsePaddleConfig", () => {
 	it("accepts a consistent sandbox config", () => {
 		const c = parsePaddleConfig(env());
 		expect(c.environment).toBe("sandbox");
-		expect(c.prices.team).toBe("pri_01team");
+		expect(c.prices.pro).toBe("pri_01team");
 		expect(c.prices.aiPlus).toBeUndefined();
 	});
 
@@ -80,8 +80,8 @@ describe("parsePaddleConfig", () => {
 		["unset environment", { PADDLE_ENVIRONMENT: undefined }],
 		["unknown environment", { PADDLE_ENVIRONMENT: "production" }],
 		["missing webhook secret", { PADDLE_WEBHOOK_SECRET: "" }],
-		["missing team price", { PADDLE_PRICE_TEAM: undefined }],
-		["a team price that is not a price id", { PADDLE_PRICE_TEAM: "price_123" }],
+		["missing pro price", { PADDLE_PRICE_TEAM: undefined }],
+		["a pro price that is not a price id", { PADDLE_PRICE_TEAM: "price_123" }],
 		["a runner-minutes product that is not a product id", { PADDLE_PRODUCT_RUNNER_MINUTES: "pri_x" }],
 	])("throws on %s", (_label, over) => {
 		expect(() => parsePaddleConfig(env(over))).toThrow(/Invalid Paddle config/);

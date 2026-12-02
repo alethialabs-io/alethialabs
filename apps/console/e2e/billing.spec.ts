@@ -135,7 +135,7 @@ async function acceptCurrentTerms(page: Page): Promise<void> {
 async function seedBilling(
 	orgId: string,
 	fields: {
-		plan: "community" | "team" | "enterprise";
+		plan: "community" | "pro" | "enterprise";
 		status: "none" | "trialing" | "active" | "past_due" | "canceled";
 		currentPeriodEnd: Date | null;
 	},
@@ -219,7 +219,7 @@ test.describe("Billing — plan-state coherence", () => {
 	}) => {
 		const { orgId, orgSlug } = await apiAuthWithOrg(page);
 		await seedBilling(orgId, {
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			currentPeriodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
 		});
@@ -241,7 +241,7 @@ test.describe("Billing — owned invoices", () => {
 	}) => {
 		const { orgId, orgSlug } = await apiAuthWithOrg(page);
 		await seedBilling(orgId, {
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			currentPeriodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
 		});

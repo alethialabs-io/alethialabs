@@ -149,6 +149,22 @@ const world = vi.hoisted(() => {
 	return { state, stripe, dbNow };
 });
 
+// The create-a-team purchase's address step (lib/billing/paid-order.ts, pinned in
+// tests/billing/paid-order.test.ts): every address is present here, so the holds stay what is measured.
+vi.mock("@/lib/billing/paid-order", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/paid-order")>()),
+	requireCustomerBillingAddress: vi.fn(async () => ({
+		billingName: "NewCo",
+		address: { line1: "1 Main St", line2: null, city: "NYC", postalCode: "10001", region: "NY", country: "US" },
+	})),
+}));
+
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON for these tests: they drive
+// the Stripe purchase actions past it, and its own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	assertDirectCardCheckoutEnabled: vi.fn(),
+}));
 vi.mock("@/lib/authz/guard", () => ({
 	currentActor: vi.fn(async () => ({ orgId: "org-1", userId: "user-1" })),
 	authorize: vi.fn(async () => ({ orgId: "org-1", userId: "user-1" })),
@@ -591,7 +607,7 @@ function refusalOf(r: Awaited<ReturnType<typeof createNewOrgSubscriptionIntent>>
 }
 
 const buy = (opts: { priorSubscriptionId?: string; customerId?: string } = { customerId: "cus_1" }) =>
-	createNewOrgSubscriptionIntent("team", { orgName: "NewCo", ...opts });
+	createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", ...opts });
 
 beforeEach(() => {
 	// RESET, not clear: a `mockRejectedValue` or `mockImplementation` one test sets must not leak into the
@@ -994,9 +1010,9 @@ describe("§5.7 — the guard's creator message carries an open hold's clause", 
 		vi.mocked(openPendingOrgSetupsForOrg).mockResolvedValue([{ ...setupRow("user-1", "sub_x"), created_org_id: "org-1" }]);
 		seedHold({ state: "payment_in_flight", last_pay: "in_flight" });
 
-		const r = await createSubscriptionIntent("team");
+		const r = await createSubscriptionIntent("pro");
 
-		expect(r).toEqual({ error: expect.stringMatching(/^An earlier checkout's payment is still being processed.*Open Create a team/) });
+		expect(r).toEqual({ error: expect.stringMatching(/^An earlier checkout's payment is still being processed.*Open Create an organization/) });
 		expect(world.stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
@@ -1005,7 +1021,7 @@ describe("§5.7 — the guard's creator message carries an open hold's clause", 
 		vi.mocked(openPendingOrgSetupsForOrg).mockResolvedValue([{ ...setupRow("user-1", "sub_x"), created_org_id: "org-1" }]);
 		seedHold({ state: "refund_pending", last_pay: "succeeded" });
 
-		const r = await createSubscriptionIntent("team");
+		const r = await createSubscriptionIntent("pro");
 
 		expect(r).toEqual({ error: expect.stringMatching(/^Your paid setup .* cannot be started here yet\. .*issued its refund/) });
 		expect(r).not.toEqual({ error: expect.stringMatching(/buy again/) });
@@ -1277,12 +1293,12 @@ describe("#6025 — the refund notice's 14 days are the DATABASE's, and a return
 		vi.mocked(openPendingOrgSetupsForOrg).mockResolvedValue([{ ...setupRow("user-1", "sub_x"), created_org_id: "org-1" }]);
 		const held = seedHold({ state: "payment_in_flight", last_pay: "in_flight" });
 
-		expect(await createSubscriptionIntent("team")).toEqual({ error: expect.stringMatching(/still being processed/) });
+		expect(await createSubscriptionIntent("pro")).toEqual({ error: expect.stringMatching(/still being processed/) });
 		expect(vi.mocked(stampHoldNotice)).toHaveBeenCalledWith([held.id]);
 
 		world.state.holds = [];
 		vi.mocked(stampHoldNotice).mockClear();
-		expect(await createSubscriptionIntent("team")).toEqual({ error: expect.stringMatching(/^Your paid setup/) });
+		expect(await createSubscriptionIntent("pro")).toEqual({ error: expect.stringMatching(/^Your paid setup/) });
 		expect(vi.mocked(stampHoldNotice)).not.toHaveBeenCalled();
 	});
 

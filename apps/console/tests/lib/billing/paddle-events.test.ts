@@ -58,12 +58,12 @@ describe("parsePaddleEnvelope", () => {
 
 describe("catalog and status mapping", () => {
 	it("maps each configured price to its slot", () => {
-		expect(catalogItemForPrice(PRICE_TEAM, CATALOG)).toEqual({ slot: "plan", plan: "team" });
+		expect(catalogItemForPrice(PRICE_TEAM, CATALOG)).toEqual({ slot: "plan", plan: "pro" });
 		expect(catalogItemForPrice(PRICE_ENTERPRISE, CATALOG)).toEqual({ slot: "plan", plan: "enterprise" });
 		expect(catalogItemForPrice(PRICE_AI_PLUS, CATALOG)).toEqual({ slot: "ai", tier: "ai_plus" });
 		expect(catalogItemForPrice(PRICE_AI_MAX, CATALOG)).toEqual({ slot: "ai", tier: "ai_max" });
 		expect(catalogItemForPrice("pri_other", CATALOG)).toBeNull();
-		expect(catalogItemForPrice(PRICE_AI_MAX, { prices: { team: PRICE_TEAM } })).toBeNull();
+		expect(catalogItemForPrice(PRICE_AI_MAX, { prices: { pro: PRICE_TEAM } })).toBeNull();
 	});
 
 	it("stores paused as none and passes the rest through", () => {
@@ -77,15 +77,24 @@ describe("catalog and status mapping", () => {
 
 describe("parseCustomData", () => {
 	it("accepts our shape and drops anything else", () => {
-		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "team" })).toEqual({
+		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "pro" })).toEqual({
 			organizationId: ORG,
 			kind: "plan",
-			plan: "team",
+			plan: "pro",
 		});
 		expect(parseCustomData(null)).toBeNull();
 		expect(parseCustomData({ organizationId: "not-a-uuid", kind: "plan" })).toBeNull();
 		expect(parseCustomData({ organizationId: ORG, kind: "free_money" })).toBeNull();
 		expect(parseCustomData({ organizationId: ORG, kind: "credit_pack", credits: -5 })).toBeNull();
+	});
+
+	it("reads the pre-#7989 Pro id `team` as `pro`, so a transaction opened before the rename still names its plan", () => {
+		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "team" })).toEqual({
+			organizationId: ORG,
+			kind: "plan",
+			plan: "pro",
+		});
+		expect(parseCustomData({ organizationId: ORG, kind: "ai_tier", plan: "ai_plus" })?.plan).toBe("ai_plus");
 	});
 });
 
@@ -107,7 +116,7 @@ describe("subscription events", () => {
 			kind: "subscription_upserted",
 			eventType: type,
 			slot: "plan",
-			plan: "team",
+			plan: "pro",
 			aiTier: null,
 			subscriptionId: "sub_01test",
 			customerId: "ctm_01test",
@@ -195,7 +204,7 @@ describe("transaction events", () => {
 			subscriptionId: "sub_01test",
 			customerId: "ctm_01test",
 			organizationId: ORG,
-			item: { kind: "plan", plan: "team" },
+			item: { kind: "plan", plan: "pro" },
 			total: { minor: 7080, currency: "EUR" },
 			tax: { minor: 1180, currency: "EUR" },
 			transaction: {
@@ -332,8 +341,8 @@ describe("the deferred-start Pro line (#8019, keep Pro while a gift runs)", () =
 	const deferred = { id: "pri_01noncatalog", custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_TEAM } };
 
 	it("is Pro only when its price's custom_data names the configured Pro price", () => {
-		expect(catalogItemForLinePrice(deferred, CATALOG)).toEqual({ slot: "plan", plan: "team" });
-		expect(catalogItemForLinePrice({ id: PRICE_TEAM }, CATALOG)).toEqual({ slot: "plan", plan: "team" });
+		expect(catalogItemForLinePrice(deferred, CATALOG)).toEqual({ slot: "plan", plan: "pro" });
+		expect(catalogItemForLinePrice({ id: PRICE_TEAM }, CATALOG)).toEqual({ slot: "plan", plan: "pro" });
 		// Naming another configured price, a stranger price, or no marker at all buys nothing.
 		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: { [DEFERRED_PRICE_MARKER]: PRICE_ENTERPRISE } }, CATALOG)).toBeNull();
 		expect(catalogItemForLinePrice({ id: "pri_x", custom_data: { [DEFERRED_PRICE_MARKER]: "pri_stranger" } }, CATALOG)).toBeNull();
@@ -349,7 +358,7 @@ describe("the deferred-start Pro line (#8019, keep Pro while a gift runs)", () =
 				subscriptionData({ status: "trialing", items: [{ quantity: 4, price: deferred }] }),
 			),
 		);
-		expect(event).toMatchObject({ kind: "subscription_upserted", slot: "plan", plan: "team", status: "trialing", seats: 4 });
+		expect(event).toMatchObject({ kind: "subscription_upserted", slot: "plan", plan: "pro", status: "trialing", seats: 4 });
 	});
 
 	it("names the deferred price on the event, so apply.ts can match it to an order", () => {

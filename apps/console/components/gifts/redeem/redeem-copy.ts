@@ -120,7 +120,7 @@ export const CHOOSE = {
 	title: "Where should Pro go?",
 	giftLede: "Choose one organization. The gift applies as soon as you confirm.",
 	passLede: "Choose one of your organizations, or create one.",
-	noOrgsLede: "You aren't in an organization yet. Create one for Pro — Hobby stays your personal workspace.",
+	noOrgsLede: "You're only in your personal organization, which stays on Hobby. Create an organization for Pro.",
 	legend: "Organization",
 	signedInAs: "Signed in as",
 	switchAccount: "Not you? Switch account",
@@ -468,7 +468,7 @@ export function refusalScreen(reason: RedeemScreenReason, ctx: RefusalContext): 
 		case "personal_scope":
 			return screen(
 				"Choose an organization",
-				"Your personal workspace can't hold a plan. Choose one of your organizations.",
+				"Your personal organization can't hold a plan. Choose one of your other organizations.",
 				ctx.canChooseAgain ? chooseAgain(ctx) : [{ label: CHOOSE.goToAlethia, to: "dashboard" }],
 			);
 		case "not_signed_in_browser":

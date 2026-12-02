@@ -13,10 +13,10 @@ import (
 
 var ssoCmd = &cobra.Command{
 	Use:   "sso",
-	Short: "View configured SSO providers",
-	Long: `Inspect the active organization's configured SSO identity providers (OIDC and
-SAML). Read-only — registering a provider is done in the console (Better Auth's SSO
-plugin). Secrets and config are never shown.`,
+	Short: "Manage the organization's SSO identity providers",
+	Long: `List, register, change and remove the active organization's single sign-on identity
+providers (OIDC and SAML). Writes run the same checks as the console's SSO settings; a
+provider's domain is verified in the console. Secrets and config are never shown.`,
 }
 
 var ssoListCmd = &cobra.Command{
@@ -43,7 +43,7 @@ var ssoListColumns = []string{"Provider", "Domain", "Issuer", "Enabled", "ID"}
 var ssoListView = listView[api.SsoProvider]{
 	Spinner: "Fetching SSO providers...",
 	Title:   "SSO providers",
-	Empty:   "No SSO providers configured. Register one in the console.",
+	Empty:   "No SSO providers configured. Register one with `alethia sso create`.",
 	Columns: ssoListColumns,
 	Rows:    ssoRows,
 }

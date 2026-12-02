@@ -53,7 +53,7 @@ const SOLE_OWNER =
 
 /** One org row in the switcher's list. */
 function org(id: string, slug: string | null, role: string): WorkspaceOrg {
-	return { id, name: id, slug, logo: null, role, plan: "team", status: "active" };
+	return { id, name: id, slug, logo: null, role, plan: "pro", status: "active" };
 }
 
 /** The hydrated workspace context: the caller is on `org-1` holding `role`, plus `others`. */
@@ -182,7 +182,7 @@ describe("leave organization — a member who may leave", () => {
 
 describe("leave organization — failure", () => {
 	it("stays on the page with the dialog up and toasts the server's sentence when the leave is refused", async () => {
-		const refusal = "This is the team's only active owner. Make another active member an owner first.";
+		const refusal = "This is the organization's only active owner. Make another active member an owner first.";
 		h.leave.mockResolvedValue({ data: {}, error: { status: 400, message: refusal } });
 		const user = userEvent.setup();
 		renderOrgGeneral(undefined, client(context("viewer")));

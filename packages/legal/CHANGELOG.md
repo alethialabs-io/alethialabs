@@ -1,5 +1,35 @@
 # @repo/legal
 
+## 0.6.0
+
+### Minor Changes
+
+- 68144ff: Adds the consumer's immediate-start request and its acknowledgement as text a checkout can render (`IMMEDIATE_START_REQUEST`, `immediateStartRequest(locale, "periodic" | "oneTime")`), in English and Bulgarian. A consumer asks for the service to start inside the 14-day withdrawal period and confirms that withdrawing then costs the part already used (CRD art. 14(3)). The wording follows the Consumer rights page.
+
+## 0.5.2
+
+### Patch Changes
+
+- 62f0a0c: Correct the `launch.ts` header: it describes the `PAID_MARKETS` half of the purchase gate, which also opens cells through `MOR_MARKETS` (Paddle) and the direct-sale cells (Stripe). Comment only; no behaviour change.
+
+## 0.5.1
+
+### Patch Changes
+
+- 7fa8783: The plan sold as Pro has the id `pro`, not `team` (#7989). The catalog entry says `pro`, and the new `CatalogPlanId` is the strict id. For one release `PlanId` still admits the deprecated `team` (`LegacyProPlanId`), and `planMeta`/`resolvePlanId` read it as `pro`; #8323 removes it. `@repo/platform`'s `console-refs` declares `billing_plan` as `community | pro | enterprise` to match the console's migrated enum. `@repo/legal`'s refunds page reads the Pro plan's name through the new id; the rendered text is unchanged.
+- Updated dependencies [7fa8783]
+  - @repo/plan-catalog@1.0.0
+
+## 0.5.0
+
+### Minor Changes
+
+- 3a0dea2: Adds the direct-sale market cells for sales where Alethia Labs is the seller (Stripe as its card processor), next to `MOR_MARKETS`: `directSaleCell`, `directSaleMarketOpen`, `marketOpenFor(provider, …)`, `SELLER_FOR_PROVIDER` and `BG_STANDARD_VAT_RATE_PERCENT`. EU consumers are served at Bulgarian VAT 20%, Bulgarian organizations at 20%, other EU organizations only with a VAT number under the reverse charge, organizations outside the EU outside the scope of Bulgarian VAT, and consumers outside the EU are refused. Nothing reads them to open a sale yet.
+
+### Patch Changes
+
+- e92255c: The imprint and the Terms give the company's VAT number, BG208913663 (registered under ЗДДС чл. 100, ал. 1 from 1 December 2026), instead of "not registered for VAT". The Terms keep version 2026-11-24 (re-sealed: no change to what a reader agrees to); the imprint is version 2026-12-01.
+
 ## 0.4.0
 
 ### Minor Changes

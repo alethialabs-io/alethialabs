@@ -14,13 +14,13 @@ import { NEW_ORG_PLAN_STATES } from "@/lib/billing/new-org-plan-state";
 import { PAYMENT_HOLD_RELEASE_REASONS, type PaymentHoldReleaseReason } from "@/lib/db/schema/payment-holds";
 
 const NOT_CHARGED =
-	"This checkout was closed before its payment completed, so it was not linked to a team. It was not charged.";
+	"This checkout was closed before its payment completed, so it was not linked to an organization. It was not charged.";
 const UNCONFIRMED =
-	"This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to a team. Contact support at support@alethialabs.io with the time of the payment.";
+	"This checkout was closed, and we could not confirm whether its payment went through, so it was not linked to an organization. Contact support at support@alethialabs.io with the time of the payment.";
 const ALERT_RAISED = " We have raised an alert.";
 const REFUNDED =
-	"This checkout was closed, so it was not linked to a team. An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
-const FREE_PLAN = " A team already created for it stays on the Hobby plan.";
+	"This checkout was closed, so it was not linked to an organization. An earlier payment was refunded in full; it can take 5–10 business days to reach you.";
+const FREE_PLAN = " An organization already created for it stays on the Hobby plan.";
 
 describe("C106: endedSetupRead", () => {
 	const reasons: Array<PaymentHoldReleaseReason | null> = [...PAYMENT_HOLD_RELEASE_REASONS, null];

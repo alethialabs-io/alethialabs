@@ -1,0 +1,442 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Uses of a word the console's vocabulary rejects, as recorded for scripts/check-vocabulary.mjs
+# (#6957).
+#
+# apps/console/lib/copy/vocabulary.ts names one word per concept and, per concept, the words the
+# console does not use for it. Several of those are ordinary words with other correct uses: "team"
+# is also the Teams object and Microsoft Teams, "identity" is also an identity provider, "apply" is
+# also Terraform's verb. The guard cannot tell one meaning from another, so every file whose copy
+# uses a rejected word is listed here, once per (file, phrase). There are two kinds of entry, as in
+# apps/console/shared-surface-allowlist.yaml:
+#
+#   reason: a DECISION. In this file the word means something else, and the reason says what.
+#   lifts:  DEBT. The copy uses the rejected word FOR the concept. The named board issue replaces
+#           it. A lifts entry records drift that was measured; it is not a reason to keep the drift.
+#
+# `phrase` is the rejected word exactly as vocabulary.ts writes it. `count` is how many times it
+# matches in the file, and it is checked exactly. A file with more matches fails (new copy), and a
+# file with fewer fails too (lower the count, or delete the entry when it reaches zero). An entry
+# that matches nothing fails as stale, including one whose phrase left vocabulary.ts.
+#
+# Shape (one entry):
+#   entries:
+#     - file: apps/console/components/x/y.tsx
+#       phrase: "canvas"
+#       count: 1
+#       reason: what the word means here
+#     (or `lifts: "#<issue>"` in place of `reason`)
+entries:
+  - file: apps/console/app/(private)/[org]/[project]/architecture/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/[project]/clusters/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/[project]/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/clusters/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/evidence/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-outcome.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/new/page.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/app/(private)/[org]/~/settings/teams/page.tsx
+    phrase: "team"
+    count: 2
+    reason: "the Teams object (its settings page)"
+  - file: apps/console/app/(private)/[org]/~/support/abuse/page.tsx
+    phrase: "team"
+    count: 1
+    reason: "Alethia's trust & safety team: people, not tenancy"
+  - file: apps/console/app/layout.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/agent/agent-artifact-gallery.tsx
+    phrase: "team"
+    count: 1
+    reason: "a team you belong to: the Teams object, a share target"
+  - file: apps/console/components/agent/agent-knowledge-panel.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/agent/approval-card.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/agent/artifact-share-popover.tsx
+    phrase: "team"
+    count: 1
+    reason: "the Teams object, a share target"
+  - file: apps/console/components/agent/elench/elench-empty-landing.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/agent/elench/elench-suggestions.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/alerts/channel-form.ts
+    phrase: "integration"
+    count: 1
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
+  - file: apps/console/components/alerts/channel-meta.ts
+    phrase: "integration"
+    count: 3
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
+  - file: apps/console/components/alerts/channel-meta.ts
+    phrase: "team"
+    count: 2
+    reason: "Microsoft Teams, the alert channel"
+  - file: apps/console/components/alerts/channel-sheet.tsx
+    phrase: "Integrations"
+    count: 4
+    reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
+  - file: apps/console/components/alerts/channel-sheet.tsx
+    phrase: "integration"
+    count: 8
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
+  - file: apps/console/components/alerts/channel-sheet.tsx
+    phrase: "team"
+    count: 1
+    reason: "Microsoft Teams, the alert channel"
+  - file: apps/console/components/alerts/channels-panel.tsx
+    phrase: "Integrations"
+    count: 4
+    reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
+  - file: apps/console/components/alerts/channels-panel.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/alerts/channels-panel.tsx
+    phrase: "integration"
+    count: 8
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
+  - file: apps/console/components/alerts/channels-panel.tsx
+    phrase: "team"
+    count: 1
+    reason: "Microsoft Teams, the alert channel"
+  - file: apps/console/components/auth/consent/consent-copy.ts
+    phrase: "identity"
+    count: 1
+    reason: "an OAuth app's identity, not a cloud account"
+  - file: apps/console/components/auth/onboarding-form.tsx
+    phrase: "team"
+    count: 2
+    reason: "the people an organization holds, and the Teams feature an organization offers"
+  - file: apps/console/components/billing/billing-checkout-form.tsx
+    phrase: "Processing"
+    count: 1
+    reason: "a payment being processed, not a job's in-flight state"
+  - file: apps/console/components/billing/early-access-request-panel.tsx
+    phrase: "team"
+    count: 1
+    reason: "the Teams feature an organization offers"
+  - file: apps/console/components/billing/payment-form.tsx
+    phrase: "Processing"
+    count: 1
+    reason: "a payment being processed, not a job's in-flight state"
+  - file: apps/console/components/classification/classification-templates.ts
+    phrase: "infrastructure"
+    count: 1
+    reason: "an example cost-center value (a department), not the project record"
+  - file: apps/console/components/classification/classification-templates.ts
+    phrase: "team"
+    count: 2
+    reason: "an owning team as a classification value: the customer's own org chart"
+  - file: apps/console/components/classification/dimension-detail.tsx
+    phrase: "team"
+    count: 1
+    reason: "an owning team as a classification value: the customer's own org chart"
+  - file: apps/console/components/classification/dimension-editor-sheet.tsx
+    phrase: "team"
+    count: 2
+    reason: "an owning team as a classification axis: the customer's own org chart"
+  - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
+    phrase: "identity"
+    count: 2
+    reason: "the clouds' own terms (Workload Identity Federation, federated identity credentials)"
+  - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
+    phrase: "infrastructure"
+    count: 3
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/aws-connection.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "Terraform's own verb: apply the setup module in your own account"
+  - file: apps/console/components/connectors/aws-connection.tsx
+    phrase: "infrastructure"
+    count: 3
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/aws-connection.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams that manage infrastructure as code: people, not tenancy"
+  - file: apps/console/components/connectors/azure-connection.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "Terraform's own verb: apply the setup module in your own subscription"
+  - file: apps/console/components/connectors/azure-connection.tsx
+    phrase: "identity"
+    count: 10
+    reason: "Azure's own terms (managed identity, federated identity)"
+  - file: apps/console/components/connectors/azure-connection.tsx
+    phrase: "infrastructure"
+    count: 3
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/azure-connection.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams that manage infrastructure as code: people, not tenancy"
+  - file: apps/console/components/connectors/extra-cloud-connection.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "OpenTofu's own verb: apply the setup module in your own account"
+  - file: apps/console/components/connectors/extra-cloud-connection.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/extra-cloud-connection.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams that manage infrastructure as code: people, not tenancy"
+  - file: apps/console/components/connectors/gcp-connection.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "Terraform's own verb: apply the setup module in your own project"
+  - file: apps/console/components/connectors/gcp-connection.tsx
+    phrase: "configuration"
+    count: 3
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/connectors/gcp-connection.tsx
+    phrase: "identity"
+    count: 5
+    reason: "Google Cloud's own term (Workload Identity Federation, Workload Identity Pool)"
+  - file: apps/console/components/connectors/gcp-connection.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/connectors/gcp-connection.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams that manage infrastructure as code: people, not tenancy"
+  - file: apps/console/components/create-project/create-project-form.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/byo/iac-node.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/cards/destroy-environment-dialog.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/cards/env-settings-card.tsx
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/edges/connection-rules.ts
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/empty/board-guide-view.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/inspector-shell/environment-sources.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/inspector-shell/node-subject.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
+    phrase: "identity"
+    count: 2
+    reason: "a StatefulSet's stable identity (a Kubernetes term)"
+  - file: apps/console/components/design-project/canvas/inspector/config-schema.ts
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/design-project/canvas/node-palette.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/enterprise/enterprise-copy.ts
+    phrase: "team"
+    count: 3
+    reason: "Alethia's own team (sales, support): people, not tenancy"
+  - file: apps/console/components/environments/environments-view.tsx
+    phrase: "configuration"
+    count: 2
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/environments/new-environment-dialog.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/environments/promote-dialog.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "a promotion option (carry the source's deletions over), not a queued deploy"
+  - file: apps/console/components/evidence/evidence-empty.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/gifts/redeem/redeem-copy.ts
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/onboarding/setup-guide.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/onboarding/setup-guide.tsx
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/org/create-org-sheet.tsx
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/org/org-purchase-ui.tsx
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/org/upgrade-org-sheet.tsx
+    phrase: "team"
+    count: 2
+    reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/components/runners/add-runner-dialog.tsx
+    phrase: "infrastructure"
+    count: 1
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/components/settings/access/access-manager.tsx
+    phrase: "team"
+    count: 9
+    reason: "the Teams object, a grant subject"
+  - file: apps/console/components/settings/activity/humanize-event.ts
+    phrase: "infrastructure"
+    count: 1
+    reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
+  - file: apps/console/components/settings/activity/humanize-event.ts
+    phrase: "team"
+    count: 2
+    reason: "the Teams object, an activity category"
+  - file: apps/console/components/settings/agents/agent-policy-page.tsx
+    phrase: "team"
+    count: 1
+    reason: "teams across time zones: people, not tenancy"
+  - file: apps/console/components/settings/connected/connected-agents-board.ts
+    phrase: "identity"
+    count: 1
+    reason: "a connected agent's identity, not a cloud account"
+  - file: apps/console/components/settings/connected/manage-agent-sheet.tsx
+    phrase: "identity"
+    count: 1
+    reason: "a connected app's identity, not a cloud account"
+  - file: apps/console/components/settings/general/project-general.tsx
+    phrase: "team"
+    count: 1
+    reason: "an owning team as a classification axis: the customer's own org chart"
+  - file: apps/console/components/settings/members/members-table.tsx
+    phrase: "team"
+    count: 3
+    reason: "the Teams object, a member's teams"
+  - file: apps/console/components/settings/roles/role-sheet.tsx
+    phrase: "identity"
+    count: 1
+    reason: "the role's own name and description (a form section), not a cloud account"
+  - file: apps/console/components/settings/settings-nav-items.ts
+    phrase: "team"
+    count: 1
+    reason: "the Teams object (its settings entry)"
+  - file: apps/console/components/settings/sso/provider-sheet.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso/provider-sheet.tsx
+    phrase: "team"
+    count: 1
+    reason: "your team signs in with SSO: people, not tenancy"
+  - file: apps/console/components/settings/sso/sso-manager.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso/sso-manager.tsx
+    phrase: "team"
+    count: 1
+    reason: "your team signs in with SSO: people, not tenancy"
+  - file: apps/console/components/settings/teams/create-team-dialog.tsx
+    phrase: "team"
+    count: 4
+    reason: "the Teams object"
+  - file: apps/console/components/settings/teams/manage-team-dialog.tsx
+    phrase: "team"
+    count: 5
+    reason: "the Teams object"
+  - file: apps/console/components/settings/teams/rename-team-dialog.tsx
+    phrase: "team"
+    count: 5
+    reason: "the Teams object"
+  - file: apps/console/components/settings/teams/teams-list.tsx
+    phrase: "team"
+    count: 16
+    reason: "the Teams object"
+  - file: apps/console/components/settings/upgrade/feature-catalog.ts
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SSO) and its sign-in events, not a cloud account"
+  - file: apps/console/components/settings/upgrade/feature-catalog.ts
+    phrase: "team"
+    count: 4
+    reason: "the Teams feature, and team members as people to invite"
+  - file: apps/console/components/shell/breadcrumb-trail.ts
+    phrase: "team"
+    count: 1
+    reason: "the Teams object (its breadcrumb)"
+  - file: apps/console/components/support/submit/submit-case-form.tsx
+    phrase: "team"
+    count: 1
+    reason: "the right team at Alethia: people, not tenancy"
+  - file: apps/console/components/support/support-topics.tsx
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/components/support/support-topics.tsx
+    phrase: "identity"
+    count: 1
+    reason: "the title of a CLI docs page (CLI identity & global options)"
+  - file: apps/console/components/test-org/test-org-toolbar.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "staff-only test-org toolbar: applies a plan to the org, not a queued deploy"

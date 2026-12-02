@@ -21,3 +21,18 @@ export function stripeSecretKey(
 ): string {
 	return env.STRIPE_SECRET_KEY?.trim() ?? "";
 }
+
+/**
+ * Whether the configured Stripe key is a TEST-mode key, secret (`sk_test_…`) or restricted
+ * (`rk_test_…`). A test-mode account cannot charge a card. The direct-card switch's `test_mode` basis
+ * (provider/direct-card.ts) and the Stripe-direct test deployment's market waiver
+ * (`stripeTestModeSaleOpen` in eligibility.ts) both ask this, so the two that open a branch env's
+ * checkout cannot disagree about which keys move no money. Any other shape (a live key, no key) is
+ * false. (The release gate's flag waiver is narrower on purpose: secret test keys only.)
+ */
+export function isStripeTestModeKey(
+	env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+	const key = stripeSecretKey(env);
+	return key.startsWith("sk_test_") || key.startsWith("rk_test_");
+}

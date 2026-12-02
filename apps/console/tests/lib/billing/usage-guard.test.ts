@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 it("never blocks a paid org without a hard cap (it bills overage)", async () => {
-	vi.mocked(getOrgBilling).mockResolvedValue({ plan: "team", status: "active", usageHardCap: false } as never);
+	vi.mocked(getOrgBilling).mockResolvedValue({ plan: "pro", status: "active", usageHardCap: false } as never);
 	await expect(assertUsageAllowed("org-1")).resolves.toBeUndefined();
 	expect(queryJobMinutesByOrg).not.toHaveBeenCalled(); // short-circuits before the usage query
 });
@@ -47,7 +47,7 @@ it("hard-blocks a community org at/over its included minutes (upgradable)", asyn
 });
 
 it("hard-blocks a paid org with the cap on (not upgradable — raise/disable cap)", async () => {
-	vi.mocked(getOrgBilling).mockResolvedValue({ plan: "team", status: "active", usageHardCap: true } as never);
+	vi.mocked(getOrgBilling).mockResolvedValue({ plan: "pro", status: "active", usageHardCap: true } as never);
 	vi.mocked(queryJobMinutesByOrg).mockResolvedValue([{ job_minutes: 120 }] as never);
 	const err = await assertUsageAllowed("org-1").catch((e) => e);
 	expect(err).toBeInstanceOf(UsageLimitError);

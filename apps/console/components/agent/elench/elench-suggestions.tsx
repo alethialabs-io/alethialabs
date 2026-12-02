@@ -122,7 +122,7 @@ export const PROJECT_SUGGESTIONS: ElenchSuggestion[] = [
 	{
 		icon: Rocket,
 		title: "Deploy this project",
-		sub: "Provision the current design",
+		sub: "Deploy the current design",
 		prompt: "Deploy this project",
 	},
 	{

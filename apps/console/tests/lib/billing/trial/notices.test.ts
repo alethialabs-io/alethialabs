@@ -42,7 +42,7 @@ function localTrial(orgId: string, end: Date, over: Partial<Row> = {}): Row {
 	return {
 		organizationId: orgId,
 		status: "trialing",
-		plan: "team",
+		plan: "pro",
 		stripeSubscriptionId: null,
 		paddleSubscriptionId: null,
 		currentPeriodEnd: end,
@@ -55,7 +55,7 @@ function localTrial(orgId: string, end: Date, over: Partial<Row> = {}): Row {
 /** The in-memory store: the same predicates as the SQL, evaluated over `rows`. */
 function memoryStore(rows: Row[]): TrialNoticeStore & { rows: Row[] } {
 	const isLocal = (r: Row) =>
-		r.status === "trialing" && r.plan === "team" && r.stripeSubscriptionId === null && r.paddleSubscriptionId === null;
+		r.status === "trialing" && r.plan === "pro" && r.stripeSubscriptionId === null && r.paddleSubscriptionId === null;
 	const inWindow = (n: LocalTrialNotice, r: Row, now: Date) => {
 		const end = r.currentPeriodEnd?.getTime();
 		if (end === undefined) return false;

@@ -44,6 +44,10 @@ import {
 	type CollectedBilling,
 } from "@/components/billing/billing-checkout-form";
 import {
+	immediateStartAskFor,
+	orderLabelFor,
+} from "@/components/billing/immediate-start-consent";
+import {
 	BillingAddressForm,
 	declaredPayerFacts,
 	PayerDeclarationForm,
@@ -59,6 +63,7 @@ import {
 	type SentInvite,
 } from "@/components/org/org-purchase-ui";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
+import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { describeActionError } from "@/lib/actions/result";
@@ -90,7 +95,7 @@ import {
 type View = "declare" | "address" | "pay" | "invite";
 
 /** What the sheet buys: Pro (the seat count is the server's). */
-const TEAM_ITEM: { kind: "plan"; plan: "team" } = { kind: "plan", plan: "team" };
+const PRO_ITEM: { kind: "plan"; plan: "pro" } = { kind: "plan", plan: "pro" };
 
 /** A `startCheckout` answer on the Paddle rail. */
 type PaddleCheckoutStart = Extract<CheckoutStart, { provider: "paddle" }>;
@@ -137,6 +142,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 
 	const [view, setView] = useState<View>("declare");
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
+	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
+	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	// The declared payer facts. Null until the customer answers, and the intent effect below is
 	// gated on it — this is what keeps the conversion from being attempted undeclared.
@@ -162,8 +169,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const [inviteRole, setInviteRole] = useState<Role>("operator");
 	const [sent, setSent] = useState<SentInvite[]>([]);
 
-	const meta = planMeta("team");
-	const teamPrice = useLivePlanPrice("team", currency);
+	const meta = planMeta("pro");
+	const proPrice = useLivePlanPrice("pro", currency);
 
 	// Is Pro on sale anywhere? Asked the first time the sheet opens (never while it is closed) and
 	// then kept for the page's life: the answer moves with a deploy, not with anything a viewer
@@ -186,7 +193,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// effect of the declaration, not of the sheet being visible.
 	useEffect(() => {
 		if (!open) return;
-		track("upgrade_started", { plan: "team", context: "upgrade_sheet" });
+		track("upgrade_started", { plan: "pro", context: "upgrade_sheet" });
 	}, [open]);
 
 	// Open a subscription intent once the payer has been declared (and re-open it when the
@@ -229,20 +236,24 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		if (!open || !declaration) return;
 		let active = true;
 		const billingAddress = declaration.billingAddress;
+		const immediateStart = declaration.immediateStart;
 		void (async () => {
-			const started = await startCheckout({ item: TEAM_ITEM, ...(billingAddress ? { billingAddress } : {}) });
+			const started = await startCheckout({ item: PRO_ITEM, ...(billingAddress ? { billingAddress } : {}) });
 			if (!active) return;
 			if (!started.ok) return setError(checkoutErrorMessage(started.error));
 			if (started.data.provider === "paddle") return openPaddle(started.data);
-			const intent = await createSubscriptionIntent("team", {
+			const intent = await createSubscriptionIntent("pro", {
 				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
+				// A consumer's immediate-start request and acknowledgement, given on the address step.
+				...(immediateStart ? { immediateStart } : {}),
 			});
 			if (!active) return;
 			if ("error" in intent) {
 				setError(intent.error);
 				return;
 			}
+			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
 		})().catch((e) => {
@@ -312,13 +323,17 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 
 	/**
 	 * The billing address, collected after the gate said yes and before the intent: it rides WITH the
-	 * intent, so the customer carries it before the first invoice is finalised (#7324).
+	 * intent, so the customer carries it before the first invoice is finalised (#7324). So does a
+	 * consumer's immediate-start request and acknowledgement, asked on the same step.
 	 */
-	function handleAddress(address: NonNullable<PayerDeclaration["billingAddress"]>) {
+	function handleAddress(
+		address: NonNullable<PayerDeclaration["billingAddress"]>,
+		immediateStart: PayerDeclaration["immediateStart"],
+	) {
 		if (!declared) return;
 		setClientSecret(null);
 		setError(null);
-		setDeclaration({ ...declared, billingAddress: address });
+		setDeclaration({ ...declared, billingAddress: address, immediateStart });
 		setView("pay");
 	}
 
@@ -481,6 +496,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 								state={declared.billingState ?? null}
 								busy={false}
 								submitLabel="Continue to payment"
+								immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 								onBack={() => {
 									setDeclared(null);
 									setView("declare");
@@ -521,12 +537,14 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 						) : clientSecret ? (
 							<StripeElementsProvider clientSecret={clientSecret}>
 								<BillingCheckoutForm
-									clientSecret={clientSecret}
+									quote={quote}
 									meta={meta}
-									unitAmount={teamPrice.unitAmount}
+									unitAmount={proPrice.unitAmount}
 									currency={currency}
-									ownerEmail={ownerEmail}
-									submitLabel="Upgrade"
+									submitLabel={orderLabelFor(
+										immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic"),
+										"Upgrade",
+									)}
 									scrollable
 									prefilled={declaration?.billingAddress ?? null}
 									collectTaxId={false}

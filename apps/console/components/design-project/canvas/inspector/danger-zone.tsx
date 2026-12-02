@@ -87,7 +87,7 @@ export function DangerZone({ node }: { node: CanvasNode }) {
 						<div className="min-w-0">
 							<p className="text-sm font-medium">Delete resource</p>
 							<p className="text-xs text-muted-foreground">
-								Remove this resource from the canvas. This can be undone with
+								Remove this resource from Architecture. This can be undone with
 								⌘Z.
 							</p>
 						</div>

@@ -35,7 +35,7 @@ import { toast } from "sonner";
 
 /** Why the default star is not available on a personal-workspace runner listed from a team org. */
 export const PERSONAL_RUNNER_DEFAULT_REASON =
-  "Switch to your personal workspace to change its default";
+  "Switch to your personal organization to change its default";
 
 /** What a runner destroy removes, listed in its typed confirmation (R6 C-20). */
 const RUNNER_DESTROY_CONSEQUENCES = [
@@ -192,7 +192,7 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
   if (busy && runner.active_job) {
     const label =
       busy === "DEPLOY_RUNNER"
-        ? "Provisioning…"
+        ? "Deploying…"
         : busy === "UPDATE_RUNNER"
           ? "Updating…"
           : "Destroying…";

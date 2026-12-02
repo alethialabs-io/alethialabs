@@ -41,6 +41,7 @@ import {
 	cliProjectResponse,
 	cliPromotionResponse,
 	cliPromotionsResponse,
+	cliProjectSwitchesResponse,
 	cliProtectionResponse,
 	cliStagedChangesResponse,
 	jobWire,
@@ -58,6 +59,7 @@ import {
 	requestApprovalBody,
 	scanChartBody,
 	updateComponentBody,
+	updateProjectSettingsBody,
 } from "@/lib/validations/cli-request-bodies";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 
@@ -129,8 +131,15 @@ export const queueJobBody = z.object({
 const componentRefused: OperationResponse = {
 	status: 409,
 	description:
-		"`component_busy`: a BUILD, DEPLOY or DESTROY job holds the environment, or a promotion into it is unfinished. `component_changed`: the `If-Match` revision is no longer the server's.",
+		"`component_busy`: a BUILD, DEPLOY or DESTROY job holds the environment, or a promotion into it is unfinished. `component_changed`: the `If-Match` revision is no longer the server's. `git_managed`: the project is managed in git, so only the sync after a push to its design branch writes its components; this body carries `error` and `code` only.",
 	schema: cliComponentConflictResponse,
+};
+
+/** A component write refused because the project's design is owned by its repository (decision M18). */
+const gitManaged: OperationResponse = {
+	status: 409,
+	description:
+		"`git_managed`: the project is managed in git, so only the sync after a push to its design branch writes its components. Change the design file with a pull request; `?dry_run` and `?stage` stay open.",
 };
 
 /** The jobs and projects operations. */
@@ -324,7 +333,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			{ name: "stage", description: "Present: stage the changes for review instead of applying them.", schema: z.string() },
 		],
 		body: projectFormSchema,
-		responses: [ok(cliDesignApplyResponse, "What was applied, staged, or would be."), badRequest, forbidden, notFound, serverError],
+		responses: [ok(cliDesignApplyResponse, "What was applied, staged, or would be."), badRequest, forbidden, notFound, gitManaged, serverError],
 	},
 	{
 		method: "get",
@@ -380,7 +389,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Remove a singleton component",
 		permission: { action: "edit", resource: "project" },
 		query: [envQuery],
-		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, serverError],
+		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, gitManaged, serverError],
 	},
 	{
 		method: "patch",
@@ -403,7 +412,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Remove a named component",
 		permission: { action: "edit", resource: "project" },
 		query: [envQuery],
-		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, serverError],
+		responses: [ok(cliOkResponse, "Removed."), badRequest, notFound, gitManaged, serverError],
 	},
 	{
 		method: "get",
@@ -604,6 +613,28 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Get promotion protection rules",
 		permission: { action: "view", resource: "project" },
 		responses: [ok(cliProtectionResponse, "Each environment's protection rules."), notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/projects/{id}/settings",
+		operationId: "getProjectSettings",
+		tag: "Projects",
+		summary: "Get the project's switches",
+		description: "Today one switch: `rescan_on_push`, the opt-in to a re-scan on push.",
+		permission: { action: "view", resource: "project" },
+		responses: [ok(cliProjectSwitchesResponse, "The project's switches."), notFound, serverError],
+	},
+	{
+		method: "patch",
+		path: "/api/cli/projects/{id}/settings",
+		operationId: "updateProjectSettings",
+		tag: "Projects",
+		summary: "Change the project's switches",
+		description:
+			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says.",
+		permission: { action: "edit", resource: "project" },
+		body: updateProjectSettingsBody,
+		responses: [ok(cliProjectSwitchesResponse, "The switches as stored."), badRequest, notFound, serverError],
 	},
 	{
 		method: "get",

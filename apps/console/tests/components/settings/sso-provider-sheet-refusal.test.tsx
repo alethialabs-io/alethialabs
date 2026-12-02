@@ -8,6 +8,7 @@
 // `ActionResult` now (#6129): the plugin's sentence is a `conflict` refusal, which the sheet takes
 // over from the toast (`onRefusal`) and renders beside the values it is about, keeping the form
 // open. #6129 also makes the sheet track dirty state: an edit with nothing changed cannot be saved.
+// #8330: a validation message about a key the sheet renders no field for is shown there too.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render as rtlRender, screen } from "@testing-library/react";
@@ -65,7 +66,7 @@ beforeEach(() => {
 
 describe("ProviderSheet — a refused save", () => {
 	it("cannot save an edit that changes nothing", () => {
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage />);
 		expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 	});
 
@@ -76,7 +77,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -95,11 +96,32 @@ describe("ProviderSheet — a refused save", () => {
 		expect(onOpenChange).not.toHaveBeenCalledWith(false);
 	});
 
+	it("shows a validation message about no field the sheet renders (#8330)", async () => {
+		updateSsoProvider.mockResolvedValue({
+			ok: false,
+			error: {
+				kind: "validation",
+				message: "Check the provider.",
+				fields: { id: ["This provider was removed by someone else."] },
+			},
+		});
+		const onOpenChange = vi.fn();
+		const user = userEvent.setup();
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
+
+		await editIssuer(user, "https://acme.okta.com/oauth2");
+		await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent("This provider was removed by someone else.");
+		expect(toastError).not.toHaveBeenCalled();
+		expect(onOpenChange).not.toHaveBeenCalledWith(false);
+	});
+
 	it("closes and confirms when the save goes through", async () => {
 		updateSsoProvider.mockResolvedValue({ ok: true, data: { updated: true } });
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage orgId="org-1" />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));

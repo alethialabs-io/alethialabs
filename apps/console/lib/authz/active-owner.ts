@@ -23,7 +23,7 @@ import { member } from "@/lib/db/schema";
 
 /** The sentence a refused role change, removal or leave answers with. */
 export const LAST_ACTIVE_OWNER_MESSAGE =
-	"This is the team's only active owner. Make another active member an owner first.";
+	"This is the organization's only active owner. Make another active member an owner first.";
 
 /** The sentence a refused promotion of a member who is not active answers with (#5472). */
 export const INACTIVE_OWNER_MESSAGE =

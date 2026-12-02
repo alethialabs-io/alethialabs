@@ -42,8 +42,15 @@ import {
 	PaidOrderRefusedError,
 	preparePaidOrder,
 	recordPaidOrder,
+	requireCustomerBillingAddress,
+	requireOrderPerformance,
 	taxIdRefusal,
 } from "@/lib/billing/paid-order";
+import {
+	IMMEDIATE_START_CONSENT,
+	IMMEDIATE_START_REQUIRED_MESSAGE,
+	NO_CONSUMER_PERFORMANCE,
+} from "@/lib/billing/immediate-start";
 
 /** A Stripe stand-in recording the customer writes `preparePaidOrder` makes. */
 function fakeStripe(customer: Record<string, unknown> = {}) {
@@ -303,6 +310,53 @@ describe("preparePaidOrder — the address on the customer BEFORE the mint", () 
 	});
 });
 
+describe("requireCustomerBillingAddress — every Stripe purchase path, including create-a-team", () => {
+	it("writes a passed address to the customer and returns it", async () => {
+		const stripe = fakeStripe();
+		const out = await requireCustomerBillingAddress({
+			stripe: stripe as never,
+			customerId: "cus_1",
+			billingCountry: "de",
+			billingAddress: ADDRESS,
+		});
+		expect(out).toEqual({
+			billingName: "Acme GmbH",
+			address: { line1: "Hauptstr. 1", line2: null, city: "Berlin", postalCode: "10115", region: null, country: "DE" },
+		});
+		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", expect.objectContaining({ name: "Acme GmbH" }));
+	});
+
+	it("refuses a customer with no address, or only a country, and writes nothing (ЗДДС чл. 114, ал. 1, т. 7)", async () => {
+		for (const address of [null, { country: "DE" }, { line1: "Hauptstr. 1", country: "DE" }]) {
+			const stripe = fakeStripe({ name: "Jane Doe", address });
+			await expect(
+				requireCustomerBillingAddress({ stripe: stripe as never, customerId: "cus_1", billingCountry: "DE" }),
+			).rejects.toThrow(PaidOrderRefusedError);
+			expect(stripe.customers.update).not.toHaveBeenCalled();
+		}
+	});
+
+	it("accepts a customer whose complete address is already on file, in the declared country", async () => {
+		const address = { line1: "Hauptstr. 1", line2: null, city: "Berlin", postal_code: "10115", state: null, country: "DE" };
+		const ok = fakeStripe({ name: "Jane Doe", address });
+		await expect(
+			requireCustomerBillingAddress({ stripe: ok as never, customerId: "cus_1", billingCountry: "DE" }),
+		).resolves.toMatchObject({ billingName: "Jane Doe", address: { city: "Berlin", country: "DE" } });
+		const elsewhere = fakeStripe({ name: "Jane Doe", address });
+		await expect(
+			requireCustomerBillingAddress({ stripe: elsewhere as never, customerId: "cus_1", billingCountry: "BG" }),
+		).rejects.toThrow(/different country/);
+	});
+
+	it("refuses with no declared country at all (fail-closed)", async () => {
+		const stripe = fakeStripe();
+		await expect(
+			requireCustomerBillingAddress({ stripe: stripe as never, customerId: "cus_1", billingCountry: "", billingAddress: ADDRESS }),
+		).rejects.toThrow(PaidOrderRefusedError);
+		expect(stripe.customers.update).not.toHaveBeenCalled();
+	});
+});
+
 describe("recordPaidOrder", () => {
 	const PREPARED = {
 		organizationId: "org-1",
@@ -316,10 +370,10 @@ describe("recordPaidOrder", () => {
 		billingName: "Acme GmbH",
 		billingAddress: { line1: "Hauptstr. 1", line2: null, city: "Berlin", postalCode: "10115", region: null, country: "DE" },
 	} as const;
-	const CHARGE = { productId: "team", totalMinorUnits: 2900, currency: "EUR", periodDays: 30, renewsAutomatically: true };
+	const CHARGE = { productId: "pro", totalMinorUnits: 2900, currency: "EUR", periodDays: 30, renewsAutomatically: true };
 
 	it("records that no VAT number was communicated for a `not_given` organization", async () => {
-		await expect(recordPaidOrder(PREPARED, CHARGE)).resolves.toBe("order-1");
+		await expect(recordPaidOrder(PREPARED, CHARGE, NO_CONSUMER_PERFORMANCE)).resolves.toBe("order-1");
 		expect(db.inserted[0]).toMatchObject({
 			organizationId: "org-1",
 			capacity: "organization",
@@ -328,14 +382,47 @@ describe("recordPaidOrder", () => {
 			taxId: null,
 			totalMinorUnits: 2900,
 			currency: "eur",
-			productId: "team",
+			productId: "pro",
+			// An organization order states none of the consumer-rights facts.
+			performanceStart: null,
+			proportionalChargeAcknowledgedAt: null,
+			withdrawalPeriodEndsAt: null,
 		});
 		const versions = db.inserted[0]?.documentVersions;
 		expect(versions).toMatchObject({ documents: expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })]) });
 	});
 
 	it("records the VAT number and `vatIdCommunicated` for a `given` organization", async () => {
-		await recordPaidOrder({ ...PREPARED, billingCountry: "BG", vatIdStatus: "given", vatId: "BG123456789" }, CHARGE);
+		await recordPaidOrder(
+			{ ...PREPARED, billingCountry: "BG", vatIdStatus: "given", vatId: "BG123456789" },
+			CHARGE,
+			NO_CONSUMER_PERFORMANCE,
+		);
 		expect(db.inserted[0]).toMatchObject({ vatIdCommunicated: true, taxId: "BG123456789" });
+	});
+
+	// CRD art. 14(3): the record the withdrawal accounting reads. Written in the action that mints, so
+	// a consumer order carries the request and the acknowledgement from its first row.
+	it("records a consumer's immediate-start request, acknowledgement and withdrawal period", async () => {
+		const performance = requireOrderPerformance("consumer", IMMEDIATE_START_CONSENT);
+		await recordPaidOrder({ ...PREPARED, capacity: "consumer", authorityAttestation: null }, CHARGE, performance);
+		const row = db.inserted[0];
+		expect(row).toMatchObject({ capacity: "consumer", performanceStart: "immediate" });
+		expect(row?.proportionalChargeAcknowledgedAt).toBeInstanceOf(Date);
+		expect(row?.withdrawalPeriodEndsAt).toBeInstanceOf(Date);
+	});
+});
+
+describe("requireOrderPerformance", () => {
+	it("refuses a consumer with no consent, or half of one, before anything is minted", () => {
+		for (const consent of [undefined, null, {}, { startNow: true }, { proportionalChargeAcknowledged: true }, { startNow: "yes", proportionalChargeAcknowledged: true }]) {
+			expect(() => requireOrderPerformance("consumer", consent)).toThrow(PaidOrderRefusedError);
+			expect(() => requireOrderPerformance("consumer", consent)).toThrow(IMMEDIATE_START_REQUIRED_MESSAGE);
+		}
+	});
+
+	it("records nothing for an organization, consent or not", () => {
+		expect(requireOrderPerformance("organization", undefined)).toEqual(NO_CONSUMER_PERFORMANCE);
+		expect(requireOrderPerformance("organization", IMMEDIATE_START_CONSENT)).toEqual(NO_CONSUMER_PERFORMANCE);
 	});
 });

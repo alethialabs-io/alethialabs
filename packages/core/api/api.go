@@ -603,6 +603,36 @@ func (c *Client) doPut(endpoint string, payload interface{}, result interface{})
 	return nil
 }
 
+// doPatch sends a partial update: only the fields in payload change.
+func (c *Client) doPatch(endpoint string, payload interface{}, result interface{}) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request body: %w", err)
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, endpoint, bytes.NewBuffer(body))
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.setAuthHeaders(req)
+
+	resp, err := c.send(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return responseError(resp)
+	}
+
+	if result != nil {
+		return json.NewDecoder(resp.Body).Decode(result)
+	}
+	return nil
+}
+
 func (c *Client) doDelete(endpoint string) error {
 	req, err := http.NewRequest("DELETE", endpoint, nil)
 	if err != nil {
@@ -1302,6 +1332,14 @@ type Team struct {
 	MemberCount int    `json:"member_count"`
 }
 
+// TeamMember is one person on a team. UserID is the USER id (what a grant's principal and the team
+// roster routes take), not a member id. Name is empty when the person has none.
+type TeamMember struct {
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+	Name   string `json:"name"`
+}
+
 // Whoami resolves the authenticated user and active org context.
 func (c *Client) Whoami() (*WhoAmI, error) {
 	endpoint := fmt.Sprintf("%s/cli/whoami", c.baseURL)
@@ -1388,6 +1426,45 @@ func (c *Client) DeleteTeam(orgID, teamID string) error {
 	endpoint := fmt.Sprintf("%s/cli/orgs/%s/teams/%s", c.baseURL, url.PathEscape(orgID), url.PathEscape(teamID))
 	if err := c.doDelete(endpoint); err != nil {
 		return fmt.Errorf("failed to delete team: %w", err)
+	}
+	return nil
+}
+
+// teamMembersEndpoint is the roster collection of one team.
+func (c *Client) teamMembersEndpoint(orgID, teamID string) string {
+	return fmt.Sprintf("%s/cli/orgs/%s/teams/%s/members", c.baseURL, url.PathEscape(orgID), url.PathEscape(teamID))
+}
+
+// ListTeamMembers returns the people on one team of the organization.
+func (c *Client) ListTeamMembers(orgID, teamID string) ([]TeamMember, error) {
+	var successResp struct {
+		Members []TeamMember `json:"members"`
+	}
+	if err := c.doGet(c.teamMembersEndpoint(orgID, teamID), &successResp); err != nil {
+		return nil, fmt.Errorf("failed to list team members: %w", err)
+	}
+	return successResp.Members, nil
+}
+
+// AddTeamMember puts one organization member (by user id) on a team. added is false when they were
+// already on it, in which case nothing changed.
+func (c *Client) AddTeamMember(orgID, teamID, userID string) (member *TeamMember, added bool, err error) {
+	payload := map[string]string{"user_id": userID}
+	var successResp struct {
+		Member *TeamMember `json:"member"`
+		Added  bool        `json:"added"`
+	}
+	if err := c.doPost(c.teamMembersEndpoint(orgID, teamID), payload, &successResp); err != nil {
+		return nil, false, fmt.Errorf("failed to add team member: %w", err)
+	}
+	return successResp.Member, successResp.Added, nil
+}
+
+// RemoveTeamMember takes one person (by user id) off a team. Their organization membership stays.
+func (c *Client) RemoveTeamMember(orgID, teamID, userID string) error {
+	endpoint := c.teamMembersEndpoint(orgID, teamID) + "/" + url.PathEscape(userID)
+	if err := c.doDelete(endpoint); err != nil {
+		return fmt.Errorf("failed to remove team member: %w", err)
 	}
 	return nil
 }
@@ -1548,8 +1625,9 @@ func (c *Client) ListActivity(limit int) ([]ActivityEntry, error) {
 // These mirror the wire contract in apps/console/lib/validations/cli-contract.ts
 // (roleWire, grantWire, ssoProviderWire). Roles are the four built-in templates plus
 // the org's custom roles; grants bind a principal (user/team) to a role OR a single
-// permission at a resource scope, allow or deny; SSO providers are read-only (registered
-// via Better Auth's sso plugin). All are scoped to the active org and PDP-gated.
+// permission at a resource scope, allow or deny; SSO providers are registered, changed and
+// removed through the same write path as the console's SSO settings. All are scoped to the
+// active org and PDP-gated.
 
 // Role is a permission bundle: a built-in template (IsBuiltin) or a custom org role.
 // PermissionKeys are its `resource:action` keys (every key for the owner template).
@@ -1576,14 +1654,53 @@ type Grant struct {
 	ResourceID    string `json:"resource_id"`
 }
 
-// SsoProvider is a configured SSO identity provider (read-only). Secrets/config JSON
-// are never on the wire; Enabled reports whether its domain is verified.
+// SsoProvider is a configured SSO identity provider. Secrets/config JSON are never on the
+// wire; Enabled reports whether its domain is verified.
 type SsoProvider struct {
 	ID           string `json:"id"`
 	ProviderType string `json:"provider_type"`
 	Domain       string `json:"domain"`
 	Issuer       string `json:"issuer"`
 	Enabled      bool   `json:"enabled"`
+}
+
+// SsoProviderSpec is the payload for CreateSsoProvider. Type is "oidc" or "saml". OIDC takes
+// ClientID and ClientSecret; SAML takes EntryPoint and Cert, and IdpEntityID (the issuer when
+// empty). The mapping fields name the IdP claims for email and name; empty keeps the defaults.
+type SsoProviderSpec struct {
+	Type         string `json:"type"`
+	ProviderID   string `json:"provider_id"`
+	Domain       string `json:"domain"`
+	Issuer       string `json:"issuer"`
+	ClientID     string `json:"client_id,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	EntryPoint   string `json:"entry_point,omitempty"`
+	Cert         string `json:"cert,omitempty"`
+	IdpEntityID  string `json:"idp_entity_id,omitempty"`
+	MappingEmail string `json:"mapping_email,omitempty"`
+	MappingName  string `json:"mapping_name,omitempty"`
+}
+
+// SsoProviderChange is the payload for UpdateSsoProvider. Every empty field is left out of the
+// request and keeps its stored value, a secret included. A mapping field sent replaces the stored
+// mapping as a whole.
+type SsoProviderChange struct {
+	Domain       string `json:"domain,omitempty"`
+	Issuer       string `json:"issuer,omitempty"`
+	ClientID     string `json:"client_id,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	EntryPoint   string `json:"entry_point,omitempty"`
+	Cert         string `json:"cert,omitempty"`
+	IdpEntityID  string `json:"idp_entity_id,omitempty"`
+	MappingEmail string `json:"mapping_email,omitempty"`
+	MappingName  string `json:"mapping_name,omitempty"`
+}
+
+// SsoDomainVerification is the DNS TXT record that proves control of a new provider's domain:
+// publish Token as a TXT record named Record.
+type SsoDomainVerification struct {
+	Record string `json:"record"`
+	Token  string `json:"token"`
 }
 
 // AddGrantParams is the payload for AddGrant. Provide exactly one of RoleID or
@@ -1810,6 +1927,41 @@ func (c *Client) GetSsoProvider(id string) (*SsoProvider, error) {
 		return nil, fmt.Errorf("failed to get SSO provider: %w", err)
 	}
 	return successResp.SsoProvider, nil
+}
+
+// CreateSsoProvider registers an SSO identity provider for the active org. It starts unverified;
+// the returned record is what verifies its domain.
+func (c *Client) CreateSsoProvider(spec SsoProviderSpec) (*SsoProvider, *SsoDomainVerification, error) {
+	endpoint := fmt.Sprintf("%s/cli/sso", c.baseURL)
+	var successResp struct {
+		SsoProvider        *SsoProvider           `json:"sso_provider"`
+		DomainVerification *SsoDomainVerification `json:"domain_verification"`
+	}
+	if err := c.doPost(endpoint, spec, &successResp); err != nil {
+		return nil, nil, fmt.Errorf("failed to register SSO provider: %w", err)
+	}
+	return successResp.SsoProvider, successResp.DomainVerification, nil
+}
+
+// UpdateSsoProvider changes the fields of change that are set, and returns the provider as saved.
+func (c *Client) UpdateSsoProvider(id string, change SsoProviderChange) (*SsoProvider, error) {
+	endpoint := fmt.Sprintf("%s/cli/sso/%s", c.baseURL, url.PathEscape(id))
+	var successResp struct {
+		SsoProvider *SsoProvider `json:"sso_provider"`
+	}
+	if err := c.doPatch(endpoint, change, &successResp); err != nil {
+		return nil, fmt.Errorf("failed to update SSO provider: %w", err)
+	}
+	return successResp.SsoProvider, nil
+}
+
+// DeleteSsoProvider removes an SSO identity provider and the sign-in accounts linked through it.
+func (c *Client) DeleteSsoProvider(id string) error {
+	endpoint := fmt.Sprintf("%s/cli/sso/%s", c.baseURL, url.PathEscape(id))
+	if err := c.doDelete(endpoint); err != nil {
+		return fmt.Errorf("failed to delete SSO provider: %w", err)
+	}
+	return nil
 }
 
 // --- Billing, Usage & Managed fleet ---

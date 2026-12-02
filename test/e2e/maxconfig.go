@@ -540,7 +540,7 @@ var MaxConfigKinds = []MaxConfigKind{
 			case "gcp":
 				instanceTypes = []string{"e2-standard-2"}
 			case "azure":
-				instanceTypes = []string{"Standard_D2s_v3"}
+				instanceTypes = []string{"Standard_D2s_v5"}
 			case "hetzner":
 				// cpx32 (x86, 4 vCPU/8 GB). NOT a cax* type: those are Ampere ARM, hetznerServerArch
 				// flips the whole Talos image to arm64, and a chart shipping an amd64-only image then

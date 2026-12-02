@@ -1,9 +1,10 @@
 {
 	"name": "@repo/nra",
-	"version": "0.0.6",
+	"version": "0.0.10",
 	"private": true,
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./xsd": "./src/xsd.ts"
 	},
 	"scripts": {
 		"lint": "eslint . --max-warnings 0",
@@ -13,6 +14,7 @@
 	"dependencies": {
 		"@repo/format": "workspace:*",
 		"@repo/legal": "workspace:*",
+		"xmllint-wasm": "^5.3.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {

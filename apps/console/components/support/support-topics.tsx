@@ -34,7 +34,7 @@ const TOPICS: { title: string; items: { label: string; href: string }[] }[] = [
 		title: "GitOps & provisioning",
 		items: [
 			{ label: "GitOps with ArgoCD", href: "/docs/concepts/gitops-argocd" },
-			{ label: "Provisioning pipeline", href: "/docs/concepts/provisioning-pipeline" },
+			{ label: "Deploy pipeline", href: "/docs/concepts/provisioning-pipeline" },
 			{ label: "OpenTofu state", href: "/docs/concepts/terraform-state" },
 			{ label: "Job queue", href: "/docs/concepts/job-queue" },
 			{ label: "Warm-pool scaling", href: "/docs/concepts/runner/scaling" },

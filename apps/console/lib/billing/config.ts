@@ -22,6 +22,7 @@
 
 import { isSalesProviderConfigured } from "@/lib/billing/provider/select";
 import { stripeSecretKey } from "@/lib/billing/stripe-key";
+import { stripeTaxEnabled } from "@/lib/billing/stripe-tax-switch";
 import { typedEntries } from "@/lib/typed-object";
 import { z } from "zod";
 import type { AiTier } from "@/lib/billing/ai-plan";
@@ -37,11 +38,11 @@ const schema = z.object({
 	secretKey: z.string().min(1),
 	webhookSecret: z.string().min(1),
 	/** Stripe Price IDs per paid plan (test or live, matching the secret key).
-	 * `team` (Pro) is the only self-serve Stripe price. `enterprise` is OPTIONAL —
+	 * `pro` is the only self-serve Stripe price. `enterprise` is OPTIONAL —
 	 * Enterprise is invoiced off-Stripe (sales-assisted) and granted via
 	 * scripts/set-org-plan.mjs, so a Stripe price for it need not exist. */
 	prices: z.object({
-		team: z.string().min(1),
+		pro: z.string().min(1),
 		enterprise: z.string().min(1).optional(),
 	}),
 	/**
@@ -51,7 +52,7 @@ const schema = z.object({
 	 */
 	meterPrices: z
 		.object({
-			team: z.string().optional(),
+			pro: z.string().optional(),
 			enterprise: z.string().optional(),
 		})
 		.optional(),
@@ -69,6 +70,17 @@ const schema = z.object({
 	/** Absolute base URL for Checkout/Portal return links. */
 	appUrl: z.string().url(),
 });
+
+/**
+ * The env var holding each paid plan's Stripe price id. The Pro plan's id is `pro` (#7989), but its
+ * env var keeps its deployed name `STRIPE_PRICE_TEAM` until the secret stores are renamed in step
+ * (#8323) — so the message that names the var to set must read it from here, not derive it
+ * from the plan id.
+ */
+const STRIPE_PRICE_ENV: { readonly [P in PaidPlan]: string } = {
+	pro: "STRIPE_PRICE_TEAM",
+	enterprise: "STRIPE_PRICE_ENTERPRISE",
+};
 
 /** Stripe meter event name for managed-runner job-minutes (see lib/billing/meter.ts). */
 export const RUNNER_MINUTES_METER_EVENT = "alethia_runner_minutes";
@@ -110,7 +122,7 @@ export function getPublishableKey(): string {
  * Stripe Tax is set up in the dashboard.
  */
 export function isStripeTaxEnabled(): boolean {
-	return process.env.STRIPE_TAX_ENABLED === "true";
+	return stripeTaxEnabled();
 }
 
 let cached: StripeConfig | null = null;
@@ -122,11 +134,11 @@ export function getStripeConfig(): StripeConfig {
 		secretKey: stripeSecretKey(),
 		webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
 		prices: {
-			team: process.env.STRIPE_PRICE_TEAM,
-			enterprise: process.env.STRIPE_PRICE_ENTERPRISE,
+			pro: process.env[STRIPE_PRICE_ENV.pro],
+			enterprise: process.env[STRIPE_PRICE_ENV.enterprise],
 		},
 		meterPrices: {
-			team: process.env.STRIPE_PRICE_METER_TEAM,
+			pro: process.env.STRIPE_PRICE_METER_TEAM,
 			enterprise: process.env.STRIPE_PRICE_METER_ENTERPRISE,
 		},
 		aiPrices: {
@@ -148,7 +160,7 @@ export function priceIdForPlan(plan: PaidPlan): string {
 	const id = getStripeConfig().prices[plan];
 	if (!id) {
 		throw new Error(
-			`No Stripe price configured for the ${plan} plan (set STRIPE_PRICE_${plan.toUpperCase()}).` +
+			`No Stripe price configured for the ${plan} plan (set ${STRIPE_PRICE_ENV[plan]}).` +
 				(plan === "enterprise"
 					? " Enterprise is invoiced off-Stripe — use scripts/set-org-plan.mjs."
 					: ""),

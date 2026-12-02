@@ -4,11 +4,12 @@
 "use client";
 
 // The organization plugin's own writes — invite, change a member's role, remove a member, cancel
-// an invitation, create/delete a team, add/remove a team member — stay where they are: the browser
+// an invitation, create/delete a team — stay where they are: the browser
 // calls Better Auth's `/api/auth/organization/*` endpoints, so every guard on that route and every
 // plugin hook (`beforeCreateInvitation`, `beforeCreateTeam`, the PDP gate in the auth handler)
-// runs exactly as before (#6129). What changes is how the page HEARS the answer: Better Auth
-// resolves `{ data, error }` rather than throwing, and the members page used to discard `error`
+// runs exactly as before (#6129). (Adding and removing a TEAM MEMBER left this path in #8316: they
+// are server actions over lib/authz/team-membership.ts, the write path the CLI shares.) What
+// changes is how the page HEARS the answer: Better Auth resolves `{ data, error }` rather than throwing, and the members page used to discard `error`
 // for three of its controls, so a refused role change looked like a successful one. This adapter
 // turns that answer into the console's `ActionResult`, so these writes go through
 // `useActionMutation` like every other one — pending state, one toast policy, invalidation.

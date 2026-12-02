@@ -11,6 +11,7 @@
 import { formatDate } from "@repo/format";
 import { planUnitAmountCents } from "@repo/plan-catalog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_CONSUMER_PERFORMANCE } from "@/lib/billing/immediate-start";
 
 const h = vi.hoisted(() => {
 	/** A drizzle-shaped chain: every call returns the chain; awaiting it yields `rows`. */
@@ -39,6 +40,12 @@ const h = vi.hoisted(() => {
 	};
 });
 
+// Direct card checkout's switch (lib/billing/provider/direct-card.ts) is ON here: these tests are about
+// Keep Pro on the Stripe branch, and the switch's own rule is tested in tests/lib/billing/direct-card.test.ts.
+vi.mock("@/lib/billing/provider/direct-card", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/provider/direct-card")>()),
+	directCardCheckoutStatus: () => ({ enabled: true, basis: "test_mode" }),
+}));
 vi.mock("@/lib/authz/guard", () => ({
 	authorize: h.authorize,
 	authorizeInOrg: h.authorize,
@@ -113,7 +120,7 @@ const ORDER = {
 /** A billing row whose Pro is held by a gift: Pro, active, ending at the gift's end, no subscription. */
 function giftedRow() {
 	return {
-		plan: "team",
+		plan: "pro",
 		status: "active",
 		aiSubscriptionStatus: "none",
 		stripeSubscriptionId: null,
@@ -162,27 +169,28 @@ describe("Keep Pro on the Paddle rail", () => {
 	});
 
 	it("sells Pro for the org's seats with its first charge on the gift's end, and nothing before it", async () => {
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({
 			ok: true,
 			data: { provider: "paddle", transactionId: "txn_keep", clientToken: "test_tok", environment: "sandbox" },
 		});
 		expect(adapter.startPurchase).toHaveBeenCalledWith(
-			expect.objectContaining({ item: { kind: "plan", plan: "team", seats: 4, firstChargeAt: GIFT_END } }),
+			expect.objectContaining({ item: { kind: "plan", plan: "pro", seats: 4, firstChargeAt: GIFT_END } }),
 		);
 		// The gate judges the whole recurring sale, per seat — the price the first charge will be.
-		const amountMinor = planUnitAmountCents("team", "usd") * 4;
-		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor, currency: "usd" });
+		const amountMinor = planUnitAmountCents("pro", "usd") * 4;
+		expect(h.assertGate).toHaveBeenCalledWith(USER, ORG, { amountMinor, currency: "usd" }, "paddle");
 		expect(h.recordPaidOrder).toHaveBeenCalledWith(
 			ORDER,
-			expect.objectContaining({ productId: "team", totalMinorUnits: amountMinor, periodDays: 30, renewsAutomatically: true }),
+			expect.objectContaining({ productId: "pro", totalMinorUnits: amountMinor, periodDays: 30, renewsAutomatically: true }),
+			NO_CONSUMER_PERFORMANCE,
 		);
 		expect(h.attachPaddleTransaction).toHaveBeenCalledWith(ORDER_ID, "txn_keep", "pri_keep_copy");
 	});
 
 	it("asks Paddle for nothing when our consents refuse, gift or not", async () => {
 		h.assertGate.mockRejectedValue(new PaidConversionNotAllowedError("terms_not_accepted", "Accept the current Terms first."));
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({ ok: false, error: { kind: "conflict", message: "Accept the current Terms first." } });
 		expect(adapter.startPurchase).not.toHaveBeenCalled();
 		expect(h.recordPaidOrder).not.toHaveBeenCalled();
@@ -195,7 +203,7 @@ describe("Keep Pro on the Stripe rail", () => {
 	});
 
 	it("refuses with a typed reason that names the gift's end — not the false contract refusal — and starts nothing", async () => {
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({
 			ok: false,
 			error: {
@@ -213,7 +221,7 @@ describe("Keep Pro on the Stripe rail", () => {
 
 	it("leaves a plan purchase with no gift behind it to the existing card flow", async () => {
 		h.giftHeldProEnd.mockResolvedValue(null);
-		const res = await startCheckout({ item: { kind: "plan", plan: "team" } });
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
 		expect(res).toEqual({ ok: true, data: { provider: "stripe" } });
 	});
 

@@ -128,7 +128,7 @@ vi.mock("@/lib/billing/sync", async (importActual) => {
 			const live = sub.status === "active" || sub.status === "trialing";
 			const applied = await applySubscriptionToBilling({
 				organizationId: orgId,
-				plan: live ? "team" : "community",
+				plan: live ? "pro" : "community",
 				status: actual.mapStatus(sub.status),
 				stripeCustomerId: sub.customer,
 				stripeSubscriptionId: sub.id,
@@ -1051,7 +1051,7 @@ describeIfDb("payment-hold sweeper — C91: an adopted hold's setup is re-linked
 		const orgId = await newOrg(payer);
 		await applySubscriptionToBilling({
 			organizationId: orgId,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			stripeCustomerId: `cus_${sub}_y`,
 			stripeSubscriptionId: `${sub}_y`,
@@ -1090,7 +1090,7 @@ describeIfDb("payment-hold sweeper — C91: an adopted hold's setup is re-linked
 		const orgId = await newOrg(payer);
 		await applySubscriptionToBilling({
 			organizationId: orgId,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			stripeCustomerId: `cus_${sub}_y`,
 			stripeSubscriptionId: `${sub}_y`,
@@ -1128,7 +1128,7 @@ describeIfDb("payment-hold sweeper — C91: an adopted hold's setup is re-linked
 		linkWorld.onSync = async () => {
 			await applySubscriptionToBilling({
 				organizationId: orgId,
-				plan: "team",
+				plan: "pro",
 				status: "active",
 				stripeCustomerId: `cus_${sub}_y`,
 				stripeSubscriptionId: `${sub}_y`,
@@ -1179,7 +1179,7 @@ describeIfDb("payment-hold sweeper — C91: an adopted hold's setup is re-linked
 
 		await applySubscriptionToBilling({
 			organizationId: orgId,
-			plan: "team",
+			plan: "pro",
 			status: "active",
 			stripeCustomerId: `cus_${sub}_y`,
 			stripeSubscriptionId: `${sub}_y`,

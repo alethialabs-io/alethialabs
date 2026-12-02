@@ -42,6 +42,8 @@ import {
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
+import { assertComponentWritable } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import { insertServiceBindings } from "@/lib/db/service-bindings-sync";
 import {
 	clusterAdminsByCluster,
@@ -70,6 +72,7 @@ import {
 	projectDatabases,
 	projectDns,
 	projectEnvironments,
+	gitPrPlans,
 	projectFabrics,
 	projectHelmRegistries,
 	projectAddons,
@@ -159,6 +162,17 @@ import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { newTraceparent } from "@/lib/observability/trace";
 import { notifyScaler } from "@/lib/scaler";
 import { designInventory } from "@/lib/promotions/diff";
+import type { CandidateComponentWrite } from "@/lib/git/pr-loop/candidate";
+import {
+	applyCandidateWrites,
+	CandidateWriteRefusedError,
+	withRolledBackScope,
+} from "@/lib/git/pr-loop/candidate-writes";
+import { prPlanJobKey } from "@/lib/git/pr-loop/job-keys";
+import {
+	type PullRequestPlanRefusal,
+	readPullRequestPlanTarget,
+} from "@/lib/git/pr-loop/plan-target";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
 import type {
 	ClusterAdmin,
@@ -1220,11 +1234,27 @@ export async function reconcileEnvironmentComponents(
 // Provision
 // ============================================================
 
+/**
+ * A design to snapshot INSTEAD of the stored one (#6879, problem 12 of the git spec): the component
+ * writes a pull request's `alethia.yaml` would make in the target environment. They are written, the
+ * snapshot is read, and the transaction is rolled back, so nothing is stored
+ * (lib/git/pr-loop/candidate-writes.ts).
+ */
+interface CandidateDesign {
+	writes: readonly CandidateComponentWrite[];
+}
+
+/**
+ * The frozen config snapshot of a job for one environment of a project, read as `actor`, with every
+ * deploy-time gate applied. With `candidate` it is the snapshot of that candidate design rather than
+ * the stored one, read in a transaction that is rolled back.
+ */
 async function buildConfigSnapshot(
 	actor: Actor,
 	projectId: string,
 	environmentId?: string | null,
 	jobKind: "plan" | "deploy" | "destroy" | "drift" = "deploy",
+	candidate?: CandidateDesign,
 ) {
 	// Scope to the ACTIVE ORG, not just the owner. `withOwnerScope` stamps `org_id = user_id`
 	// (community assumption), so under a real multi-member org an ORG-scoped cloud_identity
@@ -1232,7 +1262,7 @@ async function buildConfigSnapshot(
 	// throws the misleading "Cloud account is not verified". Same fix as createProject.
 	const owner = actor.userId;
 	const orgId = actor.orgId;
-	return withScope({ ownerId: owner, orgId }, async (tx) => {
+	return withRolledBackScope({ ownerId: owner, orgId }, candidate !== undefined, async (tx) => {
 		const [project] = await tx
 			.select()
 			.from(projects)
@@ -1254,6 +1284,17 @@ async function buildConfigSnapshot(
 			projectId,
 			environmentId,
 		);
+
+		// A candidate design is written before anything below reads the components, through the
+		// component write path itself, and the scope above rolls it back once the snapshot is read.
+		if (candidate) {
+			try {
+				await applyCandidateWrites(tx, actor, projectId, environment.id, candidate.writes);
+			} catch (err) {
+				if (err instanceof CandidateWriteRefusedError) throw new JobRefusalError(err.message);
+				throw err;
+			}
+		}
 
 		if (!project.cloud_identity_id) {
 			throw new JobRefusalError(
@@ -2647,6 +2688,84 @@ export async function planProject(
 	return result;
 }
 
+/** What {@link planPullRequestCandidate} came to: the PLAN job, or why the row is not planned. */
+export type PullRequestCandidatePlan =
+	| { queued: true; jobId: string }
+	| { queued: false; reason: PullRequestPlanRefusal };
+
+/**
+ * Queues the PLAN of one pull request's CANDIDATE design for one environment (#6879, GIT-G5): the
+ * `git_pr_plans` row `prPlanId` names the pull request head and the environment, and the design is
+ * the one the DESIGN_FILE job of that head planned — read on the server, never taken from the caller.
+ *
+ * The snapshot is the candidate's (`buildConfigSnapshot` with a candidate, rolled back), with every gate
+ * a plan of the stored design gets. The job is NOT the environment's plan: it does not move the
+ * environment's status, and its end is recorded on the row (lib/git/pr-loop/plan-outcome.ts). At most
+ * one job per row: the row's job key makes a repeated call answer with the job already queued.
+ *
+ * Authorized as `plan` on the project the row resolves to. A row the caller's org cannot see is a 404.
+ */
+export async function planPullRequestCandidate(prPlanId: string): Promise<PullRequestCandidatePlan> {
+	const id = z.string().uuid().parse(prPlanId);
+	const target = await readPullRequestPlanTarget(await currentActor(), id);
+	if (!target) notFound();
+	const actor = await authorize("plan", { type: "project", id: target.projectId });
+	if (!target.candidate.ok) return { queued: false, reason: target.candidate.reason };
+	const key: ApprovalKeyScope = {
+		orgId: actor.orgId,
+		projectId: target.projectId,
+		userId: actor.userId,
+		storedKey: prPlanJobKey(id),
+	};
+	const existing = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+		findApprovedJob(tx, key),
+	);
+	if (existing) return { queued: true, jobId: existing.id };
+	await assertUsageAllowed(actor.orgId);
+	await assertJobQuotaAllowed(actor.orgId);
+	const { identity, environment, configSnapshot, iacSource } = await buildConfigSnapshot(
+		actor,
+		target.projectId,
+		target.environmentId,
+		"plan",
+		{ writes: target.candidate.writes },
+	);
+	assertIacSourceQueueable(iacSource, "plan");
+	assertGitopsDeliveryQueueable(configSnapshot);
+
+	const result = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const job = await insertJobOnce(
+			tx,
+			signedJob({
+				user_id: actor.userId,
+				org_id: actor.orgId,
+				project_id: target.projectId,
+				environment_id: environment.id,
+				cloud_identity_id: identity.id,
+				// Counted against the org's daily job quota like any plan a person starts: a stream of
+				// pushes is not a way around it.
+				initiated_by: "user",
+				job_type: "PLAN",
+				config_snapshot: configSnapshot,
+				// What a deploy after the merge compares against: the stored design then IS this
+				// candidate, so the two hashes are equal exactly when nothing else moved.
+				configuration_hash: configurationHashOf(configSnapshot),
+				status: "QUEUED",
+				traceparent: newTraceparent(),
+			}),
+			key,
+		);
+		// No environment transition: this plan is of a design that is not stored.
+		await tx
+			.update(gitPrPlans)
+			.set({ plan_job_id: job.id, status: "queued", updated_at: new Date() })
+			.where(eq(gitPrPlans.id, id));
+		return { queued: true as const, jobId: job.id };
+	});
+	notifyScaler();
+	return result;
+}
+
 /** True when a frozen config snapshot carries at least one repo-sourced service — a W2
  * build input (the in-cluster kaniko build turns it into a pushed image). */
 function hasRepoSourcedServices(configSnapshot: {
@@ -3725,6 +3844,14 @@ export async function duplicateEnvironment(
 		if (!base) throw new Error("Base environment not found for this project");
 		if (await environmentNameExists(tx, projectId, slug)) {
 			return environmentNameTakenRefusal(slug);
+		}
+		// The copy writes the new environment's components: a design edit, refused in a git-managed
+		// project (decision M18) — answered like this action's other refusals, before anything is written.
+		try {
+			await assertComponentWritable(tx, projectId, "edit");
+		} catch (err) {
+			if (err instanceof GitManagedWriteRefusedError) return { ok: false, error: err.message };
+			throw err;
 		}
 		const [env] = await tx
 			.insert(projectEnvironments)

@@ -402,9 +402,7 @@ jobs:
             # Informational surfaces (job outputs, for anything that wants to key on them).
             ts:
               - 'apps/console/**'
-              - 'apps/marketing/**'
               - 'apps/docs/**'
-              - 'apps/blog/**'
               - 'apps/e2e-issuer/**'
               - 'ee/**'
               - 'packages/!(core)/**'
@@ -462,9 +460,7 @@ jobs:
             # lockfile, plus the workflow that holds the build steps so an edit to them self-tests).
             console_images:
               - 'apps/console/**'
-              - 'apps/marketing/**'
               - 'apps/docs/**'
-              - 'apps/blog/**'
               - 'packages/**'
               - 'ee/**'
               - 'pnpm-lock.yaml'
@@ -487,8 +483,6 @@ jobs:
             not_go_free:
               - '**'
               - '!**/*.md'
-              - '!apps/marketing/**'
-              - '!apps/blog/**'
               - '!ee/**'
               - '!packages/assets/**'
               - '!packages/brand/**'
@@ -513,8 +507,6 @@ jobs:
               - '!apps/cli/**'
               - '!apps/docs/**'
               - '!packages/format/**'
-              - '!apps/marketing/**'
-              - '!apps/blog/**'
               - '!ee/**'
               - '!packages/assets/**'
               - '!packages/brand/**'
@@ -538,9 +530,7 @@ jobs:
               - '!**/*.md'
               - '!**/*.mdx'
               - '!apps/console/**'
-              - '!apps/marketing/**'
               - '!apps/docs/**'
-              - '!apps/blog/**'
               - '!apps/cli/**'
               - '!apps/e2e-issuer/**'
               - '!ee/**'
@@ -1037,21 +1027,17 @@ jobs:
         # cause. `!cancelled()` keeps it off a cancelled run.
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: node scripts/ts-coverage.mjs --project packages/plan-catalog
-      # apps/marketing and ee join the gate here. Both emitted NO coverage at all until now — they
-      # ran `vitest run` with no `--coverage`, so there was no artefact and nothing for the ratchet
-      # to hold. `ee/` is the LICENSED tier: the code customers pay for was the least measured
-      # surface in the repository.
+      # ee joins the gate here. It emitted NO coverage at all until then — it ran `vitest run` with
+      # no `--coverage`, so there was no artefact and nothing for the ratchet to hold. `ee/` is the
+      # LICENSED tier: the code customers pay for was the least measured surface in the repository.
+      # (apps/marketing joined with it, and left the repository in #7969.)
       #
-      # Both land INERT: no floors file yet, so F1 fires and each exits 0. Arming follows once the
-      # determinism probe has recorded numbers from CI. Same two-step bootstrap the other three
-      # projects used, for the same reason — floors recorded on a laptop are not comparable to CI.
+      # It landed INERT: no floors file yet, so F1 fires and it exits 0. Arming follows once the
+      # determinism probe has recorded numbers from CI. Same two-step bootstrap the other projects
+      # used, for the same reason — floors recorded on a laptop are not comparable to CI.
       #
-      # These steps are not optional bookkeeping: `--self-test` FAILS while a project declares a
-      # coverage block and has no step here, which is exactly how this change was caught mid-edit
-      # ("no coverage-emitting vitest project lacks a ratchet step in ci.yml — apps/marketing, ee").
-      - name: Coverage ratchet — apps/marketing
-        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
-        run: node scripts/ts-coverage.mjs --project apps/marketing
+      # This step is not optional bookkeeping: `--self-test` FAILS while a project declares a
+      # coverage block and has no step here.
       - name: Coverage ratchet — ee
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: node scripts/ts-coverage.mjs --project ee
@@ -1123,16 +1109,16 @@ jobs:
       # NARROWED ON AN ORDINARY PR: `<app>...[HEAD^1]` selects the app only when it OR one of its
       # dependencies changed in this PR (turbo's documented meaning of a trailing `...` with a git
       # range). A build depends only on what it imports, so an app none of whose inputs moved is
-      # not rebuilt. Unfiltered (all three) on every other event and on a root-config change.
-      - name: App build smoke (console · marketing · docs — those a PR affects; all three otherwise)
+      # not rebuilt. Unfiltered (both) on every other event and on a root-config change.
+      - name: App build smoke (console · docs — those a PR affects; both otherwise)
         run: |
           set -euo pipefail
           if [ "$TS_FILTER" = affected ]; then
             echo "affected-only: each app built only if it or a dependency changed since HEAD^1"
-            pnpm exec turbo run build --filter='console...[HEAD^1]' --filter='marketing...[HEAD^1]' --filter='docs...[HEAD^1]'
+            pnpm exec turbo run build --filter='console...[HEAD^1]' --filter='docs...[HEAD^1]'
           else
             echo "full run (ts_filter='${TS_FILTER}')"
-            pnpm exec turbo run build --filter=console --filter=marketing --filter=docs
+            pnpm exec turbo run build --filter=console --filter=docs
           fi
         env:
           TS_FILTER: ${{ needs.detect-changes.outputs.ts_filter }}
@@ -2179,6 +2165,17 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-toast-raw-error.mjs --self-test
+      # One word per concept: apps/console/lib/copy/vocabulary.ts lists, per concept, the words the
+      # console does not use for it ("canvas" for Architecture, "Log in" for Sign in). This reads JSX
+      # text and string literals under apps/console/app/ and components/ for those words. Several are
+      # ordinary English with other correct uses, so scripts/vocabulary-allowlist.yaml records each
+      # file's answer, as a reason or as drift a named issue removes (#6957).
+      - name: Console copy uses the vocabulary's words
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:vocabulary
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-vocabulary.mjs --self-test
       # The product has one loader, the [·] mark (#7869): a lucide `Loader2` or an `animate-spin`
       # anywhere in apps/ or packages/ outside the two loader homes fails here, with no allowlist.
       - name: The product has one loader (no hand-rolled spinner)
@@ -2331,12 +2328,16 @@ jobs:
       # Live by default (ADR 0005 §7 Q3 + §10 R7, #6115): a change the viewer did not make arrives as
       # a topic on the org's change stream, not a poll. Every `refetchInterval` / `setInterval` is in
       # the ledger — a timer with its reason, a poll with the lane that lifts it, and ONE sanctioned
-      # fallback poll — and polls only shrink against dev's ledger. The guards job is a shallow
-      # checkout, so dev is fetched first; an unreadable base fails rather than skipping the rule.
+      # fallback poll — and polls only shrink against the ledger of the branch this tree goes INTO:
+      # dev for a dev PR, main for a promotion and for a run on main (#8347 — a promotion pinned at
+      # an older dev sha used to be compared with dev's moving head, so a poll dev removed after the
+      # pin failed it). The script picks the ref from GITHUB_BASE_REF / GITHUB_REF_NAME. The guards
+      # job is a shallow checkout, so both are fetched first; an unreadable base fails rather than
+      # skipping the rule.
       - name: The console does not poll for data (ADR 0005 live-by-default ratchet)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
+          git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev +refs/heads/main:refs/remotes/origin/main
           pnpm -C apps/console run check:no-polling
       - name: ...and that ratchet is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -2574,7 +2575,7 @@ jobs:
       - name: ...and that guard is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node apps/console/scripts/check-action-boundary.mjs --self-test
-      - name: Marketing routes ⇄ reservation ⇄ Caddy in sync
+      - name: Marketing zone ⇄ reservation ⇄ Caddy in sync
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm -C apps/console run check:marketing-routes
       - name: tsconfig.build.json excludes every un-shipped file (pruned-image type-check)
@@ -2969,6 +2970,13 @@ jobs:
       - name: "SSH allowlist refresh is firewall-only and fails closed (#5025, 17 cases + 10 mutations)"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/env-allowlist-test.sh
+      # `pnpm env:set` is the one sanctioned way a provider key reaches a branch env's .env. What it
+      # must never do is the point: put a LIVE key there, write a key name off its allowlist, write
+      # someone else's env, or carry a value on argv or in its output. This drives env.sh and the
+      # real creds broker against a stub ssh and a stub Keychain, then mutates env-set.sh five times.
+      - name: "env:set writes test keys only, own env only, values over stdin only (12 cases + 5 mutations)"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/lib/env-set-test.sh
       - name: Worktree landed-detection (squash merges; merged-PR-plus-new-commit is NOT landed)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/wt-landed-test.sh
@@ -3139,6 +3147,14 @@ jobs:
       - name: ...and the lockfile holds one react / react-dom pair and the overridden zod
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/ci/check-react-pair.mjs
+      # #8332: one better-auth / @better-auth/core / plugin copy, every manifest range admitting it.
+      # Hermetic: reads pnpm-lock.yaml and the importers' manifests.
+      - name: Lockfile resolves one better-auth family (self-test)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/check-better-auth-lockstep.mjs --self-test
+      - name: ...and the lockfile resolves one better-auth family
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/check-better-auth-lockstep.mjs
       # The CLA gate runs from `pull_request_target` — a privileged token, and comment text written
       # by whoever opened the pull request. It is also DORMANT until `pnpm legal:activate-ip` writes
       # cla/ACTIVE, so nothing exercises it until the day it starts gating every external
@@ -5118,10 +5134,14 @@ jobs:
       # open-source gitleaks binary directly (MIT). Scan only the PR/push diff — the
       # .gitleaks.toml is authored for diff-only scanning so pre-existing history findings
       # don't block new PRs (see that file's header).
+      # Release-asset downloads from runners flake (#8364): retry, land in a file (a pipe into tar
+      # hides a truncated body), and check the sha256 from the release's published checksums file.
       - name: Install gitleaks
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
-            | sudo tar -xz -C /usr/local/bin gitleaks
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
           gitleaks version
       - name: Scan new commits for secrets
         env:
@@ -5236,19 +5256,32 @@ jobs:
       - name: Install the MDX preprocessor
         if: needs.detect-changes.outputs.docs == 'true'
         run: npm i -g mdx2vast
-      # Vale is a single Go binary — install the pinned release, mirroring the gitleaks job.
+      # Vale is a single Go binary — install the pinned release, mirroring the gitleaks job
+      # (retried, downloaded to a file, sha256 from the release's checksums file — #8364).
       - name: Install Vale
         if: needs.detect-changes.outputs.docs == 'true'
         run: |
-          curl -sSfL https://github.com/errata-ai/vale/releases/download/v3.15.1/vale_3.15.1_Linux_64-bit.tar.gz \
-            | sudo tar -xz -C /usr/local/bin vale
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/vale.tar.gz" \
+            https://github.com/errata-ai/vale/releases/download/v3.15.1/vale_3.15.1_Linux_64-bit.tar.gz
+          echo "c024d9c157874fb043d4f24a055d60050d1bb18755251f590593eed5bace1857  $RUNNER_TEMP/vale.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/vale.tar.gz" -C /usr/local/bin vale
           vale --version
       # Downloads the Google style package into styles/ (gitignored); the Alethia style + vocab
-      # are vendored in the repo.
+      # are vendored in the repo. The fetch flakes on runners (`E100 [download] Runtime error`,
+      # #8364), so it gets four attempts; the last failure still reds the job.
       - name: Sync Vale packages
         if: needs.detect-changes.outputs.docs == 'true'
         working-directory: apps/docs
-        run: vale sync
+        run: |
+          for attempt in 1 2 3 4; do
+            if vale sync; then exit 0; fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::vale sync failed after 4 attempts"
+              exit 1
+            fi
+            echo "::warning::vale sync attempt $attempt failed (package fetch flake); retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
       # `vale` exits non-zero ONLY on error-level alerts (the Alethia.Terminology rule). Warnings
       # (plain-language swaps, long sentences) and suggestions print for visibility but never red
       # the build — matches the green-CI / self-merge flow.
@@ -5408,7 +5441,7 @@ jobs:
           VERSION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # Reclaim the two loaded images first: six Next.js images do not fit on a hosted runner.
+          # Reclaim the two loaded images first: several Next.js images do not fit on a hosted runner.
           docker image rm validate-console-runner:pr validate-console-migrate:pr >/dev/null 2>&1 || true
           build() {
             local name="$1" file="$2"
@@ -5419,9 +5452,7 @@ jobs:
           }
 
           build console-community apps/console/Dockerfile.community
-          build marketing        apps/marketing/Dockerfile
           build docs             apps/docs/Dockerfile
-          build blog             apps/blog/Dockerfile
 
   # ── CI required — THE ONE CI CONTEXT THE RULESETS AND THE QUEUE REQUIRE (2026-11-22) ──
   #

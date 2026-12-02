@@ -167,6 +167,6 @@ describe("creating an organization from the chooser (#8020)", () => {
 		expect(CHOOSE.createRow).toBe("Create a new organization");
 		expect(CHOOSE.createNote).toBe("You'll be its owner. Pro starts as soon as you create it.");
 		expect(CHOOSE.createApply("Kestrel")).toBe("Create Kestrel with Pro");
-		expect(CHOOSE.noOrgsLede).toBe("You aren't in an organization yet. Create one for Pro — Hobby stays your personal workspace.");
+		expect(CHOOSE.noOrgsLede).toBe("You're only in your personal organization, which stays on Hobby. Create an organization for Pro.");
 	});
 });

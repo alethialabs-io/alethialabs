@@ -21,7 +21,6 @@
   ],
   "coverage_emitting_projects": [
     "apps/console",
-    "apps/marketing",
     "ee",
     "packages/cloud-catalog",
     "packages/format",

@@ -4,6 +4,8 @@
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { guardComponentWrite } from "@/lib/management-mode/gate";
+import { GitManagedWriteRefusedError, gitManagedRefusalBody } from "@/lib/management-mode/refusal";
 import {
 	ComponentWriteRefusedError,
 	componentIdentityAllowed,
@@ -34,7 +36,8 @@ import { updateComponentBody } from "@/lib/validations/cli-request-bodies";
  *
  * Two refusals, both 409 (#5551): `component_busy` — a BUILD, DEPLOY or DESTROY job of the environment
  * is queued or running, or a promotion into it is not finished; `component_changed` — the request
- * sent `If-Match: <revision>` (the `updated_at` the caller read) and the row is no longer at it. Without `If-Match` only the first applies. */
+ * sent `If-Match: <revision>` (the `updated_at` the caller read) and the row is no longer at it. Without `If-Match` only the first applies.
+ * A git-managed project answers every write here with a third 409, `git_managed` (decision M18). */
 export async function PATCH(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; kind: string; name: string }> },
@@ -87,6 +90,8 @@ export async function PATCH(
 		if (!project) {
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
+		// A git-managed project's components are written by its sync alone (decision M18).
+		await guardComponentWrite(actor, project.id, "edit");
 		const target = await resolveCliWriteEnvironment(
 			project.id,
 			new URL(req.url).searchParams.get("env"),
@@ -116,6 +121,9 @@ export async function PATCH(
 		}
 		return cliJson(cliComponentResponse, { component });
 	} catch (err: unknown) {
+		if (err instanceof GitManagedWriteRefusedError) {
+			return NextResponse.json(gitManagedRefusalBody(err), { status: 409 });
+		}
 		if (err instanceof ComponentWriteRefusedError) {
 			return cliJson(cliComponentConflictResponse, componentWriteRefusedBody(err), { status: 409 });
 		}
@@ -162,6 +170,8 @@ export async function DELETE(
 		if (!project) {
 			return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		}
+		// A git-managed project's components are written by its sync alone (decision M18).
+		await guardComponentWrite(actor, project.id, "edit");
 		// `?env=` scopes the delete to one environment; without it, the project's default. A named
 		// component exists once PER environment (UNIQUE project_id, environment_id, name), so an
 		// unscoped delete would remove the sibling environment's row too.
@@ -181,6 +191,9 @@ export async function DELETE(
 		}
 		return cliJson(cliOkResponse, { ok: true });
 	} catch (err: unknown) {
+		if (err instanceof GitManagedWriteRefusedError) {
+			return NextResponse.json(gitManagedRefusalBody(err), { status: 409 });
+		}
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
 	}

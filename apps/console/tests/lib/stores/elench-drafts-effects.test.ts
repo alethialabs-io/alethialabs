@@ -16,8 +16,10 @@ import { DraftWriteQueue } from "@/lib/stores/elench-drafts/queue";
 import { EMPTY_CONTENT, keyId } from "@/lib/stores/elench-drafts/reducer-drafting";
 import { selectUnsent, useDraft, useUnsent } from "@/lib/stores/elench-drafts/selectors";
 import {
+	CLAIM_RECHECK_MS,
 	createDraftsStore,
 	type DraftsStoreHandle,
+	HINT_LIST_FLOOR_MS,
 	type DraftsTransport,
 	type DraftUiEffect,
 } from "@/lib/stores/elench-drafts/store";
@@ -484,7 +486,7 @@ describe("the cache (§7.3, I4)", () => {
 });
 
 describe("listDrafts (§6.4, D22, D23, D30)", () => {
-	it("runs at LOAD, on focus, every 60 s while the surface is open, and on a scope change, with the last org as hint", async () => {
+	it("runs at LOAD, on focus, on a scope change, with the last org as hint, and never on a timer (#7006)", async () => {
 		const h = setup();
 		const off = h.store.connect(window, document);
 		await loadA(h);
@@ -492,14 +494,58 @@ describe("listDrafts (§6.4, D22, D23, D30)", () => {
 		window.dispatchEvent(new Event("focus"));
 		expect(h.list.calls).toHaveLength(2);
 		expect(h.list.calls[1]?.input).toEqual({ projectId: null, orgHint: ORG_A });
-		await vi.advanceTimersByTimeAsync(120_000);
-		expect(h.list.calls).toHaveLength(2); // the surface is closed: no poll
 		h.store.setSurfaceOpen(true);
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(h.list.calls).toHaveLength(2); // open for ten minutes, nothing changed: no read
+		h.store.dispatch({ type: "SCOPE_CHANGE", scope: SCOPE_B });
+		expect(h.list.calls).toHaveLength(3);
+		off();
+	});
+
+	it("a `drafts` hint re-lists the scope on screen while the surface is open, and the row it reads is adopted (#7006)", async () => {
+		const h = setup();
+		await loadA(h, [{ row: row("first", 1), thread: { status: "listed", firstTurnId: null, hasTurn: false }, threadTitle: null }]);
+		h.store.setSurfaceOpen(true);
+		h.store.changed();
+		expect(h.list.calls).toHaveLength(2);
+		expect(h.list.calls[1]?.input).toEqual({ projectId: null, orgHint: ORG_A });
+		h.list.calls[1]?.resolve({
+			outcome: "ok",
+			orgId: ORG_A,
+			drafts: [{ row: row("typed on the other device", 2), thread: { status: "listed", firstTurnId: null, hasTurn: false }, threadTitle: null }],
+		});
+		await flush();
+		expect(entryOf(h.store).server?.content.text).toBe("typed on the other device");
+	});
+
+	it("hints inside the floor are one trailing list, so a typing tab does not list once per save", async () => {
+		const h = setup();
+		await loadA(h);
+		h.store.setSurfaceOpen(true);
+		h.store.changed();
+		expect(h.list.calls).toHaveLength(2);
+		for (let i = 0; i < 5; i++) {
+			await vi.advanceTimersByTimeAsync(800);
+			h.store.changed();
+		}
+		expect(h.list.calls).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(HINT_LIST_FLOOR_MS);
+		expect(h.list.calls).toHaveLength(3);
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(h.list.calls).toHaveLength(3);
-		h.store.dispatch({ type: "SCOPE_CHANGE", scope: SCOPE_B });
-		expect(h.list.calls).toHaveLength(4);
-		off();
+	});
+
+	it("a hint while the surface is closed lists nothing then, and lists once when it opens", async () => {
+		const h = setup();
+		await loadA(h);
+		h.store.changed();
+		h.store.changed();
+		expect(h.list.calls).toHaveLength(1);
+		h.store.setSurfaceOpen(true);
+		expect(h.list.calls).toHaveLength(2);
+		h.store.setSurfaceOpen(false);
+		h.store.setSurfaceOpen(true);
+		expect(h.list.calls).toHaveLength(2); // nothing missed this time
 	});
 
 	it("a late answer for an older scope is dropped (D23)", async () => {
@@ -525,7 +571,7 @@ describe("listDrafts (§6.4, D22, D23, D30)", () => {
 		expect(h.list.calls[2]?.input).toEqual({ projectId: null });
 	});
 
-	it("polls every 10 s while a row is being sent from another tab (D30)", async () => {
+	it("a row being sent from another tab (D30) ends on the hint its consume sends", async () => {
 		const h = setup();
 		const sending = row("frozen", 4, {
 			state: "sending",
@@ -535,8 +581,53 @@ describe("listDrafts (§6.4, D22, D23, D30)", () => {
 		expect(entryOf(h.store).conflict?.kind).toBe("claimed");
 		h.store.setSurfaceOpen(true);
 		await vi.advanceTimersByTimeAsync(10_000);
+		expect(h.list.calls).toHaveLength(1); // no poll
+		h.store.changed();
+		expect(h.list.calls).toHaveLength(2);
+		const sent = row("", 5, { lastSent: { turnId: "turn-other", kind: "later", at: "2026-10-09T00:00:05.000Z" } });
+		h.list.calls[1]?.resolve({ outcome: "ok", orgId: ORG_A, drafts: [{ row: sent, thread: { status: "listed", firstTurnId: null, hasTurn: true }, threadTitle: null }] });
+		await flush();
+		expect(entryOf(h.store).conflict?.kind).not.toBe("claimed");
+	});
+
+	it("a row being sent from another tab whose holder goes silent is re-listed ONCE, at the claim's lease end (D30, S5)", async () => {
+		const h = setup();
+		const sending = row("frozen", 4, {
+			state: "sending",
+			claim: { token: "tok-other", turnId: "turn-other", kind: "later", claimedAt: "2026-10-09T00:00:00.000Z" },
+		});
+		const thread = { status: "listed" as const, firstTurnId: null, hasTurn: false };
+		await loadA(h, [{ row: sending, thread, threadTitle: null }]);
+		h.store.setSurfaceOpen(true);
+		await vi.advanceTimersByTimeAsync(CLAIM_RECHECK_MS - 1);
+		expect(h.list.calls).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(h.list.calls).toHaveLength(2);
+		// The server settled the silent claim on that read: the row is active again with its words.
+		h.list.calls[1]?.resolve({ outcome: "ok", orgId: ORG_A, drafts: [{ row: row("frozen", 5), thread, threadTitle: null }] });
+		await flush();
+		expect(entryOf(h.store).conflict?.kind).not.toBe("claimed");
+		await vi.advanceTimersByTimeAsync(600_000);
 		expect(h.list.calls).toHaveLength(2);
 	});
+
+	it("the lease re-list is re-armed only when a list shows the claim renewed, and stops when the surface closes", async () => {
+		const h = setup();
+		const claimAt = (at: string) =>
+			row("frozen", 4, { state: "sending", claim: { token: "tok-other", turnId: "turn-other", kind: "later", claimedAt: at } });
+		const thread = { status: "listed" as const, firstTurnId: null, hasTurn: false };
+		await loadA(h, [{ row: claimAt("2026-10-09T00:00:00.000Z"), thread, threadTitle: null }]);
+		h.store.setSurfaceOpen(true);
+		await vi.advanceTimersByTimeAsync(CLAIM_RECHECK_MS);
+		expect(h.list.calls).toHaveLength(2);
+		// A live holder's heartbeat moved claimedAt: one more re-list at the new lease's end.
+		h.list.calls[1]?.resolve({ outcome: "ok", orgId: ORG_A, drafts: [{ row: claimAt("2026-10-09T00:02:00.000Z"), thread, threadTitle: null }] });
+		await flush();
+		h.store.setSurfaceOpen(false);
+		await vi.advanceTimersByTimeAsync(CLAIM_RECHECK_MS * 3);
+		expect(h.list.calls).toHaveLength(2);
+	});
+
 });
 
 describe("dispose", () => {
@@ -555,13 +646,14 @@ describe("dispose", () => {
 		expect(h.beats).toHaveLength(1);
 	});
 
-	it("a listDrafts answered after dispose arms no poll", async () => {
+	it("a listDrafts answered after dispose arms no re-list, and a hint after dispose lists nothing", async () => {
 		const h = setup();
 		h.store.setSurfaceOpen(true);
 		h.store.load(SCOPE_A);
 		h.store.dispose();
 		h.list.calls[0]?.resolve({ outcome: "ok", orgId: ORG_A, drafts: [] });
 		await flush();
+		h.store.changed();
 		await vi.advanceTimersByTimeAsync(180_000);
 		expect(h.list.calls).toHaveLength(1);
 	});

@@ -237,3 +237,49 @@ export async function listInstallationRepositories(
 	}
 	return gitFailure("unavailable", `the installation lists more than ${MAX_LIST_PAGES * LIST_PAGE_SIZE} repositories`);
 }
+
+/**
+ * What the pull-request loop does on a repository with a console-held token (spec §4.4):
+ *   - `check`   — read the design file and report the plan check: `contents: read`, `checks: write`.
+ *   - `propose` — commit `alethia.yaml` to a branch and open the pull request: `contents: write`,
+ *                 `pull_requests: write`.
+ *   - `comment` — keep the one plan-summary comment on a pull request current: `pull_requests: write`
+ *                 and nothing else, so the comment path cannot touch the repository's contents.
+ *   - `deploy`  — record an apply as a GitHub Deployment with its statuses: `deployments: write` and
+ *                 nothing else, so the deployment path cannot touch the repository's contents.
+ *   - `scan`    — read a source branch's head after a re-scan ended (GIT-G12): `contents: read` and
+ *                 nothing else, so the re-scan path writes nothing.
+ * Each adds `metadata: read`, and each is minted for ONE repository.
+ */
+export type PullRequestLoopAccess = "check" | "propose" | "comment" | "deploy" | "scan";
+
+/** The permissions each {@link PullRequestLoopAccess} asks for, beside `metadata: read`. */
+const LOOP_PERMISSIONS: Record<PullRequestLoopAccess, Record<string, "read" | "write">> = {
+	check: { contents: "read", checks: "write" },
+	propose: { contents: "write", pull_requests: "write" },
+	comment: { pull_requests: "write" },
+	deploy: { deployments: "write" },
+	scan: { contents: "read" },
+};
+
+/**
+ * A token the CONSOLE uses for the pull-request loop on one repository of an installation, checked
+ * like every token here to be no wider than asked. It is used for the calls of one webhook delivery or
+ * one job's end and dropped — never stored, never logged, and never handed to a job (a job's token is
+ * {@link mintRepositoryToken}'s).
+ */
+export async function mintPullRequestLoopToken(
+	app: GitHubAppCredentials,
+	input: { installationId: string; repositoryId: string; access: PullRequestLoopAccess },
+	fetchImpl?: FetchLike,
+): Promise<GitProviderResult<RepoToken>> {
+	return mintAccessToken(
+		app,
+		{
+			installationId: input.installationId,
+			repositoryId: input.repositoryId,
+			permissions: { ...LOOP_PERMISSIONS[input.access], metadata: "read" },
+		},
+		fetchImpl,
+	);
+}

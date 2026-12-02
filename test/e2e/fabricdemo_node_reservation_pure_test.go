@@ -100,7 +100,7 @@ func TestFabricDemoSchedulableSubtractsPerNode(t *testing.T) {
 
 func TestFabricDemoGuardRefusesOverQuota(t *testing.T) {
 	enableFabricDemo(t)
-	// Standard_E2s_v3 ×6 = 12 vCPU, 72 GB schedulable-ish: capacity is not the problem, the quota is.
+	// Standard_E2s_v5 ×6 = 12 vCPU, 72 GB schedulable-ish: capacity is not the problem, the quota is.
 	snap := map[string]any{"cluster": map[string]any{
 		"node_desired_size": float64(6),
 		"node_size":         map[string]any{"vcpu": float64(2), "memory_gb": float64(16)},

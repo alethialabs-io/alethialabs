@@ -10,7 +10,7 @@
 //   show <subscription_id>                     read-only: its holds, its setup, and the LIVE observation
 //   release <subscription_id> --reason "<why>" --operator <your user id>
 //                                              T16: releases the subscription's OPEN hold, audited
-//   release <subscription_id> --moved-to <team id> --reason "<why>" --operator <your user id>
+//   release <subscription_id> --moved-to <organization id> --reason "<why>" --operator <your user id>
 //                                              T16m: the moved release of a `link_refused` hold (§5.8)
 //   reconcile [--backfill] [--scope new_org|org_plan] [--payer <user or org id>]
 //                                              one sweeper pass now; --backfill first runs the §8 listing,
@@ -371,7 +371,7 @@ export async function releaseHoldCommand(
 	if (!operator) return refuse(print, "--operator is required: your user id, recorded as released_by.");
 	const movedTo = input.movedTo?.trim();
 	if (movedTo !== undefined && (movedTo === "" || movedTo.startsWith("--"))) {
-		return refuse(print, "--moved-to needs the id of the team support moved the subscription to.");
+		return refuse(print, "--moved-to needs the id of the organization support moved the subscription to.");
 	}
 	if (movedTo !== undefined && (!isPlainId(input.subscriptionId) || !isPlainId(movedTo))) {
 		return refuse(print, "the subscription id and --moved-to may contain only letters, digits, '_' and '-'.");
@@ -411,23 +411,23 @@ export async function releaseHoldCommand(
 		if (hold.scope === "new_org" && !settled && (await hasOpenSetup(hold.subscription_id))) {
 			const relinked = !("error" in live) && live.sub.kind === "live" ? await relinkBeforeRelease(lease, hold, deps) : null;
 			if (relinked?.kind === "linked") {
-				print(`Linked ${hold.subscription_id} to its team first (§5.6); its setup is no longer open.`);
+				print(`Linked ${hold.subscription_id} to its organization first (§5.6); its setup is no longer open.`);
 			} else if (relinked?.kind === "refused" || relinked?.kind === "not_linked") {
-				const why = relinked.kind === "refused" ? "the team's billing row names another live plan" : relinked.why;
+				const why = relinked.kind === "refused" ? "the organization's billing row names another live plan" : relinked.why;
 				// §5.8: a hold the link opened on its refusal may have been moved to another team by support.
 				const moved =
 					relinked.kind === "not_linked" && hold.open_note === LINK_REFUSED_NOTE
-						? ` If support moved ${hold.subscription_id} to another team, run \`release\` with \`--moved-to <that team's id>\`.`
+						? ` If support moved ${hold.subscription_id} to another organization, run \`release\` with \`--moved-to <that organization's id>\`.`
 						: "";
 				return refuse(
 					print,
-					`the subscription is live and its team setup could not be linked (${why}). Releasing would close that setup and hide a paid, live subscription. Cancel and refund it, or the team's other plan, in Stripe first.${moved}`,
+					`the subscription is live and its organization setup could not be linked (${why}). Releasing would close that setup and hide a paid, live subscription. Cancel and refund it, or the organization's other plan, in Stripe first.${moved}`,
 				);
 			} else {
 				const read = "error" in live ? "could not be read" : `reads ${live.sub.kind}`;
 				return refuse(
 					print,
-					`the subscription ${read}, and an open setup names it${relinked?.kind === "no_org" ? " with no team (none was made, or it was deleted)" : ""}. Releasing would close that setup and hide a subscription that may still go live. Cancel it in Stripe first (refund it if it was paid); the machine then settles the hold.`,
+					`the subscription ${read}, and an open setup names it${relinked?.kind === "no_org" ? " with no organization (none was made, or it was deleted)" : ""}. Releasing would close that setup and hide a subscription that may still go live. Cancel it in Stripe first (refund it if it was paid); the machine then settles the hold.`,
 				);
 			}
 		}
@@ -492,9 +492,9 @@ function movedRefusalText(code: MovedReleaseRefusal, x: string, t: string, payer
 		case "not_link_refused":
 			return "This hold was not opened by a refused link; use `release` without `--moved-to`.";
 		case "team_not_found":
-			return `No team has id ${t}; check the id.`;
+			return `No organization has id ${t}; check the id.`;
 		case "same_team":
-			return `That is the team this setup was made for; \`release\` without \`--moved-to\` re-links ${x} to it once its other plan is gone (ADR 0002 §5.6 'When a hold ends').`;
+			return `That is the organization this setup was made for; \`release\` without \`--moved-to\` re-links ${x} to it once its other plan is gone (ADR 0002 §5.6 'When a hold ends').`;
 		case "payer_not_in_team":
 			return `${payer}'s customer, and so ${payer}'s payment method, would pay for ${x} and for every later purchase ${t} makes, and ${payer} is not an active owner of ${t} who can manage its billing. Do not move ${x} there: refund it (\`release\` once it is cancelled). If ${payer} should own ${t}, ${t}'s existing owner must agree and make ${payer} an owner first: that changes who governs ${t}, not only who pays.`;
 		case "team_purchase_in_progress":
@@ -1124,7 +1124,7 @@ export async function listLiveOrgHasPlanClosures(
 				"If the payer agrees, cancel it in Stripe now. If a later run shows it live, refund it or move it by hand."
 			: "Paid, live and unlinked: refund it or move it by hand.";
 		print(
-			`S1-ERA ${s.subscription_id}: reads ${status}, setup ${s.id} of user ${s.user_id}, team ${s.created_org_id ?? "none"}, ` +
+			`S1-ERA ${s.subscription_id}: reads ${status}, setup ${s.id} of user ${s.user_id}, organization ${s.created_org_id ?? "none"}, ` +
 				`closed ${s.closed_at?.toISOString() ?? "-"} as org_has_plan. ${guidance}`,
 		);
 	}
@@ -1165,7 +1165,7 @@ const USAGE = [
 	"  list [--open] [--scope new_org|org_plan] [--payer <user or org id>]",
 	"  show <subscription_id>",
 	'  release <subscription_id> --reason "<why>" --operator <your user id>',
-	'  release <subscription_id> --moved-to <team id> --reason "<why>" --operator <your user id>',
+	'  release <subscription_id> --moved-to <organization id> --reason "<why>" --operator <your user id>',
 	"  reconcile [--backfill] [--scope new_org|org_plan] [--payer <user or org id>]",
 ].join("\n");
 
@@ -1243,7 +1243,7 @@ export async function main(argv: readonly string[], print: Print = (line) => con
 			const hasMovedTo = argv.some((a) => a === "--moved-to" || a.startsWith("--moved-to="));
 			const movedTo = hasMovedTo ? (arg(argv, "moved-to") ?? "") : undefined;
 			if (movedTo !== undefined && (movedTo.trim() === "" || movedTo.startsWith("--"))) {
-				refuse(print, "--moved-to needs the id of the team support moved the subscription to.");
+				refuse(print, "--moved-to needs the id of the organization support moved the subscription to.");
 				return 1;
 			}
 			// Both ids reach a Stripe search query string on the moved path: refuse anything outside the id

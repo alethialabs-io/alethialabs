@@ -119,9 +119,58 @@ function upgradeRequired(action: string): Response {
 	);
 }
 
+/**
+ * The organization plugin's team-ROSTER writes, which no longer run here (#8316). Adding and removing
+ * a team member is `lib/authz/team-membership.ts`, reached through the console's server actions and
+ * the CLI's `/api/cli/orgs/:id/teams/:teamId/members` routes — one write path. Left open, the
+ * plugin's endpoints would be a second one that asks different questions (it admits a SUSPENDED
+ * member onto a team), which is exactly the drift the shared path exists to end.
+ */
+const RETIRED_ORG_ACTIONS: ReadonlySet<string> = new Set(["add-team-member", "remove-team-member"]);
+
+/** The answer a retired organization action gets: gone, and where the write lives now. */
+function retiredOrgAction(action: string): Response {
+	return Response.json(
+		{
+			code: "ENDPOINT_RETIRED",
+			message:
+				"Team membership is changed from the console's team settings or with `alethia teams members`, not this endpoint.",
+			action,
+		},
+		{ status: 410 },
+	);
+}
+
+/**
+ * @better-auth/sso's provider WRITES, which no longer run here (#8317). Registering, editing and
+ * removing an identity provider is `lib/sso/provider-writes.ts` (the enterprise SSO port writes the
+ * rows), reached through the console's SSO server actions and the CLI's `/api/cli/sso` routes — one
+ * write path. Left open, these endpoints would be a second one: a session-only door the CLI cannot
+ * use, whose checks drift from the shared path's. Domain verification stays on the plugin.
+ */
+const RETIRED_SSO_ACTIONS: ReadonlySet<string> = new Set(["register", "update-provider", "delete-provider"]);
+
+/** The answer a retired SSO action gets: gone, and where the write lives now. */
+function retiredSsoAction(action: string): Response {
+	return Response.json(
+		{
+			code: "ENDPOINT_RETIRED",
+			message:
+				"Identity providers are registered, changed and removed from the console's SSO settings or with `alethia sso`, not this endpoint.",
+			action,
+		},
+		{ status: 410 },
+	);
+}
+
 export async function POST(req: Request): Promise<Response> {
 	const ingressFailure = trustedIpFailure(req);
 	if (ingressFailure) return ingressFailure;
+
+	const retired = orgAction(new URL(req.url).pathname);
+	if (retired !== null && RETIRED_ORG_ACTIONS.has(retired)) return retiredOrgAction(retired);
+	const retiredSso = guardedSsoAction(new URL(req.url).pathname);
+	if (retiredSso !== null && RETIRED_SSO_ACTIONS.has(retiredSso)) return retiredSsoAction(retiredSso);
 
 	const action = gatedOrgAction(new URL(req.url).pathname);
 	if (action) {

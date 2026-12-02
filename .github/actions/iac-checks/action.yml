@@ -63,24 +63,36 @@ runs:
         tflint --init
         tflint --recursive --format compact --minimum-failure-severity=error
 
-    # Install Trivy LATEST via its official installer — NOT aquasecurity/trivy-action / setup-trivy
-    # (those actions keep deleting the sub-version tags their releases pin, breaking the job at
-    # action-resolution time) and no longer a pinned binary either: version-pinning just meant chasing
-    # bumps, and we don't support legacy. The installer fetches the current release straight to PATH.
+    # Install Trivy from a PINNED release asset, checked against that release's published checksums
+    # file — NOT aquasecurity/trivy-action / setup-trivy (those actions keep deleting the sub-version
+    # tags their releases pin, breaking the job at action-resolution time), and no longer the
+    # contrib/install.sh fetched from trivy's moving `main` branch and piped into `sh`: that ran
+    # whatever was on the branch at the time (#8399). Bump TRIVY_VERSION by hand, and only to a
+    # non-prerelease release published at least 7 days earlier: that soak window is the point of
+    # pinning, because a day-zero release has had no time for a compromise or bad build to surface.
+    # v0.76.2 (2026-11-05) was the newest release past it when pinned; v0.77.0 came out 2026-12-01.
+    # Asset and checksum filenames derive from TRIVY_VERSION, so a bump needs no other edit.
     - name: Setup Trivy
       shell: bash
+      env:
+        TRIVY_VERSION: "0.76.2"
       run: |
-        # The installer itself downloads the release; retry the whole install, not just the script fetch.
+        set -euo pipefail
+        tmp="$(mktemp -d)"
+        asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        sums="trivy_${TRIVY_VERSION}_checksums.txt"
+        base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+        dl() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 "$@"; }
+        # The outer loop keeps the step's existing retry-the-whole-install behaviour on top of curl's.
         for attempt in 1 2 3 4 5; do
-          if curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 \
-              https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-              | sh -s -- -b /usr/local/bin; then
-            break
-          fi
-          [ "$attempt" = 5 ] && { echo "::error::Trivy install failed after 5 attempts"; exit 1; }
-          echo "::warning::Trivy install attempt $attempt failed — retrying"
+          if dl -o "$tmp/$asset" "$base/$asset" && dl -o "$tmp/$sums" "$base/$sums"; then break; fi
+          [ "$attempt" = 5 ] && { echo "::error::Trivy download failed after 5 attempts"; exit 1; }
+          echo "::warning::Trivy download attempt $attempt failed — retrying"
           sleep $((attempt * 3))
         done
+        (cd "$tmp" && grep " ${asset}\$" "$sums" | sha256sum -c -)
+        tar -xzf "$tmp/$asset" -C "$tmp" trivy
+        sudo install -m 0755 "$tmp/trivy" /usr/local/bin/trivy
         trivy --version
 
     - name: Trivy config scan (Terraform misconfig)

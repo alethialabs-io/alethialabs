@@ -34,48 +34,58 @@ type fakeClient struct {
 	signingKeysErr error
 	invite         *api.Invitation
 	createdTeam    *api.Team
-	channels       []api.Channel
-	createdChan    *api.Channel
-	verifiedCh     *api.Channel
-	alertRules     []api.AlertRule
-	createdRule    *api.AlertRule
-	activity       []api.ActivityEntry
-	roles          []api.Role
-	createdRole    *api.Role
-	grants         []api.Grant
-	createdGr      *api.Grant
-	ssoProvs       []api.SsoProvider
-	ssoProv        *api.SsoProvider
-	billing        *api.Billing
-	usage          *api.Usage
-	fleetPools     []api.FleetPool
-	updatedPool    *api.FleetPool
-	createdProj    *api.Project
-	environments   []api.Environment
-	createdEnv     *api.Environment
-	components     []api.Component
-	createdComp    *api.Component
-	classDims      []api.ClassificationDimension
-	classAssigns   []api.ClassificationAssignment
-	configExport   *api.ConfigurationExport
-	exportEnv      string // the env the last ExportConfiguration asked for
-	repos          []api.Repository
-	providerStat   *api.ProviderStatus
-	verifyResult   *api.ConnectIdentityResponse
-	drift          *api.DriftPosture
-	cost           *api.EnvironmentCost
-	protection     []api.ProtectionRule
-	probes         []api.ProbeState
-	addons         *api.ProjectAddons
-	byoCharts      *api.ProjectByoCharts
-	iacSource      *api.IacSource
-	promotions     []api.Promotion
-	promotion      *api.PromotionDetail
-	staged         *api.StagedChanges
-	cloudInv       *api.CloudInventory
-	orgSettings    *api.OrgSettings
-	agents         []api.Agent
-	agent          *api.Agent
+	// Team roster: what ListTeamMembers answers, whether an add reports it changed anything, and the
+	// (team, user) each write was sent for.
+	teamMembers       []api.TeamMember
+	teamMemberExisted bool
+	addedTeamMember   [2]string
+	removedTeamMember [2]string
+	channels          []api.Channel
+	createdChan       *api.Channel
+	verifiedCh        *api.Channel
+	alertRules        []api.AlertRule
+	createdRule       *api.AlertRule
+	activity          []api.ActivityEntry
+	roles             []api.Role
+	createdRole       *api.Role
+	grants            []api.Grant
+	createdGr         *api.Grant
+	ssoProvs          []api.SsoProvider
+	ssoProv           *api.SsoProvider
+	billing           *api.Billing
+	usage             *api.Usage
+	fleetPools        []api.FleetPool
+	updatedPool       *api.FleetPool
+	createdProj       *api.Project
+	environments      []api.Environment
+	createdEnv        *api.Environment
+	components        []api.Component
+	createdComp       *api.Component
+	classDims         []api.ClassificationDimension
+	classAssigns      []api.ClassificationAssignment
+	configExport      *api.ConfigurationExport
+	exportEnv         string // the env the last ExportConfiguration asked for
+	repos             []api.Repository
+	providerStat      *api.ProviderStatus
+	verifyResult      *api.ConnectIdentityResponse
+	drift             *api.DriftPosture
+	cost              *api.EnvironmentCost
+	protection        []api.ProtectionRule
+	// `project update`: the switches the fake answers, and the call it recorded.
+	switches          *api.ProjectSwitches
+	updatedSwitchProj string
+	updatedRescan     *bool
+	probes            []api.ProbeState
+	addons            *api.ProjectAddons
+	byoCharts         *api.ProjectByoCharts
+	iacSource         *api.IacSource
+	promotions        []api.Promotion
+	promotion         *api.PromotionDetail
+	staged            *api.StagedChanges
+	cloudInv          *api.CloudInventory
+	orgSettings       *api.OrgSettings
+	agents            []api.Agent
+	agent             *api.Agent
 
 	// recorded classification calls
 	assignedKind    string
@@ -119,6 +129,10 @@ type fakeClient struct {
 	addedGrant        api.AddGrantParams
 	removedGrant      string
 	ssoGetID          string
+	createdSsoSpec    api.SsoProviderSpec
+	updatedSsoID      string
+	updatedSsoChange  api.SsoProviderChange
+	deletedSso        string
 	setPoolProv       string
 	setPoolUpdate     api.FleetPoolUpdate
 	createdProjP      api.CreateProjectParams
@@ -191,6 +205,23 @@ func (f *fakeClient) CreateTeam(orgID, name string) (*api.Team, error) {
 
 func (f *fakeClient) DeleteTeam(orgID, teamID string) error {
 	f.deletedTeam = teamID
+	return f.err
+}
+
+func (f *fakeClient) ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error) {
+	return f.teamMembers, f.err
+}
+
+func (f *fakeClient) AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error) {
+	f.addedTeamMember = [2]string{teamID, userID}
+	if f.err != nil {
+		return nil, false, f.err
+	}
+	return &api.TeamMember{UserID: userID, Email: userID + "@example.com"}, !f.teamMemberExisted, nil
+}
+
+func (f *fakeClient) RemoveTeamMember(orgID, teamID, userID string) error {
+	f.removedTeamMember = [2]string{teamID, userID}
 	return f.err
 }
 
@@ -401,6 +432,32 @@ func (f *fakeClient) GetSsoProvider(id string) (*api.SsoProvider, error) {
 	return &api.SsoProvider{ID: id, ProviderType: "oidc", Domain: "acme.com"}, nil
 }
 
+func (f *fakeClient) CreateSsoProvider(spec api.SsoProviderSpec) (*api.SsoProvider, *api.SsoDomainVerification, error) {
+	f.createdSsoSpec = spec
+	if f.err != nil {
+		return nil, nil, f.err
+	}
+	return &api.SsoProvider{ID: "s1", ProviderType: spec.Type, Domain: spec.Domain, Issuer: spec.Issuer},
+		&api.SsoDomainVerification{Record: "_alethia-sso-" + spec.ProviderID, Token: "tok-1"}, nil
+}
+
+func (f *fakeClient) UpdateSsoProvider(id string, change api.SsoProviderChange) (*api.SsoProvider, error) {
+	f.updatedSsoID, f.updatedSsoChange = id, change
+	if f.err != nil {
+		return nil, f.err
+	}
+	domain := change.Domain
+	if domain == "" {
+		domain = "acme.com"
+	}
+	return &api.SsoProvider{ID: id, ProviderType: "oidc", Domain: domain, Enabled: change.Domain == ""}, nil
+}
+
+func (f *fakeClient) DeleteSsoProvider(id string) error {
+	f.deletedSso = id
+	return f.err
+}
+
 func (f *fakeClient) GetBilling() (*api.Billing, error) { return f.billing, f.err }
 func (f *fakeClient) GetUsage() (*api.Usage, error)     { return f.usage, f.err }
 
@@ -476,6 +533,18 @@ func (f *fakeClient) GetEnvironmentCost(project, env string) (*api.EnvironmentCo
 
 func (f *fakeClient) GetProjectProtection(project string) ([]api.ProtectionRule, error) {
 	return f.protection, f.err
+}
+
+func (f *fakeClient) UpdateProjectSwitches(project string, rescanOnPush bool) (*api.ProjectSwitches, error) {
+	f.updatedSwitchProj = project
+	f.updatedRescan = &rescanOnPush
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.switches != nil {
+		return f.switches, nil
+	}
+	return &api.ProjectSwitches{ProjectID: "p-1", RescanOnPush: rescanOnPush}, nil
 }
 
 func (f *fakeClient) GetProjectProbes(project string) ([]api.ProbeState, error) {
