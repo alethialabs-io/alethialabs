@@ -183,6 +183,8 @@ interface ProposalJobFields {
 	job_type: string;
 	idempotency_key: string | null;
 	execution_metadata: unknown;
+	/** The person who asked for the proposal from the board: whom the pull request is recorded as opened for. */
+	user_id?: string | null;
 }
 
 /**
@@ -244,6 +246,8 @@ export async function advanceAfterProposalRender(
 		mergedByLogin: null,
 		mergeCommitSha: null,
 		mergedAt: null,
+		// Alethia's writer opened it, asked from the board (#8482). Display only.
+		origin: { openedVia: "board", openedForUserId: job.user_id ?? null },
 	});
 	return opened.value.number;
 }
