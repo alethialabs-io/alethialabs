@@ -99,7 +99,7 @@ async function declareBulgarianIndividual(user: ReturnType<typeof userEvent.setu
 	await user.type(screen.getByRole("textbox", { name: /Address line 1/ }), "ул. Шипка 1");
 	await user.type(screen.getByRole("textbox", { name: /City/ }), "София");
 	await user.type(screen.getByRole("textbox", { name: /Postal code/ }), "1000");
-	await user.click(screen.getByRole("checkbox", { name: immediateStartRequest("en", "periodic") }));
+	await user.click(screen.getByRole("checkbox", { name: immediateStartRequest("bg-BG", "periodic") }));
 }
 
 beforeEach(() => {

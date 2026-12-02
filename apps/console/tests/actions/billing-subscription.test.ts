@@ -1559,6 +1559,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			subscriptionId: "sub_2",
 			customerId: "cus_new",
 			currency: "usd",
+			currencyPinned: false,
 			quote: null,
 		});
 		expect(stripe.customers.create).toHaveBeenCalledWith({
