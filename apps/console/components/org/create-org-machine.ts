@@ -67,6 +67,11 @@ export interface CreateOrgState {
 	readonly subscriptionId: string | null;
 	/** The open intent's currency (Stripe locks it). */
 	readonly currency: SupportedCurrency;
+	/**
+	 * The server chose that currency whatever was asked (an EU consumer — stripe-tax.ts
+	 * `saleCurrencyPinned`, #8378), so the payment step offers no USD/EUR toggle. Read beside `currency`.
+	 */
+	readonly currencyPinned: boolean;
 	/** The open intent's first invoice — net, VAT, total — for the order summary. Null with no intent. */
 	readonly quote: CheckoutQuote | null;
 	readonly switchingCurrency: boolean;
@@ -119,6 +124,7 @@ export const INITIAL_CREATE_ORG_STATE: CreateOrgState = {
 	customerId: null,
 	subscriptionId: null,
 	currency: "usd",
+	currencyPinned: false,
 	quote: null,
 	switchingCurrency: false,
 	checkoutOrgName: "",
@@ -159,6 +165,8 @@ export interface OpenedIntent {
 	readonly customerId: string;
 	readonly clientSecret: string;
 	readonly currency: SupportedCurrency;
+	/** The server pinned `currency` whatever was requested (an EU consumer). */
+	readonly currencyPinned: boolean;
 	readonly notice: string | null;
 	/** The first invoice's figures (lib/billing/checkout-quote.ts); absent or null without totals. */
 	readonly quote?: CheckoutQuote | null;
@@ -302,6 +310,7 @@ function withIntent(state: CreateOrgState, intent: OpenedIntent): CreateOrgState
 		customerId: intent.customerId,
 		clientSecret: intent.clientSecret,
 		currency: intent.currency,
+		currencyPinned: intent.currencyPinned,
 		quote: intent.quote ?? null,
 		intentNotice: intent.notice,
 	};
@@ -411,13 +420,14 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 			return { ...state, sent: [...state.sent, event.invite], inviteEmail: "" };
 		case "reset":
 			// Kept: the open-transition bookkeeping (`openedFor`, `resume`, `recoverFrom`) and the offer,
-			// which track the `open` prop rather than what was typed; and the three intent fields the
-			// sheet's reset never cleared (`currency`, `checkoutOrgName`, `switchingCurrency`) — the next
-			// intent sets them, and a currency switch still in flight clears its own flag when it ends.
+			// which track the `open` prop rather than what was typed; and the intent fields the
+			// sheet's reset never cleared (`currency` with its `currencyPinned`, `checkoutOrgName`,
+			// `switchingCurrency`) — the next intent sets them, and a currency switch still in flight clears its own flag when it ends.
 			return {
 				...INITIAL_CREATE_ORG_STATE,
 				offer: state.offer,
 				currency: state.currency,
+				currencyPinned: state.currencyPinned,
 				checkoutOrgName: state.checkoutOrgName,
 				switchingCurrency: state.switchingCurrency,
 				openedFor: state.openedFor,

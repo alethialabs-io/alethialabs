@@ -138,6 +138,7 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
 import { fakeServer } from "./fake-new-org-server";
 
@@ -145,7 +146,7 @@ const TAKEN = "That slug is taken — try another.";
 
 /** Name → declare → pay, with the slug free at Continue and claimed at the create. */
 async function payWithClaimedSlug(user: ReturnType<typeof userEvent.setup>) {
-	render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+	render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
