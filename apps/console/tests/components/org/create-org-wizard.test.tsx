@@ -262,8 +262,8 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 	it("opens as ?wizard=create-org and says the step", async () => {
 		const user = userEvent.setup();
 		await toDeclaration(user);
-		expect(testParam("wizard")).toBe("create-org");
-		expect(testParam("step")).toBe("declare");
+		await vi.waitFor(() => expect(testParam("wizard")).toBe("create-org"));
+		await vi.waitFor(() => expect(testParam("step")).toBe("declare"));
 	});
 
 	it("a reload on declare comes back on declare, with the name and the slug restored", async () => {
@@ -274,7 +274,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByRole("button", { name: "Declare payer" })).toBeInTheDocument();
 		expect(screen.getByText("Create Acme Cloud")).toBeInTheDocument();
-		expect(testParam("step")).toBe("declare");
+		await vi.waitFor(() => expect(testParam("step")).toBe("declare"));
 		// The restored slug is checked with the server again before the declaration is offered.
 		expect(isOrgSlugAvailable).toHaveBeenCalledTimes(2);
 		expect(isOrgSlugAvailable).toHaveBeenLastCalledWith("acme-cloud");
@@ -339,7 +339,7 @@ describe("CreateOrgSheet on the wizard shell — the URL", () => {
 		await toDeclaration(user);
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
 		await screen.findByRole("button", { name: "Pay" });
-		expect(testParam("step")).toBe("pay");
+		await vi.waitFor(() => expect(testParam("step")).toBe("pay"));
 
 		setTestSearch("wizard=create-org&step=declare");
 		await user.click(await screen.findByRole("button", { name: "Declare payer" }));
