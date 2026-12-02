@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.4.3
+
+### Patch Changes
+
+- a079021: Dev dependency bump: `@types/react` 19.3.3 (with the root `pnpm.overrides` moved to match). Types only; no runtime or API change.
+
 ## 0.4.2
 
 ### Patch Changes
