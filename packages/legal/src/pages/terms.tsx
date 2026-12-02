@@ -11,10 +11,18 @@ export const metadata: Metadata = {
 	description: "Terms governing use of Alethia's hosted service.",
 };
 
-/** Public hosted-service terms, distinct from the software licences. */
+/**
+ * Public hosted-service terms, distinct from the software licences.
+ *
+ * TWO LANGUAGES, ONE SEAL. The Bulgarian section (`#bg`) is the Bulgarian version of the same Terms,
+ * for consumers in Bulgaria (pre-contract information in Bulgarian, ЗЗП), as on the Consumer rights
+ * page. Both halves are in this one file, so the hash and the version in `LEGAL_DOCUMENTS` cover
+ * both, and an acceptance of a version is an acceptance of both texts. A change to one half is a
+ * change to the other in the same edit.
+ */
 export default function TermsPage() {
 	return (
-		<LegalShell title="Terms of Service" lastUpdated="November 24, 2026">
+		<LegalShell title="Terms of Service" lastUpdated="December 3, 2026">
 			<p>
 				These Terms govern the hosted Alethia control plane, websites, support,
 				and related services (the “Service”) provided by{" "}
@@ -62,57 +70,125 @@ export default function TermsPage() {
 				protect the Service, other customers, or third parties.
 			</p>
 
-			<h2>5. Plans, billing, and taxes</h2>
+			<h2>5. Plans, prices, payment, and taxes</h2>
+			<h3>Who sells to you</h3>
 			<p>
-				The public Service does not currently accept paid subscriptions. Paid
-				conversion is enabled per country and per payer capacity, and only where
-				the tax, payment, contractual, and consumer-rights conditions for that
-				combination are in place; where it is not enabled, no order can be
-				placed. Before any order, the checkout shows the total price payable
-				including tax, the billing period, whether the subscription renews, and
+				{CURRENT_LEGAL_OPERATOR} sells every paid plan, usage charge, and AI
+				credit pack bought through the Service, and is the other party to that
+				contract. Card payments are processed for us by Stripe Payments Europe,
+				Limited (Ireland), our payment processor. Stripe is not a party to your
+				contract with us.
+			</p>
+
+			<h3>Who can buy</h3>
+			<p>
+				We sell by card to consumers who live in a member state of the European
+				Union, and to businesses in any country. A business in a member state
+				other than Bulgaria must give a VAT number that is valid in the
+				European Commission’s VIES system when it orders. We do not sell to
+				consumers outside the European Union. Before you order, we ask whether
+				you buy as a consumer or for a business, and in which country. Paid
+				plans open per country and per type of buyer, and only where the tax,
+				payment, contractual, and consumer-rights conditions are in place. Where
+				a plan is not open to you, no order can be placed.
+			</p>
+
+			<h3>Prices and VAT</h3>
+			<p>
+				Prices on our website and in the console are shown{" "}
+				<strong>excluding VAT</strong>. VAT is added at checkout, depending on
+				who you are and where you are:
+			</p>
+			<ul>
+				<li>
+					a consumer in the European Union, and any buyer in Bulgaria, pays VAT
+					at the rate that applies to the sale (Bulgarian VAT at 20% today);
+				</li>
+				<li>
+					a business in another member state that gives a valid VAT number pays
+					no VAT: the reverse charge applies, and the business accounts for the
+					VAT in its own country;
+				</li>
+				<li>
+					a business outside the European Union pays no Bulgarian VAT, because
+					the service is supplied where the business is established. Any tax
+					due there is the business’s to account for.
+				</li>
+			</ul>
+			<p>
+				Our listed prices are the prices for business buyers. Because a consumer
+				pays VAT on top of them, next to each price we also show the price
+				including VAT that a consumer in the European Union pays. Before you
+				place an order, the checkout shows the total price you will pay,
+				including VAT, the billing period, whether the subscription renews, and
 				how to end it.
 			</p>
 
-			<h3>Who sells to you</h3>
+			<h3>How the contract is made</h3>
 			<p>
-				Card purchases made through the Service — subscriptions, usage charges,
-				and AI credit packs — are sold to you by our reseller,{" "}
-				<strong>Paddle</strong> (Paddle.com Market Ltd, or Paddle.com Inc. if you
-				are in the United States), which is the merchant of record for those
-				orders. The purchase itself is governed by{" "}
-				<a
-					href="https://www.paddle.com/legal/checkout-buyer-terms"
-					rel="noopener noreferrer"
-					target="_blank"
-				>
-					Paddle’s Buyer Terms
-				</a>
-				: Paddle charges you, calculates and remits the applicable sales tax or
-				VAT, issues your invoice, and processes refunds and chargebacks. We
-				provide the Service you bought under these Terms and remain responsible
-				to you for it.
+				A plan shown on our website or in the console is an invitation to order,
+				not an offer. You order by completing the checkout: you choose the plan,
+				give your billing details, check and correct them, and press the button
+				that places the order. The contract is made when the payment succeeds.
+				We then confirm the order by email. The contract is concluded in
+				English; the Bulgarian version of these Terms below has the same force,
+				and a consumer may rely on either. We keep a record of your order and of the version of these
+				Terms you accepted, and your orders and invoices stay available in the
+				console’s billing settings.
 			</p>
+
+			<h3>Payment</h3>
+			<p>
+				You pay by card. You enter your card details into Stripe’s payment
+				form, and they go to Stripe; we never receive or store your card number.
+				A subscription is charged at the start of each billing period to the
+				card on file until it ends. Usage beyond what your plan includes is
+				charged for the period in which it occurred. If a payment fails, we tell
+				you, and we may suspend paid features until it is paid, as section 8
+				allows.
+			</p>
+
+			<h3>Your invoice (фактура)</h3>
+			<p>
+				For every card payment we issue a Bulgarian VAT invoice (фактура). It
+				is also the document Bulgarian law requires an online shop to give for
+				each card payment (Наредба Н-18), so it carries our e-shop registration
+				number and a QR code. We email it to you when the payment is made, and
+				you can download it from the console’s billing settings. It shows the
+				VAT charged, or says why none is charged.
+			</p>
+
+			<h3>Renewal and cancellation</h3>
+			<p>
+				A subscription renews automatically at the end of each billing period,
+				for a period of the same length. If we change the price of your plan, we
+				tell you at least 30 days before the new price applies to a renewal, and
+				you can cancel before then. You can cancel at any time from the billing
+				settings in the console. Cancellation stops the next renewal, and access
+				continues to the end of the period you have already paid for.
+			</p>
+
+			<h3>Refunds</h3>
+			<p>
+				Refunds follow our <Link href="/refunds">Refund Policy</Link>: a first
+				subscription payment and an annual renewal are refunded in full if you
+				ask within 14 days; a monthly renewal is not refunded, but you can
+				cancel it so that it ends at the end of the period; an unused AI credit
+				pack is refunded if you ask within 14 days of buying it; usage and
+				overage charges are not refunded, except for a billing error; and a
+				billing error is always refunded. We return the money to the card you
+				paid with and issue a credit note (кредитно известие) against the
+				фактура. We email you the credit note when we issue it. If you are a
+				consumer, this is in addition to — and does not replace — your
+				statutory right to withdraw, described in section 13 and on the <Link href="/consumer-rights">Consumer rights</Link> page.
+			</p>
+
+			<h3>Enterprise and services</h3>
 			<p>
 				Enterprise subscriptions and professional services agreed in a signed
 				order are concluded directly with {CURRENT_LEGAL_OPERATOR} and paid by
-				bank transfer against our invoice. Paddle is not a party to those
-				orders.
-			</p>
-
-			<h3>Cancellation and refunds</h3>
-			<p>
-				Ordinary cancellation stops the next renewal and access continues to the
-				end of the period already paid for. Refunds follow our{" "}
-				<Link href="/refunds">Refund Policy</Link>: a first subscription payment
-				and an annual renewal are refunded in full if you ask within 14 days; a
-				monthly renewal is not refunded, but you can cancel it so that it ends at
-				the end of the period; an unused AI credit pack is refunded if you ask
-				within 14 days of buying it; usage and overage charges are not refunded,
-				except for a billing error; and a billing error is always refunded. You
-				can ask us or Paddle, and Paddle returns the money to the payment method
-				you used. If you are a consumer, this is in addition to — and does not
-				replace — your statutory right to withdraw, described in section 13 and
-				on the <Link href="/consumer-rights">Consumer rights</Link> page.
+				bank transfer against our фактура. The signed order sets their price,
+				term, and refund terms.
 			</p>
 
 			<h2>6. Open-source and enterprise software</h2>
@@ -194,13 +270,16 @@ export default function TermsPage() {
 			</p>
 			<p>
 				If you order as a consumer, you have a statutory right to withdraw from
-				the contract within 14 days without giving a reason. If you ask us to
-				begin the service during those 14 days and confirm that you understand
-				the consequence, you pay only for the part supplied before you withdraw;
-				if we did not ask you to confirm it, you owe nothing. For a card
-				purchase you can withdraw through Paddle, or by writing to us and we
-				pass it on to Paddle. Full details, including how to withdraw and where
-				to take a dispute, are on the{" "}
+				the contract within 14 days without giving a reason. The service starts
+				as soon as you order: at checkout you request that expressly and confirm
+				that you understand you will pay for the part supplied before you
+				withdraw. Starting straight away does not end your right to withdraw. If
+				you withdraw within the 14 days, you pay only for the part supplied and
+				we refund the rest; if we did not ask you to confirm it, you owe nothing.
+				You can withdraw by
+				writing to us, from the billing settings in the console, or with the{" "}
+				<Link href="/consumer-rights#withdrawal-form">model withdrawal form</Link>
+				. Full details, including where to take a dispute, are on the{" "}
 				<Link href="/consumer-rights">Consumer rights</Link> page. We do not
 				commit to any particular alternative dispute resolution body.
 			</p>
@@ -213,8 +292,7 @@ export default function TermsPage() {
 				for delay caused by events outside reasonable control. If a provision is
 				unenforceable, the remaining provisions continue. Failure to enforce is
 				not a waiver. These Terms, the AUP, DPA, order, and referenced policies
-				form the entire agreement between you and us; a card purchase is also
-				governed by Paddle’s Buyer Terms, as described in section 5.
+				form the entire agreement between you and us.
 			</p>
 
 			<h2>15. Contact and changes</h2>
@@ -224,6 +302,318 @@ export default function TermsPage() {
 				reasonable notice; continued use after the effective date constitutes
 				acceptance where permitted by law.
 			</p>
+			<section id="bg" lang="bg">
+				<h2>Общи условия (на български език)</h2>
+				<p>
+					Тези Общи условия уреждат хостваната контролна равнина Alethia,
+					уебсайтовете, поддръжката и свързаните с тях услуги („Услугата“),
+					предоставяни от <strong>{LEGAL_ENTITY.legalNameBulgarian}</strong>,{" "}
+					{LEGAL_ENTITY.legalFormBulgarian.toLowerCase()}, регистрирано в{" "}
+					{LEGAL_ENTITY.jurisdictionBulgarian} с ЕИК{" "}
+					{LEGAL_ENTITY.registrationNumber}, със седалище и адрес на управление{" "}
+					{LEGAL_ENTITY.registeredAddressBulgarian}. Идентификационният му номер
+					по ДДС е {LEGAL_ENTITY.vatNumber}. Като създавате акаунт, правите
+					поръчка или използвате Услугата, Вие приемате тези Общи условия.
+				</p>
+
+				<h3>1. Право на ползване и акаунти</h3>
+				<p>
+					Трябва да имате дееспособност да сключвате договори и да сте навършили
+					18 години. Ако използвате Услугата за организация, Вие декларирате, че
+					можете да я обвързвате. Пазете акаунта си за вход защитен, предоставяйте
+					точна информация и ни уведомявайте незабавно за неразрешено използване.
+				</p>
+
+				<h3>2. Услугата и Вашите облачни акаунти</h3>
+				<p>
+					Alethia конфигурира и управлява инфраструктура в акаунти, за които ни
+					упълномощите. Вие контролирате тези акаунти и отговаряте за
+					разрешенията, одобренията, работните натоварвания, законосъобразното
+					използване, резервните копия и всички такси, начислени от облачни или
+					други доставчици. Прогнозите и генерираните планове имат информационен
+					характер; прегледайте плана, преди да го приложите. Alethia използва
+					краткотрайна федерация и не съхранява статични ключове за достъп до
+					облака.
+				</p>
+
+				<h3>3. Вашето съдържание</h3>
+				<p>
+					Запазвате правата си върху конфигурациите, кода, данните и
+					инструкциите, които подавате. Предоставяте ни неизключителна,
+					валидна за целия свят лицензия да хостваме, копираме, предаваме и
+					обработваме това съдържание само доколкото е необходимо, за да
+					предоставяме, защитаваме и поддържаме Услугата. Декларирате, че имате
+					необходимите права и няма да подавате незаконни материали, нито тайни,
+					където такива не са поискани.
+				</p>
+
+				<h3>4. Допустима употреба</h3>
+				<p>
+					Трябва да спазвате нашата{" "}
+					<Link href="/acceptable-use">Политика за допустима употреба</Link>.
+					Можем да проверяваме злоупотреби и да спираме достъпа, когато това е
+					разумно необходимо, за да защитим Услугата, други клиенти или трети лица.
+				</p>
+
+				<h3>5. Планове, цени, плащане и данъци</h3>
+				<h4>Кой Ви продава</h4>
+				<p>
+					{LEGAL_ENTITY.legalNameBulgarian} продава всеки платен план, всяка такса
+					за използване и всеки пакет кредити за AI, закупени чрез Услугата, и е
+					другата страна по този договор. Плащанията с карта се обработват за нас
+					от Stripe Payments Europe, Limited (Ирландия), нашия доставчик на
+					платежни услуги. Stripe не е страна по договора Ви с нас.
+				</p>
+
+				<h4>Кой може да купува</h4>
+				<p>
+					Продаваме с карта на потребители, които живеят в държава — членка на
+					Европейския съюз, и на предприятия във всяка държава. Предприятие в
+					държава членка, различна от България, трябва при поръчката да посочи
+					идентификационен номер по ДДС, който е валиден в системата VIES на
+					Европейската комисия. Не продаваме на потребители извън Европейския
+					съюз. Преди да поръчате, Ви питаме дали купувате като потребител или за
+					предприятие и в коя държава. Платените планове се отварят за всяка
+					държава и за всеки вид купувач поотделно и само където са изпълнени
+					данъчните, платежните, договорните и потребителските условия. Където
+					даден план не е достъпен за Вас, поръчка не може да бъде направена.
+				</p>
+
+				<h4>Цени и ДДС</h4>
+				<p>
+					Цените на нашия уебсайт и в конзолата са посочени{" "}
+					<strong>без ДДС</strong>. ДДС се добавя при плащането в зависимост от
+					това кой сте и къде се намирате:
+				</p>
+				<ul>
+					<li>
+						потребител в Европейския съюз и всеки купувач в България плаща ДДС по
+						ставката, приложима за продажбата (днес българският ДДС е 20%);
+					</li>
+					<li>
+						предприятие в друга държава членка, което посочи валиден
+						идентификационен номер по ДДС, не плаща ДДС: прилага се обратно
+						начисляване и предприятието отчита ДДС в своята държава;
+					</li>
+					<li>
+						предприятие извън Европейския съюз не плаща български ДДС, защото
+						мястото на изпълнение на услугата е там, където е установено
+						предприятието. Всеки дължим там данък се отчита от предприятието.
+					</li>
+				</ul>
+				<p>
+					Посочените от нас цени са цените за бизнес клиенти. Тъй като
+					потребителят плаща ДДС върху тях, до всяка цена показваме и цената с
+					включен ДДС, която плаща потребител в Европейския съюз. Преди да
+					направите поръчка, при плащането Ви показваме общата цена, която ще
+					платите, с включен ДДС, периода на таксуване, дали абонаментът се
+					подновява и как да го прекратите.
+				</p>
+
+				<h4>Как се сключва договорът</h4>
+				<p>
+					Планът, показан на нашия уебсайт или в конзолата, е покана за
+					отправяне на поръчка, а не предложение. Поръчвате, като завършите
+					плащането: избирате плана, въвеждате данните си за фактуриране,
+					проверявате ги и ги коригирате и натискате бутона, с който се прави
+					поръчката. Договорът е сключен, когато плащането е успешно. След това
+					потвърждаваме поръчката по имейл. Договорът се сключва на английски
+					език; този български текст на Общите условия има същата сила и
+					потребителят може да се позове на всеки от двата текста. Пазим запис
+					на поръчката Ви и на версията на тези Общи условия, която сте приели, а
+					поръчките и фактурите Ви остават достъпни в настройките за плащане в
+					конзолата.
+				</p>
+
+				<h4>Плащане</h4>
+				<p>
+					Плащате с карта. Въвеждате данните на картата си във формата за
+					плащане на Stripe и те отиват при Stripe; ние никога не получаваме и не
+					съхраняваме номера на картата Ви. Абонаментът се таксува в началото на
+					всеки период на таксуване по записаната карта, докато не бъде
+					прекратен. Използването над включеното в плана Ви се таксува за
+					периода, в който е извършено. Ако плащане не бъде успешно, Ви
+					уведомяваме и можем да спрем платените функции, докато то не бъде
+					извършено, както позволява раздел 8.
+				</p>
+
+				<h4>Вашата фактура</h4>
+				<p>
+					За всяко плащане с карта издаваме фактура по българския Закон за данъка
+					върху добавената стойност. Тя е и документът, който българското право
+					изисква от електронен магазин за всяко плащане с карта (Наредба Н-18),
+					затова съдържа регистрационния номер на електронния ни магазин и QR
+					код. Изпращаме Ви я по имейл, когато плащането бъде извършено, и можете
+					да я изтеглите от настройките за плащане в конзолата. В нея е посочен
+					начисленият ДДС или причината да не е начислен.
+				</p>
+
+				<h4>Подновяване и прекратяване</h4>
+				<p>
+					Абонаментът се подновява автоматично в края на всеки период на
+					таксуване за период със същата продължителност. Ако променим цената на
+					плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се
+					приложи за подновяване и можете да прекратите абонамента преди това.
+					Можете да прекратите абонамента по всяко време от настройките за
+					плащане в конзолата. Прекратяването спира следващото подновяване, а
+					достъпът продължава до края на вече платения период.
+				</p>
+
+				<h4>Възстановяване на суми</h4>
+				<p>
+					Възстановяването на суми се урежда от нашата{" "}
+					<Link href="/refunds#bg">Политика за възстановяване на суми</Link>:
+					първото плащане по абонамент и годишното подновяване се възстановяват
+					изцяло, ако поискате в срок от 14 дни; месечното подновяване не се
+					възстановява, но можете да прекратите абонамента, така че той да
+					приключи в края на периода; неизползван пакет кредити за AI се
+					възстановява, ако поискате в срок от 14 дни от покупката; таксите за
+					използване и за превишение не се възстановяват, освен при грешка в
+					таксуването; а грешка в таксуването винаги се възстановява. Връщаме
+					парите по картата, с която сте платили, и издаваме кредитно известие
+					към фактурата. Изпращаме Ви кредитното известие по имейл, когато го
+					издадем. Ако сте потребител, това е в допълнение към — и не заменя —
+					законовото Ви право на отказ, описано в раздел 13 и на страницата{" "}
+					<Link href="/consumer-rights#bg">Права на потребителите</Link>.
+				</p>
+
+				<h4>Enterprise и услуги</h4>
+				<p>
+					Абонаментите Enterprise и професионалните услуги, договорени с
+					подписана поръчка, се сключват пряко с{" "}
+					{LEGAL_ENTITY.legalNameBulgarian} и се плащат по банков път срещу наша
+					фактура. Подписаната поръчка определя тяхната цена, срок и условия за
+					възстановяване.
+				</p>
+
+				<h3>6. Софтуер с отворен код и корпоративен софтуер</h3>
+				<p>
+					Общностното ядро се лицензира при условията на{" "}
+					<strong>GNU AGPL v3.0 only</strong>. Корпоративните модули се уреждат
+					от търговския лиценз в хранилището с изходния код или от Вашата
+					поръчка. Условията на софтуерните лицензи уреждат копирането,
+					изменението и разпространението; тези Общи условия уреждат хостваната
+					Услуга. Вижте <Link href="/legal/source">Изходен код и лицензи</Link>.
+				</p>
+
+				<h3>7. Защита на данните</h3>
+				<p>
+					Нашата <Link href="/privacy">Политика за поверителност</Link> описва
+					обработването, което извършваме като администратор. Ако обработваме
+					лични данни от името на бизнес клиент, се прилага{" "}
+					<Link href="/legal/dpa">Споразумението за обработване на данни</Link>,
+					което е част от тези Общи условия.
+				</p>
+
+				<h3>8. Промени и достъпност на Услугата</h3>
+				<p>
+					Можем да подобряваме или променяме Услугата и можем да прекратим
+					съществена функционалност с разумно предизвестие, когато това е
+					възможно. Не се прилага ангажимент за ниво на обслужване, освен ако е
+					посочен в подписана поръчка. Можем да извършваме поддръжка и да спираме
+					Услугата по съображения, свързани със сигурността, правни съображения,
+					неплащане или оперативни съображения.
+				</p>
+
+				<h3>9. Поверителност</h3>
+				<p>
+					Всяка страна защитава непублична информация, обозначена като
+					поверителна или за която разумно може да се приеме, че е поверителна,
+					използва я само за целите на договора и я разкрива само на служители и
+					доставчици, които се нуждаят от нея и са длъжни да я пазят. Това не се
+					отнася до информация, която е законно публично достъпна, вече е
+					известна без ограничение, е създадена независимо или е получена
+					правомерно от друг източник.
+				</p>
+
+				<h3>10. Гаранции и отказ от гаранции</h3>
+				<p>
+					Ще предоставяме Услугата с разумна грижа и умение. С изключение на
+					този ангажимент и на права, които не могат да бъдат изключени по закон,
+					Услугата се предоставя „във вида, в който е“ и „според наличността“.
+					Доколкото законът позволява, отказваме подразбиращите се гаранции за
+					търговска годност, годност за определена цел, ненарушаване на права и
+					непрекъсната или безгрешна работа.
+				</p>
+
+				<h3>11. Отговорност</h3>
+				<p>
+					Доколкото законът позволява, никоя от страните не отговаря за непреки,
+					случайни, особени, примерни, наказателни или последващи вреди, нито за
+					пропуснати ползи, приходи, репутация или данни. Общият размер на
+					отговорността на всяка от страните във връзка с Услугата е ограничен до
+					по-голямата от двете суми: 100 евро или таксите, платени или дължими за
+					Услугата през 12-те месеца преди събитието, пораждащо отговорността.
+					Тези изключения не се прилагат за измама, умишлено неправомерно
+					поведение, смърт или телесна повреда, причинени поради небрежност,
+					нарушаване на поверителността, Вашите задължения за плащане, нито за
+					отговорност, която законът не позволява да бъде ограничена.
+				</p>
+
+				<h3>12. Срок и прекратяване</h3>
+				<p>
+					Можете да спрете да използвате Услугата и да поискате закриване на
+					акаунта си по всяко време. Можем да прекратим договора при съществено
+					нарушение, ако то не бъде отстранено в срок от 15 дни след уведомление,
+					или незабавно при сериозна злоупотреба, незаконосъобразност,
+					несъстоятелност или неотложен риск за сигурността. При прекратяване
+					достъпът се прекратява, а неплатените такси остават дължими. Трябва да
+					експортирате съдържанието си преди прекратяването. Ще изтрием или
+					върнем личните данни, както е описано в Споразумението за обработване
+					на данни и в Политиката за поверителност.
+				</p>
+
+				<h3>13. Приложимо право, спорове и потребители</h3>
+				<p>
+					Тези Общи условия се уреждат от българското право, без неговите
+					стълкновителни норми. Изключително компетентни са съдилищата в София,
+					България, освен когато императивните норми за
+					защита на потребителите Ви дават друга подсъдност или друго право. Нищо
+					в тези Общи условия не ограничава императивните права на потребителите.
+				</p>
+				<p>
+					Ако поръчвате като потребител, имате законово право да се откажете от
+					договора в срок от 14 дни, без да посочвате причина. Услугата започва
+					веднага щом поръчате: при плащането изрично поисквате това и
+					потвърждавате, че разбирате, че ще платите за частта, предоставена
+					преди отказа. Започването веднага не отнема правото Ви на отказ. Ако се
+					откажете в срока от 14 дни, плащате само предоставената част, а
+					останалото Ви възстановяваме; ако не сме Ви помолили да потвърдите
+					това, не дължите нищо.
+					Можете да се откажете, като ни пишете, от настройките за плащане в
+					конзолата или със{" "}
+					<Link href="/consumer-rights#bg-withdrawal-form">
+						стандартния формуляр за отказ
+					</Link>
+					. Пълните подробности, включително къде да отнесете спор, са на
+					страницата <Link href="/consumer-rights#bg">Права на потребителите</Link>
+					. Не поемаме ангажимент към конкретен орган за алтернативно решаване на
+					спорове.
+				</p>
+
+				<h3>14. Общи разпоредби</h3>
+				<p>
+					Никоя от страните не може да прехвърля договора без съгласието на
+					другата, освен на свързано лице или във връзка със сливане,
+					преобразуване или продажба на всички или почти всички съответни
+					активи. Никоя от страните не отговаря за забава, причинена от събития
+					извън разумния ѝ контрол. Ако някоя разпоредба е неприложима,
+					останалите разпоредби продължават да действат. Неупражняването на право
+					не е отказ от него. Тези Общи условия, Политиката за допустима
+					употреба, Споразумението за обработване на данни, поръчката и
+					посочените политики представляват целия договор между Вас и нас.
+				</p>
+
+				<h3>15. Контакт и промени</h3>
+				<p>
+					Свържете се с нас на{" "}
+					<a href="mailto:legal@alethialabs.io">legal@alethialabs.io</a>. Можем
+					да изменяме тези Общи условия. Съществените промени се прилагат занапред
+					след разумно предизвестие; продължаването на използването след датата,
+					от която промяната е в сила, представлява приемане, когато законът
+					позволява това.
+				</p>
+			</section>
 		</LegalShell>
 	);
 }

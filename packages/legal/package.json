@@ -35,6 +35,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@repo/format": "workspace:*",
 		"@repo/plan-catalog": "workspace:*",
 		"@repo/privacy": "workspace:*"
 	},

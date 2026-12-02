@@ -9,9 +9,9 @@
 			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "c84d4655fed6777b52ae98ee19e60580a97678637ce27c190291dc622aa700eb",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "416dadd321aee02b8f2f5dcc22f6f8a6953cd707e03a8b9b4402b2b90777f1ff",
 			"owner": "LEG-L2"
 		},
 		{
@@ -22,9 +22,9 @@
 			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "e2f514c86f06738f5d9c7fe8cb6d0c4e245ab1b62de0c9a3d97e5eeee9e6df06",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "e447926e787a7576444fcab32674b7e66515799f0b690095c79cfb6e47fad6a6",
 			"owner": "LEG-L1"
 		},
 		{
@@ -61,9 +61,9 @@
 			"source": "packages/legal/src/pages/imprint.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-01",
-			"displayedDate": "2026-12-01",
-			"contentHash": "daced943b8e2b2fc9489f4af9d57483080bedaafb389352513d5754d1653ed15",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "484cb09b0535dffcdcdf8430f8b6685fa86850abb10e87710f912cdca2dc7a3b",
 			"owner": "LEG-L1"
 		},
 		{
@@ -100,8 +100,8 @@
 			"source": "packages/legal/src/pages/subprocessors.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-11-22",
-			"displayedDate": "2026-11-22",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
 			"contentHash": null,
 			"owner": "LEG-L1"
 		},
@@ -152,8 +152,8 @@
 			"source": "packages/legal/src/pages/refunds.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
 			"contentHash": null,
 			"owner": "LEG-L2"
 		},
@@ -165,9 +165,9 @@
 			"source": "packages/legal/src/pages/consumer-rights.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-11-24",
-			"displayedDate": "2026-11-24",
-			"contentHash": "eba08cf79c27a3609d2f4144f1f5234d11516b077c2538397692bcdfc4e9d3fb",
+			"version": "2026-12-03",
+			"displayedDate": "2026-12-03",
+			"contentHash": "e1b363730e76dc20924f4d8a9837b64cba21f729a5dee509e5c3d4b810c90580",
 			"owner": "LEG-L1"
 		},
 		{
@@ -823,7 +823,7 @@
 			"document": "privacy",
 			"kind": "subprocessor",
 			"status": "tied",
-			"quote": "Subscriptions started before card sales moved to Paddle are billed through <strong>Stripe</strong>, which acts as our payment processor for them.",
+			"quote": "Card payments are processed by <strong>Stripe</strong> (Stripe Payments Europe, Limited, Ireland), which acts as our payment processor and also calculates the VAT on each sale.",
 			"evidence": [
 				{
 					"path": "packages/legal/src/processing.ts",
@@ -834,10 +834,15 @@
 					"path": "apps/console/package.json",
 					"pattern": "\"stripe\": \"",
 					"shows": "The console depends on the Stripe SDK."
+				},
+				{
+					"path": "apps/console/lib/billing/stripe-tax.ts",
+					"pattern": "automatic_tax: \\{ enabled: true \\},",
+					"shows": "Checkout asks Stripe Tax to compute the VAT on the sale."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "terms.vat-number",
@@ -892,7 +897,7 @@
 			"document": "terms-acceptance",
 			"kind": "consent",
 			"status": "tied",
-			"quote": "> I have read and accept the Terms of Service (version 2026-11-24).",
+			"quote": "> I have read and accept the Terms of Service (version 2026-12-03).",
 			"evidence": [
 				{
 					"path": "packages/legal/src/documents.ts",
@@ -911,12 +916,12 @@
 				},
 				{
 					"path": "packages/legal/src/documents.ts",
-					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-11-24\",",
-					"shows": "The Terms of Service are sealed at version 2026-11-24, the version the example prints."
+					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-03\",",
+					"shows": "The Terms of Service are sealed at version 2026-12-03, the version the example prints."
 				}
 			],
 			"owner": "LEG-L5",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "terms-acceptance.privacy-notice-not-accepted",
@@ -1081,42 +1086,189 @@
 			"verifiedOn": "2026-11-22"
 		},
 		{
-			"id": "privacy.card-fields-paddle-checkout",
-			"document": "privacy",
-			"kind": "subprocessor",
-			"status": "outside-repo",
-			"quote": "Card details are entered directly into Paddle’s checkout and are never received or stored by Alethia",
-			"evidence": [
-				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
-				},
-				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
-				}
-			],
-			"requires": "The Paddle checkout itself (paddle-billing plan, lane L4: a server-created transaction opened by id in Paddle.js, whose card fields Paddle hosts). Re-tie this claim to that code when it lands; until MOR_MARKETS opens, no card sale reaches Paddle.",
-			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
-		},
-		{
-			"id": "privacy.paddle-independent-controller",
+			"id": "privacy.card-fields-stripe-hosted",
 			"document": "privacy",
 			"kind": "subprocessor",
 			"status": "tied",
-			"quote": "sold by our reseller <strong>Paddle</strong> (Paddle.com Market Ltd, or Paddle.com Inc. for buyers in the United States), which is the merchant of record.",
+			"quote": "Card details are entered into Stripe’s payment form and go directly to Stripe; Alethia never receives or stores your card number",
 			"evidence": [
 				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
+					"path": "apps/console/components/billing/payment-form.tsx",
+					"pattern": "PaymentElement,",
+					"shows": "The card is collected by Stripe's Payment Element, an iframe Stripe hosts (PCI SAQ-A); the console never sees the number."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "privacy.factura-retention-ten-years",
+			"document": "privacy",
+			"kind": "retention",
+			"status": "tied",
+			"quote": "Invoices (фактури), credit notes, and the accounting records behind them: 10 years from the start of the year after the year they were issued, as the Bulgarian Accountancy Act requires.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/db/schema/factura.ts",
+					"pattern": "The records are kept for ten years \\(Accountancy Act Art\\. 12",
+					"shows": "The фактура table is designed for the ten-year period and has no foreign key that would delete a row with its organization."
+				},
+				{
+					"path": "apps/console/lib/db/programmables.sql",
+					"pattern": "BEFORE UPDATE OR DELETE ON public\\.factura",
+					"shows": "An issued фактура cannot be updated or deleted by any role, so nothing in the product shortens the period."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.alethia-seller",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "{CURRENT_LEGAL_OPERATOR} sells every paid plan, usage charge, and AI credit pack bought through the Service, and is the other party to that contract.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.who-can-buy",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We do not sell to consumers outside the European Union.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "a CONSUMER outside the EU {13}→ REFUSED",
+					"shows": "The direct-sale rule refuses a consumer outside the EU and opens an EU business outside Bulgaria only with a VAT number."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.prices-exclude-vat",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Prices on our website and in the console are shown{\" \"} <strong>excluding VAT</strong>. VAT is added at checkout",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/stripe-tax-behavior.ts",
+					"pattern": "usd: \"exclusive\",\\n\\teur: \"exclusive\",",
+					"shows": "Every catalog price is tax-exclusive in both currencies; Stripe adds the VAT at checkout."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.factura-eshop-document",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "so it carries our e-shop registration number and a QR code. We email it to you when the payment is made",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/document.tsx",
+					"pattern": "export function qrMatrix\\(payload: string\\)",
+					"shows": "The фактура PDF draws the Н-18 QR code."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/snapshot.ts",
+					"pattern": "export function eshopNumber\\(",
+					"shows": "The фактура snapshot carries the e-shop's NRA number."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/issue.ts",
+					"pattern": "sends the receipt with it attached",
+					"shows": "The payment-succeeded handler that issues the фактура sends the receipt email with it attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.refund-credit-note",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We return the money to the card you paid with and issue a credit note (кредитно известие) against the фактура.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "Issues the credit note \\(кредитно известие, Art\\. 115 ЗДДС\\) for a Stripe refund",
+					"shows": "A Stripe refund produces a credit note against the фактура."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.price-change-notice",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "If we change the price of your plan, we tell you at least 30 days before the new price applies to a renewal",
+			"evidence": [],
+			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.alethia-seller",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Everything you buy — a subscription, usage charges or a credit pack — is sold to you, and the service is provided to you, by:",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "imprint.eshop-number-hidden-until-issued",
+			"document": "imprint",
+			"kind": "entity",
+			"status": "tied",
+			"quote": "E-shop registration number (NRA, Наредба Н-18): {eShopNumber}",
+			"evidence": [
+				{
+					"path": "packages/legal/src/pages/imprint.tsx",
+					"pattern": "\\{eShopNumber \\? \\(",
+					"shows": "The line renders only when a number is set; with none it renders nothing, not a placeholder."
+				},
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "eShopRegistrationNumber: null,",
+					"shows": "No e-shop number has been issued yet, so the imprint shows no e-shop line (explainer item 22)."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "privacy.analytics-internal-ids",
@@ -1727,11 +1879,16 @@
 				{
 					"path": "packages/legal/src/commerce.ts",
 					"pattern": "if \\(locale === \"bg-BG\"\\) \\{\\n\\t\\treturn capacity === \"consumer\"\\n\\t\\t\\t\\? CONSUMER_PAYMENT_OBLIGATION_LABEL_BG",
-					"shows": "orderButtonLabel returns it for a consumer addressed in Bulgarian. No checkout renders orderButtonLabel yet; the consumer checkout that will is not built."
+					"shows": "orderButtonLabel returns it for a consumer addressed in Bulgarian."
+				},
+				{
+					"path": "apps/console/components/billing/immediate-start-consent.tsx",
+					"pattern": "return ask \\? orderButtonLabel\\(\"consumer\", ask\\.locale\\) : organizationLabel;",
+					"shows": "The purchase surfaces label the order button through orderLabelFor, which gives a consumer orderButtonLabel in their language (Bulgarian for a buyer billed in BG, consumerLocaleFor)."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-23"
+			"verifiedOn": "2026-12-01"
 		},
 		{
 			"id": "security.token-clouds-encrypted",
@@ -1904,46 +2061,646 @@
 			"verifiedOn": "2026-11-27"
 		},
 		{
-			"id": "terms.paddle-reseller",
+			"id": "terms.consumer-vat-inclusive-price",
 			"document": "terms",
 			"kind": "commerce",
 			"status": "tied",
-			"quote": "which is the merchant of record for those orders.",
+			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
 			"evidence": [
 				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
 				},
 				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
 				}
 			],
 			"owner": "LEG-L2",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
 		},
 		{
-			"id": "consumer-rights.paddle-seller",
+			"id": "terms.bg.consumer-vat-inclusive-price",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "до всяка цена показваме и цената с включен ДДС, която плаща потребител в Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.consumer-vat-inclusive-price",
 			"document": "consumer-rights",
 			"kind": "commerce",
 			"status": "tied",
-			"quote": "United States), our reseller and merchant of record.",
+			"quote": "Next to each price we also show the price including VAT that you pay as a consumer in the European Union.",
 			"evidence": [
 				{
-					"path": "packages/legal/src/processing.ts",
-					"pattern": "id: \"paddle\",(?:(?!\\n\\t\\},)[\\s\\S])*?role: \"independent-controller\"",
-					"shows": "Paddle is in the processing register as an independent controller that resells as merchant of record, not as our processor."
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
 				},
 				{
-					"path": "packages/legal/src/mor-markets.ts",
-					"pattern": "MOR_MARKETS: readonly MorMarketCell\\[\\] = \\[\\];",
-					"shows": "No merchant-of-record market is open yet, so the page describes how card sales WILL be sold; no card sale reaches Paddle today."
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
 				}
 			],
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-24"
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.consumer-vat-inclusive-price",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "До всяка цена показваме и цената с включен ДДС, която плащате като потребител в Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{\\n\\treturn `\\$\\{formatMoney\\(consumerGrossPrice\\(net\\)\\)\\} incl\\. \\$\\{BG_STANDARD_VAT_RATE_PERCENT\\}% VAT for EU consumers`;",
+					"shows": "One helper writes the consumer line from the list price and the standard Bulgarian VAT rate."
+				},
+				{
+					"path": "apps/console/lib/billing/use-live-plan-price.ts",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The billing page's plan card shows the consumer line under the net price."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bulgarian-version",
+			"document": "terms",
+			"kind": "other",
+			"status": "tied",
+			"quote": "The contract is concluded in English; the Bulgarian version of these Terms below has the same force, and a consumer may rely on either.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/documents.ts",
+					"pattern": "path: \"/terms\",\\n\\t\\tlocales: \\[\"en\", \"bg-BG\"\\],",
+					"shows": "The Terms are registered in both languages under one version and one hash, so an acceptance names both texts."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.services-basis",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Everything we sell — a subscription, usage, or an AI credit pack — is a service, and it starts as soon as you order",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "The MANDATORY proportional accounting for a consumer exercising the statutory withdrawal right\\n \\* \\(CRD art\\. 14\\(3\\)\\)",
+					"shows": "Withdrawal is computed under the services rule (CRD art. 14(3)) for every order, credit packs included; there is no digital-content branch. That the service starts at the order, requested at checkout, is claim consumer-rights.immediate-start-required."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.model-withdrawal-form",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "— To: {LEGAL_ENTITY.legalName}, {LEGAL_ENTITY.registeredAddress}, email",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "contactEmail: \"legal@alethialabs\\.io\",",
+					"shows": "The form is addressed from LEGAL_ENTITY, the same registered name, address and mailbox the imprint publishes; withdrawals sent there are the ones the page tells consumers to send."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.model-withdrawal-form",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "— До: {LEGAL_ENTITY.legalNameBulgarian},{\" \"} {LEGAL_ENTITY.registeredAddressBulgarian}, електронна поща",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "registeredAddressBulgarian:\\n\\t\\t\"гр\\. София 1111",
+					"shows": "The Bulgarian form is addressed from LEGAL_ENTITY's Bulgarian name and registered address."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.alethia-seller",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "{LEGAL_ENTITY.legalNameBulgarian} продава всеки платен план, всяка такса за използване и всеки пакет кредити за AI, закупени чрез Услугата, и е другата страна по този договор.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "SELLER_FOR_PROVIDER: Readonly<Record<CommerceProvider, CommerceSeller>> = \\{\\n\\tstripe: \"alethia\",",
+					"shows": "A sale through Stripe has Alethia as the seller of record; Stripe is the processor."
+				},
+				{
+					"path": "apps/console/lib/billing/provider/direct-card.ts",
+					"pattern": "export const NRA_ESHOP_NUMBER_ENV = \"NRA_ESHOP_NUMBER\";",
+					"shows": "Direct card checkout is switched on only with the NRA e-shop number set (and fails closed without it), so no direct sale runs before the registration."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.who-can-buy",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Не продаваме на потребители извън Европейския съюз.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "a CONSUMER outside the EU {13}→ REFUSED",
+					"shows": "The direct-sale rule refuses a consumer outside the EU and opens an EU business outside Bulgaria only with a VAT number."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.prices-exclude-vat",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Цените на нашия уебсайт и в конзолата са посочени{\" \"} <strong>без ДДС</strong>. ДДС се добавя при плащането",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/stripe-tax-behavior.ts",
+					"pattern": "usd: \"exclusive\",\\n\\teur: \"exclusive\",",
+					"shows": "Every catalog price is tax-exclusive in both currencies; Stripe adds the VAT at checkout."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.factura-eshop-document",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "затова съдържа регистрационния номер на електронния ни магазин и QR код. Изпращаме Ви я по имейл, когато плащането бъде извършено",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/document.tsx",
+					"pattern": "export function qrMatrix\\(payload: string\\)",
+					"shows": "The фактура PDF draws the Н-18 QR code."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/snapshot.ts",
+					"pattern": "export function eshopNumber\\(",
+					"shows": "The фактура snapshot carries the e-shop's NRA number."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/issue.ts",
+					"pattern": "sends the receipt with it attached",
+					"shows": "The payment-succeeded handler that issues the фактура sends the receipt email with it attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.refund-credit-note",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Връщаме парите по картата, с която сте платили, и издаваме кредитно известие към фактурата.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "Issues the credit note \\(кредитно известие, Art\\. 115 ЗДДС\\) for a Stripe refund",
+					"shows": "A Stripe refund produces a credit note against the фактура."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.vat-number",
+			"document": "terms",
+			"kind": "entity",
+			"status": "tied",
+			"quote": "Идентификационният му номер по ДДС е {LEGAL_ENTITY.vatNumber}.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/entity.ts",
+					"pattern": "vatNumber: \"BG208913663\",",
+					"shows": "The entity record carries the VAT number, BG + the ЕИК."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.price-change-notice",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "Ако променим цената на плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се приложи за подновяване",
+			"evidence": [],
+			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.immediate-start-required",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "The checkout does not take a consumer order without it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.immediate-start-required",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Без това поръчка от потребител не се приема.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.immediate-start-requested",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "at checkout you request that expressly and confirm that you understand you will pay for the part supplied before you withdraw.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.immediate-start-requested",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "при плащането изрично поисквате това и потвърждавате, че разбирате, че ще платите за частта, предоставена преди отказа.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "startNow: z\\.literal\\(true\\),\\n\\tproportionalChargeAcknowledged: z\\.literal\\(true\\),",
+					"shows": "The consent the server accepts is the immediate-start request AND the acknowledgement of the proportional charge, both literally true."
+				},
+				{
+					"path": "apps/console/lib/billing/immediate-start.ts",
+					"pattern": "if \\(capacity !== \"consumer\"\\) return \\{ ok: true, performance: NO_CONSUMER_PERFORMANCE \\};\\n\\tif \\(!immediateStartConsentSchema\\.safeParse\\(consent\\)\\.success\\) \\{\\n\\t\\treturn \\{ ok: false, message: IMMEDIATE_START_REQUIRED_MESSAGE \\};",
+					"shows": "For a consumer, a missing or malformed consent is a refusal; there is no deferred-start branch, so every accepted consumer order starts immediately."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "const verdict = orderPerformanceFor\\(capacity, consent\\);\\n\\tif \\(!verdict\\.ok\\) throw new PaidOrderRefusedError\\(verdict\\.message\\);",
+					"shows": "requireOrderPerformance throws the refusal, so the purchase action stops."
+				},
+				{
+					"path": "apps/console/app/server/actions/billing.ts",
+					"pattern": "// A consumer's immediate-start request and acknowledgement, before the mint \\(immediate-start\\.ts\\)\\.\\n\\tconst performance = requireOrderPerformance\\(order\\.capacity, opts\\?\\.immediateStart\\);",
+					"shows": "The purchase actions call requireOrderPerformance before they mint anything payable (also the checkout-session and credit-pack actions, which call it the same way)."
+				},
+				{
+					"path": "apps/console/lib/billing/paid-order.ts",
+					"pattern": "performanceStart: performance\\.performanceStart,\\n\\t\\t\\tproportionalChargeAcknowledgedAt: performance\\.proportionalChargeAcknowledgedAt,\\n\\t\\t\\twithdrawalPeriodEndsAt: performance\\.withdrawalPeriodEndsAt,",
+					"shows": "recordPaidOrder writes commerce_order.performance_start, proportional_charge_acknowledged_at and withdrawal_period_ends_at, which the withdrawal accounting reads."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.credit-note-emailed",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "We email you the credit note when we issue it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.bg.credit-note-emailed",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Изпращаме Ви кредитното известие по имейл, когато го издадем.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.credit-note-emailed",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "credit note (кредитно известие) for it, which we email to you.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "consumer-rights.bg.credit-note-emailed",
+			"document": "consumer-rights",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "и издаваме кредитно известие за нея, което Ви изпращаме по имейл.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.credit-note-emailed",
+			"document": "refunds",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "the payment, and we email it to you when we issue it.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "refunds.bg.credit-note-emailed",
+			"document": "refunds",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "и Ви го изпращаме по имейл, когато го издадем.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "\\tdeliver: emailCreditNote,\\n\\};",
+					"shows": "The production credit-note issuer's delivery step is emailCreditNote."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const documentDeps = \\{ \\.\\.\\.deps, onAttached: deps\\.deliver \\};",
+					"shows": "Delivery runs when the issued credit note's PDF is attached, i.e. when it is issued."
+				},
+				{
+					"path": "apps/console/lib/billing/factura/credit-note.ts",
+					"pattern": "const email = await import\\(\"@/lib/email/billing-email\"\\);\\n\\tawait email\\.sendCreditNoteEmail\\(\\{",
+					"shows": "emailCreditNote sends the Stripe credit note through sendCreditNoteEmail."
+				},
+				{
+					"path": "apps/console/lib/email/billing-email.ts",
+					"pattern": "react: CreditNoteEmail\\(props\\),\\n\\t\\tattachments: \\[\\n\\t\\t\\t\\{ filename: `CreditNote-\\$\\{input\\.creditNoteNumber\\}\\.pdf`, content: input\\.pdf",
+					"shows": "sendCreditNoteEmail emails the invoice's customer the credit-note email (emails/credit-note.tsx) with the credit note's PDF attached."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.consumer-price-on-website",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "next to each price we also show the price including VAT that a consumer in the European Union pays.",
+			"evidence": [
+				{
+					"path": "packages/legal/src/commerce.ts",
+					"pattern": "export function consumerPriceLabel\\(net: Money\\): string \\{",
+					"shows": "The consumer's VAT-inclusive price label the website and the console both render."
+				},
+				{
+					"path": "apps/console/components/settings/billing/billing-panel.tsx",
+					"pattern": "\\{consumerPriceLabel\\(monthly\\)\\}",
+					"shows": "The console renders it beside the plan price."
+				}
+			],
+			"requires": "The public pricing page lives in the private alethialabs-io/web repo. alethialabs-io/web PR #33 renders consumerPriceLabel under each self-serve plan and credit-pack price; it must be merged and deployed before these Terms take effect on 2026-12-31 (it ships with alethialabs-io/alethialabs #8411). Settled by reading alethialabs.io/pricing in production.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-01"
 		}
 	],
 	"findings": [

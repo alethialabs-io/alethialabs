@@ -12,10 +12,12 @@
 // before it, so the gift and the subscription never overlap. The copy names the gift's end day.
 
 import { formatMoney, scaleMoney } from "@repo/format";
+import { consumerPriceLabel } from "@repo/legal/commerce";
 import { planMeta } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@repo/ui/dialog";
 import { noticeDay } from "@/components/gifts/banners/gift-notice-copy";
+import { taxExcludedNote } from "@/lib/billing/subscription-price";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 
 /** The words of the Keep Pro dialog (SPEC §4). */
@@ -26,6 +28,7 @@ export const KEEP_PRO = {
 	plan: "Plan",
 	seats: "Seats",
 	firstCharge: "First charge",
+	vat: "VAT",
 	then: "Then",
 	everyMonth: "every month",
 	firstChargeOn: (amount: string, date: string) => `${amount} on ${date}`,
@@ -59,6 +62,8 @@ export function KeepProDialog({ open, onOpenChange, until, source, seats, onCont
 		[KEEP_PRO.plan, "Pro"],
 		[KEEP_PRO.seats, String(seats)],
 		[KEEP_PRO.firstCharge, total ? KEEP_PRO.firstChargeOn(formatMoney(total), day) : KEEP_PRO.firstChargeDate(day)],
+		// The first charge is net; beside it, the VAT-inclusive price an EU consumer pays (explainer #15).
+		...(total ? [[KEEP_PRO.vat, `${taxExcludedNote(total.currency)} · ${consumerPriceLabel(total)}`] satisfies [string, string]] : []),
 		[KEEP_PRO.then, KEEP_PRO.everyMonth],
 	];
 	return (
