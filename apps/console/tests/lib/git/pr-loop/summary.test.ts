@@ -79,6 +79,17 @@ describe("renderCheckOutput", () => {
 		).toContain("**prod**: the candidate plan job failed");
 	});
 
+	it("ends neutral in fixed words once the project leaves git mode, carrying nothing else (#8501)", () => {
+		const out = renderCheckOutput({ outcome: "not_git_managed" });
+		expect(out).toEqual({
+			title: "Not planned: this project is no longer managed in git",
+			summary:
+				"This project's design is now edited in the Alethia console, so this pull request is no longer planned. The design file stays in the repository and is not read.",
+			conclusion: "neutral",
+		});
+		expect(() => renderCheckOutput({ outcome: "not_git_managed", reason: "switched by alice" })).toThrow(CheckSummaryRefusedError);
+	});
+
 	it("renders names without Markdown or control characters, and short", () => {
 		expect(safeName("prod](https://evil.test)\u0007")).toBe("prodhttpsevil.test");
 		expect(safeName("x".repeat(200))).toHaveLength(63);

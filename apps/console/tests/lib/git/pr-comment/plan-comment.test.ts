@@ -24,6 +24,7 @@ import {
 	PLAN_COMMENT_KEY,
 	type PlanCommentDeps,
 	type PlanCommentLine,
+	markPlanCommentNotManaged,
 	updatePlanComment,
 } from "@/lib/git/pr-comment/plan-comment";
 import { PlanCommentRefusedError, renderPlanComment } from "@/lib/git/pr-comment/render";
@@ -239,6 +240,38 @@ describe("updatePlanComment", () => {
 			},
 		}));
 		await expect(updatePlanComment(context("a".repeat(40)), LINES, d)).resolves.toBeUndefined();
+	});
+});
+
+describe("markPlanCommentNotManaged (#8501)", () => {
+	it("rewrites the existing comment to say the project left git, in fixed words, and again identically", async () => {
+		const gh = fakeComments();
+		const row = newRow("a".repeat(40));
+		const d = deps(gh, row);
+		await updatePlanComment(context(row.headSha), LINES, d);
+		const notManaged = context(row.headSha, { project: null });
+		expect(await markPlanCommentNotManaged(notManaged, d)).toBe(true);
+		const first = gh.planComments()[0]?.body ?? "";
+		expect(await markPlanCommentNotManaged(notManaged, d)).toBe(true);
+		expect(gh.planComments()).toHaveLength(1);
+		expect(gh.planComments()[0]?.body).toBe(first);
+		expect(first).toContain("this project is no longer managed in git, so this pull request is no longer planned");
+		expect(first).not.toContain("prod");
+		expect(first).not.toContain(DIGEST.slice(0, 12));
+	});
+
+	it("posts no comment on a pull request that never had one", async () => {
+		const gh = fakeComments();
+		expect(await markPlanCommentNotManaged(context("a".repeat(40), { project: null }), deps(gh, newRow("a".repeat(40))))).toBe(false);
+		expect(gh.calls).toHaveLength(0);
+	});
+
+	it("changes nothing while a git-managed project still reads the branch, or for a fork", async () => {
+		const gh = fakeComments();
+		const d = deps(gh, newRow("a".repeat(40), "500"));
+		expect(await markPlanCommentNotManaged(context("a".repeat(40)), d)).toBe(false);
+		expect(await markPlanCommentNotManaged(context("a".repeat(40), { project: null, isFork: true }), d)).toBe(false);
+		expect(gh.calls).toHaveLength(0);
 	});
 });
 
