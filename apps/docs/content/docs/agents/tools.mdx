@@ -1,13 +1,13 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 19 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 20 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
 ---
 
 {/* Source of truth: the declared tools in apps/console/lib/ai/mcp/surface.ts (EXTERNAL_TOOLS) and their
     handlers in apps/console/lib/ai/mcp/{reads,design,handlers}.ts (HANDLED_TOOL_NAMES). Change this page
     when either changes. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 19 tools below. Twelve change nothing in your
+The MCP server at `<console origin>/api/mcp` offers the 20 tools below. Twelve change nothing in your
 account, and a client connected with `?readonly` sees only those: the eleven reads and
 `send_feedback`.
 
@@ -52,11 +52,20 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | --- | --- | --- | --- |
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. |
+| `open_change_pull_request` | `design` | `project_id` | `status` (`rendering`, `opened` or `refused`), the render's `job_id` and `branch`, and once opened the `pull_request_url`. A refusal has a `reason` and a `message`. |
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), applied in order, all or
 none. Read the design with `get_resource` and pass its `revision` as `base_revision`. If the design
 changed since, the tool answers `conflict` with the `current_revision`: read it again and retry. The
 same `idempotency_key` returns the first result.
+
+`open_change_pull_request` works in a git-managed project, where the design lives in a repository.
+It proposes everything staged in the project as a pull request against the design file, or updates
+the change pull request that is already open. It changes no component itself: you review and merge
+the pull request, and the sync after the merge records the change. The first call answers
+`rendering` with a `job_id`. Follow it with `wait_for_job`, then call the tool again: with nothing
+staged since, it answers `opened` with the `pull_request_url`. It is the same as
+[`alethia changes open-pr`](/reference/cli/changes).
 
 ## Operations
 

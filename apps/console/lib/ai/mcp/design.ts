@@ -1,12 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The declared DESIGN tools (lib/ai/mcp/surface.ts): `validate_design`, `apply_design_patch` and
-// `create_project`. None of them has a cloud effect. A design is the document the console's canvas
+// The declared DESIGN tools (lib/ai/mcp/surface.ts): `validate_design`, `apply_design_patch`,
+// `create_project` and `open_change_pull_request`. None of them has a cloud effect. A design is the document the console's canvas
 // saves and the CLI's design route applies — `designSaveSchema`, the board's own validator — and the
 // two writes go through the same server actions those surfaces use (`updateProjectDesign`,
 // `tryCreateProject`), which authorize the caller and refuse a credential or a cloud account the
 // caller may not use. Everything a caller can fix comes back as data (`errors`), not as a tool error.
+//
+// `open_change_pull_request` (#8481) is the git-mode counterpart of a design write: it proposes the
+// project's staged rows as a pull request through the board's writer (lib/git/change-pr/request.ts),
+// behind the same `design` scope and PDP `edit`. It asks for no approval because it applies nothing —
+// a person merges the pull request, and only the sync after the merge writes a component. Its pull
+// request is marked as opened over MCP (`mcpOpenedVia`), the seam agent labelling (#8482) reads.
 //
 // A repeated write with the same idempotency key answers with the first result: the key is recorded,
 // hashed with the caller's organisation and person, on the audit row the write produced
@@ -15,6 +21,8 @@
 import "server-only";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
+import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
+import type { ChangePullRequestRequest } from "@/lib/git/change-pr/request";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import { applyJsonPatch, formatPointer } from "./json-patch";
 import { type HandledTool, served } from "./served";
@@ -55,6 +63,11 @@ export interface DesignDeps {
 	}): Promise<DesignWriteResult<null>>;
 	/** Creates a project from `design`. */
 	createProject(input: { design: ValidDesign; keyHash: string }): Promise<DesignWriteResult<{ projectId: string }>>;
+	/**
+	 * Opens, or brings up to date, the change pull request of git-managed project `projectId` from its
+	 * staged rows, through the board's writer; authorizes the caller for `edit` on the project, else throws.
+	 */
+	openChangePullRequest(actor: Actor, projectId: string, origin: ChangeOrigin): Promise<ChangePullRequestRequest>;
 }
 
 /** The declared design tools this module serves. */
@@ -62,6 +75,7 @@ export const DESIGN_TOOL_NAMES = [
 	"validate_design",
 	"apply_design_patch",
 	"create_project",
+	"open_change_pull_request",
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link DESIGN_TOOL_NAMES}. */
@@ -85,6 +99,14 @@ export function validateDesign(design: unknown): { ok: true; design: ValidDesign
 			fix: null,
 		})),
 	};
+}
+
+/**
+ * The marker a change pull request opened over MCP carries: `mcp:` and the OAuth client the token was
+ * issued to, the credential an approval is bound to as well (lib/ai/mcp/actor.ts).
+ */
+export function mcpOpenedVia(actor: Actor): OpenedVia {
+	return `mcp:${actor.credentialRef ?? "unknown"}`;
 }
 
 /** A refusal from a design write as the one design error it is. */
@@ -160,6 +182,34 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			const { projectId } = created.value;
 			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0;
 			return { status: "created" as const, project_id: projectId, revision, errors: [] };
+		}),
+
+		open_change_pull_request: served(EXTERNAL_TOOLS.open_change_pull_request, async (input, ctx) => {
+			const result = await deps.openChangePullRequest(ctx.actor, input.project_id, { openedVia: mcpOpenedVia(ctx.actor) });
+			if (!result.ok) {
+				return {
+					status: "refused",
+					job_id: null,
+					branch: null,
+					pull_request_url: null,
+					pull_request_number: null,
+					conflict: null,
+					reason: result.reason,
+					names: result.kinds,
+					message: result.hint ? `${result.message} ${result.hint}` : result.message,
+				};
+			}
+			return {
+				status: result.state,
+				job_id: result.jobId,
+				branch: result.branch,
+				pull_request_url: result.pullRequest?.url ?? null,
+				pull_request_number: result.pullRequest?.number ?? null,
+				conflict: result.pullRequest?.conflict ?? null,
+				reason: null,
+				names: [],
+				message: null,
+			};
 		}),
 	};
 }

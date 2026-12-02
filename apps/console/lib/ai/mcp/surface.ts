@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { isDeniedToolName } from "@/lib/ai/tools/registry";
+import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 
 /**
  * The EXTERNAL tool contract: the tools an outside agent is offered over the remote MCP server,
@@ -383,6 +384,18 @@ const RECORD_WRITE: ExternalToolAnnotations = {
 	openWorldHint: false,
 };
 
+/**
+ * A record write that also writes outside Alethia, and nothing in the cloud: a commit and a pull
+ * request on the project's own design repository. Repeating it with the same staged state answers
+ * with the same pull request.
+ */
+const OUTWARD_RECORD_WRITE: ExternalToolAnnotations = {
+	readOnlyHint: false,
+	destructiveHint: false,
+	idempotentHint: true,
+	openWorldHint: true,
+};
+
 /** A keyed job that reads the outside world (a repository, a cloud account) and changes none of it. */
 const OUTWARD_JOB: ExternalToolAnnotations = {
 	readOnlyHint: false,
@@ -399,12 +412,12 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 19 tools ──────────────────────────────────────────────────────────────────────────────────
+// ── the 20 tools ──────────────────────────────────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Twelve tools survive `?readonly` (the eleven reads and `send_feedback`); seven are writes.
+ * Twelve tools survive `?readonly` (the eleven reads and `send_feedback`); eight are writes.
  */
 export const EXTERNAL_TOOLS = {
 	list_resources: {
@@ -707,6 +720,32 @@ export const EXTERNAL_TOOLS = {
 			project_id: nullableString,
 			revision: z.number().int().nonnegative().nullable(),
 			errors: z.array(designError),
+		}),
+		replaces: [],
+	},
+
+	open_change_pull_request: {
+		title: "Open a change pull request",
+		description:
+			"In a git-managed project, propose everything staged in it as a pull request against its design file, or update the change pull request already open. Changes nothing in the cloud and writes no component: a person reviews and merges the pull request, and the sync after the merge records the change. The first call returns status rendering with a job_id. Follow it with wait_for_job, then call this tool again: with nothing staged since, it returns status opened with the pull_request_url. A refusal comes back as status refused with a reason and a message to show the user.",
+		kind: "write",
+		scope: "design",
+		group: "design",
+		annotations: OUTWARD_RECORD_WRITE,
+		inputSchema: z.object({ project_id: z.string().min(1) }),
+		outputSchema: z.object({
+			status: z.enum(["rendering", "opened", "refused"]),
+			job_id: nullableString.describe("The render job. Null when refused."),
+			branch: nullableString.describe("The branch the pull request is opened from. Null when refused."),
+			pull_request_url: nullableString.describe("Set once status is opened."),
+			pull_request_number: z.number().int().positive().nullable(),
+			conflict: z
+				.enum(CHANGE_CONFLICT_STATUSES)
+				.nullable()
+				.describe("Where the opened pull request stands against the design file."),
+			reason: z.enum(CHANGE_PULL_REQUEST_REFUSALS).nullable().describe("Why it was refused."),
+			names: z.array(z.string()).describe("On a conflict or a moved target: what conflicts or moved."),
+			message: nullableString.describe("On a refusal: the sentence to show the user, with the next step."),
 		}),
 		replaces: [],
 	},
