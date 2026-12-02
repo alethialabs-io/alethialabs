@@ -29,7 +29,7 @@ export const dynamic = "force-dynamic";
  *    never re-hits Postgres per request.
  *  - default, with `Authorization: Bearer ${ALETHIA_STATUS_PROBE_TOKEN}` — the STATUS-PAGE view: the same
  *    aggregate plus ONE BOOLEAN per component (`checks.db`, `checks.schema`, `checks.openfga`) and nothing
- *    else (`statusProbeView`). It is what status.alethialabs.io's Worker reads (packages/status), and a
+ *    else (`statusProbeView`). It is what status.alethialabs.io's Worker reads (source: alethialabs-io/web), and a
  *    separate credential from the cron secret because it lives outside our infrastructure: a leak of it
  *    discloses three booleans, not the topology. Fail-closed like the others.
  *

@@ -93,21 +93,24 @@ export const CLASSES = [
 	{
 		id: "marketing",
 		why: "The status page and the brand skill describe the company, not the product.",
-		goes: "alethialabs-io/web (#7969 step 7)",
+		goes: "alethialabs-io/web (the status page, web#19) and the private harness (the brand skill, harness#5)",
 		prefixes: [
 			"packages/status/",
 			"infra/status/",
 			".github/workflows/infra-status.yml",
 			".claude/skills/alethia-design/",
 		],
-		// Not frozen yet: nothing here has been copied, so a change has nowhere else to go. Step 7
-		// copies it and freezes it in the same PR.
+		// Frozen: the status page and its IaC were copied to alethialabs-io/web (web#19) and applied
+		// from there on 2026-12-01; the brand skill ships through the private harness (harness#5).
+		// #7969 step 7 deleted every file here, so the class holds nothing. It stays, frozen, so a file
+		// added back under one of its prefixes fails both ways: as new content (no ledger entry) and
+		// as a frozen-class change in the PR that adds it.
 		//
 		// `packages/status-contract/` is NOT here, deliberately: it is the contract of the console's own
 		// /api/health route (probes, monitored hosts, the summary payload), so it is product and stays
 		// public, published as @alethialabs/status-contract. The trailing "/" on "packages/status/" is
 		// what keeps it out; the self-test holds that.
-		frozen: false,
+		frozen: true,
 	},
 	{
 		id: "company-finance",
@@ -450,6 +453,11 @@ function selfTest() {
 		expect("a new release-bot CHANGELOG.md in a class is not fresh", run(dir, { out: quiet }), 0);
 		git("rm", "-q", "-f", "apps/marketing/CHANGELOG.md");
 
+		write("packages/status/src/worker.ts");
+		git("add", "-A");
+		expect("a new file under the frozen packages/status/ fails", run(dir, { out: quiet }), 1);
+		git("rm", "-q", "-f", "packages/status/src/worker.ts");
+
 		write("packages/legal/facts.ts");
 		git("add", "-A");
 		expect("a file in another class fails", run(dir, { out: quiet }), 1);
@@ -472,6 +480,21 @@ function selfTest() {
 	if (classOf("packages/status/src/worker.ts") !== "marketing") {
 		console.error("self-test FAILED: packages/status is the marketing class, but no class claims it");
 		process.exit(1);
+	}
+	// The removed classes stay frozen, so nothing under their prefixes can come back (#7969 step 7).
+	for (const f of [
+		"packages/status/src/worker.ts",
+		"infra/status/main.tf",
+		".github/workflows/infra-status.yml",
+		".claude/skills/alethia-design/SKILL.md",
+		"apps/marketing/page.tsx",
+		"apps/blog/post.mdx",
+		"packages/assets/static/mkt-assets/logo.svg",
+	]) {
+		if (frozenViolations([{ status: "added", filename: f }]).length !== 1) {
+			console.error(`self-test FAILED: adding ${f} is not refused by a frozen class`);
+			process.exit(1);
+		}
 	}
 	// `except` narrows a class without un-classing its siblings.
 	if (classOf("packages/legal/src/pages/terms.tsx") !== null) {
@@ -519,7 +542,7 @@ function selfTest() {
 	expectFz("an unchanged-content modified package.json passes", fv([pjChange(app)]), 0);
 	expectFz("a CHANGELOG.md does not exempt its siblings", fv([{ status: "modified", filename: "apps/marketing/CHANGELOG.md" }, { status: "modified", filename: "apps/marketing/a.tsx" }]), 1);
 	expectFz("a file merely ending in CHANGELOG.md is held", fv([{ status: "modified", filename: "apps/marketing/OLD-CHANGELOG.md" }]), 1);
-	console.log("self-test passed: 29 cases");
+	console.log("self-test passed: 37 cases");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
