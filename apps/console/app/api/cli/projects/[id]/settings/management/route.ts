@@ -7,7 +7,7 @@
 //      #8485): `switch_to_git` (repository, branch, path), `cancel_switch`, `switch_to_ui` (confirm).
 //
 // Reading needs project `view`; changing needs project `edit`, and switching back to the console also
-// an org owner (decided by the PDP inside lib/management-mode/switch.ts). The project is resolved in
+// `project:leave_git_mode` (owner-only by default; asked inside lib/management-mode/switch.ts). The project is resolved in
 // the caller's own org; the work is the same functions the console's server actions call.
 
 import { NextResponse } from "next/server";

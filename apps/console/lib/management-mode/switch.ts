@@ -13,9 +13,10 @@
 //              sync, or after that sync refused — closes the switch's pull request if one is open and
 //              clears the target. A first sync that ends after the cancel finds no target and flips
 //              nothing (switch-complete.ts).
-//   git → ui   switchToUi: an org-owner action, confirmed. The PDP decides who that is
-//              (`org:manage_agents`, below). The file stops being read and is left in the repository;
-//              staged rows are kept.
+//   git → ui   switchToUi: an owner action, confirmed. The PDP decides who that is, by its own verb
+//              `project:leave_git_mode` (lib/authz/registry.ts, #8500), which the built-in owner role
+//              alone holds by default and a custom role may carry. The file stops being read and is
+//              left in the repository; staged rows are kept.
 //
 // None of these writes a component table: they move the project row only, so the write-path census
 // has nothing to gate here. Each is called AFTER the caller authorized `edit` on the project.
@@ -318,19 +319,19 @@ export async function cancelSwitchToGit(actor: Actor, projectId: string, deps: C
 }
 
 /**
- * The PDP question that names an org owner for a git → ui switch: `org:manage_agents`. The built-in
- * owner role holds it and admin does not, and a git → ui switch is exactly a change of agent policy —
- * it lets the canvas, the CLI and the agent write the components directly again, where git mode had
- * routed every such edit through a reviewed pull request. A custom role that carries it may switch too.
+ * Whether `actor` may take project `projectId` out of git mode: the PDP's `project:leave_git_mode`
+ * on that project (#8500). The built-in owner role holds it and admin does not; a custom role that
+ * carries it, org-wide or granted on this project, may switch too. It is its own verb, not
+ * `org:manage_agents` (#8493's stand-in), so granting agent policy no longer implies leaving git.
  */
-async function mayLeaveGit(actor: Actor): Promise<boolean> {
-	const decision = await getPdp().can(actor, "manage_agents", { type: "org", id: actor.orgId });
+async function mayLeaveGit(actor: Actor, projectId: string): Promise<boolean> {
+	const decision = await getPdp().can(actor, "leave_git_mode", { type: "project", id: projectId });
 	return decision.allowed;
 }
 
 /**
  * Switches git-managed project `projectId` back to `ui`, as `actor` (authorized for `edit`): only with
- * `confirmed` true, and only for an org owner (the PDP, {@link mayLeaveGit}). The file stops being read
+ * `confirmed` true, and only for someone holding `project:leave_git_mode` (the PDP, {@link mayLeaveGit}). The file stops being read
  * and stays in the repository; staged rows are kept; the target and the synced commit are cleared.
  */
 export async function switchToUi(actor: Actor, projectId: string, confirmed: boolean): Promise<ManagementState> {
@@ -344,8 +345,12 @@ export async function switchToUi(actor: Actor, projectId: string, confirmed: boo
 			source.repoRowId ? SWITCH_REFUSAL_CODES.switchPending : SWITCH_REFUSAL_CODES.alreadyUi,
 		);
 	}
-	if (!(await mayLeaveGit(actor))) {
-		throw new ForbiddenError("manage_agents", { type: "org", id: actor.orgId }, "switching a project back from git needs an organization owner");
+	if (!(await mayLeaveGit(actor, projectId))) {
+		throw new ForbiddenError(
+			"leave_git_mode",
+			{ type: "project", id: projectId },
+			"switching a project back from git needs the Leave git mode permission",
+		);
 	}
 	if (!confirmed) {
 		throw new ActionRefusal(

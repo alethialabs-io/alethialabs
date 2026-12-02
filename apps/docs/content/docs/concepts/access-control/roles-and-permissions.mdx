@@ -24,8 +24,8 @@ flowchart TD
 
 | Resource | What it is | Actions |
 | --- | --- | --- |
-| `org` | The organization | `view`, `edit`, `manage_billing`, `manage_tokens` |
-| `project` | An infrastructure application | `view`, `create`, `edit`, `plan`, `deploy`, `destroy`, `audit` |
+| `org` | The organization | `view`, `edit`, `manage_billing`, `manage_tokens`, `manage_agents` |
+| `project` | An infrastructure application | `view`, `create`, `edit`, `plan`, `deploy`, `destroy`, `audit`, `leave_git_mode` |
 | `runner` | An execution agent | `view`, `create`, `edit`, `deploy`, `destroy` |
 | `cloud_identity` | A connected cloud account | `view`, `manage_identities`, `test` |
 | `job` | A provisioning job | `view`, `create`, `edit` |
@@ -39,7 +39,9 @@ flowchart TD
 | `cluster` | A provisioned cluster you can get a kubeconfig for | `access_readonly`, `access_admin` |
 
 `plan`, `deploy` and `destroy` queue those jobs. `audit` queues an Elench audit. `test` checks a cloud
-connection again. `manage_tokens` manages service-account tokens. Who may see a cluster is still
+connection again. `manage_tokens` manages service-account tokens. `manage_agents` changes the
+organization's agent policy. `leave_git_mode` switches a project that is managed in git back to the
+console, so edits no longer go through a pull request. Who may see a cluster is still
 `project:view`; the `cluster` actions are the two [cluster access](/concepts/cluster-access) tiers.
 
 ### The built-in roles
@@ -47,7 +49,7 @@ connection again. `manage_tokens` manages service-account tokens. Who may see a 
 | Role | Holds |
 | --- | --- |
 | `owner` | Every permission. The creator of an organization, and every Community user in their personal organization, is an owner. |
-| `admin` | Everything except billing. |
+| `admin` | Everything except billing, `org:manage_agents` and `project:leave_git_mode`. |
 | `operator` | `view`, `create`, `edit`, `plan`, `deploy`, `destroy` and `audit` on projects, runners, jobs and the organization's settings, `view` on connectors, read access to alerts, the Activity log with export, read-only cluster access, and their own support cases. Not cloud identities, members, billing, the fleet or tokens. |
 | `viewer` | `view` on everything, alerts and the Activity log (no export), and their own support cases. |
 

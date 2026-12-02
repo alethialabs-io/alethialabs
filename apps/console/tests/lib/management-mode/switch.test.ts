@@ -10,7 +10,8 @@
 //     and otherwise starts the proposal with the target as given; the project stays `ui`.
 //   - A cancel closes the switch's pull request when open (checking its head branch on GitHub) and
 //     clears the target, even when GitHub cannot be asked.
-//   - git → ui needs an org owner (the PDP) and a confirmation, and clears the target.
+//   - git → ui needs `project:leave_git_mode` on the project (the PDP, #8500) and a confirmation, and
+//     clears the target. `org:manage_agents`, #8493's stand-in for "org owner", is no longer enough.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,8 +69,24 @@ vi.mock("@/lib/git/pr-loop/proposal", () => ({
 const leaveGit = vi.hoisted(() => ({ settleLoopOnLeavingGit: vi.fn() }));
 vi.mock("@/lib/git/pr-loop/leave-git", () => leaveGit);
 
-const pdp = vi.hoisted(() => ({ allowed: true }));
-vi.mock("@/lib/authz", () => ({ getPdp: () => ({ can: async () => ({ allowed: pdp.allowed }) }) }));
+// The PDP fake answers `allowed` for every question, or, with `only` set, allows that one action
+// alone; it records each question as [action, resource].
+const pdp = vi.hoisted(() => {
+	const state: { allowed: boolean; only: string | null; asked: [string, { type: string; id?: string }][] } = {
+		allowed: true,
+		only: null,
+		asked: [],
+	};
+	return state;
+});
+vi.mock("@/lib/authz", () => ({
+	getPdp: () => ({
+		can: async (_actor: unknown, action: string, resource: { type: string; id?: string }) => {
+			pdp.asked.push([action, resource]);
+			return { allowed: pdp.only === null ? pdp.allowed : action === pdp.only };
+		},
+	}),
+}));
 
 import { ActionRefusal } from "@/lib/actions/result";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
@@ -133,6 +150,8 @@ beforeEach(() => {
 	db.results.length = 0;
 	db.updates.length = 0;
 	pdp.allowed = true;
+	pdp.only = null;
+	pdp.asked.length = 0;
 	for (const fn of Object.values(lastMerge)) fn.mockReset();
 	proposal.startProposal.mockReset();
 	leaveGit.settleLoopOnLeavingGit.mockReset();
@@ -336,11 +355,33 @@ describe("switching back to the console", () => {
 		expect(leaveGit.settleLoopOnLeavingGit).toHaveBeenCalledWith(ACTOR, { projectId: PROJECT, repoRowId: "repo-row", branch: "main" });
 	});
 
-	it("is refused to someone who is not an org owner, before any confirmation", async () => {
+	it("asks the PDP for project:leave_git_mode on this project, and nothing else", async () => {
+		await switchToUi(ACTOR, PROJECT, true);
+		expect(pdp.asked).toEqual([["leave_git_mode", { type: "project", id: PROJECT }]]);
+	});
+
+	it("is refused to someone without project:leave_git_mode, before any confirmation", async () => {
 		pdp.allowed = false;
 		await expect(switchToUi(ACTOR, PROJECT, true)).rejects.toBeInstanceOf(ForbiddenError);
 		await expect(switchToUi(ACTOR, PROJECT, false)).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(switchToUi(ACTOR, PROJECT, true)).rejects.toMatchObject({
+			action: "leave_git_mode",
+			resource: { type: "project", id: PROJECT },
+		});
 		expect(db.updates).toEqual([]);
+		expect(leaveGit.settleLoopOnLeavingGit).not.toHaveBeenCalled();
+	});
+
+	it("is refused to someone who holds org:manage_agents but not project:leave_git_mode (#8500)", async () => {
+		pdp.only = "manage_agents";
+		await expect(switchToUi(ACTOR, PROJECT, true)).rejects.toBeInstanceOf(ForbiddenError);
+		expect(db.updates).toEqual([]);
+	});
+
+	it("is allowed to someone who holds project:leave_git_mode alone", async () => {
+		pdp.only = "leave_git_mode";
+		await switchToUi(ACTOR, PROJECT, true);
+		expect(db.updates).toEqual([expect.objectContaining({ management_mode: "ui" })]);
 	});
 
 	it("is refused without a confirmation", async () => {
