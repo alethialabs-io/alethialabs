@@ -95,6 +95,7 @@ const BG_ORDER: OrderConfirmationEmailProps = {
 	locale: "bg-BG",
 	consumerRightsUrl: "https://alethialabs.io/consumer-rights#bg",
 	withdrawalFormUrl: "https://alethialabs.io/consumer-rights#bg-withdrawal-form",
+	refundPolicyUrl: "https://alethialabs.io/refunds#bg",
 };
 
 describe("OrderConfirmationEmail in English", () => {
