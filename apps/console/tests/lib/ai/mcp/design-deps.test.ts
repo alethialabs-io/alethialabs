@@ -22,6 +22,7 @@ vi.mock("@/app/server/actions/projects", () => ({
 }));
 vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(async () => ({ userId: "u1", orgId: "o1" })) }));
+vi.mock("@/lib/git/change-pr/request", () => ({ requestChangePullRequest: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({
 	designKeyHash: vi.fn(),
 	findKeyedDesignWrite: vi.fn(),
@@ -32,7 +33,9 @@ vi.mock("@/lib/ai/mcp/design-store", () => ({
 import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
 import { defaultDesignDeps } from "@/lib/ai/mcp/design-deps";
 import { designKeyHash, findKeyedDesignWrite, findProjectByName, readDesignRevision } from "@/lib/ai/mcp/design-store";
+import { authorize } from "@/lib/authz/guard";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
+import { requestChangePullRequest } from "@/lib/git/change-pr/request";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
@@ -104,5 +107,29 @@ describe("defaultDesignDeps", () => {
 		expect(tryCreateProject).toHaveBeenCalledWith(DESIGN, { idempotencyKey: "h" });
 		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, error: "That name is taken." } as never);
 		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h" })).toEqual({ ok: false, error: "That name is taken." });
+	});
+});
+
+describe("defaultDesignDeps.openChangePullRequest", () => {
+	const ACTOR = { userId: "u1", orgId: "o1", credential: "agent_oauth", credentialRef: "c1" } satisfies Parameters<
+		typeof defaultDesignDeps.openChangePullRequest
+	>[0];
+	const PROJECT = "44444444-4444-4444-8444-444444444444";
+
+	it("authorizes edit on the project, then asks the board's writer with the MCP marker", async () => {
+		vi.mocked(requestChangePullRequest).mockResolvedValue({
+			ok: true, jobId: "j", branch: "b", created: true, state: "rendering", pullRequest: null,
+		});
+		const result = await defaultDesignDeps.openChangePullRequest(ACTOR, PROJECT, { openedVia: "mcp:c1" });
+		expect(authorize).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
+		expect(requestChangePullRequest).toHaveBeenCalledWith({ userId: "u1", orgId: "o1" }, PROJECT, { openedVia: "mcp:c1" });
+		expect(result).toMatchObject({ ok: true, jobId: "j" });
+	});
+
+	it("answers a project id that is not one as not found, asking nothing", async () => {
+		const result = await defaultDesignDeps.openChangePullRequest(ACTOR, "shop", { openedVia: "mcp:c1" });
+		expect(result).toMatchObject({ ok: false, reason: "not_found" });
+		expect(authorize).not.toHaveBeenCalled();
+		expect(requestChangePullRequest).not.toHaveBeenCalled();
 	});
 });
