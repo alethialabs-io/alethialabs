@@ -111,6 +111,7 @@ describe("sendOrderConfirmationForInvoice", () => {
 			productLabel: "Pro",
 			consumerRightsUrl: "https://alethialabs.io/consumer-rights#bg",
 			withdrawalFormUrl: "https://alethialabs.io/consumer-rights#bg-withdrawal-form",
+			locale: "bg-BG",
 			totalMinorUnits: 2160,
 			currency: "eur",
 			renewsAutomatically: true,
@@ -119,13 +120,14 @@ describe("sendOrderConfirmationForInvoice", () => {
 		});
 	});
 
-	it("a consumer outside Bulgaria gets the English rights links", async () => {
+	it("a consumer outside Bulgaria gets the English email and rights links", async () => {
 		db.rows = [orderRow({ billingCountry: "DE" })];
 		await sendOrderConfirmationForInvoice(subscription(), invoice());
 		expect(sendOrderConfirmationEmail).toHaveBeenCalledWith(
 			expect.objectContaining({
 				consumerRightsUrl: "https://alethialabs.io/consumer-rights",
 				withdrawalFormUrl: "https://alethialabs.io/consumer-rights#withdrawal-form",
+				locale: "en",
 			}),
 		);
 	});

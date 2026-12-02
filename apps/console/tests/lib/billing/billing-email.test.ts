@@ -59,7 +59,7 @@ vi.mock("@/emails/payment-failed", () => ({ PaymentFailedEmail: vi.fn(), subject
 vi.mock("@/emails/receipt", () => ({ ReceiptEmail: vi.fn(), subject: "receipt" }));
 vi.mock("@/emails/order-confirmation", () => ({
 	OrderConfirmationEmail: vi.fn(),
-	subject: "order",
+	subject: vi.fn(() => "order"),
 }));
 vi.mock("@/emails/subscription-canceled", () => ({
 	SubscriptionCanceledEmail: vi.fn(),
