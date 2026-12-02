@@ -65,6 +65,9 @@ vi.mock("@/lib/git/pr-loop/proposal", () => ({
 	proposalBranch: (projectId: string) => `alethia/proposal-${projectId.slice(0, 8)}`,
 }));
 
+const leaveGit = vi.hoisted(() => ({ settleLoopOnLeavingGit: vi.fn() }));
+vi.mock("@/lib/git/pr-loop/leave-git", () => leaveGit);
+
 const pdp = vi.hoisted(() => ({ allowed: true }));
 vi.mock("@/lib/authz", () => ({ getPdp: () => ({ can: async () => ({ allowed: pdp.allowed }) }) }));
 
@@ -132,6 +135,7 @@ beforeEach(() => {
 	pdp.allowed = true;
 	for (const fn of Object.values(lastMerge)) fn.mockReset();
 	proposal.startProposal.mockReset();
+	leaveGit.settleLoopOnLeavingGit.mockReset();
 	lastMerge.readDesignSource.mockResolvedValue(source());
 	lastMerge.latestProposalRender.mockResolvedValue({ status: "SUCCESS", createdAt: RENDERED_AT });
 	lastMerge.latestSwitchPullRequest.mockResolvedValue({ id: PR, number: 3, state: "open", mergeSha: null });
@@ -324,6 +328,14 @@ describe("switching back to the console", () => {
 		]);
 	});
 
+	it("ends the loop on the open pull requests of the branch it read, after the write (#8501)", async () => {
+		leaveGit.settleLoopOnLeavingGit.mockImplementation(async () => {
+			expect(db.updates).toHaveLength(1);
+		});
+		await switchToUi(ACTOR, PROJECT, true);
+		expect(leaveGit.settleLoopOnLeavingGit).toHaveBeenCalledWith(ACTOR, { projectId: PROJECT, repoRowId: "repo-row", branch: "main" });
+	});
+
 	it("is refused to someone who is not an org owner, before any confirmation", async () => {
 		pdp.allowed = false;
 		await expect(switchToUi(ACTOR, PROJECT, true)).rejects.toBeInstanceOf(ForbiddenError);
@@ -334,6 +346,7 @@ describe("switching back to the console", () => {
 	it("is refused without a confirmation", async () => {
 		expect(await codeOf(switchToUi(ACTOR, PROJECT, false))).toBe(SWITCH_REFUSAL_CODES.confirmationRequired);
 		expect(db.updates).toEqual([]);
+		expect(leaveGit.settleLoopOnLeavingGit).not.toHaveBeenCalled();
 	});
 
 	it("is refused for a project that is not git-managed", async () => {

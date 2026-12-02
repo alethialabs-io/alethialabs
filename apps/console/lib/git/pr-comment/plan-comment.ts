@@ -129,3 +129,44 @@ export async function updatePlanComment(
 		log.warn("[pr-comment] the plan comment was not updated", { err, pullRequestId: ctx.pullRequestId });
 	}
 }
+
+/**
+ * Rewrites the plan-summary comment of the pull request in `ctx` to say it is no longer planned because
+ * its project left git mode (git → ui, #8501), so a summary posted earlier does not read as a live
+ * verdict. Edits only a comment the pull request already carries — a pull request that never got one
+ * gets none — and only while no git-managed project reads its branch (`ctx.project` is null). Returns
+ * whether the comment was edited; logs and returns false on any failure, never throws.
+ */
+export async function markPlanCommentNotManaged(
+	ctx: LoopContext,
+	deps: Pick<PlanCommentDeps, "loadApp" | "host" | "withCommentLock"> = defaultDeps,
+): Promise<boolean> {
+	if (ctx.isFork || ctx.state !== "open" || !ctx.installationActive || ctx.project) return false;
+	try {
+		const body = renderPlanComment({ head_sha: ctx.headSha, environments: [], status: "not_git_managed" });
+		return await deps.withCommentLock(ctx.pullRequestId, async (store) => {
+			const target = await store.target();
+			if (!target?.commentId) return false;
+			const app = await deps.loadApp(ctx.registrationId);
+			if (!app) return false;
+			const host = await deps.host(app, ctx.repo);
+			if (!host) return false;
+			const res = await host.upsertComment({
+				repo: ctx.repo,
+				changeRequestNumber: target.number,
+				key: PLAN_COMMENT_KEY,
+				body,
+				commentId: target.commentId,
+			});
+			if (!res.ok) {
+				log.warn("[pr-comment] marking the plan comment not managed failed", { reason: res.reason, pullRequestId: ctx.pullRequestId });
+				return false;
+			}
+			if (res.value.commentId !== target.commentId) await store.record(res.value.commentId);
+			return true;
+		});
+	} catch (err) {
+		log.warn("[pr-comment] the plan comment was not marked not managed", { err, pullRequestId: ctx.pullRequestId });
+		return false;
+	}
+}

@@ -88,6 +88,8 @@ const designCounts = z
  *   - `no_change`      — the file plans as no change.
  *   - `planning`       — the plans of the changed environments are running.
  *   - `done`           — every changed environment has an answer; the lines say which.
+ *   - `not_git_managed` — the project was switched back to the console (git → ui) while the pull
+ *                        request was open: it is no longer planned, whatever the check said before (#8501).
  */
 const checkSummaryInput = z
 	.object({
@@ -100,6 +102,7 @@ const checkSummaryInput = z
 			"no_change",
 			"planning",
 			"done",
+			"not_git_managed",
 		]),
 		counts: designCounts.optional(),
 		problems: z.number().int().nonnegative().optional(),
@@ -248,6 +251,13 @@ export function renderCheckOutput(input: unknown): CheckOutput {
 			return { title: "No change", summary: "The design file plans as no change.", conclusion: "success" };
 		case "planning":
 			return { title: "Planning", summary: body === "" ? "Planning the changed environments." : body, conclusion: null };
+		case "not_git_managed":
+			return {
+				title: "Not planned: this project is no longer managed in git",
+				summary:
+					"This project's design is now edited in the Alethia console, so this pull request is no longer planned. The design file stays in the repository and is not read.",
+				conclusion: "neutral",
+			};
 		case "done": {
 			const conclusion = doneConclusion(s.environments ?? []);
 			const title =
