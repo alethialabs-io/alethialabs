@@ -90,6 +90,7 @@ function project(id: string, name: string): ProjectListItem {
 		design_branch: null,
 		design_path: null,
 		last_synced_sha: null,
+		rescan_on_push: false,
 		created_at: at,
 		updated_at: at,
 		cloud_provider: "aws",
