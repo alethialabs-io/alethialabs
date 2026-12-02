@@ -217,10 +217,10 @@ export function paymOf(method: (typeof AUDIT_PAYMENT_METHODS)[number], stripe: A
 /**
  * What is still unconfirmed before the first real file. The configuration questions (PAYM, PROC_ID,
  * the no-VAT tax group, the encoding, discounts) are ruled by the research and are the defaults above;
- * what remains has no primary source.
+ * what remains has no primary source. Resolved: a month with no orders files nothing (NRA infocenter
+ * reply, 2026-12-02), which is what `buildAuditFile` returns as `no_file`.
  */
 export const AUDIT_OPEN_QUESTIONS: readonly string[] = [
-	"A month with no orders: the XSD requires at least one order, so no file can be built. The research reads this as no file being due; ask the NRA once in writing before the first empty month.",
 	"stripe.procId: STEL's Irish company (CRO) number is unconfirmed; the default names STEL by its Central Bank of Ireland reference C187865, which Stripe publishes.",
 	"Encoding: windows-1251 is what the NRA's own XSD and sample declare; whether the portal also accepts UTF-8 is unverified (and not needed).",
 ];
