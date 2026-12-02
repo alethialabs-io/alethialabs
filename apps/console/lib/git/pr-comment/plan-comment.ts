@@ -70,12 +70,14 @@ const defaultDeps: PlanCommentDeps = {
 
 /**
  * The comment's allow-listed input: each line as the check shows it, with the cost its plan's estimate
- * states — only for an environment that planned.
+ * states — only for an environment that planned — and the names of the changed environments the
+ * project's `pr_plan_environments` setting does not plan on a pull request (#8483).
  */
 export function planCommentInput(
 	headSha: string,
 	lines: readonly PlanCommentLine[],
 	breakdowns: ReadonlyMap<string, unknown>,
+	skipped: readonly string[] = [],
 ): PlanCommentInput {
 	const environments = lines.map(({ prPlanId, line }): PlanCommentRow => {
 		const cost = line.state === "planned" ? planCostFromBreakdown(breakdowns.get(prPlanId)) : null;
@@ -89,22 +91,24 @@ export function planCommentInput(
 			...(cost ? { cost } : {}),
 		};
 	});
-	return { head_sha: headSha, environments };
+	return { head_sha: headSha, environments, ...(skipped.length > 0 ? { skipped_environments: [...skipped] } : {}) };
 }
 
 /**
  * Posts or edits the plan-summary comment of the pull request in `ctx` for its head, from the check's
- * `lines`. Does nothing for a pull request the loop does not act on; logs and returns on any failure.
+ * `lines` and the environments `skipped` by the project's setting. Does nothing for a pull request the
+ * loop does not act on; logs and returns on any failure.
  */
 export async function updatePlanComment(
 	ctx: LoopContext,
 	lines: readonly PlanCommentLine[],
 	deps: PlanCommentDeps = defaultDeps,
+	skipped: readonly string[] = [],
 ): Promise<void> {
 	if (ctx.isFork || ctx.state !== "open" || !ctx.installationActive || !ctx.project) return;
 	try {
 		const breakdowns = await deps.planCostBreakdowns(lines.map((l) => l.prPlanId));
-		const body = renderPlanComment(planCommentInput(ctx.headSha, lines, breakdowns));
+		const body = renderPlanComment(planCommentInput(ctx.headSha, lines, breakdowns, skipped));
 		const app = await deps.loadApp(ctx.registrationId);
 		if (!app) return;
 		const host = await deps.host(app, ctx.repo);

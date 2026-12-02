@@ -75,6 +75,9 @@ type fakeClient struct {
 	switches          *api.ProjectSwitches
 	updatedSwitchProj string
 	updatedRescan     *bool
+	// `project update --pr-plan-environments`: whether it was called, and the names it sent (nil: all).
+	planEnvCalled bool
+	planEnvNames  []string
 	// `project update --manage-in` / `--cancel-switch` and `project retry-sync` (#8485).
 	management       *api.ProjectManagement
 	managementProj   string
@@ -551,6 +554,19 @@ func (f *fakeClient) UpdateProjectSwitches(project string, rescanOnPush bool) (*
 		return f.switches, nil
 	}
 	return &api.ProjectSwitches{ProjectID: "p-1", RescanOnPush: rescanOnPush}, nil
+}
+
+func (f *fakeClient) UpdatePrPlanEnvironments(project string, names []string) (*api.ProjectSwitches, error) {
+	f.updatedSwitchProj = project
+	f.planEnvCalled = true
+	f.planEnvNames = names
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.switches != nil {
+		return f.switches, nil
+	}
+	return &api.ProjectSwitches{ProjectID: "p-1", PrPlanEnvironments: names}, nil
 }
 
 func (f *fakeClient) UpdateProjectManagement(project string, change api.ManagementChange) (*api.ProjectManagement, error) {

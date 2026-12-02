@@ -35,6 +35,11 @@ export interface ManagedProject {
 	orgId: string;
 	designBranch: string;
 	designPath: string;
+	/**
+	 * `projects.pr_plan_environments` (#8483): the environment ids that get a candidate PLAN on a pull
+	 * request, or null (or absent) for every changed environment.
+	 */
+	prPlanEnvironmentIds?: readonly string[] | null;
 }
 
 /**
@@ -49,6 +54,7 @@ export async function findManagedProject(repoRowId: string, branch: string): Pro
 			orgId: projects.org_id,
 			designBranch: projects.design_branch,
 			designPath: projects.design_path,
+			prPlanEnvironmentIds: projects.pr_plan_environments,
 		})
 		.from(projects)
 		.where(
@@ -61,7 +67,13 @@ export async function findManagedProject(repoRowId: string, branch: string): Pro
 		.orderBy(asc(projects.created_at))
 		.limit(1);
 	if (!row || row.orgId === null || row.designBranch === null || row.designPath === null) return null;
-	return { projectId: row.projectId, orgId: row.orgId, designBranch: row.designBranch, designPath: row.designPath };
+	return {
+		projectId: row.projectId,
+		orgId: row.orgId,
+		designBranch: row.designBranch,
+		designPath: row.designPath,
+		prPlanEnvironmentIds: row.prPlanEnvironmentIds,
+	};
 }
 
 /** What a `pull_request` event says about one pull request. */

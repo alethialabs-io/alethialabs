@@ -343,3 +343,52 @@ describe("planCostFromBreakdown", () => {
 		expect(planCostFromBreakdown({ totalMonthlyCost: "1e400" })).toBeNull();
 	});
 });
+
+// #8483: the changed environments the project's setting does not plan on a pull request.
+describe("environments skipped by the pull-request plan setting", () => {
+	const base = { head_sha: "a".repeat(40) };
+
+	it("gives each a row with the fixed reason and no cost, after the planned rows", () => {
+		const body = renderPlanComment({
+			...base,
+			environments: [{ name: "staging", state: "planned" }],
+			skipped_environments: ["prod"],
+		});
+		const rows = body.split("\n").filter((l) => l.startsWith("| staging") || l.startsWith("| prod"));
+		expect(rows).toEqual([
+			expect.stringContaining("| staging | planned"),
+			"| prod | skipped: this project's settings plan it after the merge, not on a pull request | – | – | – |",
+		]);
+	});
+
+	it("says the settings skip everything when no environment planned", () => {
+		const body = renderPlanComment({ ...base, environments: [], skipped_environments: ["prod", "staging"] });
+		expect(body).toContain("this project's settings do not plan any environment this change touches on a pull request");
+		expect(body).not.toContain("no existing environment is planned");
+		expect(body).toContain("| staging | skipped:");
+	});
+
+	it("strips a skipped name like any other and refuses a non-string", () => {
+		const body = renderPlanComment({ ...base, environments: [], skipped_environments: ["pr|od](http://x)"] });
+		expect(body).toContain("| prodhttpx | skipped:");
+		expect(() => renderPlanComment({ ...base, environments: [], skipped_environments: [{ name: "prod" }] })).toThrow(
+			PlanCommentRefusedError,
+		);
+	});
+
+	it("counts skipped rows past the row cap", () => {
+		const environments = Array.from({ length: 50 }, (_, i) => ({ name: `env-${i}`, state: "planned" }));
+		const body = renderPlanComment({ ...base, environments, skipped_environments: ["prod", "qa"] });
+		expect(body).toContain("2 more environment(s) are listed in the console.");
+		expect(body).not.toContain("| prod |");
+	});
+
+	it("carries the skipped names from the loop into the posted comment", async () => {
+		const gh = fakeComments();
+		const row = newRow("a".repeat(40));
+		await updatePlanComment(context(row.headSha), LINES, deps(gh, row), ["qa"]);
+		const body = gh.planComments()[0]?.body ?? "";
+		expect(body).toContain("| prod | planned");
+		expect(body).toContain("| qa | skipped:");
+	});
+});
