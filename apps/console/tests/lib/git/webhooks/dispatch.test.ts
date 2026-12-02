@@ -68,6 +68,27 @@ describe("dispatchDelivery", () => {
 		expect(handler).not.toHaveBeenCalled();
 	});
 
+	it("an owner's approval of an install request ends the request for that account, and binds nothing", async () => {
+		const handler = vi.fn(async () => {});
+		registerWebhookHandler("installation", handler);
+		const resolveInstallRequests = vi.fn(async () => 1);
+		const lookups = { ...deps(), resolveInstallRequests };
+		const created = { ...delivery("installation", "999", { installation: { id: 999, account: { id: 7 } } }), action: "created" };
+		expect(await dispatchDelivery(created, "reg-1", lookups)).toEqual({
+			outcome: "ignored",
+			reason: "unbound_installation",
+			installation: null,
+		});
+		expect(resolveInstallRequests).toHaveBeenCalledWith("reg-1", "7");
+		expect(handler).not.toHaveBeenCalled();
+		// Any other unbound event, or a created one without an account, resolves nothing.
+		resolveInstallRequests.mockClear();
+		await dispatchDelivery({ ...created, action: "deleted" }, null, lookups);
+		await dispatchDelivery({ ...created, payload: {} }, null, lookups);
+		await dispatchDelivery(delivery("pull_request", "999", { installation: { account: { id: 7 } } }), null, lookups);
+		expect(resolveInstallRequests).not.toHaveBeenCalled();
+	});
+
 	it("a repository the installation does not hold — say, another org's — reaches no handler", async () => {
 		const handler = vi.fn(async () => {});
 		registerWebhookHandler("pull_request", handler);
