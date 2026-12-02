@@ -107,13 +107,16 @@ export async function sendOrderConfirmationForInvoice(
 	if (invoice.amount_paid <= 0) return;
 	const order = await orderForSubscription(sub.id);
 	if (!order || order.capacity !== "consumer") return;
-	const links = CONSUMER_RIGHTS_LINKS[consumerLocaleFor(order.billingCountry)];
+	// The checkout's own rule: Bulgarian for a BG billing country, English otherwise.
+	const locale = consumerLocaleFor(order.billingCountry);
+	const links = CONSUMER_RIGHTS_LINKS[locale];
 	await sendOrderConfirmationEmail({
 		organizationId: order.organizationId,
 		billingEmail: await billingEmailOf(invoice),
 		capacity: order.capacity,
 		productLabel: productLabel(order.productId),
 		...links,
+		locale,
 		// What was actually charged, VAT included — the invoice's figure, not the quote.
 		totalMinorUnits: invoice.amount_paid,
 		currency: invoice.currency,
