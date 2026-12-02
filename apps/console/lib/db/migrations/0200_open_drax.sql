@@ -1,0 +1,2 @@
+ALTER TABLE "projects" ADD COLUMN "pr_plan_environments" uuid[];--> statement-breakpoint
+ALTER TABLE "projects" ADD CONSTRAINT "projects_pr_plan_environments_not_empty" CHECK ("projects"."pr_plan_environments" IS NULL OR cardinality("projects"."pr_plan_environments") > 0);

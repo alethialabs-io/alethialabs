@@ -73,6 +73,14 @@ export const projects = pgTable(
 		// pull request when the inferred stack changed (lib/git/rescan/**). Opt-in, off by default, and
 		// refused on the Hobby plan at the trigger whatever this column says.
 		rescan_on_push: boolean().default(false).notNull(),
+		// #8483: which environments get a candidate PLAN on a pull request, by environment id. NULL
+		// is the default: every environment the pull request changes. A list limits it — staging on
+		// the pull request, production at the merge — and every other changed environment is named on
+		// the check and the comment as skipped by this setting (lib/git/pr-loop/plan-environments.ts).
+		// Ids, not names, so renaming an environment keeps it selected; an id whose environment was
+		// deleted selects nothing and is dropped when the setting is read. Never empty (the CHECK):
+		// "plan nothing on a pull request" is not a setting this column can express by accident.
+		pr_plan_environments: uuid().array(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
@@ -87,6 +95,10 @@ export const projects = pgTable(
 		check(
 			"projects_last_synced_sha_commit",
 			sql`${t.last_synced_sha} IS NULL OR ${t.last_synced_sha} ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'`,
+		),
+		check(
+			"projects_pr_plan_environments_not_empty",
+			sql`${t.pr_plan_environments} IS NULL OR cardinality(${t.pr_plan_environments}) > 0`,
 		),
 		unique("projects_org_id_slug_key").on(t.org_id, t.slug),
 		// #3145. `project_name` carried NO uniqueness, and duplicates were the DESIGNED

@@ -624,7 +624,8 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "getProjectSettings",
 		tag: "Projects",
 		summary: "Get the project's switches",
-		description: "Today one switch: `rescan_on_push`, the opt-in to a re-scan on push.",
+		description:
+			"`rescan_on_push`, the opt-in to a re-scan on push, and `pr_plan_environments`, the environments that get a candidate plan on a pull request (null: every changed environment).",
 		permission: { action: "view", resource: "project" },
 		responses: [ok(cliProjectSwitchesResponse, "The project's switches."), notFound, serverError],
 	},
@@ -635,7 +636,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Projects",
 		summary: "Change the project's switches",
 		description:
-			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says.",
+			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says. `pr_plan_environments` is `\"all\"` or the names of the environments that get a candidate plan on a pull request; the other changed environments are skipped and named on the check. A name the project does not have is refused with 400 and code `unknown_environment`.",
 		permission: { action: "edit", resource: "project" },
 		body: updateProjectSettingsBody,
 		responses: [ok(cliProjectSwitchesResponse, "The switches as stored."), badRequest, notFound, serverError],

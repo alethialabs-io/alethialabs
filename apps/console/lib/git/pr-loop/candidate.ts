@@ -208,7 +208,16 @@ export function candidateForEnvironment(result: DesignFilePlanResult, environmen
  * environment the file creates has no id and is not listed; {@link newEnvironmentNames} names those.
  */
 export function changedEnvironmentIds(result: DesignFilePlanResult): string[] {
-	const out: string[] = [];
+	return changedEnvironments(result).map((e) => e.id);
+}
+
+/**
+ * The environments a design plan changes, as {@link changedEnvironmentIds} chooses them, each with the
+ * name the design file gives it. The name is repository data: it reaches a check or comment only
+ * through the allow-list renderers, which strip it to a safe name.
+ */
+export function changedEnvironments(result: DesignFilePlanResult): Array<{ id: string; name: string }> {
+	const out: Array<{ id: string; name: string }> = [];
 	for (const env of result.plan.environments ?? []) {
 		if (!env.id) continue;
 		const changed =
@@ -216,7 +225,7 @@ export function changedEnvironmentIds(result: DesignFilePlanResult): string[] {
 			(env.components ?? []).some((c) => c.action === "create" || c.action === "update") ||
 			(env.addons ?? []).some((a) => a.action === "create" || a.action === "update") ||
 			(env.problems ?? []).length > 0;
-		if (changed) out.push(env.id);
+		if (changed) out.push({ id: env.id, name: env.name });
 	}
 	return out;
 }

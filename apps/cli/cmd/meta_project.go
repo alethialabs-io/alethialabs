@@ -92,6 +92,7 @@ var metaProject = []cmdmeta.Meta{
 			{Cmd: "alethia project update boutique --manage-in git --repo acme/boutique", Note: "Manage the design from alethia.yaml on main: opens the pull request that adds it"},
 			{Cmd: "alethia project update boutique --cancel-switch", Note: "Cancel a switch to git that is still waiting"},
 			{Cmd: "alethia project update boutique --manage-in ui --yes", Note: "Manage the design in the console again (an organization owner)"},
+			{Cmd: "alethia project update boutique --pr-plan-environments staging,dev", Note: "Plan only staging and dev on a pull request; the rest plan after the merge"},
 		},
 	},
 	// Not idempotent: once a retried attempt has failed, the next run queues another. While one runs,

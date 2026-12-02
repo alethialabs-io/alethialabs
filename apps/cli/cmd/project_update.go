@@ -6,6 +6,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
@@ -17,7 +18,8 @@ import (
 )
 
 // projectUpdateLong is the help of `project update`.
-const projectUpdateLong = `Change a project's own switches: re-scan on push, and where its design lives.
+const projectUpdateLong = `Change a project's own switches: re-scan on push, where its design lives, and which
+environments are planned on a pull request.
 
 With re-scan on push on, a push to one of the project's source repositories scans that repository
 again. When the stack the scan finds has changed, Alethia opens a re-scan pull request against the
@@ -42,8 +44,14 @@ open and forgets the repository. --manage-in ui moves a git-managed project back
 It needs an organization owner and a confirmation (--yes from a script); the file stays in the
 repository and is no longer read.
 
-Pass one of --rescan-on-push, --manage-in or --cancel-switch. --dry-run checks the input and
-prints the request without sending it.`
+--pr-plan-environments limits which environments get a candidate plan on a pull request to the
+design file: a comma-separated list of environment names (from alethia project env list), or all.
+Every other environment the pull request changes is skipped there, and the "Alethia plan" check
+and the plan comment name it as skipped by this setting; it is planned after the merge. By default
+every changed environment is planned. A name the project does not have is refused.
+
+Pass one of --rescan-on-push, --manage-in, --cancel-switch or --pr-plan-environments. --dry-run
+checks the input and prints the request without sending it.`
 
 // rescanOnPushFlag is the flag `project update` takes, named once so the refusal and the replay
 // line cannot drift from the flag itself.
@@ -57,6 +65,10 @@ const (
 	pathFlag         = "--path"
 	cancelSwitchFlag = "--cancel-switch"
 )
+
+// prPlanEnvironmentsFlag is the flag of the pull-request plan setting (#8483), named once so the
+// refusals cannot drift from the flag itself.
+const prPlanEnvironmentsFlag = "--pr-plan-environments"
 
 // The values --manage-in takes.
 const (
@@ -75,7 +87,7 @@ var projectUpdateYes bool
 
 var projectUpdateCmd = &cobra.Command{
 	Use:   "update [name]",
-	Short: "Change a project's switches: re-scan on push, or where its design lives",
+	Short: "Change a project's switches: re-scan on push, where its design lives, or what plans on a pull request",
 	Long:  projectUpdateLong,
 	Args:  cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -173,28 +185,32 @@ const (
 	opManageGit
 	opManageUI
 	opCancelSwitch
+	opPlanEnvironments
 )
 
 // projectUpdateOpOf decides which change the flags ask for. At most one of --rescan-on-push,
-// --manage-in and --cancel-switch, because one run that both switched a project to git and turned a
-// switch off would leave the caller unsure which one failed. --repo, --branch and --path only mean
-// something with --manage-in git, so they are refused anywhere else rather than ignored.
-func projectUpdateOpOf(rescanChanged bool, manageIn string, cancel, targetFlags bool) (projectUpdateOp, error) {
+// --manage-in, --cancel-switch and --pr-plan-environments, because one run that both switched a
+// project to git and turned a switch off would leave the caller unsure which one failed. --repo,
+// --branch and --path only mean something with --manage-in git, so they are refused anywhere else
+// rather than ignored.
+func projectUpdateOpOf(rescanChanged bool, manageIn string, cancel, targetFlags, planEnvironments bool) (projectUpdateOp, error) {
 	chosen := 0
-	for _, on := range []bool{rescanChanged, manageIn != "", cancel} {
+	for _, on := range []bool{rescanChanged, manageIn != "", cancel, planEnvironments} {
 		if on {
 			chosen++
 		}
 	}
 	if chosen > 1 {
 		return 0, refusal(clierr.CodeInvalidUsage, "",
-			"pass one of %s, %s or %s in one run", rescanOnPushFlag, manageInFlag, cancelSwitchFlag)
+			"pass one of %s, %s, %s or %s in one run", rescanOnPushFlag, manageInFlag, cancelSwitchFlag, prPlanEnvironmentsFlag)
 	}
 	if targetFlags && manageIn != manageInGit {
 		return 0, refusal(clierr.CodeInvalidUsage, "",
 			"%s, %s and %s go with %s %s", repoFlag, branchFlag, pathFlag, manageInFlag, manageInGit)
 	}
 	switch {
+	case planEnvironments:
+		return opPlanEnvironments, nil
 	case cancel:
 		return opCancelSwitch, nil
 	case manageIn == manageInGit:
@@ -213,9 +229,17 @@ func runProjectUpdateCmd(cmd *cobra.Command, args []string) error {
 	manageIn, _ := cmd.Flags().GetString("manage-in")
 	cancel, _ := cmd.Flags().GetBool("cancel-switch")
 	targetFlags := cmd.Flags().Changed("repo") || cmd.Flags().Changed("branch") || cmd.Flags().Changed("path")
-	op, err := projectUpdateOpOf(cmd.Flags().Changed("rescan-on-push"), strings.TrimSpace(manageIn), cancel, targetFlags)
+	planChanged := cmd.Flags().Changed("pr-plan-environments")
+	op, err := projectUpdateOpOf(cmd.Flags().Changed("rescan-on-push"), strings.TrimSpace(manageIn), cancel, targetFlags, planChanged)
 	if err != nil {
 		return err
+	}
+	var planNames []string
+	if planChanged {
+		raw, _ := cmd.Flags().GetString("pr-plan-environments")
+		if planNames, err = parsePlanEnvironments(raw); err != nil {
+			return err
+		}
 	}
 	token, err := getAuthToken()
 	if err != nil {
@@ -263,6 +287,11 @@ func runProjectUpdateCmd(cmd *cobra.Command, args []string) error {
 		return nil
 	case opCancelSwitch:
 		if err := runProjectManagement(client, printerFor(cmd), project, api.ManagementChange{Action: "cancel_switch"}, dryRun); err != nil {
+			return fmt.Errorf("failed to update project: %w", err)
+		}
+		return nil
+	case opPlanEnvironments:
+		if err := runProjectPlanEnvironments(client, printerFor(cmd), project, planNames, dryRun); err != nil {
 			return fmt.Errorf("failed to update project: %w", err)
 		}
 		return nil
@@ -482,6 +511,73 @@ func runProjectUpdate(c apiClient, p *Printer, project string, on bool, dryRun b
 		})
 }
 
+// parsePlanEnvironments reads --pr-plan-environments: "all" is nil (every changed environment), and
+// anything else is a comma-separated list of environment names, trimmed, with a repeat counted once.
+// An empty value is refused naming the flag, because "plan nothing" is not a value the setting takes.
+func parsePlanEnvironments(raw string) ([]string, error) {
+	value := strings.TrimSpace(raw)
+	if strings.EqualFold(value, api.AllPlanEnvironments) {
+		return nil, nil
+	}
+	names := []string{}
+	for _, part := range strings.Split(value, ",") {
+		name := strings.TrimSpace(part)
+		if name == "" || slices.Contains(names, name) {
+			continue
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return nil, refusal(clierr.CodeInvalidFlag, "",
+			"%s takes environment names separated by commas (staging,dev), or %s; it was given no name",
+			prPlanEnvironmentsFlag, api.AllPlanEnvironments)
+	}
+	return names, nil
+}
+
+// planEnvironmentsText says, for a person, which environments a setting plans on a pull request.
+func planEnvironmentsText(names []string) string {
+	if names == nil {
+		return "every changed environment"
+	}
+	if len(names) == 0 {
+		return "no environment (each one it named was deleted)"
+	}
+	return strings.Join(names, ", ")
+}
+
+// projectPlanEnvironmentsRequest is what --pr-plan-environments sends, as the dry run reports it:
+// the names, or "all".
+type projectPlanEnvironmentsRequest struct {
+	Project            string `json:"project"`
+	PrPlanEnvironments any    `json:"pr_plan_environments"`
+}
+
+// runProjectPlanEnvironments sets which environments are planned on a pull request (nil: all of the
+// changed ones) and reports the setting as stored. On a dry run nothing is sent.
+func runProjectPlanEnvironments(c apiClient, p *Printer, project string, names []string, dryRun bool) error {
+	if dryRun {
+		var value any = api.AllPlanEnvironments
+		if names != nil {
+			value = names
+		}
+		return p.Result(MutationResult{
+			ID: project, Kind: "project", Action: ResultUpdated, DryRun: true,
+			Object: map[string]projectPlanEnvironmentsRequest{"request": {Project: project, PrPlanEnvironments: value}},
+		}, func(w io.Writer) {
+			fmt.Fprintln(w, ui.MutedStyle.Render(fmt.Sprintf("Would plan %s on pull requests of %s. Nothing was sent.", planEnvironmentsText(names), project)))
+		})
+	}
+	settings, err := c.UpdatePrPlanEnvironments(project, names)
+	if err != nil {
+		return err
+	}
+	return p.Result(MutationResult{ID: settings.ProjectID, Kind: "project", Action: ResultUpdated, Object: settings},
+		func(w io.Writer) {
+			fmt.Fprintln(w, ui.FormatSuccess(fmt.Sprintf("Pull requests of %s plan %s", project, planEnvironmentsText(settings.PrPlanEnvironments))))
+		})
+}
+
 func init() {
 	addDryRunFlag(projectUpdateCmd)
 	projectUpdateCmd.Flags().String("project", "", "Project to change, by name or id (the same as the argument; asked for on a terminal when omitted)")
@@ -490,6 +586,7 @@ func init() {
 	projectUpdateCmd.Flags().String("repo", "", "With --manage-in git: the repository, owner/name (asked for on a terminal when omitted)")
 	projectUpdateCmd.Flags().String("branch", "", "With --manage-in git: the branch the design file lives on (default main)")
 	projectUpdateCmd.Flags().String("path", "", "With --manage-in git: the design file's path in the repository (default alethia.yaml)")
+	projectUpdateCmd.Flags().String("pr-plan-environments", "", "Environments planned on a pull request: comma-separated names, or all (the default: every changed environment)")
 	projectUpdateCmd.Flags().Bool("cancel-switch", false, "Cancel a switch to git that is still waiting: close its pull request and forget the repository")
 	addYesFlag(projectUpdateCmd, &projectUpdateYes)
 	projectCmd.AddCommand(projectUpdateCmd)
