@@ -22,8 +22,10 @@
 # runs read EUR 4, not 2). Each ledger line now carries the hook input's `tool_use_id`, and a
 # charge whose tool_use_id is already in the ledger is NOT appended again (the check runs under
 # the ledger lock, before the budget check, so the second copy neither double-charges nor refuses
-# a call the first copy already admitted). The id is the only dedupe key, deliberately: it is
-# unique per tool call, so two GENUINE calls of the same command — parallel calls in one message,
+# a call the first copy already admitted). That relies on the mkdir lock serialising the two copies,
+# which it does on macOS; where it does not (measured on a Linux CI runner), both copies append
+# and both fail the read-back — refused and over-charged, never under-charged. The id is the only
+# dedupe key, deliberately: it is unique per tool call, so two GENUINE calls of the same command — parallel calls in one message,
 # a retry after a declined prompt — have different ids and are each charged. A payload with no
 # usable id (an older client, Codex, a malformed value) is NOT deduplicated, so the failure mode of
 # this rule is a double charge, never a missing one. A command+session+time-window key was
@@ -1396,42 +1398,19 @@ pnpm env:box"
 		printf '%s' "$payload" | env PATH="$tmp/stub:$PATH" HOME="$home" HCLOUD_CONTEXT= HCLOUD_TOKEN= CLAUDE_PROJECT_DIR="$HOOK_ROOT" ALETHIA_APP_DIR= \
 			bash "$self" >/dev/null 2>>"$tmp/stderr"
 	}
-	# The ledger lock is `mkdir`, which is exclusive on macOS — where the hooks run — but was
-	# MEASURED not to be on the CI runner (Linux 7.0 aws kernel, 2026-12-03: two racing mkdirs of
-	# one path both succeeded in 99 of 100 tries). Where it is not, two parallel copies both enter
-	# the lock, both append and both fail the read-back: refused, never under-charged, but not a
-	# test of the dedupe. So probe the host first; run the copies in parallel where the lock holds,
-	# one after the other where it cannot, and say which.
-	local k dd par=1
-	dd="$(mktemp -d)"
-	for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-		(mkdir "$dd/L" 2>/dev/null && echo ok) &
-		(mkdir "$dd/L" 2>/dev/null && echo ok) &
-		wait
-		rmdir "$dd/L" 2>/dev/null
-	done >"$dd/out"
-	[ "$(grep -c ok "$dd/out")" = 20 ] || par=""
-	rm -rf "$dd"
-	[ -n "$par" ] || echo "  (this host's mkdir is not exclusive, so the ledger lock cannot serialise here: the two-copy cases run the copies one after the other)"
-	# both <tool_use_id> <command> — BOTH copies, as Claude Code runs both registered hooks
+	# both <tool_use_id> <command> — BOTH registered copies on one payload, one AFTER the other.
+	# Sequential on purpose: these cases test the dedupe, not the lock. Claude Code runs the two
+	# copies in parallel and the mkdir lock serialises them on macOS, but that lock was measured NOT
+	# to be exclusive on the CI runner (2026-12-03), and a probe for it is itself a race — so a
+	# parallel run here would test the host, not this file. Where the lock does not hold, two
+	# parallel copies both append and both fail the read-back: refused, never under-charged.
 	both() {
-		local p1 p2 r1 r2
+		local r1 r2
 		: >"$tmp/stderr"
-		if [ -n "$par" ]; then
-			tu "$1" "$2" &
-			p1=$!
-			tu "$1" "$2" &
-			p2=$!
-			wait "$p1"
-			r1=$?
-			wait "$p2"
-			r2=$?
-		else
-			tu "$1" "$2"
-			r1=$?
-			tu "$1" "$2"
-			r2=$?
-		fi
+		tu "$1" "$2"
+		r1=$?
+		tu "$1" "$2"
+		r2=$?
 		RC="$r1$r2"
 	}
 	lines_in_ledger() { [ -f "$ledger" ] && grep -c . "$ledger" || echo 0; }
