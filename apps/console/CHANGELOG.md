@@ -1,5 +1,12 @@
 # console
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [5fa363d]
+  - @repo/support@0.2.0
+
 ## 0.2.11
 
 ### Patch Changes
