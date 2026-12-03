@@ -75,6 +75,51 @@ export interface SendEmailArgs {
 	/** Files to attach. When present the email is sent as raw MIME (multipart)
 	 * instead of the simple HTML path — used for invoice/receipt PDFs. */
 	attachments?: EmailAttachment[];
+	/** Where replies go, when it is not `from` (e.g. support@ for a case reply). */
+	replyTo?: string;
+	/** Extra headers, e.g. `In-Reply-To` / `References` for a threaded support reply. SES refuses
+	 * the headers it sets itself (Message-ID, From, To, Cc, Subject, Reply-To, Date, …) — see
+	 * {@link SES_RESERVED_HEADERS}; such a name throws here rather than at the provider. */
+	headers?: Record<string, string>;
+}
+
+/** Headers SES v2 sets itself and refuses as custom headers on Simple content. */
+export const SES_RESERVED_HEADERS: ReadonlySet<string> = new Set([
+	"bcc",
+	"cc",
+	"content-disposition",
+	"content-type",
+	"date",
+	"from",
+	"message-id",
+	"mime-version",
+	"reply-to",
+	"return-path",
+	"subject",
+	"to",
+]);
+
+/** A header name: printable ASCII without a colon (RFC 5322 §2.2). */
+const HEADER_NAME = /^[!-9;-~]{1,126}$/;
+
+/**
+ * The extra headers as ordered pairs, refusing a reserved or malformed name and a value that could
+ * fold a second header in (CR/LF). One rule for every transport, so a header that works over SMTP
+ * in development cannot be refused by SES in production.
+ */
+export function checkedHeaders(
+	headers: Record<string, string> | undefined,
+): { name: string; value: string }[] {
+	if (!headers) return [];
+	return Object.entries(headers).map(([name, value]) => {
+		if (!HEADER_NAME.test(name) || SES_RESERVED_HEADERS.has(name.toLowerCase())) {
+			throw new Error(`[email] header "${name}" cannot be set by the caller`);
+		}
+		if (/[\r\n]/.test(value) || value.length > 995) {
+			throw new Error(`[email] header "${name}" has an invalid value`);
+		}
+		return { name, value };
+	});
 }
 
 /** The rendered, provider-agnostic message a transport sends. */
@@ -84,6 +129,8 @@ interface RenderedMessage {
 	cc?: string[];
 	subject: string;
 	html: string;
+	replyTo?: string;
+	headers: { name: string; value: string }[];
 }
 
 /**
@@ -98,12 +145,18 @@ async function buildRawMime(args: {
 	cc?: string[];
 	subject: string;
 	html: string;
+	replyTo?: string;
+	headers: { name: string; value: string }[];
 	attachments: EmailAttachment[];
 }): Promise<Uint8Array> {
 	const mail = new MailComposer({
 		from: args.from,
 		to: args.to,
 		...(args.cc?.length ? { cc: args.cc } : {}),
+		...(args.replyTo ? { replyTo: args.replyTo } : {}),
+		...(args.headers.length
+			? { headers: args.headers.map((h) => ({ key: h.name, value: h.value })) }
+			: {}),
 		subject: args.subject,
 		html: args.html,
 		attachments: args.attachments.map((a) => ({
@@ -132,6 +185,10 @@ async function sendViaSmtp(
 		from: msg.from,
 		to: msg.to,
 		...(msg.cc?.length ? { cc: msg.cc } : {}),
+		...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
+		...(msg.headers.length
+			? { headers: msg.headers.map((h) => ({ key: h.name, value: h.value })) }
+			: {}),
 		subject: msg.subject,
 		html: msg.html,
 		...(attachments?.length
@@ -153,7 +210,8 @@ async function sendViaSes(
 	configurationSetName: string | undefined,
 	attachments: EmailAttachment[] | undefined,
 ): Promise<void> {
-	const { from, to, cc, subject, html } = msg;
+	const { from, to, cc, subject, html, replyTo, headers } = msg;
+	const replyToAddresses = replyTo ? { ReplyToAddresses: [replyTo] } : {};
 	// With attachments we must send raw MIME (SES Simple content can't carry
 	// files); without, the simpler Simple path keeps existing sends unchanged.
 	const command =
@@ -167,6 +225,7 @@ async function sendViaSes(
 					...(configurationSetName
 						? { ConfigurationSetName: configurationSetName }
 						: {}),
+					...replyToAddresses,
 					Content: {
 						Raw: {
 							Data: await buildRawMime({
@@ -175,6 +234,8 @@ async function sendViaSes(
 								cc,
 								subject,
 								html,
+								replyTo,
+								headers,
 								attachments,
 							}),
 						},
@@ -189,10 +250,14 @@ async function sendViaSes(
 					...(configurationSetName
 						? { ConfigurationSetName: configurationSetName }
 						: {}),
+					...replyToAddresses,
 					Content: {
 						Simple: {
 							Subject: { Data: subject, Charset: "UTF-8" },
 							Body: { Html: { Data: html, Charset: "UTF-8" } },
+							...(headers.length
+								? { Headers: headers.map((h) => ({ Name: h.name, Value: h.value })) }
+								: {}),
 						},
 					},
 				});
@@ -273,8 +338,11 @@ export async function sendEmail({
 	configurationSetName,
 	devLog,
 	attachments,
+	replyTo,
+	headers,
 }: SendEmailArgs): Promise<void> {
 	const config = getEmailConfig();
+	const extraHeaders = checkedHeaders(headers);
 
 	if (!config.provider) {
 		console.warn(
@@ -287,7 +355,7 @@ export async function sendEmail({
 	}
 
 	const html = await render(react);
-	const msg: RenderedMessage = { from, to, cc, subject, html };
+	const msg: RenderedMessage = { from, to, cc, subject, html, replyTo, headers: extraHeaders };
 
 	try {
 		switch (config.provider) {
