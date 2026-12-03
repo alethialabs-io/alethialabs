@@ -871,8 +871,8 @@ jobs:
       # the package script directly — turbo's `build.dependsOn` never fires — so a turbo cache step
       # here would restore nothing the build reads (ci.yml carries that inert step; this file does
       # not repeat it).
-      - name: Cache Next's incremental compiler output
-        uses: actions/cache@v6
+      - name: Cache Next's incremental compiler output (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: apps/console/.next/cache
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
