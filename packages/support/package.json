@@ -1,6 +1,6 @@
 {
   "name": "@repo/support",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "The Alethia support-case model: schema, enums, statuses, validation, attachment storage and case emails.",
   "private": true,
   "exports": {
