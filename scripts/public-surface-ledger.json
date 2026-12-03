@@ -102,22 +102,7 @@
 		"packages/nra/tsconfig.json",
 		"packages/nra/vitest.config.ts"
 	],
-	"company-estate-infra": [
-		".github/workflows/infra-sandbox.yml",
-		"infra/sandbox/.gitignore",
-		"infra/sandbox/README.md",
-		"infra/sandbox/checks.tf",
-		"infra/sandbox/checks.tftest.hcl",
-		"infra/sandbox/network.tf",
-		"infra/sandbox/outputs.tf",
-		"infra/sandbox/provider.tf",
-		"infra/sandbox/server.tf",
-		"infra/sandbox/templates/cloud-init.yaml.tftpl",
-		"infra/sandbox/terraform.tfvars.example",
-		"infra/sandbox/tunnel.tf",
-		"infra/sandbox/variables.tf",
-		"infra/sandbox/versions.tf"
-	],
+	"company-estate-infra": [],
 	"hosted-prod-deploy": [
 		".github/workflows/deploy-console.yml",
 		"deploy/analytics/README.md",
@@ -147,8 +132,6 @@
 		"infra/cp-hetzner/backend.hcl.example",
 		"infra/cp-hetzner/backend.tf",
 		"infra/cp-hetzner/checks.tf",
-		"infra/cp-hetzner/dns-imports.tf",
-		"infra/cp-hetzner/mail-imports.tf",
 		"infra/cp-hetzner/mail.tf",
 		"infra/cp-hetzner/main.tf",
 		"infra/cp-hetzner/outputs.tf",

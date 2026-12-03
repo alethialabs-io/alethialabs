@@ -48,8 +48,8 @@ describe("readReleaseEmails", () => {
 		expect(await readReleaseEmails()).toEqual({ available: false });
 	});
 
-	it("reads OFF for an address SES does not know", async () => {
-		expect(await readReleaseEmails()).toEqual({ available: true, subscribed: false });
+	it("reads ON for an address SES does not know: account holders are subscribed by default", async () => {
+		expect(await readReleaseEmails()).toEqual({ available: true, subscribed: true });
 	});
 
 	it("reads ON for the session's address opted in to releases", async () => {

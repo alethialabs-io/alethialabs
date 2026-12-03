@@ -28,8 +28,8 @@
 #
 # ── THE PRICE TABLE (cents; each line says where the number comes from) ─────────────────────────
 #   C-BOX        100   `pnpm env:box` — PER BRING-UP, not per hour. A cpx42 sandbox at EUR 0.1114/h
-#                      (infra/sandbox, CLAUDE.md §3); the env:timer LaunchAgent reaps it after 90 idle
-#                      minutes, so one bring-up is a working session and EUR 1 buys ~9 box-hours. A
+#                      (the private harness's infra/sandbox, CLAUDE.md §3); the env:timer LaunchAgent
+#                      reaps it after 90 idle minutes, so one bring-up is a working session and EUR 1 buys ~9 box-hours. A
 #                      box kept busy longer is under-charged and a no-op `env:box` on a live box is
 #                      charged anyway; both are accepted for an estimate. Any spelling that runs
 #                      the script counts: /abs/path/pnpm, npx pnpm, corepack pnpm. REFUSED outright
@@ -355,8 +355,10 @@ nonflag_words() { # NF: words after TOK[0] that are neither flags nor a known fl
 # ── rules ──────────────────────────────────────────────────────────────────────────────────────
 # Anchored at the start of the segment: the program that RUNS must be pnpm/npm/yarn or the script
 # itself — `git commit -m "… pnpm env:box …"` is text, and charging it would be a false spend.
-ENVBOX_RE='^(pnpm|yarn|npm)[[:space:]]([^;&|]*[[:space:]])?env:box([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/env\.sh[[:space:]]+box([[:space:]]|$)'
-TIMER_OFF_RE='^(pnpm|yarn|npm)[[:space:]]([^;&|]*[[:space:]])?env:timer[[:space:]]+off([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/env\.sh[[:space:]]+timer[[:space:]]+off([[:space:]]|$)'
+# The third spelling is the public shim (`bash scripts/harness.sh env:box`), which `pnpm env:*` runs
+# now that the in-tree env.sh is gone and which execs the private harness's scripts/env.sh (#8567).
+ENVBOX_RE='^(pnpm|yarn|npm)[[:space:]]([^;&|]*[[:space:]])?env:box([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/env\.sh[[:space:]]+box([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/harness\.sh[[:space:]]+env:box([[:space:]]|$)'
+TIMER_OFF_RE='^(pnpm|yarn|npm)[[:space:]]([^;&|]*[[:space:]])?env:timer[[:space:]]+off([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/env\.sh[[:space:]]+timer[[:space:]]+off([[:space:]]|$)|^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/harness\.sh[[:space:]]+env:timer[[:space:]]+off([[:space:]]|$)'
 LOCAL_E2E_RE='^((ba)?sh[[:space:]]+)?[^[:space:]]*scripts/e2e/(provisioning|keyless-db|registry|secrets)-e2e\.sh'
 # A program that EDITS or REMOVES a file, for the plist/ledger/threshold rules.
 MUTATORS=" rm mv cp sed perl tee truncate unlink shred plutil defaults chmod chflags ln install dd ed ex vi vim nano : "
@@ -399,13 +401,13 @@ rule_reap_settings() {
 	local raw="$1" prog="${TOK[0]##*/}"
 	case "$SEG_ENV$EXPORTS" in *ALETHIA_REAP_AFTER_MIN=*)
 		refuse R-REAP "the command sets ALETHIA_REAP_AFTER_MIN, the idle threshold the reaper uses." \
-			"Changing when the box is reaped changes what it costs; that is a reviewed change to scripts/env.sh, not a command."
+			"Changing when the box is reaped changes what it costs; that is a reviewed change to the harness's scripts/env.sh, not a command."
 		;;
 	esac
 	case "$raw" in *ALETHIA_REAP_AFTER_MIN*)
 		case "$MUTATORS" in *" $prog "*)
 			refuse R-REAP "\`$prog\` edits ALETHIA_REAP_AFTER_MIN, the idle threshold the reaper uses." \
-				"Changing when the box is reaped changes what it costs; that is a reviewed change to scripts/env.sh, not a command."
+				"Changing when the box is reaped changes what it costs; that is a reviewed change to the harness's scripts/env.sh, not a command."
 			;;
 		esac
 		;;
@@ -1070,6 +1072,11 @@ STUB
 	c 100 'npx pnpm env:box'
 	c 100 'corepack pnpm env:box'
 	c 100 'bash /Users/x/work/app/scripts/env.sh box'
+	# …and from where it lives since #8567: the harness copy, directly or through the public shim
+	c 100 'bash ../harness/scripts/env.sh box'
+	c 100 'bash scripts/harness.sh env:box'
+	c 100 'bash scripts/harness.sh env:box --fresh'
+	c 0 'bash scripts/harness.sh env:status'
 	# boolean inputs are case-insensitive
 	c 1550 'gh workflow run e2e-nightly.yml -f full_bar=TRUE'
 	# gh's global flags before the subcommand (B1)
@@ -1140,6 +1147,8 @@ STUB
 	t block 'hcloud --context alethia-e2e server create --name x' HCLOUD_TOKEN=abc
 	t block 'pnpm env:timer off'
 	t block 'bash scripts/env.sh timer off'
+	t block 'bash ../harness/scripts/env.sh timer off'
+	t block 'bash scripts/harness.sh env:timer off'
 	t block 'ALETHIA_REAP_AFTER_MIN=100000 pnpm env:timer'
 	t block 'export ALETHIA_REAP_AFTER_MIN=9999'
 	t block "sed -i '' 's/ALETHIA_REAP_AFTER_MIN:-90/ALETHIA_REAP_AFTER_MIN:-900/' scripts/env.sh"

@@ -40,7 +40,7 @@ x-dev-env: &dev-env
   # Cap the V8 heap. Lives on the ENV anchor, not the app anchor, because services
   # merge this map with `<<: *dev-env` — a service's own `environment:` block would
   # shadow a key set on the app anchor instead of merging with it. Matches the per-env
-  # cap the sandbox box applies in scripts/box/env-mode.sh.
+  # cap the sandbox box applies in the private harness's scripts/box/env-mode.sh.
   NODE_OPTIONS: "--max-old-space-size=3072"
   # Datastores via container DNS.
   ALETHIA_DATABASE_URL: "postgres://${ALETHIA_DB_USER:-alethia}:${ALETHIA_DB_PASSWORD:?ALETHIA_DB_PASSWORD is not set in .env. Every instance secret is generated per install (scripts/dev-env.sh); see deploy/selfhost/secrets.manifest}@postgres:5432/${ALETHIA_DB_NAME:-alethia}"

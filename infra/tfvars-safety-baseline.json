@@ -79,12 +79,6 @@
 			"stack": "infra/gcp-e2e/bootstrap",
 			"variable": "state_bucket_name",
 			"reason": "\"\" derives the bucket name as alethia-tofu-state-<project_id> (main.tf:27). Benign, and the derivation is the intended path — but it does mean the bucket a bare apply targets is a function of another variable, so a mis-set project_id silently retargets state rather than failing."
-		},
-		{
-			"stack": "infra/sandbox",
-			"variable": "ssh_allowed_cidrs",
-			"kind": "permissive-default",
-			"reason": "[\"0.0.0.0/0\", \"::/0\"] is the source_ips of the port-22 rule on the sandbox box (network.tf:16). The maintainer applies this stack by hand and narrows the value in an untracked terraform.tfvars, which this check cannot see and must not assume (terraform.tfvars.example:23 shows the shape, `ssh_allowed_cidrs = [\"203.0.113.4/32\"]`). Recorded reason, quoted from variables.tf:47-49: \"Unlike cp-hetzner (which must accept dynamic GitHub-runner egress), this box is only ever reached from one laptop, so it CAN be locked down. Default is open to keep a first apply from locking you out; narrow it in terraform.tfvars.\" #3292 point 3 says keep as is — the lock-yourself-out reasoning holds for a first apply, and the value is narrowed in practice."
 		}
 	]
 }

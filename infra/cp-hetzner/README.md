@@ -41,21 +41,20 @@ Removing either is a **deliberate two-step**, never one PR:
 
 ## Expected plan
 
-The `get` adoption, the `admin` record and delete protection are applied: on 2026-12-02 a read-only
-plan showed the server, volume, firewall, the apex, `www`, `admin` and `get` records and the tunnel
-config in state with no diff. The mail records are not applied yet. On 2026-12-03 a read-only plan
-read **6 to import, 6 to change, 0 to add, 0 to destroy**: the four Workspace records and the two
-`bounce` MAIL FROM records below. Each is imported and then updated in place, but only to write back
-the `content` the importer leaves out of state (same value) and `allow_overwrite = false`. Name,
-type, zone, TTL, priority, record comment and record id do not change. Nothing else in the stack
-appears in the plan. After the first apply, these imports are inert and the plan reads no changes.
+**No changes.** Everything this stack declares is in state. The `get` record (#7151), the `admin`
+record and delete protection were applied by 2026-12-02. The four Workspace records and the two
+`bounce` MAIL FROM records were imported by the `main` apply of 2026-12-03 (run 47118922531: 6
+imported, 6 changed in place to write back `content` and `allow_overwrite`, 0 destroyed). A
+read-only plan against that state the same day read *No changes*. The import blocks that adopted
+these records (`dns-imports.tf`, `mail-imports.tf`) and the `removed` blocks for the old Email
+Routing objects had then done their job, and were deleted (#7151, #4374).
 
 Nothing in this stack should show **destroy** or **replace**; if it does, stop and read why.
 
 ## Company mail — Google Workspace (#7261)
 
 Mail for the `alethialabs.io` apex is Google Workspace, since 2026-11-22. `mail.tf` declares the
-four apex records Workspace needs, and `mail-imports.tf` adopts the live ones:
+four apex records Workspace needs. They were created by hand and then imported:
 
 | Record | Value | Adopted by |
 |---|---|---|
@@ -75,7 +74,7 @@ nothing from the apex MX or SPF. Do not add an SES or Cloudflare `include:` to t
 
 SES sends with the envelope sender on `bounce.alethialabs.io`, so SPF aligns with the apex as well as
 DKIM. The MAIL FROM attribute on the SES identity is in the ops repo (#7248). Its two DNS records are
-here: `mail.tf` declares them and `mail-imports.tf` adopts the ones published by hand on 2026-11-30.
+here: `mail.tf` declares them. They were published by hand on 2026-11-30 and then imported.
 
 | Record | Value | Adopted by |
 |---|---|---|
@@ -104,8 +103,12 @@ MX was added after that.
 inputs and the workflow lines that loaded them. A stale `MANAGE_EMAIL_ROUTING` key in the secret
 does nothing: the workflow no longer reads it, and tofu ignores an undeclared `TF_VAR_`. Nothing in
 this stack declares `cloudflare_email_routing_settings`, whose create is the call that enables
-routing. `removed { lifecycle { destroy = false } }` blocks in `mail.tf` make OpenTofu forget any
-routing object that a local apply might once have adopted, so no apply calls Cloudflare for it.
+routing. No routing object was ever in this stack's state.
+
+**Disabled is not empty.** On 2026-12-03 (#4374) the zone's routing read `enabled: false`, status
+`unconfigured`, but the account still held the old routing rules (one per address), an enabled
+drop catch-all and the destination addresses. They do nothing while routing is off. Re-enabling
+routing for the zone, for any reason, would re-arm them, so delete them in the dashboard first.
 
 Check that only Google is on the apex:
 
@@ -115,7 +118,8 @@ dig +short MX alethialabs.io     # expect exactly: 1 smtp.google.com.
 
 ### Looking up a record id
 
-Use this to re-read an id that `mail-imports.tf` cannot find. The token needs DNS read on the zone:
+Use this to find the id of a live record that has to be adopted by an `import` block. The token
+needs DNS read on the zone:
 
 ```sh
 curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \

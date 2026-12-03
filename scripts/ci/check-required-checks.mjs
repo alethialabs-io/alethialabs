@@ -25,6 +25,10 @@
 // The eighth holds the maintainer's `require_extra_approval_for_unattributed_changes = false`: in the
 // tree, that infra/github re-asserts it after every ruleset write; under `--live`, that it is false.
 //
+// The NINTH (#8572), last before the self-test, is in-tree only: every workflow that triggers on
+// `pull_request_target` is allowed by an Actions event policy declared in infra/github/main.tf, since
+// GitHub now blocks that event on public repos without one and a blocked run says nothing.
+//
 // Measured 2026-08-28: the live `protect-dev` ruleset was last updated 2026-07-29 and carries 9
 // contexts; the HCL names 11 for dev. So the repository had been carrying written-down requirements
 // that nothing enforced, for a month. That is the SECOND occurrence — .mergify.yml's own header
@@ -856,7 +860,7 @@ export function neverSatisfied({ contexts, observed }) {
  *
  * Jobs pages are cached by run id: several contexts deepen through the same workflow's runs.
  */
-export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }) {
+export function deepenNeverGreen({ repo, neverGreen, jobs, depth, maxPages = DEEPEN_MAX_PAGES, run, seenOut }) {
 	const cleared = [];
 	const jobsOfRun = new Map();
 	for (const n of neverGreen) {
@@ -865,16 +869,30 @@ export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }
 		for (const wf of wfs) {
 			if (green) break;
 			try {
-				const runs = JSON.parse(run(["api", `repos/${repo}/actions/workflows/${wf}/runs?per_page=${depth}`]));
-				for (const r of runs?.workflow_runs ?? []) {
-					if (!jobsOfRun.has(r.id)) jobsOfRun.set(r.id, JSON.parse(run(["api", `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`]))?.jobs ?? []);
-					// Record every conclusion seen for the context, not only success: an `unseen` context the
-					// deeper look finds FAILING exists and belongs in neverGreen, not "NO job by this name".
-					if (seenOut) for (const j of jobsOfRun.get(r.id)) if (j.name === n.context && j.conclusion) (seenOut.get(n.context) ?? seenOut.set(n.context, new Set()).get(n.context)).add(j.conclusion);
-					if (jobsOfRun.get(r.id).some((j) => j.name === n.context && j.conclusion === "success")) {
-						green = true;
-						break;
+				// `depth` counts runs that DID something, not runs listed (#8469). A run whose conclusion
+				// is `skipped` skipped every job in it, so it cannot hold the context under any name — and
+				// release-gate skips on every unlabelled dev PR event. On 2026-12-02 at 03:07 UTC the newest
+				// 100 release-gate runs were ALL `skipped` (the last promotion was 16 hours back), so a
+				// 100-run window read all seven legs as "NO job by this name" while every promotion that
+				// day had carried all seven green. Skipped runs are passed over without a jobs fetch, and
+				// the walk pages back until it has read `depth` decided runs or `maxPages` pages.
+				let decided = 0;
+				for (let page = 1; page <= maxPages && decided < depth && !green; page++) {
+					const runs = JSON.parse(run(["api", `repos/${repo}/actions/workflows/${wf}/runs?per_page=${DEEPEN_PAGE_SIZE}&page=${page}`]))?.workflow_runs ?? [];
+					for (const r of runs) {
+						if (r.conclusion === "skipped") continue;
+						if (decided >= depth) break;
+						decided++;
+						if (!jobsOfRun.has(r.id)) jobsOfRun.set(r.id, JSON.parse(run(["api", `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`]))?.jobs ?? []);
+						// Record every conclusion seen for the context, not only success: an `unseen` context the
+						// deeper look finds FAILING exists and belongs in neverGreen, not "NO job by this name".
+						if (seenOut) for (const j of jobsOfRun.get(r.id)) if (j.name === n.context && j.conclusion) (seenOut.get(n.context) ?? seenOut.set(n.context, new Set()).get(n.context)).add(j.conclusion);
+						if (jobsOfRun.get(r.id).some((j) => j.name === n.context && j.conclusion === "success")) {
+							green = true;
+							break;
+						}
 					}
+					if (runs.length < DEEPEN_PAGE_SIZE) break; // the workflow's history ends here
 				}
 			} catch {
 				// A deepening that cannot read leaves the flag STANDING. Failing to clear an alarm is
@@ -885,6 +903,15 @@ export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }
 	}
 	return cleared;
 }
+
+/** One page of `actions/workflows/<id>/runs` — the API's ceiling. */
+const DEEPEN_PAGE_SIZE = 100;
+/**
+ * How far back the deeper look pages: 500 listed runs. Skipped runs cost one page read per hundred
+ * and no jobs fetch, so this bounds the API calls at five list pages plus `depth` jobs pages per
+ * workflow. Past it the flag stands — over-reporting is the deliberate direction (see readObservedJobs).
+ */
+const DEEPEN_MAX_PAGES = 5;
 
 /**
  * `execFileSync`'s default maxBuffer is 1 MiB, and a 100-run page of `actions/workflows/<id>/runs`
@@ -1692,6 +1719,155 @@ export function reportUnattributed(rulesets) {
 	return { lines, drift, blind };
 }
 
+// ── THE NINTH QUESTION: every `pull_request_target` workflow is allowed by a declared policy (#8572) ─
+//
+// Since 2026-12-02 GitHub blocks `pull_request_target` on public repos unless an Actions event policy
+// allows it. A blocked run is a `startup_failure`: no job, no log, nothing in the workflow that says
+// why. cla.yml's required `contribution-legal` ran that way for thirteen hours and nothing merged. So
+// a NEW `pull_request_target` workflow, or a renamed one, would silently never start — the class this
+// question exists for. The policies are declared in infra/github/main.tf
+// (`local.actions_event_policies`, applied by a `terraform_data` because the provider has no
+// resource for them). In-tree only:
+//
+//   · every workflow that triggers on `pull_request_target` is named, by exact path, in the
+//     `workflows` of a declared policy whose `events` include `pull_request_target`;
+//   · every event a covered workflow triggers on is in the `events` of EVERY policy that includes
+//     it — an event rule allows only the events it lists, for the workflows it targets, so adding a
+//     `workflow_dispatch:` to cla.yml would make that trigger the one that never starts;
+//   · every path a policy names exists (a stale entry is how a rename hides), and names are unique.
+//
+// THE BOUND, stated. This compares the workflows with the DECLARATION, not with GitHub. There is no
+// `--live` half: reading `/actions/policies` needs Administration read, which the GITHUB_TOKEN that
+// workflow-health.yml's drift job runs under cannot be granted. A policy edited by hand is the
+// apply's to re-assert (infra/github/README.md). And it reads `on:` the way the seventh question
+// does — inline or a block with event keys at two spaces; a `pull_request_target:` key it finds
+// anywhere else in the file but cannot place in `on:` THROWS, so an unread shape is never a pass.
+
+/**
+ * The top-level event names a workflow triggers on.
+ *
+ * @param {string} text the workflow file
+ * @param {string} file its path, for messages
+ * @returns {string[]}
+ */
+export function parseWorkflowEvents(text, file) {
+	const lines = text.split("\n");
+	const at = lines.findIndex((l) => /^(on|"on"|'on'):/.test(l));
+	if (at < 0) throw new Error(`${file}: no top-level \`on:\` key. A workflow with no trigger is not a shape this check has seen; the parse is wrong.`);
+	const inline = lines[at].replace(/^[^:]+:/, "").replace(/\s+#.*$/, "").trim();
+	let events;
+	if (inline !== "") {
+		events = inline.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim().replace(/^(['"])(.*)\1$/, "$2")).filter(Boolean);
+	} else {
+		events = [];
+		for (let i = at + 1; i < lines.length; i++) {
+			if (/^\S/.test(lines[i])) break;
+			const m = /^ {2}([A-Za-z_]+):/.exec(lines[i]);
+			if (m) events.push(m[1]);
+		}
+	}
+	if (events.length === 0) throw new Error(`${file}: \`on:\` parsed to ZERO events. A workflow always has one; the parse is wrong.`);
+	const mentions = /^[^#\n]*\bpull_request_target\s*:/m.test(text);
+	if (mentions && !events.includes("pull_request_target")) {
+		throw new Error(`${file}: a \`pull_request_target:\` key appears in the file but not as an event of \`on:\` as this check reads it. An unread trigger is not an allowed one; teach parseWorkflowEvents the shape.`);
+	}
+	return events;
+}
+
+/**
+ * The `local.actions_event_policies` map in infra/github/main.tf.
+ *
+ * Reads only the map's own shape (see the comment above it in main.tf) and THROWS on anything else:
+ * a declaration this parser cannot read must not render as "no workflow is covered" or, worse, as
+ * "every workflow is".
+ *
+ * @param {string} mainText
+ * @returns {{key: string, id: number | null, name: string, workflows: string[], events: string[]}[]}
+ */
+export function parseActionsEventPolicies(mainText) {
+	const src = stripHclComments(mainText);
+	const start = src.search(/\bactions_event_policies\s*=\s*\{/);
+	if (start < 0) throw new Error(`${MAIN}: no \`actions_event_policies = {\` map in a \`locals\` block. The pull_request_target policies are declared there (#8572); without it no workflow can be shown to be allowed.`);
+	let depth = 0;
+	let end = -1;
+	for (let i = src.indexOf("{", start); i < src.length; i++) {
+		if (src[i] === "{") depth++;
+		else if (src[i] === "}" && --depth === 0) {
+			end = i;
+			break;
+		}
+	}
+	if (end < 0) throw new Error(`${MAIN}: \`actions_event_policies\` never closes.`);
+	const body = src.slice(src.indexOf("{", start) + 1, end);
+	const list = (s, field, key) => {
+		const m = new RegExp(`\\b${field}\\s*=\\s*\\[([^\\]]*)\\]`).exec(s);
+		if (!m) throw new Error(`${MAIN}: policy \`${key}\` has no \`${field} = [ … ]\` list this check can read.`);
+		const items = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+		if (items.length === 0) throw new Error(`${MAIN}: policy \`${key}\`'s \`${field}\` is empty. An empty list targets EVERY workflow (GitHub's rule), which is not what this map is for.`);
+		return items;
+	};
+	const out = [];
+	const re = /\b([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*\{([^{}]*)\}/g;
+	for (let m = re.exec(body); m; m = re.exec(body)) {
+		const [, key, entry] = m;
+		const name = /\bname\s*=\s*"([^"]+)"/.exec(entry);
+		const id = /\bid\s*=\s*(\d+|null)\b/.exec(entry);
+		if (!name) throw new Error(`${MAIN}: policy \`${key}\` has no \`name = "…"\`.`);
+		if (!id) throw new Error(`${MAIN}: policy \`${key}\` has no \`id = <number> | null\`.`);
+		out.push({ key, id: id[1] === "null" ? null : Number(id[1]), name: name[1], workflows: list(entry, "workflows", key), events: list(entry, "events", key) });
+	}
+	if (out.length === 0) throw new Error(`${MAIN}: \`actions_event_policies\` parsed to ZERO policies. cla.yml alone needs one; the parse is wrong.`);
+	return out;
+}
+
+/**
+ * Findings for `pull_request_target` workflows no declared policy allows, covered workflows that
+ * trigger on an event their policy does not allow, and stale or duplicate policy entries. Pure, so the
+ * self-test drives it with fixture texts.
+ *
+ * @param {object} args
+ * @param {{path: string, text: string}[]} args.workflows every workflow file
+ * @param {ReturnType<typeof parseActionsEventPolicies>} args.policies
+ * @returns {{failures: string[], covered: string[]}}
+ */
+export function comparePullRequestTargetPolicies({ workflows, policies }) {
+	const failures = [];
+	const covered = [];
+	const paths = new Set(workflows.map((w) => w.path));
+	const names = new Set();
+	for (const p of policies) {
+		if (names.has(p.name)) failures.push(`${MAIN}: two policies in \`actions_event_policies\` are named \`${p.name}\`. The apply looks a policy up by name when it has no id, so a duplicate makes it refuse.`);
+		names.add(p.name);
+		for (const wf of p.workflows) {
+			if (!paths.has(wf)) failures.push(`${MAIN}: policy \`${p.key}\` names \`${wf}\`, which is not a workflow in .github/workflows. A renamed workflow loses its policy here, and its runs stop starting; point the entry at the new path or delete it.`);
+		}
+	}
+	for (const w of workflows) {
+		const events = parseWorkflowEvents(w.text, w.path);
+		const mine = policies.filter((p) => p.workflows.includes(w.path));
+		if (events.includes("pull_request_target")) {
+			if (!mine.some((p) => p.events.includes("pull_request_target"))) {
+				failures.push(
+					`${w.path} triggers on \`pull_request_target\`, and no policy in ${MAIN} (\`actions_event_policies\`) includes it with that event allowed. ` +
+						`Since 2026-12-02 GitHub blocks that event on public repos without an allowing Actions event policy: every run would be a \`startup_failure\` with no job and no log (#8572). ` +
+						`Add an entry (with the review its comment asks for — base checkout only, no PR code, narrowest token), or move the job to \`pull_request\`.`,
+				);
+				continue;
+			}
+			covered.push(w.path);
+		}
+		for (const p of mine) {
+			const blocked = events.filter((e) => !p.events.includes(e));
+			if (blocked.length) {
+				failures.push(
+					`${w.path} triggers on ${blocked.map((e) => `\`${e}\``).join(", ")}, which policy \`${p.key}\` (${MAIN}) does not allow. An event rule allows ONLY the events it lists for the workflows it targets, so ${blocked.length === 1 ? "that trigger" : "those triggers"} would never start. Add ${blocked.length === 1 ? "it" : "them"} to the policy's \`events\`, or serve ${blocked.length === 1 ? "it" : "them"} from a separate workflow.`,
+				);
+			}
+		}
+	}
+	return { failures, covered };
+}
+
 function ok(label, cond, detail = "") {
 	if (cond) {
 		console.log(`ok   - ${label}`);
@@ -1945,6 +2121,23 @@ resource "github_repository_ruleset" "other" {
 	const notCleared = deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (canvas)", seen: [] }], jobs: tmplJobs, depth: 30, run: failRun, seenOut: failSeen });
 	P("an unseen context the deeper look finds only FAILING is not cleared, and its failure is recorded", notCleared.length === 0 && failSeen.get("Release gate (canvas)")?.has("failure") === true, JSON.stringify([...failSeen]));
 	P("an exact-name job still counts", workflowsEmitting("Release gate (audit)", deepJobs).length === 1);
+	// #8469: a full page of SKIPPED runs must not end the walk, and must not cost a jobs fetch. The
+	// shape is 2026-12-02 03:07 UTC: 100 skipped dev-PR runs, then the promotion with all legs green.
+	const pagedCalls = [];
+	const pagedRun = (a) => {
+		pagedCalls.push(a[1]);
+		if (a[1].includes("/runs?per_page")) {
+			const page = Number(/[?&]page=(\d+)/.exec(a[1])?.[1] ?? 1);
+			if (page === 1) return JSON.stringify({ workflow_runs: Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, conclusion: "skipped" })) });
+			if (page === 2) return JSON.stringify({ workflow_runs: [{ id: 42, conclusion: "success" }] });
+			return JSON.stringify({ workflow_runs: [] });
+		}
+		return JSON.stringify({ jobs: /runs\/42\/jobs/.test(a[1]) ? [{ name: "Release gate (audit)", conclusion: "success" }] : [{ name: "Release gate (${{ matrix.project }})", conclusion: "skipped" }] });
+	};
+	P("deepening pages PAST a full page of skipped runs to the promotion behind it (#8469)", deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (audit)", seen: [] }], jobs: tmplJobs, depth: 30, run: pagedRun }).includes("Release gate (audit)"), JSON.stringify(pagedCalls.slice(0, 3)));
+	P("...and fetches no jobs page for a skipped run", pagedCalls.filter((c) => /\/jobs/.test(c)).length === 1, JSON.stringify(pagedCalls.filter((c) => /\/jobs/.test(c))));
+	// MUTATION CONTROL: one page only, and the same history must leave the flag standing.
+	P("...while a one-page walk over the same history leaves it standing", deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (audit)", seen: [] }], jobs: tmplJobs, depth: 30, maxPages: 1, run: pagedRun }).length === 0);
 	const jobsBoom = readObservedJobs("x/y", { run: () => { throw new Error("HTTP 403: Resource not accessible by integration"); } });
 	P("an unreadable runs API returns an error, not an empty job list", jobsBoom.jobs === null && /403/.test(jobsBoom.error), JSON.stringify(jobsBoom));
 	const jobsEmpty = readObservedJobs("x/y", { run: () => JSON.stringify({ workflows: [] }) });
@@ -2380,6 +2573,43 @@ ${extra}`;
 		}
 	}
 
+	{
+		// THE NINTH QUESTION (#8572).
+		const pol = (extra = "") => `locals {
+  # actions_event_policies = { decoy = { id = 1, name = "x", workflows = ["a"], events = ["b"] } }
+  actions_event_policies = {
+    cla = {
+      id        = 20788
+      name      = "contribution-legal-pull-request-target"
+      workflows = [".github/workflows/cla.yml"]
+      events    = ["pull_request_target"]
+    }
+${extra}  }
+  other = "x"
+}`;
+		const wf = (path, on) => ({ path, text: `name: x\n${on}\njobs:\n  a:\n    runs-on: ubuntu-latest\n` });
+		const cla = wf(".github/workflows/cla.yml", "on:\n  pull_request_target:\n    types: [opened]");
+		const plain = wf(".github/workflows/ci.yml", "on:\n  pull_request:\n  push:\n    branches: [dev]");
+		const parsed = parseActionsEventPolicies(pol());
+		P("prt: the map parses one policy, and a commented-out decoy is not read", parsed.length === 1 && parsed[0].id === 20788 && parsed[0].workflows[0] === ".github/workflows/cla.yml", JSON.stringify(parsed));
+		P("prt: an `id = null` entry parses as a policy still to be created", parseActionsEventPolicies(pol(`    b = {\n      id = null\n      name = "b"\n      workflows = [".github/workflows/b.yml"]\n      events = ["pull_request_target"]\n    }\n`))[1]?.id === null);
+		P("prt: a covered pull_request_target workflow passes", (() => { const r = comparePullRequestTargetPolicies({ workflows: [cla, plain], policies: parsed }); return r.failures.length === 0 && r.covered.length === 1; })());
+		const stray = wf(".github/workflows/new.yml", "on:\n  pull_request_target:");
+		P("prt: an UNCOVERED pull_request_target workflow FAILS", comparePullRequestTargetPolicies({ workflows: [cla, stray], policies: parsed }).failures.some((f) => f.startsWith(".github/workflows/new.yml")));
+		P("prt: the inline `on: [push, pull_request_target]` form is read, and FAILS uncovered", comparePullRequestTargetPolicies({ workflows: [cla, wf(".github/workflows/new.yml", "on: [push, pull_request_target]")], policies: parsed }).failures.length >= 1);
+		P("prt: a covered workflow that adds an event its policy does not allow FAILS", comparePullRequestTargetPolicies({ workflows: [wf(".github/workflows/cla.yml", "on:\n  pull_request_target:\n  workflow_dispatch:")], policies: parsed }).failures.some((f) => /workflow_dispatch/.test(f)));
+		P("prt: a policy naming a workflow that does not exist (a rename) FAILS", comparePullRequestTargetPolicies({ workflows: [plain], policies: parsed }).failures.some((f) => /not a workflow/.test(f)));
+		P("prt: a `pull_request_target:` key outside `on:` as read THROWS, never passes", (() => { try { parseWorkflowEvents("on:\n    pull_request_target:\n", "x.yml"); return false; } catch { return true; } })());
+		P("prt: an `if:` naming the event (no key) is not a trigger", (() => { try { return !parseWorkflowEvents("on:\n  push:\njobs:\n  a:\n    if: github.event_name == 'pull_request_target'\n", "x.yml").includes("pull_request_target"); } catch { return false; } })());
+		P("prt: a missing map THROWS", (() => { try { parseActionsEventPolicies("locals {}"); return false; } catch { return true; } })());
+		P("prt: an EMPTY workflows list THROWS (empty targets every workflow)", (() => { try { parseActionsEventPolicies(pol().replace('[".github/workflows/cla.yml"]', "[]")); return false; } catch { return true; } })());
+		if (fs.existsSync(MAIN) && fs.existsSync(".github/workflows")) {
+			const all = fs.readdirSync(".github/workflows").filter((f) => /\.ya?ml$/.test(f)).map((f) => ({ path: `.github/workflows/${f}`, text: fs.readFileSync(`.github/workflows/${f}`, "utf8") }));
+			const real = comparePullRequestTargetPolicies({ workflows: all, policies: parseActionsEventPolicies(fs.readFileSync(MAIN, "utf8")) });
+			P("prt (real tree): cla.yml and dependabot-overrides-sync.yml are covered, nothing fails", real.failures.length === 0 && real.covered.includes(".github/workflows/cla.yml") && real.covered.includes(".github/workflows/dependabot-overrides-sync.yml"), JSON.stringify(real));
+		}
+	}
+
 	P("folded prose finds a claim wrapped across `#` comment lines and reports its first line", (() => { const f = foldProse("x\n# a ruleset on\n#   `dev` here\n"); const m = /ruleset on `dev`/.exec(f.flat); return m !== null && f.lineOf(m.index) === 2; })());
 
 	console.log(pass ? "\nself-test: all passed" : "\nself-test: FAILED");
@@ -2465,6 +2695,7 @@ function main() {
 	const WORKFLOW_DIR = ".github/workflows";
 	let triggerFindings;
 	let reassert;
+	let prTarget;
 	try {
 		const workflows = fs
 			.readdirSync(WORKFLOW_DIR)
@@ -2474,12 +2705,15 @@ function main() {
 		triggerFindings = compareTriggerTypes({ workflows, required: hclAll, gateWorkflow: GATE_WORKFLOW });
 		// THE EIGHTH, in-tree half: the post-apply re-assertion is wired to every ruleset it must follow.
 		reassert = compareUnattributedReassert(read(MAIN));
+		// THE NINTH (#8572): every pull_request_target workflow is allowed by a declared Actions policy.
+		prTarget = comparePullRequestTargetPolicies({ workflows, policies: parseActionsEventPolicies(read(MAIN)) });
 	} catch (e) {
 		console.error(`::error::check-required-checks: ${e.message}`);
 		process.exit(1);
 	}
 	failures.push(...triggerFindings.failures);
 	failures.push(...reassert.failures);
+	failures.push(...prTarget.failures);
 
 	if (argv.includes("--live")) {
 		const repo = process.env.GITHUB_REPOSITORY ?? "alethialabs-io/alethialabs";
@@ -2546,13 +2780,14 @@ function main() {
 		}
 		const first = neverSatisfied({ contexts: hclAll, observed: collectObservedConclusions(jobs) });
 		// `unseen` deepens too, through the workflows whose TEMPLATE matches it (see deepenNeverGreen).
-		// 100 runs, the API's page ceiling: release-gate runs on every dev PR event and skips on most.
+		// 30 DECIDED runs per emitting workflow, paged back through up to 500 listed ones: release-gate
+		// runs on every dev PR event and skips on most, so a window of LISTED runs could be all skips.
 		const deepSeen = new Map();
 		const cleared = deepenNeverGreen({
 			repo,
 			neverGreen: [...first.neverGreen, ...first.unseen.map((c) => ({ context: c, seen: [] }))],
 			jobs,
-			depth: 100,
+			depth: 30,
 			run: (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER }),
 			seenOut: deepSeen,
 		});
@@ -2593,11 +2828,11 @@ function main() {
 		// "could not read the review rule" line; with no drift, a blind review half is exit 1 — the
 		// workflow's "could not look" code — never a clean 0.
 		// The seventh and eighth questions' in-tree findings, for the same reason as the two above.
-		if (triggerFindings.failures.length || reassert.failures.length) {
-			console.log(`\n## Trigger types and the post-apply re-assertion (#7654)\n`);
-			for (const f of [...triggerFindings.failures, ...reassert.failures]) console.log(`- ${f}`);
+		if (triggerFindings.failures.length || reassert.failures.length || prTarget.failures.length) {
+			console.log(`\n## Trigger types, the post-apply re-assertion (#7654) and pull_request_target policies (#8572)\n`);
+			for (const f of [...triggerFindings.failures, ...reassert.failures, ...prTarget.failures]) console.log(`- ${f}`);
 		}
-		process.exit(drifted || gateFailures.length || legNameFailures.failures.length || triggerFindings.failures.length || reassert.failures.length || wedgeRisk ? 2 : reviewBlind ? 1 : 0);
+		process.exit(drifted || gateFailures.length || legNameFailures.failures.length || triggerFindings.failures.length || reassert.failures.length || prTarget.failures.length || wedgeRisk ? 2 : reviewBlind ? 1 : 0);
 	}
 
 	for (const n of notes) console.log(`::warning::check-required-checks: ${n}`);
@@ -2606,7 +2841,7 @@ function main() {
 		// it was written and now half the question. A reader who sees this line is told what was
 		// actually compared, whatever the step above it is called.
 		console.log(`check-required-checks: ${devHcl.length} required on ${DEV_RULESET}, ${mergify.length} in ${MERGIFY} — they agree; and ${legTable.legs.length} release-gate leg(s) derived from ${GATE_WORKFLOW} match the contexts typed in ${VARIABLES}.`);
-		console.log(`check-required-checks: ${triggerFindings.scoped.length} workflow(s) report a context protect-main requires (${triggerFindings.scoped.map((w) => w.path.replace(/^\.github\/workflows\//, "")).join(", ")}); none triggers on an activity type outside ${SAFE_PR_TYPES.join("/")}. \`${UNATTRIBUTED}\` re-asserted after: ${reassert.wired.join("; ")}.`);
+		console.log(`check-required-checks: ${triggerFindings.scoped.length} workflow(s) report a context protect-main requires (${triggerFindings.scoped.map((w) => w.path.replace(/^\.github\/workflows\//, "")).join(", ")}); none triggers on an activity type outside ${SAFE_PR_TYPES.join("/")}. \`${UNATTRIBUTED}\` re-asserted after: ${reassert.wired.join("; ")}. pull_request_target allowed by a declared Actions policy for: ${prTarget.covered.map((p) => p.replace(/^\.github\/workflows\//, "")).join(", ") || "(none use it)"}.`);
 		process.exit(0);
 	}
 	for (const f of failures) console.error(`::error::check-required-checks: ${f}`);

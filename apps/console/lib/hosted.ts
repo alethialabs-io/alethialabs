@@ -48,6 +48,16 @@
 // A version-2 package accepts any core whose `supportedVersions` lists 2. So the console image and
 // the re-pinned hosted package can land in either order.
 //
+// SHADOW MODE (design 2026-12-03 §3.4). `ALETHIA_HOSTED_SHADOW=1` loads and validates the package
+// exactly as above, but registers it against a SHADOW core (lib/billing/shadow/recording-core.ts)
+// and puts its port in the shadow slot, never the hosted one. The built-in port stays in effect; the
+// package only computes documents beside it, through a core that cannot write. The shadow core
+// answers only inside an experiment and refuses everything outside one. Shadow mode needs a package
+// built for HostedCore version 2 or later, because version 1 reads its clock and VIES around core and
+// so cannot be handed the live document's inputs. `ALETHIA_REQUIRE_HOSTED_MODULE=1` still makes a
+// missing package fatal. The variable takes `1`, `0` or unset like the other, and refuses anything
+// else; set on a process that is not hosted, it refuses too.
+//
 // Called once at boot from instrumentation.ts, which turns a thrown error into a refused start.
 // The registration is kept on globalThis by lib/billing/invoice-documents.ts, so the route chunks
 // that hold their own module instances see it as well.
@@ -66,17 +76,23 @@ import { deploymentMode } from "@/lib/billing/config";
 import type { CreditNoteStore } from "@/lib/billing/factura/credit-note";
 import type { FacturaStore } from "@/lib/billing/factura/issue";
 import type { SweepStore } from "@/lib/billing/factura/sweeper";
-import { registerInvoiceDocuments } from "@/lib/billing/invoice-documents";
+import { registerInvoiceDocuments, registerShadowInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { requireFromWorkingDirectory } from "@/lib/enterprise-require";
 
 /** The environment variable that makes a missing or unusable hosted package fatal at boot. */
 export const REQUIRE_HOSTED_MODULE_ENV = "ALETHIA_REQUIRE_HOSTED_MODULE";
 
+/** The environment variable that registers the hosted package as the shadow candidate instead of in effect. */
+export const HOSTED_SHADOW_ENV = "ALETHIA_HOSTED_SHADOW";
+
+/** The first HostedCore version a shadow candidate may be built for (SHADOW MODE above). */
+const SHADOW_MIN_CORE_VERSION = 2;
+
 /** What the one-time load decided. Recorded as an outcome, like lib/enterprise.ts's EditionState. */
 export type HostedState =
 	| { kind: "not-hosted" }
 	| { kind: "absent" }
-	| { kind: "loaded"; invoiceDocuments: boolean }
+	| { kind: "loaded"; invoiceDocuments: boolean; shadow?: true }
 	| { kind: "failed"; error: Error };
 
 /**
@@ -91,15 +107,24 @@ export type ConsoleHostedCore = HostedCore<ConsoleDocumentStore>;
 let state: HostedState | null = null;
 let pending: Promise<HostedState> | null = null;
 
-/** Reads the opt-in: true for `1`, false for unset, empty or `0`, and throws for anything else. */
-function hostedModuleRequired(): boolean {
-	const raw = (process.env[REQUIRE_HOSTED_MODULE_ENV] ?? "").trim();
+/** Reads a `1`/`0` switch: true for `1`, false for unset, empty or `0`, and throws for anything else. */
+function readSwitch(name: string, meaning: string): boolean {
+	const raw = (process.env[name] ?? "").trim();
 	if (raw === "" || raw === "0") return false;
 	if (raw === "1") return true;
 	throw new Error(
-		`${REQUIRE_HOSTED_MODULE_ENV} must be "1" or "0" (or unset); got an unrecognised value, so this ` +
-			"process cannot tell whether it must issue invoice documents.",
+		`${name} must be "1" or "0" (or unset); got an unrecognised value, so this process cannot tell ${meaning}.`,
 	);
+}
+
+/** Reads the opt-in that makes a missing package fatal. */
+function hostedModuleRequired(): boolean {
+	return readSwitch(REQUIRE_HOSTED_MODULE_ENV, "whether it must issue invoice documents");
+}
+
+/** Reads the shadow switch. */
+function hostedShadow(): boolean {
+	return readSwitch(HOSTED_SHADOW_ENV, "whether the hosted package runs in effect or as the shadow candidate");
 }
 
 /** Whether an unknown error is Node's missing-module error for the hosted package itself. */
@@ -226,11 +251,18 @@ export function hostedCoreVersionFor(mod: object, pkg: string): number {
 /** Loads, validates and registers the hosted package, deciding the state. Throws when it fails. */
 async function decide(): Promise<HostedState> {
 	const required = hostedModuleRequired();
+	const shadow = hostedShadow();
 	if (deploymentMode() !== "hosted") {
 		if (required) {
 			throw new Error(
 				`${REQUIRE_HOSTED_MODULE_ENV}=1 is set but ALETHIA_DEPLOYMENT_MODE is not "hosted": this ` +
 					"process was built to issue invoice documents and is configured never to. Refusing to start.",
+			);
+		}
+		if (shadow) {
+			throw new Error(
+				`${HOSTED_SHADOW_ENV}=1 is set but ALETHIA_DEPLOYMENT_MODE is not "hosted": there is no issued ` +
+					"document here to compare a candidate with. Refusing to start.",
 			);
 		}
 		return { kind: "not-hosted" };
@@ -266,7 +298,22 @@ async function decide(): Promise<HostedState> {
 	if (!isHostedPackage(mod)) {
 		throw new Error(`${pkg} is installed but does not export register(core). Refusing to start.`);
 	}
-	const registered = mod.register(await buildHostedCore(hostedCoreVersionFor(mod, pkg)));
+	const version = hostedCoreVersionFor(mod, pkg);
+	let core: ConsoleHostedCore;
+	if (shadow) {
+		if (version < SHADOW_MIN_CORE_VERSION) {
+			throw new Error(
+				`${HOSTED_SHADOW_ENV}=1 but ${pkg} was built for HostedCore version ${version}: a shadow candidate ` +
+					`must be built for version ${SHADOW_MIN_CORE_VERSION} or later, so its clock and VIES answer can be ` +
+					"the live document's. Refusing to start.",
+			);
+		}
+		const { dispatchingShadowCore } = await import("@/lib/billing/shadow/recording-core");
+		core = dispatchingShadowCore(version);
+	} else {
+		core = await buildHostedCore(version);
+	}
+	const registered = mod.register(core);
 	if (!isHostedModule(registered)) {
 		throw new Error(
 			`${pkg} register(core) returned no module, or an invoiceDocuments port without all four ` +
@@ -281,7 +328,15 @@ async function decide(): Promise<HostedState> {
 					"process would issue no invoice documents (фактури). Refusing to start.",
 			);
 		}
-		return { kind: "loaded", invoiceDocuments: false };
+		return shadow ? { kind: "loaded", invoiceDocuments: false, shadow: true } : { kind: "loaded", invoiceDocuments: false };
+	}
+	if (shadow) {
+		const upstream: unknown = Reflect.get(mod, "UPSTREAM_COMMIT");
+		registerShadowInvoiceDocuments({
+			port,
+			candidate: { coreVersion: version, upstreamCommit: typeof upstream === "string" ? upstream : null },
+		});
+		return { kind: "loaded", invoiceDocuments: true, shadow: true };
 	}
 	registerInvoiceDocuments(port);
 	return { kind: "loaded", invoiceDocuments: true };

@@ -116,23 +116,40 @@ describe("processing registry", () => {
 		expect(described.filter((name) => name.includes("replay"))).toEqual([]);
 	});
 
-	// Every consent-gated purpose must correspond to a choice the consent UI actually offers.
-	// Consent v2 offers exactly one: analytics. Adding a second consent purpose here without a
+	// Every consent-gated purpose must correspond to a choice somebody is actually asked. Consent v2
+	// offers exactly one in the browser: analytics. The only other is the release-email subscription
+	// on the Releases page, confirmed by email (double opt-in). Adding a consent purpose here without a
 	// matching control would collect on a basis nobody was asked for.
-	it("gates no more purposes on consent than the consent UI offers choices", () => {
+	it("gates no more purposes on consent than there are choices offered", () => {
 		const consentGated = PROCESSING_PARTIES.flatMap((party) =>
 			party.purposes.filter((purpose) => purpose.consentRequired),
 		);
 		for (const purpose of consentGated) {
 			expect(purpose.lawfulBasis).toBe("consent");
 		}
-		// Both remaining consent purposes are facets of the single "product analytics" choice.
+		// PostHog's two consent purposes are facets of the single "product analytics" choice; SES's one
+		// is the Releases page subscription.
 		expect(
 			new Set(
 				PROCESSING_PARTIES.filter((party) =>
 					party.purposes.some((purpose) => purpose.consentRequired),
 				).map((party) => party.id),
 			),
-		).toEqual(new Set(["posthog"]));
+		).toEqual(new Set(["posthog", "aws-ses"]));
+		const ses = PROCESSING_PARTIES.find((party) => party.id === "aws-ses");
+		expect(
+			ses?.purposes.filter((purpose) => purpose.consentRequired).map((p) => p.name),
+		).toEqual(["Release emails to people who subscribe on the Releases page and confirm by email"]);
+	});
+
+	// Release emails go to account holders by default, which is legitimate interests with an
+	// objection, not consent; and to website subscribers, which is consent. The register must state
+	// both, on the processor that keeps the list, and no new party.
+	it("registers release emails on Amazon SES under both of their bases", () => {
+		const ses = PROCESSING_PARTIES.find((party) => party.id === "aws-ses");
+		const release = ses?.purposes.filter((p) => /release emails/i.test(p.name)) ?? [];
+		expect(release.map((p) => p.lawfulBasis).sort()).toEqual(["consent", "legitimate-interests"]);
+		expect(release.find((p) => p.lawfulBasis === "legitimate-interests")?.consentRequired).toBe(false);
+		expect(ses?.region).toContain("eu-central-1");
 	});
 });

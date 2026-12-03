@@ -799,7 +799,7 @@ function selfTest() {
 	if (opens(analyse(suppliedOpen, { tracked: ["infra/supplied-open/terraform.tfvars"] })) === "web_allowed_cidrs")
 		ok("a COMMITTED tfvars narrows the variable it sets, and only that one");
 	else bad(`supplied-open: expected only web_allowed_cidrs, got [${opens(analyse(suppliedOpen, { tracked: ["infra/supplied-open/terraform.tfvars"] }))}]`);
-	if (opens(analyse(suppliedOpen)) === "ssh_allowed_cidrs,web_allowed_cidrs") ok("an UNTRACKED tfvars narrows nothing — infra/sandbox's real one is invisible on a fresh checkout");
+	if (opens(analyse(suppliedOpen)) === "ssh_allowed_cidrs,web_allowed_cidrs") ok("an UNTRACKED tfvars narrows nothing — the sandbox box's real one was invisible on a fresh checkout");
 	else bad(`untracked tfvars should narrow nothing, got [${opens(analyse(suppliedOpen))}]`);
 
 	console.log("\n the baseline knows the two kinds apart");

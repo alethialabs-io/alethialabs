@@ -2935,48 +2935,6 @@ jobs:
       - name: 'Runner ECS roll — skips an absent fleet, fails on everything else'
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash .github/scripts/runner-ecs-roll.sh --self-test
-      # The env registry used to key ownership on `user@host`, which every agent, worktree and shell
-      # on one machine shares — so env:reap's "someone else is working on this box" could not fire
-      # locally, and a finished lane deleted the box out from under a live one (#3841). The identity
-      # is now the worktree lease's. The first step pins the identity and the decision; the second
-      # drives `env:reap --dry-run` itself against fixture registries, because the defect was never
-      # in the decision's logic — it was that nothing could reach it.
-      - name: Env ownership identity + reap decision (#3841)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/lib/env-owner.sh --self-test
-      # Quoted: an unquoted " #3841" is a YAML COMMENT, and the step name would lose the issue
-      # number it exists to carry (the #1247 step above has that bug).
-      - name: "env:reap refusal — replays incident #3841 against env.sh"
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/lib/env-reap-test.sh
-      # A stopped `env:check` used to leave its vitest workers running on the SHARED box — three
-      # per abandoned run, one set measured at 8h40m, and nothing on the box reaps them (#4343).
-      # The fix is three traps, an exit-code contract and a matcher that decides what dies on a
-      # machine other people are working on; `bash -n` two hundred lines below parses every line of
-      # it and calls none. This step also pins the CALL SITES — a tag exported one line too early
-      # puts `playwright install --with-deps`, apt/dpkg as root, inside the blast radius — and five
-      # of its mutants edit env.sh rather than the lib, because the first version of that guard
-      # anchored on a COMMENT mentioning the command and passed the exact defect it was written
-      # for. An assertion nothing has ever made fail is a claim, not a check.
-      - name: "Suite-reap trap + scope — replays incident #4343 (15 mutations, 5 on the call sites)"
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/lib/env-suite-reap-test.sh
-      # A dynamic Mac IP stranded a billing box for ~10h: every env:* command, env:reap and the idle
-      # timer all need SSH, and the allowlist was a hand-edited /32 (#5025). env.sh now refreshes it
-      # with an OpenTofu apply confined to the firewall — and "confined" is a jq filter over a plan,
-      # so this step drives it against fixture plans that also touch the server, replace or re-port
-      # the firewall, import, move, or omit it, with stubbed curl/tofu/hcloud/ssh; then mutates
-      # env.sh ten times and requires every mutant to fail a named case.
-      - name: "SSH allowlist refresh is firewall-only and fails closed (#5025, 17 cases + 10 mutations)"
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/lib/env-allowlist-test.sh
-      # `pnpm env:set` is the one sanctioned way a provider key reaches a branch env's .env. What it
-      # must never do is the point: put a LIVE key there, write a key name off its allowlist, write
-      # someone else's env, or carry a value on argv or in its output. This drives env.sh and the
-      # real creds broker against a stub ssh and a stub Keychain, then mutates env-set.sh five times.
-      - name: "env:set writes test keys only, own env only, values over stdin only (12 cases + 5 mutations)"
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bash scripts/lib/env-set-test.sh
       - name: Worktree landed-detection (squash merges; merged-PR-plus-new-commit is NOT landed)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/wt-landed-test.sh
@@ -3482,6 +3440,13 @@ jobs:
       - name: The deploy's email-transport gate refuses what it should (self-test)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci/check-email-provider-keys.sh --self-test
+      # The deploy's per-group rebuild/retag decision and its staleness guard (deploy-console.yml
+      # `changes` + `retag-unchanged`) run only on `main`, against the live registry. The self-test
+      # runs both on a temp repo and a stub registry: a stale `latest` is rebuilt, never retagged
+      # (#8598), and the guard still refuses one if asked.
+      - name: The deploy rebuilds a stale image group and never retags one (self-test)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci/deploy-console-image-groups.sh --self-test
       # The E2E issuer origin has a committed copy in every place the script's PATHS lists — infra/e2e-issuer's
       # hostname, its tls-ca-pin.json, and e2e_broker_issuer_url in each trust stack (aws-oidc, aws-e2e,
       # gcp-e2e, azure-e2e, alibaba-e2e) — and four clouds pin it byte for byte (#4226). Here in the always-run guards job, not behind a path
@@ -3714,20 +3679,9 @@ jobs:
       - name: Hook scripts parse
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          for f in .claude/hooks/*.sh .claude/hooks/lib/*.sh scripts/env.sh scripts/dev-doctor.sh scripts/box/*.sh; do
+          for f in .claude/hooks/*.sh .claude/hooks/lib/*.sh scripts/dev-doctor.sh scripts/harness.sh; do
             bash -n "$f"
           done
-      # The box scripts' own decision matrices — the seed/empty/restart table and the edition
-      # verdict in env-mode.sh, the port arithmetic in env-registry.sh. They HAD a CI home, in
-      # infra-sandbox.yml, and it is gated on `infra/sandbox/**`: a change to scripts/box/ ran
-      # the parse above and nothing else, so every cell in those matrices was advisory on the
-      # only PRs that could break them. The step above proves the file parses; this one proves
-      # the decisions still hold.
-      - name: Box script self-tests (edition verdict · seed matrix · port allocation)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: |
-          bash scripts/box/env-mode.sh --self-test
-          bash scripts/box/env-registry.sh --self-test
       - name: Cloud privilege (OIDC / creds) never reachable from a PR (BYOC invariant 1)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-workflow-oidc-isolation.mjs
