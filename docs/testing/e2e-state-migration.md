@@ -8,12 +8,31 @@ The OIDC/WIF plane the whole T2 nightly authenticates through is four stacks. On
 `terraform.tfstate` file in the working tree, which means they exist on exactly one laptop and
 nobody else can apply them at all (#1887).
 
-This is the procedure that fixes that. It is **maintainer work**: it applies real cloud
-infrastructure and it moves live state. Agents do neither.
+This is the procedure that fixes that. It applies real cloud infrastructure and moves live state,
+so it runs only on the maintainer's instruction, and always as `tofu plan -out=tfplan`, read and
+summarised, then `tofu apply tfplan` (`CLAUDE.md` §1).
 
-> **Agents must not run `tofu apply`, `tofu destroy`, or `tofu init -migrate-state`.** The first two
-> are refused by the harness; the third is a maintainer act on live, billable identity. See the IaC
-> rules in `CLAUDE.md`.
+## Where this stands (2026-12-03)
+
+The migration below was **overtaken**: GCP and Azure each moved to a new, Alethia-owned account and
+started there from empty state on a remote backend, so neither needed `-migrate-state`.
+
+| stack | state today | the local `terraform.tfstate` in an old checkout |
+| --- | --- | --- |
+| `infra/aws-e2e` | `s3` · `alethia-tofu-state-270587882865` · `aws-e2e/` (platform account, by design: its README, "Where the state lives") | none |
+| `infra/gcp-e2e` | `gcs` · `alethia-tofu-state-alethia-labs-e2e` · `gcp-e2e/` (since 2026-11-30) | describes the **former** project. Never migrate it |
+| `infra/azure-e2e` | `azurerm` · `alethiatfstate` / `tfstate` · `azure-e2e.tfstate` (since 2026-12-01) | describes the **former** subscription. Never migrate it |
+| `infra/alibaba-e2e` | local only | the only copy. The account is unfunded, so §3 stays optional |
+
+A state file of a former account is an archive, not a migration source: migrated into the new
+backend, it would plan every resource for replacement into the new account. Back it up off the
+working tree (`~/.alethia/backups/tfstate/<UTC ts>/`, with a `SHA256SUMS`), then move it and its
+`backend_override.tf` out of the stack directory. The steps below stay as the record of the
+procedure, and §3 is still the one to follow for Alibaba.
+
+The Azure state account admits only Entra identities that hold `Storage Blob Data Contributor` on
+it (`state_writer_principal_ids` in `infra/azure-e2e/bootstrap/`). An identity without that role gets
+`403 AuthorizationPermissionMismatch` on `tofu init`, even with Contributor on the subscription.
 
 ## What is at risk if you get it wrong
 
