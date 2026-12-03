@@ -28,6 +28,7 @@ import {
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { SectionHeading } from "@repo/ui/section-heading";
+import { ReleaseEmailsSetting } from "./release-emails-setting";
 
 /** Friendly labels for the auth providers surfaced as badges. */
 const PROVIDER_LABELS: Record<string, string> = {
@@ -72,7 +73,8 @@ interface AccountSettingsDialogProps {
 /**
  * The account/profile settings dialog opened from the sidebar account menu's gear. Shows
  * the user's account overview (avatar, name, email, linked auth providers, member-since),
- * lets them edit their display name (persisted via Better Auth `updateUser`), and exposes
+ * lets them edit their display name (persisted via Better Auth `updateUser`), turn release emails
+ * on or off on the hosted service (`ReleaseEmailsSetting`), and exposes
  * the account danger zone, whose "Request deletion" button opens an erasure privacy case
  * about the signed-in user (`requestMyErasure`) behind a confirmation — a request a person
  * fulfils, not a deletion (#4273).
@@ -270,6 +272,8 @@ export function AccountSettingsDialog({
 							{isSubmitting ? "Saving…" : "Save changes"}
 						</Button>
 					</form>
+
+					{user ? <ReleaseEmailsSetting open={open} /> : null}
 
 					<div className="h-px bg-border" />
 
