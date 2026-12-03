@@ -5,7 +5,7 @@
 // DB reachability, whether that DB actually holds the console's schema, OpenFGA reachability when it is
 // the configured policy engine, EACH supervised background loop's liveness (from
 // lib/observability/heartbeats.ts), and OTel-collector reachability when configured, and rolls them into
-// one aggregate status the LB + uptime probes + the public status page (packages/status) + the (later)
+// one aggregate status the LB + uptime probes + the public status page (alethialabs-io/web) + the (later)
 // ops dashboard + the DR runbook all read off one typed shape.
 //
 // It is TTL-cached (compute-once, serve-cached, coalesced in-flight) so a probe storm hitting it every

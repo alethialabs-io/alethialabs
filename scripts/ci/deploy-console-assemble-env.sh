@@ -223,9 +223,9 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "FLEET_RUNNER_SLOTS=1"
   emit ALETHIA_RUNNER_BOOTSTRAP_TOKEN
   emit ALETHIA_CRON_SECRET
-  # The public status page (#7148, packages/status + infra/status). The probe token is the bearer
+  # The public status page (#7148; source and IaC in alethialabs-io/web). The probe token is the bearer
   # status.alethialabs.io's Worker presents to /api/health for one boolean per component — the SAME
-  # value infra/status binds as the Worker's STATUS_PROBE_TOKEN. The URL drives every status link
+  # value the status stack binds as the Worker's STATUS_PROBE_TOKEN. The URL drives every status link
   # (sign-in line, sidebar, support hub, email footer); EMPTY HIDES THEM, so until the page is live
   # the vault leaves it unset and no link points at a host that does not answer.
   emit ALETHIA_STATUS_PROBE_TOKEN
