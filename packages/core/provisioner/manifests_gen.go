@@ -132,6 +132,17 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		return nil, nil, nil
 	}
 
+	// An empty repo on a provider whose linked token cannot push (#6641): the scaffold push would
+	// fail, and before this it failed the whole deploy. The clone above needed only read access, so
+	// this is the first point that knows the repo is empty. Nothing is pushed, the deploy goes on,
+	// and the operator is told what to commit. Like the bring-your-own return, the render's own
+	// warnings and keyless decisions are dropped: none of it reaches the cluster.
+	if provider := gitProviderFor(vc, vc.Repositories.AppsDestinationRepo); !scaffoldPushCapable(provider) {
+		notice := readOnlyScaffoldNotice(provider, vc.Repositories.AppsPath, apps)
+		fmt.Fprintln(stdout, notice)
+		return []string{notice}, nil, nil
+	}
+
 	written, err := manifests.WriteManifests(target, apps)
 	if err != nil {
 		return warnings, keyless, err
@@ -188,6 +199,52 @@ func appsDir(repoRoot, appsPath string) (string, error) {
 		return repoRoot, nil
 	}
 	return filepath.Join(repoRoot, filepath.FromSlash(p)), nil
+}
+
+// scaffoldPushCapable reports whether the token the console issued for the apps repo can push the
+// manifest scaffold. Only the GitHub link holds a push scope: the GitLab link asks for
+// `read_repository` and the Bitbucket link for `repository`, both read-only, and the console keeps
+// them that way on purpose (#6599, apps/console/lib/git/gitops-support.ts). An empty provider means
+// a console that predates naming one; it gets the push it always got, so that behaviour is unchanged.
+func scaffoldPushCapable(provider string) bool {
+	switch provider {
+	case git.ProviderGitLab, git.ProviderBitbucket:
+		return false
+	default:
+		return true
+	}
+}
+
+// readOnlyScaffoldNotice is the deploy-log line, and the console notice, for an empty apps repo the
+// runner cannot push to (#6641): it says the repo holds no manifests, why Alethia did not write them,
+// and what to commit and where. It names services and paths only, never a token.
+func readOnlyScaffoldNotice(provider, appsPath string, apps []manifests.App) string {
+	names := make([]string, 0, len(apps))
+	for _, a := range apps {
+		names = append(names, a.Name)
+	}
+	where := "the repository root"
+	if p := strings.TrimSpace(appsPath); p != "" && p != "." {
+		where = p + "/"
+	}
+	return fmt.Sprintf("The apps repository has no Kubernetes manifests in %s, and Alethia cannot write them: "+
+		"the linked %s account can read this repository but not push to it. "+
+		"Commit a Deployment and a Service for each of %s in %s; ArgoCD deploys them from there.",
+		where, providerDisplayName(provider), strings.Join(names, ", "), where)
+}
+
+// providerDisplayName is a git provider's name as the console's sentences spell it.
+func providerDisplayName(provider string) string {
+	switch provider {
+	case git.ProviderGitLab:
+		return "GitLab"
+	case git.ProviderBitbucket:
+		return "Bitbucket"
+	case git.ProviderGitHub:
+		return "GitHub"
+	default:
+		return provider
+	}
 }
 
 // appNamespace is the namespace both the generated Deployments (via App.normalize's default) and
