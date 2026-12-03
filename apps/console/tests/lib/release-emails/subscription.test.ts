@@ -86,7 +86,7 @@ describe("createReleaseContacts (the SESv2 calls)", () => {
 
 	it("reads a contact's unsubscribe-all, topics and attributes", async () => {
 		const client = {
-			send: vi.fn(async () => ({
+			send: vi.fn(async (_command: object) => ({
 				UnsubscribeAll: true,
 				TopicPreferences: [{ TopicName: RELEASES_TOPIC, SubscriptionStatus: "OPT_IN" }],
 				AttributesData: "{}",
