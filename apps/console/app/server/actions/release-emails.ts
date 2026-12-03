@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The account dialog's "Release emails" switch: one email per official Alethia release, opt-in, off by
-// default. The list is the SES contact list (lib/release-emails/subscription.ts has the rules). The
+// The account dialog's "Release emails" switch: one email per official Alethia release, on by default
+// for account holders, off once they object. The list is the SES contact list (lib/release-emails/subscription.ts has the rules). The
 // switch READS its state over the GET read router (lib/rpc/procedures/account.ts); this is its write.
 // It acts on the signed-in user's own address, read from the session, and takes no address from the
 // browser.

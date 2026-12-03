@@ -6,6 +6,15 @@ import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { getOwner } from "@/lib/auth/owner";
 import { safeNext } from "@/lib/auth/safe-next";
+import { releaseEmailsConfig } from "@/lib/release-emails/config";
+
+/**
+ * The account holder's chance to object when their address is collected (EU soft opt-in): release
+ * emails are on by default for accounts (lib/release-emails/auto-subscribe.ts). Shown only where
+ * release emails are offered.
+ */
+const RELEASE_EMAILS_SIGNUP_NOTICE =
+	"We email you when a new Alethia release ships. Turn it off in settings or from any email.";
 
 interface SignUpPageProps {
 	searchParams: Promise<{ next?: string; email?: string }>;
@@ -31,6 +40,9 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 			switchLabel="Sign in"
 		>
 			<AuthForm mode="signup" />
+			{releaseEmailsConfig() ? (
+				<p className="mt-4 text-center text-ui-sm text-text-tertiary">{RELEASE_EMAILS_SIGNUP_NOTICE}</p>
+			) : null}
 		</AuthShell>
 	);
 }

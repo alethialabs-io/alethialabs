@@ -7,6 +7,7 @@
 // touch contacts in that one list. Nothing here sends mail, and nothing logs an address or a key.
 
 import {
+	AlreadyExistsException,
 	CreateContactCommand,
 	GetContactCommand,
 	NotFoundException,
@@ -15,7 +16,7 @@ import {
 	type TopicPreference,
 } from "@aws-sdk/client-sesv2";
 import type { ReleaseEmailsConfig } from "./config";
-import type { ReleaseContact, ReleaseContacts, TopicStatus } from "./subscription";
+import { ContactExistsError, type ReleaseContact, type ReleaseContacts, type TopicStatus } from "./subscription";
 
 /** The minimal client surface used here, so a test can pass `{ send }`. */
 export interface SesSender {
@@ -66,14 +67,19 @@ export function createReleaseContacts(client: SesSender, contactList: string): R
 			return contact;
 		},
 		async createContact(email, topics) {
-			await client.send(
-				new CreateContactCommand({
-					ContactListName: contactList,
-					EmailAddress: email,
-					TopicPreferences: toTopicPreferences(topics),
-					UnsubscribeAll: false,
-				}),
-			);
+			try {
+				await client.send(
+					new CreateContactCommand({
+						ContactListName: contactList,
+						EmailAddress: email,
+						TopicPreferences: toTopicPreferences(topics),
+						UnsubscribeAll: false,
+					}),
+				);
+			} catch (err) {
+				if (err instanceof AlreadyExistsException) throw new ContactExistsError();
+				throw err;
+			}
 		},
 		async updateContact(contact) {
 			await client.send(

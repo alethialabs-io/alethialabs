@@ -61,6 +61,10 @@ vi.mock("@/lib/authz/grants", () => ({ ensureMemberGrant: vi.fn(async () => {}) 
 vi.mock("@/lib/auth/onboarding", () => ({ provisionPrimaryOrg: vi.fn(async () => {}) }));
 vi.mock("@/lib/email/auth-email", () => ({ sendSignInCodeEmail: vi.fn(async () => {}) }));
 vi.mock("@/lib/email/notify-email", () => ({ sendWelcomeEmail: vi.fn(async () => {}) }));
+vi.mock("@/lib/release-emails/auto-subscribe", () => ({
+	subscribeAccountByDefault: vi.fn(async () => {}),
+	subscribeOnSignIn: vi.fn(async () => {}),
+}));
 
 // Schema tables are only used as adapter/upsert references; the chain is mocked so values are inert.
 vi.mock("@/lib/db/schema", () => ({
@@ -97,6 +101,7 @@ const { values, insert } = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({ insert })) }));
 
 import { auth } from "@/lib/auth";
+import { subscribeAccountByDefault, subscribeOnSignIn } from "@/lib/release-emails/auto-subscribe";
 import { getAuthConfig } from "@/lib/config/auth";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
@@ -284,6 +289,8 @@ describe("databaseHooks.user.create.after", () => {
 			username: "ownerhandle",
 		});
 		expect(sendWelcomeEmail).toHaveBeenCalledWith("owner@test.io");
+		// release emails on by default for the new account (best-effort, never awaited)
+		expect(subscribeAccountByDefault).toHaveBeenCalledWith({ id: "user-1", email: "owner@test.io", emailVerified: undefined });
 	});
 
 	it("passes username:null when the created user has no username field", async () => {
@@ -308,6 +315,13 @@ describe("databaseHooks.user.create.after", () => {
 		// the welcome email still goes out despite the provisioning failure
 		expect(sendWelcomeEmail).toHaveBeenCalledWith("u3@test.io");
 		errSpy.mockRestore();
+	});
+});
+
+describe("databaseHooks.session.create.after", () => {
+	it("applies the release-email default for the signed-in user without awaiting it", async () => {
+		await opts.databaseHooks.session.create.after({ userId: "user-9" });
+		expect(subscribeOnSignIn).toHaveBeenCalledWith("user-9");
 	});
 });
 
