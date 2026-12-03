@@ -427,6 +427,13 @@ jobs:
     # Decided ONCE, in `changes` (apps_build) — the smoke's expected SHA reads the same output.
     if: ${{ needs.changes.outputs.apps_build == 'true' }}
     runs-on: ubuntu-latest
+    # id-token + attestations: the console and console-migrate images get a build-provenance
+    # attestation (below), which the private overlay build verifies before it builds on them.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     strategy:
       # Every leg runs to completion. These matrices build INDEPENDENT images, so cancelling the
       # siblings of the first red one hides the other failures instead of saving anything useful.
@@ -487,6 +494,7 @@ jobs:
           fi
 
       - name: Build and push ${{ matrix.image }} (amd64)
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -506,6 +514,21 @@ jobs:
             ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      # BUILD PROVENANCE for the two images the private console-hosted overlay is built from
+      # (alethialabs-io/hosted overlay-image.yml, design 2026-12-03). It records that THIS workflow, on
+      # this ref, built this digest from this commit. The overlay verifies it with
+      # `gh attestation verify --signer-workflow …/deploy-console.yml --source-ref refs/heads/main`
+      # before building, so a console image pushed any other way cannot become production's base.
+      # Public repo: attestations are free and public. Only built images are attested; a digest
+      # that retag-unchanged re-tags was attested by the run that built it.
+      - name: Attest the ${{ matrix.image }} image's build provenance
+        if: matrix.image == 'console' || matrix.image == 'console-migrate'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
       # CAN THE IMAGE WE JUST PUSHED ACTUALLY START?
       #
@@ -1053,6 +1076,58 @@ jobs:
           # needs rebuilding instead of surfacing them one promotion at a time.
           echo "console_equivalence=${CONSOLE_EQUIVALENCE}" >> "$GITHUB_OUTPUT"
           exit $rc
+
+  # START THE PRIVATE OVERLAY BUILD (design 2026-12-03, approved; Sentry's getsentry-dispatch pattern).
+  # Once console:<sha> exists (built above, or re-tagged by retag-unchanged), tell
+  # alethialabs-io/hosted to build console-hosted on it. The token comes from a single-purpose App,
+  # "Alethia Hosted Trigger", installed on alethialabs-io/hosted ONLY, with Actions: write and nothing
+  # else: workflow_dispatch needs Actions: write, while repository_dispatch would need Contents: write,
+  # which could also push code there. The hosted workflow treats these inputs as untrusted. It checks
+  # that the sha is on this repo's main, that console:<sha> resolves to this digest, and the
+  # attestation above, before it builds anything.
+  #
+  # Skipped (not failed) until the App exists: HOSTED_TRIGGER_APP_ID is a repository variable so this
+  # `if:` can read it. The key is a secret of the `hosted-trigger` environment, which only main may
+  # use. This job deploys nothing and gates nothing: production's own deploy below is unchanged.
+  hosted-dispatch:
+    needs: [changes, build-amd64, retag-unchanged]
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main' && vars.HOSTED_TRIGGER_APP_ID != ''
+      && needs.changes.result == 'success'
+      && needs.build-amd64.result != 'failure' && needs.build-amd64.result != 'cancelled'
+      && needs.retag-unchanged.result != 'failure' && needs.retag-unchanged.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    environment: hosted-trigger
+    permissions: {}
+    steps:
+      - name: The console image's digest at this commit
+        id: digest
+        env:
+          IMAGE: ${{ env.IMAGE_PREFIX }}/console:${{ github.sha }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r '.digest')
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::could not resolve the digest of $IMAGE (got '${digest}')"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Mint a token for alethialabs-io/hosted (Actions write only)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.HOSTED_TRIGGER_APP_ID }}
+          private-key: ${{ secrets.HOSTED_TRIGGER_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: hosted
+          permission-actions: write
+      - name: Start the overlay build
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          gh workflow run overlay-image.yml -R alethialabs-io/hosted --ref main \
+            -f console_sha="$GITHUB_SHA" -f console_digest="$DIGEST"
+          echo "dispatched console-hosted for $GITHUB_SHA ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: [changes, build-amd64, merge-runner-images, merge-runner, retag-unchanged]
