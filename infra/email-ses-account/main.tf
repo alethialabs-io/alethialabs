@@ -20,10 +20,17 @@
 #   · request production access. That is an AWS support decision, already granted.
 
 locals {
-  # The app's two sending streams (packages/email/src/config.ts: EmailConfigSets). The set names are
-  # `alethia-<stream>`, the same as infra/email-ses, so ALETHIA_SES_AUTH_CONFIG_SET /
-  # ALETHIA_SES_GENERAL_CONFIG_SET keep the values its README documents.
-  streams = toset(["auth", "general"])
+  # The app's sending streams. `auth` and `general` are transactional (packages/email/src/config.ts:
+  # EmailConfigSets); their set names are `alethia-<stream>`, the same as infra/email-ses, so
+  # ALETHIA_SES_AUTH_CONFIG_SET / ALETHIA_SES_GENERAL_CONFIG_SET keep the values its README documents.
+  # `releases` is the opt-in release announcement (contacts.tf). It gets its own set so its bounces,
+  # complaints and reputation metrics are read apart from sign-in codes and receipts.
+  streams = toset(["auth", "general", "releases"])
+
+  # The account's one contact list (SES allows one per account) and the topic release emails go to.
+  contact_list_name = "alethia"
+  releases_topic    = "releases"
+  contact_list_arn  = "arn:aws:ses:${var.email_region}:${var.email_account_id}:contact-list/${local.contact_list_name}"
 
   # The same five event types as infra/email-ses/config-sets.tf. The webhook acts on Bounce and
   # Complaint and answers 200 to the other three without acting on them.

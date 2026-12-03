@@ -47,15 +47,17 @@ check "every_stream_publishes_bounces_and_complaints_to_the_events_topic" {
 }
 
 # ── The sender ───────────────────────────────────────────────────────────────────────────────────
-check "sender_can_only_send" {
+check "sender_can_only_send_and_manage_release_subscribers" {
   assert {
     condition = alltrue([
-      length(jsondecode(data.aws_iam_policy_document.sender.json).Statement) == 1,
+      length(jsondecode(data.aws_iam_policy_document.sender.json).Statement) == 2,
       toset(flatten([jsondecode(data.aws_iam_policy_document.sender.json).Statement[0].Action])) == toset(["ses:SendEmail", "ses:SendRawEmail"]),
-      jsondecode(data.aws_iam_policy_document.sender.json).Statement[0].Effect == "Allow",
+      toset(flatten([jsondecode(data.aws_iam_policy_document.sender.json).Statement[1].Action])) == toset(["ses:CreateContact", "ses:GetContact", "ses:UpdateContact", "ses:DeleteContact", "ses:ListContacts"]),
+      toset(flatten([jsondecode(data.aws_iam_policy_document.sender.json).Statement[1].Resource])) == toset([local.contact_list_arn]),
+      alltrue([for st in jsondecode(data.aws_iam_policy_document.sender.json).Statement : st.Effect == "Allow"]),
       !strcontains(data.aws_iam_policy_document.sender.json, "\"*\""),
     ])
-    error_message = "the sender's policy must be ONE Allow of exactly ses:SendEmail + ses:SendRawEmail, with no wildcard resource."
+    error_message = "the sender's policy must be two Allows: exactly ses:SendEmail + ses:SendRawEmail, and contact create/get/update/delete/list on the one contact list. No wildcard resource."
   }
 }
 

@@ -76,19 +76,19 @@ run "committed_posture_plans_the_email_account" {
   command = plan
 
   assert {
-    condition     = toset([for cs in aws_sesv2_configuration_set.stream : cs.configuration_set_name]) == toset(["alethia-auth", "alethia-general"])
-    error_message = "the configuration sets must keep infra/email-ses's names, which ALETHIA_SES_*_CONFIG_SET documents."
+    condition     = toset([for cs in aws_sesv2_configuration_set.stream : cs.configuration_set_name]) == toset(["alethia-auth", "alethia-general", "alethia-releases"])
+    error_message = "the configuration sets must keep infra/email-ses's names, which ALETHIA_SES_*_CONFIG_SET documents, plus alethia-releases."
   }
   assert {
     condition = alltrue([
-      for k in ["auth", "general"] :
+      for k in ["auth", "general", "releases"] :
       toset(aws_sesv2_configuration_set_event_destination.sns[k].event_destination[0].matching_event_types) == toset(["BOUNCE", "COMPLAINT", "DELIVERY", "REJECT", "RENDERING_FAILURE"])
     ])
     error_message = "each set must publish the same five event types as infra/email-ses."
   }
   assert {
     condition = alltrue([
-      for k in ["auth", "general"] :
+      for k in ["auth", "general", "releases"] :
       aws_sesv2_configuration_set.stream[k].delivery_options[0].tls_policy == "REQUIRE" && toset(aws_sesv2_configuration_set.stream[k].suppression_options[0].suppressed_reasons) == toset(["BOUNCE", "COMPLAINT"])
     ])
     error_message = "each set must require TLS and suppress bounces and complaints."
@@ -118,12 +118,26 @@ run "committed_posture_plans_the_email_account" {
       "arn:aws:ses:eu-central-1:604925221417:identity/alethialabs.io",
       "arn:aws:ses:eu-central-1:604925221417:configuration-set/alethia-auth",
       "arn:aws:ses:eu-central-1:604925221417:configuration-set/alethia-general",
+      "arn:aws:ses:eu-central-1:604925221417:configuration-set/alethia-releases",
+      "arn:aws:ses:eu-central-1:604925221417:contact-list/alethia",
     ])
-    error_message = "the sender may send only as the alethialabs.io identity and through the two config sets."
+    error_message = "the sender may send only as the alethialabs.io identity, through the three config sets, naming the one contact list."
   }
   assert {
-    condition     = toset(jsondecode(aws_iam_user_policy.sender.policy).Statement[0].Action) == toset(["ses:SendEmail", "ses:SendRawEmail"]) && length(jsondecode(aws_iam_user_policy.sender.policy).Statement) == 1
-    error_message = "the sender's policy must be one statement granting exactly ses:SendEmail and ses:SendRawEmail."
+    condition     = toset(jsondecode(aws_iam_user_policy.sender.policy).Statement[0].Action) == toset(["ses:SendEmail", "ses:SendRawEmail"]) && length(jsondecode(aws_iam_user_policy.sender.policy).Statement) == 2
+    error_message = "the sender's first statement must grant exactly ses:SendEmail and ses:SendRawEmail, and the policy must have two statements."
+  }
+  assert {
+    condition     = toset(jsondecode(aws_iam_user_policy.sender.policy).Statement[1].Action) == toset(["ses:CreateContact", "ses:GetContact", "ses:UpdateContact", "ses:DeleteContact", "ses:ListContacts"]) && jsondecode(aws_iam_user_policy.sender.policy).Statement[1].Resource == "arn:aws:ses:eu-central-1:604925221417:contact-list/alethia"
+    error_message = "the sender's second statement must manage contacts in the one contact list and nothing else."
+  }
+  assert {
+    condition     = aws_sesv2_contact_list.main.contact_list_name == "alethia" && length(aws_sesv2_contact_list.main.topic) == 1 && aws_sesv2_contact_list.main.topic[0].topic_name == "releases" && aws_sesv2_contact_list.main.topic[0].default_subscription_status == "OPT_OUT"
+    error_message = "the contact list must be alethia with one topic, releases, that nobody is in until they opt in."
+  }
+  assert {
+    condition     = output.app_env.ALETHIA_SES_RELEASES_CONFIG_SET == "alethia-releases" && output.app_env.ALETHIA_SES_CONTACT_LIST == "alethia"
+    error_message = "app_env must name the release-email config set and contact list."
   }
   assert {
     condition     = aws_sns_topic.events.kms_master_key_id == "00000000-0000-0000-0000-000000000000" && aws_sns_topic.alarms.kms_master_key_id == "00000000-0000-0000-0000-000000000000"

@@ -37,10 +37,12 @@ output "sender_user_name" {
 output "app_env" {
   description = "The non-secret vault values that switch hosted prod to SES (README step 7). ALETHIA_SES_ACCESS_KEY_ID / ALETHIA_SES_SECRET_ACCESS_KEY come from step 5, never from here."
   value = {
-    EMAIL_PROVIDER                 = "ses"
-    ALETHIA_SES_REGION             = var.email_region
-    ALETHIA_SES_AUTH_CONFIG_SET    = aws_sesv2_configuration_set.stream["auth"].configuration_set_name
-    ALETHIA_SES_GENERAL_CONFIG_SET = aws_sesv2_configuration_set.stream["general"].configuration_set_name
-    ALETHIA_SES_EVENTS_TOPIC_ARNS  = aws_sns_topic.events.arn
+    EMAIL_PROVIDER                  = "ses"
+    ALETHIA_SES_REGION              = var.email_region
+    ALETHIA_SES_AUTH_CONFIG_SET     = aws_sesv2_configuration_set.stream["auth"].configuration_set_name
+    ALETHIA_SES_GENERAL_CONFIG_SET  = aws_sesv2_configuration_set.stream["general"].configuration_set_name
+    ALETHIA_SES_RELEASES_CONFIG_SET = aws_sesv2_configuration_set.stream["releases"].configuration_set_name
+    ALETHIA_SES_CONTACT_LIST        = aws_sesv2_contact_list.main.contact_list_name
+    ALETHIA_SES_EVENTS_TOPIC_ARNS   = aws_sns_topic.events.arn
   }
 }

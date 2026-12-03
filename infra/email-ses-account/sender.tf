@@ -36,6 +36,8 @@ data "aws_iam_policy_document" "sender" {
     resources = concat(
       [data.aws_sesv2_email_identity.domain.arn],
       [for k in sort(tolist(local.streams)) : local.config_set_arns[k]],
+      # A send with ListManagementOptions is also authorised against the contact list it names.
+      [local.contact_list_arn],
     )
 
     dynamic "condition" {
@@ -46,6 +48,15 @@ data "aws_iam_policy_document" "sender" {
         values   = var.sender_source_cidrs
       }
     }
+  }
+
+  # The release-email subscriber list (contacts.tf): add, read, update and remove one contact, and
+  # list them for a send. Only this list; no contact-list or topic administration, no bulk import.
+  statement {
+    sid       = "ManageReleaseSubscribersInTheOneContactList"
+    effect    = "Allow"
+    actions   = ["ses:CreateContact", "ses:GetContact", "ses:UpdateContact", "ses:DeleteContact", "ses:ListContacts"]
+    resources = [local.contact_list_arn]
   }
 }
 
