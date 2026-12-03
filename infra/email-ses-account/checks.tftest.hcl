@@ -132,7 +132,7 @@ run "committed_posture_plans_the_email_account" {
     error_message = "the sender's second statement must manage contacts in the one contact list and nothing else."
   }
   assert {
-    condition     = aws_sesv2_contact_list.main.contact_list_name == "alethia" && length(aws_sesv2_contact_list.main.topic) == 1 && aws_sesv2_contact_list.main.topic[0].topic_name == "releases" && aws_sesv2_contact_list.main.topic[0].default_subscription_status == "OPT_OUT"
+    condition     = aws_sesv2_contact_list.main.contact_list_name == "alethia" && [for t in aws_sesv2_contact_list.main.topic : "${t.topic_name}:${t.default_subscription_status}"] == ["releases:OPT_OUT"]
     error_message = "the contact list must be alethia with one topic, releases, that nobody is in until they opt in."
   }
   assert {
