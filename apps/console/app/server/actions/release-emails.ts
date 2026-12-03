@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The account dialog's "Release emails" switch: one email per official Alethia release, opt-in, off by
-// default. The list lives in Resend (lib/release-emails/resend.ts). The switch READS its state over the
-// GET read router (lib/rpc/procedures/account.ts); this is its write. It acts on the signed-in user's
-// own address, read from the session, and takes no address from the browser.
+// default. The list is the SES contact list (lib/release-emails/subscription.ts has the rules). The
+// switch READS its state over the GET read router (lib/rpc/procedures/account.ts); this is its write.
+// It acts on the signed-in user's own address, read from the session, and takes no address from the
+// browser.
 
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -14,7 +15,8 @@ import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { auth } from "@/lib/auth";
 import { UnauthorizedError } from "@/lib/auth/errors";
 import { releaseEmailsConfig } from "@/lib/release-emails/config";
-import { createReleaseContactsClient, writeReleaseSubscription } from "@/lib/release-emails/resend";
+import { releaseContactsFor } from "@/lib/release-emails/ses";
+import { writeReleaseSubscription } from "@/lib/release-emails/subscription";
 
 /** The switch's input. */
 const setReleaseEmailsSchema = z.object({ subscribed: z.boolean() });
@@ -34,8 +36,7 @@ export async function setReleaseEmails(input: z.input<typeof setReleaseEmailsSch
 			if (!session?.user) throw new UnauthorizedError();
 			const config = releaseEmailsConfig();
 			if (!config) throw new ActionRefusal("not-found", NOT_OFFERED);
-			const client = createReleaseContactsClient(config.apiKey);
-			await writeReleaseSubscription(client, config.segmentId, session.user.email, data.subscribed);
+			await writeReleaseSubscription(releaseContactsFor(config), session.user.email, data.subscribed);
 			return { subscribed: data.subscribed };
 		},
 	})(input);

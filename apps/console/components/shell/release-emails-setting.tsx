@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The "Release emails" switch in the account dialog: one email per official Alethia release. Opt-in,
-// so it reads off until the person turns it on. Its state is Resend's, read over the GET read router
+// so it reads off until the person turns it on. Its state is the SES contact list's, read over the GET read router
 // (`orpc.account.releaseEmails`) and written by a server action (app/server/actions/release-emails.ts),
 // so a person who unsubscribed from an email's own link sees it off here too.
 // Where release emails are not offered (a self-managed instance), nothing renders.

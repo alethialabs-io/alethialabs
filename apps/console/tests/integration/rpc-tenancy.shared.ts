@@ -751,9 +751,9 @@ export const FIXTURES: Record<string, Fixture> = {
 		reveals: (out, s, org) => listHas(out, org === "x" ? s.projectJobX : s.projectJobY),
 	},
 	// ── #6131: the create flow and the duplicate dialog. ─────────────────────────────────────────
-	// The account dialog's release-email switch: whether the CALLER's own address is on Resend's
-	// release list. A property of the person, so the same at every org address. The suite sets no
-	// Resend settings, so the reader answers `{ available: false }` at both — the claim is only that the
+	// The account dialog's release-email switch: whether the CALLER's own address is opted in
+	// to the `releases` topic of the SES contact list. A property of the person, so the same at every org address. The suite sets no
+	// SES contact list, so the reader answers `{ available: false }` at both — the claim is only that the
 	// address does not change it.
 	"account.releaseEmails": {
 		kind: "not-org-scoped",

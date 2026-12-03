@@ -402,14 +402,15 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit CONTACT_SALES_TURNSTILE_SECRET_KEY
   emit CONTACT_SALES_TURNSTILE_SITE_KEY
   emit STRIPE_ENTERPRISE_PRODUCT_ID
-  # Release emails (one Resend Broadcast per official release). The console's account-dialog switch
-  # and the marketing site's double-opt-in box both read the Resend key and the segment; the marketing
-  # site also signs its confirmation links with the token secret. OPTIONAL, deliberately not in
-  # required-vault-keys.txt: emitted empty until the vault holds them, and then the switch is hidden and
-  # the box says sign-ups are not working. The sending address (RESEND_RELEASES_FROM) is read from the
-  # vault by alethialabs-io/web's release-email workflow only, so it is not emitted here.
-  emit RESEND_RELEASES_API_KEY
-  emit RESEND_RELEASES_SEGMENT_ID
+  # Release emails (one email per official release, through SES). The list is the SES contact list
+  # (infra/email-ses-account: list `alethia`, topic `releases`); sends go through its own configuration
+  # set. The console's account-dialog switch and the marketing site's double-opt-in box both read the
+  # contact list and reuse the ALETHIA_SES_* sender key above; the marketing site also signs its
+  # confirmation links with the token secret ([auto], bootstrap-secrets.sh). OPTIONAL, deliberately not
+  # in required-vault-keys.txt: emitted empty until the vault holds them, and then the switch is hidden
+  # and the box says sign-ups are not working.
+  emit ALETHIA_SES_CONTACT_LIST
+  emit ALETHIA_SES_RELEASES_CONFIG_SET
   emit RELEASE_EMAILS_TOKEN_SECRET
   # SENDER ADDRESSES COME FROM THE VAULT. They used to be hardcoded here, on two
   # SUBDOMAINS (no-reply@auth. and hello@mail.), and that silently broke every send:

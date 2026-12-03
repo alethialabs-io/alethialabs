@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The account dialog's "Release emails" switch. What must hold: it asks nothing while the dialog is
-// closed; it is absent where release emails are not offered; it shows Resend's answer (off by
+// closed; it is absent where release emails are not offered; it shows the SES contact list's answer (off by
 // default, opt-in); and flipping it sends exactly `{ subscribed }` for the signed-in user. The read
 // router and the server action are the mock; the switch, the oRPC query utils and `useActionMutation`
 // are real.

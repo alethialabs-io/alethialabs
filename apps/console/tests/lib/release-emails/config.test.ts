@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Release emails are Alethia's own announcements: only the hosted service offers the switch, and only
-// once both Resend settings are present (lib/release-emails/config.ts).
+// once the SES contact list and the SES region are set (lib/release-emails/config.ts). The region is
+// ALETHIA_SES_REGION and never AWS_REGION, which on the box names another region.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseEmailsConfig } from "@/lib/release-emails/config";
 
-const FULL = { RESEND_RELEASES_API_KEY: "re_test", RESEND_RELEASES_SEGMENT_ID: "seg_releases" };
+const FULL = { ALETHIA_SES_CONTACT_LIST: "alethia", ALETHIA_SES_REGION: "eu-central-1" };
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -19,14 +20,17 @@ describe("releaseEmailsConfig", () => {
 		expect(releaseEmailsConfig(FULL)).toBeNull();
 	});
 
-	it("is on for the hosted service with both settings", () => {
+	it("is on for the hosted service with the contact list and the SES region", () => {
 		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
-		expect(releaseEmailsConfig(FULL)).toEqual({ apiKey: "re_test", segmentId: "seg_releases" });
+		expect(releaseEmailsConfig(FULL)).toEqual({ contactList: "alethia", region: "eu-central-1" });
+		expect(
+			releaseEmailsConfig({ ...FULL, ALETHIA_SES_ACCESS_KEY_ID: "AKIAEXAMPLE", ALETHIA_SES_SECRET_ACCESS_KEY: "example" }),
+		).toEqual({ contactList: "alethia", region: "eu-central-1", accessKeyId: "AKIAEXAMPLE", secretAccessKey: "example" });
 	});
 
-	it("is off for the hosted service while either setting is missing or blank", () => {
+	it("is off while the contact list or the SES region is missing, and never falls back to AWS_REGION", () => {
 		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
-		expect(releaseEmailsConfig({ ...FULL, RESEND_RELEASES_API_KEY: "" })).toBeNull();
-		expect(releaseEmailsConfig({ ...FULL, RESEND_RELEASES_SEGMENT_ID: "  " })).toBeNull();
+		expect(releaseEmailsConfig({ ...FULL, ALETHIA_SES_CONTACT_LIST: " " })).toBeNull();
+		expect(releaseEmailsConfig({ ALETHIA_SES_CONTACT_LIST: "alethia", AWS_REGION: "us-east-1" })).toBeNull();
 	});
 });

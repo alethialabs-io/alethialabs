@@ -11,28 +11,22 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { UnauthorizedError } from "@/lib/auth/errors";
 import { releaseEmailsConfig } from "@/lib/release-emails/config";
-import {
-	createReleaseContactsClient,
-	readReleaseSubscription,
-	type ReleaseEmailsState,
-} from "@/lib/release-emails/resend";
+import { releaseContactsFor } from "@/lib/release-emails/ses";
+import { readReleaseSubscription, type ReleaseEmailsState } from "@/lib/release-emails/subscription";
 import { query } from "@/lib/rpc/base";
 
 /**
- * Whether the signed-in person gets release emails, read from Resend for their own address (from the
- * session, never from the request's input). `available: false` where release emails are not offered
- * (a self-managed instance, or before the Resend settings exist), so the dialog hides the switch.
+ * Whether the signed-in person gets release emails, read from the SES contact list for their own
+ * address (from the session, never from the request's input). `available: false` where release emails
+ * are not offered (a self-managed instance, or before the SES contact list is configured), so the
+ * dialog hides the switch.
  */
 export async function readReleaseEmails(): Promise<ReleaseEmailsState> {
 	const config = releaseEmailsConfig();
 	if (!config) return { available: false };
 	const session = await auth.api.getSession({ headers: await headers() });
 	if (!session?.user) throw new UnauthorizedError();
-	const client = createReleaseContactsClient(config.apiKey);
-	return {
-		available: true,
-		subscribed: await readReleaseSubscription(client, config.segmentId, session.user.email),
-	};
+	return { available: true, subscribed: await readReleaseSubscription(releaseContactsFor(config), session.user.email) };
 }
 
 /** The account domain's read procedures. */

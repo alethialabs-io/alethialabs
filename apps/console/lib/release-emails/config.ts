@@ -4,23 +4,34 @@
 import "server-only";
 import { deploymentMode } from "@/lib/billing/config";
 
-/** What the release-email switch needs: the Resend key and the segment release emails go to. */
+/** What the release-email switch needs: the SES contact list and the SES sender settings. */
 export interface ReleaseEmailsConfig {
-	apiKey: string;
-	segmentId: string;
+	/** The SES contact list (`alethia`). */
+	contactList: string;
+	/** ALETHIA_SES_REGION. Never AWS_REGION: on the box that is us-east-1, not the SES account's region. */
+	region: string;
+	accessKeyId?: string;
+	secretAccessKey?: string;
 }
 
 /**
  * The release-email settings, or null when this instance does not offer release emails. They are
- * Alethia's own announcements, so only the hosted service offers them, and only once both values are
- * set (`RESEND_RELEASES_API_KEY`, `RESEND_RELEASES_SEGMENT_ID`). A self-managed console has no switch.
+ * Alethia's own announcements, so only the hosted service offers them, and only once the SES contact
+ * list (ALETHIA_SES_CONTACT_LIST) and the SES region (ALETHIA_SES_REGION) are set. A self-managed
+ * console has no switch.
  */
 export function releaseEmailsConfig(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 ): ReleaseEmailsConfig | null {
 	if (deploymentMode() !== "hosted") return null;
-	const apiKey = env.RESEND_RELEASES_API_KEY?.trim();
-	const segmentId = env.RESEND_RELEASES_SEGMENT_ID?.trim();
-	if (!apiKey || !segmentId) return null;
-	return { apiKey, segmentId };
+	const contactList = env.ALETHIA_SES_CONTACT_LIST?.trim();
+	const region = env.ALETHIA_SES_REGION?.trim();
+	if (!contactList || !region) return null;
+	const accessKeyId = env.ALETHIA_SES_ACCESS_KEY_ID?.trim();
+	const secretAccessKey = env.ALETHIA_SES_SECRET_ACCESS_KEY?.trim();
+	return {
+		contactList,
+		region,
+		...(accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
+	};
 }

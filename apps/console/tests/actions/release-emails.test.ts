@@ -1,55 +1,50 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The release-email switch's write (app/server/actions/release-emails.ts), with the session and
-// Resend's HTTP API stubbed and everything between them real. What must hold: no session, no write; a
-// self-managed or unconfigured instance writes nothing; and it acts on the SESSION's address, never
-// one from the browser.
+// The release-email switch's write (app/server/actions/release-emails.ts), with the session and the SES
+// contacts faked and the rules between them real. What must hold: no session, no write; a self-managed
+// or unconfigured instance writes nothing; input that is not a boolean is refused before SES; and the
+// write acts on the SESSION's address, never one from the browser.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RELEASES_TOPIC } from "@/lib/release-emails/subscription";
+import { fakeContacts, type FakeContacts } from "../lib/release-emails/fake-contacts";
 
-const h = vi.hoisted(() => ({ getSession: vi.fn(), fetch: vi.fn<typeof fetch>() }));
+const h = vi.hoisted(() => ({ getSession: vi.fn(), contactsFor: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: h.getSession } } }));
+vi.mock("@/lib/release-emails/ses", () => ({ releaseContactsFor: h.contactsFor }));
 
 import { setReleaseEmails } from "@/app/server/actions/release-emails";
 
-/** A JSON answer from the stubbed Resend API. */
-function json(status: number, body: unknown): Response {
-	return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
-/** The method and URL of every Resend call made. */
-function calls(): string[] {
-	return h.fetch.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
-}
+let ses: FakeContacts;
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
-	vi.stubEnv("RESEND_RELEASES_API_KEY", "re_test");
-	vi.stubEnv("RESEND_RELEASES_SEGMENT_ID", "seg_releases");
-	vi.stubGlobal("fetch", h.fetch);
+	vi.stubEnv("ALETHIA_SES_CONTACT_LIST", "alethia");
+	vi.stubEnv("ALETHIA_SES_REGION", "eu-central-1");
+	ses = fakeContacts();
+	h.contactsFor.mockReturnValue(ses);
 	h.getSession.mockResolvedValue({ user: { id: "u-ada", email: "ada@acme.test" } });
 });
 
 afterEach(() => {
 	vi.unstubAllEnvs();
-	vi.unstubAllGlobals();
 });
 
 describe("setReleaseEmails", () => {
-	it("answers unauthenticated with no session, and asks Resend nothing", async () => {
+	it("answers unauthenticated with no session, and asks SES nothing", async () => {
 		h.getSession.mockResolvedValue(null);
 		expect(await setReleaseEmails({ subscribed: true })).toEqual({ ok: false, error: { kind: "unauthenticated" } });
-		expect(h.fetch).not.toHaveBeenCalled();
+		expect(h.contactsFor).not.toHaveBeenCalled();
 	});
 
-	it("refuses input that is not a boolean, before any call", async () => {
+	it("refuses input that is not a boolean, before any SES call", async () => {
 		// A browser can send anything; Reflect.apply calls the action the way an untyped POST would.
 		const result: unknown = await Reflect.apply(setReleaseEmails, undefined, [{ subscribed: "yes" }]);
 		expect(result).toMatchObject({ ok: false, error: { kind: "validation" } });
-		expect(h.fetch).not.toHaveBeenCalled();
+		expect(h.contactsFor).not.toHaveBeenCalled();
 	});
 
 	it("refuses where release emails are not offered", async () => {
@@ -58,30 +53,23 @@ describe("setReleaseEmails", () => {
 			ok: false,
 			error: { kind: "not-found", message: "Release emails are not offered on this instance." },
 		});
-		expect(h.fetch).not.toHaveBeenCalled();
+		expect(h.contactsFor).not.toHaveBeenCalled();
 	});
 
-	it("subscribes the session's own address, creating the contact in the segment", async () => {
-		h.fetch.mockResolvedValueOnce(json(404, { message: "Contact not found" })).mockResolvedValueOnce(json(201, { object: "contact", id: "c_1" }));
+	it("opts the session's own address in", async () => {
 		expect(await setReleaseEmails({ subscribed: true })).toEqual({ ok: true, data: { subscribed: true } });
-		expect(calls()).toEqual(["GET https://api.resend.com/contacts/ada%40acme.test", "POST https://api.resend.com/contacts"]);
-		expect(JSON.parse(String(h.fetch.mock.calls[1]?.[1]?.body))).toEqual({
-			email: "ada@acme.test",
-			unsubscribed: false,
-			segments: [{ id: "seg_releases" }],
-		});
+		expect([...ses.store.keys()]).toEqual(["ada@acme.test"]);
+		expect(ses.store.get("ada@acme.test")?.topics).toEqual([{ name: RELEASES_TOPIC, status: "OPT_IN" }]);
 	});
 
-	it("unsubscribes by leaving the segment", async () => {
-		h.fetch
-			.mockResolvedValueOnce(json(200, { object: "contact", id: "c_1", email: "ada@acme.test", unsubscribed: false }))
-			.mockResolvedValueOnce(json(200, { object: "contact_segment", id: "c_1" }));
+	it("opts out without deleting the contact", async () => {
+		await setReleaseEmails({ subscribed: true });
 		expect(await setReleaseEmails({ subscribed: false })).toEqual({ ok: true, data: { subscribed: false } });
-		expect(calls()[1]).toBe("DELETE https://api.resend.com/contacts/ada%40acme.test/segments/seg_releases");
+		expect(ses.store.get("ada@acme.test")?.topics).toEqual([{ name: RELEASES_TOPIC, status: "OPT_OUT" }]);
 	});
 
-	it("answers unexpected, with a reference, when Resend refuses", async () => {
-		h.fetch.mockResolvedValueOnce(json(500, { message: "internal" }));
+	it("answers unexpected, with a reference, when SES fails", async () => {
+		vi.mocked(ses.getContact).mockRejectedValueOnce(new Error("ThrottlingException"));
 		const result = await setReleaseEmails({ subscribed: true });
 		expect(result.ok).toBe(false);
 		if (!result.ok) expect(result.error.kind).toBe("unexpected");
