@@ -118,6 +118,7 @@ beforeEach(() => {
 	requireFor.cwd.mockReset();
 	vi.unstubAllEnvs();
 	vi.stubEnv("ALETHIA_REQUIRE_HOSTED_MODULE", "");
+	vi.stubEnv("ALETHIA_HOSTED_SHADOW", "");
 	core.put.mockResolvedValue(undefined);
 	core.get.mockResolvedValue(null);
 	core.alert.mockResolvedValue(true);
@@ -125,6 +126,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	globalThis.__alethiaInvoiceDocuments = undefined;
+	globalThis.__alethiaShadowInvoiceDocuments = undefined;
 });
 
 describe("a self-managed (community) process", () => {
@@ -391,5 +393,73 @@ describe("a hosted process with the opt-in", () => {
 		packageAbsent();
 		const { loadHostedModule } = await fresh();
 		await expect(loadHostedModule()).rejects.toThrow(/unrecognised value/);
+	});
+});
+
+describe("shadow mode (ALETHIA_HOSTED_SHADOW=1, design 2026-12-03 §3.4)", () => {
+	it("registers the package as the shadow candidate, never in effect, against a core that refuses outside an experiment", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		vi.stubEnv("ALETHIA_HOSTED_SHADOW", "1");
+		const hostedPort = port();
+		const register = vi.fn<(core: unknown) => { invoiceDocuments: InvoiceDocumentPort }>(() => ({
+			invoiceDocuments: hostedPort,
+		}));
+		requireFor.chunk.mockReturnValue({ register, BUILT_FOR_CORE_VERSION: 2, UPSTREAM_COMMIT: "abc123" });
+		const {
+			loadHostedModule,
+			getInvoiceDocuments,
+			communityInvoiceDocuments,
+			invoiceDocumentsSource,
+			getShadowInvoiceDocuments,
+			shadowInvoiceDocumentsSource,
+		} = await fresh();
+		await expect(loadHostedModule()).resolves.toEqual({ kind: "loaded", invoiceDocuments: true, shadow: true });
+		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+		expect(invoiceDocumentsSource()).toBe("community");
+		expect(shadowInvoiceDocumentsSource()).toBe("hosted-package");
+		expect(getShadowInvoiceDocuments()).toEqual({
+			port: hostedPort,
+			candidate: { coreVersion: 2, upstreamCommit: "abc123" },
+		});
+		const given: unknown = register.mock.calls[0]?.[0];
+		expect(given).toMatchObject({ version: 2, supportedVersions: [1, 2] });
+		// The shadow core is not the production one: it reaches nothing real outside an experiment.
+		const now: unknown = typeof given === "object" && given !== null ? Reflect.get(given, "now") : undefined;
+		if (typeof now !== "function") throw new Error("no now()");
+		expect(() => Reflect.apply(now, given, [])).toThrow(/outside a shadow experiment/);
+	});
+
+	it("refuses a package built for HostedCore version 1, whose clock and VIES the experiment cannot hand in", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		vi.stubEnv("ALETHIA_HOSTED_SHADOW", "1");
+		const register = vi.fn(() => ({ invoiceDocuments: port() }));
+		requireFor.chunk.mockReturnValue({ register, BUILT_FOR_CORE_VERSION: 1 });
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).rejects.toThrow(/must be built for version 2 or later/);
+		expect(register).not.toHaveBeenCalled();
+	});
+
+	it("still makes a missing package fatal under the opt-in", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		vi.stubEnv("ALETHIA_HOSTED_SHADOW", "1");
+		vi.stubEnv("ALETHIA_REQUIRE_HOSTED_MODULE", "1");
+		packageAbsent();
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).rejects.toThrow(/is not installed/);
+	});
+
+	it("refuses an unrecognised value", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		vi.stubEnv("ALETHIA_HOSTED_SHADOW", "yes");
+		packageAbsent();
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).rejects.toThrow(/ALETHIA_HOSTED_SHADOW must be "1" or "0"/);
+	});
+
+	it("refuses on a process that is not hosted", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
+		vi.stubEnv("ALETHIA_HOSTED_SHADOW", "1");
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).rejects.toThrow(/ALETHIA_HOSTED_SHADOW=1 is set but ALETHIA_DEPLOYMENT_MODE is not "hosted"/);
 	});
 });
