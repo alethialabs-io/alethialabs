@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The release-email switch's rules over the SES contact list (lib/release-emails/subscription.ts) and
-// their SESv2 calls (lib/release-emails/ses.ts), against fakes. What must hold: the switch reads ON
-// only for a contact that exists, has not unsubscribed from everything, and holds `releases` OPT_IN;
-// ON creates the contact opted in, or sets the topic OPT_IN and clears unsubscribe-all, keeping other
-// topics and attributes; OFF sets the topic OPT_OUT and never deletes the contact.
+// The release-email rules over the SES contact list (lib/release-emails/subscription.ts) and their
+// SESv2 calls (lib/release-emails/ses.ts), against fakes. What must hold: a missing contact reads ON
+// (account holders are subscribed by default), an existing one only while it has not unsubscribed
+// from everything and holds `releases` OPT_IN; ON opts in, clearing unsubscribe-all; OFF records
+// OPT_OUT, creating the contact if needed, and never deletes one; and the default (ensure) creates a
+// contact only when none exists, never touching one that exists.
 
 import { CreateContactCommand, GetContactCommand, NotFoundException, UpdateContactCommand } from "@aws-sdk/client-sesv2";
 import { describe, expect, it, vi } from "vitest";
 import { createReleaseContacts } from "@/lib/release-emails/ses";
 import {
+	ensureReleaseContact,
 	RELEASES_TOPIC,
 	readReleaseSubscription,
 	type ReleaseContact,
@@ -32,7 +34,7 @@ function ada(unsubscribeAll: boolean, releases: "OPT_IN" | "OPT_OUT" | null, ext
 
 describe("readReleaseSubscription", () => {
 	it.each([
-		["no contact", null, false],
+		["no contact (account holders are subscribed by default)", null, true],
 		["a contact with no releases preference (the topic defaults to OPT_OUT)", ada(false, null), false],
 		["releases OPT_OUT", ada(false, "OPT_OUT"), false],
 		["releases OPT_IN but unsubscribed from everything", ada(true, "OPT_IN"), false],
@@ -70,11 +72,40 @@ describe("writeReleaseSubscription", () => {
 		expect(ses.calls).toEqual(["getContact", "updateContact"]);
 	});
 
-	it("OFF for an address SES does not know creates nothing", async () => {
+	it("OFF for an address SES does not know records the objection: a contact with releases OPT_OUT", async () => {
 		const ses = fakeContacts();
 		await writeReleaseSubscription(ses, ADA, false);
-		expect(ses.store.size).toBe(0);
+		expect(ses.store.get(ADA)).toEqual(ada(false, "OPT_OUT"));
+		expect(ses.calls).toEqual(["getContact", "createContact"]);
+	});
+});
+
+describe("ensureReleaseContact (the account-holder default)", () => {
+	it("creates a contact opted in to releases only when SES has none", async () => {
+		const ses = fakeContacts();
+		expect(await ensureReleaseContact(ses, ADA)).toBe("created");
+		expect(ses.store.get(ADA)).toEqual(ada(false, "OPT_IN"));
+	});
+
+	it.each([
+		["turned off (releases OPT_OUT)", ada(false, "OPT_OUT")],
+		["unsubscribed from everything", ada(true, "OPT_IN")],
+		["unsubscribed from everything and OPT_OUT", ada(true, "OPT_OUT")],
+		["a contact with no releases preference", ada(false, null)],
+		["already subscribed", ada(false, "OPT_IN")],
+	])("never touches an existing contact that is %s", async (_name, contact) => {
+		const ses = fakeContacts([contact]);
+		expect(await ensureReleaseContact(ses, ADA)).toBe("exists");
+		expect(ses.store.get(ADA)).toEqual(contact);
 		expect(ses.calls).toEqual(["getContact"]);
+	});
+
+	it("leaves a contact created between its read and its write as the other writer left it", async () => {
+		const ses = fakeContacts();
+		vi.mocked(ses.getContact).mockResolvedValueOnce(null);
+		ses.store.set(ADA, ada(false, "OPT_OUT"));
+		expect(await ensureReleaseContact(ses, ADA)).toBe("exists");
+		expect(ses.store.get(ADA)).toEqual(ada(false, "OPT_OUT"));
 	});
 });
 

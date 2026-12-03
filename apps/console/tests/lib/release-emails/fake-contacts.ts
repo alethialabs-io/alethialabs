@@ -5,7 +5,7 @@
 // every call recorded. No test talks to AWS.
 
 import { vi } from "vitest";
-import type { ReleaseContact, ReleaseContacts, TopicStatus } from "@/lib/release-emails/subscription";
+import { ContactExistsError, type ReleaseContact, type ReleaseContacts, type TopicStatus } from "@/lib/release-emails/subscription";
 
 /** The fake and what it recorded. */
 export interface FakeContacts extends ReleaseContacts {
@@ -26,6 +26,7 @@ export function fakeContacts(contacts: ReleaseContact[] = []): FakeContacts {
 		}),
 		createContact: vi.fn(async (email: string, topics: TopicStatus[]) => {
 			calls.push("createContact");
+			if (store.has(email)) throw new ContactExistsError();
 			store.set(email, { email, unsubscribeAll: false, topics });
 		}),
 		updateContact: vi.fn(async (contact: ReleaseContact) => {
