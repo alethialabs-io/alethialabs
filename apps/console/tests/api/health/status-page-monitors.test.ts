@@ -6,7 +6,7 @@
 //
 // This used to read deploy/status/config.yaml, a Gatus config whose API row asserted a value the route
 // could never return, so the page would have shown the API down from the day it went live. That page was
-// never applied and is gone; status.alethialabs.io is now a Cloudflare Worker (packages/status) whose
+// never applied and is gone; status.alethialabs.io is now a Cloudflare Worker (source: alethialabs-io/web) whose
 // rows are TypeScript assertions over this route's body.
 //
 // The defect class is unchanged: two sides of one contract, written in two places, that nothing compiles
