@@ -3,6 +3,11 @@
 #
 # Pre-activation gate. This privileged pull_request_target job checks out only
 # the trusted base commit and never executes pull-request-head code.
+#
+# GitHub blocks pull_request_target on public repos unless an Actions event policy allows it
+# (2026-12-02). This workflow's policy is declared in infra/github/main.tf
+# (`actions_event_policies.contribution_legal`, id 20788). Renaming this file or adding a trigger
+# needs that entry changed too; `pnpm check:required-checks` fails until it is (#8572).
 name: Contribution legal gate
 
 on:
