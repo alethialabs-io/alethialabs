@@ -113,6 +113,18 @@ resource "azurerm_role_assignment" "state_writers" {
   principal_id         = each.value
 }
 
+# The alethia-agent-ops grant was made by hand on 2026-12-03 (the subscription owner, Cloud Shell),
+# so an agent could read this state before any bootstrap apply. This adopts that assignment instead
+# of creating a duplicate, which Azure refuses with RoleAssignmentExists. The id is built from the
+# variables so the subscription id stays out of this public repo. After the next apply records it,
+# this block is a no-op and can be deleted. If a tfvars drops this id from
+# state_writer_service_principal_ids, the plan errors because the import target has no
+# configuration. That error is deliberate: it stops a plan that would drop the grant.
+import {
+  to = azurerm_role_assignment.state_writers["affa5ba7-8b65-4767-99a4-66fb67137546"]
+  id = "/subscriptions/${var.subscription_id}/resourceGroups/${var.state_resource_group_name}/providers/Microsoft.Storage/storageAccounts/${var.state_storage_account_name}/providers/Microsoft.Authorization/roleAssignments/e624e04b-6e7a-48db-afdf-8e563abd35fa"
+}
+
 # ── Access logging (#4903) ────────────────────────────────────────────────────────────────────
 #
 # Versioning answers "can I get the old state back"; this answers "who read or wrote it". For an
