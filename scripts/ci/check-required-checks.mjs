@@ -856,7 +856,7 @@ export function neverSatisfied({ contexts, observed }) {
  *
  * Jobs pages are cached by run id: several contexts deepen through the same workflow's runs.
  */
-export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }) {
+export function deepenNeverGreen({ repo, neverGreen, jobs, depth, maxPages = DEEPEN_MAX_PAGES, run, seenOut }) {
 	const cleared = [];
 	const jobsOfRun = new Map();
 	for (const n of neverGreen) {
@@ -865,16 +865,30 @@ export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }
 		for (const wf of wfs) {
 			if (green) break;
 			try {
-				const runs = JSON.parse(run(["api", `repos/${repo}/actions/workflows/${wf}/runs?per_page=${depth}`]));
-				for (const r of runs?.workflow_runs ?? []) {
-					if (!jobsOfRun.has(r.id)) jobsOfRun.set(r.id, JSON.parse(run(["api", `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`]))?.jobs ?? []);
-					// Record every conclusion seen for the context, not only success: an `unseen` context the
-					// deeper look finds FAILING exists and belongs in neverGreen, not "NO job by this name".
-					if (seenOut) for (const j of jobsOfRun.get(r.id)) if (j.name === n.context && j.conclusion) (seenOut.get(n.context) ?? seenOut.set(n.context, new Set()).get(n.context)).add(j.conclusion);
-					if (jobsOfRun.get(r.id).some((j) => j.name === n.context && j.conclusion === "success")) {
-						green = true;
-						break;
+				// `depth` counts runs that DID something, not runs listed (#8469). A run whose conclusion
+				// is `skipped` skipped every job in it, so it cannot hold the context under any name — and
+				// release-gate skips on every unlabelled dev PR event. On 2026-12-02 at 03:07 UTC the newest
+				// 100 release-gate runs were ALL `skipped` (the last promotion was 16 hours back), so a
+				// 100-run window read all seven legs as "NO job by this name" while every promotion that
+				// day had carried all seven green. Skipped runs are passed over without a jobs fetch, and
+				// the walk pages back until it has read `depth` decided runs or `maxPages` pages.
+				let decided = 0;
+				for (let page = 1; page <= maxPages && decided < depth && !green; page++) {
+					const runs = JSON.parse(run(["api", `repos/${repo}/actions/workflows/${wf}/runs?per_page=${DEEPEN_PAGE_SIZE}&page=${page}`]))?.workflow_runs ?? [];
+					for (const r of runs) {
+						if (r.conclusion === "skipped") continue;
+						if (decided >= depth) break;
+						decided++;
+						if (!jobsOfRun.has(r.id)) jobsOfRun.set(r.id, JSON.parse(run(["api", `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`]))?.jobs ?? []);
+						// Record every conclusion seen for the context, not only success: an `unseen` context the
+						// deeper look finds FAILING exists and belongs in neverGreen, not "NO job by this name".
+						if (seenOut) for (const j of jobsOfRun.get(r.id)) if (j.name === n.context && j.conclusion) (seenOut.get(n.context) ?? seenOut.set(n.context, new Set()).get(n.context)).add(j.conclusion);
+						if (jobsOfRun.get(r.id).some((j) => j.name === n.context && j.conclusion === "success")) {
+							green = true;
+							break;
+						}
 					}
+					if (runs.length < DEEPEN_PAGE_SIZE) break; // the workflow's history ends here
 				}
 			} catch {
 				// A deepening that cannot read leaves the flag STANDING. Failing to clear an alarm is
@@ -885,6 +899,15 @@ export function deepenNeverGreen({ repo, neverGreen, jobs, depth, run, seenOut }
 	}
 	return cleared;
 }
+
+/** One page of `actions/workflows/<id>/runs` — the API's ceiling. */
+const DEEPEN_PAGE_SIZE = 100;
+/**
+ * How far back the deeper look pages: 500 listed runs. Skipped runs cost one page read per hundred
+ * and no jobs fetch, so this bounds the API calls at five list pages plus `depth` jobs pages per
+ * workflow. Past it the flag stands — over-reporting is the deliberate direction (see readObservedJobs).
+ */
+const DEEPEN_MAX_PAGES = 5;
 
 /**
  * `execFileSync`'s default maxBuffer is 1 MiB, and a 100-run page of `actions/workflows/<id>/runs`
@@ -1945,6 +1968,23 @@ resource "github_repository_ruleset" "other" {
 	const notCleared = deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (canvas)", seen: [] }], jobs: tmplJobs, depth: 30, run: failRun, seenOut: failSeen });
 	P("an unseen context the deeper look finds only FAILING is not cleared, and its failure is recorded", notCleared.length === 0 && failSeen.get("Release gate (canvas)")?.has("failure") === true, JSON.stringify([...failSeen]));
 	P("an exact-name job still counts", workflowsEmitting("Release gate (audit)", deepJobs).length === 1);
+	// #8469: a full page of SKIPPED runs must not end the walk, and must not cost a jobs fetch. The
+	// shape is 2026-12-02 03:07 UTC: 100 skipped dev-PR runs, then the promotion with all legs green.
+	const pagedCalls = [];
+	const pagedRun = (a) => {
+		pagedCalls.push(a[1]);
+		if (a[1].includes("/runs?per_page")) {
+			const page = Number(/[?&]page=(\d+)/.exec(a[1])?.[1] ?? 1);
+			if (page === 1) return JSON.stringify({ workflow_runs: Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, conclusion: "skipped" })) });
+			if (page === 2) return JSON.stringify({ workflow_runs: [{ id: 42, conclusion: "success" }] });
+			return JSON.stringify({ workflow_runs: [] });
+		}
+		return JSON.stringify({ jobs: /runs\/42\/jobs/.test(a[1]) ? [{ name: "Release gate (audit)", conclusion: "success" }] : [{ name: "Release gate (${{ matrix.project }})", conclusion: "skipped" }] });
+	};
+	P("deepening pages PAST a full page of skipped runs to the promotion behind it (#8469)", deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (audit)", seen: [] }], jobs: tmplJobs, depth: 30, run: pagedRun }).includes("Release gate (audit)"), JSON.stringify(pagedCalls.slice(0, 3)));
+	P("...and fetches no jobs page for a skipped run", pagedCalls.filter((c) => /\/jobs/.test(c)).length === 1, JSON.stringify(pagedCalls.filter((c) => /\/jobs/.test(c))));
+	// MUTATION CONTROL: one page only, and the same history must leave the flag standing.
+	P("...while a one-page walk over the same history leaves it standing", deepenNeverGreen({ repo: "x/y", neverGreen: [{ context: "Release gate (audit)", seen: [] }], jobs: tmplJobs, depth: 30, maxPages: 1, run: pagedRun }).length === 0);
 	const jobsBoom = readObservedJobs("x/y", { run: () => { throw new Error("HTTP 403: Resource not accessible by integration"); } });
 	P("an unreadable runs API returns an error, not an empty job list", jobsBoom.jobs === null && /403/.test(jobsBoom.error), JSON.stringify(jobsBoom));
 	const jobsEmpty = readObservedJobs("x/y", { run: () => JSON.stringify({ workflows: [] }) });
@@ -2546,13 +2586,14 @@ function main() {
 		}
 		const first = neverSatisfied({ contexts: hclAll, observed: collectObservedConclusions(jobs) });
 		// `unseen` deepens too, through the workflows whose TEMPLATE matches it (see deepenNeverGreen).
-		// 100 runs, the API's page ceiling: release-gate runs on every dev PR event and skips on most.
+		// 30 DECIDED runs per emitting workflow, paged back through up to 500 listed ones: release-gate
+		// runs on every dev PR event and skips on most, so a window of LISTED runs could be all skips.
 		const deepSeen = new Map();
 		const cleared = deepenNeverGreen({
 			repo,
 			neverGreen: [...first.neverGreen, ...first.unseen.map((c) => ({ context: c, seen: [] }))],
 			jobs,
-			depth: 100,
+			depth: 30,
 			run: (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER }),
 			seenOut: deepSeen,
 		});
