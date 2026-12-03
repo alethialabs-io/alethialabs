@@ -29,6 +29,8 @@ import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup"
 import { keylessReadiness } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { asGitProvider } from "@/lib/connectors/git-providers";
+import { loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import { type GitHubInstallRequestView, readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
 import { getServiceDb, withScope } from "@/lib/db";
 import {
 	account,
@@ -350,6 +352,12 @@ export interface ConnectorsBoard {
 	 * (EDN-H6). A reason code only.
 	 */
 	keylessReadiness: KeylessReadiness;
+	/**
+	 * The org's GitHub App install REQUEST still waiting for an owner of the GitHub organization, or
+	 * null (#8484). The GitHub connector renders it as "Waiting for an owner" (#6936). Ids and logins
+	 * only; a request GitHub no longer lists, or past its expiry, is not returned.
+	 */
+	githubAppInstallRequest: GitHubInstallRequestView | null;
 }
 
 /** Whether `actor` may add/edit connections (clouds + api_key connectors). */
@@ -369,6 +377,9 @@ async function readCanManage(actor: Actor): Promise<boolean> {
  * unconnected provider while it rendered; the connect sheet now starts its own when it opens
  * (`startCloudConnect`, a server action).
  *
+ * The one write it can make is to the org's GitHub App install request: one GitHub no longer lists as
+ * pending is resolved `withdrawn` rather than shown (lib/git/github-app/install-requests.ts).
+ *
  * An expired git link that can be refreshed is refreshed before the status is read, so the board
  * does not say "expired" about a link its next use renews anyway — the same refresh-on-read the
  * page did before it moved here.
@@ -377,7 +388,11 @@ export async function readConnectorsBoard(
 	actor: Actor,
 	filter: NormalizedConnectorQuery = {},
 ): Promise<ConnectorsBoard> {
-	const [first, canManage] = await Promise.all([readConnectorsFor(actor), readCanManage(actor)]);
+	const [first, canManage, githubAppInstallRequest] = await Promise.all([
+		readConnectorsFor(actor),
+		readCanManage(actor),
+		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
+	]);
 	let integrations = first;
 	const expired = integrations.filter((i) => i.category === "git" && i.token_health === "expired");
 	if (expired.length > 0) {
@@ -394,6 +409,7 @@ export async function readConnectorsBoard(
 		platformConfigured,
 		offeredClouds: [...offeredClouds()],
 		keylessReadiness: keylessReadiness(),
+		githubAppInstallRequest,
 	};
 }
 

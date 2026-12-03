@@ -79,9 +79,63 @@ describe("renderCheckOutput", () => {
 		).toContain("**prod**: the candidate plan job failed");
 	});
 
+	it("ends neutral in fixed words once the project leaves git mode, carrying nothing else (#8501)", () => {
+		const out = renderCheckOutput({ outcome: "not_git_managed" });
+		expect(out).toEqual({
+			title: "Not planned: this project is no longer managed in git",
+			summary:
+				"This project's design is now edited in the Alethia console, so this pull request is no longer planned. The design file stays in the repository and is not read.",
+			conclusion: "neutral",
+		});
+		expect(() => renderCheckOutput({ outcome: "not_git_managed", reason: "switched by alice" })).toThrow(CheckSummaryRefusedError);
+	});
+
 	it("renders names without Markdown or control characters, and short", () => {
 		expect(safeName("prod](https://evil.test)\u0007")).toBe("prodhttpsevil.test");
 		expect(safeName("x".repeat(200))).toHaveLength(63);
 		expect(safeName("``")).toBe("(unnamed)");
+	});
+});
+
+// #8483: the changed environments the project's setting does not plan on a pull request.
+describe("environments skipped by the pull-request plan setting", () => {
+	it("lists each with the fixed reason and keeps the planned environments' conclusion", () => {
+		const out = renderCheckOutput({
+			outcome: "done",
+			environments: [{ name: "staging", state: "planned", verdict: "pass", digest: DIGEST }],
+			skipped_environments: ["prod"],
+		});
+		expect(out.conclusion).toBe("success");
+		expect(out.title).toBe("Planned");
+		expect(out.summary).toContain(
+			"- **prod**: skipped — this project's settings do not plan it on a pull request; it is planned after the merge",
+		);
+	});
+
+	it("completes neutral with its own title when the setting skips every changed environment", () => {
+		const out = renderCheckOutput({ outcome: "done", environments: [], skipped_environments: ["prod", "staging"] });
+		expect(out.conclusion).toBe("neutral");
+		expect(out.title).toBe("Not planned on the pull request: this project's settings skip every changed environment");
+		expect(out.summary).toContain("**staging**: skipped");
+	});
+
+	it("names skipped environments while the others are planning", () => {
+		const out = renderCheckOutput({
+			outcome: "planning",
+			environments: [{ name: "staging", state: "planning" }],
+			skipped_environments: ["prod"],
+		});
+		expect(out.conclusion).toBeNull();
+		expect(out.summary).toContain("**prod**: skipped");
+	});
+
+	it("strips a skipped name and refuses anything but a list of names", () => {
+		const out = renderCheckOutput({ outcome: "done", environments: [], skipped_environments: ["[x](http://evil)"] });
+		expect(out.summary).toContain("**xhttpevil**: skipped");
+		expect(out.summary).not.toContain("://");
+		expect(() => renderCheckOutput({ outcome: "done", skipped_environments: [{ name: "prod" }] })).toThrow(
+			CheckSummaryRefusedError,
+		);
+		expect(() => renderCheckOutput({ outcome: "done", skipped_environments: "prod" })).toThrow(CheckSummaryRefusedError);
 	});
 });

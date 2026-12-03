@@ -35,7 +35,10 @@ export { stripeChargeDivisor, STRIPE_ZERO_DECIMAL_CHARGE } from "./minor-units";
 // section for them, and correctly: they carry no rendering. `money.ts` says why the type exists.
 export { type Money, money, moneyFromMajor, scaleMoney } from "./money";
 
-/** Locale for every Intl call here. Fixed, so output cannot vary by where the code runs. */
+/**
+ * Locale for every Intl call here. Fixed, so output cannot vary by where the code runs. The one
+ * exception is `formatDate`'s explicit `locale` argument, which is a closed set, not the runtime's.
+ */
 const LOCALE = "en-GB";
 
 /**
@@ -129,6 +132,9 @@ export function formatDuration(ms: number): string {
 	return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+/** The languages `formatDate` renders in. `en-GB` is every surface's; `bg-BG` is for Bulgarian consumers. */
+export type DateLocale = "en-GB" | "bg-BG";
+
 /** How much of a timestamp to show. */
 export type DateStyle = "date" | "datetime" | "month" | "time";
 
@@ -154,18 +160,29 @@ const DATE_OPTS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
  * hydration mismatch that surfaces as a flicker or a console error, not as a wrong date. Use the
  * `datetime` style in client components, or pass an explicit `timeZone` when it must be stable.
  *
+ * LANGUAGE. Every console surface reads `en-GB`, which is the default and why no existing caller
+ * passes one. The one other language is Bulgarian, for documents addressed to a Bulgarian consumer
+ * (the order confirmation's withdrawal deadline, #8542): a Bulgarian email that prints
+ * `16 Dec 2026` reads as half-translated. `bg-BG` renders the same instant as `16.12.2026 г.` —
+ * the abbreviation `г.` (година) ends in a full stop, so a caller putting the date at the end of a
+ * sentence must not add a second one. The set is a closed union on purpose: an open `string`
+ * would let a call site pass the runtime's locale and reintroduce output that varies by machine.
+ * The conformance table pins `en-GB` only, because the Go CLI renders English alone.
+ *
  * @param value an ISO string, epoch millis, or a Date.
  * @param style how much to show; defaults to the date alone.
  * @param timeZone an IANA zone to pin the output to; omit for the runtime's own.
+ * @param locale the language to render in; defaults to `en-GB`.
  */
 export function formatDate(
 	value: string | number | Date | null | undefined,
 	style: DateStyle = "date",
 	timeZone?: string,
+	locale: DateLocale = LOCALE,
 ): string {
 	const d = toDate(value);
 	if (!d) return "—";
-	return new Intl.DateTimeFormat(LOCALE, { ...DATE_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
+	return new Intl.DateTimeFormat(locale, { ...DATE_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
 /**

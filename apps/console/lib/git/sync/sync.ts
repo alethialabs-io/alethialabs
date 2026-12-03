@@ -14,8 +14,8 @@
 //       its approval and a plan-bound DEPLOY, or a console approval request. The check says which.
 //
 // IDEMPOTENT PER MERGE COMMIT, three times over: the job key admits one DESIGN_FILE job per merge
-// commit, `last_synced_sha` admits one commit of its writes, and the approval keys admit one PLAN and
-// one DEPLOY per (merge commit, environment).
+// commit (and one per retry attempt of it, retry.ts), `last_synced_sha` admits one commit of its
+// writes, and the approval keys admit one PLAN and one DEPLOY per (merge commit, environment).
 //
 // WHO: the loop's actor (the installation's installer, `cli_session`), re-resolved on every use, as
 // the pull-request loop acts (lib/git/pr-loop/loop-actor.ts). The merger is never the actor; the
@@ -63,7 +63,7 @@ import {
 	pullRequestOfLastSync,
 	reviewedPlansForHead,
 } from "./store";
-import type { SyncCheckInput, SyncEnvironmentLine, SyncFailure } from "./summary";
+import type { SwitchRefusal, SyncCheckInput, SyncEnvironmentLine, SyncFailure } from "./summary";
 import { commitSync, type SyncCommitInput, type SyncCommitOutcome, type SyncEnvironmentWrites } from "./writes";
 
 /** The collaborators of the sync, replaceable in tests. */
@@ -155,30 +155,57 @@ async function liveMerge(
 }
 
 /**
- * Starts the sync of pull request row `pullRequestId`'s merge (called by the `pull_request` handler
- * once it recorded the row `merged`). A pull request that is not merged, a project already synced to
- * this merge commit, and a redelivery of a merge already queued change nothing. Throws only when the
- * delivery should be recorded `failed` so GitHub redelivers it: reading the merged file failed.
+ * What queueing a sync came to: a DESIGN_FILE job (`created` false when the key already held one), or
+ * the reason none was queued. Only the retry (retry.ts) reads it; the merge path only needs it done.
  */
-export async function startMergeSync(pullRequestId: string, deps: MergeSyncDeps = defaultMergeSyncDeps): Promise<void> {
+export type SyncQueueOutcome =
+	| { kind: "queued"; jobId: string; created: boolean }
+	| { kind: "not_queued"; reason: "not_live" | "already_synced" | "no_host" | "no_actor" | "file_removed" };
+
+/**
+ * Starts the sync of pull request row `pullRequestId`'s merge (called by the `pull_request` handler
+ * once it recorded the row `merged`, and by a retry with `attempt` ≥ 1). A pull request that is not
+ * merged, a project already synced to this merge commit, and a redelivery of a merge already queued
+ * change nothing. Throws only when the delivery should be recorded `failed` so GitHub redelivers it:
+ * reading the merged file failed.
+ */
+export async function startMergeSync(
+	pullRequestId: string,
+	deps: MergeSyncDeps = defaultMergeSyncDeps,
+	attempt = 0,
+): Promise<SyncQueueOutcome> {
 	const live = await liveMerge(pullRequestId, deps);
-	if (!live) return;
-	const { pr, host } = live;
-	if (pr.lastSyncedSha === pr.mergeSha) return;
+	if (!live) return { kind: "not_queued", reason: "not_live" };
+	if (live.pr.lastSyncedSha === live.pr.mergeSha) return { kind: "not_queued", reason: "already_synced" };
+	return queueSyncOfMerge(live.pr, live.host, deps, attempt);
+}
+
+/**
+ * Reads the merged file (and its values files) at the merge commit and queues the DESIGN_FILE plan of
+ * it against the stored design, keyed by the merge commit and `attempt`. The one queueing path of a
+ * git-managed project's sync and of a switch's first sync (switch.ts), so both plan exactly the same
+ * way. Opens the sync check only for a NEW job.
+ */
+export async function queueSyncOfMerge(
+	pr: MergedPullRequest,
+	host: SyncHost | null,
+	deps: Pick<MergeSyncDeps, "loopActor" | "enqueueSyncPlan">,
+	attempt = 0,
+): Promise<SyncQueueOutcome> {
 	if (!host) {
-		log.warn("[git-sync] no GitHub host for a merged pull request; it is not synced", { pullRequestId });
-		return;
+		log.warn("[git-sync] no GitHub host for a merged pull request; it is not synced", { pullRequestId: pr.pullRequestId });
+		return { kind: "not_queued", reason: "no_host" };
 	}
 	const actor = await deps.loopActor(pr.installedBy, pr.orgId);
 	if (!actor) {
 		await reportSync(host, pr, { outcome: "failed", reason: "no_actor" });
-		return;
+		return { kind: "not_queued", reason: "no_actor" };
 	}
 	const file = await host.readFile({ repo: pr.repo, path: pr.project.designPath, ref: pr.mergeSha });
 	if (!file.ok) throw new Error(`reading the merged design file failed: ${file.reason}`);
 	if (file.value === null) {
 		await reportSync(host, pr, { outcome: "file_removed" });
-		return;
+		return { kind: "not_queued", reason: "file_removed" };
 	}
 	const valuesFiles: Record<string, string> = {};
 	for (const relative of valuesFilePaths(file.value.content) ?? []) {
@@ -190,16 +217,17 @@ export async function startMergeSync(pullRequestId: string, deps: MergeSyncDeps 
 	}
 	const queued = await deps.enqueueSyncPlan(actor, {
 		projectId: pr.project.projectId,
-		key: syncJobKey(pr.pullRequestId, pr.mergeSha),
+		key: syncJobKey(pr.pullRequestId, pr.mergeSha, attempt),
 		content: file.value.content,
 		valuesFiles,
 	});
 	if (!queued) {
 		await reportSync(host, pr, { outcome: "failed", reason: "no_actor" });
-		return;
+		return { kind: "not_queued", reason: "no_actor" };
 	}
 	// Only a NEW job opens the check: a redelivered merge must not move a finished check back.
 	if (queued.created) await reportSync(host, pr, { outcome: "syncing" });
+	return { kind: "queued", jobId: queued.jobId, created: queued.created };
 }
 
 /** The sync failure a candidate refusal is reported as. */
@@ -228,7 +256,9 @@ export type SyncEnd =
 	| { kind: "already_synced" }
 	| { kind: "superseded" }
 	| { kind: "no_change" }
-	| { kind: "synced"; environments: SyncEnvironmentLine[] };
+	| { kind: "synced"; environments: SyncEnvironmentLine[] }
+	| { kind: "switched" }
+	| { kind: "switch_refused"; reason: SwitchRefusal };
 
 /**
  * Advances the sync after its DESIGN_FILE job ended with `status`: commits the merged design and
@@ -243,7 +273,13 @@ export async function advanceAfterSyncDesignFile(
 	const key = parseSyncJobKey(job.idempotency_key);
 	if (!key) return { kind: "ignored" };
 	const live = await liveMerge(key.pullRequestId, deps);
-	if (!live || live.pr.mergeSha !== key.mergeSha) return { kind: "ignored" };
+	if (!live) {
+		// Not a git-managed project's merge: it may be the first sync of a ui → git switch (#8485).
+		// Loaded only then, so no other job end pays for it.
+		const { advanceAfterSwitchSync } = await import("./switch");
+		return advanceAfterSwitchSync(job, status, key);
+	}
+	if (live.pr.mergeSha !== key.mergeSha) return { kind: "ignored" };
 	const { pr, host } = live;
 	/** Reports `input` when a host is available; the sync itself never waits on GitHub. */
 	const report = async (input: SyncCheckInput): Promise<void> => {

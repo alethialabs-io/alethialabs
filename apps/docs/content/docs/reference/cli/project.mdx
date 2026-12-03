@@ -523,7 +523,8 @@ through the CLI, and the error names the field: `Invalid design document at clus
 
 ## `alethia project update`
 
-Change a project's own switches. Today there is one, re-scan on push.
+Change a project's own switches: re-scan on push, where the project's design lives, and which
+environments are planned on a pull request.
 
 ```bash
 # Re-scan a source repository after each push
@@ -535,7 +536,25 @@ alethia project update boutique --rescan-on-push=false
 # Print the request, and change nothing
 alethia project update --project boutique --rescan-on-push --dry-run --output json
 
-# Asks which project, and whether to turn it on
+# Manage the design from alethia.yaml on main: opens the pull request that adds the file
+alethia project update boutique --manage-in git --repo acme/boutique
+
+# The same, with the branch and the path said outright
+alethia project update boutique --manage-in git --repo acme/boutique --branch design --path infra/alethia.yaml
+
+# Cancel a switch to git that is still waiting
+alethia project update boutique --cancel-switch
+
+# Manage the design in the console again (an organization owner)
+alethia project update boutique --manage-in ui --yes
+
+# Plan only staging and dev on a pull request; the other changed environments plan after the merge
+alethia project update boutique --pr-plan-environments staging,dev
+
+# Plan every changed environment on a pull request again (the default)
+alethia project update boutique --pr-plan-environments all
+
+# Asks which project, and whether to turn re-scan on push on
 alethia project update
 ```
 
@@ -543,8 +562,20 @@ alethia project update
 |------|----------|-------------|
 | `[name]` | No | Project name or id (positional). Omit it on a terminal to pick from a list. |
 | `--project` | No | The same project, as a flag. Pass the argument or the flag, not both. |
-| `--rescan-on-push` | Yes* | `--rescan-on-push` turns it on, `--rescan-on-push=false` turns it off. *Asked for on a terminal when omitted. |
+| `--rescan-on-push` | No* | `--rescan-on-push` turns it on, `--rescan-on-push=false` turns it off. *Asked for on a terminal when no other flag is given. |
+| `--manage-in` | No | Where the design lives: `git` (a file in a repository) or `ui` (the console). |
+| `--repo` | With `--manage-in git` | The repository, as `owner/name`. It must be a repository the Alethia app is installed on. Asked for on a terminal when omitted. |
+| `--branch` | No | With `--manage-in git`: the branch the design file lives on. The default is `main`. |
+| `--path` | No | With `--manage-in git`: the design file's path in the repository. The default is `alethia.yaml`. |
+| `--cancel-switch` | No | Cancel a switch to git that is still waiting. |
+| `--pr-plan-environments` | No | The environments planned on a pull request: names separated by commas, or `all`. The default is `all`. |
+| `--yes`, `-y` | With `--manage-in ui` from a script | Confirm `--manage-in ui` without a prompt. |
 | `--dry-run` | No | Check the input and print the request. Nothing is changed. |
+
+Pass one of `--rescan-on-push`, `--manage-in`, `--cancel-switch` and `--pr-plan-environments` in one run. Every change needs
+`edit` on the project.
+
+### Re-scan on push
 
 With re-scan on push on, a push to one of the project's source repositories scans that repository
 again. When the stack the scan finds has changed, Alethia opens a re-scan pull request against the
@@ -552,12 +583,91 @@ project's `alethia.yaml` with the components the new stack needs. This pull requ
 from the one your own edits open, and both can be open at once.
 
 Re-scan on push works only for a project managed from git. It never runs on the Hobby plan,
-whatever the switch says. It is off until you turn it on, and changing it needs `edit` on the
-project.
+whatever the switch says. It is off until you turn it on.
 
 The interactive form asks one question, on or off, and prints the same command with the flag so it
-can go in a script. With no value and no terminal to ask on, the command exits `9` and names
+can go in a script. With no flag and no terminal to ask on, the command exits `9` and names
 `--rescan-on-push`. With `--output json` the result's `object` is the stored switches.
+
+### Where the design lives
+
+A project's design lives in the console (`ui`, every project's default) or in a file in a
+repository (`git`). In a git-managed project the file is the design: edits made in the console, the
+CLI or by an agent become pull requests against it, and only the sync after a merge changes the
+project.
+
+`--manage-in git` starts the switch. It is refused while the project has staged changes or a
+running job. Alethia records the repository, branch and path, and opens a pull request that adds
+the design file as Alethia holds it today. The project stays managed in the console until that
+pull request merges and its first sync plans no change. If the first sync plans a change, the
+project stays managed in the console, and the "Alethia sync" check on the merge commit says why.
+Omit `--repo` on a terminal and you are asked for the repository, the branch and the path.
+
+`--cancel-switch` cancels a switch that is still waiting. It closes the switch's pull request if
+the pull request is open, and Alethia forgets the repository.
+
+`--manage-in ui` moves a git-managed project back to the console. It needs an organization owner,
+and a confirmation: on a terminal you are asked, and from a script you pass `--yes`. Without
+either, the command exits `9`. The design file stays in the repository and is no longer read, and
+staged changes are kept.
+
+With `--output json` the result's `object` is the project's mode after the change: `mode`,
+`repository`, `branch`, `path`, a `switch` that is still waiting, and a git-managed project's
+`last_sync`.
+
+### Which environments plan on a pull request
+
+In a git-managed project, a pull request to the design file gets a candidate plan for each
+environment it changes. `--pr-plan-environments` limits that to the environments you name, for
+example staging on the pull request and production after the merge. Name environments as
+`alethia project env list` shows them, separated by commas. `all` plans every changed environment
+again, which is the default.
+
+Every changed environment outside the list is skipped on the pull request. The "Alethia plan" check
+and the plan comment name it as skipped by this setting, and it is planned after the merge. A
+skipped environment does not change the check's result. When the setting skips every changed
+environment, the check is neutral.
+
+A name the project does not have is refused, and nothing is changed. The setting keeps an
+environment selected when it is renamed. With `--output json` the result's `object` is the stored
+switches, with `pr_plan_environments` listing the names, or `null` for every changed environment.
+
+## `alethia project retry-sync`
+
+Run a git-managed project's last failed sync again.
+
+```bash
+# Run the last failed sync again
+alethia project retry-sync boutique
+
+# From a script: wait for the sync job, and read it as JSON
+alethia project retry-sync --project boutique --wait --timeout 10m --output json
+
+# Print the request, and queue nothing
+alethia project retry-sync boutique --dry-run
+
+# Asks which project
+alethia project retry-sync
+```
+
+| Argument / Flag | Required | Description |
+|------|----------|-------------|
+| `[name]` | No | Project name or id (positional). Omit it on a terminal to pick from a list. |
+| `--project` | No | The same project, as a flag. Pass the argument or the flag, not both. |
+| `--wait` | No | Wait for the sync job to finish. |
+| `--timeout` | No | With `--wait`, stop waiting after this long, for example `10m`. The job keeps running, and the command exits `12`. |
+| `--dry-run` | No | Check the input and print the request. Nothing is queued. |
+
+After a pull request merges into the design branch, Alethia syncs the merged `alethia.yaml` into
+the project. When that sync fails, the project keeps its last synced design. `retry-sync` runs the
+sync of the same merge commit again. It does the same for the first sync of a switch to git.
+
+When the last merge is already synced, nothing is queued and the command exits with the reason.
+While a retry of that merge is running, a second one returns the same job, with `action`
+`unchanged`, and queues nothing. It needs `edit` on the project.
+
+`--wait` follows the sync job to its end. The job plans the merged file. Whether the sync then
+changed the project is on the "Alethia sync" check of the merge commit.
 
 ## `alethia project env`
 

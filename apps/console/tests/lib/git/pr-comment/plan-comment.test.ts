@@ -24,6 +24,7 @@ import {
 	PLAN_COMMENT_KEY,
 	type PlanCommentDeps,
 	type PlanCommentLine,
+	markPlanCommentNotManaged,
 	updatePlanComment,
 } from "@/lib/git/pr-comment/plan-comment";
 import { PlanCommentRefusedError, renderPlanComment } from "@/lib/git/pr-comment/render";
@@ -242,6 +243,38 @@ describe("updatePlanComment", () => {
 	});
 });
 
+describe("markPlanCommentNotManaged (#8501)", () => {
+	it("rewrites the existing comment to say the project left git, in fixed words, and again identically", async () => {
+		const gh = fakeComments();
+		const row = newRow("a".repeat(40));
+		const d = deps(gh, row);
+		await updatePlanComment(context(row.headSha), LINES, d);
+		const notManaged = context(row.headSha, { project: null });
+		expect(await markPlanCommentNotManaged(notManaged, d)).toBe(true);
+		const first = gh.planComments()[0]?.body ?? "";
+		expect(await markPlanCommentNotManaged(notManaged, d)).toBe(true);
+		expect(gh.planComments()).toHaveLength(1);
+		expect(gh.planComments()[0]?.body).toBe(first);
+		expect(first).toContain("this project is no longer managed in git, so this pull request is no longer planned");
+		expect(first).not.toContain("prod");
+		expect(first).not.toContain(DIGEST.slice(0, 12));
+	});
+
+	it("posts no comment on a pull request that never had one", async () => {
+		const gh = fakeComments();
+		expect(await markPlanCommentNotManaged(context("a".repeat(40), { project: null }), deps(gh, newRow("a".repeat(40))))).toBe(false);
+		expect(gh.calls).toHaveLength(0);
+	});
+
+	it("changes nothing while a git-managed project still reads the branch, or for a fork", async () => {
+		const gh = fakeComments();
+		const d = deps(gh, newRow("a".repeat(40), "500"));
+		expect(await markPlanCommentNotManaged(context("a".repeat(40)), d)).toBe(false);
+		expect(await markPlanCommentNotManaged(context("a".repeat(40), { project: null, isFork: true }), d)).toBe(false);
+		expect(gh.calls).toHaveLength(0);
+	});
+});
+
 describe("renderPlanComment", () => {
 	const base = { head_sha: "a".repeat(40) };
 
@@ -308,5 +341,54 @@ describe("planCostFromBreakdown", () => {
 		expect(planCostFromBreakdown({})).toBeNull();
 		expect(planCostFromBreakdown({ currency: "dollars", totalMonthlyCost: "1" })).toBeNull();
 		expect(planCostFromBreakdown({ totalMonthlyCost: "1e400" })).toBeNull();
+	});
+});
+
+// #8483: the changed environments the project's setting does not plan on a pull request.
+describe("environments skipped by the pull-request plan setting", () => {
+	const base = { head_sha: "a".repeat(40) };
+
+	it("gives each a row with the fixed reason and no cost, after the planned rows", () => {
+		const body = renderPlanComment({
+			...base,
+			environments: [{ name: "staging", state: "planned" }],
+			skipped_environments: ["prod"],
+		});
+		const rows = body.split("\n").filter((l) => l.startsWith("| staging") || l.startsWith("| prod"));
+		expect(rows).toEqual([
+			expect.stringContaining("| staging | planned"),
+			"| prod | skipped: this project's settings plan it after the merge, not on a pull request | – | – | – |",
+		]);
+	});
+
+	it("says the settings skip everything when no environment planned", () => {
+		const body = renderPlanComment({ ...base, environments: [], skipped_environments: ["prod", "staging"] });
+		expect(body).toContain("this project's settings do not plan any environment this change touches on a pull request");
+		expect(body).not.toContain("no existing environment is planned");
+		expect(body).toContain("| staging | skipped:");
+	});
+
+	it("strips a skipped name like any other and refuses a non-string", () => {
+		const body = renderPlanComment({ ...base, environments: [], skipped_environments: ["pr|od](http://x)"] });
+		expect(body).toContain("| prodhttpx | skipped:");
+		expect(() => renderPlanComment({ ...base, environments: [], skipped_environments: [{ name: "prod" }] })).toThrow(
+			PlanCommentRefusedError,
+		);
+	});
+
+	it("counts skipped rows past the row cap", () => {
+		const environments = Array.from({ length: 50 }, (_, i) => ({ name: `env-${i}`, state: "planned" }));
+		const body = renderPlanComment({ ...base, environments, skipped_environments: ["prod", "qa"] });
+		expect(body).toContain("2 more environment(s) are listed in the console.");
+		expect(body).not.toContain("| prod |");
+	});
+
+	it("carries the skipped names from the loop into the posted comment", async () => {
+		const gh = fakeComments();
+		const row = newRow("a".repeat(40));
+		await updatePlanComment(context(row.headSha), LINES, deps(gh, row), ["qa"]);
+		const body = gh.planComments()[0]?.body ?? "";
+		expect(body).toContain("| prod | planned");
+		expect(body).toContain("| qa | skipped:");
 	});
 });

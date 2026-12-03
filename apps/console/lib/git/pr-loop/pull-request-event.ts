@@ -30,6 +30,7 @@ import { log } from "@/lib/observability/log";
 import { enqueueDesignFilePlan, valuesFilePaths, valuesFileRepoPath } from "./design-file-job";
 import { githubLoopHost, type PullRequestLoopHost } from "./github-host";
 import { loopActor } from "./loop-actor";
+import { openedViaForHeadRef, parseAgentMarker } from "./opened-via";
 import {
 	findManagedProject,
 	type PullRequestFacts,
@@ -52,6 +53,8 @@ const pullRequestEventSchema = z.object({
 		merge_commit_sha: sha.nullish(),
 		user: userSchema.nullish(),
 		merged_by: userSchema.nullish(),
+		// Read only for the ADVISORY agent marker (opened-via.ts); never planned, never trusted.
+		body: z.string().nullish(),
 		head: z.object({ sha, ref: z.string(), repo: z.object({ id: z.number().int().positive() }).nullish() }),
 		base: z.object({ ref: z.string(), repo: z.object({ id: z.number().int().positive() }) }),
 	}),
@@ -74,6 +77,8 @@ export interface PullRequestEventDeps {
 	enqueueDesignFilePlan: typeof enqueueDesignFilePlan;
 	/** Starts the sync of a pull request row just recorded `merged` (GIT-G6, lib/git/sync/sync.ts). */
 	onMerged?: (pullRequestId: string) => Promise<void>;
+	/** A pull request closed into a branch no git-managed project reads: a switch's proposal, maybe (lib/git/sync/switch.ts). */
+	onSwitchPullRequestClosed?: (facts: PullRequestFacts, orgId: string) => Promise<void>;
 }
 
 /** A check-scoped host minted for `repo`, or null (and logged) when the mint was refused. */
@@ -133,10 +138,6 @@ export async function handlePullRequestEvent(ctx: WebhookContext, deps: PullRequ
 	const { action, pull_request: pr } = parsed.data;
 	if (action !== "closed" && !PLAN_ACTIONS.has(action)) return;
 
-	const project = await deps.findManagedProject(ctx.repository.id, pr.base.ref);
-	// A project in another org than the installation's is never this delivery's to touch.
-	if (!project || project.orgId !== ctx.installation.orgId) return;
-
 	const baseRepoId = String(pr.base.repo.id);
 	const isFork = !pr.head.repo || String(pr.head.repo.id) !== baseRepoId || baseRepoId !== ctx.repository.providerRepoId;
 	const merged = action === "closed" && pr.merged === true;
@@ -154,9 +155,23 @@ export async function handlePullRequestEvent(ctx: WebhookContext, deps: PullRequ
 		mergedByLogin: pr.merged_by?.login ?? null,
 		mergeCommitSha: pr.merge_commit_sha ?? null,
 		mergedAt: merged && pr.merged_at ? new Date(pr.merged_at) : null,
+		// The webhook's own attribution: `rescan` or `push` from the head branch, nothing for Alethia's own
+		// change and proposal branches (their writer records how they were opened, and for whom).
+		origin: { openedVia: openedViaForHeadRef(pr.head.ref), openedForUserId: null },
+		// A marker in the body is ADVISORY: anyone who can edit the body can write it.
+		agentHint: parseAgentMarker(pr.body),
 	};
 	// A merged row must say when and by which commit (the table's CHECK); without both it is closed.
 	if (facts.state === "merged" && (facts.mergedAt === null || facts.mergeCommitSha === null)) facts.state = "closed";
+
+	const project = await deps.findManagedProject(ctx.repository.id, pr.base.ref);
+	if (!project) {
+		// No git-managed project reads this branch: it may be the proposal of a ui → git switch (#8485).
+		if (action === "closed" && deps.onSwitchPullRequestClosed) await deps.onSwitchPullRequestClosed(facts, ctx.installation.orgId);
+		return;
+	}
+	// A project in another org than the installation's is never this delivery's to touch.
+	if (project.orgId !== ctx.installation.orgId) return;
 	const row = await deps.upsertPullRequest(facts);
 	if (action === "closed") {
 		if (facts.state === "merged" && deps.onMerged) await deps.onMerged(row.id);

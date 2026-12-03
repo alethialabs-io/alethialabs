@@ -70,12 +70,14 @@ const defaultDeps: PlanCommentDeps = {
 
 /**
  * The comment's allow-listed input: each line as the check shows it, with the cost its plan's estimate
- * states — only for an environment that planned.
+ * states — only for an environment that planned — and the names of the changed environments the
+ * project's `pr_plan_environments` setting does not plan on a pull request (#8483).
  */
 export function planCommentInput(
 	headSha: string,
 	lines: readonly PlanCommentLine[],
 	breakdowns: ReadonlyMap<string, unknown>,
+	skipped: readonly string[] = [],
 ): PlanCommentInput {
 	const environments = lines.map(({ prPlanId, line }): PlanCommentRow => {
 		const cost = line.state === "planned" ? planCostFromBreakdown(breakdowns.get(prPlanId)) : null;
@@ -89,22 +91,24 @@ export function planCommentInput(
 			...(cost ? { cost } : {}),
 		};
 	});
-	return { head_sha: headSha, environments };
+	return { head_sha: headSha, environments, ...(skipped.length > 0 ? { skipped_environments: [...skipped] } : {}) };
 }
 
 /**
  * Posts or edits the plan-summary comment of the pull request in `ctx` for its head, from the check's
- * `lines`. Does nothing for a pull request the loop does not act on; logs and returns on any failure.
+ * `lines` and the environments `skipped` by the project's setting. Does nothing for a pull request the
+ * loop does not act on; logs and returns on any failure.
  */
 export async function updatePlanComment(
 	ctx: LoopContext,
 	lines: readonly PlanCommentLine[],
 	deps: PlanCommentDeps = defaultDeps,
+	skipped: readonly string[] = [],
 ): Promise<void> {
 	if (ctx.isFork || ctx.state !== "open" || !ctx.installationActive || !ctx.project) return;
 	try {
 		const breakdowns = await deps.planCostBreakdowns(lines.map((l) => l.prPlanId));
-		const body = renderPlanComment(planCommentInput(ctx.headSha, lines, breakdowns));
+		const body = renderPlanComment(planCommentInput(ctx.headSha, lines, breakdowns, skipped));
 		const app = await deps.loadApp(ctx.registrationId);
 		if (!app) return;
 		const host = await deps.host(app, ctx.repo);
@@ -127,5 +131,46 @@ export async function updatePlanComment(
 		});
 	} catch (err) {
 		log.warn("[pr-comment] the plan comment was not updated", { err, pullRequestId: ctx.pullRequestId });
+	}
+}
+
+/**
+ * Rewrites the plan-summary comment of the pull request in `ctx` to say it is no longer planned because
+ * its project left git mode (git → ui, #8501), so a summary posted earlier does not read as a live
+ * verdict. Edits only a comment the pull request already carries — a pull request that never got one
+ * gets none — and only while no git-managed project reads its branch (`ctx.project` is null). Returns
+ * whether the comment was edited; logs and returns false on any failure, never throws.
+ */
+export async function markPlanCommentNotManaged(
+	ctx: LoopContext,
+	deps: Pick<PlanCommentDeps, "loadApp" | "host" | "withCommentLock"> = defaultDeps,
+): Promise<boolean> {
+	if (ctx.isFork || ctx.state !== "open" || !ctx.installationActive || ctx.project) return false;
+	try {
+		const body = renderPlanComment({ head_sha: ctx.headSha, environments: [], status: "not_git_managed" });
+		return await deps.withCommentLock(ctx.pullRequestId, async (store) => {
+			const target = await store.target();
+			if (!target?.commentId) return false;
+			const app = await deps.loadApp(ctx.registrationId);
+			if (!app) return false;
+			const host = await deps.host(app, ctx.repo);
+			if (!host) return false;
+			const res = await host.upsertComment({
+				repo: ctx.repo,
+				changeRequestNumber: target.number,
+				key: PLAN_COMMENT_KEY,
+				body,
+				commentId: target.commentId,
+			});
+			if (!res.ok) {
+				log.warn("[pr-comment] marking the plan comment not managed failed", { reason: res.reason, pullRequestId: ctx.pullRequestId });
+				return false;
+			}
+			if (res.value.commentId !== target.commentId) await store.record(res.value.commentId);
+			return true;
+		});
+	} catch (err) {
+		log.warn("[pr-comment] the plan comment was not marked not managed", { err, pullRequestId: ctx.pullRequestId });
+		return false;
 	}
 }

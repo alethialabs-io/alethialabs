@@ -88,6 +88,8 @@ const designCounts = z
  *   - `no_change`      — the file plans as no change.
  *   - `planning`       — the plans of the changed environments are running.
  *   - `done`           — every changed environment has an answer; the lines say which.
+ *   - `not_git_managed` — the project was switched back to the console (git → ui) while the pull
+ *                        request was open: it is no longer planned, whatever the check said before (#8501).
  */
 const checkSummaryInput = z
 	.object({
@@ -100,12 +102,18 @@ const checkSummaryInput = z
 			"no_change",
 			"planning",
 			"done",
+			"not_git_managed",
 		]),
 		counts: designCounts.optional(),
 		problems: z.number().int().nonnegative().optional(),
 		failure: jobFailure.optional(),
 		environments: z.array(environmentLine).optional(),
 		new_environments: z.array(z.string()).optional(),
+		/**
+		 * The changed environments the project's `pr_plan_environments` setting does not plan on a pull
+		 * request (#8483), by name. They are listed with one fixed reason and never change the conclusion.
+		 */
+		skipped_environments: z.array(z.string()).max(10_000).optional(),
 	})
 	.strict();
 
@@ -152,6 +160,10 @@ const REASON_WORDS: Record<z.infer<typeof notPlannedReason>, string> = {
 	superseded: "a newer commit is being planned",
 	refused: "the plan was refused — see the project in the console",
 };
+
+/** The words for a changed environment the project's setting does not plan on a pull request (#8483). */
+const SKIPPED_BY_SETTING_WORDS =
+	"skipped — this project's settings do not plan it on a pull request; it is planned after the merge";
 
 /** The summary of a `design_failed` check, by how the design-file plan job ended. */
 const DESIGN_FAILED_WORDS: Record<z.infer<typeof jobFailure> | "unknown", string> = {
@@ -210,7 +222,8 @@ export function renderCheckOutput(input: unknown): CheckOutput {
 	const counts = countsText(s.counts);
 	const lines = (s.environments ?? []).map(environmentLineText);
 	const created = (s.new_environments ?? []).map((n) => `- **${safeName(n)}**: new — planned after the merge`);
-	const body = [counts, [...lines, ...created].join("\n")].filter((p): p is string => p !== null && p !== "").join("\n\n");
+	const skipped = (s.skipped_environments ?? []).map((n) => `- **${safeName(n)}**: ${SKIPPED_BY_SETTING_WORDS}`);
+	const body = [counts, [...lines, ...created, ...skipped].join("\n")].filter((p): p is string => p !== null && p !== "").join("\n\n");
 	switch (s.outcome) {
 		case "fork":
 			return {
@@ -248,8 +261,22 @@ export function renderCheckOutput(input: unknown): CheckOutput {
 			return { title: "No change", summary: "The design file plans as no change.", conclusion: "success" };
 		case "planning":
 			return { title: "Planning", summary: body === "" ? "Planning the changed environments." : body, conclusion: null };
+		case "not_git_managed":
+			return {
+				title: "Not planned: this project is no longer managed in git",
+				summary:
+					"This project's design is now edited in the Alethia console, so this pull request is no longer planned. The design file stays in the repository and is not read.",
+				conclusion: "neutral",
+			};
 		case "done": {
 			const conclusion = doneConclusion(s.environments ?? []);
+			if ((s.environments ?? []).length === 0 && skipped.length > 0) {
+				return {
+					title: "Not planned on the pull request: this project's settings skip every changed environment",
+					summary: body,
+					conclusion,
+				};
+			}
 			const title =
 				conclusion === "success"
 					? "Planned"

@@ -41,7 +41,10 @@ import {
 	cliProjectResponse,
 	cliPromotionResponse,
 	cliPromotionsResponse,
+	cliChangePullRequestResponse,
+	cliProjectManagementResponse,
 	cliProjectSwitchesResponse,
+	cliSyncRetryResponse,
 	cliProtectionResponse,
 	cliStagedChangesResponse,
 	jobWire,
@@ -59,6 +62,7 @@ import {
 	requestApprovalBody,
 	scanChartBody,
 	updateComponentBody,
+	updateProjectManagementBody,
 	updateProjectSettingsBody,
 } from "@/lib/validations/cli-request-bodies";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
@@ -620,7 +624,8 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "getProjectSettings",
 		tag: "Projects",
 		summary: "Get the project's switches",
-		description: "Today one switch: `rescan_on_push`, the opt-in to a re-scan on push.",
+		description:
+			"`rescan_on_push`, the opt-in to a re-scan on push, and `pr_plan_environments`, the environments that get a candidate plan on a pull request (null: every changed environment).",
 		permission: { action: "view", resource: "project" },
 		responses: [ok(cliProjectSwitchesResponse, "The project's switches."), notFound, serverError],
 	},
@@ -631,10 +636,44 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Projects",
 		summary: "Change the project's switches",
 		description:
-			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says.",
+			"`rescan_on_push` opts a project in to a re-scan on push: a push to one of its source repositories re-scans it and opens a re-scan pull request when the inferred stack gained a need. It runs only for a git-managed project, and never on the Hobby plan, whatever the switch says. `pr_plan_environments` is `\"all\"` or the names of the environments that get a candidate plan on a pull request; the other changed environments are skipped and named on the check. A name the project does not have is refused with 400 and code `unknown_environment`.",
 		permission: { action: "edit", resource: "project" },
 		body: updateProjectSettingsBody,
 		responses: [ok(cliProjectSwitchesResponse, "The switches as stored."), badRequest, notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/projects/{id}/settings/management",
+		operationId: "getProjectManagement",
+		tag: "Projects",
+		summary: "Get where the project's design lives",
+		description:
+			"`ui` (the console is the design's truth) or `git` (a file in a repository is), the repository, branch and path, a switch to git still waiting on its pull request or its first sync, and a git-managed project's last sync.",
+		permission: { action: "view", resource: "project" },
+		responses: [ok(cliProjectManagementResponse, "The project's management mode."), notFound, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/settings/management",
+		operationId: "updateProjectManagement",
+		tag: "Projects",
+		summary: "Switch the project between console and git management",
+		description:
+			"`switch_to_git` records the repository, branch and path and opens a pull request adding the design file; the project switches only after that pull request merges and its first sync plans no change. `cancel_switch` closes that pull request if it is open and clears the target. `switch_to_ui` needs `confirm: true` and an organization owner.",
+		permission: { action: "edit", resource: "project" },
+		body: updateProjectManagementBody,
+		responses: [ok(cliProjectManagementResponse, "The management mode after the change."), badRequest, forbidden, notFound, conflict, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/sync/retry",
+		operationId: "retryProjectSync",
+		tag: "Projects",
+		summary: "Retry the project's last failed sync",
+		description:
+			"Queues the sync of the project's last merge again, as attempt N+1 of the same merge commit. While an attempt runs, answers with it instead. Refused with 409 when nothing failed.",
+		permission: { action: "edit", resource: "project" },
+		responses: [ok(cliSyncRetryResponse, "The sync job of the retried merge."), notFound, conflict, serverError],
 	},
 	{
 		method: "get",
@@ -645,6 +684,23 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "view", resource: "project" },
 		query: [envQuery, ...pageQuery],
 		responses: [ok(cliStagedChangesResponse, "One page of staged changes."), badRequest, notFound, serverError],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/changes/pull-request",
+		operationId: "openChangePullRequest",
+		tag: "Projects",
+		summary: "Open a change pull request from the staged changes",
+		description:
+			"In a git-managed project, renders every staged change into the design file and opens a pull request against it, or updates the change pull request already open. Nothing is applied: the merge's sync records the change. A refusal is a 404 or a 409 whose `code` says why: `not_git_managed`, `repository_not_available`, `not_synced`, `nothing_staged`, `unsupported_component`, `unknown_environment`, `invalid_staged_row`, `component_conflict` or `target_moved` (with `kinds` naming what conflicts or moved).",
+		permission: { action: "edit", resource: "project" },
+		responses: [
+			ok(cliChangePullRequestResponse, "The render was queued; the pull request opens when it ends.", 201),
+			ok(cliChangePullRequestResponse, "The same staged changes were already rendering, or had opened their pull request (`pull_request`)."),
+			notFound,
+			conflict,
+			serverError,
+		],
 	},
 ];
 

@@ -87,7 +87,8 @@ export async function sendWithdrawalAcknowledgementEmail(
 			react: WithdrawalAcknowledgementEmail({
 				// UTC, and said so: the acknowledgement records an instant, and a time without its zone
 				// is not one.
-				withdrawnAtLabel: `${formatDate(ack.withdrawnAt, "datetime", "UTC")} UTC`,
+				// In the email's language (#8542): `24.08.2026 г., 12:00 ч. UTC` for a Bulgarian consumer.
+				withdrawnAtLabel: `${formatDate(ack.withdrawnAt, "datetime", "UTC", ack.locale === "bg-BG" ? "bg-BG" : "en-GB")} UTC`,
 				orderReference: ack.orderId,
 				refundLabel: formatMoney(ack.refundMinorUnits, ack.currency),
 				retainedLabel: formatMoney(ack.retainedMinorUnits, ack.currency),

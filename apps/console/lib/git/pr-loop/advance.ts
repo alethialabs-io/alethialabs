@@ -10,9 +10,11 @@
 //     → failed, or no plan posted        → check `failure` ("could not be planned")
 //     → the file has problems            → check `failure`, with the count only
 //     → no change                        → check `success`
-//     → changes                          → one `git_pr_plans` row per changed existing environment,
-//                                          each planned as a candidate PLAN (planPullRequestCandidate),
-//                                          and the check lists them as planning
+//     → changes                          → one `git_pr_plans` row per changed existing environment
+//                                          the project's `pr_plan_environments` setting selects (all of
+//                                          them by default, #8483), each planned as a candidate PLAN
+//                                          (planPullRequestCandidate); the check lists them as planning
+//                                          and names the rest as skipped by the setting
 //   a candidate PLAN ended               → when every row of the head has an answer, the check
 //                                          completes: `success` when every changed environment planned
 //                                          and verified, `failure` when one failed or did not verify,
@@ -36,6 +38,7 @@ import { log } from "@/lib/observability/log";
 import {
 	candidateForEnvironment,
 	changedEnvironmentIds,
+	changedEnvironments,
 	type DesignFilePlanResult,
 	newEnvironmentNames,
 	readDesignFilePlanResult,
@@ -44,6 +47,7 @@ import { designFileJobKey, parseDesignFileJobKey, parsePrPlanJobKey } from "./jo
 import { checkHostFor, reportCheck } from "./pull-request-event";
 import type { PullRequestLoopHost } from "./github-host";
 import { loopActor } from "./loop-actor";
+import { skippedBySetting, splitByPlanSetting } from "./plan-environments";
 import {
 	createPlanRows,
 	designFileJobFor,
@@ -76,8 +80,11 @@ export interface AdvanceDeps {
 	planCandidate: (actor: Actor, prPlanId: string) => ReturnType<typeof planPullRequestCandidate>;
 	/** `designRevision()` of an environment's stored design, as `actor`; null when it cannot be read. */
 	designRevisionOf: (actor: Actor, projectId: string, environmentId: string) => Promise<string | null>;
-	/** Posts or edits the pull request's plan-summary comment once every row has answered (GIT-G11). */
-	planComment?: (ctx: LoopContext, lines: readonly PlanCommentLine[]) => Promise<void>;
+	/**
+	 * Posts or edits the pull request's plan-summary comment once every row has answered (GIT-G11).
+	 * `skipped` names the changed environments the project's setting does not plan on a pull request.
+	 */
+	planComment?: (ctx: LoopContext, lines: readonly PlanCommentLine[], skipped: readonly string[]) => Promise<void>;
 }
 
 /** The production collaborators. */
@@ -102,7 +109,7 @@ const defaultAdvanceDeps: AdvanceDeps = {
 			return null;
 		}
 	},
-	planComment: updatePlanComment,
+	planComment: (ctx, lines, skipped) => updatePlanComment(ctx, lines, undefined, skipped),
 };
 
 /** The fields of an ended job the loop reads. */
@@ -179,16 +186,23 @@ async function refreshCheck(
 	const lines = rows.map((r) => ({ prPlanId: r.id, line: lineForRow(r, result) }));
 	const environments = lines.map((l) => l.line);
 	const open = rows.some((r) => r.status === "queued" || r.status === "running");
+	// A changed environment with no row is one the project's setting left out (#8483): the loop makes
+	// a row for exactly the environments it plans, so this reads the head's own answer back rather
+	// than the setting, which may have changed since.
+	const skipped = result
+		? skippedBySetting(changedEnvironments(result), new Set(rows.map((r) => r.environmentId))).map((e) => e.name)
+		: [];
 	await report(
 		live,
 		{
 			outcome: open ? "planning" : "done",
 			...(result ? { counts: result.counts, new_environments: newEnvironmentNames(result) } : {}),
 			environments,
+			...(skipped.length > 0 ? { skipped_environments: skipped } : {}),
 		},
 		deps,
 	);
-	if (!open) await deps.planComment?.(live.ctx, lines);
+	if (!open) await deps.planComment?.(live.ctx, lines, skipped);
 }
 
 /** The total number of problems a design plan lists. */
@@ -231,7 +245,9 @@ export async function advanceAfterDesignFile(
 		await report(live, { outcome: "no_change" }, deps);
 		return;
 	}
-	const environmentIds = changedEnvironmentIds(result);
+	// Only the changed environments the project's setting selects are planned here; refreshCheck names
+	// the others as skipped by the setting (#8483).
+	const environmentIds = splitByPlanSetting(changedEnvironmentIds(result), live.project.prPlanEnvironmentIds).planned;
 	if (environmentIds.length === 0) {
 		await refreshCheck(live, result, deps);
 		return;

@@ -740,7 +740,7 @@ describe("createSubscriptionIntent", () => {
 		const r = await createSubscriptionIntent("pro" as never);
 
 		// This invoice double carries no totals, so there is no quote to show (lib/billing/checkout-quote.ts).
-		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", quote: null });
+		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", currencyPinned: false, quote: null });
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
@@ -807,7 +807,8 @@ describe("createSubscriptionIntent", () => {
 		const r = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
 
 		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("eur");
-		expect(r).toMatchObject({ currency: "eur" });
+		// The sheet reads this to stop offering a USD/EUR toggle the server would not honour.
+		expect(r).toMatchObject({ currency: "eur", currencyPinned: true });
 	});
 
 	it("keeps the requested currency for a business, and for anyone while Stripe Tax is off", async () => {
@@ -819,13 +820,15 @@ describe("createSubscriptionIntent", () => {
 			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
 		} as never);
 
-		await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
+		const off = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
 		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("usd");
+		expect(off).toMatchObject({ currencyPinned: false });
 
 		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
 		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, billingCountry: "DE" });
-		await createSubscriptionIntent("pro" as never, { currency: "usd" });
+		const business = await createSubscriptionIntent("pro" as never, { currency: "usd" });
 		expect(stripe.subscriptions.create.mock.calls[1][0].currency).toBe("usd");
+		expect(business).toMatchObject({ currencyPinned: false });
 	});
 
 	it("floors the seat quantity at 1 when there are no billable members", async () => {
@@ -1556,6 +1559,7 @@ describe("createNewOrgSubscriptionIntent", () => {
 			subscriptionId: "sub_2",
 			customerId: "cus_new",
 			currency: "usd",
+			currencyPinned: false,
 			quote: null,
 		});
 		expect(stripe.customers.create).toHaveBeenCalledWith({

@@ -110,6 +110,25 @@ export const ACTIONS = [
 	// read-only request to admin (#5250 decision 2). Nothing here makes one imply the other.
 	"access_readonly",
 	"access_admin",
+	// Taking a project OUT of git mode (git → ui; spec git-app-pr-loop.md §4.3, "an owner action in
+	// the console"; #8500). In git mode every edit to the design reaches the project through a
+	// reviewed pull request; leaving it lets the canvas, the CLI and the agent write the components
+	// directly again, so it is the one switch that removes review from a project.
+	//
+	// ITS OWN ACTION, not a reuse of `org:manage_agents`, which #8493 used as a stand-in for "org
+	// owner". That coupled two unrelated decisions: granting a custom role the agent policy would
+	// silently also let it take projects out of git, and taking agent policy away from owner would
+	// silently lock owners in. The built-in OWNER role carries it (owner is "*"); admin, operator and
+	// viewer do not (see BUILT_IN_ROLES), and a custom role can carry it.
+	//
+	// ONLY the git → ui direction. ui → git is NOT gated by it: that switch opens a pull request and
+	// flips only once it merges and the first sync plans no change, so it adds review rather than
+	// removing it, and it stays on `project:edit`. The name says "leave" so nobody widens it to the
+	// other direction by reading "manage" into it.
+	//
+	// A PROJECT action, not an org one, so a grant scoped to one project (or a team's projects) can
+	// carry it without handing over every project in the org. Costs no migration, as for `audit`.
+	"leave_git_mode",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -127,7 +146,7 @@ export interface PermissionDef {
  *  not listed here is not a permission and can never be granted. */
 const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents"],
-	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit"],
+	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode"],
 	runner: ["view", "create", "edit", "destroy", "deploy"],
 	cloud_identity: ["view", "manage_identities", "test"],
 	job: ["view", "create", "edit"],
@@ -153,19 +172,28 @@ const OPERATOR_CLUSTER_ACTIONS: readonly Action[] = ["access_readonly"];
  *  refused without the `activityExport` entitlement — `getActivityExportCsv` checks both. */
 const OPERATOR_ACTIVITY_ACTIONS: readonly Action[] = ["view_activity", "export_activity"];
 
+/** Plain-English descriptions for the permissions whose generated `<action> a <resource>` would not
+ *  say what they allow. Seeded onto a NEW `permission` row only: the seed never rewrites an existing
+ *  row's description (lib/authz/seed.ts), so this is for a key's first deploy. */
+const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
+	"project:leave_git_mode":
+		"Switch a project from git back to the console, so edits no longer go through a pull request",
+};
+
 /** The full permission registry, derived from the matrix. */
 export const PERMISSIONS: PermissionDef[] = RESOURCES.flatMap((resource) =>
-	(MATRIX[resource] ?? []).map((action) => ({
+	(MATRIX[resource] ?? []).map((action) => {
 		// `${Resource}:${Action}` is a valid PermissionKey by construction; TS widens
 		// template literals with union holes to `string`, so narrow it here once.
-		key: `${resource}:${action}`,
-		resource,
-		action,
-		description: `${action} a ${resource}`,
-	})),
+		const key: PermissionKey = `${resource}:${action}`;
+		return { key, resource, action, description: DESCRIPTIONS[key] ?? `${action} a ${resource}` };
+	}),
 );
 
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);
+
+/** Keys that fall to the built-in owner role alone, beyond billing: admin is everything else. */
+const OWNER_ONLY_KEYS: readonly PermissionKey[] = ["org:manage_agents", "project:leave_git_mode"];
 
 /** Built-in role templates (org_id NULL, is_builtin=true). Custom roles (ee/) are
  *  org-scoped copies with deltas. `"*"` = every permission. */
@@ -183,7 +211,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
  *  CLI roles route and the roles-manager UI). Seeded onto the built-in `role` rows. */
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
-	admin: "Everything except billing and agent policy.",
+	admin: "Everything except billing, agent policy and taking a project out of git.",
 	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
 	viewer: "Read-only access.",
 };
@@ -225,9 +253,9 @@ export function roleDisplayName(name: string, builtin?: boolean): string {
 export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 	// Full control, including billing + member management.
 	owner: "*",
-	// Everything except billing and the org's agent policy (`org:manage_agents`, owner-only by
-	// default — see its entry in ACTIONS).
-	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && k !== "org:manage_agents"),
+	// Everything except billing, the org's agent policy (`org:manage_agents`) and taking a project
+	// out of git (`project:leave_git_mode`) — both owner-only by default; see their entries in ACTIONS.
+	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && !OWNER_ONLY_KEYS.includes(k)),
 	// Operate infrastructure (plan/deploy/destroy + view); not identities/members/billing.
 	// Also read alert config (operators care about ops alerts) but not mutate it, and read +
 	// export the org's Activity log (#3932 — the actions are spelled `view_activity` /

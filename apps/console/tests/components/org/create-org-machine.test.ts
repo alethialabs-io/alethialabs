@@ -63,6 +63,7 @@ const INTENT: OpenedIntent = {
 	customerId: "cus_2",
 	clientSecret: "pi_secret",
 	currency: "eur",
+	currencyPinned: false,
 	notice: null,
 };
 

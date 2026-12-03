@@ -12,6 +12,8 @@
 //  4. git_pull_requests      — a pull request the loop follows.
 //  5. git_pr_plans           — one environment's plan of one pull request head.
 //  6. git_webhook_deliveries — every delivery, claimed once by its delivery id.
+//  7. git_install_requests   — an install an org member REQUESTED, waiting for an account owner
+//                              (#8484, added after the seam).
 //
 // THIS FILE DECIDES NOTHING. It is the shape the App core (GIT-G1), the webhook route (GIT-G2) and
 // the PR loop (GIT-G5, G6) build on. Row security, and the triggers that keep each child row's
@@ -43,6 +45,7 @@ import { designProposals } from "./design-proposals";
 import {
 	gitAccountType,
 	gitInstallationStatus,
+	gitInstallRequestResolution,
 	gitPrPlanStatus,
 	gitPullRequestKind,
 	gitPullRequestState,
@@ -146,6 +149,56 @@ export const gitInstallations = pgTable(
 );
 
 /**
+ * An install of the App that a member of a GitHub organization REQUESTED and an owner of that
+ * organization has not yet approved (#8484). GitHub creates no installation for a request, so there is
+ * nothing in `git_installations` to show; this row is what lets the GitHub connector keep saying
+ * "Waiting for an owner" after the redirect that reported it.
+ *
+ * Written only by the install callback, after the single-use state proved the person started the
+ * install in this org. The GitHub fields are what `GET /app/installation-requests` said about the
+ * request that person made, and are null when it could not be matched to them: such a row still shows
+ * as pending until it expires, it just cannot be resolved by a webhook.
+ *
+ * A request stops being pending in one of the ways `git_install_request_resolution` names; the row is
+ * kept. At most one request per org and App is pending at a time (`uq_git_install_requests_open`), so
+ * a second request replaces the first.
+ */
+export const gitInstallRequests = pgTable(
+	"git_install_requests",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		/** The App requested; null for the hosted service's App, as on `git_installations`. */
+		registration_id: uuid().references(() => gitAppRegistrations.id, { onDelete: "cascade" }),
+		org_id: uuid().notNull(),
+		/** The Alethia user whose install callback recorded it. No FK, like `jobs.user_id`. */
+		requested_by: uuid().notNull(),
+		/** GitHub's installation request id. */
+		request_id: text(),
+		/** The GitHub account the install was requested on. */
+		account_id: text(),
+		account_login: text(),
+		/** The GitHub user who made the request. */
+		requester_id: text(),
+		requester_login: text(),
+		/** When the connector stops showing the request even if nothing resolved it. */
+		expires_at: timestamp({ withTimezone: true }).notNull(),
+		/** When the request was last compared with GitHub's list of pending requests. */
+		checked_at: timestamp({ withTimezone: true }),
+		resolved_at: timestamp({ withTimezone: true }),
+		resolution: gitInstallRequestResolution(),
+		created_at: ts(),
+		updated_at: ts(),
+	},
+	(t) => [
+		check("git_install_requests_resolved_shape", sql`(${t.resolved_at} IS NULL) = (${t.resolution} IS NULL)`),
+		uniqueIndex("uq_git_install_requests_open")
+			.on(sql`coalesce("registration_id", '00000000-0000-0000-0000-000000000000'::uuid)`, t.org_id)
+			.where(sql`${t.resolved_at} IS NULL`),
+		index("idx_git_install_requests_account").on(t.account_id).where(sql`${t.resolved_at} IS NULL`),
+	],
+);
+
+/**
  * A repository an installation can see. `removed_at` is set when the installation loses it (the
  * account deselects it, or it is deleted or transferred) and the row is kept, because pull requests
  * and projects still name it. `org_id` is the installation's, and the database derives it.
@@ -209,11 +262,35 @@ export const gitPullRequests = pgTable(
 		merged_by_login: text(),
 		merge_commit_sha: text(),
 		merged_at: timestamp({ withTimezone: true }),
+		/**
+		 * How the pull request was opened (#8482): `board`, `cli` or `mcp:<OAuth client id>` when Alethia's
+		 * own writer opened it (recorded at open time, authoritative), `rescan` for a re-scan's pull
+		 * request, `push` for one a person opened from a branch they pushed. NULL while a pull request on
+		 * one of Alethia's own branches has been seen by the webhook but not yet recorded by its writer,
+		 * and on rows from before #8482. The first value recorded is kept. Display only — never an
+		 * authorization input (lib/git/pr-loop/opened-via.ts).
+		 */
+		opened_via: text(),
+		/** The Alethia user Alethia's writer acted for when it opened the pull request. No FK, like `jobs.user_id`. */
+		opened_for_user_id: uuid(),
+		/**
+		 * The client an `alethia-agent` marker in the pull request's BODY names, as the webhook last saw it.
+		 * Anyone who can edit the body can write it, so it is ADVISORY: shown, never trusted, never an
+		 * authorization input.
+		 */
+		agent_hint: text(),
 		created_at: ts(),
 		updated_at: ts(),
 	},
 	(t) => [
 		derivedOrgRequired("git_pull_requests", t.org_id),
+		check(
+			"git_pull_requests_opened_via_shape",
+			// The length is a separate test: a Postgres regex repetition count stops at 255 (RE_DUPMAX), so
+			// `{1,512}` fails at evaluation time, not when the constraint is added.
+			sql`opened_via IS NULL OR (opened_via ~ '^(board|cli|push|rescan|mcp:[^[:cntrl:]]+)$' AND char_length(opened_via) <= 516)`,
+		),
+		check("git_pull_requests_agent_hint_length", sql`agent_hint IS NULL OR char_length(agent_hint) <= 128`),
 		unique("git_pull_requests_repo_number_key").on(t.repo_id, t.number),
 		index("idx_git_pull_requests_org").on(t.org_id),
 		index("idx_git_pull_requests_proposal").on(t.proposal_id),
@@ -315,6 +392,7 @@ export const gitWebhookDeliveries = pgTable(
 
 export type GitAppRegistration = typeof gitAppRegistrations.$inferSelect;
 export type GitInstallation = typeof gitInstallations.$inferSelect;
+export type GitInstallRequest = typeof gitInstallRequests.$inferSelect;
 export type GitInstallationRepo = typeof gitInstallationRepos.$inferSelect;
 export type GitPullRequest = typeof gitPullRequests.$inferSelect;
 export type GitPrPlan = typeof gitPrPlans.$inferSelect;

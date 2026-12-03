@@ -15,7 +15,8 @@
 // Three outcomes, never a fourth:
 //  - "file": the XML (as declared, and a UTF-8 rendering for XSD validation) and its bytes;
 //  - "no_file": the month has no orders. The XSD requires at least one <orderenum>, so a valid file
-//    cannot exist; the reason says so, and names any refund that therefore goes unreported;
+//    cannot exist, and none is due (NRA infocenter reply of 2026-12-02: no audit file is filed for a
+//    calendar month with no orders); the reason says so, and names any refund that goes unreported;
 //  - "refused": the input contradicts itself or the schema — a gap or duplicate in the document
 //    series, a date outside the month, amounts that do not add up, a value too long for its element.
 //
@@ -447,7 +448,7 @@ export function buildAuditFile(input: AuditInput, options: AuditBuildOptions = {
 			: "";
 		return {
 			status: "no_file",
-			reason: `${input.month} has no orders with a чл. 52о document. dex_audit.xsd requires at least one <orderenum>, so no valid file can be built; the research reads this as no file being due (unconfirmed with the NRA).${lost}`,
+			reason: `${input.month} has no orders with a чл. 52о document. dex_audit.xsd requires at least one <orderenum>, so no valid file can be built, and none is due: the NRA confirmed in writing on 2026-12-02 that no standardised audit file is filed for a calendar month with no orders.${lost}`,
 			dueDate: due,
 			notes,
 		};

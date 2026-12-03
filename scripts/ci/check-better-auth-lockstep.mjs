@@ -37,7 +37,7 @@
 // not a pass, and so is a manifest range form `satisfies` does not know.
 //
 // Usage:
-//   node scripts/ci/check-better-auth-lockstep.mjs --self-test   # hermetic fixtures + mutations of the real lock
+//   node scripts/ci/check-better-auth-lockstep.mjs --self-test   # hermetic fixtures + mutations of the real lock (clean or not)
 //   node scripts/ci/check-better-auth-lockstep.mjs               # live: pnpm-lock.yaml and the importers' manifests
 
 import { existsSync, readFileSync } from "node:fs";
@@ -249,16 +249,31 @@ function selfTest() {
 	ok("a link:/file: better-auth REFUSES", throws(() => run({ lock: lock("  better-auth@link:../better-auth:\n") })));
 	ok("an unknown range form REFUSES", throws(() => run({ manifests: manifests({ "better-auth": "1.7.x || 2" }) })));
 
-	// Mutations of the REAL lock: the clean tree passes, and the same tree with one more copy fails.
+	// Mutations of the REAL lock: the parser reads pnpm's actual key shapes, and one more copy is
+	// caught. Whether the real tree is CLEAN is the live step's question, not this one's (#8492): a
+	// self-test that asserts it goes red with every split lock and says nothing the live run did not.
+	// So each mutation must ADD a finding the un-mutated lock does not already produce — on a lock
+	// that is already split, "some finding mentions @better-auth/core" holds before the mutation.
 	const realLock = readFileSync(resolve(ROOT, LOCK), "utf8");
-	const real = live(realLock);
-	ok("the real tree is clean", real.length === 0, real.join(" | "));
+	const before = new Set(live(realLock));
+	/** @param {string} l a mutated lock @returns {string[]} the findings it adds */
+	const added = (l) => live(l).filter((f) => !before.has(f));
 	const B = [...(familyVersions(realLock).get("better-auth") ?? [])][0];
 	const mutated = realLock.replace(`(better-auth@${B}(`, "(better-auth@0.0.1(");
-	ok("MUTATION: the real lock with one peer better-auth moved is RED", mutated !== realLock && live(mutated).some((f) => f.includes("0.0.1")));
+	const addedB = added(mutated);
+	ok(
+		"MUTATION: the real lock with one peer better-auth moved is RED",
+		mutated !== realLock && addedB.some((f) => f.includes("resolves better-auth [") && f.includes("0.0.1")),
+		addedB.join(" | "),
+	);
 	const C = [...(familyVersions(realLock).get("@better-auth/core") ?? [])][0];
 	const mutatedCore = realLock.replace(`(@better-auth/core@${C}(`, "(@better-auth/core@0.0.1(");
-	ok("MUTATION: the real lock with one peer @better-auth/core moved is RED", mutatedCore !== realLock && live(mutatedCore).some((f) => f.includes("@better-auth/core [")));
+	const addedC = added(mutatedCore);
+	ok(
+		"MUTATION: the real lock with one peer @better-auth/core moved is RED",
+		mutatedCore !== realLock && addedC.some((f) => f.includes("@better-auth/core [") && f.includes("0.0.1")),
+		addedC.join(" | "),
+	);
 
 	console.log(fails === 0 ? "\ncheck-better-auth-lockstep self-test: all passed" : `\ncheck-better-auth-lockstep self-test: ${fails} FAILED`);
 	return fails === 0;

@@ -6,9 +6,11 @@
 #
 # A fake `gh` on PATH serves fixture JSON for the three calls the script makes: the REST run listing
 # of ci.yml pull_request runs (paged), each run's job list, and `gh run list` for the release gate
-# (always empty here — that section is not under test). No network, no token.
+# (always empty here — that section is not under test). No network, no token. A `<key>.seq` file
+# scripts transient and terminal failures for the retry scenarios (#8543); a fake `sleep` records
+# the backoff instead of waiting it.
 #
-# It then MUTATES the script six times — each mutation undoes one property the scenarios claim to
+# It then MUTATES the script nine times — each mutation undoes one property the scenarios claim to
 # pin — and requires the suite to FAIL on every mutant. A mutation whose anchor no longer matches is
 # itself a failure: a mutant identical to the original would "survive" for the wrong reason.
 #
@@ -27,25 +29,57 @@ mkdir -p "$TMP/bin"
 cat >"$TMP/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_LOG"
+# Answers one `gh api --include` call: an HTTP status line, headers, a blank line, the body. A non-2xx
+# exits 1 the way gh does. $1 status, $2 body, $3 optional Retry-After.
+respond() {
+  printf 'HTTP/2.0 %s X\n' "$1"
+  printf 'Content-Type: application/json\r\n'
+  [ -n "${3:-}" ] && printf 'Retry-After: %s\r\n' "$3"
+  printf '\r\n%s\n' "$2"
+  case "$1" in 2*) exit 0 ;; *) echo "gh: X (HTTP $1)" >&2; exit 1 ;; esac
+}
+# A scripted failure sequence: $FIXTURE/<key>.seq holds one line per call (`502`, `403 <retry-after>`,
+# `ECONNRESET`, `404`); call N reads line N, and a call past the end (or a `200` line) is answered from
+# the fixture as normal. The per-key call count lives next to it.
+scripted() {
+  local key="$1" n line
+  [ -f "$FIXTURE/$key.seq" ] || return 0
+  n=$(( $(cat "$FIXTURE/$key.count" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$FIXTURE/$key.count"
+  line="$(sed -n "${n}p" "$FIXTURE/$key.seq")"
+  case "$line" in
+    ""|200) return 0 ;;
+    ECONNRESET) echo 'Get "https://api.github.com/x": read tcp 10.0.0.1:1->140.82.1.1:443: read: connection reset by peer' >&2; exit 1 ;;
+    *) set -- $line; respond "$1" '{"message":"scripted"}' "${2:-}" ;;
+  esac
+}
 case "$1" in
   run) echo '[]' ;;
   issue) exit 0 ;;
   api)
-    url="$2"
+    [ "$2" = "--include" ] || { echo "fake gh: api read without --include: $*" >&2; exit 2; }
+    url="$3"
     case "$url" in
       *actions/workflows/ci.yml/runs*)
         page="${url##*page=}"
-        if [ -f "$FIXTURE/listing-error" ]; then cat "$FIXTURE/listing-error"; exit 0; fi
-        if [ -f "$FIXTURE/page-$page.json" ]; then cat "$FIXTURE/page-$page.json"; else echo '{"total_count":0,"workflow_runs":[]}'; fi ;;
+        scripted "page-$page"
+        if [ -f "$FIXTURE/listing-error" ]; then respond 200 "$(cat "$FIXTURE/listing-error")"; fi
+        if [ -f "$FIXTURE/page-$page.json" ]; then respond 200 "$(cat "$FIXTURE/page-$page.json")"; else respond 200 '{"total_count":0,"workflow_runs":[]}'; fi ;;
       *actions/runs/*/jobs*)
         id="${url#*actions/runs/}"; id="${id%%/*}"
-        if [ -f "$FIXTURE/jobs-$id.json" ]; then cat "$FIXTURE/jobs-$id.json"; else echo '{"message":"Not Found"}'; exit 1; fi ;;
+        scripted "jobs-$id"
+        if [ -f "$FIXTURE/jobs-$id.json" ]; then respond 200 "$(cat "$FIXTURE/jobs-$id.json")"; else respond 404 '{"message":"Not Found"}'; fi ;;
       *) echo "fake gh: unexpected api $url" >&2; exit 2 ;;
     esac ;;
   *) echo "fake gh: unexpected $*" >&2; exit 2 ;;
 esac
 FAKE
 chmod +x "$TMP/bin/gh"
+# The backoff must not actually wait in a test: a fake `sleep` records the delay it was asked for.
+cat >"$TMP/bin/sleep" <<'FAKE'
+#!/usr/bin/env bash
+printf 'sleep %s\n' "$*" >>"$FAKE_LOG"
+FAKE
+chmod +x "$TMP/bin/sleep"
 
 T1="Provisioning E2E (T1 · real runner → kind)"
 HERO="E2E (browser · Playwright hero path)"
@@ -203,6 +237,67 @@ suite() {
     || bad "I: T1 not graded 18/20 — a fork run was counted as a queue build"
   grep -q 'actions/runs/40' "$FAKE_LOG" && bad "I: fetched a fork run's jobs" || ok "I: never fetched a fork run's jobs"
 
+  # J — one transient 502 on a job list, then success (#8543: the 11-23 and 11-30 failures): retried
+  # after the first backoff step, and the report grades the full sample.
+  fresh retry-once
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf '502\n' >"$FIXTURE/jobs-1007.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 0 ] && ok "J: a 502 then 200 on a job list exits 0" || bad "J: 502-then-200 exited $CODE, want 0"
+  [ "$(grep -c 'actions/runs/1007/' "$FAKE_LOG")" -eq 2 ] && ok "J: the job list was read twice" || bad "J: job list not retried exactly once"
+  grep -qx 'sleep 2' "$FAKE_LOG" && ok "J: backed off 2s before the retry" || bad "J: no 2s backoff before the retry"
+  has "100%  (25/25 graded, 0 skipped)" && ok "J: graded the full sample after the retry" || bad "J: sample not fully graded after the retry"
+
+  # K — a job list that stays 502: three attempts, then the partial-sample refusal, naming the URL.
+  fresh retry-exhausted
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf '502\n502\n502\n502\n' >"$FIXTURE/jobs-1007.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 1 ] && has "refusing to grade a partial sample" && ok "K: a persistent 502 still refuses" || bad "K: persistent 502 not refused (exit $CODE)"
+  [ "$(grep -c 'actions/runs/1007/' "$FAKE_LOG")" -eq 3 ] && ok "K: exactly 3 attempts" || bad "K: not exactly 3 attempts on a persistent 502"
+  has "actions/runs/1007/jobs" && has "HTTP 502 after 3 attempt(s)" && ok "K: the failure names the URL and the status" || bad "K: failure does not name URL + status"
+  grep -qx 'sleep 5' "$FAKE_LOG" && ok "K: second backoff step was 5s" || bad "K: no 5s second backoff"
+
+  # L — a 404 is terminal: one attempt, no backoff, refusal.
+  fresh terminal-404
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf '404\n200\n' >"$FIXTURE/jobs-1007.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 1 ] && has "refusing to grade a partial sample" && ok "L: a 404 refuses" || bad "L: 404 not refused (exit $CODE)"
+  [ "$(grep -c 'actions/runs/1007/' "$FAKE_LOG")" -eq 1 ] && ok "L: a 404 is not retried" || bad "L: a 404 was retried"
+  grep -q '^sleep' "$FAKE_LOG" && bad "L: slept on a terminal status" || ok "L: no backoff on a terminal status"
+
+  # M — the secondary rate limit: a 403 with Retry-After is retried after exactly the wait it asked for.
+  fresh secondary-limit
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf '403 7\n' >"$FIXTURE/jobs-1007.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 0 ] && ok "M: a secondary-rate-limit 403 then 200 exits 0" || bad "M: secondary limit exited $CODE, want 0"
+  grep -qx 'sleep 7' "$FAKE_LOG" && ok "M: honoured Retry-After: 7" || bad "M: did not wait the Retry-After"
+
+  # N — a network reset (no HTTP response) then success; and the paged run LISTING retries too.
+  fresh network
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf 'ECONNRESET\n' >"$FIXTURE/jobs-1007.seq"
+  printf '503\n' >"$FIXTURE/page-1.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 0 ] && ok "N: a connection reset and a listing 503 are both ridden out" || bad "N: network/listing retry exited $CODE, want 0"
+  [ "$(grep -c 'workflows/ci.yml/runs' "$FAKE_LOG")" -eq 2 ] && ok "N: the listing page was retried" || bad "N: listing page not retried"
+
+  # O — a plain 403 (no Retry-After, not the secondary limit) is terminal, like any other 4xx.
+  fresh plain-403
+  for i in $(seq 1 25); do add_run "$((1000 + i))" "$i" "mergify/merge-queue/q$i" completed; add_jobs "$((1000 + i))" success success success; done
+  printf '403\n200\n' >"$FIXTURE/jobs-1007.seq"
+  paginate 100
+  invoke "$subject"
+  [ "$CODE" -eq 1 ] && [ "$(grep -c 'actions/runs/1007/' "$FAKE_LOG")" -eq 1 ] && ok "O: a plain 403 refuses without a retry" \
+    || bad "O: plain 403 was retried or not refused (exit $CODE)"
+
   return "$fails"
 }
 
@@ -229,6 +324,9 @@ MUTANTS=(
   'drops the queue-class UNREACHABLE|elif [ "$total" -eq 0 ] && [ "$class" = "queue" ]; then|elif false; then'
   'makes UNREACHABLE exit 0|if [ "$unreachable" -ne 0 ]; then|if false; then'
   'drops the head-repository check|and (.head_repository.full_name // "") == (.repository.full_name // "-")|and true'
+  'never retries|GH_READ_BACKOFF=(2 5) |GH_READ_BACKOFF=() '
+  'retries every status, 4xx included|if [ -z "$reason" ] || [ "$attempt" -ge "$max" ]; then|if [ "$attempt" -ge "$max" ]; then'
+  'ignores Retry-After|[ -n "$delay" ] || delay=|delay='
 )
 echo "── mutations (each must be KILLED)"
 n=0

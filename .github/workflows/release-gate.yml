@@ -232,9 +232,10 @@ permissions:
 #
 # So the marker names the job that runs on every DECIDED run: `legs`, which picks what is measured.
 # Since 2026-11-22 an unlabelled dev PR skips every job here, so its run concludes `skipped` and is
-# not sampled at all; the decided runs are promotions, labelled dev PRs and dispatches, and `legs`
-# runs on each. WHAT THAT GIVES UP, stated: a promotion run where `qa` silently stops being selected
-# is not caught HERE. It is caught somewhere stronger — deploy-console.yml refuses to deploy unless
+# not sampled at all (workflow-health.yml drops `skipped` runs before sampling — until #8468 it did
+# not, and five such runs in a row made this correct marker read as `misdeclared`); the decided
+# runs are promotions, labelled dev PRs and dispatches, and `legs` runs on each. WHAT THAT GIVES
+# UP, stated: a promotion run where `qa` silently stops being selected is not caught HERE. It is caught somewhere stronger — deploy-console.yml refuses to deploy unless
 # all seven `Release gate (<leg>)` contexts PASSED on the promotion PR's head, which is a stricter
 # question than "did the job appear".
 env:

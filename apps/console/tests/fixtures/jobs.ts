@@ -44,6 +44,7 @@ export function makeJob(overrides: Partial<JobWithMeta> = {}): JobWithMeta {
 		verify_override: null,
 		traceparent: null,
 		idempotency_key: null,
+		requested_via: null,
 		created_at: new Date("2026-06-30T00:00:00.000Z"),
 		updated_at: new Date("2026-06-30T00:00:00.000Z"),
 		project_name: "web",

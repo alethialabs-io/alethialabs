@@ -83,7 +83,7 @@ describe("the loop's comment hook", () => {
 		expect(d.planComment).toHaveBeenCalledTimes(1);
 		expect(d.planComment).toHaveBeenCalledWith(CTX, [
 			{ prPlanId: ROW, line: { name: "prod", state: "planned", verdict: "pass", digest: DIGEST } },
-		]);
+		], []);
 	});
 
 	it("does not ask while an environment is still planning", async () => {

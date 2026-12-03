@@ -1,6 +1,6 @@
 {
   "name": "@repo/email",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Transactional email for the Alethia web apps: templates and the send helper.",
   "private": true,
   "exports": {
@@ -28,7 +28,7 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^20",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "eslint": "^9.39.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

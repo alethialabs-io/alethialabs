@@ -8,7 +8,9 @@
 //     revision its first write made and writes nothing, refuses a stale base revision as a conflict,
 //     returns patch and validation problems as data, and saves only a design the validator accepts;
 //   - create_project answers a repeated key with the project it created, refuses a taken name as
-//     data, takes the name argument as the project's name, and returns a server refusal as data.
+//     data, takes the name argument as the project's name, and returns a server refusal as data;
+//   - open_change_pull_request (#8481) hands the writer the MCP client's marker, answers a render in
+//     flight and an opened pull request, and returns a refusal as data with its sentence.
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -64,6 +66,7 @@ function deps(over: Partial<DesignDeps> = {}): DesignDeps {
 		keyHash: (actor, key) => `hash:${actor.userId}:${key}`,
 		writeDesign: unexpected("writeDesign"),
 		createProject: unexpected("createProject"),
+		openChangePullRequest: unexpected("openChangePullRequest"),
 		...over,
 	};
 }
@@ -240,5 +243,54 @@ describe("create_project", () => {
 			status: "invalid",
 			errors: [{ code: "refused", message: "That cloud account cannot be used." }],
 		});
+	});
+});
+
+describe("open_change_pull_request", () => {
+	it("marks the request with the MCP client and answers a render in flight", async () => {
+		const openChangePullRequest = vi.fn<DesignDeps["openChangePullRequest"]>(async () => ({
+			ok: true, jobId: "job-1", branch: "alethia/change-p", created: true, state: "rendering", pullRequest: null,
+		}));
+		const result = await createDesignHandlers(deps({ openChangePullRequest })).open_change_pull_request.call({ project_id: "p1" }, CTX);
+		expect(openChangePullRequest).toHaveBeenCalledWith(CTX.actor, "p1", { openedVia: "mcp:client-1" });
+		expect(result).toEqual({
+			status: "rendering",
+			job_id: "job-1",
+			branch: "alethia/change-p",
+			pull_request_url: null,
+			pull_request_number: null,
+			conflict: null,
+			reason: null,
+			names: [],
+			message: null,
+		});
+	});
+
+	it("answers the pull request once it is opened", async () => {
+		const openChangePullRequest = vi.fn<DesignDeps["openChangePullRequest"]>(async () => ({
+			ok: true, jobId: "job-1", branch: "b", created: false, state: "opened",
+			pullRequest: { number: 4, url: "https://github.com/o/r/pull/4", conflict: "none" },
+		}));
+		const result = await createDesignHandlers(deps({ openChangePullRequest })).open_change_pull_request.call({ project_id: "p1" }, CTX);
+		expect(result).toMatchObject({ status: "opened", pull_request_url: "https://github.com/o/r/pull/4", pull_request_number: 4, conflict: "none" });
+	});
+
+	it("returns a refusal as data, with what conflicts and the next step", async () => {
+		const openChangePullRequest = vi.fn<DesignDeps["openChangePullRequest"]>(async () => ({
+			ok: false, reason: "component_conflict", kinds: ["prod/database"], message: "Both change it.", hint: "Re-stage.",
+		}));
+		const result = await createDesignHandlers(deps({ openChangePullRequest })).open_change_pull_request.call({ project_id: "p1" }, CTX);
+		expect(result).toMatchObject({
+			status: "refused", job_id: null, reason: "component_conflict", names: ["prod/database"], message: "Both change it. Re-stage.",
+		});
+	});
+
+	it("names an unknown client when the token carried none", async () => {
+		const openChangePullRequest = vi.fn<DesignDeps["openChangePullRequest"]>(async () => ({
+			ok: false, reason: "nothing_staged", kinds: [], message: "Nothing.", hint: null,
+		}));
+		const actor: HandlerContext["actor"] = { userId: "user-1", orgId: "org-1", credential: "agent_oauth" };
+		await createDesignHandlers(deps({ openChangePullRequest })).open_change_pull_request.call({ project_id: "p1" }, { ...CTX, actor });
+		expect(openChangePullRequest).toHaveBeenCalledWith(actor, "p1", { openedVia: "mcp:unknown" });
 	});
 });

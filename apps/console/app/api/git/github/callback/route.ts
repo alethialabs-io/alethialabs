@@ -41,16 +41,20 @@ function finish(location: string): NextResponse {
 
 /** Completes an install: authorizes, verifies, binds, redirects back to the console. */
 export async function GET(req: Request): Promise<NextResponse> {
+	// Read before authorizing, so even a refusal returns to where the install started. Its return path
+	// is re-checked against the allowed shapes as it is decoded; nothing else in it is trusted until
+	// completeInstallCallback has compared the state.
+	const pending = decodePendingInstall((await cookies()).get(INSTALL_STATE_COOKIE)?.value);
+	const returnTo = pending?.returnTo ?? null;
 	let actor: Awaited<ReturnType<typeof authorizeDeferred>>;
 	try {
 		actor = await authorizeDeferred("manage_connectors", { type: "connector" });
 	} catch (err) {
 		if (err instanceof UnauthorizedError) return finish("/login");
-		if (err instanceof ForbiddenError) return finish(installReturnLocation("forbidden"));
+		if (err instanceof ForbiddenError) return finish(installReturnLocation("forbidden", returnTo));
 		throw err;
 	}
 
-	const pending = decodePendingInstall((await cookies()).get(INSTALL_STATE_COOKIE)?.value);
 	const query = readInstallCallbackQuery(new URL(req.url).searchParams);
 	let outcome: InstallCallbackOutcome;
 	let gitInstallationId: string | undefined;
@@ -69,5 +73,5 @@ export async function GET(req: Request): Promise<NextResponse> {
 	} else if (outcome !== "bound" && outcome !== "pending_owner") {
 		log.warn("[github-app] install callback refused", { outcome, orgId: actor.orgId });
 	}
-	return finish(installReturnLocation(outcome));
+	return finish(installReturnLocation(outcome, returnTo));
 }

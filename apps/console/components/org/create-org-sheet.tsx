@@ -34,6 +34,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import {
 	useCallback,
 	useEffect,
@@ -68,6 +69,7 @@ import {
 } from "@/components/billing/immediate-start-consent";
 import {
 	BillingAddressForm,
+	type DeclarationDraft,
 	declaredPayerFacts,
 	PayerDeclarationForm,
 	type PayerDeclaration,
@@ -101,6 +103,7 @@ import {
 	Field,
 	InviteView,
 	isValidInviteEmail,
+	type PurchasePrice,
 	PurchaseLayout,
 } from "@/components/org/org-purchase-ui";
 import {
@@ -127,6 +130,8 @@ import { track } from "@/lib/analytics/track";
 import { CHECKOUT_CLOSED_MESSAGE, checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
+import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
+import { orpc } from "@/lib/rpc/client";
 import { orgHost } from "@/lib/org-url";
 import { WIZARD_PARAM, type WizardUrlShape, wizardStepPatch } from "@/lib/query/view-url-params";
 import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE, globalHref } from "@/lib/routing";
@@ -315,6 +320,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		customerId,
 		subscriptionId,
 		currency,
+		currencyPinned,
 		switchingCurrency,
 		checkoutOrgName,
 		declaration,
@@ -332,8 +338,17 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	// immediate-start box) before the intent opens — both ride WITH the intent. Null on the declaration
 	// form itself. Local, not the machine's: it never outlives the declare screen.
 	const [declared, setDeclared] = useState<PayerDeclaration | null>(null);
+	// The capacity and country as the payer is filling them in, before the declaration is submitted —
+	// enough to price the plan summary for this buyer (an EU consumer sees EUR) while they answer.
+	const [draft, setDraft] = useState<DeclarationDraft | null>(null);
 	// A refusal is about the declaration that produced it; an edit to any declared fact drops it (F031).
 	const clearRefusal = useCallback(() => dispatch({ type: "refusal-set", message: null }), []);
+	// The declaration form's edit: drops the refusal, and hands over the capacity and country as they
+	// now stand, which price the summary. Stable identity, so the form subscribes once.
+	const handleDraft = useCallback((facts: DeclarationDraft) => {
+		dispatch({ type: "refusal-set", message: null });
+		setDraft(facts);
+	}, []);
 	/**
 	 * Bumped by every `reset()`. A run of the post-payment steps outlives a closed sheet on purpose
 	 * (its progress is persisted either way); this is what stops it writing its OUTCOME into a sheet
@@ -344,7 +359,31 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	const leaving = useRef(false);
 
 	const meta = planMeta("pro");
-	const proPrice = useLivePlanPrice("pro", currency);
+
+	// The request's default currency (the server's geo read), asked once for the page's life — the
+	// same read the Upgrade to Pro sheet prices from; it moves with a deploy, not with the viewer.
+	const sales = useQuery(orpc.billing.salesOpen.queryOptions({ staleTime: Infinity, retry: 1 }));
+
+	// The plan is priced in the currency this buyer will be charged in, by the SAME rule as the
+	// Upgrade to Pro sheet (lib/billing/sheet-currency.ts, #8520): the intent's once one exists, else
+	// EUR for a declared (or declaring) EU consumer (#8378), else the request's default. It used to be
+	// the intent's currency only — USD until the payment step — so an EU consumer read "$20 / seat / mo"
+	// here while the upgrade sheet said €18 (#8541).
+	const buyer = declaration ?? declared ?? draft;
+	const intentCurrency = clientSecret !== null || pending !== null ? { currency, currencyPinned } : null;
+	const displayCurrency = sheetCurrency({
+		intent: intentCurrency,
+		buyer,
+		requestCurrency: sales.data?.currency ?? null,
+	});
+	const proPrice = useLivePlanPrice("pro", displayCurrency);
+	const price: PurchasePrice = {
+		currency: displayCurrency,
+		label: proPrice.label,
+		consumerLabel: showsConsumerPrice(buyer, displayCurrency) ? proPrice.consumerLabel : null,
+	};
+	// No USD/EUR toggle for a buyer the server pins to EUR: it would re-mint in the same currency.
+	const currencyChoice = offersCurrencyChoice(intentCurrency, buyer);
 
 	// Resolve the account's Pro offer (trial vs pay) when the sheet opens.
 	useEffect(() => {
@@ -761,6 +800,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					customerId: intent.customerId,
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
+					currencyPinned: intent.currencyPinned,
 					notice: intent.notice ?? null,
 					quote: intent.quote,
 				},
@@ -852,6 +892,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					customerId: intent.customerId,
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
+					currencyPinned: intent.currencyPinned,
 					notice: intent.notice ?? null,
 					quote: intent.quote,
 				},
@@ -1190,6 +1231,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				{screen.kind !== "invite" && (
 					<PurchaseLayout
 						meta={meta}
+						price={price}
 						heading={heading}
 						onClose={() => handleOpenChange(false)}
 					>
@@ -1214,7 +1256,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							viewerId={viewerId}
 							meta={meta}
 							proPrice={proPrice}
+							currencyChoice={currencyChoice}
 							clearRefusal={clearRefusal}
+							onDraft={handleDraft}
 							onClose={() => handleOpenChange(false)}
 							onContinue={() => void continueToCheckout()}
 							onFinishRecovered={(d) => void finishRecovered(d)}
@@ -1277,7 +1321,9 @@ function PurchasePanel({
 	viewerId,
 	meta,
 	proPrice,
+	currencyChoice,
 	clearRefusal,
+	onDraft,
 	onClose,
 	onContinue,
 	onFinishRecovered,
@@ -1305,7 +1351,11 @@ function PurchasePanel({
 	viewerId: string;
 	meta: ReturnType<typeof planMeta>;
 	proPrice: ReturnType<typeof useLivePlanPrice>;
+	/** The payment step offers a USD/EUR choice (not to a buyer the server pins to EUR). */
+	currencyChoice: boolean;
 	clearRefusal: () => void;
+	/** The declaration form's edit, with the capacity and country as they now stand. */
+	onDraft: (facts: DeclarationDraft) => void;
 	onClose: () => void;
 	onContinue: () => void;
 	onFinishRecovered: (declaration: PayerDeclaration) => void;
@@ -1374,6 +1424,7 @@ function PurchasePanel({
 						)}
 						<BillingAddressForm
 							country={declared.billingCountry}
+							capacity={declared.capacity}
 							state={declared.billingState ?? null}
 							busy={state.declaring}
 							submitLabel="Continue to payment"
@@ -1388,7 +1439,7 @@ function PurchasePanel({
 				<PayerDeclarationForm
 					busy={state.declaring}
 					refusal={state.refusal}
-					onEdit={clearRefusal}
+					onEdit={onDraft}
 					submitLabel="Continue to payment"
 					onBack={() => dispatch({ type: "back-to-name" })}
 					onDeclare={onDeclare}
@@ -1443,11 +1494,13 @@ function PurchasePanel({
 						>
 							← Back
 						</button>
-						<CurrencyToggle
-							value={state.currency}
-							onChange={onChangeCurrency}
-							disabled={state.switchingCurrency}
-						/>
+						{currencyChoice && (
+							<CurrencyToggle
+								value={state.currency}
+								onChange={onChangeCurrency}
+								disabled={state.switchingCurrency}
+							/>
+						)}
 					</div>
 					{state.intentNotice && (
 						<Alert className="shrink-0">

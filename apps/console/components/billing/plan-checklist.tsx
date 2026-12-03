@@ -8,17 +8,23 @@
 
 import { Check, ExternalLink } from "lucide-react";
 import { env } from "next-runtime-env";
-import type { PlanCatalogEntry } from "@repo/plan-catalog";
+import { checkoutFeaturesIn, type PlanCatalogEntry, type SupportedCurrency } from "@repo/plan-catalog";
 import { cn } from "@repo/ui/utils";
 
+/**
+ * The plan's "What's included" list. `currency` is the buyer's: a line that states an amount (the
+ * included credit) states it in that currency, so the rail never quotes dollars beside a euro order.
+ */
 export function PlanChecklist({
 	meta,
+	currency = "usd",
 	className,
 }: {
 	meta: PlanCatalogEntry;
+	currency?: SupportedCurrency;
 	className?: string;
 }) {
-	const features = meta.checkoutFeatures ?? [];
+	const features = checkoutFeaturesIn(meta, currency);
 	const base = env("NEXT_PUBLIC_LEGAL_URL") ?? "https://alethialabs.io";
 	const pricingUrl = `${base.replace(/\/+$/, "")}/pricing`;
 

@@ -75,17 +75,26 @@ type fakeClient struct {
 	switches          *api.ProjectSwitches
 	updatedSwitchProj string
 	updatedRescan     *bool
-	probes            []api.ProbeState
-	addons            *api.ProjectAddons
-	byoCharts         *api.ProjectByoCharts
-	iacSource         *api.IacSource
-	promotions        []api.Promotion
-	promotion         *api.PromotionDetail
-	staged            *api.StagedChanges
-	cloudInv          *api.CloudInventory
-	orgSettings       *api.OrgSettings
-	agents            []api.Agent
-	agent             *api.Agent
+	// `project update --pr-plan-environments`: whether it was called, and the names it sent (nil: all).
+	planEnvCalled bool
+	planEnvNames  []string
+	// `project update --manage-in` / `--cancel-switch` and `project retry-sync` (#8485).
+	management       *api.ProjectManagement
+	managementProj   string
+	managementChange *api.ManagementChange
+	syncRetry        *api.SyncRetry
+	retriedProj      string
+	probes           []api.ProbeState
+	addons           *api.ProjectAddons
+	byoCharts        *api.ProjectByoCharts
+	iacSource        *api.IacSource
+	promotions       []api.Promotion
+	promotion        *api.PromotionDetail
+	staged           *api.StagedChanges
+	cloudInv         *api.CloudInventory
+	orgSettings      *api.OrgSettings
+	agents           []api.Agent
+	agent            *api.Agent
 
 	// recorded classification calls
 	assignedKind    string
@@ -545,6 +554,42 @@ func (f *fakeClient) UpdateProjectSwitches(project string, rescanOnPush bool) (*
 		return f.switches, nil
 	}
 	return &api.ProjectSwitches{ProjectID: "p-1", RescanOnPush: rescanOnPush}, nil
+}
+
+func (f *fakeClient) UpdatePrPlanEnvironments(project string, names []string) (*api.ProjectSwitches, error) {
+	f.updatedSwitchProj = project
+	f.planEnvCalled = true
+	f.planEnvNames = names
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.switches != nil {
+		return f.switches, nil
+	}
+	return &api.ProjectSwitches{ProjectID: "p-1", PrPlanEnvironments: names}, nil
+}
+
+func (f *fakeClient) UpdateProjectManagement(project string, change api.ManagementChange) (*api.ProjectManagement, error) {
+	f.managementProj = project
+	f.managementChange = &change
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.management != nil {
+		return f.management, nil
+	}
+	return &api.ProjectManagement{ProjectID: "p-1", Mode: "ui"}, nil
+}
+
+func (f *fakeClient) RetryProjectSync(project string) (*api.SyncRetry, error) {
+	f.retriedProj = project
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.syncRetry != nil {
+		return f.syncRetry, nil
+	}
+	return &api.SyncRetry{JobID: "job-1", Created: true, MergeSHA: "abcdef0123456789", PullRequestNumber: 12, Attempt: 1}, nil
 }
 
 func (f *fakeClient) GetProjectProbes(project string) ([]api.ProbeState, error) {

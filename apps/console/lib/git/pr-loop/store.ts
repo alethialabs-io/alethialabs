@@ -24,6 +24,7 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import type { GitRepoRef } from "@/lib/git/provider/git-provider";
+import type { PullRequestOpenedVia } from "./opened-via";
 
 /** The status a new plan row starts in. */
 const QUEUED: GitPrPlanStatus = "queued";
@@ -34,6 +35,11 @@ export interface ManagedProject {
 	orgId: string;
 	designBranch: string;
 	designPath: string;
+	/**
+	 * `projects.pr_plan_environments` (#8483): the environment ids that get a candidate PLAN on a pull
+	 * request, or null (or absent) for every changed environment.
+	 */
+	prPlanEnvironmentIds?: readonly string[] | null;
 }
 
 /**
@@ -48,6 +54,7 @@ export async function findManagedProject(repoRowId: string, branch: string): Pro
 			orgId: projects.org_id,
 			designBranch: projects.design_branch,
 			designPath: projects.design_path,
+			prPlanEnvironmentIds: projects.pr_plan_environments,
 		})
 		.from(projects)
 		.where(
@@ -60,7 +67,13 @@ export async function findManagedProject(repoRowId: string, branch: string): Pro
 		.orderBy(asc(projects.created_at))
 		.limit(1);
 	if (!row || row.orgId === null || row.designBranch === null || row.designPath === null) return null;
-	return { projectId: row.projectId, orgId: row.orgId, designBranch: row.designBranch, designPath: row.designPath };
+	return {
+		projectId: row.projectId,
+		orgId: row.orgId,
+		designBranch: row.designBranch,
+		designPath: row.designPath,
+		prPlanEnvironmentIds: row.prPlanEnvironmentIds,
+	};
 }
 
 /** What a `pull_request` event says about one pull request. */
@@ -78,6 +91,18 @@ export interface PullRequestFacts {
 	mergedByLogin: string | null;
 	mergeCommitSha: string | null;
 	mergedAt: Date | null;
+	/**
+	 * How the pull request was opened and for whom (#8482, opened-via.ts). Left out, the row's recorded
+	 * values are not touched. Given, it fills a row that has none: the FIRST value recorded is kept, so a
+	 * later webhook's `push` never overwrites the writer's `cli`, and a second requester updating the
+	 * same pull request does not re-attribute it.
+	 */
+	origin?: { openedVia: PullRequestOpenedVia | null; openedForUserId: string | null };
+	/**
+	 * The client an `alethia-agent` marker in the body names, as the webhook just saw it (null: none).
+	 * ADVISORY only. Left out, the recorded hint is not touched.
+	 */
+	agentHint?: string | null;
 }
 
 /** The kind a pull request is opened as, from its head branch: the loop's own branches, or a person's. */
@@ -111,6 +136,9 @@ export async function upsertPullRequest(facts: PullRequestFacts): Promise<{ id: 
 			merged_by_login: merged ? facts.mergedByLogin : null,
 			merge_commit_sha: merged ? facts.mergeCommitSha : null,
 			merged_at: merged ? facts.mergedAt : null,
+			opened_via: facts.origin?.openedVia ?? null,
+			opened_for_user_id: facts.origin?.openedVia ? facts.origin.openedForUserId : null,
+			agent_hint: facts.agentHint ?? null,
 		})
 		.onConflictDoUpdate({
 			target: [gitPullRequests.repo_id, gitPullRequests.number],
@@ -124,6 +152,14 @@ export async function upsertPullRequest(facts: PullRequestFacts): Promise<{ id: 
 				merged_by_login: sql`excluded.merged_by_login`,
 				merge_commit_sha: sql`excluded.merge_commit_sha`,
 				merged_at: sql`excluded.merged_at`,
+				...(facts.origin === undefined
+					? {}
+					: {
+							// Both read the row as it was: the person is recorded with the first source, never alone.
+							opened_for_user_id: sql`CASE WHEN ${gitPullRequests.opened_via} IS NULL THEN excluded.opened_for_user_id ELSE ${gitPullRequests.opened_for_user_id} END`,
+							opened_via: sql`coalesce(${gitPullRequests.opened_via}, excluded.opened_via)`,
+						}),
+				...(facts.agentHint === undefined ? {} : { agent_hint: sql`excluded.agent_hint` }),
 				updated_at: new Date(),
 			},
 		})

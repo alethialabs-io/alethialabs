@@ -5,7 +5,7 @@ description: Complete reference for all alethia CLI commands organized by group.
 
 alethia organizes its commands into groups (`connector`, `project`, `runner`, `jobs`, `cluster`,
 `org`, `members`, `teams`, `channels`, `alerts`, `roles`, `grants`, `sso`, `fleet`,
-`classification`, `ops`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
+`classification`, `ops`, `changes`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
 `chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`), plus top-level
 auth (`login`/`logout`/`init`), identity
 (`whoami`/`config`/`open`), `billing`, `usage`, `activity`, and utility commands. All commands
@@ -129,6 +129,8 @@ alethia
 │   └── show
 ├── staged                            # pending canvas changes (-p/--project · -e/--env)
 │   └── list
+├── changes                           # git-managed projects: staged changes as a pull request (-p/--project)
+│   └── open-pr
 ├── probes                            # alias: probe — cluster-alive probes (-p/--project)
 │   └── list
 ├── protection                        # alias: protect — promotion gates per env (-p/--project)
@@ -248,6 +250,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia addon list` | List the add-ons installed in a project environment | Reads only |
 | `alethia apply` | Create or update a project from alethia.yaml and deploy it | Changes, queues a job |
 | `alethia approve` | Open the console page where a person approves a deploy or destroy | Reads only |
+| `alethia changes open-pr` | Open a pull request from a project's staged changes | Changes, queues a job, `--dry-run` |
 | `alethia chart attach` | Attach (or update) your own Helm chart in an environment | Changes |
 | `alethia chart detach` | Detach your own Helm chart from an environment | Removes |
 | `alethia chart list` | List the BYO Helm charts attached to a project environment | Reads only |
@@ -279,7 +282,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia project get` | Show one project's configuration | Reads only |
 | `alethia project list` | List the projects in the active organization | Reads only |
 | `alethia project preview` | Preview what a deploy would change | Changes, queues a job, `--dry-run` |
-| `alethia project update` | Change a project's switches, such as re-scan on push | Changes, `--dry-run` |
+| `alethia project retry-sync` | Run a git-managed project's last failed sync again | Changes, queues a job, `--dry-run` |
+| `alethia project update` | Change a project's switches: re-scan on push, where its design lives, or what plans on a pull request | Changes, `--dry-run` |
 | `alethia runner deploy` | Have Alethia build a runner inside your AWS account | Changes, queues a job, `--dry-run` |
 | `alethia runner destroy` | Tear down a deployed runner's cloud resources | Removes, queues a job, `--dry-run` |
 | `alethia runner list` | List the runners that can take your jobs | Reads only |

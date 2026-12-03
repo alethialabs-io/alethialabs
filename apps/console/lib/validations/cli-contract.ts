@@ -24,6 +24,7 @@ import {
 	kubeconfigMintShape,
 	kubeconfigMintTier,
 } from "@/lib/db/schema/enums";
+import { CHANGE_CONFLICT_STATUSES } from "@/lib/git/change-pr/outcome";
 import type { NodeSize } from "@/types/jsonb.types";
 
 /**
@@ -171,6 +172,9 @@ export const jobWire = createSelectSchema(jobs, {
 	config_snapshot_sig: true,
 	// Internal approval dedupe digest (#5797) — matched server-side, never on the CLI wire.
 	idempotency_key: true,
+	// The surface that asked for a change pull request render (#8482) — copied onto the pull request
+	// row by the console, display only, never on the CLI wire.
+	requested_via: true,
 	// Internal claim routing (#6458) — the runner capabilities a job needs, derived by a trigger and
 	// read only by claim_next_job, never on the CLI wire.
 	required_capabilities: true,
@@ -842,11 +846,67 @@ export const cliProtectionResponse = z.object({
 /**
  * GET/PATCH /api/cli/projects/:id/settings result — the project's own switches (`alethia project
  * update`). `rescan_on_push` is the opt-in for a re-scan on push (GIT-G12); the trigger still refuses
- * a Hobby org or a project that is not git-managed, whatever it says.
+ * a Hobby org or a project that is not git-managed, whatever it says. `pr_plan_environments` (#8483)
+ * names the environments that get a candidate plan on a pull request; null is the default, every
+ * environment the pull request changes. The other changed environments are skipped by the setting.
  */
 export const cliProjectSwitchesResponse = z.object({
 	project_id: z.string(),
 	rescan_on_push: z.boolean(),
+	pr_plan_environments: z.array(z.string()).nullable(),
+});
+
+/**
+ * GET/POST /api/cli/projects/:id/settings/management result — where a project's design lives
+ * (`alethia project update --manage-in`, #8485; lib/management-mode/switch.ts `ManagementState`).
+ * `switch` is a ui → git switch still waiting on its pull request or its first sync; `last_sync` is a
+ * git-managed project's last merge. `cancelled_pull_request` is present only on a cancel's answer.
+ */
+export const cliProjectManagementResponse = z.object({
+	project_id: z.string(),
+	mode: z.enum(["ui", "git"]),
+	repository: z.string().nullable(),
+	branch: z.string().nullable(),
+	path: z.string().nullable(),
+	last_synced_sha: z.string().nullable(),
+	switch: z
+		.object({
+			status: z.enum([
+				"opening_pull_request",
+				"pull_request_not_opened",
+				"awaiting_merge",
+				"pull_request_closed",
+				"syncing",
+				"sync_not_started",
+				"refused",
+			]),
+			pull_request_number: z.number().int().nullable(),
+			reason: z.enum(["plans_change", "design_failed", "design_refused", "new_environment", "no_actor"]).nullable(),
+		})
+		.nullable(),
+	last_sync: z
+		.object({
+			status: z.enum(["synced", "syncing", "failed"]),
+			merge_sha: z.string(),
+			pull_request_number: z.number().int(),
+		})
+		.nullable(),
+	cancelled_pull_request: z
+		.object({ outcome: z.enum(["closed", "none", "left_open"]), number: z.number().int().nullable() })
+		.optional(),
+});
+
+/**
+ * POST /api/cli/projects/:id/sync/retry result — the sync job a retry queued or found running
+ * (`alethia project retry-sync`, #8485; lib/git/sync/retry.ts). `created` is false when an attempt
+ * of that merge commit was already running; `attempt` is its number (0 is the merge's own sync).
+ */
+export const cliSyncRetryResponse = z.object({
+	job_id: z.string(),
+	created: z.boolean(),
+	merge_sha: z.string(),
+	pull_request_number: z.number().int(),
+	attempt: z.number().int(),
 });
 
 /** One environment's latest cluster-alive probe state (mirrors ProbeState). */
@@ -1044,6 +1104,29 @@ export const cliStagedChangesResponse = z.object({
 	environment: z.string(),
 	changes: z.array(stagedChangeWire),
 	page: pageInfoSchema,
+});
+
+/**
+ * POST /api/cli/projects/:id/changes/pull-request result — `alethia changes open-pr` (#8481). The
+ * staged rows are rendered into the design file by a DESIGN_FILE job; when it ends, the pull request
+ * is opened (or the open one updated) on `branch`. `state` is `rendering` while that job runs and
+ * `opened` when the same staged state already opened its pull request, which `pull_request` then
+ * names. A refusal is not this shape: it is a 404 or 409 with `{ error, code, hint }`, `code` being
+ * one of CHANGE_PULL_REQUEST_REFUSALS (lib/git/change-pr/outcome.ts).
+ */
+export const cliChangePullRequestResponse = z.object({
+	project_id: z.string(),
+	job_id: z.string(),
+	branch: z.string(),
+	created: z.boolean(),
+	state: z.enum(["rendering", "opened"]),
+	pull_request: z
+		.object({
+			number: z.number().int().positive(),
+			url: z.string(),
+			conflict: z.enum(CHANGE_CONFLICT_STATUSES),
+		})
+		.nullable(),
 });
 
 /** One discovered network in a cloud identity's inventory. */
@@ -1370,6 +1453,8 @@ export const cliContract = {
 	CostResponse: cliCostResponse,
 	ProtectionResponse: cliProtectionResponse,
 	ProjectSwitchesResponse: cliProjectSwitchesResponse,
+	ProjectManagementResponse: cliProjectManagementResponse,
+	SyncRetryResponse: cliSyncRetryResponse,
 	ProbesResponse: cliProbesResponse,
 	AddonsResponse: cliAddonsResponse,
 	AddonCatalogResponse: cliAddonCatalogResponse,
@@ -1378,6 +1463,7 @@ export const cliContract = {
 	PromotionsResponse: cliPromotionsResponse,
 	PromotionResponse: cliPromotionResponse,
 	StagedChangesResponse: cliStagedChangesResponse,
+	ChangePullRequestResponse: cliChangePullRequestResponse,
 	CloudInventoryResponse: cliCloudInventoryResponse,
 	OrgSettingsResponse: cliOrgSettingsResponse,
 	AgentsResponse: cliAgentsResponse,

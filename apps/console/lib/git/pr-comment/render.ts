@@ -74,6 +74,16 @@ const planCommentInput = z
 	.object({
 		head_sha: z.string().regex(/^[0-9a-f]{40}$/),
 		environments: z.array(environmentRow).max(10_000),
+		/**
+		 * Set when the pull request is no longer planned at all: `not_git_managed` — the project was
+		 * switched back to the console (git → ui, #8501). The environments are then not rendered.
+		 */
+		status: z.enum(["not_git_managed"]).optional(),
+		/**
+		 * The changed environments the project's `pr_plan_environments` setting does not plan on a pull
+		 * request (#8483), by name: each gets a row with one fixed reason and no cost.
+		 */
+		skipped_environments: z.array(z.string()).max(10_000).optional(),
 	})
 	.strict();
 
@@ -106,6 +116,9 @@ const REASON_WORDS: Record<z.infer<typeof notPlannedReason>, string> = {
 	superseded: "a newer commit is being planned",
 	refused: "the plan was refused, see the project in the console",
 };
+
+/** The "Plan" cell of an environment the project's setting does not plan on a pull request (#8483). */
+const SKIPPED_BY_SETTING_CELL = "skipped: this project's settings plan it after the merge, not on a pull request";
 
 /** The "Plan" cell of a row. */
 function planCell(row: PlanCommentRow): string {
@@ -161,14 +174,26 @@ function totalDelta(rows: readonly PlanCommentRow[]): { amount: number; currency
 export function renderPlanComment(input: unknown): string {
 	const parsed = planCommentInput.safeParse(input);
 	if (!parsed.success) throw new PlanCommentRefusedError(parsed.error.issues[0]?.path.join(".") ?? "");
-	const { head_sha: headSha, environments } = parsed.data;
+	const { head_sha: headSha, environments, status } = parsed.data;
+	const skipped = parsed.data.skipped_environments ?? [];
 	const commit = `\`${headSha.slice(0, SHA_PREFIX_LENGTH)}\``;
 	const parts: string[] = ["### Alethia plan"];
-	if (environments.length === 0) {
+	if (status === "not_git_managed") {
+		parts.push(
+			`Commit ${commit}: this project is no longer managed in git, so this pull request is no longer planned. Its design is now edited in the Alethia console; the design file stays in the repository and is not read.`,
+		);
+		return parts.join("\n\n");
+	}
+	if (environments.length === 0 && skipped.length === 0) {
 		parts.push(`Commit ${commit}: no existing environment is planned by this change.`);
 	} else {
-		parts.push(`Commit ${commit}: the plan of each environment this change touches.`);
+		parts.push(
+			environments.length === 0
+				? `Commit ${commit}: this project's settings do not plan any environment this change touches on a pull request.`
+				: `Commit ${commit}: the plan of each environment this change touches.`,
+		);
 		const shown = environments.slice(0, MAX_ROWS);
+		const shownSkipped = skipped.slice(0, MAX_ROWS - shown.length);
 		const table = [
 			"| Environment | Plan | Verification | Monthly cost change | Monthly cost after |",
 			"| --- | --- | --- | --- | --- |",
@@ -176,10 +201,12 @@ export function renderPlanComment(input: unknown): string {
 				const [delta, total] = costCells(row);
 				return `| ${safeName(row.name)} | ${planCell(row)} | ${verdictCell(row)} | ${delta} | ${total} |`;
 			}),
+			...shownSkipped.map((name) => `| ${safeName(name)} | ${SKIPPED_BY_SETTING_CELL} | – | – | – |`),
 		];
 		parts.push(table.join("\n"));
-		if (environments.length > shown.length) {
-			parts.push(`${environments.length - shown.length} more environment(s) are listed in the console.`);
+		const hidden = environments.length + skipped.length - shown.length - shownSkipped.length;
+		if (hidden > 0) {
+			parts.push(`${hidden} more environment(s) are listed in the console.`);
 		}
 		const sum = totalDelta(environments);
 		if (sum) parts.push(`**Total monthly cost change:** ${formatMonthlyDelta(sum.amount, "exact", sum.currency)}`);

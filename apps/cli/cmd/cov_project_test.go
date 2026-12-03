@@ -404,13 +404,25 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = enc.Encode(map[string]any{"environments": envs})
+	case strings.HasSuffix(p, "/settings/management"):
+		// `project update --manage-in` / `--cancel-switch`: the mode after the change.
+		_ = enc.Encode(map[string]any{"project_id": "p1", "mode": "ui", "repository": "acme/web", "branch": "main",
+			"path": "alethia.yaml", "last_synced_sha": nil, "switch": nil, "last_sync": nil})
+	case strings.HasSuffix(p, "/sync/retry"):
+		// `project retry-sync`: the queued attempt.
+		_ = enc.Encode(map[string]any{"job_id": "job-sync", "created": true, "merge_sha": "abcdef0123456789abcdef0123456789abcdef01",
+			"pull_request_number": 12, "attempt": 1})
 	case strings.HasSuffix(p, "/settings"):
 		// `project update`: the switches as stored, echoing what was sent (recordPost has read the body).
 		on := false
+		var plan any
 		if last, ok := s.lastPost(); ok {
 			on, _ = last.Body["rescan_on_push"].(bool)
+			if names, isList := last.Body["pr_plan_environments"].([]any); isList {
+				plan = names
+			}
 		}
-		_ = enc.Encode(map[string]any{"project_id": "p1", "rescan_on_push": on})
+		_ = enc.Encode(map[string]any{"project_id": "p1", "rescan_on_push": on, "pr_plan_environments": plan})
 	case strings.HasSuffix(p, "/design"):
 		// The mode is read back off the query, so a dry run cannot be mistaken for an apply
 		// in a test the way it must not be in the product: the CLI prints a different thing
@@ -2397,6 +2409,25 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 	"alethia project update": {{
 		interactive: []string{"project", "update"},
 		scripted:    []string{"project", "update", "web", "--rescan-on-push"},
+		asks:        true,
+	}, {
+		interactive: []string{"project", "update", "web", "--manage-in", "git"},
+		scripted:    []string{"project", "update", "web", "--manage-in", "git", "--repo", "acme/web"},
+		asks:        true,
+	}, {
+		interactive: []string{"project", "update", "web", "--manage-in", "ui"},
+		scripted:    []string{"project", "update", "web", "--manage-in", "ui", "--yes"},
+		asks:        true,
+	}, {
+		scripted: []string{"project", "update", "web", "--cancel-switch"},
+		why:      "cancelling a waiting switch takes no value beyond the project",
+	}, {
+		scripted: []string{"project", "update", "web", "--pr-plan-environments", "staging"},
+		why:      "the environment names are the flag's own value; with the flag given there is nothing left to ask",
+	}},
+	"alethia project retry-sync": {{
+		interactive: []string{"project", "retry-sync"},
+		scripted:    []string{"project", "retry-sync", "web"},
 		asks:        true,
 	}},
 	"alethia project preview": {{

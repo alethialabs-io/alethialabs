@@ -247,7 +247,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 		expect(list.status).toBe(200);
 		const names = toolsListResult.parse(list.rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
-		expect(names).toHaveLength(19);
+		expect(names).toHaveLength(20);
 
 		const read = await legacyExchange(version, {
 			jsonrpc: "2.0",
@@ -325,13 +325,13 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 		expect(result.instructions).toBe(MCP_SERVER_INSTRUCTIONS);
 	});
 
-	it("tools/list lists the 19 declared tools, each with an object input schema", async () => {
+	it("tools/list lists the 20 declared tools, each with an object input schema", async () => {
 		resolveTo(FULL_ACTOR);
 		const { status, rpc } = await modernExchange(2, "tools/list");
 		expect(status).toBe(200);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
-		expect(names).toHaveLength(19);
+		expect(names).toHaveLength(20);
 	});
 
 	it("tools/list under ?readonly lists the 12 tools that survive it", async () => {
@@ -415,7 +415,7 @@ describe("remote route — every listed schema is portable to a strict client (G
 	it.each([MODERN, "2025-11-25"])("at %s: no input or output schema has a $ref loop of required fields", async (version) => {
 		resolveTo(FULL_ACTOR);
 		const tools = await listedTools(version);
-		expect(tools).toHaveLength(19);
+		expect(tools).toHaveLength(20);
 		const found = tools.flatMap((tool) => [
 			...strictClientViolations(tool.inputSchema, "input").map((v) => `${tool.name} inputSchema ${v.at}: ${v.message}`),
 			...(tool.outputSchema ? strictClientViolations(tool.outputSchema, "output") : []).map(

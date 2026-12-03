@@ -13,7 +13,8 @@
 // The console renders on the server, in Node, so that is the build under test; `inflatesCleanly`
 // is the check that would have caught the corrupt file.
 //
-// An intended change to the document: update the golden file in the same PR and review its diff.
+// An intended change to the document: regenerate the golden file with UPDATE_GOLDEN=1 (see
+// golden-helper.ts) and review its diff in the same PR.
 
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
@@ -23,6 +24,7 @@ import { facturaLayout, layoutText } from "@/lib/billing/factura/layout";
 import { buildEshopDocument, buildFacturaSnapshot } from "@/lib/billing/factura/snapshot";
 import { GROUND_EU_REVERSE_CHARGE, GROUND_OUTSIDE_SCOPE } from "@/lib/billing/factura/vat-treatment";
 import { USD_RATE, paidInvoice } from "./fixtures";
+import { expectGolden } from "./golden-helper";
 
 /** The snapshot of фактура 0000000001 for the fixture invoice in `currency`. */
 function snapshotIn(currency: "eur" | "usd") {
@@ -67,15 +69,15 @@ function sha256(bytes: Uint8Array): string {
 }
 
 describe("фактура golden render", () => {
-	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", async () => {
+	it("prints the EUR фактура exactly as golden/factura-eur.txt, with no conversion block", () => {
 		const text = layoutText(facturaLayout(snapshotIn("eur")));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-eur.txt");
+		expectGolden(`${text}\n`, "factura-eur.txt");
 		expect(text).not.toContain("Курс");
 	});
 
-	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", async () => {
+	it("prints the USD фактура exactly as golden/factura-usd.txt, with the EUR equivalent and rate", () => {
 		const text = layoutText(facturaLayout(snapshotIn("usd")));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-usd.txt");
+		expectGolden(`${text}\n`, "factura-usd.txt");
 		expect(text).toContain("Данъчна основа в EUR / Taxable amount in EUR: €50.60");
 	});
 
@@ -134,9 +136,9 @@ function registeredSnapshot() {
 }
 
 describe("a registered supplier's фактура (the Н-18 чл. 52о document)", () => {
-	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", async () => {
+	it("prints exactly as golden/factura-registered-bg.txt: VAT per line, tax group, e-shop block, QR payload", () => {
 		const text = layoutText(facturaLayout(registeredSnapshot()));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-registered-bg.txt");
+		expectGolden(`${text}\n`, "factura-registered-bg.txt");
 		expect(text).toContain("ДДС № / VAT No.: BG208913663");
 		expect(text).toContain("QR: RF0001234**in_test_1*pi_test_1*2027-01-15*11:00:00*66.00");
 	});
@@ -174,9 +176,9 @@ function reverseChargeSnapshot() {
 }
 
 describe("a reverse-charge фактура (ЗДДС чл. 114, ал. 4)", () => {
-	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", async () => {
+	it("prints exactly as golden/factura-reverse-charge.txt: the group with no rate, no VAT amount anywhere, the ground", () => {
 		const text = layoutText(facturaLayout(reverseChargeSnapshot()));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-reverse-charge.txt");
+		expectGolden(`${text}\n`, "factura-reverse-charge.txt");
 		expect(text).toContain("обратно начисляване");
 		expect(text).not.toContain("(0%)");
 		expect(text).not.toMatch(/ДДС[^\n]*: (€|\$)0\.00/);
@@ -198,4 +200,85 @@ describe("a reverse-charge фактура (ЗДДС чл. 114, ал. 4)", () => 
 		expect(layout.table.rows[0]?.[5]).toBe("€11.00");
 		expect(layout.totals[1]?.value).toBe("€11.00");
 	});
+});
+
+/**
+ * The font size and baseline (points from the top of the page) of every text run on the first page,
+ * in drawing order. @react-pdf places each line by translating to its box (`1 0 0 1 x y cm`) inside
+ * nested `q`/`Q` save/restore pairs and then sets the font (`/Fn size Tf`); the baseline is the sum of
+ * the translations in force at that point. Only pure translations are summed: the page's y-flip and
+ * each run's local flip are not translations of the line box.
+ */
+function textRuns(pdf: Uint8Array): { size: number; baseline: number }[] {
+	const buf = Buffer.from(pdf);
+	let at = 0;
+	for (;;) {
+		const dict = buf.indexOf("/FlateDecode", at);
+		if (dict < 0) return [];
+		const start = buf.indexOf("stream", dict);
+		const end = buf.indexOf("endstream", start);
+		at = end;
+		const bodyStart = start + "stream".length + (buf[start + 6] === 0x0d ? 2 : 1);
+		let content: string;
+		try {
+			content = inflateSync(buf.subarray(bodyStart, end), { finishFlush: 2 }).toString("latin1");
+		} catch {
+			continue;
+		}
+		if (!content.includes(" Tf")) continue;
+		const runs: { size: number; baseline: number }[] = [];
+		const saved: number[] = [];
+		let y = 0;
+		for (const op of content.split("\n")) {
+			if (op === "q") saved.push(y);
+			else if (op === "Q") y = saved.pop() ?? 0;
+			const move = /^1 0 0 1 \S+ (\S+) cm$/.exec(op);
+			if (move) y += Number(move[1]);
+			const font = /^\/F\d+ (\S+) Tf$/.exec(op);
+			if (font) runs.push({ size: Number(font[1]), baseline: y });
+		}
+		return runs;
+	}
+}
+
+/**
+ * The gap between the last line of the 16 pt title and the 12 pt number line under it, and the
+ * spacing between the title's own lines when it wraps.
+ */
+function titleGeometry(pdf: Uint8Array) {
+	const runs = textRuns(pdf);
+	const titleLines = [...new Set(runs.filter((r) => r.size === 16).map((r) => r.baseline))].sort((a, b) => a - b);
+	const numberLine = runs.find((r) => r.size === 12)?.baseline ?? Number.NaN;
+	const lastTitle = titleLines.at(-1) ?? Number.NaN;
+	const spacings = titleLines.slice(1).map((b, i) => b - (titleLines[i] ?? b));
+	return { titleLines, gap: numberLine - lastTitle, spacings };
+}
+
+// "ФАКТУРА / Invoice" overprinted "№ 0000000001" in a real issued фактура: the page's unitless line
+// height reached the 16 pt title as 12.15 resolved points, so the title's line box was shorter than its
+// glyphs and the number line started inside them (baseline gap 7.9 pt). Measured on the rendered PDF,
+// not on the style object, because the defect was in how @react-pdf inherits the value.
+describe("the фактура's title does not overprint its number", () => {
+	// The number's glyphs rise up to its font size above its baseline; the title's descenders reach a
+	// quarter of its size below its own. The gap must clear both.
+	const CLEARANCE = 12 + 16 / 4;
+
+	it.each([
+		["the фактура", snapshotIn("eur")],
+		["the USD фактура", snapshotIn("usd")],
+		["a registered supplier's document", registeredSnapshot()],
+		["a credit note", { ...snapshotIn("eur"), documentName: "КРЕДИТНО ИЗВЕСТИЕ", original: { number: "0000000001", issueDate: "2027-01-16" } }],
+	])("%s: the number line clears the title", async (_name, s) => {
+		const g = titleGeometry(await renderFacturaPdf(s));
+		expect(g.titleLines).toHaveLength(1);
+		expect(g.gap).toBeGreaterThanOrEqual(CLEARANCE);
+	}, 30_000);
+
+	it("a title long enough to wrap keeps its lines apart and still clears the number", async () => {
+		const s = { ...snapshotIn("eur"), documentName: "КРЕДИТНО ИЗВЕСТИЕ ".repeat(4).trim() };
+		const g = titleGeometry(await renderFacturaPdf(s));
+		expect(g.titleLines.length).toBeGreaterThan(1);
+		for (const spacing of g.spacings) expect(spacing).toBeGreaterThanOrEqual(16);
+		expect(g.gap).toBeGreaterThanOrEqual(CLEARANCE);
+	}, 30_000);
 });

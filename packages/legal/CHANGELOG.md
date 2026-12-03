@@ -1,5 +1,20 @@
 # @repo/legal
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [563f543]
+  - @repo/plan-catalog@1.0.2
+
+## 0.7.1
+
+### Patch Changes
+
+- a079021: Dev dependency bump: `@types/react` 19.3.3 (with the root `pnpm.overrides` moved to match). Types only; no runtime or API change.
+- Updated dependencies [a079021]
+  - @repo/privacy@0.1.2
+
 ## 0.7.0
 
 ### Minor Changes

@@ -23,6 +23,7 @@ import { buildDesignFileSnapshot } from "@/lib/jobs/design-file-snapshot";
 import { newTraceparent } from "@/lib/observability/trace";
 import { notifyScaler } from "@/lib/scaler";
 import { designFileJobKey } from "./job-keys";
+import type { RequestedVia } from "./opened-via";
 
 /** The most values files one design file may name. */
 const MAX_VALUES_FILES = 32;
@@ -84,12 +85,17 @@ export interface DesignFilePlanRequest {
  * holding that key. The ONLY place the loop inserts a job: a DESIGN_FILE job renders or plans a file
  * and never applies anything, so it needs no apply authorization
  * (tests/lib/approvals/apply-authorization.test.ts lists this file as `never`).
+ *
+ * `requestedVia` is the surface that asked, when it was not the board (a change pull request asked
+ * from the CLI or over MCP, #8482): recorded on the job for the render's end to copy onto the pull
+ * request row. Display only. A key that already holds a job keeps that job's value.
  */
 export async function insertDesignFileJob(
 	actor: Actor,
 	projectId: string,
 	snapshot: Record<string, unknown>,
 	key: string,
+	requestedVia: RequestedVia | null = null,
 ): Promise<{ jobId: string; created: boolean }> {
 	const result = await withActorScope(actor, async (tx) => {
 		const [inserted] = await tx
@@ -105,6 +111,7 @@ export async function insertDesignFileJob(
 					config_snapshot: snapshot,
 					idempotency_key: key,
 					traceparent: newTraceparent(),
+					requested_via: requestedVia,
 				}),
 			)
 			.onConflictDoNothing({
