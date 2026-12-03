@@ -48,7 +48,7 @@ export function isInternalAuthorized(req: Request): boolean {
 
 /**
  * True when the request carries the STATUS-PROBE credential (`ALETHIA_STATUS_PROBE_TOKEN`) — the public
- * status page's Worker (packages/status), which reads one boolean per component off `/api/health`.
+ * status page's Worker (source: alethialabs-io/web), which reads one boolean per component off `/api/health`.
  * Fail-closed + constant-time. DELIBERATELY a distinct secret from `ALETHIA_CRON_SECRET`: it lives
  * outside our infrastructure (a Cloudflare Worker secret and that stack's OpenTofu state), so it must
  * unlock nothing but the booleans — never the cron sweeps or the full topology the cron secret does.

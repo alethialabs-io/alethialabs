@@ -15,7 +15,7 @@
 //     next.config.ts rewrites `/` to /install.sh. A routing regression there answers 200 with the
 //     marketing landing page — a perfectly healthy status code that `curl … | sh` would pipe into a
 //     shell. So 200 is necessary and nowhere near sufficient: the body must BE the install script.
-//   - status.alethialabs.io is a Cloudflare Worker (packages/status) that serves a KV snapshot. A
+//   - status.alethialabs.io is a Cloudflare Worker (source: alethialabs-io/web) that serves a KV snapshot. A
 //     Worker whose cron stopped keeps serving the last snapshot forever with a 200, so the summary's
 //     `generatedAt` must be recent, not merely present.
 //
@@ -24,7 +24,7 @@
 /** The CLI installer host. `/` is the POSIX install script. */
 export const INSTALLER_URL = "https://get.alethialabs.io/";
 
-/** The status host's machine-readable summary (packages/status/src/worker.ts `/api/summary.json`). */
+/** The status host's machine-readable summary (`/api/summary.json`, built by the Worker in alethialabs-io/web). */
 export const STATUS_SUMMARY_URL = "https://status.alethialabs.io/api/summary.json";
 
 /** The status host's page. */
@@ -203,7 +203,7 @@ export function assertStatusPage(r: HostResponse, report: HostReport): void {
 		report.fail(`${STATUS_PAGE_URL} answered ${r.contentType ?? "no content-type"}, expected text/html`);
 		return;
 	}
-	// packages/status/src/render.ts titles every state `Alethia Status — <banner>`.
+	// The Worker (alethialabs-io/web) titles every state `Alethia Status — <banner>`.
 	const title = /<title>([^<]*)<\/title>/.exec(r.body)?.[1] ?? null;
 	if (!title?.startsWith("Alethia Status")) {
 		report.fail(`${STATUS_PAGE_URL} title is ${JSON.stringify(title)}, expected "Alethia Status — …"`);

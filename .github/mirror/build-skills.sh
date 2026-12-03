@@ -14,7 +14,7 @@
 # Usage: bash .github/mirror/build-skills.sh <out-dir>
 set -euo pipefail
 
-PUBLISHED=(alethia-design alethia-docs alethia-security-review)
+PUBLISHED=(alethia-docs alethia-security-review)
 
 out="${1:?usage: build-skills.sh <out-dir>}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,12 +30,12 @@ cat >"$out/.claude-plugin/marketplace.json" <<'JSON'
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "alethia",
-  "description": "Claude Code skills from Alethia Labs: the Alethia design system, docs bar and security review.",
+  "description": "Claude Code skills from Alethia Labs: the Alethia docs bar and security review.",
   "owner": { "name": "Alethia Labs", "url": "https://alethialabs.io" },
   "plugins": [
     {
       "name": "alethia",
-      "description": "Alethia design system, docs authoring bar (Diátaxis + Vale) and threat-surface security review.",
+      "description": "Alethia docs authoring bar (Diátaxis + Vale) and threat-surface security review.",
       "source": "./plugins/alethia",
       "category": "development",
       "homepage": "https://github.com/alethialabs-io/skills"
@@ -47,11 +47,11 @@ JSON
 cat >"$out/plugins/alethia/.claude-plugin/plugin.json" <<'JSON'
 {
   "name": "alethia",
-  "description": "Alethia design system, docs authoring bar (Diátaxis + Vale) and threat-surface security review.",
+  "description": "Alethia docs authoring bar (Diátaxis + Vale) and threat-surface security review.",
   "author": { "name": "Alethia Labs", "url": "https://alethialabs.io" },
   "homepage": "https://github.com/alethialabs-io/skills",
   "repository": "https://github.com/alethialabs-io/alethialabs",
-  "keywords": ["alethia", "kubernetes", "design-system", "docs", "security-review"]
+  "keywords": ["alethia", "kubernetes", "docs", "security-review"]
 }
 JSON
 
