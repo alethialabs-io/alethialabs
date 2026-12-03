@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The Go module + build cache, saved on trunk refs only (see ../trunk-cache/action.yml for why).
+#
+# Replaces actions/setup-go's built-in cache, which has no restore-only mode and no restore-keys:
+# every PR whose go.sum hash differed from main's (that is, every PR while dev is ahead of main)
+# missed, ran cold, and then SAVED a 600-870 MB PR-scoped copy no other run could read (#8563).
+# Here a PR falls back to the newest trunk entry for the same module, then for any module, and
+# never writes. Call it right after `actions/setup-go` with `cache: false`.
+#
+# The paths come from `go env`, not hard-coded, so a job that moves GOMODCACHE or GOCACHE still
+# caches what `go` actually reads.
+
+name: Go cache (trunk-saved)
+description: Go module and build cache that saves on main/dev only and is restore-only elsewhere.
+
+inputs:
+  module:
+    description: The module directory (e.g. apps/runner). Part of the key and its go.sum is hashed.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: go
+      shell: bash
+      run: |
+        {
+          echo "modcache=$(go env GOMODCACHE)"
+          echo "buildcache=$(go env GOCACHE)"
+          echo "version=$(go env GOVERSION)"
+        } >> "$GITHUB_OUTPUT"
+    - id: save
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.go.outputs.modcache }}
+          ${{ steps.go.outputs.buildcache }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ inputs.module }}-${{ hashFiles(format('{0}/go.sum', inputs.module)) }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ inputs.module }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+    - id: restore
+      if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ${{ steps.go.outputs.modcache }}
+          ${{ steps.go.outputs.buildcache }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ inputs.module }}-${{ hashFiles(format('{0}/go.sum', inputs.module)) }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ inputs.module }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
