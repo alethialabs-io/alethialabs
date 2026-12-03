@@ -30,10 +30,11 @@ export const BG_FOOTER_LINK_LABELS = {
 } as const;
 
 /**
- * Why the recipient gets a billing email. It has NO Bulgarian counterpart in any sealed text, so a
- * Bulgarian email keeps it in English rather than carrying wording nobody approved (#8542).
+ * Why the recipient gets a billing email. It is an email notice, not sealed legal text, so each
+ * language has its own wording; the Bulgarian line was written on 2026-12-03 at the founder's request (#8542).
  */
 const BILLING_REASON_EN = "You're receiving this because you manage billing for an Alethia organization.";
+const BILLING_REASON_BG = "Получавате този имейл, защото управлявате плащанията на организация в Alethia.";
 
 /**
  * Standard footer legal line for billing emails (receipt/invoice stream), in the email's language.
@@ -43,7 +44,7 @@ export function BillingLegal({ locale = "en" }: { locale?: ConsumerLocale } = {}
 	if (locale === "bg-BG") {
 		return (
 			<>
-				{BILLING_REASON_EN}{" "}
+				{BILLING_REASON_BG}{" "}
 				<Link
 					href="https://alethialabs.io/dashboard/settings/billing"
 					className="a-text-2"
