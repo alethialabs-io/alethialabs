@@ -147,10 +147,6 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: the clouds whose e2e identity is brokered by the issuer token"
-  - file: scripts/spend-report/src/types.ts
-    rule: cloud-list
-    lists: 1
-    reason: "the spend report reads every cloud that can bill, offered or not"
   - file: scripts/check-e2e-spend-guard.mjs
     rule: cloud-list
     lists: 1

@@ -44,7 +44,7 @@ this with an untracked `backend_override.tf` forcing `backend "local" {}` — ea
 TEMPORARY, and none removed. `infra/azure-e2e`'s dates from 2026-08-03; `infra/gcp-e2e`'s and
 `infra/alibaba-e2e`'s were added on 2026-08-25.
 
-The resolution is the one `infra/email-ses/bootstrap` already uses on the AWS side: **a separate
+The resolution is the one `infra/email-ses/bootstrap` (now in the private `alethialabs-io/ops` repo) already uses on the AWS side: **a separate
 bootstrap stack per cloud**, applied first, that owns nothing but the state container and the sink
 its access logs go to.
 

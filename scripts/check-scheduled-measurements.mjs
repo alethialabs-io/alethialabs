@@ -121,6 +121,12 @@ const WORKFLOW_DIR = path.join(ROOT, ".github", "workflows");
  *   "dev"     — the checkout is pinned to `dev`. Only safe for a workflow that cannot do damage
  *               with an unreviewed tree.
  *
+ * Only workflows in THIS repo can be listed. backup-status.yml (B7's off-box backup reading, still
+ * consumed by scripts/programme-fetch.sh), restore-drill.yml and spend-report.yml moved to the
+ * private alethialabs-io/ops repo in #7970, so neither ledger names them and this guard does not
+ * check their producer side; a rename there shows up here as a backup observation that stops
+ * refreshing and ages out in the rollup.
+ *
  * @type {Record<string, {
  *   publishes: string,
  *   consumedBy: string[],
@@ -162,18 +168,6 @@ export const SCHEDULED_MEASUREMENTS = {
 			"is the thing that decision exists to prevent.",
 		issue: "#2385",
 	},
-	"backup-status.yml": {
-		publishes: "backup-status-result-",
-		consumedBy: ["scripts/programme-fetch.sh"],
-		producedBy: ["scripts/backup-status-result.mjs", "deploy/prod/backup/backup.sh"],
-		markers: [{ file: "deploy/prod/backup/backup.sh", contains: '{"check":"off-box-backup"' }],
-		runsTree: "default",
-		why:
-			"Holds id-token: write and assumes backup-reader in the backup account, whose trust names " +
-			"refs/heads/main exactly. A schedule runs the default branch's reviewed tree, which is the only " +
-			"tree that role accepts and the one that should hold it.",
-		issue: "#7244",
-	},
 };
 
 /**
@@ -198,15 +192,6 @@ export const NOT_A_MEASUREMENT = {
 			"it pins ref: dev, so the fetcher that executes is dev's even though the timer is the default " +
 			"branch's. Grepping for a PR-opening step would be a far weaker proxy than an artifact name.",
 		issue: "#4397",
-	},
-	"restore-drill.yml": {
-		why:
-			"Its output is a pull request adding a B7 record under docs/beta/evidence/b7/, plus one tracking " +
-			"issue, not an artifact: scripts/programme-rollup.mjs reads the COMMITTED record, so a stale " +
-			"instrument shows up as a B7 record older than its freshness window. It holds id-token: write and " +
-			"launches an instance in the backup account, so it runs the reviewed default-branch tree (the " +
-			"drill-launcher role trusts only main) and is never pinned to dev.",
-		issue: "#7245",
 	},
 	"ui-conformance-scoreboard.yml": {
 		why:
@@ -266,14 +251,6 @@ export const NOT_A_MEASUREMENT = {
 			"A currency check that fails in place: it reds when a {fixme} in gate-baseline.json cites a CLOSED " +
 			"issue, and uploads no artifact any repo file reads back, so there is no producer/consumer pair for S3.",
 		issue: "#5410",
-	},
-	"spend-report.yml": {
-		why:
-			"Its output is an email and a job summary, not an artifact: nothing in the tree reads it back or " +
-			"derives a verdict from it. It runs the DEFAULT branch's tree on purpose — it holds id-token: write " +
-			"and an AWS role that reads the prod secret, and its trust is pinned to main by the spend-report " +
-			"environment's branch policy.",
-		issue: "#6694",
 	},
 	"promote.yml": {
 		why:
