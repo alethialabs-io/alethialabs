@@ -30,7 +30,8 @@
 //     the overlay image sets the variable; it is not closed by this file alone.
 //   · A package that IS installed but cannot be used (no `register`, `register` throws — which is
 //     how a package built against another HOSTED_CORE_VERSION refuses — or a malformed invoice
-//     port) refuses to start with or without the variable. The public image never contains the
+//     port) refuses to start with or without the variable. So does a package that declares a
+//     `BUILT_FOR_CORE_VERSION` this core cannot serve (VERSIONS below). The public image never contains the
 //     package, so this cannot fire on production today, and a half-installed package is never a
 //     state worth serving from.
 //   · The variable set on a process that is NOT hosted also refuses: it says "this process must
@@ -38,6 +39,14 @@
 //
 // A value of the variable other than `1`, `0` or empty refuses too, so a typo (`true`, `yes`)
 // cannot quietly mean "not required".
+//
+// VERSIONS (#7972, design 2026-12-03 §3.3). HostedCore version 2 added `now`, `vies`, `priorVies`,
+// `directCard` and the union document store. A package built for version 1 compares `core.version`
+// with 1 and refuses anything else, so this file reads the version the package declares
+// (`BUILT_FOR_CORE_VERSION`) and offers it that version while it is in SUPPORTED_HOSTED_CORE_VERSIONS.
+// The object is the same version-2 object either way: each version is a superset of the one before.
+// A version-2 package accepts any core whose `supportedVersions` lists 2. So the console image and
+// the re-pinned hosted package can land in either order.
 //
 // Called once at boot from instrumentation.ts, which turns a thrown error into a refused start.
 // The registration is kept on globalThis by lib/billing/invoice-documents.ts, so the route chunks
@@ -50,9 +59,13 @@ import {
 	type HostedModule,
 	type HostedPackage,
 	type InvoiceDocumentPort,
+	negotiateHostedCoreVersion,
+	SUPPORTED_HOSTED_CORE_VERSIONS,
 } from "@alethia/billing-api";
 import { deploymentMode } from "@/lib/billing/config";
+import type { CreditNoteStore } from "@/lib/billing/factura/credit-note";
 import type { FacturaStore } from "@/lib/billing/factura/issue";
+import type { SweepStore } from "@/lib/billing/factura/sweeper";
 import { registerInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { requireFromWorkingDirectory } from "@/lib/enterprise-require";
 
@@ -66,8 +79,14 @@ export type HostedState =
 	| { kind: "loaded"; invoiceDocuments: boolean }
 	| { kind: "failed"; error: Error };
 
-/** The HostedCore this console builds: its document store is the in-tree фактура store. */
-export type ConsoleHostedCore = HostedCore<FacturaStore>;
+/**
+ * The document store this console hands a hosted package: the фактура, credit-note and sweep stores
+ * in one object (HostedCore version 2). Their method names do not collide.
+ */
+export type ConsoleDocumentStore = FacturaStore & CreditNoteStore & SweepStore;
+
+/** The HostedCore this console builds over its in-tree stores. */
+export type ConsoleHostedCore = HostedCore<ConsoleDocumentStore>;
 
 let state: HostedState | null = null;
 let pending: Promise<HostedState> | null = null;
@@ -98,7 +117,7 @@ function isMissingHostedPackage(error: unknown, pkg: string): boolean {
 }
 
 /** Whether the dynamically loaded value exports `register(core)`. */
-function isHostedPackage(value: unknown): value is HostedPackage<FacturaStore> {
+function isHostedPackage(value: unknown): value is HostedPackage<ConsoleDocumentStore> {
 	return (
 		typeof value === "object" &&
 		value !== null &&
@@ -131,11 +150,16 @@ function isHostedModule(value: unknown): value is HostedModule {
 }
 
 /**
- * Builds what core injects into the hosted package. Imported lazily, so a process that never loads
- * the package never evaluates the фактура store, the storage client or the Stripe client for it.
+ * Builds what core injects into the hosted package, telling it `version` (the one the package was
+ * built for, already negotiated). Imported lazily, so a process that never loads the package never
+ * evaluates the фактура stores, the storage client or the Stripe client for it.
  */
-export async function buildHostedCore(): Promise<ConsoleHostedCore> {
-	const { dbFacturaStore } = await import("@/lib/billing/factura/issue");
+export async function buildHostedCore(version: number = HOSTED_CORE_VERSION): Promise<ConsoleHostedCore> {
+	const { dbFacturaStore, lookupPriorVies } = await import("@/lib/billing/factura/issue");
+	const { dbCreditNoteStore } = await import("@/lib/billing/factura/credit-note");
+	const { dbSweepStore } = await import("@/lib/billing/factura/sweeper");
+	const { checkVatNumber } = await import("@/lib/billing/vies");
+	const { nraEshopNumber } = await import("@/lib/billing/provider/direct-card");
 	const { storage } = await import("@/lib/storage");
 	const { INVOICE_PDF_BUCKET } = await import("@/lib/storage/invoice-pdf");
 	const { ecbEurRate } = await import("@/lib/billing/ecb-rate");
@@ -143,9 +167,14 @@ export async function buildHostedCore(): Promise<ConsoleHostedCore> {
 	const { getStripe } = await import("@/lib/billing/stripe");
 	const { log } = await import("@/lib/observability/log");
 	const hostedLog = log.child({ component: "hosted" });
+	// One object over the three stores. The credit-note store re-exports the фактура store's three
+	// methods, so the order of the spread decides nothing; the фактура store goes last to say whose
+	// they are.
+	const documents: ConsoleDocumentStore = { ...dbSweepStore, ...dbCreditNoteStore, ...dbFacturaStore };
 	return {
-		version: HOSTED_CORE_VERSION,
-		documents: dbFacturaStore,
+		version,
+		supportedVersions: SUPPORTED_HOSTED_CORE_VERSIONS,
+		documents,
 		storage: {
 			put: (key, body) => storage.put(INVOICE_PDF_BUCKET, key, body, "application/pdf"),
 			get: (key) => storage.get(INVOICE_PDF_BUCKET, key),
@@ -171,7 +200,27 @@ export async function buildHostedCore(): Promise<ConsoleHostedCore> {
 			info: (message, fields) => hostedLog.info(message, { ...fields }),
 			error: (message, fields) => hostedLog.error(message, { ...fields }),
 		},
+		now: () => new Date(),
+		vies: (country, vatNumber) => checkVatNumber(country, vatNumber),
+		priorVies: (orgId, vatNumber, stripeCustomerId) => lookupPriorVies(orgId, vatNumber, stripeCustomerId),
+		directCard: { nraEshopNumber: () => nraEshopNumber() },
 	};
+}
+
+/**
+ * The HostedCore version to offer a loaded package: the one its `BUILT_FOR_CORE_VERSION` names, when
+ * this core supports it. Throws, so the process refuses to start, for a version it cannot serve.
+ */
+export function hostedCoreVersionFor(mod: object, pkg: string): number {
+	const builtFor: unknown = Reflect.get(mod, "BUILT_FOR_CORE_VERSION");
+	const version = negotiateHostedCoreVersion(builtFor);
+	if (version === null) {
+		throw new Error(
+			`${pkg} was built for HostedCore version ${String(builtFor)}, and this console serves ` +
+				`${SUPPORTED_HOSTED_CORE_VERSIONS.join(", ")}. Rebuild it against this console's commit. Refusing to start.`,
+		);
+	}
+	return version;
 }
 
 /** Loads, validates and registers the hosted package, deciding the state. Throws when it fails. */
@@ -217,7 +266,7 @@ async function decide(): Promise<HostedState> {
 	if (!isHostedPackage(mod)) {
 		throw new Error(`${pkg} is installed but does not export register(core). Refusing to start.`);
 	}
-	const registered = mod.register(await buildHostedCore());
+	const registered = mod.register(await buildHostedCore(hostedCoreVersionFor(mod, pkg)));
 	if (!isHostedModule(registered)) {
 		throw new Error(
 			`${pkg} register(core) returned no module, or an invoiceDocuments port without all four ` +
