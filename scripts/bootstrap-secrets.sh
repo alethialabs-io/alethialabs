@@ -91,6 +91,10 @@ gen_if_absent ALETHIA_OIDC_SIGNING_KEY "$(rsa_b64)"
 # the old build can't be validated by the new one). A stable value kills that skew. base64 → 32-byte
 # AES key. NEVER rotate casually — rotating forces every open tab to hard-reload once.
 gen_if_absent NEXT_SERVER_ACTIONS_ENCRYPTION_KEY "$(b64)"
+# Signs the marketing site's release-email double-opt-in links (alethialabs-io/web,
+# apps/marketing/lib/releases/token.ts: HMAC-SHA256, at least 32 characters). Rotating it only
+# invalidates confirmation links still in flight (they live 7 days); nobody is unsubscribed.
+gen_if_absent RELEASE_EMAILS_TOKEN_SECRET "$(hex)"
 
 # Merge externals (KEY=VALUE lines) — these OVERRIDE, so editing the file + re-running
 # updates them. Do NOT quote values in the file; everything after the first '=' is the value.
