@@ -20,6 +20,8 @@
             "/home",
             "/pricing",
             "/enterprise",
+            "/releases",
+            "/releases/:path*",
             "/open-source",
             "/brand",
             "/about",
