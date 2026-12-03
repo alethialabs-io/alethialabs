@@ -7,7 +7,7 @@
 # write the OpenTofu state object). Apply this ONCE with an admin identity (the only
 # privileged step); everything after runs as the least-priv deploy role. Codified →
 # redoable. The account's GitHub OIDC provider and the state bucket already exist (from
-# infra/email-ses/bootstrap) — both are adopted here, not recreated.
+# alethialabs-io/ops infra/email-ses/bootstrap) — both are adopted here, not recreated.
 
 locals {
   tags = {

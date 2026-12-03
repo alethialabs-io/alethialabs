@@ -134,32 +134,39 @@ export const CLASSES = [
 		id: "company-estate-infra",
 		why: "Infrastructure that runs the company's own accounts, mail, backups and books.",
 		goes: "a private ops repo (#7970)",
-		// #7970 moved aws-oidc, backup-account, books-archive, email-ses-account, spend-report,
-		// gmail-inbox and their workflows to alethialabs-io/ops and deleted them here. Their prefixes
-		// stay, so a copy added back is new company content and fails rather than an unclassed path.
-		// infra/github, infra/sandbox, infra/email-ses and the e2e issuer are still here (ledgered):
-		// something public still reads or promises each of them (alethialabs-io/ops UPSTREAM-7970.md,
-		// "Not moved yet").
+		// #7970 moved aws-oidc, backup-account, books-archive, email-ses-account, email-ses/bootstrap,
+		// spend-report, gmail-inbox and their workflows to alethialabs-io/ops and deleted them here.
+		// Their prefixes stay, so a copy added back is new company content and fails rather than an
+		// unclassed path. infra/sandbox is still here (ledgered): pnpm env:box and the hooks read it,
+		// and it moves to the harness repo in #8567.
+		//
+		// NOT in this class, by decision (maintainer rulings 2026-12-03 on #7970). The self-test holds
+		// each one out, so taking a path back in is a reviewed change to the test as well:
+		//   · infra/github/ stays public. It governs THIS repository (rulesets, environments,
+		//     variables), the API exposes those rulesets anyway, and the required
+		//     scripts/ci/check-required-checks.mjs parses it.
+		//   · The E2E issuer stays public: infra/e2e-issuer/, apps/e2e-issuer/,
+		//     .github/workflows/infra-e2e-issuer.yml and deploy-e2e-issuer.yml. It is the product's
+		//     own test infrastructure, like infra/aws-e2e, and the required
+		//     check-e2e-issuer-health.mjs --static reads it.
+		//   · infra/email-ses/ OUTSIDE bootstrap/ stays public, with infra-email-ses.yml: it is the
+		//     self-host SES reference stack the docs point at (self-host/email.mdx). Only bootstrap/
+		//     (the platform account's OIDC provider, deploy role and shared state bucket) is the
+		//     company's, so only that prefix is classed.
 		prefixes: [
 			"infra/aws-oidc/",
 			"infra/backup-account/",
 			"infra/books-archive/",
-			"infra/email-ses/",
+			"infra/email-ses/bootstrap/",
 			"infra/email-ses-account/",
-			"infra/github/",
 			"infra/sandbox/",
-			"infra/e2e-issuer/",
-			"apps/e2e-issuer/",
 			"scripts/spend-report/",
 			"scripts/gmail-inbox/",
 			".github/workflows/infra-aws-oidc.yml",
 			".github/workflows/infra-backup-account.yml",
 			".github/workflows/infra-books-archive.yml",
-			".github/workflows/infra-email-ses.yml",
 			".github/workflows/infra-email-ses-account.yml",
 			".github/workflows/infra-sandbox.yml",
-			".github/workflows/infra-e2e-issuer.yml",
-			".github/workflows/deploy-e2e-issuer.yml",
 			".github/workflows/spend-report.yml",
 			".github/workflows/restore-drill.yml",
 		],
@@ -501,6 +508,26 @@ function selfTest() {
 			console.error(`self-test FAILED: adding ${f} is not refused by a frozen class`);
 			process.exit(1);
 		}
+	}
+	// The estate paths kept public by decision (2026-12-03, #7970) stay unclassed; the moved
+	// email-ses/bootstrap stays classed next to its public parent stack.
+	for (const kept of [
+		"infra/github/main.tf",
+		"infra/e2e-issuer/main.tf",
+		"apps/e2e-issuer/wrangler.jsonc",
+		".github/workflows/infra-e2e-issuer.yml",
+		".github/workflows/deploy-e2e-issuer.yml",
+		"infra/email-ses/main.tf",
+		".github/workflows/infra-email-ses.yml",
+	]) {
+		if (classOf(kept) !== null) {
+			console.error(`self-test FAILED: ${kept} stays public by decision (#7970), but a class claims it`);
+			process.exit(1);
+		}
+	}
+	if (classOf("infra/email-ses/bootstrap/main.tf") !== "company-estate-infra") {
+		console.error("self-test FAILED: infra/email-ses/bootstrap moved to alethialabs-io/ops, but no class claims it");
+		process.exit(1);
 	}
 	// `except` narrows a class without un-classing its siblings.
 	if (classOf("packages/legal/src/pages/terms.tsx") !== null) {

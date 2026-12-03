@@ -14,6 +14,9 @@ This repository is **Alethia, the product**. A person who clones it should find 
 | Contributor tooling | CI, lint and test configuration; `AGENTS.md`; the agent skills and guards a contributor uses |
 | Worked examples | `examples/` (add-on values), read by the console's tests |
 | The product's own test estate | The e2e cloud-account stacks that the product's e2e runs use, until they get their own home |
+| This repository's own settings | `infra/github`: the rulesets, environments and variables of this repository. It stays public (maintainer ruling 2026-12-03, #7970): GitHub's API exposes the rulesets anyway, and the required `check-required-checks.mjs` parses it |
+| The e2e token issuer | `infra/e2e-issuer`, `apps/e2e-issuer`, `infra-e2e-issuer.yml`, `deploy-e2e-issuer.yml`. Product test infrastructure, like `infra/aws-e2e` (ruling 2026-12-03, #7970) |
+| The self-host SES reference stack | `infra/email-ses` and `infra-email-ses.yml`, which the self-host email docs point at. Its company half, `infra/email-ses/bootstrap/`, moved to the private ops repo (ruling 2026-12-03, #7970) |
 
 ## Does not belong here
 

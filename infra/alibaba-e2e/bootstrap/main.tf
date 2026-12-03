@@ -7,7 +7,7 @@
 # yet, and infra/alibaba-e2e owns a RAM OIDC provider, the `alethia-e2e-nightly` role and its
 # least-privilege policy — identity that has to be rebuilt by hand if the state is lost. So the
 # container is broken out into a one-resource stack applied first, mirroring
-# `infra/email-ses/bootstrap` on the AWS side.
+# `infra/email-ses/bootstrap` (alethialabs-io/ops) on the AWS side.
 #
 # This stack's OWN state goes into the bucket it creates, via one documented two-phase init
 # (temporary local-backend override → apply → delete it →
