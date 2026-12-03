@@ -95,7 +95,10 @@ to leak and state access is an Entra role assignment (`Storage Blob Data Contrib
 
 `bootstrap/` creates the resource group, the storage account and the container: blob versioning,
 30-day soft delete on blobs and containers, TLS 1.2 floor, `prevent_destroy`. It also grants the
-maintainers listed in `state_writer_principal_ids` — leave that empty and every `init` 403s.
+maintainers listed in `state_writer_principal_ids` — leave that empty and every `init` 403s — and the
+service principals in `state_writer_service_principal_ids`, which defaults to the agent identity
+`alethia-agent-ops` (Contributor on the subscription is control plane only, so without this its
+`init` 403s too).
 
 `state_network_allowed_cidrs` has **no default** (#3290). The account's `network_rules` read
 `default_action = length(var.state_network_allowed_cidrs) > 0 ? "Deny" : "Allow"`, so while that
