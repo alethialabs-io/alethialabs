@@ -26,8 +26,8 @@
 # Nothing in this stack declares cloudflare_email_routing_settings (whose create is the API call that
 # ENABLES routing), a routing rule, a catch-all or a destination address. WHAT ENFORCES THAT is only
 # this absence and review: `tofu validate` accepts a cloudflare_email_routing_settings declared here.
-# Do not add one for this zone — inbound to the console uses a subdomain (MAIL-S1 #7246, README),
-# and its design must first prove it leaves the apex MX alone.
+# Do not add one for this zone — inbound to the console uses an ordinary MX on a subdomain that
+# points at SES (inbound-mail.tf, #7249), which needs no Email Routing at all.
 #
 # DISABLED IS NOT EMPTY. Read on 2026-12-03 (#4374): the zone's routing reports enabled=false,
 # status "unconfigured", but the account still holds the old rule objects — one rule per address,
