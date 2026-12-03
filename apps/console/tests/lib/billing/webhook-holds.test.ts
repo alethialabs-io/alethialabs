@@ -25,6 +25,8 @@ vi.mock("@/lib/billing/payment-methods", () => ({ attemptBackupPayment: vi.fn() 
 vi.mock("@/lib/billing/factura/register", () => ({}));
 vi.mock("@/lib/billing/invoice-documents", () => ({
 	getInvoiceDocuments: () => ({ issueForRefund: vi.fn(async () => {}) }),
+	// No shadow candidate: the refund path's shadow hook (lib/billing/shadow/schedule.ts) is a no-op.
+	getShadowInvoiceDocuments: () => null,
 }));
 const stripeMock = vi.hoisted(() => ({
 	retrieve: vi.fn(),

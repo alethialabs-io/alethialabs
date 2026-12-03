@@ -51,6 +51,11 @@ function deps(port: InvoiceDocumentPort, live: Factura | null = LIVE) {
 	const d: ShadowExperimentDeps = {
 		candidate: { port, info: { coreVersion: 2, upstreamCommit: "abc123" } },
 		findLive: async () => live,
+		findLiveCreditNote: async () => null,
+		creditNoteState: async () => {
+			throw new Error("a фактура experiment reads no credit-note state");
+		},
+		refundsOfCharge: async () => [],
 		reads: {
 			getObject: async (key) => (key === PDF_KEY ? Uint8Array.from(LIVE_PDF) : null),
 			eurRate,
@@ -89,7 +94,15 @@ describe("a candidate that reproduces the live document", () => {
 		expect(keys).toHaveLength(1);
 		expect(keys[0]).toMatch(/^shadow\/2027-01-16\/0000000001-live-2027-01-16T10:00:05\.000Z-[0-9a-f]{8}\.json$/);
 		const record: unknown = JSON.parse(evidence.get(keys[0] ?? "") ?? "null");
-		expect(record).toMatchObject({ schema: 1, mode: "live", outcome: "match", candidate: { upstreamCommit: "abc123" } });
+		expect(record).toMatchObject({
+			schema: 2,
+			mode: "live",
+			kind: "invoice",
+			outcome: "match",
+			providerRefundId: null,
+			creditNoteInputs: null,
+			candidate: { upstreamCommit: "abc123" },
+		});
 	});
 
 	it("hands the candidate the live number, issue instant, VIES answers, EUR rate and e-shop number (E0)", async () => {
@@ -168,17 +181,18 @@ describe("E2: the candidate cannot write", () => {
 		expect(alerts).toHaveLength(1);
 	});
 
-	it("refuses the sweep's and the credit note's store writes", async () => {
+	it("refuses the sweep's store writes, and the credit-note reads in a фактура experiment", async () => {
 		const { d } = deps(
 			fakePackage({
 				extra: async (core) => {
+					await core.documents.creditedMinor("f-live").catch(() => 0);
 					await core.documents.markIssued("row", { number: "1", pdfKey: "k", hostedInvoiceUrl: null });
 				},
 			}),
 		);
 		const e = await runShadowExperiment(SOURCE, "live", d);
 		expect(e.outcome).toBe("error");
-		expect(e.refused).toEqual(["documents.markIssued"]);
+		expect(e.refused).toEqual(["documents.creditedMinor (a фактура experiment issues no credit note)", "documents.markIssued"]);
 	});
 
 	it("forwards the Stripe reads the issuer makes, bound to the real client", async () => {
@@ -235,7 +249,15 @@ describe("replay and the E1 self-test", () => {
 	/** Replay dependencies over `rows`, each answered by the same Stripe invoice. */
 	function replayDeps(port: InvoiceDocumentPort, rows: Factura[]): ReplayDeps & { pages: OperatorAlert[] } {
 		const { d, alerts } = deps(port);
-		return { experiment: d, documents: async () => rows, retrieveInvoice: async () => INVOICE, pages: alerts };
+		return {
+			experiment: d,
+			documents: async () => rows,
+			retrieveInvoice: async () => INVOICE,
+			retrieveRefund: async () => {
+				throw new Error("no credit notes here");
+			},
+			pages: alerts,
+		};
 	}
 
 	it("self-test passes when both deliberate changes are recorded as mismatches and paged", async () => {
@@ -259,13 +281,19 @@ describe("replay and the E1 self-test", () => {
 	});
 
 	it("replay counts every document, and compares nothing when nothing was issued", async () => {
+		const none = { match: 0, mismatch: 0, error: 0, timeout: 0 };
 		await expect(replayShadow(replayDeps(fakePackage(), []))).resolves.toEqual({
 			compared: 0,
-			outcomes: { match: 0, mismatch: 0, error: 0, timeout: 0 },
+			outcomes: none,
+			byKind: { invoice: { issued: 0, compared: 0, outcomes: none }, credit_note: { issued: 0, compared: 0, outcomes: none } },
 			failures: [],
+			notReplayed: [],
 		});
 		const summary = await replayShadow(replayDeps(fakePackage(), [LIVE]));
-		expect(summary).toEqual({ compared: 1, outcomes: { match: 1, mismatch: 0, error: 0, timeout: 0 }, failures: [] });
+		expect(summary.compared).toBe(1);
+		expect(summary.outcomes).toEqual({ ...none, match: 1 });
+		expect(summary.byKind.invoice).toEqual({ issued: 1, compared: 1, outcomes: { ...none, match: 1 } });
+		expect(summary.byKind.credit_note.compared).toBe(0);
 	});
 });
 

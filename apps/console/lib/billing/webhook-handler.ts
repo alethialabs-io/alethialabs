@@ -47,6 +47,7 @@
 // for that hold under its own payer's lease and moves it only on what Stripe says. Every other lookup is
 // keyed on the event's own subscription, so it cannot read or silence another payer's hold.
 
+import type { RefundSource } from "@alethia/billing-api";
 import type Stripe from "stripe";
 import { captureServer } from "@/lib/analytics/server";
 import type { AnalyticsEvent } from "@/lib/analytics/events";
@@ -58,6 +59,7 @@ import { markRefundedInvoice, recordInvoiceFacts } from "@/lib/billing/invoice-f
 import { sendOrderConfirmationForInvoice } from "@/lib/billing/order-confirmation";
 import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { mirrorPaidInvoice, setInvoiceStatus } from "@/lib/billing/invoices";
+import { scheduleShadowCreditNotes } from "@/lib/billing/shadow/schedule";
 import {
 	type CheckoutCountryDeps,
 	liveCheckoutCountryDeps,
@@ -547,7 +549,11 @@ export async function handleStripeEvent(
 			// Every succeeded refund of the charge, full or partial, gets its credit note (кредитно
 			// известие, Art. 115 ЗДДС; #7369) from the invoice document port, one per refund, so a
 			// replay issues none twice. No refund id: the port documents every refund of the charge.
-			await getInvoiceDocuments().issueForRefund({ providerChargeId: event.data.object.id, raw: event.data.object });
+			const refunded: RefundSource = { providerChargeId: event.data.object.id, raw: event.data.object };
+			await getInvoiceDocuments().issueForRefund(refunded);
+			// The shadow experiment (lib/billing/shadow/, ALETHIA_HOSTED_SHADOW=1): fire-and-forget after the
+			// port in effect issued; it never waits, never throws, and is a no-op without a shadow candidate.
+			scheduleShadowCreditNotes(refunded);
 			break;
 		}
 		case "charge.refund.updated": {
@@ -562,11 +568,14 @@ export async function handleStripeEvent(
 			// A refund that was still pending when charge.refunded fired gets its credit note when it
 			// succeeds (#7369). Idempotent per refund, like the charge.refunded path.
 			const chargeRef = refund.charge;
-			await getInvoiceDocuments().issueForRefund({
+			const updated: RefundSource = {
 				providerChargeId: typeof chargeRef === "string" ? chargeRef : (chargeRef?.id ?? ""),
 				providerRefundId: refund.id,
 				raw: refund,
-			});
+			};
+			await getInvoiceDocuments().issueForRefund(updated);
+			// As for charge.refunded: the shadow experiment, after the live credit note, never in its way.
+			scheduleShadowCreditNotes(updated);
 			break;
 		}
 		default:
