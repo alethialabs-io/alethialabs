@@ -99,7 +99,7 @@ The policies are declared in `main.tf` as `local.actions_event_policies`:
 | Key | Policy | Id | Workflow | Allowed events |
 |---|---|---|---|---|
 | `contribution_legal` | `contribution-legal-pull-request-target` | 20788 (created by hand 2026-12-03) | `.github/workflows/cla.yml` | `pull_request_target` |
-| `dependabot_overrides_sync` | `dependabot-overrides-sync-pull-request-target` | none yet — the next apply creates it | `.github/workflows/dependabot-overrides-sync.yml` | `pull_request_target` |
+| `dependabot_overrides_sync` | `dependabot-overrides-sync-pull-request-target` | 21871 (created by the 2026-12-03 apply) | `.github/workflows/dependabot-overrides-sync.yml` | `pull_request_target` |
 
 **No provider resource.** `integrations/github` 6.13.0 has no resource for
 `/repos/{owner}/{repo}/actions/policies`, so each entry is applied by a
