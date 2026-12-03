@@ -9,11 +9,13 @@ This is a runbook for the maintainer. It removes the SES resources that `infra/e
 `infra/email-ses/bootstrap` created in the Alethia platform account (**270587882865**,
 `eu-central-1`). SES production access was refused in that account, so hosted email never used
 these resources. Hosted email is `infra/email-ses-account`, in the dedicated `alethia-email` account
-(604925221417). The stack code stays in this directory as a self-hosting reference.
+(604925221417). The stack code stays in this directory as a self-hosting reference. Its
+`bootstrap/` stack moved to the private `alethialabs-io/ops` repo, same path (#7970), so step 3
+runs from a checkout of that repo.
 
 Nothing here runs by itself. `.github/workflows/infra-email-ses.yml` is validate-only since this
 runbook was added, so a merge to `main` applies nothing. Every command below is run by hand, from a
-checkout of `main`, with an administrator `alethia-sso` session for 270587882865.
+checkout of `main` (step 3: of `alethialabs-io/ops` `main`), with an administrator `alethia-sso` session for 270587882865.
 
 Hosted sending is not affected by any step. The console sends through the `alethia-email`
 account (or an SMTP relay, its rollback), and its SES webhook accepts only the topic ARNs in
@@ -127,7 +129,7 @@ IAM does not delete a user that still has an access key, so delete the inactive
 `alethia-ses-smtp-gmail` key first:
 
 ```bash
-cd infra/email-ses/bootstrap
+cd infra/email-ses/bootstrap   # in a checkout of alethialabs-io/ops (#7970)
 aws iam list-access-keys --user-name alethia-ses-smtp-gmail \
   --query 'AccessKeyMetadata[].[AccessKeyId,Status]' --output text
 aws iam delete-access-key --user-name alethia-ses-smtp-gmail --access-key-id <AccessKeyId>
@@ -155,8 +157,8 @@ rm -f retire-bootstrap.tfplan backend.hcl
 never what they depend on, so neither should appear.
 
 After this, `ses-bootstrap/terraform.tfstate` holds only the OIDC provider and the 4 bucket
-resources. The code for the 5 retired resources is still in `bootstrap/`, so an untargeted
-`tofu apply` there would create them again. Do not run one. A follow-up PR removes `deployer.tf`,
+resources. The code for the 5 retired resources is still in ops' `infra/email-ses/bootstrap/`, so an untargeted
+`tofu apply` there would create them again. Do not run one. A follow-up PR in `alethialabs-io/ops` removes `deployer.tf`,
 `sender-policy.tf`, `smtp-gmail.tf` and their outputs and variables.
 
 ## 4. Delete what no state holds

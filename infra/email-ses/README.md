@@ -31,32 +31,19 @@ AWS SES for transactional email — codified. The defaults are the values the ho
 
 ## State backend
 
-OpenTofu state lives in **AWS S3** (`alethia-tofu-state-270587882865`, eu-central-1,
-versioned/encrypted/private) in the same account, so the deploy role / your admin creds
-authenticate the backend natively — **no static state keys**. Copy `backend.hcl.example`
-→ `backend.hcl` (gitignored), then `tofu init -backend-config=backend.hcl`.
+OpenTofu state lives in **AWS S3** in the same account (the hosted instance used
+`alethia-tofu-state-270587882865`, eu-central-1, versioned/encrypted/private), so the credentials
+that apply the stack also authenticate the backend natively — **no static state keys**. Copy
+`backend.hcl.example` → `backend.hcl` (gitignored), set your bucket, then
+`tofu init -backend-config=backend.hcl`.
 
-## 0. Bootstrap once (admin)
+## 0. Before the first apply (once)
 
-The `bootstrap/` stack creates the GitHub-OIDC **deploy role** (`alethia-ses-deployer`,
-no `iam:*` for itself), the state bucket, and the scoped send policy on
-`alethia-ses-sender`. Apply it once with an **admin/root identity** for `270587882865`:
-
-```bash
-cd bootstrap
-cp backend.hcl.example backend.hcl
-tofu init -backend-config=backend.hcl
-tofu apply
-tofu output -raw deployer_role_arn
-```
-
-To run the main stack as that role, add your admin ARN to `admin_principal_arns` and assume
-it, or use admin credentials directly. This repository's CI no longer assumes the role (see
-[CI](#ci)), so the hosted `alethia-ses-deployer` is retired in `RETIRE.md` step 3.
-
-**In the hosted platform account, `bootstrap/` also owns two things other stacks share:** the
-account's GitHub Actions OIDC provider and the state bucket `alethia-tofu-state-270587882865`.
-Both stay. Never run an untargeted `tofu destroy` there.
+- **A state bucket.** Create an S3 bucket for the backend in the same account and region:
+  versioning on, default encryption, all public access blocked. Put its name in `backend.hcl`.
+- **An identity that may apply the stack.** It creates SES identities and configuration sets, SNS
+  topics, a KMS key, CloudWatch alarms and an IAM policy, so apply it as an account administrator,
+  or as a deploy role you scope to those services. Nothing in this stack creates that role for you.
 
 ## 1. DNS records (set once, any provider — NOT managed here)
 
@@ -74,8 +61,8 @@ Once for the root domain: `_dmarc` TXT `v=DMARC1; p=none; rua=mailto:dmarc@aleth
 (For alethialabs.io these are already live in Cloudflare; this stack intentionally does not
 manage them so it stays AWS-only and OSS-friendly.)
 
-**Apex send-as identity:** the `alethialabs.io` apex identity (for Gmail "Send mail as",
-§6) also needs its **3 DKIM CNAMEs** — `<token>._domainkey` on the apex, value
+**Apex send-as identity:** the `alethialabs.io` apex identity (used to send *as* apex
+addresses such as `support@` over SES SMTP) also needs its **3 DKIM CNAMEs** — `<token>._domainkey` on the apex, value
 `<token>.dkim.amazonses.com`, from `tofu output -json dkim_tokens_apex`. This gives
 `d=alethialabs.io` DKIM so replies from `support@`/`sales@`/… pass DMARC.
 
@@ -129,39 +116,8 @@ AWS reviews in ~24h. Until then sending is sandbox-limited to verified addresses
 **One shot:** `./verify.sh` (after `apply`, or pass `SES_EVENTS_TOPIC_ARN=…`). It checks DKIM,
 sends a real message (asserts a MessageId), then sends a simulator bounce + complaint and asserts
 both land on the events topic — captured via a throwaway SQS queue, so it does not need the console
-webhook deployed. Run it as the **deploy role** (its policy grants the send + SNS-subscribe + SQS
-perms verify needs); admin creds work too.
-
-## 6. SMTP credentials for Gmail "Send mail as" (reply *as* the addresses)
-
-> Superseded on 2026-11-22 (#7261): company mail is Google Workspace (`infra/cp-hetzner/mail.tf`),
-> and Gmail sends as these addresses natively with Google DKIM. The steps below describe the
-> retired Cloudflare-forwarding setup.
-
-Inbound to `support@`/`sales@`/… was handled by Cloudflare Email Routing. To *reply as* them, add them in Gmail as
-"Send mail as" aliases that relay through **SES SMTP** — automated by
-`scripts/gmail-inbox/` (in the private `alethialabs-io/ops` repo since #7970). SMTP needs a username +
-password minted from the least-priv `alethia-ses-smtp-gmail` IAM user (created by
-`bootstrap/`, scoped to `ses:SendRawEmail` on the apex identity):
-
-```bash
-# SMTP username = the access key id; keep the secret to derive the password.
-aws iam create-access-key --user-name alethia-ses-smtp-gmail
-
-# SES SMTP password = HMAC of the secret key (region-specific). Node one-liner:
-SECRET='<SecretAccessKey>' node -e '
-  const {createHmac}=require("crypto");
-  const sign=(k,m)=>createHmac("sha256",k).update(m,"utf8").digest();
-  let s=sign("AWS4"+process.env.SECRET,"11111111");
-  for (const p of ["eu-central-1","ses","aws4_request","SendRawEmail"]) s=sign(s,p);
-  console.log(Buffer.concat([Buffer.from([0x04]),s]).toString("base64"));'
-```
-
-Then set `SES_SMTP_USER` (the `AccessKeyId`) + `SES_SMTP_PASSWORD` (the printed value) for
-the Gmail script. Host/port are `email-smtp.eu-central-1.amazonaws.com:587` (STARTTLS).
-Requires production access (§4) to email arbitrary recipients. (Console shortcut: SES →
-*SMTP settings* → *Create SMTP credentials* also works, but mints its own broadly-scoped
-IAM user rather than reusing the least-priv one above.)
+webhook deployed. Run it with credentials that may send through SES, subscribe to the SNS topic and
+create and delete a throwaway SQS queue; the identity that applied the stack does.
 
 ## CI
 
