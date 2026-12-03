@@ -122,8 +122,20 @@ export const authzActivityLog = pgTable(
 		decision: boolean().notNull(),
 		reason: text(),
 		ts: timestamp({ withTimezone: true }).defaultNow().notNull(),
+		// The writing transaction's id (EDN-S3, spec editions-identity-schema.md §3.8), for the audit
+		// stream's commit-safe cursor `(xact_id, id)` read below `pg_snapshot_xmin(pg_current_snapshot())`
+		// (§7.2): `id` alone can skip a row that commits after a later id. Added in TWO steps so this WORM
+		// table is not rewritten and existing rows stay NULL — the migration adds the nullable column,
+		// and programmables.sql then sets its default `(pg_current_xact_id()::text)::bigint`. The default
+		// is deliberately NOT declared here: drizzle would emit it on the ADD COLUMN, and a volatile
+		// default there rewrites the table and stamps every existing row with the migration's own id.
+		xact_id: bigint({ mode: "number" }),
 	},
 	(t) => [
+		// The audit stream's cursor read (E8): `WHERE org_id = ? AND (xact_id, id) > (?, ?)` ordered by
+		// `(xact_id, id)`. Partial: rows written before the column have no xact id and are never streamed
+		// (a stream starts at its creation, spec §9.2 Q25).
+		index("idx_authz_activity_org_xact").on(t.org_id, t.xact_id, t.id).where(sql`xact_id IS NOT NULL`),
 		// The hot read (lib/rpc/procedures/activity.ts + api/cli/activity) is
 		// `WHERE org_id = ? [AND id < ?] ORDER BY id DESC LIMIT n` — a per-org keyset
 		// page, newest first. A composite (org_id, id DESC) btree serves the org filter,

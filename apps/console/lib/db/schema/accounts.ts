@@ -54,6 +54,12 @@ export const cliLogins = pgTable("cli_logins", {
 	// Set when the user refuses. Terminal: the exchange answers `access_denied` and no
 	// later approval re-binds the row.
 	denied_at: timestamp({ withTimezone: true }),
+	// The web session that approved this device login (EDN-S3, spec editions-identity-schema.md §3.9,
+	// §9.4 F1). On each use of the resulting CLI credential in an org, the sign-in policy gate checks
+	// that this session still satisfies the org's SSO and second-factor policy. No FK: the session
+	// may be gone, which fails that check rather than the row. NULL on logins from before the column,
+	// which does not satisfy an enforced org.
+	approving_session_id: uuid(),
 });
 
 export type Profile = typeof profiles.$inferSelect;
