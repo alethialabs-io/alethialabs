@@ -88,13 +88,19 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// billing data of a card purchase, Stripe is its processor (and an independent controller for
 		// its own fraud and AML duties), the NRA reporting duty is a legal-obligation purpose, and the
 		// retention of фактури and accounting records is stated as 10 years (Accountancy Act).
-		version: "2026-12-03",
-		effectiveDate: "2026-12-03",
+		// Bumped for release emails (founder, 2026-12-03): account holders get one email per official
+		// release by default, on legitimate interests with an objection in settings and in every email;
+		// visitors who subscribe on /releases do so by consent (double opt-in); SES keeps the list in
+		// eu-central-1 and the opt-out is kept so nobody is added again. A new purpose for every
+		// account holder is a material change, so it is a NEW version: 2026-12-03 was already
+		// published (promotion #8597), and its bytes stay pinned to that version.
+		version: "2026-12-04",
+		effectiveDate: "2026-12-04",
 		path: "/privacy",
 		locales: ["en"],
 		acceptanceRequired: false,
 		contentHash:
-			"e447926e787a7576444fcab32674b7e66515799f0b690095c79cfb6e47fad6a6",
+			"aa5d824f1db30ba9a15f0cbcc171a1a73d70319966f4df86369bc482efddc77c",
 		source: "packages/legal/src/pages/privacy.tsx",
 	},
 	{
