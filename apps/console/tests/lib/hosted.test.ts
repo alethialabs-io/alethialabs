@@ -8,7 +8,7 @@
 // today and must keep doing exactly what it does. These tests drive the loader through a stubbed
 // `createRequire`, so each case decides whether the package is there and what it exports.
 
-import { HOSTED_CORE_VERSION, type InvoiceDocumentPort } from "@alethia/billing-api";
+import { HOSTED_CORE_VERSION, type InvoiceDocumentPort, SUPPORTED_HOSTED_CORE_VERSIONS } from "@alethia/billing-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -21,6 +21,18 @@ const requireFor = vi.hoisted(() => ({
 
 const core = vi.hoisted(() => ({
 	store: { findIssued: vi.fn(), issue: vi.fn(), attachPdf: vi.fn() },
+	creditNotes: { findCreditNote: vi.fn(), creditedMinor: vi.fn() },
+	sweep: {
+		pendingInvoices: vi.fn(),
+		markIssued: vi.fn(),
+		claimAlert: vi.fn(),
+		documentsWithoutPdf: vi.fn(),
+		viesRecheckCandidates: vi.fn(),
+		recordViesRecheck: vi.fn(),
+	},
+	priorVies: vi.fn<(orgId: string, vat: string, customer: string | null) => Promise<unknown>>(),
+	vies: vi.fn<(country: string, vat: string) => Promise<unknown>>(),
+	eshop: vi.fn<() => string | null>(),
 	put: vi.fn<(bucket: string, key: string, body: Uint8Array, type: string) => Promise<void>>(),
 	get: vi.fn<(bucket: string, key: string) => Promise<Uint8Array | null>>(),
 	ecb: vi.fn<(currency: string, on: Date) => Promise<{ eurPerUnit: string; source: string } | null>>(),
@@ -44,7 +56,18 @@ vi.mock("node:module", async (importOriginal) => {
 	return { ...actual, default: { ...actual, createRequire }, createRequire };
 });
 
-vi.mock("@/lib/billing/factura/issue", () => ({ dbFacturaStore: core.store }));
+vi.mock("@/lib/billing/factura/issue", () => ({ dbFacturaStore: core.store, lookupPriorVies: core.priorVies }));
+vi.mock("@/lib/billing/factura/credit-note", () => ({
+	dbCreditNoteStore: {
+		findIssued: core.store.findIssued,
+		issue: core.store.issue,
+		attachPdf: core.store.attachPdf,
+		...core.creditNotes,
+	},
+}));
+vi.mock("@/lib/billing/factura/sweeper", () => ({ dbSweepStore: core.sweep }));
+vi.mock("@/lib/billing/vies", () => ({ checkVatNumber: core.vies }));
+vi.mock("@/lib/billing/provider/direct-card", () => ({ nraEshopNumber: core.eshop }));
 vi.mock("@/lib/storage", () => ({ storage: { put: core.put, get: core.get } }));
 vi.mock("@/lib/billing/ecb-rate", () => ({ ecbEurRate: core.ecb }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: core.alert }));
@@ -152,7 +175,33 @@ describe("a hosted process with the package present and valid", () => {
 		await expect(loadHostedModule()).resolves.toEqual({ kind: "loaded", invoiceDocuments: true });
 		expect(getInvoiceDocuments()).toBe(hostedPort);
 		expect(register).toHaveBeenCalledOnce();
-		expect(register.mock.calls[0]?.[0]).toMatchObject({ version: HOSTED_CORE_VERSION, documents: core.store });
+		expect(register.mock.calls[0]?.[0]).toMatchObject({
+			version: HOSTED_CORE_VERSION,
+			supportedVersions: SUPPORTED_HOSTED_CORE_VERSIONS,
+			documents: core.store,
+		});
+	});
+
+	it("offers a package built for HostedCore version 1 version 1, so it registers before it is re-pinned", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		const register = vi.fn<(core: unknown) => { invoiceDocuments: InvoiceDocumentPort }>(() => ({
+			invoiceDocuments: port(),
+		}));
+		requireFor.chunk.mockReturnValue({ register, BUILT_FOR_CORE_VERSION: 1 });
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).resolves.toEqual({ kind: "loaded", invoiceDocuments: true });
+		expect(register.mock.calls[0]?.[0]).toMatchObject({ version: 1, supportedVersions: [1, 2] });
+	});
+
+	it("offers a package built for version 2 version 2", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		const register = vi.fn<(core: unknown) => { invoiceDocuments: InvoiceDocumentPort }>(() => ({
+			invoiceDocuments: port(),
+		}));
+		requireFor.chunk.mockReturnValue({ register, BUILT_FOR_CORE_VERSION: 2 });
+		const { loadHostedModule } = await fresh();
+		await loadHostedModule();
+		expect(register.mock.calls[0]?.[0]).toMatchObject({ version: 2 });
 	});
 
 	it("loads once per module instance", async () => {
@@ -216,9 +265,57 @@ describe("a hosted process with the package present and valid", () => {
 		expect(() => hostedCore.log.info("hello", { a: 1 })).not.toThrow();
 		expect(() => hostedCore.log.error("oops")).not.toThrow();
 	});
+
+	it("hands it, as HostedCore version 2, the three stores in one object, the clock, VIES, the prior VIES answer and the e-shop number", async () => {
+		const { buildHostedCore } = await fresh();
+		const hostedCore = await buildHostedCore();
+		expect(hostedCore.version).toBe(2);
+
+		// The union store: every method of the фактура, credit-note and sweep stores, each the store's own.
+		expect(hostedCore.documents.findIssued).toBe(core.store.findIssued);
+		expect(hostedCore.documents.issue).toBe(core.store.issue);
+		expect(hostedCore.documents.attachPdf).toBe(core.store.attachPdf);
+		expect(hostedCore.documents.findCreditNote).toBe(core.creditNotes.findCreditNote);
+		expect(hostedCore.documents.creditedMinor).toBe(core.creditNotes.creditedMinor);
+		for (const name of Object.keys(core.sweep)) {
+			expect(Reflect.get(hostedCore.documents, name)).toBe(Reflect.get(core.sweep, name));
+		}
+
+		const before = Date.now();
+		expect(hostedCore.now().getTime()).toBeGreaterThanOrEqual(before);
+
+		const valid = { status: "valid", name: null, address: null, requestIdentifier: "WAPI1", checkedAt: new Date() };
+		core.vies.mockResolvedValueOnce(valid);
+		await expect(hostedCore.vies("DE", "DE123456789")).resolves.toBe(valid);
+		expect(core.vies).toHaveBeenCalledWith("DE", "DE123456789");
+
+		const prior = { source: "factura", reference: "0000000007", checkedAt: null, requestIdentifier: null };
+		core.priorVies.mockResolvedValueOnce(prior);
+		await expect(hostedCore.priorVies("org_1", "DE123456789", "cus_1")).resolves.toBe(prior);
+		expect(core.priorVies).toHaveBeenCalledWith("org_1", "DE123456789", "cus_1");
+
+		core.eshop.mockReturnValueOnce("RF0000001");
+		expect(hostedCore.directCard.nraEshopNumber()).toBe("RF0000001");
+	});
+
+	it("is told the version it was negotiated, and still lists every supported one", async () => {
+		const { buildHostedCore } = await fresh();
+		const v1 = await buildHostedCore(1);
+		expect(v1.version).toBe(1);
+		expect(v1.supportedVersions).toEqual([1, 2]);
+	});
 });
 
 describe("a hosted process with the package present but unusable refuses to start, opt-in or not", () => {
+	it("refuses a package built for a HostedCore version this console cannot serve, before registering it", async () => {
+		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
+		const register = vi.fn(() => ({ invoiceDocuments: port() }));
+		requireFor.chunk.mockReturnValue({ register, BUILT_FOR_CORE_VERSION: 3 });
+		const { loadHostedModule } = await fresh();
+		await expect(loadHostedModule()).rejects.toThrow(/built for HostedCore version 3/);
+		expect(register).not.toHaveBeenCalled();
+	});
+
 	it("refuses a package with no register(core), and keeps refusing on every call", async () => {
 		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "hosted");
 		requireFor.chunk.mockReturnValue({ notRegister: true });
