@@ -5,7 +5,7 @@ import { BRAND_BLACK, BRAND_INK } from "./ramp-srgb";
 
 /**
  * The favicon's drawing as plain strings, with no `next/og` import, so a surface that is not a
- * Next app — the status Worker (`packages/status`) — serves the same icon the sites do instead of
+ * Next app — the status Worker (now in alethialabs-io/web) — serves the same icon the sites do instead of
  * a hand-copied one. `icon.tsx` builds its PNG from these constants, so the two cannot drift.
  */
 
