@@ -11,7 +11,7 @@ import { AlethiaLockup } from "../lockup";
 import { eyebrow, mono, Wrap } from "./primitives";
 
 /**
- * The site footer: the lockup and four short link columns, then a legal row.
+ * The site footer: the lockup and four short link columns, the social icons, then a legal row.
  *
  * Every column is a typed `const` array rendered by one loop. The five-column
  * directory this family once replaced resolved its 32 labels through a 30-branch
@@ -53,14 +53,13 @@ const COLUMNS: FooterColumn[] = [
 		],
 	},
 	{
-		title: "News & updates",
+		// Every link here is on this site. Releases and the changelog used to send readers to GitHub's
+		// raw release list, which is written for engineers; the social accounts are icons below.
+		title: "Updates",
 		links: [
+			{ label: "Releases", href: "/releases" },
 			{ label: "News", href: "/news" },
-			{ label: "Changelog", href: `${GITHUB_URL}/releases`, external: true },
-			{ label: "GitHub", href: GITHUB_URL, external: true },
-			{ label: "X", href: X_URL, external: true },
-			{ label: "YouTube", href: YOUTUBE_URL, external: true },
-			{ label: "LinkedIn", href: LINKEDIN_URL, external: true },
+			{ label: "Changelog", href: "/news/changelog" },
 		],
 	},
 	{
@@ -81,6 +80,40 @@ const COLUMNS: FooterColumn[] = [
 			{ label: "Imprint", href: "/imprint" },
 			{ label: "All legal documents", href: "/legal" },
 		],
+	},
+];
+
+/** One account elsewhere, drawn as its mark. `path` is a 24×24 single-path glyph. */
+interface SocialLink {
+	label: string;
+	href: string;
+	path: string;
+}
+
+/**
+ * The company's accounts, as icon links. Each mark is the platform's own glyph, drawn in the
+ * current ink colour like every other mark on a grayscale site.
+ */
+const SOCIAL: SocialLink[] = [
+	{
+		label: "GitHub",
+		href: GITHUB_URL,
+		path: "M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z",
+	},
+	{
+		label: "LinkedIn",
+		href: LINKEDIN_URL,
+		path: "M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28ZM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13ZM7.12 20.45H3.56V9h3.56v11.45ZM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0Z",
+	},
+	{
+		label: "X",
+		href: X_URL,
+		path: "M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z",
+	},
+	{
+		label: "YouTube",
+		href: YOUTUBE_URL,
+		path: "M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z",
 	},
 ];
 
@@ -110,6 +143,30 @@ function FooterAnchor({ label, href, external }: FooterLink) {
 		<SiteLink href={href} className={LINK_CLASS} style={LINK}>
 			{label}
 		</SiteLink>
+	);
+}
+
+/** The social icon row: one square, bordered link per account, each opening in a new tab. */
+function SocialIcons() {
+	return (
+		<ul aria-label={`${LEGAL_ENTITY.tradingName} elsewhere`} style={{ listStyle: "none", margin: "40px 0 0", padding: 0, display: "flex", gap: 8 }}>
+			{SOCIAL.map((s) => (
+				<li key={s.label}>
+					<a
+						href={s.href}
+						target="_blank"
+						rel="noreferrer"
+						aria-label={`${s.label} (opens in a new tab)`}
+						title={s.label}
+						className="inline-flex size-9 items-center justify-center border border-border bg-surface text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:text-text-primary"
+					>
+						<svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="currentColor">
+							<path d={s.path} />
+						</svg>
+					</a>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -167,7 +224,9 @@ export function SiteFooter() {
 					</nav>
 				</div>
 
-				<div style={{ height: 1, background: "var(--border)", margin: "36px 0 20px" }} />
+				<SocialIcons />
+
+				<div style={{ height: 1, background: "var(--border)", margin: "20px 0" }} />
 
 				<div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
 					<p style={{ ...eyebrow, ...mono, fontSize: 10, margin: 0 }}>
