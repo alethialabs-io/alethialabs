@@ -9,7 +9,7 @@ This repository is **Alethia, the product**. A person who clones it should find 
 | What | Where |
 |---|---|
 | The product | `apps/console`, `apps/cli`, `apps/runner`, `apps/docs`, `packages/*` (except the company packages below), `infra/templates`, `infra/connector`, helm charts, `deploy/selfhost` |
-| The product's health contract | `packages/status-contract`, published as `@alethialabs/status-contract`: the probes, monitored hosts and summary payload that the status page and the console's `/api/health` share. It stays here when the status page itself (`packages/status/`, the `marketing` class) moves out |
+| The product's health contract | `packages/status-contract`, published as `@alethialabs/status-contract`: the probes, monitored hosts and summary payload that the status page and the console's `/api/health` share. It stayed here when the status page itself moved to `alethialabs-io/web` |
 | The commercial tier | `ee/`, under `LicenseRef-Alethia-Commercial`. Enterprise features live in `ee/`; the core keeps only the interface and the loader (`check:open-core`) |
 | Contributor tooling | CI, lint and test configuration; `AGENTS.md`; the agent skills and guards a contributor uses |
 | Worked examples | `examples/` (add-on values), read by the console's tests |
@@ -21,7 +21,7 @@ This repository is **Alethia, the product**. A person who clones it should find 
 |---|---|---|
 | `staff-app` | The staff admin app operates the hosted service | `alethialabs-io/web` |
 | `marketing-site` | The marketing site, blog and the site's own assets describe the company | `alethialabs-io/web` (copied at `cfc74bc6`, frozen, deleted here in #7969 step 6) |
-| `marketing` | The status page and the brand skill describe the company | `alethialabs-io/web` (#7969 step 7) |
+| `marketing` | The status page and the brand skill describe the company | `alethialabs-io/web` for the status page (web#19), the private harness for the brand skill (harness#5); frozen, deleted here in #7969 step 7 |
 | `company-finance` | Alethia Labs' own invoicing, VAT filing and legal facts. Not `packages/legal/src/pages/`: the sealed legal page text ships in the public `@alethialabs/legal` | A private package behind a console billing interface |
 | `company-estate-infra` | Infrastructure for the company's own accounts, mail, backups and books | A private ops repo |
 | `hosted-prod-deploy` | The deploy of the hosted service | To be designed: the box runs compose from this checkout today |
@@ -47,10 +47,9 @@ Before production switches to the destination, diff the destination against this
 | Class | Copied to | At `dev` commit |
 |---|---|---|
 | `marketing-site` (`apps/marketing/`, `apps/blog/`, `packages/assets/static/mkt-assets/`) | `alethialabs-io/web` (#7969 step 3) | `cfc74bc6c09395ef4177c0edaccb753148b23d3c` |
+| `marketing` (`packages/status/`, `infra/status/`, `.github/workflows/infra-status.yml`, `.claude/skills/alethia-design/`) | `alethialabs-io/web` (web#19) and the private harness (harness#5) | deleted in #7969 step 7 |
 
-`marketing-site` holds no files any more: step 6 of #7969 deleted them, and production runs web's images. The class stays in `CLASSES`, frozen, so a file added back under one of its prefixes fails.
-
-The freeze applies to a whole class, so a class holds only what has been copied. The status page and the brand skill (`packages/status/`, `infra/status/`, `.github/workflows/infra-status.yml`, `.claude/skills/alethia-design/`) are in the separate, unfrozen `marketing` class until step 7 copies them and freezes that class in the same PR.
+Neither class holds files any more. Step 6 of #7969 deleted `marketing-site`, and production runs web's images. Step 7 deleted `marketing`: the status page is applied from `alethialabs-io/web` (since 2026-12-01), and the brand skill installs from the private harness. Both classes stay in `CLASSES`, frozen, so a file added back under one of their prefixes fails twice: as new content with no ledger entry, and as a change to a frozen class.
 
 ### The versioning bot's exemption
 
