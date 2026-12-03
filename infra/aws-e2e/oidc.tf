@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # The GitHub Actions OIDC provider, CREATED here rather than adopted. infra/aws-oidc adopts the one
-# infra/email-ses/bootstrap made in the platform account; a new member account has none, and an IAM
+# infra/email-ses/bootstrap (alethialabs-io/ops) made in the platform account; a new member account has none, and an IAM
 # OIDC provider is per-account, so the e2e account needs its own.
 #
 # No thumbprint_list: optional from provider 5.81 (versions.tf), and IAM verifies GitHub's JWKS

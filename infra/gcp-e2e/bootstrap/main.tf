@@ -7,7 +7,7 @@
 # yet, and infra/gcp-e2e owns real, hard-to-recreate identity (a WIF pool + provider, the
 # provisioner SA and its project role bindings, a Pub/Sub topic, a billing budget). Losing that
 # state means importing every one of them back by hand. So the container is broken out into a
-# one-resource stack applied first — the same shape `infra/email-ses/bootstrap` uses for the AWS
+# one-resource stack applied first — the same shape `infra/email-ses/bootstrap` (ops) uses for the AWS
 # side, which is why `infra/aws-oidc` has had a remote backend all along.
 #
 # This stack's OWN state goes into the bucket it creates, via one documented two-phase init

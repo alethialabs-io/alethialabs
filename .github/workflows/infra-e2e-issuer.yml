@@ -27,7 +27,7 @@ on:
       - "apps/e2e-issuer/wrangler.jsonc"
 
 # `github.ref`, not the PR number: this also fires on `push`, where the number renders empty and every
-# push to `main` would share one group (infra-aws-oidc.yml records the same trap).
+# push to `main` would share one group (infra-aws-oidc.yml recorded it before it moved to alethialabs-io/ops, #7970).
 # CONCURRENCY HYGIENE (2026-11-22): `cancel-in-progress` is true only for `pull_request`, so a push to
 # the deploy branch (an apply) is never cancelled mid-flight; push runs on one ref still SERIALISE,
 # and a newer push replaces a still-PENDING one, which is the apply that would have been superseded

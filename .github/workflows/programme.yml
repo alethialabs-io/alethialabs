@@ -95,10 +95,30 @@ jobs:
       - name: Refresh the Go spine mirror
         run: cd test/e2e && GOWORK=off go test -run 'TestProgrammeExport' ./...
 
+      # B7's off-box backup reading comes from backup-status.yml, which runs in the private
+      # alethialabs-io/ops repo since #7970. This job's GITHUB_TOKEN cannot read another repo, so the
+      # CI App mints a token scoped to `ops` alone (the App holds Actions: read there), and only the
+      # fetch step receives it.
+      #
+      # ⚠️ NON-FATAL, like ledger_token below. Without the token the fetcher's listing of ops fails and
+      # it carries the previous backup observation forward, which ages out in the rollup on its own.
+      # Failing the job instead would stop the whole snapshot from landing over one reading.
+      - name: Mint the backup-status read token (GitHub App)
+        id: backup_status_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.TAP_APP_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: ops
+
       - name: Fetch the live board snapshot
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          BACKUP_STATUS_REPO: alethialabs-io/ops
+          BACKUP_STATUS_GH_TOKEN: ${{ steps.backup_status_token.outputs.token }}
         run: bash scripts/programme-fetch.sh docs/testing/programme-snapshot.json
 
       - name: Render PROGRAMME.md
