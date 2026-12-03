@@ -3,8 +3,9 @@
 
 // The account dialog's "Release emails" switch. What must hold: it asks nothing while the dialog is
 // closed; it is absent where release emails are not offered; it shows Resend's answer (off by
-// default, opt-in); and flipping it sends exactly `{ subscribed }` for the signed-in user. The server
-// actions are the mock; the switch and `useActionMutation` are real.
+// default, opt-in); and flipping it sends exactly `{ subscribed }` for the signed-in user. The read
+// router and the server action are the mock; the switch, the oRPC query utils and `useActionMutation`
+// are real.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -12,24 +13,25 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-	getReleaseEmails: vi.fn(),
+	getReleaseEmails: vi.fn<() => Promise<unknown>>(),
 	setReleaseEmails: vi.fn(),
 	toastSuccess: vi.fn(),
 	toastError: vi.fn(),
 }));
-vi.mock("@/app/server/actions/release-emails", () => ({
-	getReleaseEmails: h.getReleaseEmails,
-	setReleaseEmails: h.setReleaseEmails,
-}));
+vi.mock("@/app/server/actions/release-emails", () => ({ setReleaseEmails: h.setReleaseEmails }));
+vi.mock("@/lib/rpc/client", async () => {
+	const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
+	return { orpc: createTanstackQueryUtils({ account: { releaseEmails: () => h.getReleaseEmails() } }) };
+});
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: h.toastError } }));
 
 import { ReleaseEmailsSetting, withSubscribed } from "@/components/shell/release-emails-setting";
 
-/** Renders the setting for one user, with the dialog `open` or not. */
+/** Renders the setting, with the dialog `open` or not. */
 function renderSetting(open = true) {
 	return render(
 		<QueryClientProvider client={new QueryClient()}>
-			<ReleaseEmailsSetting userId="u-ada" open={open} />
+			<ReleaseEmailsSetting open={open} />
 		</QueryClientProvider>,
 	);
 }
@@ -43,7 +45,7 @@ beforeEach(() => {
 
 describe("ReleaseEmailsSetting", () => {
 	it("asks nothing while the dialog is closed", async () => {
-		h.getReleaseEmails.mockResolvedValue({ ok: true, data: { available: true, subscribed: false } });
+		h.getReleaseEmails.mockResolvedValue({ available: true, subscribed: false });
 		renderSetting(false);
 		await new Promise((r) => setTimeout(r, 0));
 		expect(h.getReleaseEmails).not.toHaveBeenCalled();
@@ -51,14 +53,14 @@ describe("ReleaseEmailsSetting", () => {
 	});
 
 	it("renders nothing where release emails are not offered", async () => {
-		h.getReleaseEmails.mockResolvedValue({ ok: true, data: { available: false } });
+		h.getReleaseEmails.mockResolvedValue({ available: false });
 		renderSetting();
 		await waitFor(() => expect(h.getReleaseEmails).toHaveBeenCalled());
 		expect(screen.queryByRole("switch", { name: "Release emails" })).toBeNull();
 	});
 
 	it("is off until the person turns it on, and sends only `{ subscribed: true }`", async () => {
-		h.getReleaseEmails.mockResolvedValue({ ok: true, data: { available: true, subscribed: false } });
+		h.getReleaseEmails.mockResolvedValue({ available: true, subscribed: false });
 		h.setReleaseEmails.mockResolvedValue({ ok: true, data: { subscribed: true } });
 		renderSetting();
 		const toggle = await screen.findByRole("switch", { name: "Release emails" });
@@ -69,7 +71,7 @@ describe("ReleaseEmailsSetting", () => {
 	});
 
 	it("shows on for a subscriber, and turning it off sends `{ subscribed: false }`", async () => {
-		h.getReleaseEmails.mockResolvedValue({ ok: true, data: { available: true, subscribed: true } });
+		h.getReleaseEmails.mockResolvedValue({ available: true, subscribed: true });
 		h.setReleaseEmails.mockResolvedValue({ ok: true, data: { subscribed: false } });
 		renderSetting();
 		const toggle = await screen.findByRole("switch", { name: "Release emails" });

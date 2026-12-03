@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The release-email switch's server actions (app/server/actions/release-emails.ts), with the session
-// and Resend's HTTP API stubbed and everything between them real. What must hold: no session, no
-// answer; a self-managed or unconfigured instance offers no switch and writes nothing; and both
-// actions act on the SESSION's address, never one from the browser.
+// The release-email switch's write (app/server/actions/release-emails.ts), with the session and
+// Resend's HTTP API stubbed and everything between them real. What must hold: no session, no write; a
+// self-managed or unconfigured instance writes nothing; and it acts on the SESSION's address, never
+// one from the browser.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({ getSession: vi.fn(), fetch: vi.fn<typeof fetch>() 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: h.getSession } } }));
 
-import { getReleaseEmails, setReleaseEmails } from "@/app/server/actions/release-emails";
+import { setReleaseEmails } from "@/app/server/actions/release-emails";
 
 /** A JSON answer from the stubbed Resend API. */
 function json(status: number, body: unknown): Response {
@@ -38,39 +38,13 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-describe("getReleaseEmails", () => {
+describe("setReleaseEmails", () => {
 	it("answers unauthenticated with no session, and asks Resend nothing", async () => {
 		h.getSession.mockResolvedValue(null);
-		expect(await getReleaseEmails()).toEqual({ ok: false, error: { kind: "unauthenticated" } });
+		expect(await setReleaseEmails({ subscribed: true })).toEqual({ ok: false, error: { kind: "unauthenticated" } });
 		expect(h.fetch).not.toHaveBeenCalled();
 	});
 
-	it("offers no switch on a self-managed instance", async () => {
-		vi.stubEnv("ALETHIA_DEPLOYMENT_MODE", "self-managed");
-		expect(await getReleaseEmails()).toEqual({ ok: true, data: { available: false } });
-		expect(h.fetch).not.toHaveBeenCalled();
-	});
-
-	it("offers no switch before the Resend settings exist", async () => {
-		vi.stubEnv("RESEND_RELEASES_SEGMENT_ID", "");
-		expect(await getReleaseEmails()).toEqual({ ok: true, data: { available: false } });
-	});
-
-	it("reads OFF for an address Resend does not know", async () => {
-		h.fetch.mockResolvedValueOnce(json(404, { message: "Contact not found" }));
-		expect(await getReleaseEmails()).toEqual({ ok: true, data: { available: true, subscribed: false } });
-		expect(calls()).toEqual(["GET https://api.resend.com/contacts/ada%40acme.test"]);
-	});
-
-	it("reads ON for a subscribed contact in the release segment", async () => {
-		h.fetch
-			.mockResolvedValueOnce(json(200, { object: "contact", id: "c_1", email: "ada@acme.test", unsubscribed: false }))
-			.mockResolvedValueOnce(json(200, { object: "list", has_more: false, data: [{ id: "seg_releases" }] }));
-		expect(await getReleaseEmails()).toEqual({ ok: true, data: { available: true, subscribed: true } });
-	});
-});
-
-describe("setReleaseEmails", () => {
 	it("refuses input that is not a boolean, before any call", async () => {
 		// A browser can send anything; Reflect.apply calls the action the way an untyped POST would.
 		const result: unknown = await Reflect.apply(setReleaseEmails, undefined, [{ subscribed: "yes" }]);

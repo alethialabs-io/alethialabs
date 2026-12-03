@@ -273,7 +273,7 @@ export function AccountSettingsDialog({
 						</Button>
 					</form>
 
-					{user ? <ReleaseEmailsSetting userId={user.id} open={open} /> : null}
+					{user ? <ReleaseEmailsSetting open={open} /> : null}
 
 					<div className="h-px bg-border" />
 

@@ -3,32 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The "Release emails" switch in the account dialog: one email per official Alethia release. Opt-in,
-// so it reads off until the person turns it on. Its state is Resend's (app/server/actions/
-// release-emails.ts), so a person who unsubscribed from an email's own link sees it off here too.
+// so it reads off until the person turns it on. Its state is Resend's, read over the GET read router
+// (`orpc.account.releaseEmails`) and written by a server action (app/server/actions/release-emails.ts),
+// so a person who unsubscribed from an email's own link sees it off here too.
 // Where release emails are not offered (a self-managed instance), nothing renders.
 
 import { useQuery } from "@tanstack/react-query";
 import { Switch } from "@repo/ui/switch";
 import { SectionHeading } from "@repo/ui/section-heading";
-import {
-	getReleaseEmails,
-	setReleaseEmails,
-	type ReleaseEmailsState,
-} from "@/app/server/actions/release-emails";
-import { ActionFailure } from "@/lib/actions/result";
+import { setReleaseEmails } from "@/app/server/actions/release-emails";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-
-/** The cache key for the signed-in user's release-email state. One entry per person. */
-export function releaseEmailsKey(userId: string) {
-	return ["account", "release-emails", userId] as const;
-}
-
-/** Reads the state through the server action, raising its failure so the query shows an error. */
-async function fetchReleaseEmails(): Promise<ReleaseEmailsState> {
-	const result = await getReleaseEmails();
-	if (!result.ok) throw new ActionFailure(result.error);
-	return result.data;
-}
+import { orpc } from "@/lib/rpc/client";
 
 /** The cached state with `subscribed` set, for the optimistic patch. Anything else is left as it is. */
 export function withSubscribed(current: unknown, subscribed: boolean): unknown {
@@ -40,18 +25,15 @@ export function withSubscribed(current: unknown, subscribed: boolean): unknown {
 
 /** Props for {@link ReleaseEmailsSetting}. */
 interface ReleaseEmailsSettingProps {
-	/** The signed-in user, whose own address the switch acts on. */
-	userId: string;
 	/** Whether the dialog is open: the state is fetched only once it is. */
 	open: boolean;
 }
 
 /** The switch, with its heading and what it promises. Renders nothing until release emails are known to be offered. */
-export function ReleaseEmailsSetting({ userId, open }: ReleaseEmailsSettingProps) {
-	const key = releaseEmailsKey(userId);
+export function ReleaseEmailsSetting({ open }: ReleaseEmailsSettingProps) {
+	const key = orpc.account.releaseEmails.queryKey();
 	const { data } = useQuery({
-		queryKey: key,
-		queryFn: fetchReleaseEmails,
+		...orpc.account.releaseEmails.queryOptions(),
 		enabled: open,
 		staleTime: 60_000,
 	});

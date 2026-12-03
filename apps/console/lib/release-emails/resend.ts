@@ -24,6 +24,9 @@ import { z } from "zod";
 /** Resend's API origin. */
 const RESEND_API = "https://api.resend.com";
 
+/** What the switch shows: hidden where release emails are not offered, else on or off. */
+export type ReleaseEmailsState = { available: false } | { available: true; subscribed: boolean };
+
 /** A contact, as far as the switch cares. */
 export interface ReleaseContact {
 	email: string;

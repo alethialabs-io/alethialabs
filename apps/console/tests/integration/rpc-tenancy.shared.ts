@@ -751,6 +751,15 @@ export const FIXTURES: Record<string, Fixture> = {
 		reveals: (out, s, org) => listHas(out, org === "x" ? s.projectJobX : s.projectJobY),
 	},
 	// ── #6131: the create flow and the duplicate dialog. ─────────────────────────────────────────
+	// The account dialog's release-email switch: whether the CALLER's own address is on Resend's
+	// release list. A property of the person, so the same at every org address. The suite sets no
+	// Resend settings, so the reader answers `{ available: false }` at both — the claim is only that the
+	// address does not change it.
+	"account.releaseEmails": {
+		kind: "not-org-scoped",
+		reason: "the caller's own release-email subscription, which belongs to the person, not to an org",
+		input: undefined,
+	},
 	"projects.linkedGitProviders": {
 		// The git accounts linked to the CALLER's login (Better Auth's account rows): a property of
 		// the person, so the same at every org address. With no session cookie here the reader sees
