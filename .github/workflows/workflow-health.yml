@@ -85,9 +85,25 @@ jobs:
             # the whole workflow on every unlabelled dev PR, so its newest 5 runs were routinely all
             # skipped and its correct declaration read as `misdeclared`. 100 is one page of the API,
             # deep enough to reach the promotions behind a busy queue.
-            runs="$(gh run list --workflow="$wf" --limit 100 --json databaseId,conclusion,event \
-                     -q '[.[] | select(.conclusion != null and .conclusion != "skipped")] | .[:5]' 2>/dev/null || echo '[]')"
-            [ -z "$runs" ] && runs='[]'
+            #
+            # ONE PAGE IS NOT ALWAYS DEEP ENOUGH (#8564). On 2026-12-02 at 03:07 UTC the newest 100
+            # release-gate runs were ALL skipped — the last promotion was 16 hours back — and the
+            # same sampling in check-required-checks.mjs read all seven gate legs as "NO job by this
+            # name" (#8469). So a workflow whose first 100 runs FILL the page but yield fewer than 5
+            # decided runs is asked again, 500 deep. A page that did not fill is the whole history,
+            # so a rarely-run workflow is not re-read for nothing; in practice only release-gate pays
+            # (~17s, measured 2026-12-03), which matters inside this job's 10-minute budget.
+            pick='[.[] | select(.conclusion != null and .conclusion != "skipped")] | .[:5]'
+            listed="$(gh run list --workflow="$wf" --limit 100 --json databaseId,conclusion,event 2>/dev/null || echo '[]')"
+            [ -z "$listed" ] && listed='[]'
+            runs="$(printf '%s' "$listed" | jq -c "$pick")"
+            if [ "$(printf '%s' "$listed" | jq 'length')" -ge 100 ] && [ "$(printf '%s' "$runs" | jq 'length')" -lt 5 ]; then
+              deeper="$(gh run list --workflow="$wf" --limit 500 --json databaseId,conclusion,event -q "$pick" 2>/dev/null || echo '[]')"
+              # A deeper read that failed keeps the shallow answer rather than replacing it with nothing.
+              if [ -n "$deeper" ] && [ "$(printf '%s' "$deeper" | jq 'length')" -gt "$(printf '%s' "$runs" | jq 'length')" ]; then
+                runs="$deeper"
+              fi
+            fi
             c="$(printf '%s' "$runs" | jq -c '[.[].conclusion]')"
             ev="$(printf '%s' "$runs" | jq -c '[.[].event]')"
 
