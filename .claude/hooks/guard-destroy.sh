@@ -1152,7 +1152,7 @@ rule_rm() {
 			fi
 		fi
 		case "$P" in */.git) [ -d "$P" ] && refuse R-GITDIR "\`$prog $t\` removes a repository's .git directory." ;; esac
-		# Local state has no other copy (infra/*-e2e and infra/sandbox keep it on this machine, and
+		# Local state has no other copy (infra/*-e2e, and the harness's infra/sandbox, keep it on this machine, and
 		# losing it orphans real cloud resources), and a snapshot cannot see an ignored file.
 		if is_tfstate_path "$P"; then
 			# @mut rm-tfstate
@@ -2490,8 +2490,8 @@ JSON
 	bk tfstate 0 "$repo" 'tofu -chdir=infra/empty state rm x'
 	t block "$repo" 'tofu -chdir=infra/nobackend state rm x'
 	t block "$repo" 'tofu -chdir=$D state rm x'
-	bk tfstate 1 "$repo" 'pnpm creds tofu-sandbox -- tofu -chdir=infra/cp state rm x'
-	check 'a brokered command is backed up through the same broker' grep -q '^creds tofu-sandbox -- ' "$tmp/calls.log"
+	bk tfstate 1 "$repo" 'pnpm creds cloudflare -- tofu -chdir=infra/cp state rm x'
+	check 'a brokered command is backed up through the same broker' grep -q '^creds cloudflare -- ' "$tmp/calls.log"
 	has 'the brokered pull reaches the file intact' state-pull.tfstate '"serial":7'
 	bk tfstate 0 "$repo" "git clean -fdx -e '*.tfstate*'"
 	bk tfstate 0 "$repo" 'cp infra/sandbox/terraform.tfstate /tmp/state-backup.json'
