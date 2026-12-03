@@ -274,7 +274,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-02T06:11:45Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-03T10:43:10Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **2**.
 
@@ -327,18 +327,18 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-03; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261202T023053Z` finished 2026-12-02T02:30:57Z, 3.6 h before 2026-12-02T06:11:45Z (backup-status.yml run 46800575880 at 2026-12-02T03:10:52Z)
+  - off-box backup: ✅ met — newest complete copy `20261203T023908Z` finished 2026-12-03T02:39:12Z, 8 h before 2026-12-03T10:43:10Z (backup-status.yml run 47061902192 at 2026-12-03T07:55:27Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-11-30-restore-drill.md` (2026-11-30T19:44:26Z) · 165s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-01T11:42:21.267Z, 0.7 d before 2026-12-02T06:11:45Z (deploy-console.yml run 46634745238 at 2026-12-01T11:42:36Z, 79bacfd)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-02T12:51:43.469Z, 0.9 d before 2026-12-03T10:43:10Z (deploy-console.yml run 46882798928 at 2026-12-02T12:51:48Z, 4ff7eee)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
   - enterprise: ❌ not met — no B8 record
   - self-hosted: ❌ not met — no B8 record
 - **B9** ? not measured
-  - aws reaper: ✅ met — run 46809954710 at 2026-12-02T04:28:30Z found no orphan runs and verified clean
-  - gcp reaper: ? not measured — run 46809954710 at 2026-12-02T04:28:30Z could not verify 1 check(s)
-  - azure reaper: ✅ met — run 46809954710 at 2026-12-02T04:28:30Z found no orphan runs and verified clean
-  - hetzner reaper: ? not measured — run 46809954710 at 2026-12-02T04:28:30Z found 1 unattributable resource(s)
+  - aws reaper: ✅ met — run 47071900428 at 2026-12-03T09:03:08Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
+  - gcp reaper: ? not measured — run 47071900428 at 2026-12-03T09:03:08Z skipped its cloud gate
+  - azure reaper: ✅ met — run 47071900428 at 2026-12-03T09:03:08Z found no orphan runs and verified clean
+  - hetzner reaper: ? not measured — run 47071900428 at 2026-12-03T09:03:08Z found 1 unattributable resource(s)
   - nightly 6 of 7: ? not measured — the snapshot does not record the scheduled nightly's per-cloud verdicts, so 6 green of the last 7 cannot be counted
 
 </details>
@@ -380,7 +380,7 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `gcp/day2` **proven** — ledger 2026-08-26, bundle `demos/proofs/gcp/20260825T210602Z`
 - `gcp/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
 - `gcp/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/gcp/20260930T065516Z`
-- `azure/floor` **contested** — ledger 2026-09-29, bundle `demos/proofs/azure/20260929T103904Z` — but #8380 was filed 2026-12-01, AFTER the 2026-09-29 run that proved it, and CLOSED 2026-12-02 inside this refresh window, so no derivation ever saw it open
+- `azure/floor` **contested** — ledger 2026-09-29, bundle `demos/proofs/azure/20260929T103904Z` — but #8563 is OPEN and was filed 2026-12-03, AFTER the 2026-09-29 run that proved it
 - `azure/maxconfig` **proven** — ledger 2026-08-27, bundle `demos/proofs/azure/20260827T211849Z`
 - `azure/addons` **proven** — ledger 2026-08-30, bundle `demos/proofs/azure/20260830T005214Z`
 - `azure/gitops` **proven** — ledger 2026-08-26, bundle `demos/proofs/azure/20260825T210320Z`
@@ -440,10 +440,10 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 46743697103 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 46743697103 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 46743697103 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 46743697103 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 47017530516 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ⛔ **unwired** | a gate-off proof was recorded — run 47017530516 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 47017530516 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 47017530516 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -469,8 +469,8 @@ A nightly that goes red files an **issue** and writes **no ledger row**. So from
 
 | cell | proven by a run dated | red | filed | red's state |
 |---|:---:|---|:---:|---|
+| `azure/floor` | 2026-09-29 | #8563 | 2026-12-03 | open |
 | `gcp/floor` | 2026-09-30 | #8451 | 2026-12-01 | open |
-| `azure/floor` | 2026-09-29 | #8380 | 2026-12-01 | closed 2026-12-02, inside this refresh window |
 
 `contested` takes **no side**. Whether a later red is a flake or a regression needs someone to read the run, and guessing either way is worse than naming the contradiction. It claims only what is derivable — the two sources disagree, so the ✅ is not trustworthy right now.
 
@@ -487,13 +487,14 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 46809954710 at 2026-12-02T04:28:30Z found no orphan runs and verified clean |
-| **gcp** | ? indeterminate | run 46809954710 at 2026-12-02T04:28:30Z could not verify 1 check(s) |
-| **azure** | ✅ clean | run 46809954710 at 2026-12-02T04:28:30Z found no orphan runs and verified clean |
-| **hetzner** | ? indeterminate | run 46809954710 at 2026-12-02T04:28:30Z found 1 unattributable resource(s) |
+| **aws** | ✅ clean | run 47071900428 at 2026-12-03T09:03:08Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
+| **gcp** | ? indeterminate | run 47071900428 at 2026-12-03T09:03:08Z skipped its cloud gate |
+| **azure** | ✅ clean | run 47071900428 at 2026-12-03T09:03:08Z found no orphan runs and verified clean |
+| **hetzner** | ? indeterminate | run 47071900428 at 2026-12-03T09:03:08Z found 1 unattributable resource(s) |
 
 ### Blocked on a human
 
+- **`gcp` cannot provision** — `E2E_GCP_WIF_PROVIDER` is not set, so the leg green-skips.
 - #8072 — delete the hosted deploy from public: deploy/prod, deploy/analytics, infra/cp-hetzner, the assemble-env script, the key check and the fallback deploy job
 - #8070 — infra-cp-hetzner: disable apply in the public workflow once ops owns the hetzner state
 - #8069 — publish-images: rename deploy-console, dispatch the ops deploy with the CI App token, keep the public deploy job dispatch-only as a two-week fallback
@@ -568,7 +569,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-02T06:11:45Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-03T10:43:10Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
