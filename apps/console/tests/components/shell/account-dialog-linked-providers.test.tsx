@@ -20,6 +20,10 @@ vi.mock("@/lib/auth/client", () => ({
 	liveSession: { subscribe: () => () => {}, get: () => ({ data: null, isPending: true, error: null }), onPossibleChange: () => () => {} },
 }));
 vi.mock("@/app/server/actions/privacy/self-serve", () => ({ requestMyErasure: vi.fn() }));
+vi.mock("@/app/server/actions/release-emails", () => ({
+	getReleaseEmails: vi.fn(async () => ({ ok: true, data: { available: false } })),
+	setReleaseEmails: vi.fn(),
+}));
 
 import { ViewerProvider } from "@/components/providers/viewer-provider";
 import { AccountSettingsDialog } from "@/components/shell/account-settings-dialog";
