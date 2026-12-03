@@ -22,9 +22,9 @@
 			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-03",
-			"displayedDate": "2026-12-03",
-			"contentHash": "e447926e787a7576444fcab32674b7e66515799f0b690095c79cfb6e47fad6a6",
+			"version": "2026-12-04",
+			"displayedDate": "2026-12-04",
+			"contentHash": "aa5d824f1db30ba9a15f0cbcc171a1a73d70319966f4df86369bc482efddc77c",
 			"owner": "LEG-L1"
 		},
 		{
@@ -865,7 +865,7 @@
 			"document": "privacy",
 			"kind": "subprocessor",
 			"status": "outside-repo",
-			"quote": "Transactional email is delivered through Amazon Web Services (Amazon SES) in its Frankfurt, Germany region (eu-central-1).",
+			"quote": "Transactional email and release emails are delivered through Amazon Web Services (Amazon SES) in its Frankfurt, Germany region (eu-central-1), which also keeps the release-email list.",
 			"evidence": [
 				{
 					"path": "scripts/ci/deploy-console-assemble-env.sh",
@@ -886,11 +886,69 @@
 					"path": "packages/legal/src/processing.ts",
 					"pattern": "id: \"aws-ses\",(?:(?!\\n\\t\\},)[\\s\\S])*?status: \"active\"",
 					"shows": "The processing register records SES as active, so the subprocessors page lists it."
+				},
+				{
+					"path": "apps/console/lib/release-emails/config.ts",
+					"pattern": "const contactList = env\\.ALETHIA_SES_CONTACT_LIST\\?\\.trim\\(\\);",
+					"shows": "The release-email list is an SES contact list; the console offers release emails only once that list and the SES region are configured. Which region production names is a vault value."
 				}
 			],
-			"requires": "The value of EMAIL_PROVIDER in the production vault. Unset and ses both mean SES, and the deploy refuses resend; but the vault may name smtp, the rollback transport, and while it does the statement is false.",
+			"requires": "The value of EMAIL_PROVIDER in the production vault. Unset and ses both mean SES, and the deploy refuses resend; but the vault may name smtp, the rollback transport, and while it does the statement is false. For release emails, that ALETHIA_SES_REGION in the production vault is eu-central-1 and that the release-email sender (outside this repository) sends through the same SES account.",
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-21"
+			"verifiedOn": "2026-12-03"
+		},
+		{
+			"id": "privacy.release-emails.objection",
+			"document": "privacy",
+			"kind": "consent",
+			"status": "tied",
+			"quote": "You can object to release emails at any time: turn off <strong>Release emails</strong> in account settings, or use the unsubscribe link in any release email.",
+			"evidence": [
+				{
+					"path": "apps/console/components/shell/release-emails-setting.tsx",
+					"pattern": "title=\"Release emails\"",
+					"shows": "The account dialog has a switch named Release emails."
+				},
+				{
+					"path": "apps/console/lib/release-emails/subscription.ts",
+					"pattern": "await ses\\.updateContact\\(\\{ \\.\\.\\.contact, topics: withReleasesTopic\\(contact\\.topics, \"OPT_OUT\"\\) \\}\\);",
+					"shows": "Turning the switch off sets the releases topic to OPT_OUT on the SES contact, which SES then honours for every send under that topic."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-03"
+		},
+		{
+			"id": "privacy.release-emails.unsubscribe-link",
+			"document": "privacy",
+			"kind": "consent",
+			"status": "outside-repo",
+			"quote": "Release emails for people who subscribe on the Releases page and confirm through the link we email them, withdrawable from any release email.",
+			"evidence": [],
+			"requires": "The double opt-in lives in alethialabs-io/web (apps/marketing/app/server/actions/releases.ts and apps/marketing/app/releases/confirm), and the sender that adds SES's one-click unsubscribe to each release email is outside this repository. Settled by reading both there.",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-03"
+		},
+		{
+			"id": "privacy.retention.release-email-list",
+			"document": "privacy",
+			"kind": "retention",
+			"status": "tied",
+			"quote": "Release-email list: your address and subscription status, until you unsubscribe or delete your account. After you unsubscribe we keep your address and that choice, so that we never add you again.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/release-emails/subscription.ts",
+					"pattern": "await ses\\.updateContact\\(\\{ \\.\\.\\.contact, topics: withReleasesTopic\\(contact\\.topics, \"OPT_OUT\"\\) \\}\\);",
+					"shows": "Unsubscribing updates the contact to OPT_OUT; nothing in the console deletes a contact, so the choice stays on record."
+				},
+				{
+					"path": "apps/console/lib/privacy/erasure-plan.ts",
+					"pattern": "holds: \"Delivery metadata for transactional email, and the address's contact on the release-email list\"",
+					"shows": "Erasing an account includes deleting its SES contact (a manual vendor step recorded on the privacy case)."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-03"
 		},
 		{
 			"id": "terms-acceptance.checkbox-wording",

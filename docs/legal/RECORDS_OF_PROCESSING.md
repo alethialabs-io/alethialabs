@@ -127,6 +127,22 @@ The form at the marketing site sends one email to the sales inbox and stores not
 interests or pre-contract steps. **Open: maintainer to confirm** the basis. Recipients: Amazon SES, and
 the inbound mailbox in A4.
 
+### A7a. Release emails
+
+| Field | Entry |
+| --- | --- |
+| Purpose | Tell people when a new official Alethia release ships: one email per release |
+| Data subjects | Account holders with a verified email address, by default; members of the public who subscribe on the marketing site's Releases page |
+| Personal data | Email address and a per-topic subscribed or unsubscribed status, held as a contact in the SES contact list (`ALETHIA_SES_CONTACT_LIST`, topic `releases`). The console stores nothing (`apps/console/lib/release-emails/subscription.ts`) |
+| Sources | The account (sign-up and sign-in, #8605); the person, on the Releases page (alethialabs-io/web) |
+| Lawful basis | Account holders: legitimate interests, the soft opt-in for existing customers, with an objection at collection (the sign-up notice), in account settings (the "Release emails" switch) and in every email (SES one-click unsubscribe) (claim `privacy.release-emails.objection`). Public subscribers: consent, by double opt-in, withdrawable from any email (claim `privacy.release-emails.unsubscribe-link`, outside-repo) |
+| Recipients | Amazon SES, eu-central-1, the processor already used for transactional email; release emails go through a separate SES configuration set whose bounces and complaints feed the same suppression list (`processing.ts`, `aws-ses`; claim `privacy.email-provider`) |
+| Transfers | None if SES stays in eu-central-1. As A1 for the AWS transfer mechanism |
+| Retention | Until the person unsubscribes or the account is erased. After an unsubscribe the contact is kept with the topic OPT_OUT, so the address is never added again (claim `privacy.retention.release-email-list`); erasure deletes the contact as a manual vendor step (`VENDOR_ERASURES` in `apps/console/lib/privacy/erasure-plan.ts`) |
+
+Test and throwaway addresses are not added by default (`apps/console/lib/release-emails/eligibility.ts`,
+#8605).
+
 ### A8. Backups
 
 | Field | Entry |

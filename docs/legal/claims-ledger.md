@@ -200,6 +200,21 @@ left word for word.
 Removed with Paddle: `privacy.card-fields-paddle-checkout`, `privacy.paddle-independent-controller`,
 `terms.paddle-reseller`, `consumer-rights.paddle-seller`, and the `paddle` party in `processing.ts`.
 
+### 2026-12-03: release emails
+
+Account holders get one email per official release by default (#8605), and visitors can subscribe on
+the Releases page by double opt-in. The Privacy Policy moves to version 2026-12-04: a new purpose
+applied to every account holder is material, and 2026-12-03 was already published, so it is a new
+version rather than a re-seal.
+
+| Statement | Result |
+| --- | --- |
+| Release emails to account holders, on legitimate interests, with an objection in settings or any email | claim `privacy.release-emails.objection` (the switch and its OPT_OUT write) |
+| Release emails to Releases-page subscribers, on consent, confirmed by email, withdrawable from any email | claim `privacy.release-emails.unsubscribe-link` (outside-repo: the double opt-in and the sender are not in this repository) |
+| SES delivers release emails too and keeps the list, in eu-central-1 | claim `privacy.email-provider`, re-quoted; the SES region and the sender are vault and outside-repo facts |
+| On the list until unsubscribe or account deletion; the opt-out is kept | claim `privacy.retention.release-email-list` (the OFF write keeps the contact; `VENDOR_ERASURES` now names the contact) |
+| Subprocessors page | `processing.ts` adds two SES purposes, one per basis; no new party |
+
 ## Internal records
 
 - `GDPR_ACCOUNTABILITY.md`: the cloud-key rule now matches the token clouds; the AI row names

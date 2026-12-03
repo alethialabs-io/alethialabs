@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 /** Public GDPR privacy notice for Alethia's website and hosted service. */
 export default function PrivacyPage() {
 	return (
-		<LegalShell title="Privacy Policy" lastUpdated="December 3, 2026">
+		<LegalShell title="Privacy Policy" lastUpdated="December 4, 2026">
 			<p>
 				This notice explains how <strong>{CURRENT_LEGAL_OPERATOR}</strong>, EIK{" "}
 				{LEGAL_ENTITY.registrationNumber}, at {LEGAL_ENTITY.registeredAddress}{" "}
@@ -90,6 +90,14 @@ export default function PrivacyPage() {
 				<Link href="/legal/subprocessors">Subprocessors</Link> for each
 				provider’s role and location.
 			</p>
+			<h3>Release emails</h3>
+			<p>
+				We email account holders when a new official Alethia release ships,
+				and anyone who subscribes on our{" "}
+				<Link href="/releases">Releases page</Link>. For this we keep your
+				email address and whether you are subscribed to each kind of email we
+				send.
+			</p>
 			<h3>Device, security, and optional telemetry data</h3>
 			<p>
 				We process IP address, user agent, request timing, security events, and
@@ -123,8 +131,11 @@ export default function PrivacyPage() {
 				<li>
 					<strong>Legitimate interests:</strong> secure the Service, prevent
 					abuse, maintain reliability, investigate server and migration
-					failures, process proportionate operational logs, and keep necessary
-					business and audit records.
+					failures, process proportionate operational logs, keep necessary
+					business and audit records, and email account holders when a new
+					official Alethia release ships. You can object to release emails at
+					any time: turn off <strong>Release emails</strong> in account
+					settings, or use the unsubscribe link in any release email.
 				</li>
 				<li>
 					<strong>Legal obligation:</strong> tax, accounting, issuing and keeping
@@ -135,7 +146,9 @@ export default function PrivacyPage() {
 				<li>
 					<strong>Consent:</strong> optional browser product analytics, Web
 					Vitals, and client-error diagnostics — one choice, off until you make
-					it, and withdrawable at any time through Privacy settings.
+					it, and withdrawable at any time through Privacy settings. Release
+					emails for people who subscribe on the Releases page and confirm
+					through the link we email them, withdrawable from any release email.
 				</li>
 			</ul>
 
@@ -144,8 +157,9 @@ export default function PrivacyPage() {
 				The primary hosted control plane, PostgreSQL database, and S3-compatible
 				object storage run in Hetzner’s <code>fsn1</code> location in Germany.
 				Cloudflare processes edge-network and security data. Transactional email
-				is delivered through Amazon Web Services (Amazon SES) in its Frankfurt,
-				Germany region (eu-central-1). PostHog EU Cloud processes the
+				and release emails are delivered through Amazon Web Services (Amazon
+				SES) in its Frankfurt, Germany region (eu-central-1), which also keeps
+				the release-email list. PostHog EU Cloud processes the
 				telemetry and operational data described above. Other active providers
 				are listed on our{" "}
 				<Link href="/legal/subprocessors">Subprocessors page</Link>.
@@ -188,6 +202,11 @@ export default function PrivacyPage() {
 					them: 10 years from the start of the year after the year they were
 					issued, as the Bulgarian Accountancy Act requires. Other tax records:
 					the period Bulgarian tax law requires.
+				</li>
+				<li>
+					Release-email list: your address and subscription status, until you
+					unsubscribe or delete your account. After you unsubscribe we keep
+					your address and that choice, so that we never add you again.
 				</li>
 				<li>
 					PostHog product analytics, errors, and logs: for the shortest
