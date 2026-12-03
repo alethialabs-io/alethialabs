@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# actions/cache that SAVES only on a trunk ref (refs/heads/main or refs/heads/dev) and only
+# RESTORES everywhere else — pull_request, a Mergify queue build (also a pull_request run), and
+# merge_group.
+#
+# Why (#8563): a cache saved from refs/pull/<n>/merge is scoped to that one PR. No other PR, no
+# queue build and no trunk run can ever restore it, yet it counts against the repository's single
+# 10 GB Actions cache budget. On 2026-12-03 the repo sat at 10.8 GB, 9.3 GB of it PR-scoped copies
+# (per-PR Go module/build caches at 600-870 MB each, per-sha Turbo caches at ~400 MB each), and
+# GitHub's LRU eviction threw out the e2e nightly's tofu plugin cache, which then hit a provider
+# registry timeout. A PR restores the newest trunk entry through `restore-keys`; it just no longer
+# writes one nobody else can read.
+#
+# A drop-in for `uses: actions/cache@v6` with path/key/restore-keys. The calling job must have run
+# actions/checkout first (this is a local action).
+
+name: Trunk-saved cache
+description: actions/cache that saves on main/dev only and is restore-only on PR and queue refs.
+
+inputs:
+  path:
+    description: Files, directories and globs to cache (as actions/cache `path`).
+    required: true
+  key:
+    description: The exact cache key (as actions/cache `key`).
+    required: true
+  restore-keys:
+    description: Ordered prefix fallbacks (as actions/cache `restore-keys`).
+    required: false
+    default: ""
+
+outputs:
+  cache-hit:
+    description: "'true' when `key` matched exactly."
+    value: ${{ steps.save.outputs.cache-hit || steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # A trunk run: restore, and save in the post step when the exact key missed.
+    - id: save
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}
+    # Every other ref: restore only.
+    - id: restore
+      if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}

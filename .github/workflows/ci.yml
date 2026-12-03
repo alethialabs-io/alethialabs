@@ -698,14 +698,14 @@ jobs:
           cache: pnpm
       # Persist Turbo's local cache across runs. Before this, only the pnpm store was cached, so every run
       # re-ran check-types/lint/test/build for EVERY package cold. Keyed per-sha with an os restore fallback,
-      # so a PR restores the previous run's cache and Turbo only re-executes the packages that actually
+      # so a PR restores the newest trunk run's cache and Turbo only re-executes the packages that actually
       # changed (it replays cached logs for the rest). This is the single biggest CI-time win.
       #
       # ONE KEY PER PART since the split: each part runs different turbo tasks, and three jobs saving
       # one key race — the first save wins and the other two parts' outputs are never cached. The
       # bare `turbo-<os>-` fallback still restores the pre-split cache on a part's first run.
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-lint-${{ github.sha }}
@@ -808,8 +808,8 @@ jobs:
       # ONE KEY PER SHARD, for the reason the three TypeScript parts each have one: jobs saving one key
       # race, and only the first save survives. turbo hashes the pass-through `--shard=i/N` into
       # `console#test`, so a shard's cache entry replays only that shard's coverage/, never another's.
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-test-console-${{ matrix.shard }}-of-${{ strategy.job-total }}-${{ github.sha }}
@@ -883,14 +883,14 @@ jobs:
           cache: pnpm
       # Persist Turbo's local cache across runs. Before this, only the pnpm store was cached, so every run
       # re-ran check-types/lint/test/build for EVERY package cold. Keyed per-sha with an os restore fallback,
-      # so a PR restores the previous run's cache and Turbo only re-executes the packages that actually
+      # so a PR restores the newest trunk run's cache and Turbo only re-executes the packages that actually
       # changed (it replays cached logs for the rest). This is the single biggest CI-time win.
       #
       # ONE KEY PER PART since the split: each part runs different turbo tasks, and three jobs saving
       # one key race — the first save wins and the other two parts' outputs are never cached. The
       # bare `turbo-<os>-` fallback still restores the pre-split cache on a part's first run.
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-test-${{ github.sha }}
@@ -1081,14 +1081,14 @@ jobs:
           cache: pnpm
       # Persist Turbo's local cache across runs. Before this, only the pnpm store was cached, so every run
       # re-ran check-types/lint/test/build for EVERY package cold. Keyed per-sha with an os restore fallback,
-      # so a PR restores the previous run's cache and Turbo only re-executes the packages that actually
+      # so a PR restores the newest trunk run's cache and Turbo only re-executes the packages that actually
       # changed (it replays cached logs for the rest). This is the single biggest CI-time win.
       #
       # ONE KEY PER PART since the split: each part runs different turbo tasks, and three jobs saving
       # one key race — the first save wins and the other two parts' outputs are never cached. The
       # bare `turbo-<os>-` fallback still restores the pre-split cache on a part's first run.
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-build-${{ github.sha }}
@@ -1494,8 +1494,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -1640,8 +1640,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -1797,8 +1797,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - name: Cache Turbo
-        uses: actions/cache@v6
+      - name: Cache Turbo (saved on trunk only)
+        uses: ./.github/actions/trunk-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -3701,7 +3701,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
-          cache-dependency-path: ${{ matrix.module }}/go.sum
+          cache: false
+      # Saved on main/dev only; restore-only on PR and queue refs (#8563).
+      - uses: ./.github/actions/go-cache
+        with:
+          module: ${{ matrix.module }}
       # Every module the steps below need, fetched up front under a retry that re-tries ONLY a
       # transient proxy error (an HTTP/2 stream reset, a TLS or i/o timeout, a 502/503/504) and
       # fails anything else on the first attempt (#6031). Two fetches: the matrix module in
@@ -3774,7 +3778,7 @@ jobs:
       # `go test -coverprofile=… ./jsonbmirror/` at `ok … (cached)`, exit 0, and `-count=1` on the
       # same tree FAILED. `-coverprofile` does not disable caching.
       #
-      # setup-go restores GOCACHE, and CI does serve hits: dev run 35286108684 printed `(cached)`
+      # The Go cache step restores GOCACHE, and CI does serve hits: dev run 35286108684 printed `(cached)`
       # for 16 packages/core packages, categories, format and manifests among them. A `(cached)`
       # line means the test binary never ran, so a console-only PR (a TS change, no Go change,
       # a warm cache) is exactly the PR these locks existed for and exactly the one they skipped.
@@ -3990,7 +3994,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
-          cache-dependency-path: apps/runner/go.sum
+          cache: false
+      # Saved on main/dev only; restore-only on PR and queue refs (#8563).
+      - uses: ./.github/actions/go-cache
+        with:
+          module: apps/runner
       - name: Pre-fetch Go modules (retrying a transient proxy error)
         run: bash scripts/ci/go-mod-download-retry.sh apps/runner
       - name: Install the psql client
@@ -4123,7 +4131,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
-          cache-dependency-path: apps/runner/go.sum
+          cache: false
+      # Saved on main/dev only; restore-only on PR and queue refs (#8563).
+      - uses: ./.github/actions/go-cache
+        with:
+          module: apps/runner
       - name: Pre-fetch Go modules (retrying a transient proxy error)
         run: bash scripts/ci/go-mod-download-retry.sh apps/runner
       - name: Install the mysql client
@@ -4257,7 +4269,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.work
-          cache-dependency-path: packages/core/go.sum
+          cache: false
+      # Saved on main/dev only; restore-only on PR and queue refs (#8563).
+      - uses: ./.github/actions/go-cache
+        with:
+          module: packages/core
       - name: Pre-fetch Go modules (retrying a transient proxy error)
         run: bash scripts/ci/go-mod-download-retry.sh packages/core
       # The ubuntu-24.04 runner image already ships both clients (mysql-client 8.0 and the PostgreSQL 16

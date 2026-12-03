@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Keep the repository's Actions cache under GitHub's 10 GB budget by deleting what no run can
+# restore any more (#8563): every entry of a PR that is no longer open, and, per ref, every entry
+# but the newest of its key prefix. scripts/ci/actions-cache-prune.sh says exactly what it
+# deletes and what it never touches.
+#
+# Why this is needed even with saves confined to trunk (.github/actions/trunk-cache): main writes
+# a new per-sha Turbo set (~0.6 GB) on every push, ~25-35 a week. GitHub evicts by least recent
+# ACCESS, so an hour-old superseded set outranks the e2e nightly's day-old tofu plugin cache —
+# the eviction behind #8563. Deleting the superseded set right after the CI run that replaced it
+# keeps the nightly caches out of the eviction order.
+#
+# Runs after every CI run on main, every 6 hours (PR closes and other workflows' saves), and on
+# dispatch (with an optional dry run). Free: a few gh API calls on a hosted runner.
+#
+# WARNING: `schedule:` and `workflow_run:` fire the DEFAULT branch's copy of this file, so neither
+# trigger runs until this has been promoted to main. `workflow_dispatch` against a branch exercises
+# it before then.
+
+name: Actions cache prune
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "41 */6 * * *" # every 6 hours, off the hour
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be deleted, delete nothing.
+        type: boolean
+        default: false
+
+# `actions: write` is what deletes a cache entry; `pull-requests: read` answers "is that PR still
+# open". Every unlisted scope is NONE. No PR code is checked out: workflow_run and schedule run the
+# default branch's tree.
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: actions-cache-prune
+  cancel-in-progress: true
+
+jobs:
+  prune:
+    name: Prune unrestorable Actions cache entries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Self-test the selection
+        run: bash scripts/ci/actions-cache-prune.sh --self-test
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '0' }}
+        run: |
+          if [[ "$DRY_RUN" == 1 ]]; then
+            bash scripts/ci/actions-cache-prune.sh --dry-run
+          else
+            bash scripts/ci/actions-cache-prune.sh
+          fi
