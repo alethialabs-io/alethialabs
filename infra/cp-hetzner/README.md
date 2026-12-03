@@ -148,6 +148,26 @@ published by hand on 2026-12-03:
 |---|---|---|
 | `MX` `inbound` | `10 inbound-smtp.eu-central-1.amazonaws.com` | import, literal id |
 
+**The Workspace half is an admin-console step, not code** (a super admin, once):
+
+1. Google Admin console → **Apps → Google Workspace → Gmail → Routing**, at the top-level
+   organizational unit.
+2. **Routing → Configure** (add a setting). Description: `support@ → console (SES inbound)`.
+3. **Email messages to affect:** *Inbound* and *Internal – receiving*.
+4. **Envelope filter:** *Only affect specific envelope recipients* → *Single email address* →
+   `support@alethialabs.io`.
+5. **For the above types of messages, do the following:** *Modify message* → **Also deliver to** →
+   *Add more recipients* → **Add** → *Advanced* → *Change envelope recipient* → *Replace recipient*
+   → `support@inbound.alethialabs.io`.
+6. In the same recipient's options, under **Spam**, tick *Do not deliver spam to this recipient*,
+   so only mail Google accepted as non-spam reaches the console. Save.
+7. Test: send a message to `support@alethialabs.io` from an outside mailbox. It arrives in the
+   Workspace inbox as before, and an object appears under `support/` in
+   `alethia-support-inbound-604925221417` within a minute.
+
+If `support@` is an alias of a user rather than a user or group, the envelope recipient Google
+matches is still `support@alethialabs.io`, so the same filter applies.
+
 There is no SPF or DKIM record on `inbound`, because nothing sends from it. Cloudflare Email Routing
 stays disabled, so the Worker design (and its open question about the apex MX) is retired.
 
