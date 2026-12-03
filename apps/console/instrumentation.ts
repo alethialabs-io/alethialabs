@@ -120,6 +120,17 @@ export async function register() {
 	// each heartbeat-stamped. Sibling to the loops above; idempotent + safe across instances.
 	const { startReconcileLoop } = await import("@/lib/reconcile/loop");
 	startReconcileLoop();
+	// Which invoice document implementation answers, read AFTER the built-in one has registered (the
+	// reconcile loop imports it; the explicit import makes that independent of the loop). "hosted module
+	// decided" above says the package loaded; this says it is the one in effect. The console-hosted
+	// overlay's boot check asserts `hosted-package` here, because before #7972's two-slot fix the
+	// built-in registration silently replaced the package's port right after the first line was logged.
+	await import("@/lib/billing/factura/register");
+	const { invoiceDocumentsSource } = await import("@/lib/billing/invoice-documents");
+	startupLog.info("invoice documents in effect", {
+		component: "hosted",
+		invoiceDocuments: invoiceDocumentsSource(),
+	});
 	// Independent loop-liveness watcher — raises the throttled degraded alerts on its OWN interval, not
 	// hosted in any supervised loop, so a dead loop (incl. reconcile) can't mute alerting for all loops.
 	const { startHeartbeatWatcher } = await import(

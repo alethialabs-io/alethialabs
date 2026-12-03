@@ -31,7 +31,11 @@ import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "@/lib/billi
 import { issuedFacturaFor, issuesFacturi, requestFactura } from "@/lib/billing/factura/issue";
 import { facturaInvoiceDocuments, hostedInvoiceDocuments } from "@/lib/billing/factura/register";
 import { runFacturaSweep } from "@/lib/billing/factura/sweeper";
-import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
+import {
+	getInvoiceDocuments,
+	invoiceDocumentsSource,
+	registerInvoiceDocuments,
+} from "@/lib/billing/invoice-documents";
 
 const PAID_AT = new Date(Date.UTC(2027, 0, 10, 9, 0, 0));
 const PDF = new Uint8Array([37, 80, 68, 70]);
@@ -69,6 +73,19 @@ describe("registration", () => {
 	it("importing the module registers the per-call hosted port, and reads no configuration doing it", () => {
 		expect(getInvoiceDocuments()).toBe(hostedInvoiceDocuments);
 		expect(issuesFacturi).not.toHaveBeenCalled();
+	});
+
+	it("registers in the BUILT-IN slot, so an installed hosted package still answers (#7972)", () => {
+		expect(invoiceDocumentsSource()).toBe("built-in");
+		const pkg = { issueForPaidInvoice: vi.fn(), issueForRefund: vi.fn(), issuedFor: vi.fn(), sweep: vi.fn() };
+		registerInvoiceDocuments(pkg);
+		try {
+			expect(getInvoiceDocuments()).toBe(pkg);
+			expect(invoiceDocumentsSource()).toBe("hosted-package");
+		} finally {
+			registerInvoiceDocuments(null);
+		}
+		expect(getInvoiceDocuments()).toBe(hostedInvoiceDocuments);
 	});
 
 	it("a self-managed instance gets the community answers: nothing issued, nothing paged", async () => {

@@ -16,6 +16,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	communityInvoiceDocuments,
 	getInvoiceDocuments,
+	invoiceDocumentsSource,
+	registerBuiltInInvoiceDocuments,
 	registerInvoiceDocuments,
 } from "@/lib/billing/invoice-documents";
 
@@ -47,6 +49,41 @@ describe("getInvoiceDocuments", () => {
 		expect(getInvoiceDocuments()).toBe(hosted);
 		registerInvoiceDocuments(null);
 		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+	});
+});
+
+describe("precedence between the hosted package and the built-in port (#7972)", () => {
+	afterEach(() => registerBuiltInInvoiceDocuments(null));
+
+	/** A port whose operations are distinct mocks, so identity checks name which one answered. */
+	function port(): InvoiceDocumentPort {
+		return { issueForPaidInvoice: vi.fn(), issueForRefund: vi.fn(), issuedFor: vi.fn(), sweep: vi.fn() };
+	}
+
+	it("the hosted package answers when the built-in port registers AFTER it (the boot order that broke)", () => {
+		const pkg = port();
+		const builtIn = port();
+		registerInvoiceDocuments(pkg);
+		registerBuiltInInvoiceDocuments(builtIn);
+		expect(getInvoiceDocuments()).toBe(pkg);
+		expect(invoiceDocumentsSource()).toBe("hosted-package");
+	});
+
+	it("the hosted package answers when the built-in port registers before it", () => {
+		const pkg = port();
+		registerBuiltInInvoiceDocuments(port());
+		registerInvoiceDocuments(pkg);
+		expect(getInvoiceDocuments()).toBe(pkg);
+	});
+
+	it("the built-in port answers when no package is installed, and the default when neither is", () => {
+		const builtIn = port();
+		registerBuiltInInvoiceDocuments(builtIn);
+		expect(getInvoiceDocuments()).toBe(builtIn);
+		expect(invoiceDocumentsSource()).toBe("built-in");
+		registerBuiltInInvoiceDocuments(null);
+		expect(getInvoiceDocuments()).toBe(communityInvoiceDocuments);
+		expect(invoiceDocumentsSource()).toBe("community");
 	});
 });
 
