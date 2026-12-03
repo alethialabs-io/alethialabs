@@ -53,6 +53,7 @@ export const communityInvoiceDocuments: InvoiceDocumentPort = {
 declare global {
 	var __alethiaInvoiceDocuments: InvoiceDocumentPort | null | undefined;
 	var __alethiaBuiltInInvoiceDocuments: InvoiceDocumentPort | null | undefined;
+	var __alethiaShadowInvoiceDocuments: ShadowInvoiceDocuments | null | undefined;
 }
 
 // TWO SLOTS, AND WHY ORDER CANNOT DECIDE (#7972). There used to be one slot, and the last writer won.
@@ -95,4 +96,42 @@ export function getInvoiceDocuments(): InvoiceDocumentPort {
 	return (
 		globalThis.__alethiaInvoiceDocuments ?? globalThis.__alethiaBuiltInInvoiceDocuments ?? communityInvoiceDocuments
 	);
+}
+
+// THE SHADOW SLOT (design 2026-12-03 §3.4). A third slot, for the hosted package while it is proved
+// against the built-in issuer: lib/hosted.ts fills it instead of the hosted slot when
+// ALETHIA_HOSTED_SHADOW=1. A port here NEVER answers a caller: `getInvoiceDocuments()` does not read
+// this slot, so the built-in port stays the one in effect. Only the shadow experiment
+// (lib/billing/shadow/) reads it, to run the package as a candidate that cannot write.
+
+/** What built the shadow candidate, as the evidence records it. */
+export interface ShadowCandidateInfo {
+	/** The HostedCore version the package was offered. */
+	coreVersion: number;
+	/** The public commit the package's copy came from (its `UPSTREAM_COMMIT` export), when it says. */
+	upstreamCommit: string | null;
+}
+
+/** The hosted package's port registered as the shadow candidate, and what built it. */
+export interface ShadowInvoiceDocuments {
+	port: InvoiceDocumentPort;
+	candidate: ShadowCandidateInfo;
+}
+
+/** Whether a shadow candidate is registered in this process: logged at boot beside `invoiceDocumentsSource()`. */
+export type ShadowInvoiceDocumentsSource = "hosted-package" | "none";
+
+/** Installs (or, with null, removes) the shadow candidate. It never changes what `getInvoiceDocuments()` returns. */
+export function registerShadowInvoiceDocuments(shadow: ShadowInvoiceDocuments | null): void {
+	globalThis.__alethiaShadowInvoiceDocuments = shadow;
+}
+
+/** The shadow candidate, or null when this process runs no shadow experiment. */
+export function getShadowInvoiceDocuments(): ShadowInvoiceDocuments | null {
+	return globalThis.__alethiaShadowInvoiceDocuments ?? null;
+}
+
+/** Whether a shadow candidate is registered. */
+export function shadowInvoiceDocumentsSource(): ShadowInvoiceDocumentsSource {
+	return globalThis.__alethiaShadowInvoiceDocuments ? "hosted-package" : "none";
 }

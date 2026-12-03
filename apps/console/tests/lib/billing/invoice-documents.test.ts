@@ -18,9 +18,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	communityInvoiceDocuments,
 	getInvoiceDocuments,
+	getShadowInvoiceDocuments,
 	invoiceDocumentsSource,
 	registerBuiltInInvoiceDocuments,
 	registerInvoiceDocuments,
+	registerShadowInvoiceDocuments,
+	shadowInvoiceDocumentsSource,
 } from "@/lib/billing/invoice-documents";
 
 const PAID: PaidInvoiceSource = {
@@ -138,5 +141,30 @@ describe("negotiateHostedCoreVersion (#7972: core serves v1 and v2 packages for 
 		expect(negotiateHostedCoreVersion(0)).toBeNull();
 		expect(negotiateHostedCoreVersion("2")).toBeNull();
 		expect(negotiateHostedCoreVersion(null)).toBeNull();
+	});
+});
+
+describe("the shadow slot (design 2026-12-03 §3.4)", () => {
+	afterEach(() => {
+		registerShadowInvoiceDocuments(null);
+		registerBuiltInInvoiceDocuments(null);
+	});
+
+	/** A port whose operations are distinct mocks. */
+	function port(): InvoiceDocumentPort {
+		return { issueForPaidInvoice: vi.fn(), issueForRefund: vi.fn(), issuedFor: vi.fn(), sweep: vi.fn() };
+	}
+
+	it("never answers a caller: the built-in port stays in effect beside a shadow candidate", () => {
+		const builtIn = port();
+		const candidate = port();
+		registerBuiltInInvoiceDocuments(builtIn);
+		expect(shadowInvoiceDocumentsSource()).toBe("none");
+		expect(getShadowInvoiceDocuments()).toBeNull();
+		registerShadowInvoiceDocuments({ port: candidate, candidate: { coreVersion: 2, upstreamCommit: null } });
+		expect(getInvoiceDocuments()).toBe(builtIn);
+		expect(invoiceDocumentsSource()).toBe("built-in");
+		expect(shadowInvoiceDocumentsSource()).toBe("hosted-package");
+		expect(getShadowInvoiceDocuments()?.port).toBe(candidate);
 	});
 });

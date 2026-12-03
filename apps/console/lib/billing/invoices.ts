@@ -19,12 +19,13 @@
 
 import type Stripe from "stripe";
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
-import { type IssueOutcome, NOT_ISSUED_HERE } from "@alethia/billing-api";
+import { type IssueOutcome, NOT_ISSUED_HERE, type PaidInvoiceSource } from "@alethia/billing-api";
 // Registers the hosted фактура implementation of the port on Alethia's hosted instance (see that file
 // for why each caller imports it).
 import "@/lib/billing/factura/register";
 import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { alertOperator } from "@/lib/billing/operator-alert";
+import { scheduleShadowExperiment } from "@/lib/billing/shadow/schedule";
 import { type InvoiceDisplayStatus, isLocalInvoiceStatus } from "@/lib/billing/invoice-status";
 import { getServiceDb } from "@/lib/db";
 import { type Invoice, invoice } from "@/lib/db/schema";
@@ -107,7 +108,7 @@ export async function mirrorPaidInvoice(
 ): Promise<void> {
 	if (!inv.id) return;
 	const paidAt = toDate(inv.status_transitions?.paid_at) ?? new Date();
-	const outcome = await getInvoiceDocuments().issueForPaidInvoice({
+	const source: PaidInvoiceSource = {
 		provider: "stripe",
 		providerInvoiceId: inv.id,
 		organizationId: orgId,
@@ -115,7 +116,12 @@ export async function mirrorPaidInvoice(
 		currency: inv.currency,
 		totalMinor: inv.total,
 		raw: inv,
-	});
+	};
+	const outcome = await getInvoiceDocuments().issueForPaidInvoice(source);
+	// The shadow experiment (lib/billing/shadow/, ALETHIA_HOSTED_SHADOW=1): fire-and-forget after the port
+	// in effect issued; it never waits, never throws and never changes anything below. A no-op without a
+	// shadow candidate.
+	if (outcome.ok) scheduleShadowExperiment(source);
 	// An instance that issues no documents (the community default) owes none: the row is mirrored
 	// with no фактура status (NULL), which neither the sweeper retries nor anything alerts on.
 	const notSupplier = !outcome.ok && outcome.reason === NOT_ISSUED_HERE;

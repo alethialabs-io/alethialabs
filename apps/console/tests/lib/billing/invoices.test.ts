@@ -37,6 +37,8 @@ vi.mock("@/lib/billing/factura/register", () => ({}));
 vi.mock("@/lib/billing/invoice-documents", () => ({
 	getInvoiceDocuments: () => ({ issueForPaidInvoice }),
 }));
+const { scheduleShadowExperiment } = vi.hoisted(() => ({ scheduleShadowExperiment: vi.fn() }));
+vi.mock("@/lib/billing/shadow/schedule", () => ({ scheduleShadowExperiment }));
 
 import { NOT_ISSUED_HERE } from "@alethia/billing-api";
 import { mirrorPaidInvoice, servicePeriodOf } from "@/lib/billing/invoices";
@@ -95,6 +97,7 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		conflictSet.mockReset();
 		vi.mocked(alertOperator).mockClear();
 		issueForPaidInvoice.mockReset();
+		scheduleShadowExperiment.mockReset();
 		fetchMock.mockReset();
 		vi.stubGlobal("fetch", fetchMock);
 	});
@@ -198,6 +201,18 @@ describe("mirrorPaidInvoice (EA-7)", () => {
 		expect(set).not.toHaveProperty("hostedInvoiceUrl");
 		expect(set).not.toHaveProperty("facturaStatus");
 		expect(set.status).toBe("paid");
+	});
+
+	it("schedules the shadow experiment with the same source, only after the port issued (design 2026-12-03 §3.4)", async () => {
+		issueForPaidInvoice.mockResolvedValueOnce(issued());
+		await mirrorPaidInvoice(paidInvoice(), "org_1");
+		expect(scheduleShadowExperiment).toHaveBeenCalledOnce();
+		expect(scheduleShadowExperiment).toHaveBeenCalledWith(issueForPaidInvoice.mock.calls[0]?.[0]);
+
+		scheduleShadowExperiment.mockReset();
+		issueForPaidInvoice.mockResolvedValueOnce(failed("store_failed"));
+		await mirrorPaidInvoice(paidInvoice(), "org_1");
+		expect(scheduleShadowExperiment).not.toHaveBeenCalled();
 	});
 
 	it("does nothing for an invoice with no id", async () => {
