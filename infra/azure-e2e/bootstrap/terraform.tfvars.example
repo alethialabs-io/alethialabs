@@ -12,6 +12,10 @@ subscription_id = "00000000-0000-0000-0000-000000000000"
 #   az ad signed-in-user show --query id -o tsv
 state_writer_principal_ids = ["00000000-0000-0000-0000-000000000000"]
 
+# Service principals that also need state access. Defaults to Alethia's agent identity,
+# alethia-agent-ops; a fork applying into its own subscription sets its own ids, or [].
+# state_writer_service_principal_ids = []
+
 # REQUIRED, with no default (#3290). This value IS the storage account's network posture: non-empty
 # sets default_action = "Deny" and allows only these ranges; EMPTY sets "Allow".
 #
