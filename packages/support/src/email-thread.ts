@@ -35,16 +35,16 @@ export interface StaffReplyThreading {
 
 /**
  * Threading for one staff reply. `threadIds` are the case's stored `email_message_id`s, oldest
- * first (customer emails and earlier staff replies); the newest becomes `In-Reply-To`. `uuid`
- * defaults to `crypto.randomUUID()`.
+ * first (customer emails and earlier staff replies); the newest becomes `In-Reply-To`. `uuid` is
+ * the caller's fresh random UUID (server-side; this package does not pick a randomness source).
  */
 export function staffReplyThreading(args: {
 	caseNumber: number;
 	subject: string;
 	threadIds: readonly string[];
-	uuid?: string;
+	uuid: string;
 }): StaffReplyThreading {
-	const emailMessageId = `${args.uuid ?? crypto.randomUUID()}@${OUTBOUND_MESSAGE_ID_DOMAIN}`;
+	const emailMessageId = `${args.uuid}@${OUTBOUND_MESSAGE_ID_DOMAIN}`;
 	const earlier = args.threadIds
 		.filter((id) => id.length <= 400 && /^[^\s<>@]+@[^\s<>@]+$/.test(id))
 		.slice(-MAX_REFERENCES);

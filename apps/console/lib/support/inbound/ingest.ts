@@ -24,6 +24,7 @@ import {
 	resolveAttachmentType,
 } from "@/components/support/attachment-policy";
 import type { Db, Tx } from "@/lib/db";
+import { randomUuid } from "@/lib/random-id";
 import {
 	supportCaseAttachments,
 	supportCases,
@@ -384,7 +385,7 @@ export async function ingestInboundEmail(
 	deps: InboundIngestDeps,
 	input: InboundMessageInput,
 ): Promise<InboundIngestOutcome> {
-	const newId = deps.newId ?? (() => crypto.randomUUID());
+	const newId = deps.newId ?? randomUuid;
 	const claim = await existingClaim(deps.db, input);
 	if (claim === "duplicate") return { status: "duplicate" };
 
