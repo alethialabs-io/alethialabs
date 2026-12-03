@@ -11,6 +11,13 @@ license: AGPL-3.0-only
 object storage, runners — lives on a Hetzner sandbox box, one environment per branch,
 served over HTTPS.
 
+**The box lives in the private harness** (#8567), cloned beside this checkout at `../harness`:
+its IaC is `../harness/infra/sandbox`, its driver `../harness/scripts/env.sh`, and the scripts that
+run on the box `../harness/scripts/box/`. Every `pnpm env:*` below is a `scripts/harness.sh` shim
+that runs that copy from your current checkout. Without a `../harness` clone (a fork) the shim says
+the command is maintainer-only and exits 69 — build, type-check, lint and unit tests still run
+locally. The harness's own `../harness/skills/box/SKILL.md` is the box's full manual.
+
 This is not a preference. The laptop measured 92% disk and 86% swap with `go build`
 failing on ENOSPC; `pnpm dev:up`, `pnpm dev:stack` and `pnpm compose:up` are blocked by
 `.claude/hooks/guard-runtime.sh`.
@@ -161,7 +168,7 @@ be the same machine. Browsers and their OS libraries install on first run, then 
   `name: alethia`, so those delete the volumes *every* window is using. Blocked.
 - **Never run `docker compose` from an env's tree on the box.** Each env is a different
   checkout; a branch that touched the compose file would re-converge the shared
-  containers under every other env. `scripts/box/env-shared.sh` owns the shared tier.
+  containers under every other env. `../harness/scripts/box/env-shared.sh` owns the shared tier.
 - **Never build fleet runner images on the box.** `pnpm env:runner` uses `MODE=native`
   deliberately — an image built for the wrong architecture is what churned ~100 fleet
   VMs in 8 hours.
@@ -183,18 +190,18 @@ be the same machine. Browsers and their OS libraries install on first run, then 
 - **If the box is down, restore it: `pnpm env:box`, from the main checkout.** Agents may,
   by the maintainer's ruling on #4483 (2026-09-18) — and must reap it again when finished
   (`pnpm env:reap --now`, or `pnpm env:timer`), because it bills while it exists. Use the
-  wrappers, never raw `tofu` against `infra/sandbox`: they carry the checks below.
+  wrappers, never raw `tofu` against `../harness/infra/sandbox`: they carry the checks below.
   Run it from the main checkout and nowhere else: from a worktree it would apply against
   empty state and build a **second** box, breaking `dev.alethialabs.io` —
-  `require_main_checkout` in `scripts/env.sh` refuses that.
+  `require_main_checkout` in `../harness/scripts/env.sh` refuses that.
 - **The box's SSH allowlist follows this Mac's IP; do not hand-edit it.** The IP is dynamic,
   and on 2026-09-23 an IP change left a restored box unreachable, and so un-reapable, for ~10h
   (#5025). Before its first SSH, every `env:*` command now checks the public IP. If the IP is not
-  admitted, it rewrites the `/32` in the gitignored `terraform.tfvars` under `infra/sandbox/` (backup kept) and applies a
+  admitted, it rewrites the `/32` in the box's gitignored `terraform.tfvars` (backup kept) and applies a
   plan confined to `hcloud_firewall.sandbox`. It refuses any plan that touches anything else.
   `pnpm env:allow-ip` does only that step. If the IP cannot be determined, the command fails
   closed. `--no-refresh` on any command (or `ALETHIA_SANDBOX_NO_IP_REFRESH=1`) skips the refresh,
-  but `env:box` then refuses to build a box this machine could not reach. Details: `infra/sandbox/README.md`.
+  but `env:box` then refuses to build a box this machine could not reach. Details: `../harness/infra/sandbox/README.md`.
 - **What `pnpm env:check` touches, in order** (#5504). (1) Its arguments are parsed first:
   `--help`/`-h` prints usage and exits 0, and a bad argument exits 2. Neither runs anything remote.
   (2) It asks whether the box is up, read-only: a `tofu output` of the server IP and an
@@ -202,7 +209,7 @@ be the same machine. Browsers and their OS libraries install on first run, then 
   looks up this Mac's public IP (an HTTPS call to ipify/icanhazip) and reads the box's firewall
   (`hcloud`). If the firewall does not admit the IP, it says what it will do and then **applies a
   plan targeted at `hcloud_firewall.sandbox`**. It first **rewrites the `/32` in the gitignored
-  `terraform.tfvars` under `infra/sandbox/` in the main checkout** (leaving a
+  `terraform.tfvars` beside the box's state** (leaving a
   `terraform.<timestamp>.backup.tfvars`) only when tfvars itself does not admit the IP. When tfvars
   already admits it, only the live firewall is updated and tfvars is untouched.
   With `--no-refresh` this step does none of that; on an IP the firewall does not admit, the run
@@ -210,11 +217,12 @@ be the same machine. Browsers and their OS libraries install on first run, then 
   instead refuses before any plan or apply.)
   (3) It rsyncs your worktree to the box, rebuilds the `@alethia/ee` build there, and runs `check-types`, `lint`
   and vitest in your env's directory on the box. `up`, `push`, `down`, `status`, `verify`, `logs`,
-  `open`, `ssh`, `test` and `runner` share steps 1 and 2. `scripts/lib/env-allowlist-test.sh`
-  (CI) drives `--help` and a bad argument on every `env:*` command and fails if any of them
+  `open`, `ssh`, `test` and `runner` share steps 1 and 2. `../harness/scripts/lib/env-allowlist-test.sh`
+  (the harness's CI) drives `--help` and a bad argument on every `env:*` command and fails if any of them
   reaches the IP lookup, `hcloud`, `tofu` or `ssh`.
 - **"box: down" from a worktree used to be a lie.** State is gitignored and lives only in
-  the main checkout; `env.sh` now resolves it there. If you ever see a state-read error,
+  the harness main clone (in this repo's main checkout until `pnpm env:migrate-state` has moved
+  it, once); `env.sh` resolves it there. If you ever see a state-read error,
   that is a bug in the script, not something to work around.
 
 ## What still runs locally
@@ -289,6 +297,7 @@ git push origin +refs/safety/remote/<ts>/heads/<b>:refs/heads/<b>   # a remote b
 
 ## Reference
 
-- `infra/sandbox/README.md` — the box, sizing, cost, and why it is x86 rather than ARM
-- `scripts/env.sh` — the entry point; `scripts/box/*` runs on the box
+- `../harness/infra/sandbox/README.md` — the box, sizing, cost, and why it is x86 rather than ARM
+- `../harness/scripts/env.sh` — the entry point, reached through `scripts/harness.sh`;
+  `../harness/scripts/box/` runs on the box
 - `CLAUDE.md` → *Running the app*

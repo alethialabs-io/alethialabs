@@ -123,8 +123,18 @@ else
 fi
 
 hr "Sandbox box"
-if command -v tofu >/dev/null 2>&1; then
-  ip="$(tofu -chdir="$ROOT/infra/sandbox" output -raw server_ipv4 2>/dev/null |
+# The box's IaC lives in the private harness repo (#8567), cloned beside this checkout; its state is
+# in the harness clone's infra/sandbox once `pnpm env:migrate-state` has run, and in the main
+# checkout's until then. A checkout without ../harness (a fork) has no box to report.
+box_tf="${ALETHIA_HARNESS_DIR:-$ROOT/../harness}/infra/sandbox"
+main_checkout="$(cd "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd || echo "$ROOT")"
+if [ ! -s "$box_tf/terraform.tfstate" ] && [ -s "$main_checkout/infra/sandbox/terraform.tfstate" ]; then
+  box_tf="$main_checkout/infra/sandbox"
+fi
+if [ ! -d "$box_tf" ]; then
+  echo "  no ../harness clone — the sandbox box is maintainer-only"
+elif command -v tofu >/dev/null 2>&1; then
+  ip="$(tofu -chdir="$box_tf" output -raw server_ipv4 2>/dev/null |
     grep -Eo '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || true)"
   if [ -n "$ip" ]; then
     echo "  up at $ip   ·   pnpm env:status for environments and capacity"
@@ -132,7 +142,7 @@ if command -v tofu >/dev/null 2>&1; then
     echo "  down or not created   ·   pnpm env:box"
   fi
 else
-  echo "  tofu not installed — cannot read infra/sandbox state"
+  echo "  tofu not installed — cannot read the box's state in $box_tf"
 fi
 
 hr "Stray local runtimes"

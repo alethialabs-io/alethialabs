@@ -96,12 +96,20 @@ say "  branch    ${branch}   →   env '${slug:-dev}'"
 # Box state. `tofu output` is local (reads state, no network); hcloud is not, hence
 # the tight timeout. If either is unavailable we simply say less.
 ip=""
+# Where the state lives (#8567): the box's IaC moved to the private harness repo, so its gitignored
+# state belongs in the harness clone's infra/sandbox (ALETHIA_HARNESS_DIR, default ../harness beside
+# the main checkout). Until `env:migrate-state` has moved it, it is still in the main checkout's.
+# The same order the harness's scripts/env.sh resolves its TF_DIR in.
+BOX_TF_DIR="${ALETHIA_HARNESS_DIR:-$MAIN_CHECKOUT/../harness}/infra/sandbox"
+if [ ! -s "$BOX_TF_DIR/terraform.tfstate" ] && [ -s "$MAIN_CHECKOUT/infra/sandbox/terraform.tfstate" ]; then
+	BOX_TF_DIR="$MAIN_CHECKOUT/infra/sandbox"
+fi
 if command -v tofu >/dev/null 2>&1; then
 	# Must look like an IPv4, not merely be non-empty: with no state, `tofu output`
 	# prints "Warning: No outputs found" on STDOUT, so a bare -n test reports a box
 	# that does not exist. Same family as the repo's `""` vs unset trap — validate the
 	# shape, never just the emptiness.
-	# MAIN_CHECKOUT, not $ROOT: state is gitignored, so a worktree has none and this
+	# BOX_TF_DIR (above), never $ROOT: state is gitignored, so a worktree has none and this
 	# printed "box down or not created" to EVERY worktree session while the box was up —
 	# the first fact an instance learned about the runtime was false, and the remedy it
 	# offered (pnpm env:box) would have built a second box.
@@ -115,17 +123,17 @@ if command -v tofu >/dev/null 2>&1; then
 	#
 	# `state list` is the honest local check — the resource really is removed — and it
 	# needs no network. Capture and match; do NOT pipe into `grep -q`, which closes the
-	# pipe early and trips `set -o pipefail` (see cmd_timer in scripts/env.sh).
-	tfstate="$(TO 5 tofu -chdir="$MAIN_CHECKOUT/infra/sandbox" state list 2>/dev/null || true)"
+	# pipe early and trips `set -o pipefail` (see cmd_timer in the harness's scripts/env.sh).
+	tfstate="$(TO 5 tofu -chdir="$BOX_TF_DIR" state list 2>/dev/null || true)"
 	case "$tfstate" in
 	*hcloud_server.sandbox*)
-		ip="$(TO 5 tofu -chdir="$MAIN_CHECKOUT/infra/sandbox" output -raw server_ipv4 2>/dev/null |
+		ip="$(TO 5 tofu -chdir="$BOX_TF_DIR" output -raw server_ipv4 2>/dev/null |
 			grep -Eo '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || true)"
 		;;
 	esac
 	# Never hardcode the domain here: it was hardcoded in env.sh once and turned a
-	# state-read failure into a confident wrong answer (see env_domain in scripts/env.sh).
-	domain="$(TO 5 tofu -chdir="$MAIN_CHECKOUT/infra/sandbox" output -raw env_domain 2>/dev/null |
+	# state-read failure into a confident wrong answer (see env_domain in the harness's scripts/env.sh).
+	domain="$(TO 5 tofu -chdir="$BOX_TF_DIR" output -raw env_domain 2>/dev/null |
 		grep -Eo '^[a-z0-9.-]+\.[a-z]{2,}$' || true)"
 fi
 if [ -n "$ip" ]; then
@@ -133,7 +141,7 @@ if [ -n "$ip" ]; then
 	# needs both BEFORE it decides to take one: the box is shared, nothing is evicted
 	# automatically, and `dev` permanently holds a slot as the integration env.
 	slug="$(printf '%s' "${branch#feat/}" | sed 's|^fix/||' | tr '[:upper:]/_' '[:lower:]--' | tr -cd 'a-z0-9-' | cut -c1-40)"
-	cap="$(TO 3 grep -oE 'env_cap[^0-9]+([0-9]+)' "$MAIN_CHECKOUT/infra/sandbox/terraform.tfvars" 2>/dev/null | grep -oE '[0-9]+' | head -1)"
+	cap="$(TO 3 grep -oE 'env_cap[^0-9]+([0-9]+)' "$BOX_TF_DIR/terraform.tfvars" 2>/dev/null | grep -oE '[0-9]+' | head -1)"
 	# One round trip for both facts. Box uptime doubles as billing age: a reaped box is
 	# DELETED and restored as a new server, so `up` time is how long the meter has run.
 	boxinfo="$(TO 6 ssh -o BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new \
@@ -161,7 +169,7 @@ if [ -n "$ip" ]; then
 	fi
 
 	if [ -n "$mine" ]; then
-		# Slot-derived, matching env_fqdn in scripts/env.sh: 3100 -> 1, 3200 -> 2. The
+		# Slot-derived, matching env_fqdn in the harness's scripts/env.sh: 3100 -> 1, 3200 -> 2. The
 		# hostname belongs to the SLOT, not the branch, because Cloudflare's Universal SSL
 		# covers only ONE subdomain level — the old <slug>.dev.<domain> was two deep and
 		# failed the TLS handshake for every env except the bare `dev` one.

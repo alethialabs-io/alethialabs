@@ -117,8 +117,8 @@ pnpm env:status  # every environment, who holds it, capacity
 ```
 
 `pnpm env:up` prints the URL. Full detail, including how to sign in, is in
-[`.claude/skills/dev/SKILL.md`](./.claude/skills/dev/SKILL.md) and
-[`infra/sandbox/README.md`](./infra/sandbox/README.md).
+[`.claude/skills/dev/SKILL.md`](./.claude/skills/dev/SKILL.md). The box itself is maintainer
+infrastructure and lives in a private repository; without it, these commands say so and exit.
 
 Local dev servers are deliberately blocked — see [`CLAUDE.md`](./CLAUDE.md). Building,
 type-checking, linting and unit tests all still run locally.

@@ -151,7 +151,7 @@ overtaken is more useful than a gap.
     #3614 owns a route-manifest module in the shared `scripts` tree, #3617 owns the sandbox env
     scripts, and #3632 owns the CI workflow — and those last two are exactly the shared files a
     disjointness argument would need to exclude. `ci.yml` was edited by e2e/infra/coverage work three
-    times last month (#3586, #3457, #3298) and `scripts/env.sh` by the isolation-ladder work (#3449).
+    times last month (#3586, #3457, #3298) and the sandbox env driver (then `scripts/env.sh`, since removed to the private harness) by the isolation-ladder work (#3449).
     Collision is possible and the mitigation is the ordinary one — `scripts/claim-work.sh` refuses an
     overlapping claim — not a property of this wave.
   - **It DOES compete for the maintainer's review attention**, the third protected resource. Four of

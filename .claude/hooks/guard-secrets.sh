@@ -79,6 +79,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	t allow 'pnpm env:set --profile stripe-test --keys STRIPE_SECRET_KEY=STRIPE_API_KEY'
 	# S-XTRACE
 	t block 'bash -x scripts/env.sh box'
+	t block 'bash -x scripts/harness.sh env:box'
 	t block 'sh -x ./run.sh'
 	t block 'set -x; tofu plan'
 	t block 'set -o xtrace'
@@ -101,6 +102,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	t block 'head -5 deploy/prod/secrets.local.env'
 	t block 'cat infra/sandbox/terraform.tfvars'
 	t block 'less infra/sandbox/terraform.tfstate'
+	t block 'cat ../harness/infra/sandbox/terraform.tfvars'
 	t block 'cat ~/.netrc'
 	t block 'cat ~/.config/gh/hosts.yml'
 	t block 'base64 key.pem'
@@ -108,6 +110,7 @@ if [ "${1:-}" = "--self-test" ]; then
 	t allow 'cat deploy/prod/secrets.local.env.example'
 	t allow 'cat README.md'
 	t allow 'grep -n TOKEN scripts/env.sh'
+	t allow 'grep -n TOKEN scripts/harness.sh'
 	t block 'grep STRIPE .env'
 	t block 'sed -n 1,5p apps/console/.env.local'
 	# S-ECHO

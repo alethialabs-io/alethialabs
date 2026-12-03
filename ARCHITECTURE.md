@@ -153,8 +153,9 @@ and `LICENSING.md`.
 ## infra/ — infrastructure
 
 Per-cloud project templates (`infra/templates/project/`), runner templates, ArgoCD config, cloud
-account bootstrap (`infra/connector/`), the control plane (`infra/cp-hetzner` and friends), and
-the developer sandbox box (`infra/sandbox/`).
+account bootstrap (`infra/connector/`) and the control plane (`infra/cp-hetzner` and friends). The
+developer sandbox box is not here: its stack lives in the private maintainer harness (#8567), and
+`pnpm env:*` reaches it through `scripts/harness.sh`.
 
 The managed runner fleet is driven by the **in-app scaler** (`apps/console/lib/fleet/`): a 60s
 loop sizes per-provider warm pools by queue depth. The Hetzner provider creates cheap VMs whose
