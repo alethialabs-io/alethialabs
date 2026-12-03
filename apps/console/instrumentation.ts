@@ -103,6 +103,11 @@ export async function register() {
 	// every instance; the lease serialises them (the /api/internal/payment-holds/sweep twin stays for hosted).
 	const { startPaymentHoldSweeper } = await import("@/lib/billing/payment-holds/sweeper");
 	startPaymentHoldSweeper();
+	// In-app inbound support-email reconcile sweep (MAIL-L4 #7251): every 10 minutes, ingests support@
+	// mail SES left in S3 that no notification delivered (the webhook was down, or the subscription did
+	// not exist yet). Not started unless the ALETHIA_SUPPORT_INBOUND_* contract is fully configured.
+	const { startSupportInboundSweeper } = await import("@/lib/support/inbound/sweep");
+	startSupportInboundSweeper();
 	// In-app capability refresh: keeps the per-tenant capabilities catalog (launchable regions +
 	// instance-types) fresh via a hash-gated change-detector, and backfills never-synced connections
 	// (self-hostable; the /api/internal/capabilities/sweep route stays for hosted).
