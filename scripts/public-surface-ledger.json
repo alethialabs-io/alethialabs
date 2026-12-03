@@ -132,6 +132,7 @@
 		"infra/cp-hetzner/backend.hcl.example",
 		"infra/cp-hetzner/backend.tf",
 		"infra/cp-hetzner/checks.tf",
+		"infra/cp-hetzner/inbound-mail.tf",
 		"infra/cp-hetzner/mail.tf",
 		"infra/cp-hetzner/main.tf",
 		"infra/cp-hetzner/outputs.tf",
