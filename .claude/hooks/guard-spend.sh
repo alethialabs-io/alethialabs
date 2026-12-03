@@ -15,6 +15,20 @@
 # the conservative direction. A refusal exits 2 and names the action, its price, the rolling total
 # and the budget.
 #
+# ONE CHARGE PER TOOL CALL, HOWEVER MANY COPIES OF THIS GUARD ARE REGISTERED. While the public
+# repo's in-tree .claude/hooks/guard-spend.sh and the private harness's hooks/guard-spend.sh are
+# BOTH registered (settings.json + settings.local.json), Claude Code runs both — in parallel — on
+# the same payload, and before this rule every priced action was charged twice (two `env:box`
+# runs read EUR 4, not 2). Each ledger line now carries the hook input's `tool_use_id`, and a
+# charge whose tool_use_id is already in the ledger is NOT appended again (the check runs under
+# the ledger lock, before the budget check, so the second copy neither double-charges nor refuses
+# a call the first copy already admitted). The id is the only dedupe key, deliberately: it is
+# unique per tool call, so two GENUINE calls of the same command — parallel calls in one message,
+# a retry after a declined prompt — have different ids and are each charged. A payload with no
+# usable id (an older client, Codex, a malformed value) is NOT deduplicated, so the failure mode of
+# this rule is a double charge, never a missing one. A command+session+time-window key was
+# rejected because its failure mode is the opposite: it silently drops a real second call.
+#
 # THE LEDGER FAILS CLOSED FOR A CHARGE. A priced command is refused when the ledger directory
 # cannot be written, the ledger exists but cannot be read or written, a line in it does not parse,
 # the append fails (a full disk), or the appended charge does not read back. "charged" is printed
@@ -151,6 +165,7 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #            (backup-status.yml: a few S3 GETs of small JSON pointers in the backup account, inside the free tier)
 #            (stripe-setup.yml: Stripe TEST-mode API calls only — test mode bills nothing; a live key is refused)
 #            (agent-evals.yml: a GitHub-hosted runner and a Postgres service container; no cloud, no model, no secrets)
+#            (actions-cache-prune.yml: deletes this repo's own Actions cache entries over the REST API; no cloud)
 #   prod     ships or changes production — free (0); kept as its own class so the table still says
 #            which workflows touch production
 #   nightly  priced from its inputs (C-NIGHTLY)
@@ -243,8 +258,22 @@ json_str() { # escape for a JSON string, no fork
 	printf '%s' "${s:0:240}"
 }
 
+# tool_use_id — sets TOOL_USE_ID from the hook payload, or empty when there is none usable. Only
+# [A-Za-z0-9_-], at most 128 characters: anything else is treated as ABSENT, which charges (a
+# double charge at worst), never as a key that could match a line it should not.
+TOOL_USE_ID=""
+PAYLOAD=""
+tool_use_id() {
+	local v
+	v="$(jq -r '.tool_use_id // "" | strings' <<<"$PAYLOAD" 2>/dev/null)" || v=""
+	case "$v" in '' | *[!A-Za-z0-9_-]*) v="" ;; esac
+	[ ${#v} -le 128 ] || v=""
+	TOOL_USE_ID="$v"
+}
+
 settle() {
 	[ ${#CHARGES[@]} -gt 0 ] || return 0
+	tool_use_id
 	local c id cents label total=0 desc=""
 	for c in "${CHARGES[@]}"; do
 		cents="${c#*|}"
@@ -282,6 +311,14 @@ settle() {
 		refuse R-LEDGER "the spend ledger $LEDGER cannot be read or holds a line that does not parse, so the 7-day total is unknown. Nothing was run." \
 			"Inspect it with pnpm spend:status; a ledger that cannot be read must not count as an empty one."
 	fi
+	# The other registered copy of this guard already charged THIS tool call: record nothing, and
+	# do not re-run the budget check against a total that already includes this charge.
+	if [ -n "$TOOL_USE_ID" ] && [ -f "$LEDGER" ] && grep -qF "\"tool_use\":\"$TOOL_USE_ID\"}" "$LEDGER" 2>/dev/null; then
+		rmdir "$lock" 2>/dev/null
+		echo "guard-spend: this tool call ($TOOL_USE_ID) is already charged — another registered copy of this guard recorded it; not charged again." >&2
+		# @mut dedupe
+		return 0
+	fi
 	local budget=$((SPEND_BUDGET_EUR_7D * 100)) after=$((WINDOW_CENTS + total)) before_cents="$WINDOW_CENTS"
 	if [ "$after" -gt "$budget" ]; then
 		rmdir "$lock" 2>/dev/null
@@ -304,8 +341,9 @@ settle() {
 		label="${c##*|}"
 		cents="${c#*|}"
 		cents="${cents%%|*}"
-		if ! printf '{"ts":%s,"utc":"%s","cents":%s,"eur":"%s","rule":"%s","action":"%s","session":"%s","cwd":"%s"}\n' \
-			"$NOW" "$utc" "$cents" "$(eur "$cents")" "$id" "$(json_str "$label")" "$(json_str "$session")" "$(json_str "$CWD")" >>"$LEDGER" 2>/dev/null; then
+		# tool_use stays the LAST field: dedupe matches it anchored at the end of the line.
+		if ! printf '{"ts":%s,"utc":"%s","cents":%s,"eur":"%s","rule":"%s","action":"%s","session":"%s","cwd":"%s","tool_use":"%s"}\n' \
+			"$NOW" "$utc" "$cents" "$(eur "$cents")" "$id" "$(json_str "$label")" "$(json_str "$session")" "$(json_str "$CWD")" "$TOOL_USE_ID" >>"$LEDGER" 2>/dev/null; then
 			rmdir "$lock" 2>/dev/null
 			# @mut ledger-append
 			refuse R-LEDGER "could not append this charge to $LEDGER (a full disk, or the file vanished), so it cannot be recorded. Nothing was run."
@@ -829,7 +867,8 @@ rule_cloudprice() {
 NOJQ_RE='env:box|env:timer|env\.sh|workflow run|run rerun|-e2e\.sh|hcloud|aws |gcloud|az |aliyun|REAP_AFTER|sandbox-reap|spend-ledger|actions/workflows'
 
 main() {
-	cmdline_read_payload
+	PAYLOAD="$(cat)"
+	cmdline_read_payload <<<"$PAYLOAD"
 	if [ -n "$CMDLINE_NO_JQ" ]; then
 		if [[ "$CMDLINE_RAW" =~ $NOJQ_RE ]]; then
 			# @mut nojq
@@ -1347,6 +1386,104 @@ pnpm env:box"
 	run 'pnpm env:box'
 	jq -e '.cents == 100 and .rule == "C-BOX" and (.ts | type) == "number" and (.utc | test("Z$"))' "$ledger" >/dev/null 2>&1 &&
 		pass=$((pass + 1)) || bad "the ledger line is JSON with ts/utc/cents/rule: $(cat "$ledger")"
+
+	# ── one charge per tool call, whether one or both registered copies run ──
+	# tu <tool_use_id> <command> — one copy of the hook, with the id in the payload ("" = none)
+	tu() {
+		local payload
+		payload="$(jq -n --arg c "$2" --arg d "$tmp" --arg id "$1" \
+			'{tool_name:"Bash",cwd:$d,tool_input:{command:$c}} + (if $id == "" then {} else {tool_use_id:$id} end)')"
+		printf '%s' "$payload" | env PATH="$tmp/stub:$PATH" HOME="$home" HCLOUD_CONTEXT= HCLOUD_TOKEN= CLAUDE_PROJECT_DIR="$HOOK_ROOT" ALETHIA_APP_DIR= \
+			bash "$self" >/dev/null 2>>"$tmp/stderr"
+	}
+	# The ledger lock is `mkdir`, which is exclusive on macOS — where the hooks run — but was
+	# MEASURED not to be on the CI runner (Linux 7.0 aws kernel, 2026-12-03: two racing mkdirs of
+	# one path both succeeded in 99 of 100 tries). Where it is not, two parallel copies both enter
+	# the lock, both append and both fail the read-back: refused, never under-charged, but not a
+	# test of the dedupe. So probe the host first; run the copies in parallel where the lock holds,
+	# one after the other where it cannot, and say which.
+	local k dd par=1
+	dd="$(mktemp -d)"
+	for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+		(mkdir "$dd/L" 2>/dev/null && echo ok) &
+		(mkdir "$dd/L" 2>/dev/null && echo ok) &
+		wait
+		rmdir "$dd/L" 2>/dev/null
+	done >"$dd/out"
+	[ "$(grep -c ok "$dd/out")" = 20 ] || par=""
+	rm -rf "$dd"
+	[ -n "$par" ] || echo "  (this host's mkdir is not exclusive, so the ledger lock cannot serialise here: the two-copy cases run the copies one after the other)"
+	# both <tool_use_id> <command> — BOTH copies, as Claude Code runs both registered hooks
+	both() {
+		local p1 p2 r1 r2
+		: >"$tmp/stderr"
+		if [ -n "$par" ]; then
+			tu "$1" "$2" &
+			p1=$!
+			tu "$1" "$2" &
+			p2=$!
+			wait "$p1"
+			r1=$?
+			wait "$p2"
+			r2=$?
+		else
+			tu "$1" "$2"
+			r1=$?
+			tu "$1" "$2"
+			r2=$?
+		fi
+		RC="$r1$r2"
+	}
+	lines_in_ledger() { [ -f "$ledger" ] && grep -c . "$ledger" || echo 0; }
+	: >"$ledger"
+	: >"$tmp/stderr"
+	tu toolu_one 'pnpm env:box'
+	[ "$(lines_in_ledger)" = 1 ] && [ "$(cents_in_ledger)" = 100 ] && pass=$((pass + 1)) ||
+		bad "one copy: one ledger line of EUR 1 (lines=$(lines_in_ledger) cents=$(cents_in_ledger))"
+	jq -e '.tool_use == "toolu_one" and .cents == 100' "$ledger" >/dev/null 2>&1 && pass=$((pass + 1)) ||
+		bad "the ledger line records the tool_use id as JSON: $(cat "$ledger")"
+	: >"$ledger"
+	both toolu_both 'pnpm env:box'
+	[ "$RC" = 00 ] && [ "$(lines_in_ledger)" = 1 ] && [ "$(cents_in_ledger)" = 100 ] && pass=$((pass + 1)) ||
+		bad "both copies, one tool call: both allow and ONE line is written (rc=$RC lines=$(lines_in_ledger)): $(cat "$tmp/stderr")"
+	grep -q 'already charged' "$tmp/stderr" && pass=$((pass + 1)) || bad "the second copy says the call is already charged: $(cat "$tmp/stderr")"
+	# a command with several charges: the second copy adds none of them
+	: >"$ledger"
+	both toolu_multi 'pnpm env:box && aws ec2 run-instances --image-id a'
+	[ "$RC" = 00 ] && [ "$(lines_in_ledger)" = 2 ] && [ "$(cents_in_ledger)" = 600 ] && pass=$((pass + 1)) ||
+		bad "both copies, a two-charge command: two lines, EUR 6 (rc=$RC lines=$(lines_in_ledger) cents=$(cents_in_ledger))"
+	# two GENUINE calls of the same command have different ids: each is charged
+	: >"$ledger"
+	both toolu_a 'pnpm env:box'
+	both toolu_b 'pnpm env:box'
+	[ "$(lines_in_ledger)" = 2 ] && [ "$(cents_in_ledger)" = 200 ] && pass=$((pass + 1)) ||
+		bad "two tool calls of one command are two charges (lines=$(lines_in_ledger))"
+	# no id, or an id that is not a plain token: never deduplicated — the failure is a double charge
+	: >"$ledger"
+	both '' 'pnpm env:box'
+	[ "$RC" = 00 ] && [ "$(lines_in_ledger)" = 2 ] && pass=$((pass + 1)) ||
+		bad "no tool_use_id: each copy charges (double, never zero) (rc=$RC lines=$(lines_in_ledger))"
+	: >"$ledger"
+	tu 'x"}' 'pnpm env:box'
+	tu 'x"}' 'pnpm env:box'
+	[ "$(lines_in_ledger)" = 2 ] && pass=$((pass + 1)) || bad "an unusable tool_use_id is treated as absent (lines=$(lines_in_ledger))"
+	# the second copy must not refuse a call the first admitted at exactly the budget
+	now="$(date +%s)"
+	printf '{"ts":%s,"cents":7900}\n' "$now" >"$ledger"
+	both toolu_edge 'pnpm env:box'
+	[ "$RC" = 00 ] && [ "$(cents_in_ledger)" = 8000 ] && pass=$((pass + 1)) ||
+		bad "at the budget edge both copies allow one charge (rc=$RC cents=$(cents_in_ledger)): $(cat "$tmp/stderr")"
+	# …and over the budget both still refuse, charging nothing
+	printf '{"ts":%s,"cents":7950}\n' "$now" >"$ledger"
+	both toolu_over 'pnpm env:box'
+	[ "$RC" = 22 ] && [ "$(cents_in_ledger)" = 7950 ] && pass=$((pass + 1)) ||
+		bad "over the budget both copies refuse and charge nothing (rc=$RC cents=$(cents_in_ledger))"
+	# an existing line is never rewritten: dedupe only declines to append
+	printf '{"ts":%s,"cents":100,"rule":"C-BOX","tool_use":"toolu_old"}\n' "$now" >"$ledger"
+	cp "$ledger" "$tmp/ledger.before"
+	tu toolu_old 'pnpm env:box'
+	cmp -s "$ledger" "$tmp/ledger.before" && pass=$((pass + 1)) || bad "a deduplicated call leaves the ledger byte-identical"
+	: >"$ledger"
 
 	echo "  ${pass} passed, ${fail} failed"
 	[ "$fail" -eq 0 ]
