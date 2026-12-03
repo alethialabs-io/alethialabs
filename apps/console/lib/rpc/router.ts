@@ -3,6 +3,7 @@
 
 import "server-only";
 
+import { accountRouter } from "@/lib/rpc/procedures/account";
 import { activityRouter } from "@/lib/rpc/procedures/activity";
 import { agentsRouter } from "@/lib/rpc/procedures/agents";
 import { alertsRouter } from "@/lib/rpc/procedures/alerts";
@@ -31,6 +32,7 @@ import { workspaceRouter } from "@/lib/rpc/procedures/workspace";
  * one board lane, so lanes add procedures without ever editing this file (stress test R10).
  */
 export const router = {
+	account: accountRouter,
 	activity: activityRouter,
 	agents: agentsRouter,
 	alerts: alertsRouter,
