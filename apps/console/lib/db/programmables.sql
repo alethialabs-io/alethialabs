@@ -2923,6 +2923,19 @@ BEGIN
   END LOOP;
 END $$;
 
+-- The inbound support-email ledger (MAIL-S2 #7249): SERVICE-ROLE ONLY, like test_organization and
+-- the platform tables. RLS on with NO app policy, and every grant revoked from the app role. A row
+-- is an email as it arrived — sender, subject, SES verdicts — including `unmatched` mail from a
+-- sender nobody has authenticated, so no customer request may read it, and the only writer is the
+-- inbound route / reconcile sweep through getServiceDb(). It is not a child of support_cases for
+-- tenancy: case_id is NULL until a case exists, and a customer sees the case, never the ledger.
+ALTER TABLE public.support_inbound_emails ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.support_inbound_emails FROM alethia_app';
+  END IF;
+END $$;
+
 -- SSE fan-out: notify listeners on every new thread message (one LISTEN conn per app
 -- instance fans out). Payload carries ids only (8 KB cap); the stream route fetches the
 -- row since its last seen id. Mirrors insert_job_log's job_logs notify.

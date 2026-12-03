@@ -64,6 +64,20 @@ export const supportAbuseCategory = pgEnum("support_abuse_category", [
 	"other",
 ]);
 
+// The inbound-email ledger's lifecycle (support_inbound_emails.status, MAIL-S2 #7249). `received` is
+// the row the idempotency insert writes before any case or message exists; every other value is
+// terminal: `threaded` (appended to an existing case), `case_created`, `unmatched` (held for staff
+// triage — sender unauthenticated or unknown), `rejected` (spam/virus FAIL, too large, wrong object),
+// `failed` (a permanent processing error, with `reason`).
+export const supportInboundStatus = pgEnum("support_inbound_status", [
+	"received",
+	"threaded",
+	"case_created",
+	"unmatched",
+	"rejected",
+	"failed",
+]);
+
 export type SupportCaseType = (typeof supportCaseType.enumValues)[number];
 export type SupportCaseCategory =
 	(typeof supportCaseCategory.enumValues)[number];
@@ -73,3 +87,5 @@ export type SupportCaseStatus = (typeof supportCaseStatus.enumValues)[number];
 export type SupportAuthorType = (typeof supportAuthorType.enumValues)[number];
 export type SupportAbuseCategory =
 	(typeof supportAbuseCategory.enumValues)[number];
+export type SupportInboundStatus =
+	(typeof supportInboundStatus.enumValues)[number];
