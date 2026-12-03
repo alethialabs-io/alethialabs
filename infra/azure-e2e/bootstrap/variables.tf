@@ -56,6 +56,37 @@ variable "state_writer_principal_ids" {
   default     = []
 }
 
+variable "state_writer_service_principal_ids" {
+  description = <<-EOT
+    Entra object ids of SERVICE PRINCIPALS granted `Storage Blob Data Contributor` on the state
+    account, alongside the people in `state_writer_principal_ids`.
+
+    A separate variable, with its value as the DEFAULT, because the two lists have different owners.
+    `state_writer_principal_ids` holds personal object ids, so it is supplied from a gitignored
+    `terraform.tfvars` and cannot carry a committed value: whatever that file sets replaces a default
+    wholesale. A service principal's object id is not personal, so it is committed here, and a
+    maintainer's tfvars cannot drop it by omission.
+
+    The default is `alethia-agent-ops`, the service principal agents use in the Alethia e2e
+    subscription (maintainer ruling 2026-12-03, #4903). It holds Contributor on the subscription,
+    which is control plane only: without this grant its `tofu init` against the state account
+    returns `403 AuthorizationPermissionMismatch`. Granting it needs `roleAssignments/write`, which
+    Contributor lacks, so this stack is applied by an Owner.
+
+    A fork applying this stack into its own subscription sets this to its own ids, or `[]`.
+  EOT
+  type        = list(string)
+  default     = ["affa5ba7-8b65-4767-99a4-66fb67137546"] # alethia-agent-ops
+
+  validation {
+    condition = alltrue([
+      for id in var.state_writer_service_principal_ids :
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))
+    ])
+    error_message = "state_writer_service_principal_ids must be lowercase Entra object id GUIDs."
+  }
+}
+
 variable "state_network_allowed_cidrs" {
   description = <<-EOT
     Public IP ranges allowed to reach the state account. Non-empty flips the account's network
