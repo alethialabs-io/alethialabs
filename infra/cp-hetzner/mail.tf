@@ -10,10 +10,13 @@
 # user; Google rejects unknown local-parts (no catch-all). None of that alias set lives in DNS, so
 # none of it is declared here — it is Workspace admin configuration.
 #
-# WHAT THIS DOES NOT TOUCH. AWS SES (infra/email-ses, infra/email-ses-account) sends from its own
-# Easy DKIM selectors with the default amazonses.com MAIL FROM, and reads nothing from the apex MX or
-# SPF. Its records are owned by those stacks. _dmarc is not declared here either (unchanged by the
-# move, and not part of #7261's scope).
+# WHAT THIS DOES NOT TOUCH. AWS SES sends from its own Easy DKIM selectors, and reads nothing from the
+# apex MX or SPF. Its DKIM records are owned by the SES stacks. _dmarc is not declared here either
+# (unchanged by the move, and not part of #7261's scope).
+#
+# THE ONE SES PIECE THAT IS HERE: the custom MAIL FROM's two records on bounce.alethialabs.io (#8566,
+# at the end of the records below). The SES side of it (the MAIL FROM attribute on the identity) is
+# in the ops repo (#7248).
 #
 # EMAIL ROUTING IS DISABLED, and this stack keeps it that way by not declaring it. Cloudflare Email
 # Routing for the zone was disabled out of band on 2026-11-22 (21:59Z). While it was enabled,
@@ -44,9 +47,9 @@ resource "cloudflare_record" "mail_mx_google" {
   ttl      = 1
 }
 
-# SPF — Google only. SES does not need an include here: its MAIL FROM is amazonses.com, so SPF is
-# evaluated against Amazon's domain, not the apex. Adding _spf.mx.cloudflare.net back would
-# re-authorise the retired forwarder.
+# SPF — Google only. SES does not need an include here: its MAIL FROM is bounce.alethialabs.io (or
+# amazonses.com when that MX fails to resolve), so SPF is evaluated against that name, never the
+# apex. Adding _spf.mx.cloudflare.net back would re-authorise the retired forwarder.
 #
 # Cloudflare stores TXT content quoted, and these values are written exactly as the API returns
 # them (GET /zones/{zone_id}/dns_records, 2026-11-22; compared byte for byte).
@@ -77,6 +80,41 @@ resource "cloudflare_record" "mail_google_site_verification" {
   type    = "TXT"
   content = "\"google-site-verification=C1hm16eOOsqixasFknN0C3KmgnMV8p0OvfHwHKAYKvg\""
   ttl     = 3600
+}
+
+# ── SES custom MAIL FROM: bounce.alethialabs.io (#7248, #8566) ─────────────────────────────────────
+#
+# SES sends with the envelope sender on bounce.alethialabs.io, so SPF aligns with the apex as well as
+# DKIM. SES checks that this MX resolves. If it does not, the identity falls back to amazonses.com
+# (behavior_on_mx_failure = USE_DEFAULT_VALUE): mail still goes out, but SPF stops aligning. These two
+# records were published by hand on 2026-11-30 (#8189) and are ADOPTED (mail-imports.tf), not
+# created. Each carries the Cloudflare record comment it was published with, declared verbatim so
+# the first apply does not clear it.
+#
+# `name` is "bounce", not the FQDN, for the same importer reason as the apex: it trims ".<zone>" from
+# the API's name, and `name` is ForceNew. The region in the MX host is SES's sending region for the
+# identity. Change it only together with the identity's region.
+
+# MX 10 feedback-smtp.eu-central-1.amazonses.com — SES's bounce/complaint feedback endpoint.
+resource "cloudflare_record" "mail_from_ses_mx" {
+  zone_id  = var.cloudflare_zone_id
+  name     = "bounce"
+  type     = "MX"
+  content  = "feedback-smtp.eu-central-1.amazonses.com"
+  priority = 10
+  ttl      = 3600
+  comment  = "SES custom MAIL FROM (#8189), added by agent 2026-11-30"
+}
+
+# SPF for the MAIL FROM domain: SES's senders only. Quoted, exactly as the API returns it
+# (GET /zones/{zone_id}/dns_records, 2026-12-03).
+resource "cloudflare_record" "mail_from_ses_spf" {
+  zone_id = var.cloudflare_zone_id
+  name    = "bounce"
+  type    = "TXT"
+  content = "\"v=spf1 include:amazonses.com ~all\""
+  ttl     = 3600
+  comment = "SES custom MAIL FROM (#8189), added by agent 2026-11-30"
 }
 
 # ── Retired: Cloudflare Email Routing (email-routing.tf, #3291/#4374) ──────────────────────────────
