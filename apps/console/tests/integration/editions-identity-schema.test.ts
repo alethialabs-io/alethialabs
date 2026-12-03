@@ -94,16 +94,17 @@ describeIfDb("editions identity schema and row security (EDN-S3)", () => {
 	// ── 2. The app role ────────────────────────────────────────────────────────────────────────
 
 	it.skipIf(!APP_ROLE_DISTINCT)("gives the app role no access to any of them", async () => {
-		const readable: string[] = [];
+		const notDenied: string[] = [];
 		for (const table of SERVICE_ONLY) {
 			try {
 				await withScope({ ownerId: ORG, orgId: ORG }, (tx) => tx.execute(sql`select 1 from ${sql.identifier(table)} limit 1`));
-				readable.push(table);
+				notDenied.push(`${table}: readable`);
 			} catch (err) {
-				expect(errorText(err)).toMatch(/permission denied/);
+				const text = errorText(err);
+				if (!/permission denied/.test(text)) notDenied.push(`${table}: ${text}`);
 			}
 		}
-		expect(readable).toEqual([]);
+		expect(notDenied).toEqual([]);
 	});
 
 	// ── 3. The constraints ─────────────────────────────────────────────────────────────────────
