@@ -323,8 +323,8 @@ resource "terraform_data" "main_ruleset_unattributed_changes_false" {
 # base sha only. dependabot-overrides-sync.yml: runs only for Dependabot's own same-repo PRs, reads
 # the PR's two files as DATA through the contents API, pushes with a dedicated single-purpose App
 # token (its header states every condition). That second one ran unblocked after 20788 existed,
-# although 20788 does not include it; its policy here makes that explicit instead of incidental. It
-# has no id until the maintainer's apply creates it.
+# although 20788 does not include it; its policy here makes that explicit instead of incidental. The
+# 2026-12-03 apply created it as 21871.
 locals {
   actions_event_policies = {
     contribution_legal = {
@@ -334,7 +334,7 @@ locals {
       events    = ["pull_request_target"]
     }
     dependabot_overrides_sync = {
-      id        = null
+      id        = 21871
       name      = "dependabot-overrides-sync-pull-request-target"
       workflows = [".github/workflows/dependabot-overrides-sync.yml"]
       events    = ["pull_request_target"]
