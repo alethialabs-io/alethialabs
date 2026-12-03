@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerShadowInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { runShadowExperiment } from "@/lib/billing/shadow/experiment";
 import { productionShadowDeps } from "@/lib/billing/shadow/deps";
-import { scheduleShadowExperiment } from "@/lib/billing/shadow/schedule";
+import { scheduleShadowCreditNotes, scheduleShadowExperiment } from "@/lib/billing/shadow/schedule";
 import { fakePackage, LIVE, LIVE_PDF, member, PDF_KEY, SOURCE, stripeDouble } from "./fixtures";
 
 const real = vi.hoisted(() => ({
@@ -40,6 +40,12 @@ vi.mock("@/lib/billing/provider/direct-card", async (importOriginal) => ({
 	nraEshopNumber: () => null,
 }));
 vi.mock("@/lib/billing/stripe", () => ({ getStripe: () => real.stripe.current }));
+// The credit-note reads (deps.ts) go through the service role; here the database is unreachable.
+vi.mock("@/lib/db", () => ({
+	getServiceDb: () => {
+		throw new Error("db unreachable");
+	},
+}));
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -119,6 +125,24 @@ describe("the live hook", () => {
 		scheduleShadowExperiment(SOURCE);
 		scheduleShadowExperiment(SOURCE);
 		await vi.waitFor(() => expect(real.put).toHaveBeenCalledTimes(2));
+		expect(real.alert).toHaveBeenCalledOnce();
+	});
+
+	it("credit notes: does nothing without a shadow candidate", async () => {
+		scheduleShadowCreditNotes({ providerChargeId: "ch_1", providerRefundId: "re_1", raw: { id: "re_1", object: "refund" } });
+		await globalThis.__alethiaShadowChain;
+		expect(real.put).not.toHaveBeenCalled();
+	});
+
+	it("credit notes: returns before the experiment runs, and a failed live read is recorded and paged, never thrown", async () => {
+		real.stripe.current = stripeDouble();
+		registerShadowInvoiceDocuments(slot());
+		const src = { providerChargeId: "ch_1", providerRefundId: "re_1", raw: { id: "re_1", object: "refund" } };
+		expect(scheduleShadowCreditNotes(src)).toBeUndefined();
+		expect(real.put).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(real.put).toHaveBeenCalledOnce());
+		const [, key] = real.put.mock.calls[0] ?? [];
+		expect(key).toMatch(/^shadow\/2\d{3}-\d\d-\d\d\/re_1-live-/);
 		expect(real.alert).toHaveBeenCalledOnce();
 	});
 });

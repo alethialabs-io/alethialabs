@@ -56,10 +56,13 @@ vi.mock("@/lib/email/billing-email", () => ({
 	sendTrialEndingEmail: vi.fn(),
 }));
 vi.mock("@/lib/billing/payment-holds/sweeper", () => ({ wakePaymentHoldSweeper: vi.fn() }));
+// The shadow experiment's live hook (lib/billing/shadow/schedule.ts): a spy, so the order is observable.
+vi.mock("@/lib/billing/shadow/schedule", () => ({ scheduleShadowCreditNotes: vi.fn(), scheduleShadowExperiment: vi.fn() }));
 
 import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "@/lib/billing/factura/credit-note";
 import { hostedInvoiceDocuments } from "@/lib/billing/factura/register";
 import { getInvoiceDocuments } from "@/lib/billing/invoice-documents";
+import { scheduleShadowCreditNotes } from "@/lib/billing/shadow/schedule";
 import { handleStripeEvent, type WebhookHoldPort } from "@/lib/billing/webhook-handler";
 
 /** A hold port with no holds: the refund cases here are about the document, not the nudge. */
@@ -85,6 +88,7 @@ beforeEach(() => {
 	mode.current = "self-managed";
 	vi.mocked(issueCreditNoteForRefund).mockClear();
 	vi.mocked(issueCreditNotesForCharge).mockClear();
+	vi.mocked(scheduleShadowCreditNotes).mockClear();
 	for (const read of Object.values(stripeReads)) read.mockClear();
 });
 
@@ -111,5 +115,25 @@ describe("refund events through the registered invoice document port", () => {
 		await handleStripeEvent(eventOf("charge.refunded", CHARGE), { holds: noHolds() });
 		expect(issueCreditNoteForRefund).toHaveBeenCalledTimes(1);
 		expect(issueCreditNotesForCharge).toHaveBeenCalledTimes(1);
+	});
+
+	it("HOSTED: each refund event schedules the shadow experiment with the source the port got, after it", async () => {
+		mode.current = "hosted";
+		vi.mocked(issueCreditNoteForRefund).mockImplementationOnce(async () => {
+			expect(scheduleShadowCreditNotes).not.toHaveBeenCalled();
+			return [];
+		});
+		await handleStripeEvent(eventOf("charge.refund.updated", REFUND), { holds: noHolds() });
+		expect(scheduleShadowCreditNotes).toHaveBeenLastCalledWith({ providerChargeId: "ch_1", providerRefundId: "re_1", raw: REFUND });
+		await handleStripeEvent(eventOf("charge.refunded", CHARGE), { holds: noHolds() });
+		expect(scheduleShadowCreditNotes).toHaveBeenLastCalledWith({ providerChargeId: "ch_1", raw: CHARGE });
+		expect(scheduleShadowCreditNotes).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not schedule the shadow experiment when the live credit-note path throws", async () => {
+		mode.current = "hosted";
+		vi.mocked(issueCreditNotesForCharge).mockRejectedValueOnce(new Error("store down"));
+		await expect(handleStripeEvent(eventOf("charge.refunded", CHARGE), { holds: noHolds() })).rejects.toThrow("store down");
+		expect(scheduleShadowCreditNotes).not.toHaveBeenCalled();
 	});
 });
