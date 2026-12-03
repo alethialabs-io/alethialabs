@@ -3,18 +3,38 @@
 
 // The HostedCore a shadow candidate runs against (design 2026-12-03 §3.4). The candidate is the
 // private hosted package, registered by lib/hosted.ts under ALETHIA_HOSTED_SHADOW=1. It computes the
-// фактура the built-in issuer has just issued, through a core that CANNOT WRITE:
+// document the built-in issuer has just issued — a фактура or a credit note — through a core that
+// CANNOT WRITE:
 //
-//   · documents.findIssued → null, so the candidate issues rather than finds;
 //   · documents.issue(build) → build(<the live number>), recorded; it returns the row that insert
 //     would have made, with the live row's id and creation time, and takes no number;
 //   · documents.attachPdf, storage.put, alertOperator → recorded, nothing written;
-//   · every other document-store method → refused (the experiment covers invoices only);
+//   · the sweep's store methods and every store write but those → refused;
 //   · storage.get, the EUR rate, the Stripe reads → the real ones, read-only;
-//   · stripe() → a client with only the read methods the issuer calls; any other method throws.
+//   · stripe() → a client with only the read methods the issuers call; any other method throws.
+//
+// The document store's READS answer the state the live issuer saw just BEFORE it issued (below):
+//
+//   a фактура experiment      · findIssued → null, so the candidate issues rather than finds;
+//                             · findCreditNote, creditedMinor → refused (the фактура path reads neither).
+//   a credit-note experiment  · findIssued(<the refunded Stripe invoice>) → the фактура the live credit
+//                               note corrects (`creditNote.original`), any other invoice → refused;
+//                             · findCreditNote(<the live credit note's refund>) → null, because it did
+//                               not exist yet; the refund of an EARLIER credit note against the same
+//                               фактура → that credit note (`creditNote.prior`); any other refund →
+//                               refused, because the experiment holds no answer for it;
+//                             · creditedMinor(<the original's id>) → the sum of `creditNote.prior`
+//                               alone, so a credit note issued since cannot change the candidate's
+//                               "already credited" check; any other фактура → refused;
+//                             · attachPdf → recorded, and answers false ("already attached"). The
+//                               credit-note issuer emails the customer only from the call that
+//                               attached the PDF (factura/credit-note.ts `deliver`), and that email is
+//                               a write HostedCore cannot see, so the candidate is never told it
+//                               attached. What it attached is compared all the same.
 //
 // NON-DETERMINISM IS PASSED IN, NEVER IGNORED (§3.4, exit criterion E0). Every input the issuer reads
-// that could differ between the live issuance and this one is taken from the LIVE ROW:
+// that could differ between the live issuance and this one is taken from the LIVE ROW (for a credit
+// note, the live credit-note row) or, for a credit note, from the live state before it was issued:
 //   · the number               → the live row's `number`;
 //   · the issue instant        → the live row's creation time (`issueInstant`);
 //   · VIES's answer            → the live row's `viesEvidence` (`viesAnswer`);
@@ -22,9 +42,15 @@
 //   · the EUR rate             → the live snapshot's `eurEquivalent` (the ECB publishes daily, and
 //                                its feed holds 90 days, so a later lookup can answer differently);
 //   · the NRA e-shop number    → the live snapshot's `eshop.eshopNumber` (configuration that may
-//                                have changed since).
+//                                have changed since);
+//   · the фактура corrected    → the live original row (`creditNote.original`), read once before the
+//                                experiment, never by the candidate;
+//   · the credit already given → the live credit notes against that фактура numbered BEFORE this one
+//                                (`creditNote.prior`): numbers are taken in issue order, so these are
+//                                exactly the ones the live issuer's `creditedMinor` summed.
 // What is NOT passed in, because it does not change once a payment is made: the Stripe invoice and
-// its payment (read again, read-only), the supplier's facts (code), and the PDF renderer (code). A
+// its payment, the refund (read again, read-only), the supplier's facts (code), and the PDF renderer
+// (code). A
 // live input the candidate asks for and the live document never needed (it asks VIES where the live
 // issuance did not) gets the real read or "unavailable", and the difference surfaces as a mismatch.
 //
@@ -57,12 +83,27 @@ export class ShadowRefused extends Error {
 	}
 }
 
+/** The live state a credit note was issued against, as it was just before it was issued. */
+export interface CreditNoteState {
+	/** The фактура the credit note corrects (its `originalFacturaId`). */
+	original: Factura;
+	/** The live credit notes against `original` numbered before this one, in number order. */
+	prior: Factura[];
+}
+
 /** The live document an experiment reproduces, and the instant it was issued. */
 export interface ShadowInputs {
-	/** The фактура the built-in issuer issued. */
+	/** The document the built-in issuer issued: a фактура, or a credit note when `creditNote` is set. */
 	live: Factura;
 	/** The instant the candidate's clock reads (`issueInstant(live)`). */
 	now: Date;
+	/** For a credit-note experiment, the state its issuer read; absent for a фактура. */
+	creditNote?: CreditNoteState;
+}
+
+/** The credit already given against the original, as a positive amount: `creditedMinor` before `live`. */
+export function priorCreditedMinor(state: CreditNoteState): number {
+	return state.prior.reduce((sum, row) => sum - row.snapshot.totalMinor, 0);
 }
 
 /** The real, read-only reads a recording core makes. */
@@ -178,7 +219,11 @@ export function candidateRow(insert: FacturaInsert, live: Pick<Factura, "id" | "
 	};
 }
 
-/** The Stripe reads the фактура issuer makes, by resource. Anything else is refused. */
+/**
+ * The Stripe reads the фактура and credit-note issuers make, by resource. Anything else is refused. The
+ * credit-note path reads `invoicePayments.list` (the invoice a refund's PaymentIntent paid) and, for a
+ * whole charge, `refunds.list`; both were already here for the фактура path and the refund mirror.
+ */
 const STRIPE_READS: Readonly<Record<string, readonly string[]>> = {
 	invoices: ["retrieve"],
 	invoicePayments: ["list"],
@@ -234,13 +279,16 @@ export function recordingCore(rec: ShadowRecorder): ConsoleHostedCore {
 	const open = (what: string): void => {
 		if (rec.closed) refuse(`${what} after the experiment ended`);
 	};
+	const state = rec.inputs.creditNote;
 	return {
 		version: HOSTED_CORE_VERSION,
 		supportedVersions: SUPPORTED_HOSTED_CORE_VERSIONS,
 		documents: {
-			async findIssued() {
+			async findIssued(stripeInvoiceId) {
 				open("documents.findIssued");
-				return null;
+				if (!state) return null;
+				if (stripeInvoiceId === state.original.stripeInvoiceId) return state.original;
+				return refuse("documents.findIssued for an invoice other than the one the credit note corrects");
 			},
 			async issue(build) {
 				open("documents.issue");
@@ -251,10 +299,24 @@ export function recordingCore(rec: ShadowRecorder): ConsoleHostedCore {
 			async attachPdf(id, pdfKey, pdfSha256) {
 				open("documents.attachPdf");
 				recording.attaches.push({ id, pdfKey, pdfSha256 });
-				return true;
+				// A credit note's after-attach step emails the customer (see the header): never let it run.
+				return !state;
 			},
-			findCreditNote: async () => refuse("documents.findCreditNote (credit notes are not shadowed)"),
-			creditedMinor: async () => refuse("documents.creditedMinor (credit notes are not shadowed)"),
+			async findCreditNote(stripeRefundId) {
+				open("documents.findCreditNote");
+				if (!state) return refuse("documents.findCreditNote (a фактура experiment issues no credit note)");
+				if (stripeRefundId === live.stripeRefundId) return null;
+				const earlier = state.prior.find((row) => row.stripeRefundId === stripeRefundId);
+				return earlier ?? refuse("documents.findCreditNote for a refund outside the experiment");
+			},
+			async creditedMinor(originalFacturaId) {
+				open("documents.creditedMinor");
+				if (!state) return refuse("documents.creditedMinor (a фактура experiment issues no credit note)");
+				if (originalFacturaId !== state.original.id) {
+					return refuse("documents.creditedMinor for a фактура other than the one the credit note corrects");
+				}
+				return priorCreditedMinor(state);
+			},
 			pendingInvoices: async () => refuse("documents.pendingInvoices (the sweep is not shadowed)"),
 			markIssued: async () => refuse("documents.markIssued"),
 			claimAlert: async () => refuse("documents.claimAlert"),

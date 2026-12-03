@@ -2,8 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // One shadow experiment (design 2026-12-03 §3.4): the hosted package, registered as the shadow
-// candidate, computes the фактура the built-in issuer (the control) has issued, through a recording
+// candidate, computes the document the built-in issuer (the control) has issued, through a recording
 // core that cannot write (recording-core.ts), and the result is compared with what was issued.
+//
+// TWO KINDS, ONE COMPARISON. A фактура experiment calls the candidate's `issueForPaidInvoice` with the
+// paid-invoice source. A credit-note experiment calls its `issueForRefund` with ONE refund (its id and
+// the Stripe refund object), so it issues exactly the one credit note being compared; a whole-charge
+// event is split into its refunds first (`runCreditNoteShadowExperiments`). Before a credit-note
+// experiment runs, the фактура it corrects and the credit notes issued against that фактура before it
+// are read from the database once, and handed to the recording core as the state the live issuer saw
+// (recording-core.ts, CreditNoteState). Both kinds then go through the same comparison below.
 //
 // COMPARED, with no ignore list (exit criterion E0):
 //   · the ROW: every column of the row the candidate's insert would have made (with its PDF attach
@@ -12,7 +20,8 @@
 //     columns, the VIES evidence, the PDF key and the PDF's SHA-256 as recorded at attach.
 //   · the PDF: the SHA-256 of the bytes the candidate stored against the SHA-256 of the STORED
 //     ORIGINAL (read from object storage, not re-rendered) and the one recorded on the live row.
-//   · the candidate's own outcome: it must issue.
+//   · the candidate's own outcome: it must issue (a фактура: an `ok` outcome; a credit note: no throw,
+//     and the one insert above).
 // Any refused call (a write, a Stripe write, a store method outside the invoice path) is an error.
 //
 // EVIDENCE: one JSON record per experiment, under `shadow/<yyyy-mm-dd>/<number>-<mode>-<iso>-<rand>.json`
@@ -25,11 +34,12 @@
 // mismatch, an error or a timeout pages the operator through the control side's real alertOperator.
 
 import { randomBytes } from "node:crypto";
-import type { InvoiceDocumentPort, IssueOutcome, PaidInvoiceSource } from "@alethia/billing-api";
+import type { InvoiceDocumentPort, PaidInvoiceSource, RefundSource } from "@alethia/billing-api";
 import type { ShadowCandidateInfo } from "@/lib/billing/invoice-documents";
 import type { OperatorAlert } from "@/lib/billing/operator-alert";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import {
+	type CreditNoteState,
 	candidateRow,
 	emptyRecording,
 	issueInstant,
@@ -46,6 +56,9 @@ export type ShadowMode = "live" | "replay" | "self-test";
 /** How the experiment ended. */
 export type ShadowOutcome = "match" | "mismatch" | "error" | "timeout";
 
+/** Which kind of document an experiment reproduces: the factura table's `kind`. */
+export type ShadowDocumentKind = "invoice" | "credit_note";
+
 /** One differing field: its path, and the SHA-256 of each side's canonical JSON (null when absent). */
 export interface ShadowFieldDiff {
 	field: string;
@@ -55,20 +68,31 @@ export interface ShadowFieldDiff {
 
 /** The record an experiment leaves in object storage. */
 export interface ShadowEvidence {
-	/** The record format. */
-	schema: 1;
+	/** The record format: 2 added `kind`, `providerRefundId` and `creditNoteInputs`. */
+	schema: 2;
 	mode: ShadowMode;
+	kind: ShadowDocumentKind;
 	outcome: ShadowOutcome;
 	/** The live document's number, or null when it could not be read. */
 	number: string | null;
-	/** The provider invoice the document is for (a Stripe id, no personal data). */
-	providerInvoiceId: string;
+	/** The provider invoice the document is for (a Stripe id, no personal data); null when not yet known. */
+	providerInvoiceId: string | null;
+	/** For a credit note, the provider refund it documents (a Stripe id); null for a фактура. */
+	providerRefundId: string | null;
+	/**
+	 * For a credit note, the passed-in state by document NUMBER: the фактура it corrects and the credit
+	 * notes against it issued before it. Their content is in `inputSha256`. Null for a фактура.
+	 */
+	creditNoteInputs: { original: string; prior: string[] } | null;
 	startedAt: string;
 	durationMs: number;
 	/** The console commit that ran the control (`ALETHIA_SOURCE_COMMIT`), when known. */
 	consoleCommit: string | null;
 	candidate: ShadowCandidateInfo;
-	/** SHA-256 of the canonical JSON of the paid-invoice source both sides were given. */
+	/**
+	 * SHA-256 of the canonical JSON of every input the candidate was given: the provider source (paid
+	 * invoice, or refund) and, for a credit note, the original and prior rows.
+	 */
 	inputSha256: string;
 	/** The candidate's own outcome: issued, or the reason it gave (never its detail text). */
 	candidateOutcome: { ok: boolean; reason: string | null } | null;
@@ -108,6 +132,12 @@ export interface ShadowExperimentDeps {
 	candidate: { port: InvoiceDocumentPort; info: ShadowCandidateInfo };
 	/** The live фактура for a provider invoice (dbFacturaStore.findIssued). */
 	findLive(providerInvoiceId: string): Promise<Factura | null>;
+	/** The live credit note for a provider refund (dbCreditNoteStore.findCreditNote). */
+	findLiveCreditNote(providerRefundId: string): Promise<Factura | null>;
+	/** The state a live credit note was issued against: its original and the credit notes before it. */
+	creditNoteState(live: Factura): Promise<CreditNoteState>;
+	/** A charge's refunds, read-only (`refunds.list`): splits a whole-charge refund event into refunds. */
+	refundsOfCharge(providerChargeId: string): Promise<unknown[]>;
 	/** The real, read-only reads the recording core makes. */
 	reads: ShadowReads;
 	/** Writes one evidence record. */
@@ -185,10 +215,15 @@ function errorText(err: unknown): string {
 	return text.slice(0, 500);
 }
 
+/** What names an experiment's document before its number is known: the refund, else the invoice. */
+function subjectOf(e: Pick<ShadowEvidence, "number" | "providerInvoiceId" | "providerRefundId">): string {
+	return e.number ?? e.providerRefundId ?? e.providerInvoiceId ?? "(unknown)";
+}
+
 /** The evidence key: day, number, mode, start instant and a random suffix, so no key is ever reused. */
-function evidenceKey(e: Pick<ShadowEvidence, "startedAt" | "number" | "providerInvoiceId" | "mode">): string {
+function evidenceKey(e: Pick<ShadowEvidence, "startedAt" | "number" | "providerInvoiceId" | "providerRefundId" | "mode">): string {
 	const day = e.startedAt.slice(0, 10);
-	const name = e.number ?? e.providerInvoiceId;
+	const name = subjectOf(e);
 	return `shadow/${day}/${name}-${e.mode}-${e.startedAt}-${randomBytes(4).toString("hex")}.json`;
 }
 
@@ -204,7 +239,7 @@ interface Comparison {
 async function compare(
 	live: Factura,
 	rec: ShadowRecorder,
-	result: IssueOutcome,
+	result: { ok: boolean; reason: string | null },
 	reads: ShadowReads,
 	tamper: ShadowTamper,
 ): Promise<Comparison> {
@@ -239,28 +274,149 @@ async function compare(
 	return { outcome: fieldDiff.length === 0 && pdfMatches ? "match" : "mismatch", fieldDiff, pdf, error: null };
 }
 
+/** What one experiment reproduces: how to find the live document, and how to ask the candidate for it. */
+interface Subject {
+	kind: ShadowDocumentKind;
+	providerInvoiceId: string | null;
+	providerRefundId: string | null;
+	/** The provider source the candidate is given. */
+	source: PaidInvoiceSource | RefundSource;
+	/** The live document and, for a credit note, the state it was issued against. Throws when there is none. */
+	load(): Promise<{ live: Factura; creditNote?: CreditNoteState }>;
+	/** Asks the candidate for the document; resolves to its own outcome. */
+	call(port: InvoiceDocumentPort): Promise<{ ok: boolean; reason: string | null }>;
+}
+
 /**
  * Runs one experiment for a paid invoice whose фактура the control has issued, stores its evidence and
  * pages on anything but a match. Never throws; resolves to the record (also when it could not be stored).
  */
-export async function runShadowExperiment(
+export function runShadowExperiment(
 	src: PaidInvoiceSource,
 	mode: ShadowMode,
 	deps: ShadowExperimentDeps,
 	tamper: ShadowTamper = {},
 ): Promise<ShadowEvidence> {
+	return runExperiment(
+		{
+			kind: "invoice",
+			providerInvoiceId: src.providerInvoiceId,
+			providerRefundId: null,
+			source: src,
+			async load() {
+				const live = await deps.findLive(src.providerInvoiceId);
+				if (!live) throw new Error("no issued фактура for the provider invoice, so there is nothing to compare with");
+				return { live };
+			},
+			async call(port) {
+				const result = await port.issueForPaidInvoice(src);
+				return { ok: result.ok, reason: result.ok ? null : result.reason };
+			},
+		},
+		mode,
+		deps,
+		tamper,
+	);
+}
+
+/**
+ * Runs one experiment for ONE refund whose credit note the control has issued (`src.providerRefundId`
+ * set, `src.raw` the Stripe refund), stores its evidence and pages on anything but a match. Never
+ * throws; a source that names no single refund is an `error` record.
+ */
+export function runCreditNoteShadowExperiment(
+	src: RefundSource,
+	mode: ShadowMode,
+	deps: ShadowExperimentDeps,
+	tamper: ShadowTamper = {},
+): Promise<ShadowEvidence> {
+	const refundId = src.providerRefundId ?? null;
+	return runExperiment(
+		{
+			kind: "credit_note",
+			providerInvoiceId: null,
+			providerRefundId: refundId,
+			source: src,
+			async load() {
+				if (!refundId) throw new Error("a credit-note experiment needs one refund, and the source names none");
+				const live = await deps.findLiveCreditNote(refundId);
+				if (!live) throw new Error("no issued credit note for the provider refund, so there is nothing to compare with");
+				return { live, creditNote: await deps.creditNoteState(live) };
+			},
+			async call(port) {
+				// The port's refund operation resolves to nothing: what it issued is what it recorded.
+				await port.issueForRefund(src);
+				return { ok: true, reason: null };
+			},
+		},
+		mode,
+		deps,
+		tamper,
+	);
+}
+
+/** Whether `raw` is a Stripe refund with an id (Stripe sets `object` on every object). */
+function isRefundObject(raw: unknown): raw is { object: "refund"; id: string; charge?: unknown } {
+	return (
+		typeof raw === "object" &&
+		raw !== null &&
+		Reflect.get(raw, "object") === "refund" &&
+		typeof Reflect.get(raw, "id") === "string"
+	);
+}
+
+/**
+ * The credit-note experiments for one refund event, as the live hook and replay give it: the one refund
+ * of `charge.refund.updated`, or every refund of the charge for `charge.refunded` (read-only,
+ * `deps.refundsOfCharge`). A refund the control issued no credit note for (not succeeded, or one it
+ * refused and paged about) is skipped: there is nothing to compare. Never throws.
+ */
+export async function runCreditNoteShadowExperiments(
+	src: RefundSource,
+	mode: ShadowMode,
+	deps: ShadowExperimentDeps,
+): Promise<ShadowEvidence[]> {
+	let refunds: RefundSource[];
+	try {
+		const raws = src.providerRefundId !== undefined ? [src.raw] : await deps.refundsOfCharge(src.providerChargeId);
+		refunds = raws.filter(isRefundObject).map((raw) => ({ providerChargeId: src.providerChargeId, providerRefundId: raw.id, raw }));
+	} catch (err) {
+		deps.reads.log.error("[hosted-shadow] the refunds of a charge could not be read", { err, charge: src.providerChargeId });
+		return [];
+	}
+	const out: ShadowEvidence[] = [];
+	for (const refund of refunds) {
+		const id = refund.providerRefundId ?? "";
+		const live = await deps.findLiveCreditNote(id).catch(() => undefined);
+		if (live === null) continue;
+		// A failed lookup is not "nothing issued": the experiment re-reads it and records the error.
+		out.push(await runCreditNoteShadowExperiment(refund, mode, deps));
+	}
+	return out;
+}
+
+/** Runs one experiment of either kind. Never throws; resolves to the record (also when it could not be stored). */
+async function runExperiment(
+	subject: Subject,
+	mode: ShadowMode,
+	deps: ShadowExperimentDeps,
+	tamper: ShadowTamper,
+): Promise<ShadowEvidence> {
 	const started = deps.clock();
 	const evidence: ShadowEvidence = {
-		schema: 1,
+		schema: 2,
 		mode,
+		kind: subject.kind,
 		outcome: "error",
 		number: null,
-		providerInvoiceId: src.providerInvoiceId,
+		providerInvoiceId: subject.providerInvoiceId,
+		providerRefundId: subject.providerRefundId,
+		creditNoteInputs: null,
 		startedAt: started.toISOString(),
 		durationMs: 0,
 		consoleCommit: process.env.ALETHIA_SOURCE_COMMIT?.trim() || null,
 		candidate: deps.candidate.info,
-		inputSha256: sha256Hex(canonicalJson(src)),
+		inputSha256: sha256Hex(canonicalJson(subject.source)),
 		candidateOutcome: null,
 		fieldDiff: [],
 		pdf: { candidateSha256: null, storedSha256: null, recordedSha256: null },
@@ -272,18 +428,22 @@ export async function runShadowExperiment(
 	};
 	let rec: ShadowRecorder | null = null;
 	try {
-		const live = await deps.findLive(src.providerInvoiceId);
-		if (!live) throw new Error("no issued фактура for the provider invoice, so there is nothing to compare with");
+		const { live, creditNote } = await subject.load();
 		evidence.number = live.number;
+		evidence.providerInvoiceId = live.stripeInvoiceId;
+		if (creditNote) {
+			evidence.creditNoteInputs = { original: creditNote.original.number, prior: creditNote.prior.map((r) => r.number) };
+			evidence.inputSha256 = sha256Hex(canonicalJson({ source: subject.source, creditNote }));
+		}
 		const recorder: ShadowRecorder = {
-			inputs: { live, now: issueInstant(live) },
+			inputs: creditNote ? { live, now: issueInstant(live), creditNote } : { live, now: issueInstant(live) },
 			reads: deps.reads,
 			recording: emptyRecording(),
 			closed: false,
 		};
 		rec = recorder;
 		const timeout = timeoutAfter(deps.timeoutMs);
-		const run = runWithShadowCore(recordingCore(recorder), () => deps.candidate.port.issueForPaidInvoice(src));
+		const run = runWithShadowCore(recordingCore(recorder), () => subject.call(deps.candidate.port));
 		const result = await Promise.race([run, timeout.promise]).finally(() => {
 			timeout.cancel();
 			recorder.closed = true;
@@ -294,7 +454,7 @@ export async function runShadowExperiment(
 			evidence.outcome = "timeout";
 			evidence.error = `the candidate did not finish within ${deps.timeoutMs} ms`;
 		} else {
-			evidence.candidateOutcome = { ok: result.ok, reason: result.ok ? null : result.reason };
+			evidence.candidateOutcome = result;
 			const compared = await compare(live, recorder, result, deps.reads, tamper);
 			evidence.outcome = compared.outcome;
 			evidence.fieldDiff = compared.fieldDiff;
@@ -317,15 +477,19 @@ export async function runShadowExperiment(
 async function finish(evidence: ShadowEvidence, deps: ShadowExperimentDeps): Promise<ShadowEvidence> {
 	const key = evidenceKey(evidence);
 	const fields = evidence.fieldDiff.map((d) => d.field);
+	const word = evidence.kind === "credit_note" ? "credit note" : "фактура";
+	const provider =
+		`Stripe invoice ${evidence.providerInvoiceId ?? "(unknown)"}` +
+		(evidence.providerRefundId ? `, refund ${evidence.providerRefundId}` : "");
 	if (evidence.outcome !== "match") {
 		evidence.alerted = true;
 		evidence.alertQueued = await deps
 			.alert({
-				title: "Hosted shadow: the candidate фактура differs from the issued one",
-				subject: { type: "stripe_customer", id: `hosted-shadow:${evidence.number ?? evidence.providerInvoiceId}` },
+				title: `Hosted shadow: the candidate ${word} differs from the issued one`,
+				subject: { type: "stripe_customer", id: `hosted-shadow:${subjectOf(evidence)}` },
 				summary:
-					`Shadow ${evidence.mode} experiment for фактура ${evidence.number ?? "(unknown)"} (Stripe invoice ` +
-					`${evidence.providerInvoiceId}) ended "${evidence.outcome}". ` +
+					`Shadow ${evidence.mode} experiment for ${word} ${evidence.number ?? "(unknown)"} (${provider}) ` +
+					`ended "${evidence.outcome}". ` +
 					(fields.length ? `Differing fields: ${fields.join(", ")}. ` : "") +
 					(evidence.pdf.candidateSha256 !== evidence.pdf.storedSha256 ? "The PDF differs from the stored original. " : "") +
 					`Evidence: ${key}. The live document is unaffected; the hosted package must not be put in effect until this is explained.`,
@@ -338,8 +502,8 @@ async function finish(evidence: ShadowEvidence, deps: ShadowExperimentDeps): Pro
 		await deps
 			.alert({
 				title: "Hosted shadow: an experiment's evidence could not be stored",
-				subject: { type: "stripe_customer", id: `hosted-shadow-evidence:${evidence.number ?? evidence.providerInvoiceId}` },
-				summary: `The ${evidence.mode} experiment for ${evidence.number ?? evidence.providerInvoiceId} ended "${evidence.outcome}", and its record (${key}) could not be written: ${errorText(err)}.`,
+				subject: { type: "stripe_customer", id: `hosted-shadow-evidence:${subjectOf(evidence)}` },
+				summary: `The ${evidence.mode} experiment for ${word} ${subjectOf(evidence)} ended "${evidence.outcome}", and its record (${key}) could not be written: ${errorText(err)}.`,
 			})
 			.catch(() => false);
 	}
