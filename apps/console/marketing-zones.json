@@ -38,6 +38,8 @@
             "/acceptable-use",
             "/legal",
             "/legal/:path*",
+            "/releases",
+            "/releases/:path*",
             "/mkt-assets/:path*",
             "/robots.txt",
             "/sitemap.xml"
