@@ -65,7 +65,7 @@ for a direct-TLS box (Caddy gets Let's Encrypt for `ALETHIA_DOMAIN` on open 80/4
 
 ## Auth model — least-privilege, no static keys, no GitHub secrets
 All CI→cloud auth is **GitHub OIDC** (per-workflow deployer roles in
-[`infra/aws-oidc`](../../infra/aws-oidc/)); there are **no** static AWS keys and **no
+`infra/aws-oidc`, in the private `alethialabs-io/ops` repo since #7970); there are **no** static AWS keys and **no
 GitHub Actions secrets** (only non-secret *variables* = role ARNs + `PUBLIC_APP_URL`).
 Every real secret lives in **one AWS Secrets Manager secret `alethia/prod/env`**; CI
 reads it via OIDC and the box never holds AWS creds. TF state is AWS-native S3 (the

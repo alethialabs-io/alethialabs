@@ -1,8 +1,8 @@
 # AWS S3 state backend. Copy to backend.hcl (gitignored).
 #   tofu init -backend-config=backend.hcl
 #
-# Auth comes from the AWS credential chain — admin locally, or the assumed
-# alethia-ses-deployer OIDC role in CI. No static state keys.
+# Auth comes from the AWS credential chain of whoever applies the stack. No static state keys.
+# The bucket is the hosted instance's; a self-hoster creates their own (README §0) and names it here.
 
 bucket       = "alethia-tofu-state-270587882865"
 key          = "ses/terraform.tfstate"

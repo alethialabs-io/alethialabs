@@ -29,7 +29,7 @@ default of `NEXT_PUBLIC_CONNECTOR_ASSETS_ORIGIN`
 - `bootstrap/` — owns all IAM (admin applies **once**): the GitHub-OIDC deploy role
   `alethia-connector-assets-deployer` and its least-privilege policy. Adopts the
   account's existing OIDC provider and state bucket (both created by
-  `infra/email-ses/bootstrap`).
+  `infra/email-ses/bootstrap`, in the private `alethialabs-io/ops` repo).
 - root (`main.tf`, …) — the bucket + public-read policy + the uploaded objects.
   Applied by CI (`.github/workflows/infra-connector-assets.yml`) as the deploy role.
 

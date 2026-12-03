@@ -110,8 +110,8 @@ const SOURCE_EXT = /\.(ts|tsx|mjs|go|sql)$/;
 const PROSE_TREES = [/^apps\/docs\//, /^docs\//, /^demos\//, /^\.claude\//, /^apps\/marketing\//];
 
 // The same carve-out by file SHAPE rather than by tree, because layer 2 reaches everywhere and the trees
-// above cannot enumerate that. `infra/aws-oidc/README.md`, `infra/aws-oidc/backend.hcl.example` and
-// `infra/aws-oidc/.gitignore` are all named for the surface (`oidc`) and are all prose or illustrative
+// above cannot enumerate that. `infra/connector-assets/README.md` and `infra/connector-assets/backend.hcl.example`
+// are both named for the surface (`connector`) and are both prose or illustrative
 // examples — an operator pasting a sample `AKIA…` into that README would fire invariant D and wedge a
 // REQUIRED check on a docs-only change, which is the exact false positive this gate is built to avoid.
 // The real coverage under those trees is `.tf` / `.yml` / `.hcl` / `.sh`, and none of it is touched here.
@@ -440,9 +440,10 @@ const STRUCTURAL_GUARDED_PATHS = [
 	"apps/runner/internal/agent/aws_credentials.go",
 	// infra — the real `.tf` / `.yml` coverage layer 2 reaches, pinned so the prose/example carve-out
 	// below can never be widened into dropping it.
-	"infra/aws-oidc/main.tf",
+	// (infra/aws-oidc and its workflow stood here until they moved to alethialabs-io/ops, #7970.)
+	"infra/aws-e2e/oidc.tf",
 	"infra/connector/aws/secrets-xacct/main.tf",
-	".github/workflows/infra-aws-oidc.yml",
+	".github/workflows/infra-connector-assets.yml",
 ];
 
 /** Paths in scope ONLY because of what they currently CONTAIN (layer 3). Reported, never asserted — see
@@ -473,12 +474,13 @@ const OUT_OF_SCOPE_PATHS = [
 	"apps/docs/content/docs/guides/design-project/keyless-database-auth.mdx",
 	// (A marketing-prose fixture stood here until the marketing site left this repository, #7969;
 	// the two docs pages above are the prose-about-the-surface fixtures now.)
-	// Prose carve-out, by file SHAPE: named for the surface (`oidc`, `connector`), outside every prose
-	// tree, and prose or an illustrative example all the same. An example key pasted into one of these
-	// must not wedge a required check on a docs-only change.
-	"infra/aws-oidc/README.md",
-	"infra/aws-oidc/backend.hcl.example",
-	"infra/aws-oidc/.gitignore",
+	// Prose carve-out, by file SHAPE: named for the surface (`connector`), outside every prose tree,
+	// and prose or an illustrative example all the same. An example key pasted into one of these must
+	// not wedge a required check on a docs-only change. (infra/aws-oidc's three stood here until that
+	// stack moved to alethialabs-io/ops, #7970. Its `.gitignore` was the only surface-named dot-file in
+	// the tree, so PROSE_BASENAMES has no real-file fixture here now.)
+	"infra/connector-assets/README.md",
+	"infra/connector-assets/backend.hcl.example",
 	"infra/connector-assets/bootstrap/terraform.tfvars.example",
 	// Moved with the two sibling connector directories (#2879). Still named for the surface
 	// (`connector`) and still prose, which is the pair this entry exists to keep testable.

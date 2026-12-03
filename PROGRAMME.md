@@ -92,7 +92,8 @@ overtaken is more useful than a gap.
   iteration otherwise serialises on a maintainer promotion — and promoting to `main` to iterate on a
   _test_ also ships the _product_ (release-please, the console and fleet deploys, the CLI release all
   trigger there). So: a GitHub Environment restricted to `dev`, trusted additionally by the e2e
-  roles. `infra/aws-oidc` and `infra/azure-e2e` already support an `environment:` subject;
+  roles. The platform account's aws-oidc stack (in the private alethialabs-io/ops repo since #7970)
+  and `infra/azure-e2e` already support an `environment:` subject;
   `infra/alibaba-e2e`'s trust was verified live on 2026-08-27 and is ALREADY a list, admitting
   both `ref:refs/heads/main` and `environment:e2e-dev`; `infra/gcp-e2e` still needs its scalar
   subject widened.

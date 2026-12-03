@@ -14,7 +14,7 @@ variable "bucket_name" {
 }
 
 variable "state_bucket_name" {
-  description = "Existing S3 bucket holding OpenTofu state for this account's stacks (created by infra/email-ses/bootstrap)."
+  description = "Existing S3 bucket holding OpenTofu state for this account's stacks (created by alethialabs-io/ops infra/email-ses/bootstrap)."
   type        = string
   default     = "alethia-tofu-state-270587882865"
 }

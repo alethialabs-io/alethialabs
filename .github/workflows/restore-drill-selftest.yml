@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The restore drill scripts' hermetic self-tests, on every pull request that touches them (#7970).
+#
+# The weekly drill itself (restore-drill.yml) runs from the private alethialabs-io/ops repo. But the
+# instance it launches clones THIS repo and runs scripts/ops/restore-drill.sh and
+# restore-drill-ec2.sh from it, with deploy/prod/backup/lib.sh, so a change to them here goes
+# straight into the next drill. Until #7970 restore-drill.yml's own pull_request trigger ran these
+# self-tests; this file is that job, kept when the workflow moved out.
+#
+# It launches nothing: no secrets, no id-token, no schedule, contents: read. Each script's
+# --self-test is hermetic (restore-drill.sh's runs against a fake docker; see each header).
+
+name: Restore drill scripts (self-tests)
+
+on:
+  pull_request:
+    paths:
+      - "scripts/ops/restore-drill*.sh"
+      - "deploy/prod/backup/lib.sh"
+      - ".github/workflows/restore-drill-selftest.yml"
+
+concurrency:
+  group: restore-drill-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: Restore drill scripts (hermetic self-tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck -x scripts/ops/restore-drill.sh scripts/ops/restore-drill-ec2.sh scripts/ops/restore-drill-launch.sh
+
+      - name: restore-drill.sh --self-test
+        run: bash scripts/ops/restore-drill.sh --self-test
+
+      - name: restore-drill-ec2.sh --self-test
+        run: bash scripts/ops/restore-drill-ec2.sh --self-test
+
+      - name: restore-drill-launch.sh --self-test
+        run: bash scripts/ops/restore-drill-launch.sh --self-test

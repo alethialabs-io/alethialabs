@@ -2,8 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# The weekly restore drill's WORKFLOW side (BKP-L3, #7245): what .github/workflows/restore-drill.yml
-# runs, one subcommand per step. The instance side is scripts/ops/restore-drill-ec2.sh.
+# The weekly restore drill's WORKFLOW side (BKP-L3, #7245): what restore-drill.yml runs, one
+# subcommand per step. The instance side is scripts/ops/restore-drill-ec2.sh.
+#
+# Since #7970 the workflow, and the copy of this script it runs, live in the private
+# alethialabs-io/ops repo; make changes there. This copy is no longer run by any workflow here. The
+# instance side (restore-drill-ec2.sh, restore-drill.sh) still runs from THIS repo's checkout.
 #
 #   restore-drill-launch.sh preflight
 #   restore-drill-launch.sh launch

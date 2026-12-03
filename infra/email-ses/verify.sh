@@ -10,11 +10,10 @@
 # turns into suppression rows. (The SES simulator never touches SES's own
 # suppression list, so this SNS capture is the meaningful assertion.)
 #
-# Run as the deploy role (infra/email-ses/bootstrap) — assume it locally, or in a
-# CI job via OIDC; its policy grants the SES send + SNS subscribe + SQS perms this
-# needs. (An admin identity works too.)
+# Run with credentials that may send through SES, subscribe to the events topic and
+# create and delete a throwaway SQS queue — the identity that applied the stack does.
 #
-#   export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # assumed deploy role
+#   export AWS_PROFILE=...   # or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
 #   ./verify.sh            # from infra/email-ses (reads `tofu output`), or
 #   SES_EVENTS_TOPIC_ARN=arn:aws:sns:eu-central-1:270587882865:alethia-ses-events ./verify.sh
 set -euo pipefail
