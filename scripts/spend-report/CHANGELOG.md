@@ -1,5 +1,13 @@
 # @repo/spend-report
 
+## 0.0.7
+
+### Patch Changes
+
+- b4f4d05: The weekly spend report sends again: the package tsconfig's `include` now covers `@repo/email`, so its layout compiles with the automatic JSX runtime instead of failing with "React is not defined" (#8468).
+- Updated dependencies [507edab]
+  - @repo/email@0.2.0
+
 ## 0.0.6
 
 ### Patch Changes
