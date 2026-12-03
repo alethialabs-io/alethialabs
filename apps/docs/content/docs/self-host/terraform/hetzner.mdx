@@ -8,9 +8,8 @@ through a Cloudflare Tunnel, and the firewall allows only SSH. Read
 [OpenTofu per cloud](/self-host/terraform) first.
 
 <Callout type="warn">
-  This stack is also the one the hosted service runs on. It imports the hosted service's own DNS
-  record (`dns-imports.tf`) and carries its email routing, switched off. Remove `dns-imports.tf`
-  before you apply it to your zone, or the plan fails.
+  This stack is also the one the hosted service runs on. `mail.tf` declares the hosted service's
+  own mail records. Remove `mail.tf` before you apply the stack to your zone.
 </Callout>
 
 ## What it creates
