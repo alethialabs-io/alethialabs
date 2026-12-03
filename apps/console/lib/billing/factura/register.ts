@@ -28,7 +28,7 @@ import {
 	type SweepResult,
 } from "@alethia/billing-api";
 import type Stripe from "stripe";
-import { communityInvoiceDocuments, registerInvoiceDocuments } from "@/lib/billing/invoice-documents";
+import { communityInvoiceDocuments, registerBuiltInInvoiceDocuments } from "@/lib/billing/invoice-documents";
 import { getStripe } from "@/lib/billing/stripe";
 import type { FacturaSource } from "./checks";
 import { issueCreditNoteForRefund, issueCreditNotesForCharge } from "./credit-note";
@@ -149,4 +149,5 @@ export const hostedInvoiceDocuments: InvoiceDocumentPort = {
 	sweep: (now) => forThisInstance().sweep(now),
 };
 
-registerInvoiceDocuments(hostedInvoiceDocuments);
+// The BUILT-IN slot: a private package installed by lib/hosted.ts outranks this whatever the load order.
+registerBuiltInInvoiceDocuments(hostedInvoiceDocuments);
