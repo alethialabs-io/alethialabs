@@ -5,7 +5,8 @@
 #
 # Moved from Cloudflare Email Routing to Google Workspace on 2026-11-22, by hand in the two
 # dashboards. This file is the IaC catching up: the four apex records Workspace needs are declared
-# here and ADOPTED (mail-imports.tf), not created. The apex addresses the product prints
+# here and were ADOPTED by import, not created (the import blocks ran in the main apply of
+# 2026-12-03, run 47118922531, and were then deleted). The apex addresses the product prints
 # (support@, sales@, legal@, privacy@, security@, feedback@, dmarc@) are aliases of one Workspace
 # user; Google rejects unknown local-parts (no catch-all). None of that alias set lives in DNS, so
 # none of it is declared here — it is Workspace admin configuration.
@@ -24,10 +25,15 @@
 # any other MX, and a routing re-sync put those records back after they had been removed by hand.
 # Nothing in this stack declares cloudflare_email_routing_settings (whose create is the API call that
 # ENABLES routing), a routing rule, a catch-all or a destination address. WHAT ENFORCES THAT is only
-# this absence and review: `tofu validate` accepts a cloudflare_email_routing_settings declared next
-# to the `removed` blocks below (checked with 1.12.3). Do not add one for this zone — inbound to the
-# console uses a subdomain (MAIL-S1 #7246, README), and its design must first prove it leaves the
-# apex MX alone.
+# this absence and review: `tofu validate` accepts a cloudflare_email_routing_settings declared here.
+# Do not add one for this zone — inbound to the console uses a subdomain (MAIL-S1 #7246, README),
+# and its design must first prove it leaves the apex MX alone.
+#
+# DISABLED IS NOT EMPTY. Read on 2026-12-03 (#4374): the zone's routing reports enabled=false,
+# status "unconfigured", but the account still holds the old rule objects — one rule per address,
+# an enabled drop catch-all and the destination addresses. They are inert only because routing is
+# off. Re-enabling routing for the zone, for any reason, re-arms them; delete them in the dashboard
+# first. None of them is in this stack's state, and none is declared.
 
 # THE APEX NAME IS THE ZONE NAME, NOT "@". These records are imported, and the provider's importer
 # (cloudflare v4.52, resourceCloudflareRecordImport) stores `name` as the API's FQDN with
@@ -87,7 +93,7 @@ resource "cloudflare_record" "mail_google_site_verification" {
 # SES sends with the envelope sender on bounce.alethialabs.io, so SPF aligns with the apex as well as
 # DKIM. SES checks that this MX resolves. If it does not, the identity falls back to amazonses.com
 # (behavior_on_mx_failure = USE_DEFAULT_VALUE): mail still goes out, but SPF stops aligning. These two
-# records were published by hand on 2026-11-30 (#8189) and are ADOPTED (mail-imports.tf), not
+# records were published by hand on 2026-11-30 (#8189) and were ADOPTED by import, not
 # created. Each carries the Cloudflare record comment it was published with, declared verbatim so
 # the first apply does not clear it.
 #
@@ -115,44 +121,4 @@ resource "cloudflare_record" "mail_from_ses_spf" {
   content = "\"v=spf1 include:amazonses.com ~all\""
   ttl     = 3600
   comment = "SES custom MAIL FROM (#8189), added by agent 2026-11-30"
-}
-
-# ── Retired: Cloudflare Email Routing (email-routing.tf, #3291/#4374) ──────────────────────────────
-#
-# Those declarations were gated behind manage_email_routing, which the apply workflow could only
-# switch on from a MANAGE_EMAIL_ROUTING key in alethia/prod/env — absent when checked on 2026-11-22 —
-# so none of the 11 objects is expected to be in state, and each block below is expected to be a
-# no-op. They cover the case the repository cannot rule out: a LOCAL apply that adopted them.
-# `destroy = false` makes OpenTofu FORGET such an object instead of destroying it, so no apply makes
-# a Cloudflare call for it. (Routing is already disabled, so a destroy would have nothing left to
-# switch off; forgetting is still the choice that cannot surprise anyone.)
-#
-# Keep these until the stack has been applied once after this change; after that they are inert.
-
-removed {
-  from = cloudflare_email_routing_settings.zone
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = cloudflare_email_routing_address.dest
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = cloudflare_email_routing_rule.inbound
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = cloudflare_email_routing_catch_all.drop
-  lifecycle {
-    destroy = false
-  }
 }
