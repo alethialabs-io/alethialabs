@@ -259,6 +259,13 @@ export const NOT_A_MEASUREMENT = {
 			"the promotion rules, and the commit it promotes is read from origin/dev, not from the checkout.",
 		issue: "#7196",
 	},
+	"actions-cache-prune.yml": {
+		why:
+			"Housekeeping, not a measurement: it deletes Actions cache entries no run can restore (closed PRs' and " +
+			"superseded ones) and uploads no artifact any repo file reads back, so there is no producer/consumer " +
+			"pair for S3. It runs the DEFAULT branch's script, which is what decides what it deletes.",
+		issue: "#8563",
+	},
 	"template-proof-currency.yml": {
 		why:
 			"A currency check that reports in place: it reds, and upserts one issue, when a starter repo's HEAD has " +

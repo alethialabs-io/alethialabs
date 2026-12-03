@@ -102,8 +102,11 @@ resource "azurerm_storage_container" "tfstate" {
 }
 
 # Without at least one of these, nobody can read or write the state — see the variable's docstring.
+#
+# Keyed by object id across BOTH lists, so adding a service principal never re-addresses a
+# maintainer's existing assignment, and an id named in both lists is granted once.
 resource "azurerm_role_assignment" "state_writers" {
-  for_each = toset(var.state_writer_principal_ids)
+  for_each = toset(concat(var.state_writer_principal_ids, var.state_writer_service_principal_ids))
 
   scope                = azurerm_storage_account.tfstate.id
   role_definition_name = "Storage Blob Data Contributor"

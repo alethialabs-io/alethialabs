@@ -1,0 +1,206 @@
+{
+  "label": "branch env, development server",
+  "base": "http://localhost:3100",
+  "startedAt": "2026-12-03T17:31:48.758Z",
+  "stepSeconds": 15,
+  "node": "v22.23.1",
+  "boxMemTotalMb": 15608,
+  "idleRssMb": 4647,
+  "dashboardRoute": "/<org>",
+  "signIn": [
+    107,
+    102,
+    "failed: send-verification-otp answered 429"
+  ],
+  "login": {
+    "steps": [
+      {
+        "scenario": "login",
+        "concurrency": 1,
+        "requests": 205,
+        "rps": 13.6,
+        "errorRate": 0,
+        "p50": 71,
+        "p95": 90,
+        "p99": 112,
+        "rssPeakMb": 5445,
+        "boxAvailMinMb": 7534,
+        "statuses": {
+          "200": 205
+        }
+      },
+      {
+        "scenario": "login",
+        "concurrency": 2,
+        "requests": 246,
+        "rps": 16.4,
+        "errorRate": 0,
+        "p50": 116,
+        "p95": 141,
+        "p99": 156,
+        "rssPeakMb": 4097,
+        "boxAvailMinMb": 8074,
+        "statuses": {
+          "200": 246
+        }
+      },
+      {
+        "scenario": "login",
+        "concurrency": 4,
+        "requests": 232,
+        "rps": 15.4,
+        "errorRate": 0,
+        "p50": 245,
+        "p95": 284,
+        "p99": 991,
+        "rssPeakMb": 4217,
+        "boxAvailMinMb": 7910,
+        "statuses": {
+          "200": 232
+        }
+      },
+      {
+        "scenario": "login",
+        "concurrency": 8,
+        "requests": 248,
+        "rps": 16.1,
+        "errorRate": 0,
+        "p50": 471,
+        "p95": 541,
+        "p99": 1188,
+        "rssPeakMb": 4436,
+        "boxAvailMinMb": 7693,
+        "statuses": {
+          "200": 248
+        }
+      },
+      {
+        "scenario": "login",
+        "concurrency": 16,
+        "requests": 1257,
+        "rps": 5.5,
+        "errorRate": 93.2,
+        "p50": 5,
+        "p95": 755,
+        "p99": 10296,
+        "rssPeakMb": 4453,
+        "boxAvailMinMb": 7688,
+        "statuses": {
+          "0": 1172,
+          "200": 85
+        }
+      }
+    ],
+    "knee": {
+      "scenario": "login",
+      "concurrency": 2,
+      "requests": 246,
+      "rps": 16.4,
+      "errorRate": 0,
+      "p50": 116,
+      "p95": 141,
+      "p99": 156,
+      "rssPeakMb": 4097,
+      "boxAvailMinMb": 8074,
+      "statuses": {
+        "200": 246
+      }
+    }
+  },
+  "dashboard": {
+    "steps": [
+      {
+        "scenario": "dashboard",
+        "concurrency": 1,
+        "requests": 29,
+        "rps": 1.9,
+        "errorRate": 0,
+        "p50": 514,
+        "p95": 561,
+        "p99": 572,
+        "rssPeakMb": 3621,
+        "boxAvailMinMb": 9031,
+        "statuses": {
+          "200": 29
+        }
+      },
+      {
+        "scenario": "dashboard",
+        "concurrency": 2,
+        "requests": 28,
+        "rps": 1.8,
+        "errorRate": 0,
+        "p50": 1072,
+        "p95": 1484,
+        "p99": 1487,
+        "rssPeakMb": 3941,
+        "boxAvailMinMb": 8671,
+        "statuses": {
+          "200": 28
+        }
+      },
+      {
+        "scenario": "dashboard",
+        "concurrency": 4,
+        "requests": 32,
+        "rps": 1.9,
+        "errorRate": 0,
+        "p50": 2097,
+        "p95": 2481,
+        "p99": 2497,
+        "rssPeakMb": 3529,
+        "boxAvailMinMb": 8528,
+        "statuses": {
+          "200": 32
+        }
+      },
+      {
+        "scenario": "dashboard",
+        "concurrency": 8,
+        "requests": 32,
+        "rps": 1.7,
+        "errorRate": 0,
+        "p50": 4557,
+        "p95": 5313,
+        "p99": 5323,
+        "rssPeakMb": 3748,
+        "boxAvailMinMb": 8312,
+        "statuses": {
+          "200": 32
+        }
+      },
+      {
+        "scenario": "dashboard",
+        "concurrency": 16,
+        "requests": 821,
+        "rps": 0.6,
+        "errorRate": 97.8,
+        "p50": 5,
+        "p95": 10,
+        "p99": 25326,
+        "rssPeakMb": 3799,
+        "boxAvailMinMb": 8248,
+        "statuses": {
+          "0": 803,
+          "200": 18
+        }
+      }
+    ],
+    "knee": {
+      "scenario": "dashboard",
+      "concurrency": 1,
+      "requests": 29,
+      "rps": 1.9,
+      "errorRate": 0,
+      "p50": 514,
+      "p95": 561,
+      "p99": 572,
+      "rssPeakMb": 3621,
+      "boxAvailMinMb": 9031,
+      "statuses": {
+        "200": 29
+      }
+    }
+  },
+  "finishedAt": "2026-12-03T17:35:19.397Z"
+}
