@@ -49,6 +49,7 @@ import { profiles } from "@/lib/db/schema";
 import { sendSignInCodeEmail } from "@/lib/email/auth-email";
 import { sendWelcomeEmail } from "@/lib/email/notify-email";
 import { log } from "@/lib/observability/log";
+import { subscribeAccountByDefault, subscribeOnSignIn } from "@/lib/release-emails/auto-subscribe";
 
 const cfg = getAuthConfig();
 
@@ -417,11 +418,25 @@ export const auth = betterAuth({
 					void sendWelcomeEmail(u.email).catch((e) =>
 						log.error("[email] welcome send failed", { err: e }),
 					);
+					// Release emails are on by default for account holders (lib/release-emails/
+					// auto-subscribe.ts): a verified address with no SES contact yet gets one. Fire and
+					// forget; it never throws and never blocks the sign-up.
+					void subscribeAccountByDefault({ id: u.id, email: u.email, emailVerified: u.emailVerified });
 				},
 			},
 			update: {
 				after: async (u) => {
 					await upsertProfile(u);
+				},
+			},
+		},
+		session: {
+			create: {
+				// Every sign-in: apply the release-email default to accounts created before it existed
+				// (and to an address verified after sign-up). Fire and forget, memoised per process;
+				// it never throws and never blocks the sign-in.
+				after: async (s) => {
+					void subscribeOnSignIn(s.userId);
 				},
 			},
 		},
