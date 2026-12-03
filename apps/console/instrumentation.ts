@@ -74,7 +74,7 @@ export async function register() {
 			component: "hosted",
 			hosted:
 				hosted.kind === "loaded"
-					? `loaded (invoice documents: ${hosted.invoiceDocuments ? "yes" : "no"})`
+					? `loaded (invoice documents: ${hosted.invoiceDocuments ? "yes" : "no"}${hosted.shadow ? ", as the shadow candidate" : ""})`
 					: hosted.kind,
 		});
 	} catch (err) {
@@ -126,10 +126,13 @@ export async function register() {
 	// overlay's boot check asserts `hosted-package` here, because before #7972's two-slot fix the
 	// built-in registration silently replaced the package's port right after the first line was logged.
 	await import("@/lib/billing/factura/register");
-	const { invoiceDocumentsSource } = await import("@/lib/billing/invoice-documents");
+	const { invoiceDocumentsSource, shadowInvoiceDocumentsSource } = await import("@/lib/billing/invoice-documents");
+	// `shadow` says whether the hosted package runs beside the one in effect as a candidate that cannot
+	// write (ALETHIA_HOSTED_SHADOW=1, lib/billing/shadow/): "in effect: built-in, shadow: hosted-package".
 	startupLog.info("invoice documents in effect", {
 		component: "hosted",
 		invoiceDocuments: invoiceDocumentsSource(),
+		shadow: shadowInvoiceDocumentsSource(),
 	});
 	// Independent loop-liveness watcher — raises the throttled degraded alerts on its OWN interval, not
 	// hosted in any supervised loop, so a dead loop (incl. reconcile) can't mute alerting for all loops.
