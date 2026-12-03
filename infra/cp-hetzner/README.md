@@ -43,10 +43,12 @@ Removing either is a **deliberate two-step**, never one PR:
 
 The `get` adoption, the `admin` record and delete protection are applied: on 2026-12-02 a read-only
 plan showed the server, volume, firewall, the apex, `www`, `admin` and `get` records and the tunnel
-config in state with no diff. The next plan after this file's mail change reads **4 to import,
-4 to change, 0 to add, 0 to destroy** — the four Workspace records below, each imported and then
-updated in place only to write back the `content` the importer leaves out of state (same value) and
-`allow_overwrite = false`. Name, type, zone, TTL and record id do not change.
+config in state with no diff. The mail records are not applied yet. On 2026-12-03 a read-only plan
+read **6 to import, 6 to change, 0 to add, 0 to destroy**: the four Workspace records and the two
+`bounce` MAIL FROM records below. Each is imported and then updated in place, but only to write back
+the `content` the importer leaves out of state (same value) and `allow_overwrite = false`. Name,
+type, zone, TTL, priority, record comment and record id do not change. Nothing else in the stack
+appears in the plan. After the first apply, these imports are inert and the plan reads no changes.
 
 Nothing in this stack should show **destroy** or **replace**; if it does, stop and read why.
 
@@ -66,9 +68,28 @@ The apex addresses the product prints (`support@`, `sales@`, `legal@`, `privacy@
 `feedback@`, `dmarc@`) are aliases of one Workspace user, configured in the Workspace admin console.
 Google rejects unknown local-parts. There is no catch-all. `_dmarc` is unchanged and is not declared here.
 
-**SES is not affected.** `infra/email-ses` sends from its own Easy DKIM selectors with the default
-`amazonses.com` MAIL FROM, and reads nothing from the apex MX or SPF. Do not add an SES or
-Cloudflare `include:` to the apex SPF.
+**SES does not use the apex records.** SES signs with its own Easy DKIM selectors, and reads
+nothing from the apex MX or SPF. Do not add an SES or Cloudflare `include:` to the apex SPF.
+
+### SES custom MAIL FROM — `bounce.alethialabs.io` (#7248, #8566)
+
+SES sends with the envelope sender on `bounce.alethialabs.io`, so SPF aligns with the apex as well as
+DKIM. The MAIL FROM attribute on the SES identity is in the ops repo (#7248). Its two DNS records are
+here: `mail.tf` declares them and `mail-imports.tf` adopts the ones published by hand on 2026-11-30.
+
+| Record | Value | Adopted by |
+|---|---|---|
+| `MX` `bounce` | `10 feedback-smtp.eu-central-1.amazonses.com` | import, literal id |
+| `TXT` `bounce` | `v=spf1 include:amazonses.com ~all` | import, literal id |
+
+Both have TTL 3600, and the Cloudflare record comment they were published with is declared verbatim.
+If the MX does not resolve, SES falls back to the `amazonses.com` MAIL FROM (`USE_DEFAULT_VALUE`).
+Mail still goes out, but SPF stops aligning. The region in the MX host must match the identity's
+sending region.
+
+```sh
+dig +short MX bounce.alethialabs.io   # expect exactly: 10 feedback-smtp.eu-central-1.amazonses.com.
+```
 
 ### Cloudflare Email Routing is disabled and retired
 
