@@ -2361,3 +2361,45 @@ export type GitPermissionLevel = "read" | "write" | "admin";
  * approved.
  */
 export type GitInstallationPermissions = Partial<Record<string, GitPermissionLevel>>;
+
+// ── Audit streaming (EDN-E8; spec editions-identity-schema.md §4) ──────────────────────────────
+
+/** The Datadog sites a destination may send to. */
+export type AuditStreamDatadogSite =
+	| "datadoghq.com"
+	| "us3.datadoghq.com"
+	| "us5.datadoghq.com"
+	| "datadoghq.eu"
+	| "ap1.datadoghq.com";
+
+/**
+ * `audit_stream_destination.config` — by the row's `kind` (a CHECK keeps `config.kind = kind`); never
+ * a secret. The secret, where the kind has one, is the row's sealed `secret` column.
+ */
+export type AuditStreamConfig =
+	| { kind: "webhook"; url: string; format: "json_array" | "ndjson" }
+	| { kind: "splunk_hec"; url: string; index?: string; sourcetype?: string; source?: string }
+	| { kind: "datadog"; site: AuditStreamDatadogSite; service?: string; tags?: string[] }
+	| {
+			kind: "s3";
+			bucket: string;
+			region: string;
+			prefix?: string;
+			/** Assumed through Alethia's OIDC issuer (the keyless path the cloud connectors use); no stored key. */
+			role_arn: string;
+	  };
+
+/** One event on the wire (not stored). `id` is stable, so the receiver can drop duplicates. */
+export interface AuditStreamEvent {
+	/** `${org_id}:${activity_id}`. */
+	id: string;
+	org_id: string;
+	/** RFC 3339. */
+	ts: string;
+	actor_id: string;
+	action: string;
+	resource: { type: string; id: string | null; name: string | null };
+	decision: "allow" | "deny";
+	reason: string | null;
+	schema_version: 1;
+}
