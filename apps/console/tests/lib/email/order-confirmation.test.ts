@@ -149,6 +149,9 @@ describe("OrderConfirmationEmail in Bulgarian", () => {
 		expect(out).not.toContain("Total paid");
 		expect(out).not.toContain("There is no refund for the unused part");
 		expect(out).not.toContain("Refunds follow our");
+		// The footer says why the email came, in Bulgarian too (#8542).
+		expect(out).toContain("Получавате този имейл, защото управлявате плащанията на организация в Alethia.");
+		expect(out).not.toContain("manage billing for an Alethia organization");
 	});
 
 	it("prints a Bulgarian withdrawal deadline without a doubled full stop", async () => {
