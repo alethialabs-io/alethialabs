@@ -55,6 +55,13 @@ vi.mock("@/lib/authz/guard", () => ({
 	currentActor: h.currentActor,
 }));
 vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: h.getOrgBilling }));
+// A live direct sale needs NRA_ESHOP_NUMBER to equal the number the imprint publishes
+// (LEGAL_ENTITY.eShopRegistrationNumber, null until the NRA issues it), so the live fixtures below run
+// against a package that publishes theirs.
+vi.mock("@repo/legal/entity", async (importActual) => {
+	const actual = await importActual<typeof import("@repo/legal/entity")>();
+	return { ...actual, LEGAL_ENTITY: { ...actual.LEGAL_ENTITY, eShopRegistrationNumber: "RF0001234" } };
+});
 vi.mock("@/lib/billing/provider/select", () => ({
 	providerForOrg: h.providerForOrg,
 	providerById: h.providerById,
@@ -188,7 +195,7 @@ describe("startCheckout — routing", () => {
 	it("leaves a Stripe-routed org to its existing card flow, touching nothing", async () => {
 		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
-		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0000000");
+		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0001234");
 		vi.stubEnv("STRIPE_TAX_ENABLED", "true");
 		h.providerForOrg.mockReturnValue("stripe");
 		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });

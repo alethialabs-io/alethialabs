@@ -2979,6 +2979,12 @@ jobs:
       - name: "env:set writes test keys only, own env only, values over stdin only (12 cases + 5 mutations)"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/env-set-test.sh
+      # The paid go-live's vault switch (docs/releases/paid-golive-2027.md) changes three keys of the
+      # production vault and nothing else, and refuses the checkout switch in 2026 or before the e-shop
+      # number and Stripe Tax are in. Driven against a stub aws that keeps the secret in a temp file.
+      - name: "paid-golive-vault: three keys only, no card checkout in 2026 or out of order"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ops/paid-golive-vault.sh --self-test
       - name: Worktree landed-detection (squash merges; merged-PR-plus-new-commit is NOT landed)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/lib/wt-landed-test.sh

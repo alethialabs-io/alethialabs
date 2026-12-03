@@ -336,6 +336,13 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   # so tax stays off. Set STRIPE_TAX_ENABLED=true in the vault ONLY after the Stripe
   # account's Tax origin + registrations are configured, else Checkout errors on session create.
   emit STRIPE_TAX_ENABLED
+  # Direct (Alethia-as-seller) card checkout (apps/console/lib/billing/provider/direct-card.ts). It FAILS
+  # CLOSED: unset or empty ⇒ emitted empty ⇒ every live card sale is refused. Neither was emitted before
+  # the paid go-live PR, so a vault value never reached the box. Not secrets. The go-live order is
+  # docs/releases/paid-golive-2027.md: NRA_ESHOP_NUMBER (= LEGAL_ENTITY.eShopRegistrationNumber) and
+  # STRIPE_TAX_ENABLED=true first, STRIPE_CARD_CHECKOUT=1 last.
+  emit NRA_ESHOP_NUMBER
+  emit STRIPE_CARD_CHECKOUT
   # The sales provider, validated above (defaults to stripe). Existing subscriptions keep following
   # their own row's provider whatever this says.
   echo "BILLING_PROVIDER=$SALES_PROVIDER"
