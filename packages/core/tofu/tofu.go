@@ -156,7 +156,7 @@ func (t *TofuCLI) Init(ctx context.Context, backendConfig map[string]string, upg
 	if upgrade {
 		opts = append(opts, tfexec.Upgrade(true))
 	}
-	return t.tf.Init(ctx, opts...)
+	return t.initWithRetry(ctx, opts...)
 }
 
 // InitNoBackend runs `tofu init -backend=false`: it installs the module's required
@@ -166,7 +166,7 @@ func (t *TofuCLI) Init(ctx context.Context, backendConfig map[string]string, upg
 // network egress (unlike a purely local render).
 func (t *TofuCLI) InitNoBackend(ctx context.Context) error {
 	fmt.Println("Initializing OpenTofu (no backend)...")
-	return t.tf.Init(ctx, tfexec.Reconfigure(true), tfexec.Backend(false))
+	return t.initWithRetry(ctx, tfexec.Reconfigure(true), tfexec.Backend(false))
 }
 
 // Validate runs `tofu validate` over the initialized module and returns the structured
@@ -187,7 +187,89 @@ func (t *TofuCLI) InitWithBackendFile(ctx context.Context, backendFile string, u
 	if upgrade {
 		opts = append(opts, tfexec.Upgrade(true))
 	}
-	return t.tf.Init(ctx, opts...)
+	return t.initWithRetry(ctx, opts...)
+}
+
+// initRetryDelays is the wait before each RE-try of a `tofu init` that failed on a transient
+// provider-registry error — so len+1 attempts in all. A package var so tests can zero it.
+var initRetryDelays = []time.Duration{5 * time.Second, 15 * time.Second}
+
+// initWithRetry runs `tofu init` and re-runs it when — and only when — it failed on a
+// transient network error while talking to a provider or module registry.
+//
+// Why: a cold `init` must reach the registry for every provider the lock file pins, and one
+// slow answer fails the whole job before anything is planned. The azure nightly of 2026-12-03
+// (#8563) died exactly so: `Could not resolve provider hashicorp/kubernetes: could not query
+// provider registry … context deadline exceeded`, four of five providers already installed.
+// A customer's runner pays the same price on the same blip. `init -reconfigure` is idempotent
+// (providers already installed into .terraform are reused), so a retry cannot double-apply
+// anything; every other init failure — a bad backend, an auth error, a syntax error — is
+// returned at once, unretried.
+func (t *TofuCLI) initWithRetry(ctx context.Context, opts ...tfexec.InitOption) error {
+	var err error
+	for attempt := 0; ; attempt++ {
+		err = t.tf.Init(ctx, opts...)
+		if err == nil || attempt >= len(initRetryDelays) || !isTransientRegistryError(err) {
+			return err
+		}
+		delay := initRetryDelays[attempt]
+		fmt.Fprintf(t.stdout, "OpenTofu init hit a transient registry error (attempt %d of %d); retrying in %s\n",
+			attempt+1, len(initRetryDelays)+1, delay)
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
+}
+
+// registryPhaseMarkers are the OpenTofu diagnostics that place an init failure in the
+// provider/module DOWNLOAD phase — as opposed to backend configuration or HCL parsing.
+var registryPhaseMarkers = []string{
+	"provider registry",
+	"Failed to resolve provider packages",
+	"Failed to query available provider packages",
+	"Failed to install provider",
+	"Failed to download module",
+}
+
+// transientNetworkMarkers are the error texts of a network failure that a later attempt can
+// plausibly not hit: timeouts, resets, and the registry's own 5xx answers. A 4xx, a checksum
+// mismatch or an unknown host is deliberately absent — retrying those only delays the error.
+var transientNetworkMarkers = []string{
+	"context deadline exceeded",
+	"Client.Timeout",
+	"i/o timeout",
+	"TLS handshake timeout",
+	"connection reset by peer",
+	"connection refused",
+	"unexpected EOF",
+	"500 Internal Server Error",
+	"502 Bad Gateway",
+	"503 Service Unavailable",
+	"504 Gateway Timeout",
+}
+
+// isTransientRegistryError reports whether an init error is a network blip in the registry
+// download phase: it must name BOTH the phase and a transient network failure.
+func isTransientRegistryError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return containsAny(msg, registryPhaseMarkers) && containsAny(msg, transientNetworkMarkers)
+}
+
+// containsAny reports whether s contains at least one of subs.
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *TofuCLI) Plan(ctx context.Context, varFile, planOutFile string) (bool, error) {
