@@ -55,7 +55,7 @@ function answer(status: number, body: string, contentType: string | null, locati
 
 const NOW = Date.parse("2026-11-23T17:00:00.000Z");
 
-/** A status summary shaped like packages/status/src/worker.ts builds it. */
+/** A status summary shaped like the status Worker (alethialabs-io/web) builds it. */
 function summary(over: { [key: string]: unknown } = {}): string {
 	return JSON.stringify({
 		version: 1,

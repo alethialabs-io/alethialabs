@@ -15,7 +15,7 @@ Vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, se
 frontmatter names the `source:`): `grilling`, `grill-me`, `research`, `handoff`, `domain-modeling`,
 `codebase-design`.
 
-Original Alethia skills: `alethia-design`, `alethia-docs`, `alethia-security-review`, `db-pipeline`,
+Original Alethia skills: `alethia-docs`, `alethia-security-review`, `db-pipeline`,
 `dev`, `foundry`, `decompose`, `console-prod-qa`. Vendored from Vercel: `vercel-microfrontends`
 (pinned in `skills-lock.json`).
 
