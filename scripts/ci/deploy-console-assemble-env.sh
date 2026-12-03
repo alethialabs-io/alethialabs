@@ -122,6 +122,10 @@ case "$SALES_PROVIDER" in
 esac
 SES_TOPIC_ARNS="$(val ALETHIA_SES_EVENTS_TOPIC_ARNS)"
 SES_TOPIC_ARNS="${SES_TOPIC_ARNS:-arn:aws:sns:eu-central-1:604925221417:alethia-ses-events}"
+# Release emails: the alethia-email account's contact list and its configuration set (alethialabs-io/ops).
+# Fixed, non-secret names, defaulted here so nobody types them into the vault; a vault value overrides.
+SES_CONTACT_LIST="$(val ALETHIA_SES_CONTACT_LIST)"; SES_CONTACT_LIST="${SES_CONTACT_LIST:-alethia}"
+SES_RELEASES_CONFIG_SET="$(val ALETHIA_SES_RELEASES_CONFIG_SET)"; SES_RELEASES_CONFIG_SET="${SES_RELEASES_CONFIG_SET:-alethia-releases}"
 
 # Sender addresses — vault first, apex fallback. The fallback domain MUST be one the
 # provider has verified; a subdomain here is rejected at send time, long after this job
@@ -403,14 +407,14 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit CONTACT_SALES_TURNSTILE_SITE_KEY
   emit STRIPE_ENTERPRISE_PRODUCT_ID
   # Release emails (one email per official release, through SES). The list is the SES contact list
-  # (infra/email-ses-account: list `alethia`, topic `releases`); sends go through its own configuration
-  # set. The console's account-dialog switch and the marketing site's double-opt-in box both read the
-  # contact list and reuse the ALETHIA_SES_* sender key above; the marketing site also signs its
-  # confirmation links with the token secret ([auto], bootstrap-secrets.sh). OPTIONAL, deliberately not
-  # in required-vault-keys.txt: emitted empty until the vault holds them, and then the switch is hidden
-  # and the box says sign-ups are not working.
-  emit ALETHIA_SES_CONTACT_LIST
-  emit ALETHIA_SES_RELEASES_CONFIG_SET
+  # (list `alethia`, topic `releases`); sends go through its own configuration set. Both names are
+  # defaulted above. The console's account-dialog switch and the marketing site's double-opt-in box
+  # both read the contact list and reuse the ALETHIA_SES_* sender key above; the marketing site also
+  # signs its confirmation links with the token secret ([auto], bootstrap-secrets.sh). The secret is
+  # OPTIONAL, deliberately not in required-vault-keys.txt: emitted empty until the vault holds it, and
+  # then the marketing box says sign-ups are not working.
+  echo "ALETHIA_SES_CONTACT_LIST=$SES_CONTACT_LIST"
+  echo "ALETHIA_SES_RELEASES_CONFIG_SET=$SES_RELEASES_CONFIG_SET"
   emit RELEASE_EMAILS_TOKEN_SECRET
   # SENDER ADDRESSES COME FROM THE VAULT. They used to be hardcoded here, on two
   # SUBDOMAINS (no-reply@auth. and hello@mail.), and that silently broke every send:
