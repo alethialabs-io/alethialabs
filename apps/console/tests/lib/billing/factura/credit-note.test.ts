@@ -33,6 +33,7 @@ import { alertOperator } from "@/lib/billing/operator-alert";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import type { FacturaSnapshot } from "@/types/jsonb.types";
 import { USD_RATE, paidInvoice } from "./fixtures";
+import { expectGolden } from "./golden-helper";
 
 // Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
 // that instance unless it says otherwise.
@@ -176,7 +177,7 @@ describe("credit note golden render", () => {
 			chargeableDate: "2027-01-20",
 		});
 		const text = layoutText(facturaLayout(s));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/credit-note-usd-full.txt");
+		expectGolden(`${text}\n`, "credit-note-usd-full.txt");
 		expect(text).toContain("КРЕДИТНО ИЗВЕСТИЕ / Credit note");
 		expect(text).toContain("Към фактура / Corrects invoice: № 0000000001 от 16.01.2027");
 		// A full refund nets the EUR equivalent to exactly zero against the фактура's €50.60.
@@ -190,7 +191,7 @@ describe("credit note golden render", () => {
 			chargeableDate: "2027-01-20",
 		});
 		const text = layoutText(facturaLayout(s));
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/credit-note-eur-partial.txt");
+		expectGolden(`${text}\n`, "credit-note-eur-partial.txt");
 		expect(s.totalMinor).toBe(-2000);
 		expect(s.lines).toHaveLength(1);
 		expect(s.eurEquivalent).toBeNull();

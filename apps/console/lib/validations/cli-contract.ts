@@ -172,6 +172,9 @@ export const jobWire = createSelectSchema(jobs, {
 	config_snapshot_sig: true,
 	// Internal approval dedupe digest (#5797) — matched server-side, never on the CLI wire.
 	idempotency_key: true,
+	// The surface that asked for a change pull request render (#8482) — copied onto the pull request
+	// row by the console, display only, never on the CLI wire.
+	requested_via: true,
 	// Internal claim routing (#6458) — the runner capabilities a job needs, derived by a trigger and
 	// read only by claim_next_job, never on the CLI wire.
 	required_capabilities: true,
@@ -843,11 +846,14 @@ export const cliProtectionResponse = z.object({
 /**
  * GET/PATCH /api/cli/projects/:id/settings result — the project's own switches (`alethia project
  * update`). `rescan_on_push` is the opt-in for a re-scan on push (GIT-G12); the trigger still refuses
- * a Hobby org or a project that is not git-managed, whatever it says.
+ * a Hobby org or a project that is not git-managed, whatever it says. `pr_plan_environments` (#8483)
+ * names the environments that get a candidate plan on a pull request; null is the default, every
+ * environment the pull request changes. The other changed environments are skipped by the setting.
  */
 export const cliProjectSwitchesResponse = z.object({
 	project_id: z.string(),
 	rescan_on_push: z.boolean(),
+	pr_plan_environments: z.array(z.string()).nullable(),
 });
 
 /**

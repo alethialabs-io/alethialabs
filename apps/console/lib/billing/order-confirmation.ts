@@ -40,15 +40,20 @@ import { sendOrderConfirmationEmail } from "@/lib/email/billing-email";
 /** One day, in milliseconds. */
 const DAY_MS = 86_400_000;
 
-/** Where the sealed Consumer rights page and its model withdrawal form live, per language. */
+/**
+ * Where the sealed Consumer rights page, its model withdrawal form and the Refund Policy live, per
+ * language. The Refund Policy is the link the Terms' refunds sentence carries (`/refunds#bg` in Bulgarian).
+ */
 const CONSUMER_RIGHTS_LINKS = {
 	en: {
 		consumerRightsUrl: "https://alethialabs.io/consumer-rights",
 		withdrawalFormUrl: "https://alethialabs.io/consumer-rights#withdrawal-form",
+		refundPolicyUrl: "https://alethialabs.io/refunds",
 	},
 	"bg-BG": {
 		consumerRightsUrl: "https://alethialabs.io/consumer-rights#bg",
 		withdrawalFormUrl: "https://alethialabs.io/consumer-rights#bg-withdrawal-form",
+		refundPolicyUrl: "https://alethialabs.io/refunds#bg",
 	},
 } as const;
 

@@ -104,11 +104,12 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
 
 /** Renders the open sheet, names the team, and opens the URL editor. Returns the URL field. */
 async function openUrlEditor(user: ReturnType<typeof userEvent.setup>) {
-	render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+	render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme");
 	await user.click(screen.getByRole("button", { name: "Customize URL" }));
 	const field = screen.getByRole("textbox", { name: "URL slug" });

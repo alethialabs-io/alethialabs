@@ -157,6 +157,27 @@ describe("formatDate", () => {
 			expect(formatDate(bad)).toBe("—");
 		}
 	});
+
+	// #8542: a Bulgarian consumer's order confirmation printed its withdrawal deadline as
+	// "16 Dec 2026". The locale is explicit and defaults to en-GB, so no existing caller moved.
+	describe("locale", () => {
+		it("defaults to en-GB, identical to passing it", () => {
+			expect(formatDate(iso, "date", "UTC")).toBe("27 Aug 2026");
+			expect(formatDate(iso, "date", "UTC", "en-GB")).toBe("27 Aug 2026");
+		});
+
+		it("renders Bulgarian for bg-BG, with no English month name", () => {
+			const bg = formatDate(iso, "date", "UTC", "bg-BG");
+			expect(bg).toBe("27.08.2026 г.");
+			expect(bg).not.toContain("Aug");
+			expect(formatDate(iso, "month", "UTC", "bg-BG")).toBe("август 2026 г.");
+			expect(formatDate(iso, "datetime", "UTC", "bg-BG")).toMatch(/^27\.08\.2026 г\., 14:05/);
+		});
+
+		it("returns an em dash for an unparseable value in either locale", () => {
+			expect(formatDate("not-a-date", "date", "UTC", "bg-BG")).toBe("—");
+		});
+	});
 });
 
 describe("formatRelative", () => {

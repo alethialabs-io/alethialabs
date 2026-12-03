@@ -105,6 +105,69 @@ SIGNALS=(
 cutoff=$(date -u -d "${MAX_AGE_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
   || date -u -v-"${MAX_AGE_DAYS}"d +%Y-%m-%dT%H:%M:%SZ)
 
+# ── READING THE API: retry what is transient, refuse what is not (#8543) ───────────────────────────
+# The 2026-11-23 and 2026-11-30 runs both went red on ONE `Server Error (HTTP 502)` while reading a
+# sampled build's job list, and the whole weekly verdict was lost to an outage a retry would have
+# ridden out. Refusing a partial sample stays correct; refusing on a single transient is not.
+#
+# Retried: a 5xx; a network failure with no HTTP response at all (connection reset, timeout, EOF);
+# and GitHub's secondary rate limit — a 403/429 carrying `Retry-After` or naming the secondary limit
+# in its body — after waiting the `Retry-After` it asked for (capped). Everything else is TERMINAL on
+# the first answer: a 404/401/plain 403 will say the same thing three times, and retrying one only
+# delays a refusal that is about the request, not the weather.
+#
+# The status is read from `gh api --include`'s status line, not from gh's stderr rendering of it.
+GH_READ_BACKOFF=(2 5)   # seconds slept before attempt 2 and attempt 3; attempts = 1 + this length
+GH_RETRY_AFTER_CAP=60   # never sleep longer than this on a server-supplied Retry-After
+
+# GETs one API path, printing the response body on 2xx. Retries transient failures per
+# GH_READ_BACKOFF; after the last attempt (or on a terminal status) prints the path and status to
+# stderr and returns 1.
+gh_read() {
+  local path="$1" max=$(( ${#GH_READ_BACKOFF[@]} + 1 )) attempt=0 rc raw err errf
+  local status headers body retry_after reason delay
+  errf="$(mktemp)"
+  while :; do
+    attempt=$((attempt + 1))
+    if raw="$(gh api --include "$path" 2>"$errf")"; then rc=0; else rc=$?; fi
+    err="$(cat "$errf")"
+    status="$(printf '%s\n' "$raw" | head -n 1 | tr -d '\r' | awk '/^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ {print $2}')"
+    headers="$(printf '%s\n' "$raw" | awk '{sub(/\r$/, "")} $0 == "" {exit} {print}')"
+    body="$(printf '%s\n' "$raw" | awk 'f {print; next} {sub(/\r$/, "")} $0 == "" {f = 1}')"
+    if [ "$rc" -eq 0 ] && [[ "$status" == 2[0-9][0-9] ]]; then
+      rm -f "$errf"
+      printf '%s' "$body"
+      return 0
+    fi
+    reason="" delay=""
+    retry_after="$(printf '%s\n' "$headers" | awk -F': *' 'tolower($1) == "retry-after" {print $2; exit}')"
+    if [[ "$status" == 5[0-9][0-9] ]]; then
+      reason="HTTP $status"
+    elif [[ "$status" == 403 || "$status" == 429 ]] \
+      && { [ -n "$retry_after" ] || printf '%s' "$body" | grep -qi 'secondary rate limit'; }; then
+      reason="HTTP $status secondary rate limit"
+      if [[ "$retry_after" =~ ^[0-9]+$ ]]; then
+        delay=$(( retry_after < GH_RETRY_AFTER_CAP ? retry_after : GH_RETRY_AFTER_CAP ))
+      fi
+    elif [ -z "$status" ] && [ "$rc" -ne 0 ] \
+      && printf '%s' "$err" | grep -qiE 'ECONNRESET|ETIMEDOUT|connection reset|timed out|timeout|unexpected EOF|TLS handshake'; then
+      reason="network error"
+    fi
+    if [ -z "$reason" ] || [ "$attempt" -ge "$max" ]; then
+      rm -f "$errf"
+      local what="no HTTP response" why="not retryable"
+      [ -n "$status" ] && what="HTTP $status"
+      [ -n "$reason" ] && why="$reason, retries exhausted"
+      echo "✗ GET $path failed: $what after $attempt attempt(s) ($why)" >&2
+      [ -n "$err" ] && printf '  %s\n' "$err" >&2
+      return 1
+    fi
+    [ -n "$delay" ] || delay="${GH_READ_BACKOFF[$((attempt - 1))]}"
+    echo "↻ GET $path → $reason (attempt $attempt/$max); retrying in ${delay}s" >&2
+    sleep "$delay"
+  done
+}
+
 # ── THE RELEASE GATE — a second signal source, graded the same way ─────────────────────────────
 # release-gate.yml runs on every non-draft PR into main or staging (and on a labelled dev PR). Its
 # legs are REQUIRED on main by infra/github, and observed on staging. This grades the same
@@ -126,7 +189,7 @@ Release gate (release-gate.yml, pull_request into main/staging): no runs in the 
     return 0
   fi
   gate_jobs="$(for id in $gate_ids; do
-    gh api "repos/{owner}/{repo}/actions/runs/$id/jobs" --jq '.jobs[] | {name, conclusion}'
+    gh_read "repos/{owner}/{repo}/actions/runs/$id/jobs" | jq -c '.jobs[] | {name, conclusion}'
   done)"
   gate_report=""
   # DERIVED from the leg table, not retyped. This loop was the THIRD hand-written copy of the leg
@@ -177,7 +240,7 @@ pages_read=0
 listing_oldest=""
 page=1
 while [ "$page" -le "$MAX_PAGES" ]; do
-  page_json=$(gh api "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&per_page=${PER_PAGE}&page=${page}") \
+  page_json=$(gh_read "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&per_page=${PER_PAGE}&page=${page}") \
     || { publish_report "✗ Could not list ci.yml pull_request runs (page $page) — refusing to grade an unreadable source."; exit 1; }
   if ! printf '%s' "$page_json" | jq -e '.workflow_runs | type == "array"' >/dev/null 2>&1; then
     publish_report "✗ The ci.yml run listing (page $page) did not return a workflow_runs array — refusing to grade an unreadable source."
@@ -233,7 +296,8 @@ fi
 # and null are not counted as failures. `cancelled` is expected: once Mergify merges a batch it closes
 # the draft PR, and a still-running heavy job on it can be cut off.
 jobs_json="$(for id in $run_ids; do
-  body=$(gh api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100")
+  body=$(gh_read "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100") \
+    || { echo "✗ run $id: job listing unreadable" >&2; exit 1; }
   printf '%s' "$body" | jq -e '.jobs | type == "array"' >/dev/null 2>&1 \
     || { echo "✗ run $id: job listing is not a jobs array" >&2; exit 1; }
   printf '%s' "$body" | jq -c --arg id "$id" '.jobs[] | {run: $id, name, conclusion}'

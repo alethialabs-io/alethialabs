@@ -76,3 +76,48 @@ func TestContract_ProjectSwitches(t *testing.T) {
 	strictDecode(t, "project_switches.json", &resp)
 	assertNoExtraStructKeys(t, "project_switches.json", resp)
 }
+
+func TestUpdatePrPlanEnvironments_SendsTheNames(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/cli/projects/boutique/settings" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if strings.TrimSpace(string(body)) != `{"pr_plan_environments":["staging","dev"]}` {
+			t.Errorf("unexpected body: %s", body)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"project_id": "p-1", "rescan_on_push": false, "pr_plan_environments": []string{"dev", "staging"}})
+	}))
+	got, err := client.UpdatePrPlanEnvironments("boutique", []string{"staging", "dev"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got.PrPlanEnvironments) != 2 || got.PrPlanEnvironments[0] != "dev" {
+		t.Errorf("unexpected settings: %+v", got)
+	}
+}
+
+func TestUpdatePrPlanEnvironments_NilSendsAll(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.TrimSpace(string(body)) != `{"pr_plan_environments":"all"}` {
+			t.Errorf("nil must send \"all\": %s", body)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"project_id": "p-1", "rescan_on_push": false, "pr_plan_environments": nil})
+	}))
+	got, err := client.UpdatePrPlanEnvironments("p-1", nil)
+	if err != nil || got.PrPlanEnvironments != nil {
+		t.Fatalf("unexpected: %+v %v", got, err)
+	}
+}
+
+func TestUpdatePrPlanEnvironments_ErrorsAreWrapped(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]any{"error": `boutique has no environment named "prd"`, "code": "unknown_environment"})
+	}))
+	_, err := client.UpdatePrPlanEnvironments("boutique", []string{"prd"})
+	if err == nil || !strings.Contains(err.Error(), "failed to update project switches") || !strings.Contains(err.Error(), "prd") {
+		t.Errorf("expected a wrapped error naming the environment, got %v", err)
+	}
+}

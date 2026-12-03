@@ -1,3 +1,4 @@
+// @vitest-environment node
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
@@ -31,6 +32,7 @@ import {
 import { GROUND_EU_REVERSE_CHARGE, GROUND_OUTSIDE_SCOPE } from "@/lib/billing/factura/vat-treatment";
 import type { Factura, FacturaInsert } from "@/lib/db/schema";
 import { paidInvoice, USD_RATE } from "./fixtures";
+import { expectGolden } from "./golden-helper";
 
 // Only Alethia's hosted instance issues фактури (issue.ts `issuesFacturi`); every test here runs as
 // that instance unless it says otherwise.
@@ -219,7 +221,7 @@ describe("the monthly фактура to Paddle (outside scope, Art. 21(2))", () 
 		expect(text).toContain("Референция / Reference: Paddle payout reconciliation 2026-12");
 		expect(text).not.toContain("Stripe");
 		expect(text).toContain("/ United Kingdom");
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-manual-paddle.txt");
+		expectGolden(`${text}\n`, "factura-manual-paddle.txt");
 	});
 
 	it("a re-run with the same key returns the issued фактура and takes no number", async () => {
@@ -355,7 +357,7 @@ describe("Enterprise contracts", () => {
 		const text = layoutText(facturaLayout(s));
 		expect(text).toContain("ДДС 20% / VAT 20%: €200.00");
 		expect(text).not.toContain("Основание за неначисляване");
-		await expect(`${text}\n`).toMatchFileSnapshot("./golden/factura-manual-domestic.txt");
+		expectGolden(`${text}\n`, "factura-manual-domestic.txt");
 	});
 
 	it("a business in another member state is invoiced under the reverse charge", async () => {

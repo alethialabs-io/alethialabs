@@ -415,10 +415,14 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(p, "/settings"):
 		// `project update`: the switches as stored, echoing what was sent (recordPost has read the body).
 		on := false
+		var plan any
 		if last, ok := s.lastPost(); ok {
 			on, _ = last.Body["rescan_on_push"].(bool)
+			if names, isList := last.Body["pr_plan_environments"].([]any); isList {
+				plan = names
+			}
 		}
-		_ = enc.Encode(map[string]any{"project_id": "p1", "rescan_on_push": on})
+		_ = enc.Encode(map[string]any{"project_id": "p1", "rescan_on_push": on, "pr_plan_environments": plan})
 	case strings.HasSuffix(p, "/design"):
 		// The mode is read back off the query, so a dry run cannot be mistaken for an apply
 		// in a test the way it must not be in the product: the CLI prints a different thing
@@ -2417,6 +2421,9 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 	}, {
 		scripted: []string{"project", "update", "web", "--cancel-switch"},
 		why:      "cancelling a waiting switch takes no value beyond the project",
+	}, {
+		scripted: []string{"project", "update", "web", "--pr-plan-environments", "staging"},
+		why:      "the environment names are the flag's own value; with the flag given there is nothing left to ask",
 	}},
 	"alethia project retry-sync": {{
 		interactive: []string{"project", "retry-sync"},

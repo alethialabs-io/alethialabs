@@ -194,6 +194,7 @@ vi.mock("@/lib/wizard/location", async (importOriginal) => {
 });
 
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
+import { QuietQueryClient } from "@/tests/support/quiet-query-client";
 import { resetTestPage } from "@/tests/components/design-project/byo/byo-wizard-harness";
 import { fakeResolve, fakeServer, orgCreatedButResponseLost } from "./fake-new-org-server";
 import { getQueryClient } from "@/lib/query/client";
@@ -225,7 +226,7 @@ function deferred<T>() {
 
 /** Name → declare → pay, stopping as soon as the charge is confirmed (the steps may still be running). */
 async function pay(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
-	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
+	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -243,7 +244,7 @@ function stored(): { createdOrgId: string | null; linked: boolean; declaration: 
 
 /** Name → declare → pay, ending on whichever retry screen the mocked create/link leads to. */
 async function payAndFail(user: ReturnType<typeof userEvent.setup>, onOpenChange = vi.fn()) {
-	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />);
+	const view = render(<CreateOrgSheet open onOpenChange={onOpenChange} />, { wrapper: QuietQueryClient });
 	await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 	const cont = screen.getByRole("button", { name: /continue/i });
 	await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -319,7 +320,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 
 		// The sheet's parent may unmount it on close; a fresh mount is the harder case.
 		first.unmount();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		expect(await screen.findByText(/your payment went through/i)).toBeInTheDocument();
 		const field = screen.getByLabelText("Organization URL");
@@ -360,7 +361,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		await user.click(screen.getByRole("button", { name: "Close" }));
 		await user.click(screen.getByRole("button", { name: /close for now/i }));
 		first.unmount();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await user.click(await screen.findByRole("button", { name: /complete setup/i }));
 		await vi.waitFor(() => expect(linkSubscription).toHaveBeenCalledTimes(2));
@@ -395,7 +396,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 
 	it("a stored record that does not parse, with nothing unfinished on the server, starts at the name step — and says so", async () => {
 		window.sessionStorage.setItem(KEY, JSON.stringify({ subscriptionId: "sub_x" }));
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		expect(screen.queryByText(/your payment went through/i)).not.toBeInTheDocument();
 		await vi.waitFor(() =>
@@ -428,7 +429,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		expect(stored()).toMatchObject({ createdOrgId: null, linked: false });
 
 		first.unmount();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		expect(await screen.findByText(/couldn.t finish setting up/i)).toBeInTheDocument();
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));
@@ -458,7 +459,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		expect(screen.getByText(/picks up at the step that has not finished/i)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: /close for now/i }));
 		first.unmount();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await user.click(await screen.findByRole("button", { name: /complete setup/i }));
 		await vi.waitFor(() => expect(declarePayer).toHaveBeenCalledTimes(2));
@@ -492,7 +493,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		await user.click(screen.getByRole("button", { name: /close for now/i }));
 
 		first.unmount();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		// Attached to the run still in flight: no button to start a second one beside it.
 		expect(await screen.findByRole("button", { name: /finishing/i })).toBeDisabled();
 
@@ -554,7 +555,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		// Were the sheet to create again, the slug would be "taken" — by the customer's own org.
 		createOrg.mockResolvedValue({ data: null, error: { message: "Organization already exists" } });
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await user.click(await screen.findByRole("button", { name: /complete setup/i }));
 		await vi.waitFor(() => expect(declarePayer).toHaveBeenCalledTimes(1));
@@ -663,7 +664,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 			JSON.stringify(record({ createdOrgId: "org-made", createdSlug: "acme-cloud", linked: true })),
 		);
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await user.click(await screen.findByRole("button", { name: /complete setup/i }));
 		await user.type(await screen.findByLabelText("Invite by email"), "dev@acme.test");
@@ -691,7 +692,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		});
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		expect(await screen.findByText(/we found a payment for an organization/i)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
@@ -734,7 +735,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		});
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-hq" }, error: null });
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		expect(await screen.findByLabelText("Organization URL")).toHaveValue("acme-hq");
 		expect(screen.queryByText(/tax id from checkout didn.t reach us/i)).not.toBeInTheDocument();
@@ -769,7 +770,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 		isOrgSlugAvailable.mockImplementation(async (slug: string) => slug !== "acme-hq");
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme2" }, error: null });
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		expect(await screen.findByText(/tax id from checkout didn.t reach us/i)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Declare payer" }));
@@ -803,7 +804,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 			message: "We can't sell to organizations in DE yet.",
 		});
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 
 		await user.click(await screen.findByRole("button", { name: "Declare payer" }));
 		await vi.waitFor(() => expect(conversionStatus).toHaveBeenCalledTimes(1));
@@ -813,7 +814,7 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 
 	it("when the server cannot be asked, the sheet says so — it does not read the failure as 'nothing to finish'", async () => {
 		findUnfinished.mockRejectedValue(new Error("Stripe is unavailable"));
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await vi.waitFor(() =>
 			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t check .* don.t pay again/i)),
 		);
@@ -828,7 +829,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	// sheet read that answer as a new intent: no org was created and nothing was linked.
 	it("Back → declare again, and the server says the prior was PAID: the setup finishes on that charge — no second payment", async () => {
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -876,7 +877,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	// team was created under that one. The server's name is used now.
 	it("a paid prior is finished under the SERVER's name for it, not the form's", async () => {
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());
@@ -912,7 +913,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 	// The previous head had no such answer; a reply without an intent opened the pay view on nothing.
 	it("the server refuses to start a purchase beside a payment that may be under way: the reason is shown, nothing is paid or created", async () => {
 		const user = userEvent.setup();
-		render(<CreateOrgSheet open onOpenChange={vi.fn()} />);
+		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
 		await user.type(screen.getByLabelText(/organization name/i), "Acme Cloud");
 		const cont = screen.getByRole("button", { name: /continue/i });
 		await vi.waitFor(() => expect(cont).toBeEnabled());

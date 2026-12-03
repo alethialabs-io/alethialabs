@@ -6,12 +6,70 @@
 // while the legal footer + the key/value summary table stay in one place.
 
 import { Link, Section, Text } from "@react-email/components";
-import { footerLegalLink } from "@repo/email/components/footer";
+import { type EmailLanguage, footerLegalLink } from "@repo/email/components/footer";
 import { colors, fonts, radii, text } from "@repo/email/components/theme";
+import type { ConsumerLocale } from "@repo/legal/commerce";
 import type { ReactNode } from "react";
 
-/** Standard footer legal line for billing emails (receipt/invoice stream). */
-export function BillingLegal(): ReactNode {
+/** The email layout's language for a consumer locale: `bg` for `bg-BG`, English otherwise. */
+export function emailLanguage(locale: ConsumerLocale): EmailLanguage {
+	return locale === "bg-BG" ? "bg" : "en";
+}
+
+/**
+ * The Bulgarian footer's link labels (#8542). Two are the names the sealed Bulgarian Terms
+ * (packages/legal/src/pages/terms.tsx, `#bg`) give those documents — its own heading „Общи условия“
+ * and its link „Политика за поверителност“ — and tests/lib/email/order-confirmation.test.ts holds them
+ * to that page. „Настройки за плащане“ is a navigation label translated here, after the Terms' own
+ * phrase „настройките за плащане в конзолата“.
+ */
+export const BG_FOOTER_LINK_LABELS = {
+	billing: "Настройки за плащане",
+	privacy: "Политика за поверителност",
+	terms: "Общи условия",
+} as const;
+
+/**
+ * Why the recipient gets a billing email. It has NO Bulgarian counterpart in any sealed text, so a
+ * Bulgarian email keeps it in English rather than carrying wording nobody approved (#8542).
+ */
+const BILLING_REASON_EN = "You're receiving this because you manage billing for an Alethia organization.";
+
+/**
+ * Standard footer legal line for billing emails (receipt/invoice stream), in the email's language.
+ * English is unchanged; Bulgarian links the Bulgarian Terms and names the documents as they do.
+ */
+export function BillingLegal({ locale = "en" }: { locale?: ConsumerLocale } = {}): ReactNode {
+	if (locale === "bg-BG") {
+		return (
+			<>
+				{BILLING_REASON_EN}{" "}
+				<Link
+					href="https://alethialabs.io/dashboard/settings/billing"
+					className="a-text-2"
+					style={footerLegalLink}
+				>
+					{BG_FOOTER_LINK_LABELS.billing}
+				</Link>{" "}
+				·{" "}
+				<Link
+					href="https://alethialabs.io/privacy"
+					className="a-text-2"
+					style={footerLegalLink}
+				>
+					{BG_FOOTER_LINK_LABELS.privacy}
+				</Link>{" "}
+				·{" "}
+				<Link
+					href="https://alethialabs.io/terms#bg"
+					className="a-text-2"
+					style={footerLegalLink}
+				>
+					{BG_FOOTER_LINK_LABELS.terms}
+				</Link>
+			</>
+		);
+	}
 	return (
 		<>
 			You&apos;re receiving this because you manage billing for an Alethia

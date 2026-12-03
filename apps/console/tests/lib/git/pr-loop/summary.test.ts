@@ -96,3 +96,46 @@ describe("renderCheckOutput", () => {
 		expect(safeName("``")).toBe("(unnamed)");
 	});
 });
+
+// #8483: the changed environments the project's setting does not plan on a pull request.
+describe("environments skipped by the pull-request plan setting", () => {
+	it("lists each with the fixed reason and keeps the planned environments' conclusion", () => {
+		const out = renderCheckOutput({
+			outcome: "done",
+			environments: [{ name: "staging", state: "planned", verdict: "pass", digest: DIGEST }],
+			skipped_environments: ["prod"],
+		});
+		expect(out.conclusion).toBe("success");
+		expect(out.title).toBe("Planned");
+		expect(out.summary).toContain(
+			"- **prod**: skipped — this project's settings do not plan it on a pull request; it is planned after the merge",
+		);
+	});
+
+	it("completes neutral with its own title when the setting skips every changed environment", () => {
+		const out = renderCheckOutput({ outcome: "done", environments: [], skipped_environments: ["prod", "staging"] });
+		expect(out.conclusion).toBe("neutral");
+		expect(out.title).toBe("Not planned on the pull request: this project's settings skip every changed environment");
+		expect(out.summary).toContain("**staging**: skipped");
+	});
+
+	it("names skipped environments while the others are planning", () => {
+		const out = renderCheckOutput({
+			outcome: "planning",
+			environments: [{ name: "staging", state: "planning" }],
+			skipped_environments: ["prod"],
+		});
+		expect(out.conclusion).toBeNull();
+		expect(out.summary).toContain("**prod**: skipped");
+	});
+
+	it("strips a skipped name and refuses anything but a list of names", () => {
+		const out = renderCheckOutput({ outcome: "done", environments: [], skipped_environments: ["[x](http://evil)"] });
+		expect(out.summary).toContain("**xhttpevil**: skipped");
+		expect(out.summary).not.toContain("://");
+		expect(() => renderCheckOutput({ outcome: "done", skipped_environments: [{ name: "prod" }] })).toThrow(
+			CheckSummaryRefusedError,
+		);
+		expect(() => renderCheckOutput({ outcome: "done", skipped_environments: "prod" })).toThrow(CheckSummaryRefusedError);
+	});
+});

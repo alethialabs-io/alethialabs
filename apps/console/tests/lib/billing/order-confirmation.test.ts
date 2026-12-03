@@ -111,6 +111,7 @@ describe("sendOrderConfirmationForInvoice", () => {
 			productLabel: "Pro",
 			consumerRightsUrl: "https://alethialabs.io/consumer-rights#bg",
 			withdrawalFormUrl: "https://alethialabs.io/consumer-rights#bg-withdrawal-form",
+			refundPolicyUrl: "https://alethialabs.io/refunds#bg",
 			locale: "bg-BG",
 			totalMinorUnits: 2160,
 			currency: "eur",
@@ -127,6 +128,7 @@ describe("sendOrderConfirmationForInvoice", () => {
 			expect.objectContaining({
 				consumerRightsUrl: "https://alethialabs.io/consumer-rights",
 				withdrawalFormUrl: "https://alethialabs.io/consumer-rights#withdrawal-form",
+				refundPolicyUrl: "https://alethialabs.io/refunds",
 				locale: "en",
 			}),
 		);
