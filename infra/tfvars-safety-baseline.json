@@ -45,16 +45,6 @@
 			"reason": "[] makes the 'the e2e region must not be a prod region' check (checks.tf:101) vacuously true — a safety check satisfied by the absence of its own input. Deliberate for now: there is no Alibaba production estate for an e2e region to collide with. The moment one exists this must be filled in, and the check starts meaning something."
 		},
 		{
-			"stack": "infra/aws-oidc",
-			"variable": "admin_principal_arns",
-			"reason": "[] removes the AdminAssume statement from the deploy-role and e2e-nightly trust policies (main.tf:65, e2e-nightly.tf:92). It narrows to OIDC-only, which is the SAFE direction — but it silently removes a human break-glass path, and re-adding it later is an IAM change. Deliberate: nobody should hold standing assume rights on these roles."
-		},
-		{
-			"stack": "infra/aws-oidc",
-			"variable": "oidc_provider_arn",
-			"reason": "\"\" falls back to a data lookup of the account's existing GitHub OIDC provider (main.tf:20) rather than gating anything. Benign, and the fallback is the intended path — the variable exists to override it in an account where the provider is named unusually."
-		},
-		{
 			"stack": "infra/aws-secrets-e2e",
 			"variable": "external_id",
 			"reason": "\"\" drops the sts:ExternalId confused-deputy condition from the cross-account trust (main.tf:59), leaving the ArnLike aws:PrincipalArn condition alone. Stays optional on purpose: this stack MIRRORS the connector's own optional external_id field, and requiring it here would test something the product does not require. What it must not be is silent, so checks.tf now carries `external_id_is_a_decision_not_a_default`, which says on every plan that the control is absent."
@@ -84,11 +74,6 @@
 			"variable": "ssh_allowed_cidrs",
 			"kind": "permissive-default",
 			"reason": "DECIDED (#3292 point 2): the open default STAYS, and this is the reason rather than a deferral. [\"0.0.0.0/0\", \"::/0\"] is the source_ips of the port-22 rule on the alethia-cp firewall (main.tf:33), and infra-cp-hetzner.yml applies `-auto-approve` on push to main touching infra/cp-hetzner/** with nothing supplying a narrower value — so the open default is not a placeholder, it IS the applied production configuration. THE REASON IS REAL AND CHECKABLE, which is what promotes it from a code comment: SSH from a GitHub-hosted runner is a LIVE, REQUIRED path, not a hypothetical one. deploy-console.yml is the only workflow that SSHes anywhere, and it SSHes here — `ssh $SSHOPTS root@${HOST}` at deploy-console.yml:1052, :1059 and :1173, where HOST is DEPLOY_HOST, which infra-cp-hetzner.yml writes into Secrets Manager from `tofu output -raw server_ipv4`. It is the only way console code reaches production. GitHub publishes its egress ranges, but they are large and they move, so a pinned list breaks the deploy path on a day nobody changed anything — narrowing all three boxes to the meta ranges is the alternative #3292 explicitly rejected. WHAT IS NOT ENFORCED, and must not be read into the quoted comment: \"key-only auth\" is not configured anywhere in this repo. Nothing under infra/ writes an sshd_config, sets PasswordAuthentication or PermitRootLogin, and no test asserts it; it holds because the Hetzner Ubuntu image ships with no root password and the key comes from hcloud_ssh_key.deploy. It is an inherited image property, not a control this stack asserts, and it is a mitigation rather than the control this variable is named after. A bastion or Tailscale hop would replace the open range with something narrower AND enforced; that remains open and is the maintainer's to schedule."
-		},
-		{
-			"stack": "infra/email-ses/bootstrap",
-			"variable": "admin_principal_arns",
-			"reason": "Same shape and same decision as aws-oidc's: [] removes the AdminAssume statement from the alethia-ses-deployer trust (deployer.tf:37). OIDC-only is intended."
 		},
 		{
 			"stack": "infra/gcp-e2e/bootstrap",

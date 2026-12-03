@@ -9,7 +9,7 @@ name: Infra - Email SES
 # `alethia-ses-deployer` (vars.SES_DEPLOYER_ROLE_ARN) through GitHub OIDC and applied this stack in
 # the platform account, where SES production access was refused. Its last run was 2026-08-09. It
 # was removed so that an edit under `infra/email-ses/**` reaching `main` applies nothing, and so the
-# hosted resources it managed can be retired by hand (infra/email-ses/RETIRE.md). Do not add an
+# hosted resources it managed can be retired by hand (a runbook in alethialabs-io/ops, #7970). Do not add an
 # apply job back: a self-hoster applies this stack locally, against their own account and state.
 on:
   pull_request:

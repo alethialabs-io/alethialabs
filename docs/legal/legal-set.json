@@ -878,9 +878,9 @@
 					"shows": "The deploy refuses a vault that still names Resend."
 				},
 				{
-					"path": "infra/email-ses-account/main.tf",
-					"pattern": "dedicated `alethia-email` account \\(eu-central-1\\)",
-					"shows": "The SES account the hosted service sends from is in eu-central-1."
+					"path": "scripts/ci/deploy-console-assemble-env.sh",
+					"pattern": "SES_TOPIC_ARNS=\"\\$\\{SES_TOPIC_ARNS:-arn:aws:sns:eu-central-1:",
+					"shows": "The hosted deploy's default SES events topic is in eu-central-1, the SES account's region. The account's own stack (infra/email-ses-account) moved to the private alethialabs-io/ops repo in #7970."
 				},
 				{
 					"path": "packages/legal/src/processing.ts",

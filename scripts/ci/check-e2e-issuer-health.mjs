@@ -63,12 +63,12 @@ export const PATHS = {
 	pin: "infra/e2e-issuer/tls-ca-pin.json",
 	wrangler: "apps/e2e-issuer/wrangler.jsonc",
 	trustTfvars: [
-		"infra/aws-oidc/terraform.tfvars",
 		"infra/gcp-e2e/terraform.tfvars",
 		"infra/azure-e2e/terraform.tfvars",
 		"infra/alibaba-e2e/terraform.tfvars",
-		// The dedicated AWS e2e account's copy of the AWS trust. It sits beside aws-oidc's until the
-		// cleanup PR removes the old one, and both must agree with the issuer while they coexist.
+		// The dedicated AWS e2e account's copy of the AWS trust. The platform account's older copy
+		// (infra/aws-oidc) moved to the private alethialabs-io/ops repo in #7970, out of this check's
+		// reach: its e2e_broker_issuer_url must be kept equal to the issuer there, by hand.
 		"infra/aws-e2e/terraform.tfvars",
 	],
 };
