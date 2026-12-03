@@ -1,5 +1,13 @@
 # docs
 
+## 0.0.18
+
+### Patch Changes
+
+- Updated dependencies [d8d910a]
+- Updated dependencies [6a133bc]
+  - @repo/brand@0.4.0
+
 ## 0.0.17
 
 ### Patch Changes

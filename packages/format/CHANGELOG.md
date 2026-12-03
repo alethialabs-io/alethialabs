@@ -1,5 +1,11 @@
 # @repo/format
 
+## 0.2.0
+
+### Minor Changes
+
+- 507edab: `formatDate` takes an optional `locale` (`en-GB`, the default, or `bg-BG`), and the email layout and footer take a `lang` (`en` or `bg`) for a Bulgarian email.
+
 ## 0.1.1
 
 ### Patch Changes
