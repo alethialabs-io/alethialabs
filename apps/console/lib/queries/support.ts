@@ -239,8 +239,11 @@ export async function queryCasesPage(
 	return { rows, nextCursor, facets, universeEmpty: facets.severity.length === 0 };
 }
 
-/** A thread message safe to return to the customer — the internal-note flag is stripped. */
-export type PublicMessage = Omit<SupportMessage, "is_internal">;
+/**
+ * A thread message safe to return to the customer — the internal-note flag is stripped, and so is
+ * `email_message_id`, the inbound-mail threading key (#7249), which is staff plumbing.
+ */
+export type PublicMessage = Omit<SupportMessage, "is_internal" | "email_message_id">;
 
 /** The customer-facing bundle for a single case: the case, its public thread, and attachments. */
 export interface CaseWithThread {
