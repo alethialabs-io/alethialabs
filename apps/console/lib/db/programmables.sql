@@ -3193,6 +3193,45 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- The editions wave's identity tables (EDN-S3, #6891; spec editions-identity-schema.md §8):
+-- org_sign_in_policy, user_second_factor, the idp_* group-mapping tables, audit_stream_destination,
+-- the @better-auth/passkey `passkey` table and the ten @better-auth/scim plugin tables. SERVICE-ROLE
+-- ONLY (spec §9.1 Q2), the enterprise-table idiom above: RLS enabled with NO app policy and every
+-- app-role grant revoked. They hold an org's sign-in and provisioning policy, users' sealed TOTP
+-- seeds, recovery-code hashes and passkey public keys, SCIM credential digests and provisioned
+-- identities, and an audit destination's sealed secret; an app-role read would show one tenant
+-- another's, and an app-role write could weaken an org's policy or mint a credential. Only the
+-- enterprise modules (ee/src/{enforced-sso,group-mapping,scim,audit-stream,session-policy}/) and
+-- Better Auth's plugins touch them, through getServiceDb(). Inert in community: nothing writes them.
+ALTER TABLE public.org_sign_in_policy ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_second_factor ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idp_claim_group ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idp_claim_group_member ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idp_group_mapping ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idp_managed_member_role ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_stream_destination ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.passkey ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_managed_connection ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_managed_credential ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_managed_connection_event ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_connection_binding ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_identity_tombstone ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_subject ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_user ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_projection_grant ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_group ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scim_group_member ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.org_sign_in_policy, public.user_second_factor, public.idp_claim_group,'
+      ' public.idp_claim_group_member, public.idp_group_mapping, public.idp_managed_member_role,'
+      ' public.audit_stream_destination, public.passkey, public.scim_managed_connection,'
+      ' public.scim_managed_credential, public.scim_managed_connection_event, public.scim_connection_binding,'
+      ' public.scim_identity_tombstone, public.scim_subject, public.scim_user, public.scim_projection_grant,'
+      ' public.scim_group, public.scim_group_member FROM alethia_app';
+  END IF;
+END $$;
+
 -- cli_logins: service-role only — RLS enabled with no app policy denies the app role.
 ALTER TABLE public.cli_logins ENABLE ROW LEVEL SECURITY;
 
@@ -3847,6 +3886,17 @@ DO $$ BEGIN
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.authz_activity_log FROM alethia_app';
   END IF;
 END $$;
+
+-- authz_activity_log.xact_id (EDN-S3, spec editions-identity-schema.md §3.8): the writing
+-- transaction's id, for the audit stream's commit-safe cursor `(xact_id, id)` (§7.2). This is the
+-- column's SECOND step. The migration added it nullable with no default, which is a catalog-only
+-- change: the WORM table is not rewritten and every existing row stays NULL. Only now does it get
+-- its default, which stamps new rows. Declaring the default in the drizzle schema instead would put
+-- it on the ADD COLUMN, where a volatile default rewrites the table and stamps every old row with
+-- the migration's own transaction id. Setting a default is idempotent, so re-running this file is
+-- harmless.
+ALTER TABLE public.authz_activity_log
+  ALTER COLUMN xact_id SET DEFAULT (pg_current_xact_id()::text)::bigint;
 
 -- ── grants: everything a grant references belongs to the grant's own organization ──────────────
 -- A grant row names an org (org_id) and up to three other things: a ROLE, a TEAM principal and a
@@ -4621,6 +4671,182 @@ DROP TRIGGER IF EXISTS sso_provider_notify_change_insdel ON public.sso_provider;
 CREATE TRIGGER sso_provider_notify_change_insdel
   AFTER INSERT OR DELETE ON public.sso_provider
   FOR EACH ROW EXECUTE FUNCTION public.notify_sso_provider_change();
+
+-- ── The editions wave's identity tables (EDN-S3, #6891; spec editions-identity-schema.md §8). ──
+-- The enterprise settings pages (sign-in policy, group mapping, SCIM, audit streams) are read under
+-- `member:view`, like the SSO page above, so every hint rides the `access` topic and reaches only
+-- `oaccess:<org>` holders. One notifier for all of them; the row is read through to_jsonb, so a
+-- column that one table lacks is never resolved on another.
+--
+-- The org: `org_id` on our own tables. The SCIM plugin's tables carry the plugin's
+-- `provisioning_domain_id` (text) instead, which E7 sets to the org id; it is cast only when it is a
+-- uuid, so a value of any other shape routes nowhere rather than failing the plugin's write. Three
+-- SCIM tables name their connection or group instead, whose domain is looked up (a row removed by
+-- its parent's cascade finds none; the parent's own delete carries the hint).
+--
+-- Not hinted: `user_second_factor`, `passkey` and `scim_subject` carry no org, and the `access`
+-- topic routes by org only; the `session` columns belong to Better Auth's own table.
+CREATE OR REPLACE FUNCTION public.scim_domain_org(p_domain text) RETURNS uuid
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN p_domain ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              THEN p_domain::uuid END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_identity_change() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_row jsonb := to_jsonb(CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END);
+  v_id uuid;
+  v_org uuid;
+BEGIN
+  CASE TG_TABLE_NAME
+    WHEN 'org_sign_in_policy' THEN
+      v_id := (v_row->>'org_id')::uuid;
+      v_org := v_id;
+    WHEN 'idp_claim_group_member' THEN
+      v_id := (v_row->>'group_id')::uuid;
+      v_org := (v_row->>'org_id')::uuid;
+    WHEN 'idp_managed_member_role' THEN
+      v_id := (v_row->>'user_id')::uuid;
+      v_org := (v_row->>'org_id')::uuid;
+    WHEN 'idp_claim_group', 'idp_group_mapping', 'audit_stream_destination' THEN
+      v_id := (v_row->>'id')::uuid;
+      v_org := (v_row->>'org_id')::uuid;
+    WHEN 'scim_managed_credential', 'scim_managed_connection_event' THEN
+      v_id := (v_row->>'id')::uuid;
+      v_org := public.scim_domain_org((SELECT c.provisioning_domain_id FROM public.scim_managed_connection c
+                                        WHERE c.id = (v_row->>'connection_record_id')::uuid));
+    WHEN 'scim_group_member' THEN
+      v_id := (v_row->>'group_id')::uuid;
+      v_org := public.scim_domain_org((SELECT g.provisioning_domain_id FROM public.scim_group g
+                                        WHERE g.id = (v_row->>'group_id')::uuid));
+    ELSE
+      -- scim_managed_connection, scim_connection_binding, scim_identity_tombstone, scim_user,
+      -- scim_projection_grant, scim_group.
+      v_id := (v_row->>'id')::uuid;
+      v_org := public.scim_domain_org(v_row->>'provisioning_domain_id');
+  END CASE;
+  IF v_org IS NOT NULL THEN
+    PERFORM public.emit_change('access', v_id, v_org, NULL, NULL);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+-- INSERT and DELETE on every hinted table.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'org_sign_in_policy', 'idp_claim_group', 'idp_claim_group_member', 'idp_group_mapping',
+    'idp_managed_member_role', 'audit_stream_destination', 'scim_managed_connection',
+    'scim_managed_credential', 'scim_managed_connection_event', 'scim_connection_binding',
+    'scim_identity_tombstone', 'scim_user', 'scim_projection_grant', 'scim_group', 'scim_group_member'
+  ] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', t || '_notify_change_insdel', t);
+    EXECUTE format(
+      'CREATE TRIGGER %I AFTER INSERT OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.notify_identity_change()',
+      t || '_notify_change_insdel', t);
+  END LOOP;
+END $$;
+
+-- UPDATE, only when a column a settings page shows changes. Deliberately NOT listed: the delivery
+-- worker's bookkeeping (`cursor_*`, `last_attempt_at`, `last_success_at`, `next_attempt_at`,
+-- `consecutive_failures`), a SCIM credential's `last_used_at` (written on every request), and every
+-- `*_key`, `revision`, lease and `updated_at` column. idp_claim_group_member and the append-only
+-- event and tombstone tables are only ever inserted or deleted.
+DROP TRIGGER IF EXISTS org_sign_in_policy_notify_change_upd ON public.org_sign_in_policy;
+CREATE TRIGGER org_sign_in_policy_notify_change_upd
+  AFTER UPDATE ON public.org_sign_in_policy
+  FOR EACH ROW WHEN (
+    (OLD.sso_enforced, OLD.require_second_factor, OLD.second_factor_phishing_resistant_only,
+     OLD.require_idp_mfa_claim, OLD.session_max_age_minutes, OLD.session_idle_minutes,
+     OLD.jit_provisioning, OLD.group_source, OLD.group_claim)
+    IS DISTINCT FROM
+    (NEW.sso_enforced, NEW.require_second_factor, NEW.second_factor_phishing_resistant_only,
+     NEW.require_idp_mfa_claim, NEW.session_max_age_minutes, NEW.session_idle_minutes,
+     NEW.jit_provisioning, NEW.group_source, NEW.group_claim)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS idp_claim_group_notify_change_upd ON public.idp_claim_group;
+CREATE TRIGGER idp_claim_group_notify_change_upd
+  AFTER UPDATE ON public.idp_claim_group
+  FOR EACH ROW WHEN ((OLD.claim_value, OLD.label) IS DISTINCT FROM (NEW.claim_value, NEW.label))
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS idp_group_mapping_notify_change_upd ON public.idp_group_mapping;
+CREATE TRIGGER idp_group_mapping_notify_change_upd
+  AFTER UPDATE ON public.idp_group_mapping
+  FOR EACH ROW WHEN (
+    (OLD.scim_group_id, OLD.claim_group_id, OLD.team_id, OLD.member_role)
+    IS DISTINCT FROM (NEW.scim_group_id, NEW.claim_group_id, NEW.team_id, NEW.member_role)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS idp_managed_member_role_notify_change_upd ON public.idp_managed_member_role;
+CREATE TRIGGER idp_managed_member_role_notify_change_upd
+  AFTER UPDATE ON public.idp_managed_member_role
+  FOR EACH ROW WHEN ((OLD.role_before, OLD.applied_role) IS DISTINCT FROM (NEW.role_before, NEW.applied_role))
+  EXECUTE FUNCTION public.notify_identity_change();
+
+-- The secret is never shown, but a page says when it was replaced, so a re-seal is hinted.
+DROP TRIGGER IF EXISTS audit_stream_destination_notify_change_upd ON public.audit_stream_destination;
+CREATE TRIGGER audit_stream_destination_notify_change_upd
+  AFTER UPDATE ON public.audit_stream_destination
+  FOR EACH ROW WHEN (
+    (OLD.name, OLD.kind, OLD.config, OLD.secret, OLD.enabled, OLD.state, OLD.last_error)
+    IS DISTINCT FROM (NEW.name, NEW.kind, NEW.config, NEW.secret, NEW.enabled, NEW.state, NEW.last_error)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_managed_connection_notify_change_upd ON public.scim_managed_connection;
+CREATE TRIGGER scim_managed_connection_notify_change_upd
+  AFTER UPDATE ON public.scim_managed_connection
+  FOR EACH ROW WHEN (
+    (OLD.status, OLD.decommission_started_at, OLD.decommissioned_at)
+    IS DISTINCT FROM (NEW.status, NEW.decommission_started_at, NEW.decommissioned_at)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_managed_credential_notify_change_upd ON public.scim_managed_credential;
+CREATE TRIGGER scim_managed_credential_notify_change_upd
+  AFTER UPDATE ON public.scim_managed_credential
+  FOR EACH ROW WHEN (
+    (OLD.status, OLD.expires_at, OLD.revoked_at, OLD.decommissioned_at)
+    IS DISTINCT FROM (NEW.status, NEW.expires_at, NEW.revoked_at, NEW.decommissioned_at)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_connection_binding_notify_change_upd ON public.scim_connection_binding;
+CREATE TRIGGER scim_connection_binding_notify_change_upd
+  AFTER UPDATE ON public.scim_connection_binding
+  FOR EACH ROW WHEN (
+    (OLD.decommission_status, OLD.decommissioned_at, OLD.decommission_completed_at)
+    IS DISTINCT FROM (NEW.decommission_status, NEW.decommissioned_at, NEW.decommission_completed_at)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_user_notify_change_upd ON public.scim_user;
+CREATE TRIGGER scim_user_notify_change_upd
+  AFTER UPDATE ON public.scim_user
+  FOR EACH ROW WHEN (
+    (OLD.user_name, OLD.primary_email, OLD.display_name, OLD.active, OLD.external_id)
+    IS DISTINCT FROM (NEW.user_name, NEW.primary_email, NEW.display_name, NEW.active, NEW.external_id)
+  )
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_projection_grant_notify_change_upd ON public.scim_projection_grant;
+CREATE TRIGGER scim_projection_grant_notify_change_upd
+  AFTER UPDATE ON public.scim_projection_grant
+  FOR EACH ROW WHEN ((OLD.role, OLD.source_value) IS DISTINCT FROM (NEW.role, NEW.source_value))
+  EXECUTE FUNCTION public.notify_identity_change();
+
+DROP TRIGGER IF EXISTS scim_group_notify_change_upd ON public.scim_group;
+CREATE TRIGGER scim_group_notify_change_upd
+  AFTER UPDATE ON public.scim_group
+  FOR EACH ROW WHEN ((OLD.display_name, OLD.external_id) IS DISTINCT FROM (NEW.display_name, NEW.external_id))
+  EXECUTE FUNCTION public.notify_identity_change();
 
 -- ── classification (#6129): dimensions, values and assignments. ──────────────────────────────
 -- ROUTING (lib/realtime/routing.ts): the org arm `o:<org>`, unfiltered — the taxonomy is org-wide
