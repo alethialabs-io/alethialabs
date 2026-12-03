@@ -333,7 +333,10 @@ export const VENDOR_ERASURES: readonly VendorErasure[] = [
 	},
 	{
 		name: "Amazon SES",
-		holds: "Delivery metadata for transactional email",
+		// The release-email contact list lives only in SES (lib/release-emails/subscription.ts), so
+		// erasing an account means deleting its contact there too: the Privacy Policy keeps an address
+		// on that list "until you unsubscribe or delete your account".
+		holds: "Delivery metadata for transactional email, and the address's contact on the release-email list",
 		method: "manual",
 	},
 ];

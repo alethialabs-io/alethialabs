@@ -126,6 +126,21 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 				lawfulBasis: "contract",
 				consentRequired: false,
 			},
+			// Release emails (founder, 2026-12-03). SES keeps the list itself: one contact per address
+			// with a per-topic status, in the same eu-central-1 account, sent through a separate
+			// configuration set whose bounces and complaints feed the same suppression list. Two bases,
+			// so two purposes: account holders by default with an objection (the soft opt-in for
+			// existing customers), and visitors who subscribe on /releases by double opt-in.
+			{
+				name: "Release emails to account holders, one per official release, with an objection in account settings and in every email",
+				lawfulBasis: "legitimate-interests",
+				consentRequired: false,
+			},
+			{
+				name: "Release emails to people who subscribe on the Releases page and confirm by email",
+				lawfulBasis: "consent",
+				consentRequired: true,
+			},
 		],
 		role: "subprocessor",
 		// ACTIVE since hosted production moved to Amazon SES in the dedicated alethia-email account
