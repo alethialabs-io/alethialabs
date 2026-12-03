@@ -32,7 +32,6 @@ const allowedPackageReference = new Set([
   "apps/console/Dockerfile",
   "apps/console/README.md",
   "scripts/dev-up.sh",
-  "scripts/box/env-mode.sh",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
   // Reads dependency stanzas to decide whether a CI job builds ee/dist. Imports nothing: its

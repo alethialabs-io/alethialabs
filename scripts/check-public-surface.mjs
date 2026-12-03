@@ -137,8 +137,9 @@ export const CLASSES = [
 		// #7970 moved aws-oidc, backup-account, books-archive, email-ses-account, email-ses/bootstrap,
 		// spend-report, gmail-inbox and their workflows to alethialabs-io/ops and deleted them here.
 		// Their prefixes stay, so a copy added back is new company content and fails rather than an
-		// unclassed path. infra/sandbox is still here (ledgered): pnpm env:box and the hooks read it,
-		// and it moves to the harness repo in #8567.
+		// unclassed path. The agents' sandbox box went the same way in #8567, to the private harness
+		// repo (alethialabs-io/harness) rather than ops: infra/sandbox, its workflow, scripts/box,
+		// scripts/env.sh and the env libs. `pnpm env:*` survives as a scripts/harness.sh shim.
 		//
 		// NOT in this class, by decision (maintainer rulings 2026-12-03 on #7970). The self-test holds
 		// each one out, so taking a path back in is a reviewed change to the test as well:
@@ -162,6 +163,9 @@ export const CLASSES = [
 			"infra/email-ses/RETIRE.md",
 			"infra/email-ses-account/",
 			"infra/sandbox/",
+			"scripts/box/",
+			"scripts/env.sh",
+			"scripts/lib/env-",
 			"scripts/spend-report/",
 			"scripts/gmail-inbox/",
 			".github/workflows/infra-aws-oidc.yml",

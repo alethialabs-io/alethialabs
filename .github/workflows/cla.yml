@@ -28,8 +28,9 @@ on:
 # queueing this comment was written to fix, and invisible until two PRs are open at once.
 #
 # `|| github.ref` covers any trigger with no pull-request context. Note that this form is NOT a
-# blanket improvement: `infra-sandbox.yml` and `infra-templates.yml` also fire on `push`, where the
-# number renders EMPTY, so sweeping them to it would collapse every push to `main` into one group.
+# blanket improvement: `infra-templates.yml` also fires on `push` (as the since-removed
+# `infra-sandbox.yml` did, #8567), where the number renders EMPTY, so sweeping it to this form would
+# collapse every push to `main` into one group.
 concurrency:
   group: contribution-legal-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

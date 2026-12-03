@@ -119,7 +119,8 @@ runs:
     #
     # This exists because `check` blocks are the repo's stated way to assert a resource's
     # invariants (infra/README.md rule 2), and nothing has ever verified that a check can
-    # actually FAIL. infra/sandbox shipped one comparing a set of NUMBERs against a set of
+    # actually FAIL. The sandbox box's stack (infra/sandbox, now in the private harness repo,
+    # #8567) shipped one comparing a set of NUMBERs against a set of
     # STRINGs — permanently true, therefore useless — and a memory budget that had drifted
     # 3x from the measurement. A guard nobody has watched fail is not a guard.
     - name: tofu test (only where a stack ships tests)

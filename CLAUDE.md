@@ -142,6 +142,12 @@ pnpm env:status  # every env, who holds it, capacity
 pnpm env:down    # RELEASE the slot when you're finished with the branch
 ```
 
+The box and everything that drives it live in the private harness, cloned beside this checkout
+at `../harness` (#8567): its IaC is `../harness/infra/sandbox`, its driver
+`../harness/scripts/env.sh`. Every `pnpm env:*` name is a `scripts/harness.sh` shim that runs the
+harness copy from your current checkout; without a `../harness` clone (a fork) it says the
+command is maintainer-only and exits 69.
+
 The box is **shared** with every other instance and the maintainer: 2 environments (a
 measured memory ceiling — an env needs 5–7 GB). Take a slot only when you need a *running*
 app — build, type-check, lint and unit tests do not need one — and release it when you are
@@ -468,7 +474,7 @@ canonical `.claude/skills/` directories. Update the canonical skill and run
 | Topic | Source |
 |---|---|
 | **The MVP programme — what is proven, what is next, what is blocked on the maintainer** | **`PROGRAMME.md`** (read it first; its status half is generated, never typed) |
-| Running the app, envs, the box | `.claude/skills/dev/SKILL.md`, `infra/sandbox/README.md` |
+| Running the app, envs, the box | `.claude/skills/dev/SKILL.md`, `../harness/infra/sandbox/README.md` |
 | Claiming work, the board, the autonomous loop | `.claude/COORDINATION.md` |
 | DB pipeline, JSONB, drizzle-zod | `.claude/skills/db-pipeline/SKILL.md` |
 | Per-component architecture (console · CLI · runner · core · packages · marketing · docs · admin · ee) | `ARCHITECTURE.md` |

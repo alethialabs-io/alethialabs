@@ -74,6 +74,11 @@ infra/**/terraform.tfvars
 infra/**/*.auto.tfvars
 infra/**/backend.hcl
 infra/**/tfplan
+# The sandbox box's stack moved to the private harness repo (#8567), but its gitignored state,
+# tfvars and their timestamped backups (which hold tokens) stay in the main checkout's
+# infra/sandbox until `pnpm env:migrate-state` moves them. That directory's own .gitignore went
+# with the stack, so ignore all of it here, or a `git add -A` would stage the backups.
+infra/sandbox/
 infra/platform/scaler/lambda.zip
 
 # Node runtime template copies (source: packages/core/assets/)
