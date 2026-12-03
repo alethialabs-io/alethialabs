@@ -1,5 +1,16 @@
 # @repo/brand
 
+## 0.4.0
+
+### Minor Changes
+
+- 6a133bc: The site footer shows GitHub, LinkedIn, X and YouTube as icon links above the copyright line. The "News & updates" column becomes "Updates", with Releases (`/releases`), News and the Changelog (`/news/changelog`), all on the site; the changelog no longer links to GitHub's release list.
+
+### Patch Changes
+
+- d8d910a: A source comment now points at the status page's new home in alethialabs-io/web; no code change (#7969).
+- @repo/legal@0.7.3
+
 ## 0.3.11
 
 ### Patch Changes
