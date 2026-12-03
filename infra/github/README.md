@@ -86,6 +86,68 @@ gh api "$path" \
   | gh api -X PUT "$path" --input -
 ```
 
+## Actions event policies — which workflows may run on `pull_request_target` (#8572)
+
+Since 2026-12-02 GitHub blocks `pull_request_target` on public repositories unless an Actions event
+policy allows it. A blocked run is a `startup_failure` with no job and no log. The required
+`contribution-legal` gate (`.github/workflows/cla.yml`) ran that way from 2026-12-02 22:00 to
+2026-12-03 10:44 UTC. The maintainer ruled on 2026-12-03 to allow it for this repository, per
+workflow.
+
+The policies are declared in `main.tf` as `local.actions_event_policies`:
+
+| Key | Policy | Id | Workflow | Allowed events |
+|---|---|---|---|---|
+| `contribution_legal` | `contribution-legal-pull-request-target` | 20788 (created by hand 2026-12-03) | `.github/workflows/cla.yml` | `pull_request_target` |
+| `dependabot_overrides_sync` | `dependabot-overrides-sync-pull-request-target` | none yet — the next apply creates it | `.github/workflows/dependabot-overrides-sync.yml` | `pull_request_target` |
+
+**No provider resource.** `integrations/github` 6.13.0 has no resource for
+`/repos/{owner}/{repo}/actions/policies`, so each entry is applied by a
+`terraform_data.actions_event_policy["<key>"]` whose `local-exec` reads the policy and writes only
+when it differs from the declaration. This is the same pattern as the unattributed-changes
+re-assertion above, and `main.tf` states the full script contract.
+
+What an apply does:
+
+- **First apply after #8572:** the plan adds two `terraform_data` resources. For
+  `contribution_legal`, the script reads policy 20788, finds it equal to the declaration and writes
+  nothing. For `dependabot_overrides_sync`, it finds no policy with that name, creates it and prints
+  its id. Record that id in `main.tf` in a follow-up PR.
+- **Editing an entry:** `triggers_replace` is a hash of the entry, so the plan replaces that
+  `terraform_data`, and its script PUTs the declared body and reads it back.
+- **No `import` block.** OpenTofu imports a `terraform_data`, but the import carries no
+  `triggers_replace`, so the same plan replaces it and runs the script anyway (measured with
+  OpenTofu 1.12.3). An import block would only add a misleading "destroy the imported resource"
+  line. The script's read-before-write is the adoption step.
+- **Requirements:** `gh` and `jq` on the PATH, and `var.github_token` with Administration write.
+
+**Why each entry is safe.** Neither workflow runs code from the PR head. `cla.yml` checks out only
+the base sha and has `contents: read`. `dependabot-overrides-sync.yml` runs only on Dependabot's own
+same-repo PRs. It reads the PR's two files as data through the contents API and pushes with a
+dedicated single-purpose App token. Its header lists every condition. It ran without a policy after
+20788 existed, although 20788 does not include it. Its own policy makes that explicit, so it does
+not depend on GitHub's handling of a repository that has some policy.
+
+**The guard.** `pnpm check:required-checks` (ci.yml's guards job, every PR) fails when a workflow
+triggers on `pull_request_target` and no declared policy includes its exact path with that event. It
+also fails when a covered workflow triggers on an event its policy does not list, because an event
+rule allows only the events it lists. It also fails when a policy names a workflow that does not
+exist. It compares the workflows with this declaration, not with GitHub. Reading the live policies
+needs Administration read, which the `GITHUB_TOKEN` of the drift job cannot be granted. A hand edit
+to a live policy is therefore not reported; only an apply that changes that entry re-asserts it.
+
+To recreate policy 20788 by hand (the same body the script sends; read before you write):
+
+```bash
+gh api repos/alethialabs-io/alethialabs/actions/policies   # is it there already?
+jq -n '{name: "contribution-legal-pull-request-target", enforcement: "active",
+        conditions: {workflow_path: {include: [".github/workflows/cla.yml"], exclude: []}},
+        rules: [{type: "restrict_action_events", parameters: {allowed_events: ["pull_request_target"]}}]}' \
+  | gh api -X POST repos/alethialabs-io/alethialabs/actions/policies --input -
+```
+
+A re-created policy gets a new id; update `main.tf` to match.
+
 ## Auth (your own `gh` token — no App)
 
 Applied **locally, once** as part of the admin bootstrap. The provider needs a token with

@@ -278,6 +278,128 @@ resource "terraform_data" "main_ruleset_unattributed_changes_false" {
   }
 }
 
+# ── Actions event policies: which workflows may run on `pull_request_target` (#8572) ──────────────
+#
+# THE CHANGE (GitHub, 2026-12-02): `pull_request_target` is blocked by default on public repos unless
+# an Actions event policy allows it. A blocked run is a `startup_failure` with no job and no log line
+# in the workflow — cla.yml's required `contribution-legal` ran that way from 2026-12-02 22:00 to
+# 2026-12-03 10:44 UTC and nothing could merge. The maintainer ruled (2026-12-03) to allow it for this
+# repo, per workflow. Policy 20788 was created by hand that day; this block is now its source of truth.
+#
+# WHY NOT A PROVIDER RESOURCE. `integrations/github` has none: 6.13.0 (the newest release, what
+# `~> 6.0` resolves to) and the provider's default branch on 2026-12-03 have no resource or data
+# source for `/repos/{owner}/{repo}/actions/policies`. So this follows the stack's one existing
+# pattern for what the provider cannot hold — the `terraform_data` + `local-exec` re-assertion above.
+#
+# WHY NO `import` BLOCK. OpenTofu can import a `terraform_data` (any id is accepted), but the import
+# carries no `triggers_replace`, so the very plan that imports it also REPLACES it ("Warning: this will
+# destroy the imported resource") and the provisioner runs anyway — measured with OpenTofu 1.12.3. An
+# import block would only add a misleading destroy line. Adoption is the script's job instead: it
+# GETs the declared policy, and when the live policy already matches the declaration it WRITES
+# NOTHING. So the first apply after #8572 adds these `terraform_data` resources to state and leaves
+# policy 20788 untouched.
+#
+# THE SCRIPT, per policy:
+#   · with an `id`: GETs `repos/<owner>/<repo>/actions/policies/<id>` (a non-numeric id is refused
+#     before any call; a 404 fails the apply rather than silently re-creating the policy under a new
+#     id that this file does not record);
+#   · with `id = null`: looks the policy up by `name`; if none exists it POSTs it and prints the new
+#     id, which belongs in this map on the next commit;
+#   · compares name, enforcement, the `workflow_path` include/exclude lists and the rules, all sorted;
+#     equal → "nothing written", exit 0;
+#   · otherwise PUTs the declared body, then GETs again and fails the apply unless it now matches.
+# `triggers_replace` is a hash of the declaration, so editing a policy here re-runs its script and a
+# clean plan stays clean. A hand edit that changes nothing here is NOT re-asserted by any apply.
+#
+# THE GUARD. `node scripts/ci/check-required-checks.mjs` (ci.yml's guards job, every PR) fails when
+# a workflow under .github/workflows triggers on `pull_request_target` and no policy in
+# `local.actions_event_policies` includes its exact path with `pull_request_target` allowed — and also
+# when a covered workflow triggers on an event its policy does not allow (an event rule allows ONLY
+# the events it lists, for the workflows it includes). It parses this map, so keep its shape: one
+# `<key> = { id = …, name = "…", workflows = [ "…" ], events = [ "…" ] }` per policy.
+#
+# WHY EACH IS SAFE (the review for adding an entry): the workflow checks out only the BASE commit,
+# runs no code from the PR head, and holds the narrowest token it can. cla.yml: `contents: read`,
+# base sha only. dependabot-overrides-sync.yml: runs only for Dependabot's own same-repo PRs, reads
+# the PR's two files as DATA through the contents API, pushes with a dedicated single-purpose App
+# token (its header states every condition). That second one ran unblocked after 20788 existed,
+# although 20788 does not include it; its policy here makes that explicit instead of incidental. It
+# has no id until the maintainer's apply creates it.
+locals {
+  actions_event_policies = {
+    contribution_legal = {
+      id        = 20788
+      name      = "contribution-legal-pull-request-target"
+      workflows = [".github/workflows/cla.yml"]
+      events    = ["pull_request_target"]
+    }
+    dependabot_overrides_sync = {
+      id        = null
+      name      = "dependabot-overrides-sync-pull-request-target"
+      workflows = [".github/workflows/dependabot-overrides-sync.yml"]
+      events    = ["pull_request_target"]
+    }
+  }
+
+  ensure_actions_event_policy = <<-EOT
+    set -euo pipefail
+    base="repos/$OWNER/$REPO/actions/policies"
+    want="$(jq -nc --arg name "$NAME" --argjson include "$WORKFLOWS" --argjson events "$EVENTS" \
+      '{name: $name, enforcement: "active",
+        conditions: {workflow_path: {include: $include, exclude: []}},
+        rules: [{type: "restrict_action_events", parameters: {allowed_events: $events}}]}')"
+    shape() {
+      jq -cS '{name, enforcement,
+        include: ((.conditions.workflow_path.include // []) | sort),
+        exclude: ((.conditions.workflow_path.exclude // []) | sort),
+        rules: ([.rules[] | {type, parameters: (.parameters // {} | with_entries(.value |= (if type == "array" then sort else . end)))}] | sort_by(.type))}'
+    }
+    if [ -n "$POLICY_ID" ]; then
+      case "$POLICY_ID" in
+        *[!0-9]*) echo "policy id '$POLICY_ID' is not numeric; refusing to call the API" >&2; exit 1 ;;
+      esac
+      id="$POLICY_ID"
+    else
+      id="$(gh api --paginate "$base" | jq -r --arg n "$NAME" '.policies[] | select(.name == $n) | .id')"
+      case "$id" in *$'\n'*) echo "more than one policy is named '$NAME'; refusing to pick one" >&2; exit 1 ;; esac
+      if [ -z "$id" ]; then
+        id="$(gh api -X POST "$base" --input - <<<"$want" | jq -r '.id')"
+        echo "created actions policy '$NAME' as id $id; record it as the policy's id in infra/github/main.tf"
+      fi
+    fi
+    current="$(gh api "$base/$id")"
+    if [ "$(shape <<<"$current")" = "$(shape <<<"$want")" ]; then
+      echo "$base/$id ($NAME) already matches the declaration; nothing written"
+      exit 0
+    fi
+    gh api -X PUT "$base/$id" --input - <<<"$want" >/dev/null
+    if [ "$(gh api "$base/$id" | shape)" != "$(shape <<<"$want")" ]; then
+      echo "$base/$id still differs from the declaration after the PUT" >&2
+      exit 1
+    fi
+    echo "$base/$id ($NAME) written to match the declaration"
+  EOT
+}
+
+resource "terraform_data" "actions_event_policy" {
+  for_each         = local.actions_event_policies
+  triggers_replace = [sha256(jsonencode(each.value))]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = local.ensure_actions_event_policy
+    environment = {
+      GH_TOKEN  = var.github_token
+      OWNER     = var.github_owner
+      REPO      = var.repository
+      POLICY_ID = each.value.id == null ? "" : tostring(each.value.id)
+      NAME      = each.value.name
+      WORKFLOWS = jsonencode(each.value.workflows)
+      EVENTS    = jsonencode(each.value.events)
+    }
+  }
+}
+
 # ── Deployer-role ARNs as Actions variables (consumed by the OIDC workflows) ──
 resource "github_actions_variable" "cp_deployer" {
   count         = var.cp_deployer_role_arn != "" ? 1 : 0
