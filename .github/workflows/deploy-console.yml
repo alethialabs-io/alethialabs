@@ -357,8 +357,10 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     outputs:
-      apps: ${{ steps.filter.outputs.apps }}
-      runner: ${{ steps.filter.outputs.runner }}
+      # REBUILT, per group: this push changed its paths, OR its `latest` is stale for this SHA
+      # (`groups` below, #8598). Not the raw path filter — see that step.
+      apps: ${{ steps.groups.outputs.apps }}
+      runner: ${{ steps.groups.outputs.runner }}
       # IS THE APPS GROUP (console included) REBUILT IN THIS RUN? `true` or `false`, never empty.
       # This is the ONE place that question is answered. `build-amd64` runs on it, and the smoke's
       # `SMOKE_EXPECTED_SHA` and the deploy's provenance assertion read it, so "was the console
@@ -370,12 +372,16 @@ jobs:
       # `retag-unchanged` condition are unguarded: keep them reading this output by hand.
       apps_build: ${{ steps.apps_build.outputs.value }}
     steps:
+      # Full history: the `groups` step asks git what changed between the commit each image's
+      # `latest` was built from and this one, which needs both commits present.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: dorny/paths-filter@v4
         id: filter
         with:
           # THESE GLOBS ARE THE DEFINITION OF "this group changed", and `retag-unchanged`'s
-          # staleness guard resolves against the SAME lists (see t2 `stale_check`). Keeping one
+          # staleness guard resolves against the SAME lists (scripts/ci/deploy-console-image-groups.sh). Keeping one
           # definition is the point: when the guard asked a broader question than the filter, a
           # console-only change made it refuse to retag the RUNNER images and the deploy was
           # skipped — see #2762.
@@ -398,12 +404,33 @@ jobs:
               - 'apps/runner/**'
               - 'packages/core/**'
               - 'infra/templates/**'
+      - uses: docker/setup-buildx-action@v4
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # THE FILTER ALONE ANSWERED THE WRONG QUESTION (#8598). It compares this push's `before` with
+      # its `after`, while `retag-unchanged`'s guard compares the commit each image's `latest` was
+      # BUILT from with this SHA. They agree only while every deploy succeeds: once a runner-changing
+      # push failed to deploy (2026-12-03), `runner:latest` stayed behind, every later push that did
+      # not touch runner paths was "unchanged" here and "stale" to the guard, and each deploy failed
+      # until someone dispatched by hand. So a group the filter calls unchanged is still REBUILT when
+      # any of its images' `latest` is stale for this SHA — the guard's own question, asked first.
+      - name: Decide which groups are rebuilt (the filter, or a stale latest)
+        id: groups
+        env:
+          SHA: ${{ github.sha }}
+          APPS_FILTER: ${{ steps.filter.outputs.apps }}
+          RUNNER_FILTER: ${{ steps.filter.outputs.runner }}
+        run: bash scripts/ci/deploy-console-image-groups.sh --decide
       # A manual dispatch rebuilds every group regardless of the path filter (`retag-unchanged` is
-      # skipped on it), so the apps verdict is "changed, or dispatched".
+      # skipped on it), so the apps verdict is "changed, stale, or dispatched".
       - name: Decide whether the apps group is rebuilt
         id: apps_build
         env:
-          APPS_CHANGED: ${{ steps.filter.outputs.apps }}
+          APPS_CHANGED: ${{ steps.groups.outputs.apps }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -988,94 +1015,12 @@ jobs:
           SHA: ${{ github.sha }}
           APPS_CHANGED: ${{ needs.changes.outputs.apps }}
           RUNNER_CHANGED: ${{ needs.changes.outputs.runner }}
-        run: |
-          set -euo pipefail
-
-          # Retagging is only honest when `latest` really was built from code equivalent to this
-          # commit for the paths this group covers. It is NOT a fallback for a group whose build
-          # failed — and on 2026-08-13 it silently became one: `apps/**` was unchanged in that push,
-          # so this job faithfully retagged a `console:latest` that was 14 days and 13 failed builds
-          # old onto the new SHA, `deploy` shipped it, and the run reported success. Production ran
-          # 2026-07-30 code for 26 days while `:${sha}` on the box named a commit it did not contain.
-          #
-          # So: read the commit the candidate image was actually built from (ALETHIA_SOURCE_COMMIT,
-          # set from VERSION in the Dockerfile) and refuse to retag if real code moved since.
-          # THE PATHS EACH GROUP IS BUILT FROM. These MIRROR the `changes` job's paths-filter, and
-          # the two must move together — that is the whole fix for #2762.
-          #
-          # This guard used to ask ONE question for both groups: "did apps/, packages/, ee/ or the
-          # lockfile change?". But the dispatch below is PER GROUP, so the guard and the filter
-          # could disagree — and they did. On 2026-08-26 the #2758 promotion changed
-          # packages/email/src/config.ts and apps/console/tests/lib/email (console-only). The
-          # filter correctly said the runner group was unchanged and skipped all ten runner jobs;
-          # the guard then refused to retag the runner images because `packages/` had moved. The
-          # job failed, `deploy` is gated `!cancelled() && !failure()`, and production never
-          # received the promotion.
-          #
-          # It also asserted the wrong cause: "the last build of this group FAILED and latest is
-          # stale". The runner build had not failed. The runner group simply had not changed, so
-          # its latest is legitimately older than HEAD. A guard that names a cause it has not
-          # established sends the reader looking for a failure that does not exist.
-          #
-          # The correct question is per group: did anything THIS image is built from move since
-          # the commit its latest was built at?
-          APPS_PATHS="apps/console apps/docs packages/ ee/ pnpm-lock.yaml docker-compose.yml deploy/prod/"
-          RUNNER_PATHS="apps/runner packages/core infra/templates"
-
-          stale_check() {
-            local img="$1" paths="$2" ref="${IMAGE_PREFIX}/$1:latest" built
-            built="$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' 2>/dev/null \
-              | jq -r '.. | .Env? // empty | .[]? | select(startswith("ALETHIA_SOURCE_COMMIT=")) | sub("^ALETHIA_SOURCE_COMMIT=";"")' \
-              | head -n1)"
-            if [ -z "$built" ] || [ "$built" = dev ]; then
-              echo "::warning::$img:latest carries no usable ALETHIA_SOURCE_COMMIT — cannot prove it is current; retagging anyway."
-              [ "$img" != console ] || CONSOLE_EQUIVALENCE="skipped:no-source-commit"
-              return 0
-            fi
-            if ! git cat-file -e "${built}^{commit}" 2>/dev/null; then
-              echo "::warning::$img:latest names commit ${built}, which is not in this repository's history; retagging anyway."
-              [ "$img" != console ] || CONSOLE_EQUIVALENCE="skipped:unknown-commit"
-              return 0
-            fi
-            # Unquoted on purpose — $paths is a space-separated pathspec list, and quoting it would
-            # hand `git diff` one pathspec containing spaces, which matches nothing. A pathspec that
-            # matches nothing makes `--quiet` always succeed, so the guard would pass on everything:
-            # the exact silent-green shape it exists to prevent.
-            # shellcheck disable=SC2086
-            if ! git diff --quiet "${built}" "${SHA}" -- $paths; then
-              echo "::error::REFUSING to retag ${img}: its latest was built from ${built}, and paths this image is built from have changed between that commit and ${SHA}:"
-              # `|| true` because `pipefail` + `set -e` would otherwise let head(1) closing the pipe
-              # early abort the whole step on SIGPIPE, losing the return 1 below and every image
-              # after this one. Naming the files is a courtesy; it must not decide the verdict.
-              git diff --name-only "${built}" "${SHA}" -- $paths 2>/dev/null | head -20 | sed 's/^/::error::  /' || true
-              echo "::error::latest is stale for this group. Retagging it would ship old code under a new SHA — rebuild instead."
-              echo "::error::If those paths do NOT feed this image, the group's path list here and the changes filter have drifted apart (#2762)."
-              [ "$img" != console ] || CONSOLE_EQUIVALENCE="refused:${built}"
-              return 1
-            fi
-            [ "$img" != console ] || CONSOLE_EQUIVALENCE="checked:${built}"
-          }
-
-          retag() {
-            stale_check "$1" "$2" || return 1
-            echo "retag $1: latest -> ${SHA}"
-            docker buildx imagetools create -t "${IMAGE_PREFIX}/$1:${SHA}" "${IMAGE_PREFIX}/$1:latest"
-          }
-          rc=0
-          CONSOLE_EQUIVALENCE=not-retagged
-          if [ "${APPS_CHANGED}" != "true" ]; then
-            for img in console console-migrate docs; do retag "$img" "$APPS_PATHS" || rc=1; done
-          fi
-          if [ "${RUNNER_CHANGED}" != "true" ]; then
-            for img in runner runner-aws runner-gcp runner-azure runner-alibaba runner-hetzner; do retag "$img" "$RUNNER_PATHS" || rc=1; done
-          fi
-          # Report EVERY stale image, not just the first. `set -e` is active, so `retag` returning
-          # 1 inside the loop used to abort the step immediately — run 32942599508 named `runner`
-          # and stopped, saying nothing about the five runner images behind it. `|| rc=1` keeps the
-          # sweep going and `exit $rc` still fails the job, so one run now lists everything that
-          # needs rebuilding instead of surfacing them one promotion at a time.
-          echo "console_equivalence=${CONSOLE_EQUIVALENCE}" >> "$GITHUB_OUTPUT"
-          exit $rc
+        # THE STALENESS GUARD lives in the script, beside `--decide` and on the same group/path
+        # lists: a `latest` built from a commit whose group paths have since moved is REFUSED, never
+        # retagged (2026-08-13: a 14-day-old console shipped under a fresh SHA for 26 days). Since
+        # #8598, `changes` routes such a group to a rebuild first, so a refusal here means the two
+        # have drifted apart. Its self-test runs in ci.yml.
+        run: bash scripts/ci/deploy-console-image-groups.sh --retag
 
   # START THE PRIVATE OVERLAY BUILD (design 2026-12-03, approved; Sentry's getsentry-dispatch pattern).
   # Once console:<sha> exists (built above, or re-tagged by retag-unchanged), tell
