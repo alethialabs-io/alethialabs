@@ -16,7 +16,7 @@ push to `main`). PR jobs run **no cloud/state credentials** (static checks only:
 
 | Stack | Purpose | Auth (CI) | State | Bootstrap |
 |---|---|---|---|---|
-| `email-ses/` | Self-host reference: AWS SES in the self-hoster's own account. **Not a deployment target of ours.** Its hosted resources in acct **270587882865** (where SES production access was refused) are retired by hand per [`email-ses/RETIRE.md`](email-ses/RETIRE.md) | **None** — CI is validate-only (no backend, no secrets, no role); a self-hoster applies it locally | the self-hoster's own (`backend.hcl`); hosted state was `alethia-tofu-state-270587882865` · `ses/` | `infra/email-ses/bootstrap/` in the private `alethialabs-io/ops` repo (#7970) — in the hosted account it still owns the account's GitHub OIDC provider + the shared state bucket; **both stay** (never run an untargeted destroy there) |
+| `email-ses/` | Self-host reference: AWS SES in the self-hoster's own account. **Not a deployment target of ours.** Its hosted resources in acct **270587882865** (where SES production access was refused) are retired by hand per `infra/email-ses/RETIRE.md` in `alethialabs-io/ops` (#7970) | **None** — CI is validate-only (no backend, no secrets, no role); a self-hoster applies it locally | the self-hoster's own (`backend.hcl`); hosted state was `alethia-tofu-state-270587882865` · `ses/` | `infra/email-ses/bootstrap/` in the private `alethialabs-io/ops` repo (#7970) — in the hosted account it still owns the account's GitHub OIDC provider + the shared state bucket; **both stay** (never run an untargeted destroy there) |
 | `email-ses-account/` | Hosted transactional email in the dedicated `alethia-email` account (**604925221417**). **Moved to the private `alethialabs-io/ops` repo (#7970)**, same path, same state | none — applied by hand there | `alethia-tofu-state-270587882865` · `email-ses-account/` | in ops |
 | `connector-assets/` | Public S3 bucket serving cloud-connector setup artifacts (acct **270587882865**) | **GitHub OIDC** (`alethia-connector-assets-deployer`) | `…270587882865` · `connector-assets/` | `connector-assets/bootstrap/` — adopts the OIDC provider + state bucket |
 | `cp-hetzner` | The hosted control-plane box (prod) | **GitHub OIDC** (`alethia-cp-deployer`); Hetzner + Cloudflare tokens from AWS Secrets Manager | `…270587882865` · `hetzner/` | — |
@@ -67,7 +67,7 @@ Non-stack directories:
 
 1. **`infra/email-ses/bootstrap/`** in `alethialabs-io/ops` (admin, once) — creates the account's GitHub OIDC provider **and**
    the shared state bucket `alethia-tofu-state-270587882865`. It still owns both after the hosted
-   SES resources are retired (`email-ses/RETIRE.md`), so only targeted destroys run there.
+   SES resources are retired (ops' `infra/email-ses/RETIRE.md`), so only targeted destroys run there.
 2. **`connector-assets/bootstrap/`** (admin, once) — adopts both; sets repo Actions var
    `CONNECTOR_ASSETS_DEPLOYER_ROLE_ARN`.
 3. Main stacks apply via CI on push (or locally as the deploy role / with static keys).

@@ -13,7 +13,8 @@ AWS SES for transactional email — codified. The defaults are the values the ho
 > `alethia-email` account. This stack is kept for self-hosters who run
 > SES in their **own** account and have production access; the email transport is pluggable
 > (SMTP / SES), see docs → Self-Hosting → Email. CI only validates it. The resources it
-> created in the platform account are retired by hand: **[`RETIRE.md`](RETIRE.md)**.
+> created in the platform account were retired by hand, with a company runbook kept outside this
+> repository.
 >
 > The account, bucket, role and domain names below are the values the hosted instance used. A
 > self-hoster replaces them with their own (`terraform.tfvars`, `backend.hcl`).
@@ -125,5 +126,5 @@ create and delete a throwaway SQS queue; the identity that applied the stack doe
 `infra/email-ses/**` run `tofu validate` with no backend, plus fmt, tflint and Trivy. It references
 no secret, no variable and no role, and there is no job on push to `main`. Until 2026-11-15 a push
 to `main` also applied this stack as `alethia-ses-deployer` through GitHub OIDC; that job was
-removed when the hosted resources were retired (`RETIRE.md`). A self-hoster applies the stack
+removed when the hosted resources were retired. A self-hoster applies the stack
 locally, with their own credentials and state backend.

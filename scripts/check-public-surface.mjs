@@ -152,12 +152,14 @@ export const CLASSES = [
 		//   · infra/email-ses/ OUTSIDE bootstrap/ stays public, with infra-email-ses.yml: it is the
 		//     self-host SES reference stack the docs point at (self-host/email.mdx). Only bootstrap/
 		//     (the platform account's OIDC provider, deploy role and shared state bucket) is the
-		//     company's, so only that prefix is classed.
+		//     company's, so only that prefix is classed, plus RETIRE.md, the runbook that retired the
+		//     hosted resources (it moved to ops with bootstrap/, ruling 2026-12-03).
 		prefixes: [
 			"infra/aws-oidc/",
 			"infra/backup-account/",
 			"infra/books-archive/",
 			"infra/email-ses/bootstrap/",
+			"infra/email-ses/RETIRE.md",
 			"infra/email-ses-account/",
 			"infra/sandbox/",
 			"scripts/spend-report/",
@@ -525,8 +527,8 @@ function selfTest() {
 			process.exit(1);
 		}
 	}
-	if (classOf("infra/email-ses/bootstrap/main.tf") !== "company-estate-infra") {
-		console.error("self-test FAILED: infra/email-ses/bootstrap moved to alethialabs-io/ops, but no class claims it");
+	if (classOf("infra/email-ses/bootstrap/main.tf") !== "company-estate-infra" || classOf("infra/email-ses/RETIRE.md") !== "company-estate-infra") {
+		console.error("self-test FAILED: infra/email-ses/bootstrap and RETIRE.md moved to alethialabs-io/ops, but no class claims them");
 		process.exit(1);
 	}
 	// `except` narrows a class without un-classing its siblings.
