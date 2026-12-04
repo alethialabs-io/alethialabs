@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The CLI's answer when the org's Alethia GitHub App cannot reach a repository (GIT-G3 canvas, "CLI
+// and agents · one place to fix it"). A person and an agent driving the CLI read the same refusal: it
+// names the repository and links the GitHub connector on Connectors (`?connect=github`, which opens
+// the GitHub sheet). The CLI has no connector command for git and none is added.
+//
+// The answer is a 409 with `error` and `hint`: the CLI's existing refusal shape (packages/core/api
+// reads both; pkg/clierr classes a 409 as a conflict), so no new exit code is chosen here.
+
+import "server-only";
+
+import { eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getAuthConfig } from "@/lib/config/auth";
+import { getServiceDb } from "@/lib/db";
+import { organization } from "@/lib/db/schema";
+import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
+import {
+	activeInstallationCovers,
+	decideGitHubRepoReach,
+	deriveGitHubAppState,
+	type GitHubAppState,
+	type GitHubRepoReach,
+	githubFullName,
+	readActiveInstallationRepos,
+	readLiveInstallations,
+} from "@/lib/git/github-app/connector-state";
+import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
+import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
+import { globalHref } from "@/lib/routing";
+import { cliJson } from "@/lib/cli/respond";
+import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
+
+/** The personal scope's org segment in a console address. */
+const PERSONAL_ORG_SEGMENT = "~";
+
+/** Where the org's GitHub connector is, and how a sentence names the org. */
+export interface GitHubConnectorTarget {
+	/** `<console>/<org>/~/connectors?connect=github`, which opens the GitHub sheet. */
+	url: string;
+	/** The organization's slug, or "your personal account" for the personal scope. */
+	orgLabel: string;
+}
+
+/**
+ * The org's GitHub connector. The org segment is the organization's slug, or `~` for the personal
+ * scope (and for an org with no slug, which the console addresses the same way).
+ */
+export async function githubConnectorTarget(actor: { userId: string; orgId: string }): Promise<GitHubConnectorTarget> {
+	let slug: string | null = null;
+	if (actor.orgId !== actor.userId) {
+		const [row] = await getServiceDb()
+			.select({ slug: organization.slug })
+			.from(organization)
+			.where(eq(organization.id, actor.orgId))
+			.limit(1);
+		slug = row?.slug ?? null;
+	}
+	const base = getAuthConfig().baseURL.replace(/\/+$/, "");
+	return {
+		url: `${base}${globalHref(slug ?? PERSONAL_ORG_SEGMENT, "connectors")}?connect=github`,
+		orgLabel: slug ?? "your personal account",
+	};
+}
+
+/** The address of the org's GitHub connector ({@link githubConnectorTarget}). */
+export async function githubConnectorUrl(actor: { userId: string; orgId: string }): Promise<string> {
+	return (await githubConnectorTarget(actor)).url;
+}
+
+/**
+ * Whether the org's App can read `repoUrl` (`decideGitHubRepoReach`), reading only what the answer
+ * needs: nothing at all for a URL that is not github.com.
+ */
+export async function readGitHubRepoReach(
+	actor: { userId: string; orgId: string },
+	repoUrl: string,
+): Promise<GitHubRepoReach> {
+	const hosts = configuredGitProviderHosts();
+	const fullName = githubFullName(repoUrl, hosts);
+	if (fullName === null) return { ok: true };
+	const [appConfigured, installations, pendingRequest, covered] = await Promise.all([
+		loadAppCredentials().then(
+			(app) => app !== null,
+			() => false,
+		),
+		readLiveInstallations(actor),
+		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
+		activeInstallationCovers(actor, fullName),
+	]);
+	return decideGitHubRepoReach({
+		repoUrl,
+		appConfigured,
+		oauthRepoFallback: githubOAuthRepoFallbackEnabled(),
+		installations,
+		pendingRequest,
+		covered: new Set<string>(covered ? [fullName.toLowerCase()] : []),
+		hosts,
+	});
+}
+
+/** The refusal's two lines for one unreachable repository. Pure. */
+export function githubRepoRefusalText(
+	reach: Exclude<GitHubRepoReach, { ok: true }>,
+	connectorUrl: string,
+): { error: string; hint: string } {
+	const owner = reach.accountLogin ?? reach.fullName.split("/")[0] ?? reach.fullName;
+	switch (reach.reason) {
+		case "not_covered":
+			return {
+				error: `The Alethia app on GitHub can't see ${reach.fullName}.`,
+				hint: `Grant it access to ${reach.fullName} on GitHub, then run this again. Manage the app here: ${connectorUrl}`,
+			};
+		case "not_installed":
+			return {
+				error: `The Alethia app isn't installed on GitHub for ${owner}, so it can't read ${reach.fullName}.`,
+				hint: `Install it here, then run this again: ${connectorUrl}`,
+			};
+		case "pending_owner":
+			return {
+				error: `The Alethia app is waiting for an owner of ${owner} to approve it, so it can't read ${reach.fullName} yet.`,
+				hint: `Run this again once they approve. See it here: ${connectorUrl}`,
+			};
+		case "suspended":
+			return {
+				error: `The Alethia app is suspended on GitHub for ${owner}, so it can't read ${reach.fullName}.`,
+				hint: `Only an owner of ${owner} can unsuspend it. See it here: ${connectorUrl}`,
+			};
+	}
+}
+
+/**
+ * `alethia repo list --provider github` through the org's App (D7): the active installations'
+ * repositories, or a refusal that says why there are none and links the GitHub connector. Null on a
+ * console with no App and no installation, where the route lists through the person's OAuth token as
+ * before.
+ */
+export async function cliGitHubRepositories(actor: { userId: string; orgId: string }): Promise<NextResponse | null> {
+	const [appConfigured, installations, pendingRequest] = await Promise.all([
+		loadAppCredentials().then(
+			(app) => app !== null,
+			() => false,
+		),
+		readLiveInstallations(actor),
+		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
+	]);
+	const state = deriveGitHubAppState({
+		appConfigured,
+		installations,
+		pendingRequest,
+		viewerUserId: actor.userId,
+		oauthRepoFallback: false,
+	});
+	if (state.kind === "not_configured") return null;
+	if (state.kind === "installed" && state.installations.some((i) => i.status === "active")) {
+		const rows = await readActiveInstallationRepos(actor);
+		return cliJson(cliRepositoriesResponse, {
+			repositories: rows.map((r) => ({
+				id: r.provider_repo_id,
+				name: r.full_name.slice(r.full_name.indexOf("/") + 1),
+				full_name: r.full_name,
+				url: `https://github.com/${r.full_name}`,
+				private: r.private,
+				default_branch: r.default_branch,
+				provider: "github",
+			})),
+		});
+	}
+	const target = await githubConnectorTarget(actor);
+	return NextResponse.json(githubListRefusalText(state, target), { status: 409 });
+}
+
+/** Why `repo list --provider github` has nothing to list, in the canvas's words. Pure. */
+export function githubListRefusalText(
+	state: Exclude<GitHubAppState, { kind: "not_configured" }>,
+	target: GitHubConnectorTarget,
+): { error: string; hint: string } {
+	switch (state.kind) {
+		case "not_installed":
+			return {
+				error: `No GitHub repositories: the Alethia app isn't installed for ${target.orgLabel}.`,
+				hint: `Install it here: ${target.url}`,
+			};
+		case "pending_owner": {
+			const owner = state.request.accountLogin ?? "the GitHub organization";
+			return {
+				error: `No GitHub repositories yet: the Alethia app is waiting for an owner of ${owner} to approve it.`,
+				hint: `See it here: ${target.url}`,
+			};
+		}
+		case "installed": {
+			const owner = state.installations[0]?.accountLogin ?? target.orgLabel;
+			return {
+				error: `No GitHub repositories: the Alethia app is suspended on GitHub for ${owner}.`,
+				hint: `Only an owner of ${owner} can unsuspend it. See it here: ${target.url}`,
+			};
+		}
+	}
+}
+
+/** The 409 the CLI renders as a refusal with a next step. */
+export function githubRepoRefusal(reach: Exclude<GitHubRepoReach, { ok: true }>, connectorUrl: string): NextResponse {
+	return NextResponse.json(githubRepoRefusalText(reach, connectorUrl), { status: 409 });
+}
