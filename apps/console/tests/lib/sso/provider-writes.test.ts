@@ -46,6 +46,7 @@ vi.mock("@/lib/auth", () => ({
 		}),
 	},
 }));
+vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.acme.test" }) }));
 vi.mock("@/lib/db", () => {
 	const chain: Record<string, unknown> = {};
 	Object.assign(chain, {
@@ -60,6 +61,8 @@ vi.mock("@/lib/db", () => {
 
 import {
 	SSO_ADMIN_REQUIRED,
+	SSO_IDP_ENTITY_ID_REQUIRED,
+	SSO_OIDC_ISSUER_REQUIRED,
 	SSO_UPSELL,
 	deleteSsoProviderAs,
 	isOrgAdminRole,
@@ -98,6 +101,7 @@ function recordingPort() {
 		requestDomainVerification: unused,
 		verifyDomain: unused,
 		test: unused,
+		readSamlMetadata: unused,
 	};
 	return { port, register, update, remove };
 }
@@ -187,19 +191,46 @@ describe("registering", () => {
 		expect(h.record).toHaveBeenCalledWith(ACTOR, "create", { type: "sso_provider", id: ID });
 	});
 
-	it("gives a SAML provider with no IdP entity id the issuer as one", async () => {
+	// #8363 — Alethia sets a SAML provider's SP entity id; the IdP entity id is the admin's.
+	it("registers a SAML provider with Alethia's SP entity id as its issuer and the IdP's own entity id", async () => {
+		const { port, register } = recordingPort();
+		h.port.current = port;
+		await registerSsoProviderAs(ACTOR, {
+			providerId: "okta",
+			domain: "acme.com",
+			settings: { type: "saml", entryPoint: "https://idp/sso", cert: "PEM", idpEntityId: "http://www.okta.com/exk1" },
+		});
+		expect(register.mock.calls[0]?.[0]).toMatchObject({
+			issuer: "https://console.acme.test/api/auth/sso/saml2/sp/metadata?providerId=okta",
+			settings: { type: "saml", entryPoint: "https://idp/sso", cert: "PEM", idpEntityId: "http://www.okta.com/exk1" },
+		});
+	});
+
+	it("reads a SAML issuer from a client before #8363 as the IdP's entity id, never as the SP's", async () => {
 		const { port, register } = recordingPort();
 		h.port.current = port;
 		await registerSsoProviderAs(ACTOR, {
 			...DRAFT,
 			settings: { type: "saml", entryPoint: "https://idp/sso", cert: "PEM" },
 		});
-		expect(register.mock.calls[0]?.[0].settings).toEqual({
-			type: "saml",
-			entryPoint: "https://idp/sso",
-			cert: "PEM",
-			idpEntityId: "https://acme.okta.com",
+		expect(register.mock.calls[0]?.[0]).toMatchObject({
+			issuer: "https://console.acme.test/api/auth/sso/saml2/sp/metadata?providerId=okta",
+			settings: { idpEntityId: "https://acme.okta.com" },
 		});
+	});
+
+	it("refuses a SAML provider with no IdP entity id, and an OIDC provider with no issuer, before the port", async () => {
+		const { port, register } = recordingPort();
+		h.port.current = port;
+		const saml = await registerSsoProviderAs(ACTOR, {
+			providerId: "okta",
+			domain: "acme.com",
+			settings: { type: "saml", entryPoint: "https://idp/sso", cert: "PEM" },
+		});
+		expect(saml).toEqual({ ok: false, refusal: { kind: "invalid", message: SSO_IDP_ENTITY_ID_REQUIRED } });
+		const oidc = await registerSsoProviderAs(ACTOR, { ...DRAFT, issuer: undefined });
+		expect(oidc).toEqual({ ok: false, refusal: { kind: "invalid", message: SSO_OIDC_ISSUER_REQUIRED } });
+		expect(register).not.toHaveBeenCalled();
 	});
 
 	it("passes the port's refusal through with its sentence, and records nothing", async () => {
@@ -249,6 +280,21 @@ describe("editing and removing", () => {
 			saml: { cert: "NEW", mapping: { name: "cn" } },
 		});
 		expect(h.record).toHaveBeenCalledWith(ACTOR, "edit", { type: "sso_provider", id: ID });
+	});
+
+	it("reads a SAML edit's issuer as the IdP entity id, and moves the SP entity id only when asked", async () => {
+		const { port, update } = recordingPort();
+		h.port.current = port;
+		h.rows = [{ id: ID, providerId: "adfs", domain: "acme.com", oidcConfig: null }];
+		await updateSsoProviderAs(ACTOR, ID, { issuer: "urn:adfs" });
+		expect(update.mock.calls[0]?.[0]).toEqual({ providerId: "adfs", organizationId: ORG, saml: { idpEntityId: "urn:adfs" } });
+
+		await updateSsoProviderAs(ACTOR, ID, { useStandardSpEntityId: true });
+		expect(update.mock.calls[1]?.[0]).toEqual({
+			providerId: "adfs",
+			organizationId: ORG,
+			issuer: "https://console.acme.test/api/auth/sso/saml2/sp/metadata?providerId=adfs",
+		});
 	});
 
 	it("removes by provider id in the caller's org and records the removal", async () => {

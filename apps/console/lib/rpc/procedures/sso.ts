@@ -3,8 +3,7 @@
 
 import "server-only";
 
-import { X509Certificate } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	SsoBootstrap,
@@ -17,8 +16,9 @@ import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
-import { organization, ssoProvider } from "@/lib/db/schema";
+import { account, organization, ssoProvider } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
+import { summarizeSamlCertificate } from "@/lib/sso/certificate";
 
 // THE SSO READS (ADR 0005 D1, #6129). Both bodies MOVED here from `app/server/actions/sso.ts`
 // (`getSsoBootstrap`, `listSsoProviders`) — not wrapped — so the page reads them over GET and its
@@ -37,6 +37,7 @@ import { query } from "@/lib/rpc/base";
 interface SamlCfg {
 	entryPoint?: string;
 	cert?: string;
+	idpMetadata?: { entityID?: string };
 }
 
 /** An OIDC config as stored (JSON text): only the client id — never the secret. */
@@ -54,21 +55,9 @@ export function parseSsoConfig<T>(s: string | null): T | null {
 	}
 }
 
-/** The PEM form of a SAML signing certificate stored as PEM or as bare base64. */
-export function samlCertPem(cert: string): string {
-	return cert.includes("BEGIN CERTIFICATE")
-		? cert
-		: `-----BEGIN CERTIFICATE-----\n${cert.replace(/\s+/g, "")}\n-----END CERTIFICATE-----`;
-}
-
 /** SHA-256 fingerprint of a SAML signing cert (PEM or bare base64), or null. */
 function certFingerprint(cert?: string): string | null {
-	if (!cert) return null;
-	try {
-		return new X509Certificate(samlCertPem(cert)).fingerprint256;
-	} catch {
-		return null;
-	}
+	return cert ? (summarizeSamlCertificate(cert)?.sha256 ?? null) : null;
 }
 
 /**
@@ -136,6 +125,7 @@ export async function readSsoProviders(filter: SsoFilter = {}): Promise<SsoProvi
 		// ORDERED: the list is re-read on every hint, and an unordered answer re-orders the rail
 		// under the person reading it. `providerId` is unique, so the order is total.
 		.orderBy(ssoProvider.providerId);
+	const linked = await linkedAccounts(rows.map((r) => r.providerId));
 
 	const q = filter.search?.trim().toLowerCase();
 	return rows
@@ -151,6 +141,9 @@ export async function readSsoProviders(filter: SsoFilter = {}): Promise<SsoProvi
 				ssoUrl: saml?.entryPoint ?? null,
 				certFingerprint: certFingerprint(saml?.cert),
 				clientId: parseSsoConfig<OidcCfg>(r.oidcConfig)?.clientId ?? null,
+				idpEntityId: saml?.idpMetadata?.entityID ?? null,
+				cert: saml?.cert ? summarizeSamlCertificate(saml.cert) : null,
+				linkedAccounts: linked.get(r.providerId) ?? 0,
 			};
 		})
 		.filter((p) => {
@@ -162,6 +155,21 @@ export async function readSsoProviders(filter: SsoFilter = {}): Promise<SsoProvi
 			}
 			return true;
 		});
+}
+
+/**
+ * How many sign-in accounts each provider id has linked — the people who sign in through it. A
+ * change to a provider's identity (its SP entity id among them) is refused while this is not zero,
+ * so the page says so before the admin asks (#8363).
+ */
+async function linkedAccounts(providerIds: readonly string[]): Promise<Map<string, number>> {
+	if (providerIds.length === 0) return new Map();
+	const counts = await getServiceDb()
+		.select({ providerId: account.providerId, n: count() })
+		.from(account)
+		.where(inArray(account.providerId, [...providerIds]))
+		.groupBy(account.providerId);
+	return new Map(counts.map((c): [string, number] => [c.providerId, c.n]));
 }
 
 /** The provider list's filter (`normalizeSsoQuery()`), validated. */
