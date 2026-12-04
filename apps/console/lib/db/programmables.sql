@@ -2483,9 +2483,13 @@ END $$;
 -- below it.
 ALTER TABLE public.git_webhook_deliveries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.git_app_registrations ENABLE ROW LEVEL SECURITY;
+-- git_app_registration_states (GIT-G8): a started self-hosted App setup. It holds no secret, but it
+-- is instance-wide (not any one org's) and only the setup routes read it, on the service role.
+ALTER TABLE public.git_app_registration_states ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.git_app_registrations FROM alethia_app';
+    EXECUTE 'REVOKE ALL ON public.git_app_registration_states FROM alethia_app';
   END IF;
 END $$;
 
