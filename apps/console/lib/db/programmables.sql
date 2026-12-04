@@ -1877,7 +1877,7 @@ BEGIN
     ) d
    WHERE e.id = d.environment_id
      AND e.last_deployed_at IS NULL
-     AND e.status <> 'DESTROYED'
+     AND e.status NOT IN ('DESTROYED', 'RELEASED')
      AND NOT EXISTS (
        SELECT 1 FROM public.jobs x
         WHERE x.environment_id = e.id

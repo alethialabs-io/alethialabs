@@ -12,13 +12,13 @@ import { applyApprovals } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { bindingStaleReason, type Executor } from "./binding";
 import { ApprovalError } from "./refusal";
-import type { ApplyOperation, ApprovalStatus } from "./types";
+import type { ApprovalOperation, ApprovalStatus } from "./types";
 
 /** The approval as the approvals API returns it. No requester note: it is shown only on the page. */
 export interface ApprovalView {
 	id: string;
 	status: ApprovalStatus;
-	operation: ApplyOperation;
+	operation: ApprovalOperation;
 	project_id: string;
 	environment_id: string;
 	plan_job_id: string;

@@ -30,7 +30,7 @@
 
 import type { CredentialKind } from "@/lib/authz/types";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
-import type { ApplyOperation } from "./types";
+import type { ApprovalOperation } from "./types";
 
 /** True when `credential` is an agent acting for a person (`agent_oauth`, `agent_in_app`): the org's agent policy binds those. */
 export function isAgentCredential(credential: CredentialKind): boolean {
@@ -55,7 +55,7 @@ export const DEFAULT_AGENT_POLICY: AgentPolicyToggles = {
 export interface RequirementInput {
 	credential: CredentialKind;
 	/** `plan` is in the table so its column is tested; the queue gate is asked only about the other two. */
-	operation: "plan" | ApplyOperation;
+	operation: "plan" | ApprovalOperation;
 	stage: EnvironmentStage;
 	policy: AgentPolicyToggles;
 	/** A service token lists this environment in `auto_approve_environment_ids`. False for every other kind. */
@@ -137,7 +137,7 @@ export function applyRequirement(input: RequirementInput): Requirement {
 }
 
 /** The sentence a {@link PolicyRefusal} is shown as. */
-export function policyRefusalMessage(reason: PolicyRefusal, operation: ApplyOperation): string {
+export function policyRefusalMessage(reason: PolicyRefusal, operation: ApprovalOperation): string {
 	switch (reason) {
 		case "agent_access_disabled":
 			return AGENT_ACCESS_DISABLED_MESSAGE;

@@ -62,6 +62,8 @@ export const MINT_UNPROVISIONED_ENV_STATUSES: ReadonlySet<string> = new Set([
 	"DRAFT",
 	"DESTROYING",
 	"DESTROYED",
+	// Released (#6927): Alethia no longer manages it, so it no longer hands out access to it.
+	"RELEASED",
 ]);
 
 /** The card's sentence for a cluster whose environment the mint refuses as not provisioned. */

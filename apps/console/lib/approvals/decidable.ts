@@ -24,7 +24,7 @@ import type { Executor } from "./binding";
 import { type AgentPolicy, readAgentPolicy, readEnvironment } from "./context";
 import { type EnterpriseAgentPolicy, enterpriseAgentPolicy } from "./enterprise-policy";
 import { applyRequirement, type PolicyRefusal, policyRefusalMessage } from "./policy";
-import type { ApplyOperation } from "./types";
+import type { ApprovalOperation } from "./types";
 
 /** The longest decision reason stored (`apply_approvals_decision_reason_length`). */
 export const DECISION_REASON_MAX = 500;
@@ -44,7 +44,7 @@ export interface ApproveBlock {
 /** The facts the core answer reads: the request's credential and operation, the stage, the policy. */
 export interface ApproveBlockInput {
 	credential: CredentialKind;
-	operation: ApplyOperation;
+	operation: ApprovalOperation;
 	stage: EnvironmentStage;
 	policy: AgentPolicy;
 }

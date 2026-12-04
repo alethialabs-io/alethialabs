@@ -162,6 +162,10 @@ async function start(input: z.output<typeof approvalInput>): Promise<{ jobId: st
 		);
 	}
 
+	// A release (#6927) runs no job: it is carried out by the release path, never started from here.
+	if (approval.operation === "release") {
+		throw new ActionRefusal("conflict", "An approved release is carried out by the release itself, not started as a job.");
+	}
 	const agent = inAppAgentActor(actor, approval.requester_credential_ref);
 	const queued = await runWithActor(agent, () =>
 		approval.operation === "deploy"
