@@ -27,17 +27,11 @@ import {
 	type ProposalEvidence,
 	type ProposalPlacement,
 	proposalChangeKey,
+	proposalNameField,
 } from "./contract";
 
 /** The components a project has one of per environment; their key carries no name. */
 const SINGLETON_TYPES: ReadonlySet<string> = new Set(["network", "cluster", "dns", "repositories"]);
-
-/**
- * The payload field that names a component, for the types that are not named by `name`. A source
- * repository is identified by its URL: keyed by `name` it had none, so two repositories shared the key
- * `source_repo` and a decision on one landed on both.
- */
-const NAME_FIELD: Readonly<Record<string, string>> = { source_repo: "repo_url" };
 
 /**
  * The identity a changeset is shaped with while it has no placement. The form requires one, the
@@ -191,7 +185,7 @@ export function materialiseChangeset(input: MaterialiseInput): ProposalChangeset
 	const changes = diffConfig(null, form).map((row): ProposalChange => {
 		const name = SINGLETON_TYPES.has(row.component_type)
 			? undefined
-			: stringField(row.payload, NAME_FIELD[row.component_type] ?? "name");
+			: stringField(row.payload, proposalNameField(row.component_type));
 		const key = proposalChangeKey(row.component_type, name);
 		const need = origins.get(key);
 		const repoUrl = need ? repoOfNeed.get(need) : undefined;

@@ -9,7 +9,18 @@
 import "server-only";
 import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { type DesignProposal, designProposals, jobs, type NewDesignProposal, projects } from "@/lib/db/schema";
+import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
+import {
+	type DesignProposal,
+	designProposals,
+	jobs,
+	type NewDesignProposal,
+	projectChanges,
+	projectEnvironments,
+	projects,
+} from "@/lib/db/schema";
+import type { ProposalChange } from "./contract";
+import type { StagedComponent } from "./stage";
 
 /** One scan job as a proposal reads it: whether it finished, and what the runner wrote. */
 export type ScanJobRow = Pick<typeof jobs.$inferSelect, "id" | "status" | "execution_metadata" | "config_snapshot">;
@@ -138,4 +149,66 @@ export async function loadProjectPlacement(
 		.where(eq(projects.id, projectId))
 		.limit(1);
 	return row ?? null;
+}
+
+/**
+ * The environment of `projectId` that staged decisions go to: `environmentId` when it is one of the
+ * project's, the project's default when it is null. Null when there is no such environment.
+ */
+export async function stagingEnvironment(tx: Tx, projectId: string, environmentId: string | null): Promise<string | null> {
+	const [row] = await tx
+		.select({ id: projectEnvironments.id })
+		.from(projectEnvironments)
+		.where(
+			and(
+				eq(projectEnvironments.project_id, projectId),
+				environmentId === null ? eq(projectEnvironments.is_default, true) : eq(projectEnvironments.id, environmentId),
+			),
+		)
+		.limit(1);
+	return row?.id ?? null;
+}
+
+/** Where one staged row lives: the project, the environment, and the component. */
+export interface StagedTarget {
+	projectId: string;
+	environmentId: string;
+	component: StagedComponent;
+}
+
+/** Deletes the rows staged for one component in one environment. */
+export async function unstageComponent(tx: Tx, target: StagedTarget): Promise<void> {
+	const { component } = target;
+	await tx
+		.delete(projectChanges)
+		.where(
+			and(
+				eq(projectChanges.project_id, target.projectId),
+				eq(projectChanges.environment_id, target.environmentId),
+				eq(projectChanges.component_type, component.componentType),
+				component.name === null ? undefined : sql`${projectChanges.payload} ->> ${component.nameField} = ${component.name}`,
+			),
+		);
+}
+
+/**
+ * Stages one proposed change for `userId`, replacing whatever was staged for the same component: the
+ * row the board's tray and the change pull request read. A credential in the payload's
+ * `provider_config` is never written here, as `stageChanges` never writes one (#5565).
+ */
+export async function stageProposedChange(
+	tx: Tx,
+	target: StagedTarget & { userId: string; change: ProposalChange },
+): Promise<void> {
+	await unstageComponent(tx, target);
+	const { change } = target;
+	await tx.insert(projectChanges).values({
+		project_id: target.projectId,
+		environment_id: target.environmentId,
+		user_id: target.userId,
+		component_type: change.component_type,
+		component_id: change.component_id ?? null,
+		op: change.op,
+		payload: withoutCredentials(change.component_type, change.payload),
+	});
 }
