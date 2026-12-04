@@ -8,7 +8,7 @@
 
 import "server-only";
 import type { HandledTool } from "@/lib/ai/mcp/served";
-import { McpToolRefusal } from "@/lib/ai/mcp/served";
+import { createAccessChangeStore } from "@/lib/approvals/access-change/store";
 import { AUDIT_STREAM_TOOLS, type AuditStreamToolName, createAuditStreamHandlers } from "./audit-stream";
 import { createGroupMappingHandlers, GROUP_MAPPING_TOOLS, type GroupMappingToolName } from "./group-mapping";
 import { createScimHandlers, SCIM_TOOLS, type ScimToolName } from "./scim";
@@ -39,18 +39,12 @@ export const ACCESS_TOOL_NAMES: readonly AccessToolName[] = [
 ];
 
 /**
- * The default dependencies. No store records an access change request yet, so a change request is
- * refused rather than made: the refusal is the only answer an agent can get until a person-approved
- * change request exists. Nothing here may fall back to making the change directly.
+ * The default dependencies: the access-change approval store (lib/approvals/access-change/store.ts).
+ * A change request is recorded for a person to approve in the console, where approving runs the
+ * setting's own console write as that person; a setting whose write path is not registered yet is
+ * refused `approval_unavailable`. Nothing here may fall back to making the change directly.
  */
-export const defaultAccessDeps: AccessHandlerDeps = {
-	requestChange: async () => {
-		throw new McpToolRefusal(
-			"approval_unavailable",
-			"Changing access settings from an agent needs a person's approval, and this server cannot record one yet. Make the change in the console.",
-		);
-	},
-};
+export const defaultAccessDeps: AccessHandlerDeps = createAccessChangeStore();
 
 /** The handler of every `access` tool, over `deps`. */
 export function createAccessHandlers(
