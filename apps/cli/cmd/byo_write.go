@@ -155,9 +155,11 @@ nobody to ask, a missing id or --repo is refused (exit 9) and nothing is sent.
 Re-attaching the same id UPDATES it, so this is also how you move a chart to a new ref. The result
 says "updated" either way: the control plane does not say whether the id was new.
 
-A PRIVATE repository needs no credential here. The runner fetches a short-lived token at job
-time from your linked GitHub/GitLab account, scoped to the repositories this project declares.
-Link that account once in the console; nothing is stored against the chart.`,
+A PRIVATE repository needs no credential here. On GitHub the runner reads it through your
+organization's Alethia GitHub App, with a short-lived token scoped to the repositories this project
+declares: install the app on Connectors and grant it the repository, or the attach is refused with a
+link to the place to do it. On GitLab the token comes from your linked GitLab account. Nothing is
+stored against the chart.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runChartAttachCmd(cmd, args); err != nil {
 			fail(err)
@@ -614,9 +616,11 @@ An environment holds at most ONE source, so re-attaching replaces it. --var sets
 
 The source is not deployable until scanned: run "alethia iac scan" next.
 
-A PRIVATE repository needs no credential here. The runner fetches a short-lived token at job
-time from your linked GitHub/GitLab account, scoped to the repositories this project declares.
-Link that account once in the console; nothing is stored against the source.`,
+A PRIVATE repository needs no credential here. On GitHub the runner reads it through your
+organization's Alethia GitHub App, with a short-lived token scoped to the repositories this project
+declares: install the app on Connectors and grant it the repository, or the attach is refused with a
+link to the place to do it. On GitLab the token comes from your linked GitLab account. Nothing is
+stored against the source.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runIacAttachCmd(cmd); err != nil {
 			fail(err)
