@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { cliContract } from "@/lib/validations/cli-contract";
+import { cliContract, identityCliFixtures } from "@/lib/validations/cli-contract";
 import { toArray } from "@/lib/coerce";
 import { asRecord } from "@/lib/records";
 import { typedEntries } from "@/lib/typed-object";
@@ -192,6 +192,8 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	RunnerKubeconfigMintSpec: "runner_kubeconfig_mint_spec.json",
 	RunnerKubeconfigMintResult: "runner_kubeconfig_mint_result.json",
 	KubeconfigMintCredential: "kubeconfig_mint_credential.json",
+	// The identity-governance features (EDN-P0, #8649) name their fixtures beside their schemas.
+	...identityCliFixtures,
 };
 
 // The kubeconfig mint channel (#5280) carries base64url keys and ciphertext under a length + pattern

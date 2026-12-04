@@ -177,7 +177,25 @@ type fakeClient struct {
 	registration      *api.RunnerRegistration
 	appliedDesign     api.ApplyDesignParams
 	designResult      *api.DesignApplyResult
+
+	// The identity-governance families (EDN-P0, #8649): each family's fields live in its own
+	// <family>_fake_test.go, beside its fake methods.
+	fakeSsoPolicy
+	fakeGroupMapping
+	fakeScim
+	fakeAuditStream
+	fakeSignInPolicy
 }
+
+// The family fakes are embedded before their units fill them, so nothing reads them yet; these
+// references keep the embedding (and the types) in use for the linter until something does.
+var (
+	_ = fakeClient{}.fakeSsoPolicy
+	_ = fakeClient{}.fakeGroupMapping
+	_ = fakeClient{}.fakeScim
+	_ = fakeClient{}.fakeAuditStream
+	_ = fakeClient{}.fakeSignInPolicy
+)
 
 func (f *fakeClient) Whoami() (*api.WhoAmI, error)                   { return f.whoami, f.err }
 func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)            { return f.orgs, f.err }
