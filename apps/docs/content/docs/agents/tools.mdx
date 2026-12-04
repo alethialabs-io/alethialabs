@@ -11,11 +11,9 @@ client connected with `?readonly` sees only those: the twelve reads and `send_fe
 
 Every tool:
 
-- **acts as you**, with the role checks the console makes. A tool refuses what you cannot see.
-- **stays inside the scopes you granted.** A tool that needs another scope is not listed, and
-  refuses a call.
-- **takes `snake_case` arguments and returns structured content**, with the same JSON as text. A
-  refusal or failure is a tool error with a message.
+- **acts as you**, with the role checks the console makes.
+- **stays inside the scopes you granted.** Other tools are not listed.
+- **takes `snake_case` arguments and returns structured content.** A failure is a tool error.
 - **carries all four MCP annotations**, which tell a client which tools change something.
 - **leaves secrets out.** No result carries a password, a token or a cloud credential.
 
@@ -25,16 +23,16 @@ Every tool:
 | --- | --- | --- |
 | `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched than were returned. |
 | `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. An unknown id is a tool error. |
-| `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the monthly cost change, the verify verdict and the plan digest (`plan_sha256`). |
-| `catalog` | `provider` (optional) | Every service a design can contain, with each cloud's service name and how it is deployed there. With `provider`, also that cloud's valid regions, instance types, versions and engines. |
-| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest network CIDR block that fits the hosts and that the cloud's template accepts. |
+| `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
+| `catalog` | `provider` (optional) | Every service a design can contain, per cloud. With `provider`, also that cloud's regions, instance types, versions and engines. |
+| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits the hosts and the cloud accepts. |
 | `compare_providers` | `scan_job_id` | A finished scan's estimated monthly cost on each cloud, cheapest first. |
 | `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes against the plan, AI credit use, or the plan and seats. |
 | `search_docs` | `query`, `top_k` (1 to 8, default 4) | The most relevant passages of these docs, each with its URL. |
-| `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or the approval stands, whether it is done, and when to ask again. |
+| `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |
 | `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in a field named `untrusted_output`, and the next cursor. |
 | `validate_design` | `design` | Whether the design is valid, and each problem with its path and, where known, a fix. Nothing is saved. |
-| `read_proposal` | `project_id` or `proposal_id` | What a repository scan proposes: `state`, the `revision` to decide at, and each change with its `key`, evidence counts, monthly cost and decision. Never scans again. |
+| `read_proposal` | `project_id` or `proposal_id` | What a scan proposes: the `revision` to decide at, and each change with its `key`, cost and decision. |
 
 Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
 
@@ -51,33 +49,24 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 
 ## Proposals
 
-A repository scan proposes components for a project. These tools decide what it proposes. They
-change the proposal and the project's staged changes, never your cloud. Both are checked at the
-`revision` that `read_proposal` returned: if the proposal changed since, the tool answers `refused`
-with `reason` `stale_revision`. Read it again and retry.
+Accepted changes are staged, never applied. [`alethia proposal`](/reference/cli/proposal) has the
+rules and refusal codes.
 
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
-| `decide_proposal_change` | `design` | `proposal_id`, `revision`, `decisions` (each a `key`, a `decision` of `accepted`, `edited` or `rejected`, and for `edited` a `payload`), `environment_id` (optional) | `status` (`decided` or `refused`), the new `revision`, and the keys it `staged` and `unstaged`. All the decisions are recorded, or none. |
-| `place_proposal` | `design` | `proposal_id`, `revision`, `identity_id`, `region` | `status` (`placed` or `refused`) and the changes priced for that cloud account. Decisions are kept. Never scans again. |
+| `decide_proposal_change` | `design` | `proposal_id`, `revision`, `decisions`, `environment_id` (optional) | `status` and the keys it `staged`. All decisions, or none. |
+| `place_proposal` | `design` | `proposal_id`, `revision`, `identity_id`, `region` | The changes, priced for that cloud account. |
 
-An accepted change is staged, not applied. In a git-managed project, call
-`open_change_pull_request` next. In any other project, a plan and `request_apply` apply it, with
-your approval. Each decision records the agent and the person it acts for. A refusal has a
-`reason` (the same codes as [`alethia proposal`](/reference/cli/proposal)) and a `message` with
-the next step.
-
-`patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), applied in order, all or
-none. Read the design with `get_resource` and pass its `revision` as `base_revision`. If the design
-changed since, the tool answers `conflict` with the `current_revision`: read it again and retry. The
-same `idempotency_key` returns the first result.
+`patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), all or none. Pass the
+design's `revision` as `base_revision`. If the design changed since, the tool answers `conflict`:
+read it again and retry. The same `idempotency_key` always returns the first result.
 
 ## Operations
 
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
-| `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan that infers what a repository needs. The repository is cloned and parsed, never run. The same key returns the same job. |
-| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. The same key returns the same job. |
+| `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan that infers what a repository needs. The repository is never run. |
+| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. |
 | `request_apply` | `apply` | `plan_job_id`, `reason` (optional) | An approval request for that plan: `approval_id`, `status`, `approve_url`, `digest_prefix`, `expires_at` and `job_id`. |
 | `request_destroy` | `destroy` | `project_id`, `environment_id`, `reason` (optional) | The same, to apply the latest `destroy: true` plan. |
 | `cancel_job` | `plan` | `job_id` | The job's status after the cancel. A finished job stays as it is. |
@@ -87,15 +76,15 @@ same `idempotency_key` returns the first result.
 
 No tool approves. An apply or a destroy runs only after you approve it in the console:
 
-1. The agent calls `request_apply` with a plan it has reviewed. Nothing runs. The tool returns
+1. The agent calls `request_apply` with a reviewed plan. Nothing runs. It gets
    `status: "pending"`, a link and the first 8 characters of the plan's digest.
-2. You open the link in the console, check that the page shows the same 8 characters, and approve.
-   For a destroy, you type the environment's name.
-3. The agent calls `request_apply` again with the same plan. Only now does the deploy start. The tool
-   returns `status: "consumed"` and the `job_id`. Calling it again returns the same job.
+2. You open the link, check the same 8 characters, and approve. For a destroy, you type the
+   environment's name.
+3. The agent calls `request_apply` again. Only now does the deploy start, and the tool returns
+   `status: "consumed"` and the `job_id`.
 
-An approval covers one plan, for the client that asked for it, once. It expires after the time your
-organization set (60 minutes by default). A newer plan, or a change to the environment, voids it.
+An approval covers one plan, for the client that asked, once. It expires after 60 minutes by
+default. A newer plan voids it.
 
 ## Access governance
 
