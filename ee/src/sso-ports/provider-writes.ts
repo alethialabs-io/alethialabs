@@ -25,9 +25,13 @@
 //   update    the entitlement of the provider's owner · the provider is the caller's
 //             organization's · the configuration's rules on the MERGED result · a changed domain is
 //             un-verified · a change to who the provider's identities are is refused while any
-//             account signs in through it. The row is locked for the read-merge-write.
-//   delete    the entitlement · the provider is the caller's organization's · its linked sign-in
-//             accounts go with it, in one transaction.
+//             account signs in through it · a domain change that would un-verify the last verified
+//             provider of an organization that enforces single sign-on is refused. The row is locked
+//             for the read-merge-write.
+//   delete    the entitlement · the provider is the caller's organization's · not the last
+//             verified provider of an organization that enforces single sign-on
+//             (../enforced-sso/provider-guard.ts) · its linked sign-in accounts go with it, in one
+//             transaction.
 //
 // THE CONFIGURATION IS NARROWER THAN THE PLUGIN'S, ON PURPOSE. The port takes exactly what the
 // console's form takes (OIDC: client id, client secret, claim mapping; SAML: sign-on URL, signing
@@ -61,6 +65,11 @@ import type {
 import { X509Certificate } from "node:crypto";
 import { generateRandomString } from "better-auth/crypto";
 import { type SQL, sql } from "drizzle-orm";
+import {
+  LAST_VERIFIED_PROVIDER_DOMAIN_MESSAGE,
+  LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE,
+  takesLastVerifiedProvider,
+} from "../enforced-sso/provider-guard";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX, countOrgProviders } from "../sso-provider-cap";
 import type { ScopeQueryRunner } from "../scope";
 import { certificatePem } from "./connection-test";
@@ -641,6 +650,10 @@ export async function updateProvider(
       if (linked.length > 0) return refuse("conflict", SSO_IDENTITY_LOCKED_MESSAGE);
     }
     const c = resolved.columns;
+    // A domain change un-verifies the provider; not the last verified one while SSO is enforced.
+    if (c.domainVerified === false && row.domainVerified && (await takesLastVerifiedProvider(tx, input.organizationId, row.id))) {
+      return refuse("conflict", LAST_VERIFIED_PROVIDER_DOMAIN_MESSAGE);
+    }
     const sets: SQL[] = [];
     if (c.domain !== undefined) sets.push(sql`domain = ${c.domain}`);
     if (c.issuer !== undefined) sets.push(sql`issuer = ${c.issuer}`);
@@ -658,7 +671,8 @@ export async function updateProvider(
 
 /**
  * Removes a provider of `input.organizationId` and the sign-in accounts linked through it, in one
- * transaction that holds the row.
+ * transaction that holds the row. The last verified provider of an organization that enforces single
+ * sign-on is refused instead.
  *
  * @param db the service connection
  * @param input the provider
@@ -674,6 +688,9 @@ export async function deleteProvider(
     if (rows.length === 0) return refuse("not-found", SSO_PROVIDER_NOT_FOUND);
     const row = providerRow(rows[0]);
     if (row.organizationId !== input.organizationId) return refuse("not-found", SSO_PROVIDER_NOT_FOUND);
+    if (row.domainVerified && (await takesLastVerifiedProvider(tx, input.organizationId, row.id))) {
+      return refuse("conflict", LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE);
+    }
     await tx.execute(sql`delete from account where provider_id = ${row.providerId}`);
     await tx.execute(sql`delete from sso_provider where id = ${row.id}::uuid`);
     return ok({ deleted: true as const });
