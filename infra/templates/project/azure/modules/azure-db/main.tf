@@ -6,6 +6,9 @@ locals {
   name_prefix = "${var.project_name}-${var.environment}"
 
   is_postgres = var.engine == "postgres"
+  # Zone-redundant HA's standby goes in a different zone from the primary. With the primary pinned
+  # it is the next zone ("1" → "2", as before); unpinned, Azure chooses both.
+  standby_availability_zone = var.availability_zone == null ? null : (var.availability_zone == "2" ? "3" : "2")
 
   # Sanitize server name: Azure requires lowercase alphanumeric + hyphens only
   server_name = lower(replace("${local.name_prefix}-db", "_", "-"))
@@ -78,7 +81,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
   delegated_subnet_id           = var.subnet_id
   private_dns_zone_id           = one(azurerm_private_dns_zone.postgres[*].id)
   public_network_access_enabled = false
-  zone                          = "1"
+  zone                          = var.availability_zone
 
   dynamic "authentication" {
     for_each = var.iam_auth ? [1] : []
@@ -92,11 +95,19 @@ resource "azurerm_postgresql_flexible_server" "this" {
     for_each = var.high_availability ? [1] : []
     content {
       mode                      = "ZoneRedundant"
-      standby_availability_zone = "2"
+      standby_availability_zone = local.standby_availability_zone
     }
   }
 
   tags = local.common_tags
+
+  # A server keeps the zone it was created in. Unlike MySQL's, the PostgreSQL `zone` and standby
+  # zone are not provider-computed, so without this every server created under the old hard-coded
+  # "1"/"2" would plan a zone change to null when the pin became optional. Azure also moves them on
+  # an HA failover, which is why azurerm's own docs recommend ignoring both.
+  lifecycle {
+    ignore_changes = [zone, high_availability[0].standby_availability_zone]
+  }
 
   depends_on = [
     azurerm_private_dns_zone_virtual_network_link.postgres[0],
@@ -185,7 +196,7 @@ resource "azurerm_mysql_flexible_server" "this" {
   backup_retention_days  = var.backup_retention_days
   delegated_subnet_id    = var.subnet_id
   private_dns_zone_id    = one(azurerm_private_dns_zone.mysql[*].id)
-  zone                   = "1"
+  zone                   = var.availability_zone
 
   # Stated, not inherited. A VNet-integrated server is private because of the delegated subnet
   # above, and the attribute is optional+computed in azurerm 4.81.0 — so leaving it unset read back
@@ -216,7 +227,7 @@ resource "azurerm_mysql_flexible_server" "this" {
     for_each = var.high_availability ? [1] : []
     content {
       mode                      = "ZoneRedundant"
-      standby_availability_zone = "2"
+      standby_availability_zone = local.standby_availability_zone
     }
   }
 
