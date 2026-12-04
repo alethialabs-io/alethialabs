@@ -735,6 +735,12 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: (s, org) => ({ projectId: projectOf(s, org) }),
 		reveals: (out, s, org) => field(field(out, "proposal"), "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
 	},
+	// Settings › General "Where the design lives" (#6937): names the project it answered for.
+	"settings.designSource": {
+		kind: "by-id",
+		input: (s, org) => ({ projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
+	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
 		input: (s, org) => ({ identityId: identityOf(s, org) }),

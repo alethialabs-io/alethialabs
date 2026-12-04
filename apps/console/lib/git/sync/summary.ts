@@ -137,7 +137,7 @@ export const FAILURE_TEXT: Record<SyncFailure, string> = {
 };
 
 /** The fixed sentence of each {@link SwitchRefusal}. */
-const SWITCH_REFUSAL_TEXT: Record<SwitchRefusal, string> = {
+export const SWITCH_REFUSAL_TEXT: Record<SwitchRefusal, string> = {
 	plans_change:
 		"The merged file plans a change against the project, so the project was not switched. It switches only when the file matches the design Alethia holds.",
 	design_failed: "The merged design file could not be read or planned, so the project was not switched.",
