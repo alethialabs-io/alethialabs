@@ -13,6 +13,7 @@ import "server-only";
 // `deploy` / `destroy` on the project, as `decideApproval` asks.
 
 import { z } from "zod";
+import { accessChangesRouter } from "@/lib/approvals/access-change/rpc";
 import { readApproveBlock, type ApproveBlock } from "@/lib/approvals/decidable";
 import { getPdp } from "@/lib/authz";
 import { authorizeQuiet } from "@/lib/authz/guard";
@@ -86,9 +87,11 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
  * page's `nextCursor` after that; its filters are applied in the query, and the first page carries
  * the facet counts over the viewer's unfiltered approvals. `get` answers NOT_FOUND — never an empty
  * value — for an approval the viewer cannot see, so the sheet can show "not available" distinctly
- * from an error.
+ * from an error. `accessChanges` holds the reads of the access changes agents asked a person to approve
+ * (EDN-P1, lib/approvals/access-change/rpc.ts).
  */
 export const approvalsRouter = {
+	accessChanges: accessChangesRouter,
 	list: query
 		.input(
 			z.object({
