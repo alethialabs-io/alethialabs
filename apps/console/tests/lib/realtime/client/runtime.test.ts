@@ -48,6 +48,7 @@ vi.mock("@/lib/rpc/client", () => {
 			settings: {
 				org: { key: () => ["settings-org"] },
 				project: { key: () => ["settings-project"] },
+				designSource: { key: () => ["settings-design-source"] },
 			},
 			// The usage and billing pages' reads ride the jobs, usage, billing, projects and clusters
 			// topics (#6127).
