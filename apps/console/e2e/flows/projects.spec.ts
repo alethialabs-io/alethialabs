@@ -112,9 +112,10 @@ test.describe("Projects — the create front door (/~/new)", () => {
 			.filter({ has: owner.page.getByRole("radio", { name: "Import a repository", exact: true }) })
 			.click({ timeout: 45_000 });
 		// The QA personas sign up with an emailed code and link no git account, so the panel renders
-		// its unlinked branch. These are PRESENCE assertions and nothing clicks them: each one calls
-		// `authClient.linkSocial`, which navigates the browser to the provider's OAuth consent screen
-		// — off-origin, unauthenticated, and the end of the run.
+		// its unlinked branch. These are PRESENCE assertions and nothing clicks them: GitHub's starts the
+		// org's Alethia GitHub App install and the other two call `authClient.linkSocial`, and each
+		// navigates the browser to GitHub or the provider's OAuth consent screen — off-origin,
+		// unauthenticated, and the end of the run.
 		//
 		// The explicit timeouts are not decoration: `RepositorySelector` may still be reading the
 		// linked providers when the option is picked, and a slow leg would otherwise read as "the
@@ -122,9 +123,14 @@ test.describe("Projects — the create front door (/~/new)", () => {
 		await expect(owner.page.getByText(/no git accounts linked/i)).toBeVisible({
 			timeout: 30_000,
 		});
+		// GitHub's repositories come from the org's Alethia GitHub App (GIT-G3, D7), so its button
+		// installs the app rather than linking an account; the persona's org has no installation.
+		await expect(owner.page.getByRole("button", { name: "Install the GitHub app" })).toBeVisible({
+			timeout: 30_000,
+		});
 		// "Connect", not "Link" (#6816): the selector and the connectors board start the same OAuth
-		// link and now share one verb (`GIT_CONNECT_VERB`, components/connectors/connectors-link-error.ts).
-		for (const provider of ["GitHub", "GitLab", "Bitbucket"]) {
+		// link and share one verb (`GIT_CONNECT_VERB`, components/connectors/connectors-link-error.ts).
+		for (const provider of ["GitLab", "Bitbucket"]) {
 			await expect(
 				owner.page.getByRole("button", { name: `Connect ${provider}` }),
 			).toBeVisible({ timeout: 30_000 });
