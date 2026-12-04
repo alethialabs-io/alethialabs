@@ -107,7 +107,7 @@ const SSO_FIELDS = [
 const IDP_HINTS = {
 	metadataUrl:
 		"Okta: Metadata URL · Entra: App Federation Metadata Url. Read once now; we store what it says, not the URL.",
-	metadataFile: "The XML your IdP's SAML app offers for download (Okta: Identity Provider metadata · Entra: Federation Metadata XML).",
+	metadataFile: "The XML your IdP's SAML app offers for download (Okta: IdP metadata · Entra: Federation Metadata XML).",
 	entityId: "Also called Issuer (GitHub, Okta) or Microsoft Entra Identifier. It is your IdP's id, not ours.",
 	ssoUrl: "Also called Sign on URL (GitHub), Login URL (Entra), SSO URL. Must start with https://",
 	cert: "Paste the PEM. Entra: Certificate (Base64) · GitHub: Public Certificate.",
@@ -158,7 +158,7 @@ function certificateLine(cert: SamlCertificateSummary): string {
 }
 
 /**
- * The editor sheet for one identity provider: a new one, or the stored `provider`.
+ * The editor sheet for one IdP: a new one, or the stored `provider`.
  */
 export function ProviderSheet({ open, onOpenChange, provider, canManage, origin }: ProviderSheetProps) {
 	const [openSection, setOpenSection] = useState("protocol");
@@ -400,8 +400,8 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			title: "Alethia's details for your IdP",
 			hint:
 				type === "saml"
-					? "Create a SAML app in your identity provider and paste these. They are filled in once you enter a provider id."
-					: "Create an OIDC web application in your identity provider and add this redirect URI.",
+					? "Create a SAML app in your IdP and paste these. They are filled in once you enter a provider id."
+					: "Create an OIDC web application in your IdP and add this redirect URI.",
 			fields: [],
 			complete: () => providerId !== "",
 			summary: () => (type === "saml" ? "3 values to copy" : "1 value to copy"),
@@ -474,7 +474,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 						<Field
 							label="Issuer URL"
 							placeholder="https://acme.okta.com"
-							hint="The OIDC issuer. We read its discovery document at /.well-known/openid-configuration."
+							hint="The OIDC issuer. We read its OIDC discovery document from it."
 							error={errors.issuer?.message}
 							disabled={!canManage}
 							{...form.register("issuer")}
