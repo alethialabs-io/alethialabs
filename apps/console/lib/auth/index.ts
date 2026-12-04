@@ -19,6 +19,7 @@ import { getAuthPlugins } from "@/lib/auth/plugins";
 import { mcpResourceFromBaseUrl } from "@/lib/auth/mcp-resource";
 import { withEncryptedOAuthTokens } from "@/lib/auth/oauth-token-crypto";
 import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
+import { dynamicRegistrationPolicy } from "@/lib/auth/dcr-policy";
 import { githubSignInProvider } from "@/lib/auth/github-provider";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
@@ -233,12 +234,12 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
  *
  * Two groups. The consent update and delete endpoints, because an agent's consent changes only
  * through the console (see the comment on `disabledPaths`). And the OAuth provider's
- * session-authenticated client-management endpoints, because MCP clients register only by Client
- * ID Metadata Document (the cimd() plugin below): the console creates, reads, edits and rotates no
- * OAuth client through these, and nothing else in the repository calls them. Dynamic Client
- * Registration (`/oauth2/register`) is already refused by the provider itself, and the public client
- * lookups the consent flow can use (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay
- * served.
+ * session-authenticated client-management endpoints, because MCP clients register themselves — by
+ * Client ID Metadata Document (the cimd() plugin below) or by Dynamic Client Registration
+ * (`/oauth2/register`, under lib/auth/dcr-policy.ts) — and the console creates, reads, edits and
+ * rotates no OAuth client through these; nothing else in the repository calls them. The
+ * registration endpoint and the public client lookups the consent flow can use
+ * (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay served.
  */
 const DISABLED_AUTH_PATHS = [
 	"/oauth2/update-consent",
@@ -280,14 +281,27 @@ if (resource !== null) {
 			// An access token's `scope` claim is read into the caller's ceiling by
 			// lib/auth/mcp-scopes.ts; a token with no agent scope, or an undeclared one, is refused.
 			scopes: MCP_PROVIDER_SCOPES,
+			// Dynamic Client Registration (RFC 7591), open to callers who are not signed in (#8777).
+			// claude.ai's custom connectors, ChatGPT and other MCP clients register this way when
+			// they do not use a Client ID Metadata Document; without it they cannot connect at all.
+			// It advertises `registration_endpoint` in both authorization-server documents. What a
+			// client may register — public clients only, https or loopback redirects, the two grants
+			// a person-backed agent needs — is lib/auth/dcr-policy.ts, which runs before the
+			// provider's own checks. Rate-limited per IP by getAuthRateLimit().
+			allowDynamicClientRegistration: true,
+			allowUnauthenticatedClientRegistration: true,
+			// A client that omits `application_type` is treated as native when a redirect URI is
+			// on loopback, so a native client's `http://127.0.0.1` callback registers while web
+			// clients keep the https-only rule.
+			clientRegistrationDefaultApplicationType: "infer",
 		}),
-		// Client ID Metadata Documents. 1.7 stopped allowing unauthenticated Dynamic
-		// Client Registration, which is how the connectors used to register themselves —
-		// the replacement is CIMD, and discovery only advertises
-		// `client_id_metadata_document_supported` when this plugin is loaded. Dropping it
-		// without pre-registering clients would leave remote MCP clients no way to
-		// register at all, so this is not optional in practice for us.
+		// Client ID Metadata Documents: a client identifies itself by the https URL of a document
+		// it publishes, and discovery advertises `client_id_metadata_document_supported` only
+		// when this plugin is loaded. The MCP spec (2025-11-25) prefers this over Dynamic Client
+		// Registration, and clients that support it use it first; it is unaffected by the
+		// registration policy above.
 		cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+		dynamicRegistrationPolicy,
 	);
 }
 if (genericOAuthConfigs.length > 0) {
