@@ -13,6 +13,7 @@ import {
 } from "@/components/support/attachment-policy";
 import { getOwner } from "@/lib/auth/owner";
 import { getActiveScope } from "@/lib/auth/scope";
+import { apiSignInPolicyRefusal, requestSignInPolicyDecision } from "@/lib/auth/step-up";
 import { authorizeUserId } from "@/lib/authz/guard";
 import { SUPPORT_ATTACHMENTS_BUCKET } from "@/lib/config/storage";
 import { getServiceDb } from "@/lib/db";
@@ -52,6 +53,9 @@ export async function POST(
 	if (!caseRow || caseRow.org_id !== actor.orgId) {
 		return NextResponse.json({ error: "Case not found" }, { status: 404 });
 	}
+	// The org's sign-in policy, for the request's session (lib/auth/step-up.ts), before anything is stored.
+	const policy = await requestSignInPolicyDecision(req, owner, caseRow.org_id);
+	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, caseRow.org_id);
 
 	const form = await req.formData();
 	const file = form.get("file");
