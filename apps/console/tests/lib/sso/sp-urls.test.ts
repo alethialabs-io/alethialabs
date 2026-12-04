@@ -8,7 +8,7 @@
 // from the builder, so a builder that drops the provider id fails here.
 
 import { describe, expect, it } from "vitest";
-import { oidcRedirectUri, samlSpUrls } from "@/lib/sso/sp-urls";
+import { oidcRedirectUri, samlSpEntityId, samlSpUrls } from "@/lib/sso/sp-urls";
 
 const ORIGIN = "https://console.example.com";
 
@@ -30,6 +30,14 @@ describe("samlSpUrls", () => {
 		const urls = samlSpUrls(ORIGIN, "a b/c");
 		expect(urls.acsUrl).toBe("https://console.example.com/api/auth/sso/saml2/sp/acs/a%20b%2Fc");
 		expect(new URL(urls.metadataUrl).searchParams.get("providerId")).toBe("a b/c");
+	});
+});
+
+describe("samlSpEntityId", () => {
+	it("is the provider's SP metadata URL", () => {
+		expect(samlSpEntityId(ORIGIN, "acme-okta")).toBe(
+			"https://console.example.com/api/auth/sso/saml2/sp/metadata?providerId=acme-okta",
+		);
 	});
 });
 

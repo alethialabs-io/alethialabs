@@ -58,10 +58,12 @@ import type {
   SsoUpdateInput,
   SsoWriteContext,
 } from "@alethia/enterprise-api";
+import { X509Certificate } from "node:crypto";
 import { generateRandomString } from "better-auth/crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX, countOrgProviders } from "../sso-provider-cap";
 import type { ScopeQueryRunner } from "../scope";
+import { certificatePem } from "./connection-test";
 
 /** A tagged-SQL runner that can also run a callback inside one transaction. */
 export interface SsoWriteDb extends ScopeQueryRunner {
@@ -159,6 +161,48 @@ export function settingsRefusal(issuer: string, settings: SsoProtocolSettings): 
   }
   if (!settings.idpEntityId.trim()) {
     return "SAML manual IdP configuration requires idpMetadata.entityID; issuer identifies the service provider and cannot identify the IdP";
+  }
+  return samlIdentityRefusal(issuer, settings.idpEntityId) ?? certificateRefusal(settings.cert);
+}
+
+/** The refusal for an IdP entity id equal to our SP entity id (#8363). */
+export const SSO_IDP_ENTITY_IS_SP_MESSAGE =
+  "That is Alethia's SP entity ID. Enter your IdP's own entity ID here.";
+
+/** The refusal for a signing certificate that does not parse. */
+export const SSO_CERT_UNREADABLE_MESSAGE =
+  "This is not a certificate. Paste the whole block from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.";
+
+/** How a certificate's expiry is written in a refusal: "1 Mar 2025". */
+const EXPIRY_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The refusal for an IdP entity id that is the provider's own SP entity id, or null. The two are
+ * different parties of one trust: an IdP configured with our id would be asked to vouch for itself.
+ * Before #8363 the form asked one "issuer" for both, so a provider registered then may hold the
+ * same value in each — an update that changes neither is not asked this (see `resolveUpdate`).
+ */
+export function samlIdentityRefusal(spEntityId: string, idpEntityId: string): string | null {
+  return spEntityId.trim() === idpEntityId.trim() ? SSO_IDP_ENTITY_IS_SP_MESSAGE : null;
+}
+
+/**
+ * The refusal for a signing certificate the plugin could not verify an assertion with: one that is
+ * not an X.509 certificate, or one that has expired (sign-in through it would fail at once).
+ *
+ * @param cert the certificate as PEM or bare base64
+ * @param now the moment the expiry is judged at
+ */
+export function certificateRefusal(cert: string, now: Date = new Date()): string | null {
+  let notAfter: Date;
+  try {
+    notAfter = new Date(new X509Certificate(certificatePem(cert)).validTo);
+  } catch {
+    return SSO_CERT_UNREADABLE_MESSAGE;
+  }
+  if (Number.isNaN(notAfter.getTime())) return SSO_CERT_UNREADABLE_MESSAGE;
+  if (notAfter.getTime() <= now.getTime()) {
+    return `This certificate expired on ${EXPIRY_DATE.format(notAfter)}, so sign-in would fail. Download the current one from your IdP.`;
   }
   return null;
 }
@@ -435,10 +479,13 @@ export function resolveUpdate(
   }
   const issuer = columns.issuer ?? row.issuer;
 
-  if (input.saml) {
+  // A SAML provider's SP entity id lives in its config as well as its column (the plugin builds the
+  // SP from `samlConfig.issuer`), so an issuer edit rewrites the config even with no SAML section.
+  const samlIssuerMoved = input.issuer !== undefined && row.samlConfig !== null && row.oidcConfig === null;
+  if (input.saml || samlIssuerMoved) {
     const current = parseConfig(row.samlConfig);
     if (!current) return invalid("Cannot update SAML config for a provider that doesn't have SAML configured");
-    const edit = input.saml;
+    const edit: NonNullable<SsoUpdateInput["saml"]> = input.saml ?? {};
     if (edit.entryPoint !== undefined && !isHttpUrl(edit.entryPoint)) {
       return invalid(
         "SAML configuration requires either idpMetadata.metadata (IdP metadata XML), idpMetadata.singleSignOnService, or a valid entryPoint URL",
@@ -468,6 +515,17 @@ export function resolveUpdate(
       return invalid(
         "SAML manual IdP configuration requires idpMetadata.entityID; issuer identifies the service provider and cannot identify the IdP",
       );
+    }
+    // Asked only of an edit that names one of the two ids: a provider registered before #8363 may
+    // hold the same value in both, and an edit of its certificate must not be refused for that.
+    const entityId = idpMetadata.entityID;
+    if ((edit.idpEntityId !== undefined || input.issuer !== undefined) && typeof entityId === "string") {
+      const same = samlIdentityRefusal(issuer, entityId);
+      if (same) return invalid(same);
+    }
+    if (edit.cert !== undefined) {
+      const badCert = certificateRefusal(edit.cert);
+      if (badCert) return invalid(badCert);
     }
     const before = samlIdentity(current);
     const after = samlIdentity(merged);

@@ -62,6 +62,9 @@ function provider(id: string, providerId: string): SsoProviderRow {
 		ssoUrl: null,
 		certFingerprint: null,
 		clientId: null,
+		idpEntityId: null,
+		cert: null,
+		linkedAccounts: 0,
 	};
 }
 

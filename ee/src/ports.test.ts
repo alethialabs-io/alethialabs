@@ -50,6 +50,7 @@ import {
   SSO_ENTITLEMENT_GUARD_PLUGIN_ID,
   SSO_NOT_ENTITLED_MESSAGE,
   SSO_OPERATION_ROUTES,
+  SSO_OPERATION_TARGETS,
   SSO_SIGN_IN_FLOW_PATHS,
   SSO_WRITE_OPERATIONS,
   type SsoPortDeps,
@@ -166,6 +167,14 @@ type Call = (
   providerId: string,
 ) => Promise<PortResult<unknown>>;
 
+/** An identity provider's metadata document, as `readSamlMetadata` is given one. */
+const IDP_METADATA = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:idp">
+  <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>MIIBmDCCAT6gAwIBAgIUUrbQyYYvab1rshmkYYaouhA/YhUwCgYIKoZIzj0EAwIwMTEZMBcGA1UEAwwQaWRwLmV4YW1wbGUudGVzdDEUMBIGA1UECgwLRXhhbXBsZSBJZFAwIBcNMjYxMjA0MTA0MzM0WhgPMjEyNjExMTAxMDQzMzRaMDExGTAXBgNVBAMMEGlkcC5leGFtcGxlLnRlc3QxFDASBgNVBAoMC0V4YW1wbGUgSWRQMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeQ/XY1j7Aucuw/lfaYtw+mTyQObYZGSnht6zPTNRyxH/Q+D4ohEsPirk+PbkOwOr16p868oTE8joyyADwGuQC6MyMDAwHQYDVR0OBBYEFOUHVKu91HSJ2lrvt1QYjosHLu/wMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgNfDDgm99p/lJSVejXUUY8Jq+L64Ol30Kgs2WVmCxDwECIQDs4VAcvBdv5Rtj6uXLGuqRp9WRvQAP2Vk6JL5n4O1wWA==</X509Certificate></X509Data></KeyInfo></KeyDescriptor>
+    <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.test/sso"/>
+  </IDPSSODescriptor>
+</EntityDescriptor>`;
+
 /** One case per port operation. Typed over every operation: a missing one does not compile. */
 const CASES: { readonly [K in SsoPortOperation]: Call } = {
   register: (port, ctx) =>
@@ -185,12 +194,11 @@ const CASES: { readonly [K in SsoPortOperation]: Call } = {
   requestDomainVerification: (port, ctx, providerId) => port.requestDomainVerification({ providerId }, ctx),
   verifyDomain: (port, ctx, providerId) => port.verifyDomain({ providerId }, ctx),
   test: (port, ctx, providerId) => port.test({ providerId }, ctx),
+  readSamlMetadata: (port) => port.readSamlMetadata({ organizationId: ORG, xml: IDP_METADATA }),
 };
 
 /** The operations whose organization is the owner of the provider they name. */
-const PROVIDER_OPERATIONS = SSO_PORT_OPERATIONS.filter(
-  (operation) => SSO_OPERATION_ROUTES[operation]?.target !== "organization",
-);
+const PROVIDER_OPERATIONS = SSO_PORT_OPERATIONS.filter((operation) => SSO_OPERATION_TARGETS[operation] === "provider");
 
 describe("the single sign-on port's operations", () => {
   it("are exactly the operations the protocol lists, and the table covers each", () => {
@@ -198,6 +206,14 @@ describe("the single sign-on port's operations", () => {
     expect(built).toEqual([...SSO_PORT_OPERATIONS].sort());
     expect(Object.keys(CASES).sort()).toEqual(built);
     expect(Object.keys(SSO_OPERATION_ROUTES).sort()).toEqual(built);
+    expect(Object.keys(SSO_OPERATION_TARGETS).sort()).toEqual(built);
+  });
+
+  it("states each endpoint-backed operation's target exactly as its route does", () => {
+    for (const operation of SSO_PORT_OPERATIONS) {
+      const route = SSO_OPERATION_ROUTES[operation];
+      if (route !== null) expect(SSO_OPERATION_TARGETS[operation]).toBe(route.target);
+    }
   });
 
   it.each([...SSO_PORT_OPERATIONS])("%s refuses when the organization lacks `sso`, and does nothing", async (operation) => {
