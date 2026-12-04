@@ -130,6 +130,7 @@ export function cardOfSubject(subject: Subject | null, tab: InspectorTab | null)
 			if (tab === "sources") return { kind: "iac-scan" };
 			return { kind: "env-settings" };
 		case "selection":
+		case "proposal":
 			return null;
 	}
 }
@@ -152,6 +153,7 @@ export function keepSubject(subject: Subject | null, nodes: CanvasNode[]): Subje
 	if (!subject) return null;
 	switch (subject.kind) {
 		case "environment":
+		case "proposal":
 			return subject;
 		case "node":
 			return nodes.some((n) => n.id === subject.id) ? subject : null;

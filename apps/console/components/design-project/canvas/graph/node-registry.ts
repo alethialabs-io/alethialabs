@@ -959,6 +959,7 @@ export const NODE_REGISTRY: NodeRegistry = {
 		defaultData: () => ({
 			proposalId: "",
 			revision: 0,
+			origin: "scan" as const,
 			mappedKind: null,
 			change: {
 				key: "proposal",
