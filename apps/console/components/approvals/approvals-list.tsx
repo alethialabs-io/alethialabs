@@ -42,6 +42,7 @@ import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut"
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
+import { AccessChangePanel } from "./access-change-panel";
 import { buildApprovalColumns } from "./approval-columns";
 import { ApprovalSheet } from "./approval-sheet";
 import { approvalToolbarFacets } from "./approvals-facets";
@@ -103,6 +104,8 @@ export function ApprovalsList() {
 	const noMatch = !list.isPending && list.universeEmpty === false && list.rows.length === 0;
 	const busy = !urlRead || list.isPending || list.isPlaceholderData || filters.search !== debouncedSearch;
 
+	// The access changes an agent asked for wait above every state of the list, with their own sheet
+	// (`?change=<id>`), so a viewer who must decide one sees it whatever the plan approvals show.
 	const sheet = (
 		<ApprovalSheet
 			approvalId={selectedId}
@@ -111,10 +114,12 @@ export function ApprovalsList() {
 			returnFocus={opener}
 		/>
 	);
+	const accessChanges = <AccessChangePanel />;
 
 	if (refusal) {
 		return (
 			<>
+				{accessChanges}
 				<RegionRefusal className={REGION} refusal={refusal} subject="approval requests" />
 				{sheet}
 			</>
@@ -123,6 +128,7 @@ export function ApprovalsList() {
 	if (firstPageFailed) {
 		return (
 			<>
+				{accessChanges}
 				<RegionError
 					className={REGION}
 					title="Couldn't load approvals"
@@ -136,6 +142,7 @@ export function ApprovalsList() {
 	if (firstRun) {
 		return (
 			<>
+				{accessChanges}
 				<EmptyState
 					className={REGION}
 					data-state="first-run"
@@ -160,6 +167,7 @@ export function ApprovalsList() {
 
 	return (
 		<div className="space-y-6" aria-busy={busy}>
+			{accessChanges}
 			{/* One row: search, facets, Reset · N. No count (totals live only in the facet options) and no
 			    description line (polish-wave spec §3). */}
 			<ListToolbar
