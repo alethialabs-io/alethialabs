@@ -52,6 +52,7 @@ import {
 	SSO_TYPE_OPTIONS,
 	ssoFacetCounts,
 } from "./sso-filters";
+import { oidcRedirectUri, samlSpUrls } from "@/lib/sso/sp-urls";
 import { ProviderSheet } from "./provider-sheet";
 import { SsoNoAccess } from "./sso-no-access";
 
@@ -528,17 +529,14 @@ function ProviderDetail({
 				<div className="border-t border-border">
 					{p.type === "saml" ? (
 						<>
-							<KvRow label="ACS URL" value={`${origin}/api/auth/sso/saml2/sp/acs`} />
+							<KvRow label="ACS URL" value={samlSpUrls(origin, p.providerId).acsUrl} />
 							<KvRow
-								label="SP metadata"
-								value={`${origin}/api/auth/sso/saml2/sp/metadata`}
+								label="SP metadata URL"
+								value={samlSpUrls(origin, p.providerId).metadataUrl}
 							/>
 						</>
 					) : (
-						<KvRow
-							label="Redirect URI"
-							value={`${origin}/api/auth/sso/callback/${p.providerId}`}
-						/>
+						<KvRow label="Redirect URI" value={oidcRedirectUri(origin, p.providerId)} />
 					)}
 					<KvRow label="Start URL" value={`${origin}/sso/${slug}`} />
 				</div>
