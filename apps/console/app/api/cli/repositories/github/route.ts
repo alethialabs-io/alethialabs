@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
-import { authorizeCliQuiet } from "@/lib/authz/guard";
+import { authorizeCli } from "@/lib/authz/guard";
 import { cliGitHubRepositories } from "@/lib/cli/github-app-refusal";
 
 /**
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
 	}
 
 	try {
-		const auth = await authorizeCliQuiet(req, "view", { type: "connector" });
+		const auth = await authorizeCli(req, "view", { type: "connector" });
 		if ("error" in auth) return auth.error;
 		const fromApp = await cliGitHubRepositories(auth.actor);
 		if (fromApp) return fromApp;

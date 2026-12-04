@@ -31,7 +31,7 @@ vi.mock("@/lib/cli/auth", () => ({ verifyCliToken: async () => ({}) }));
 // is the path whose caught error this file follows.
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
-	authorizeCliQuiet: async () => ({ actor: { userId: "u", orgId: "o" }, credential: "session", orgScope: ["o"] }),
+	authorizeCli: async () => ({ actor: { userId: "u", orgId: "o" }, credential: "session", orgScope: ["o"] }),
 }));
 vi.mock("@/lib/cli/github-app-refusal", () => ({ cliGitHubRepositories: async () => null }));
 
