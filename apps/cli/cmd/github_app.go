@@ -55,14 +55,6 @@ person to click Create GitHub App; open the printed link to do that.`,
 	},
 }
 
-// orDash is a value, or the dash a card shows for none.
-func orDash(v *string) string {
-	if v == nil || *v == "" {
-		return ui.SymbolDash
-	}
-	return *v
-}
-
 // runGitHubAppStatus reads the status and renders it as a card, json or Field/Value csv rows.
 func runGitHubAppStatus(c apiClient, out io.Writer, format string) error {
 	status, err := c.GetGitHubAppStatus()
@@ -79,9 +71,9 @@ func runGitHubAppStatus(c apiClient, out io.Writer, format string) error {
 	}
 	if status.Registered {
 		rows = append(rows,
-			[]string{"Name", orDash(status.Name)},
-			[]string{"Owner", orDash(status.Owner)},
-			[]string{"App id", orDash(status.AppID)},
+			[]string{"Name", ui.StrOrDash(status.Name)},
+			[]string{"Owner", ui.StrOrDash(status.Owner)},
+			[]string{"App id", ui.StrOrDash(status.AppID)},
 		)
 	}
 	if status.Webhook != nil {
@@ -91,7 +83,7 @@ func runGitHubAppStatus(c apiClient, out io.Writer, format string) error {
 		}
 		rows = append(rows, []string{"Webhook", webhook})
 	}
-	rows = append(rows, []string{"Manage", orDash(status.ManageURL)})
+	rows = append(rows, []string{"Manage", ui.StrOrDash(status.ManageURL)})
 	return ui.RenderCard(out, format, "alethia · github app status", rows, status)
 }
 
