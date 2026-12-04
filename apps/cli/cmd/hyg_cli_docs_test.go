@@ -84,6 +84,8 @@ var docsGroups = map[string]string{
 	"connector":      "connector",
 	"cloud":          "cloud",
 	"provider":       "providers",
+	// Repository proposals (#8730): read, accept, reject and place.
+	"proposal": "proposal",
 }
 
 // docsRepoRoot is the repo root as seen from apps/cli/cmd.

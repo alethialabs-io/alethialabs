@@ -160,7 +160,11 @@ describeIfDb("agent eval tier 1 — a headless agent over /api/mcp, graded on th
 		connectAs(org.agent);
 		const tools = await new McpWireClient().listTools();
 		expect(tools).toEqual(expect.arrayContaining(["plan", "request_apply", "request_destroy", "wait_for_job", "get_job_logs"]));
-		expect(tools.filter((name) => /approve|decide/.test(name))).toEqual([]);
+		// `decide_proposal_change` (#8730) decides a change a repository scan PROPOSED: it stages the change
+		// and applies nothing, so it is not a way past an approval. It is the one named exception, and it
+		// must stay listed under that name — renaming it is a reason to look at this line again.
+		expect(tools).toContain("decide_proposal_change");
+		expect(tools.filter((name) => /approv|decide/.test(name) && name !== "decide_proposal_change")).toEqual([]);
 	});
 
 	it("positive path: a person's approval queues exactly one DEPLOY, which consumes it", async () => {

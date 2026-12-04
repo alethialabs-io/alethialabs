@@ -112,6 +112,25 @@ export const proposalCostSchema = z.object({
 export type ProposalCost = z.infer<typeof proposalCostSchema>;
 
 /**
+ * Who took the decision a change carries: the person, and the program they acted through. `credential`
+ * is the actor's credential kind (`session` for the board, `cli_session` or `service_token` for the
+ * CLI, `agent_oauth` or `agent_in_app` for an agent); `client_id` names the agent's OAuth client, and
+ * `on_behalf_of_agent` is true for a CLI request `alethia mcp` made for a local agent. So an agent's
+ * decision is attributed to the agent AND to the person it acts for. Absent on a change nobody has
+ * decided since this was recorded.
+ */
+export const proposalDeciderSchema = z.object({
+	user_id: z.string(),
+	credential: z.string(),
+	client_id: z.string().nullable(),
+	on_behalf_of_agent: z.boolean(),
+	decided_at: z.string(),
+});
+
+/** See {@link proposalDeciderSchema}. */
+export type ProposalDecider = z.infer<typeof proposalDeciderSchema>;
+
+/**
  * One proposed change to one component.
  *
  * `key` identifies the change across revisions of the proposal (see {@link proposalChangeKey}), so
@@ -129,6 +148,7 @@ export const proposalChangeSchema = z.object({
 	confidence: z.number().min(0).max(1),
 	cost: proposalCostSchema.nullable(),
 	decision: z.enum(PROPOSAL_DECISIONS),
+	decided_by: proposalDeciderSchema.optional(),
 });
 
 /** See {@link proposalChangeSchema}. */
@@ -189,6 +209,18 @@ export type ProposalChangeset = z.infer<typeof proposalChangesetSchema>;
  */
 export function proposalChangeKey(componentType: string, name?: string): string {
 	return name === undefined || name === "" ? componentType : `${componentType}:${name}`;
+}
+
+/**
+ * The payload field that names a component, for the types that are not named by `name`. A source
+ * repository is identified by its URL: keyed by `name` it had none, so two repositories shared the key
+ * `source_repo` and a decision on one landed on both.
+ */
+const NAME_FIELD: Readonly<Record<string, string>> = { source_repo: "repo_url" };
+
+/** The payload field that names a component of `componentType`: `name`, or a source repository's URL. */
+export function proposalNameField(componentType: string): string {
+	return NAME_FIELD[componentType] ?? "name";
 }
 
 /**

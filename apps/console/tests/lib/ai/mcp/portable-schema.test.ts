@@ -25,7 +25,7 @@ describe("strictClientViolations", () => {
 		expect(violations.map((v) => [v.rule, v.at])).toEqual([["required-ref-loop", "$defs.__schema0.anyOf.5.additionalProperties"]]);
 	});
 
-	it("finds the same loop in the six declared tools that carry z.json(), before the rewrite", () => {
+	it("finds the same loop in the seven declared tools that carry z.json(), before the rewrite", () => {
 		const looped = Object.entries(EXTERNAL_TOOLS).flatMap(([name, tool]) => [
 			...(strictClientViolations(zodJsonSchema(tool.inputSchema, "input"), "input").length > 0 ? [`${name} input`] : []),
 			...(strictClientViolations(zodJsonSchema(tool.outputSchema, "output"), "output").length > 0 ? [`${name} output`] : []),
@@ -35,6 +35,7 @@ describe("strictClientViolations", () => {
 				"apply_design_patch input",
 				"catalog output",
 				"create_project input",
+				"decide_proposal_change input",
 				"get_plan_result output",
 				"get_resource output",
 				"validate_design input",

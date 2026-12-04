@@ -19,6 +19,7 @@ import { AUDIT_STREAM_OPERATIONS } from "@/lib/openapi/operations-audit-stream";
 import { GROUP_MAPPING_OPERATIONS } from "@/lib/openapi/operations-group-mapping";
 import { ORGANIZATION_OPERATIONS } from "@/lib/openapi/operations-organization";
 import { PLATFORM_OPERATIONS } from "@/lib/openapi/operations-platform";
+import { PROPOSAL_OPERATIONS } from "@/lib/openapi/operations-proposals";
 import { SCIM_OPERATIONS } from "@/lib/openapi/operations-scim";
 import { SIGN_IN_POLICY_OPERATIONS } from "@/lib/openapi/operations-sign-in-policy";
 import { SSO_POLICY_OPERATIONS } from "@/lib/openapi/operations-sso-policy";
@@ -720,4 +721,5 @@ export const OPERATIONS: readonly OpenApiOperation[] = [
 	...SCIM_OPERATIONS,
 	...AUDIT_STREAM_OPERATIONS,
 	...SIGN_IN_POLICY_OPERATIONS,
+	...PROPOSAL_OPERATIONS,
 ];
