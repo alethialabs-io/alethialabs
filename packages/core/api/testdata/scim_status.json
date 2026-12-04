@@ -1,0 +1,9 @@
+{
+	"scim": {
+		"entitled": false,
+		"available": false,
+		"can_manage": false,
+		"base_url": "string",
+		"token_url": "string"
+	}
+}
