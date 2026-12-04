@@ -23,7 +23,8 @@ import type { ProjectStatus } from "@/lib/db/schema/enums";
 /**
  * The environment statuses that mean cloud infrastructure exists or is being changed right now:
  * waiting for a runner, being provisioned, running, or being torn down. `DRAFT` and `DESTROYED`
- * have nothing provisioned; `FAILED` is not in the set, as it was not in `deleteProject`'s.
+ * have nothing provisioned; `RELEASED` is no longer Alethia's to destroy (#6927); `FAILED` is not
+ * in the set, as it was not in `deleteProject`'s.
  */
 export const LIVE_ENV_STATUSES: ReadonlySet<ProjectStatus> = new Set<ProjectStatus>([
 	"QUEUED",

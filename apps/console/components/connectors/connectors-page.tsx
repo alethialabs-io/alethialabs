@@ -37,9 +37,17 @@ import {
 	acceptsNewConnections,
 	buildConnectorsView,
 	connectorState,
+	githubAppInstallHref,
 	listedConnectors,
+	offersGitHubAppInstall,
 	normalizeConnectorQuery,
 } from "@/components/connectors/connectors-query";
+import {
+	GITHUB_APP_PARAM,
+	type GitHubAppReturn,
+	githubAppNotice,
+	parseGitHubAppReturn,
+} from "@/components/connectors/github-app-notice";
 import { ApiKeyConnection } from "@/components/connectors/api-key-connection";
 import {
 	ConnectSheetHeader,
@@ -126,6 +134,7 @@ function disconnectConnector(target: DisconnectTarget): Promise<ActionResult<unk
  */
 type ConnectLink =
 	| { kind: "open"; integration: ConnectorWithConnection }
+	| { kind: "manage"; integration: ConnectorWithConnection }
 	| { kind: "refused"; message: string };
 
 /**
@@ -142,6 +151,12 @@ function resolveConnectLink(
 ): ConnectLink {
 	if (!integration) {
 		return { kind: "refused", message: "This link names a connector that is not available here." };
+	}
+	// GitHub with an App on this instance: the link (the CLI's and the agents' refusal points here,
+	// GIT-G3) opens the GitHub sheet, where the installation is read and its one action is offered.
+	// It never sends anyone to GitHub on arrival. Reading the sheet needs no permission.
+	if (integration.github_app && integration.github_app.kind !== "not_configured") {
+		return { kind: "manage", integration };
 	}
 	if (!acceptsNewConnections(integration, offeredClouds)) {
 		return {
@@ -305,6 +320,15 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		// (category `cloud`, auth_method `api_key`) fall into the api_key branch and open a blank sheet.
 		switch (connectRoute(integration)) {
 			case "git": {
+				// GitHub with nothing installed (or a request waiting, from "Install on a different
+				// account"): Connect is the App install (GIT-G3). The console's install route checks the
+				// person may manage connectors, keeps a single-use state and sends them to GitHub; the
+				// callback returns them here. With the App installed, this is Reconnect: the person's own
+				// link is renewed below, as on every git provider.
+				if (offersGitHubAppInstall(integration) || integration.github_app?.kind === "pending_owner") {
+					window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`));
+					return;
+				}
 				try {
 					const provider = asGitProvider(slug);
 					// ABSOLUTE, not relative. Better Auth validates a callbackURL against trustedOrigins:
@@ -314,13 +338,10 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					// only surfaced on link (the origin check runs when a session cookie is present),
 					// which is why login worked but Connect didn't.
 					const callbackURL = `${window.location.origin}/${orgSlug}/~/connectors`;
-					// `oauth2.link` was deleted in 1.7; generic providers link through
-					// linkSocial like any other. Only github needs an explicit scope.
-					const { error } = await authClient.linkSocial({
-						provider,
-						...(provider === "github" ? { scopes: ["repo"] } : {}),
-						callbackURL,
-					});
+					// `oauth2.link` was deleted in 1.7; generic providers link through linkSocial like any
+					// other. GitHub asks for no extra scope (D7, GIT-G3): repository access comes from the
+					// App, and the link is the person's identity only.
+					const { error } = await authClient.linkSocial({ provider, callbackURL });
 					// A successful link auto-redirects (Better Auth's redirect plugin), so reaching here
 					// with an `error` — or a thrown exception — is always a failure. Hand the FULL error
 					// object to the catch so the report keeps its status and code.
@@ -357,6 +378,12 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		await runConnect(integration);
 	};
 
+	/** Opens the manage sheet for one connector. */
+	const openManage = (integration: ConnectorWithConnection) => {
+		setSelectedSlug(integration.slug);
+		setDetailOpen(true);
+	};
+
 	// Deep-link: `?connect=<slug>` (e.g. from elench's connect action) auto-opens the connect sheet
 	// once, then clears the param so a refresh doesn't reopen it. Waits for the board, which says
 	// what the connector is, whether it can be connected here and whether the viewer may.
@@ -375,6 +402,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		);
 		setConnectLink(resolved);
 		if (resolved.kind === "open") markConnecting(resolved.integration);
+		else if (resolved.kind === "manage") openManage(resolved.integration);
 	}
 	const connectHandledRef = useRef(false);
 	useEffect(() => {
@@ -386,15 +414,56 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 			{ scroll: false },
 		);
 		if (connectLink.kind === "open") void runConnect(connectLink.integration);
-		else toast.info(connectLink.message);
+		else if (connectLink.kind === "refused") toast.info(connectLink.message);
 		// runConnect, pathname and searchParams are intentionally excluded — the ref makes this run once.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [connectLink, router]);
 
-	const openManage = (integration: ConnectorWithConnection) => {
-		setSelectedSlug(integration.slug);
-		setDetailOpen(true);
-	};
+	// The GitHub App install's return (`?github_app=<outcome>`, GIT-G3): once the board has loaded, say
+	// how the install ended, open the GitHub sheet when there is something new in it, and remove the
+	// param so a refresh does not say it twice. The value is untrusted: an unknown one is dropped.
+	//
+	// The same split as `?connect=`: the sheet is opened WHILE RENDERING, once (`githubReturn` leaves
+	// `undefined` the first time it is set), and the effect does the rest — the toast and the URL.
+	const githubAppParam = searchParams.get(GITHUB_APP_PARAM);
+	const [githubReturn, setGitHubReturn] = useState<
+		{ github: ConnectorWithConnection | undefined; outcome: GitHubAppReturn | null } | undefined
+	>(undefined);
+	if (githubReturn === undefined && board.data && githubAppParam !== null) {
+		const outcome = parseGitHubAppReturn(githubAppParam);
+		const github = integrations.find((i) => i.slug === "github");
+		setGitHubReturn({ github, outcome });
+		if (github && (outcome === "bound" || outcome === "pending_owner")) openManage(github);
+	}
+	const githubAppHandledRef = useRef(false);
+	useEffect(() => {
+		if (githubAppHandledRef.current || githubReturn === undefined) return;
+		githubAppHandledRef.current = true;
+		router.replace(hrefWithParamPatch(pathname, searchParams.toString(), { [GITHUB_APP_PARAM]: null }), {
+			scroll: false,
+		});
+		const { github, outcome } = githubReturn;
+		if (!outcome) return;
+		const app = github?.github_app;
+		const accountLogin =
+			app?.kind === "installed"
+				? (app.installations[0]?.accountLogin ?? null)
+				: app?.kind === "pending_owner"
+					? app.request.accountLogin
+					: null;
+		const notice = githubAppNotice(outcome, { accountLogin, orgName: orgSlug });
+		const retry = notice.retry
+			? {
+					label: "Try again",
+					onClick: () => window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`)),
+				}
+			: undefined;
+		if (notice.tone === "success") toast.success(notice.sentence);
+		else if (notice.tone === "info") toast.info(notice.sentence);
+		else toast.error(notice.sentence, retry ? { action: retry } : undefined);
+		// pathname and searchParams are intentionally excluded — the ref makes this run once.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [githubReturn, router, orgSlug]);
 
 	/** Re-runs a failed cloud verification with the stored configuration (no re-entry). */
 	const handleReverify = (integration: ConnectorWithConnection) => {

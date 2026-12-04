@@ -20,6 +20,7 @@ import { connectorCloudOffered } from "@/lib/connectors/cloud-dependence";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
 import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/verify";
 import type { ConnectorCredentials } from "@/types/jsonb.types";
+import type { GitHubAppState } from "@/lib/git/github-app/connector-state";
 
 export type ConnectorCategory = Connector["category"];
 export type ConnectorAuthMethod = Connector["auth_method"];
@@ -80,6 +81,13 @@ export type ConnectorWithConnection = Connector & {
 	connected: boolean;
 	connection_details: ConnectorConnectionDetails | null;
 	token_health?: GitTokenHealth;
+	/** When the viewer linked their own account to this git provider (ISO). Undefined when not linked. */
+	linked_at?: string;
+	/**
+	 * GitHub only: the org's Alethia GitHub App state (lib/git/github-app/connector-state.ts) — the
+	 * org's half of the one GitHub connector, beside the viewer's own OAuth link (GIT-G3, #6936).
+	 */
+	github_app?: GitHubAppState;
 	/** Visibility of the backing credential (cloud / api_key). Undefined for git. */
 	scope?: CredentialScope;
 	/** The connector_credential row id for a connected api_key connector — the

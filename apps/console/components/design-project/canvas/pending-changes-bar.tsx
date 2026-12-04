@@ -5,7 +5,9 @@
 // The changeset bar (#6833): bottom-centre of the board, and always there.
 //
 // It answers one question at a glance — where does this design stand between "edited" and
-// "running" — and offers one way forward: Review plan, which opens the review-and-deploy view.
+// "running" — and offers one way forward: Review plan, which opens the review-and-deploy view. A
+// git-managed project's board draws the git bar instead (`git-mode/git-changes-bar.tsx`, #6937), whose
+// way forward is a pull request.
 // It never deploys: that happens in the view, in order, behind a plan.
 //
 //   edits pending           Pending changes [3] · 1 added · 2 edited    Discard | Review plan
@@ -50,6 +52,9 @@ import {
 	useSubject,
 } from "@/lib/canvas/store/use-board";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
+import { GitChangesBar } from "./git-mode/git-changes-bar";
+import { designTarget } from "./git-mode/git-board-state";
+import { useGitBoard } from "./git-mode/use-git-board";
 import { barState, countOf } from "./review/changeset-status";
 import { JobLink } from "./review/job-link";
 import { reviewIssues } from "./review/review-issues";
@@ -76,10 +81,37 @@ interface PendingChangesBarProps {
 }
 
 /**
+ * The board's changes bar. A git-managed project's board draws the git bar (`git-mode/`), whose way
+ * forward is a pull request; every other board draws the bar below, whose way forward is a plan and a
+ * deploy. Until the project's git state has answered, the board is drawn as a UI-managed one.
+ */
+export function PendingChangesBar(props: PendingChangesBarProps) {
+	const host = useByoChartCanvas();
+	const env = useEnvironmentStatus();
+	const projectId = props.projectId ?? host?.projectId ?? null;
+	const git = useGitBoard(projectId);
+	const target = git ? designTarget(git.management) : null;
+	if (git && target && projectId) {
+		return (
+			<GitChangesBar
+				projectId={projectId}
+				environmentId={props.environmentId ?? env.environment?.id ?? host?.environmentId ?? null}
+				environmentName={env.environment?.name ?? ""}
+				state={git}
+				target={target}
+				onDiscard={props.onDiscard}
+				discarding={props.discarding}
+			/>
+		);
+	}
+	return <UiChangesBar {...props} />;
+}
+
+/**
  * The bar and, when it is open, the review view beside it. Rendered inside the board's positioned
  * container; it lays itself out over the board and lets every pointer event it does not own through.
  */
-export function PendingChangesBar({
+function UiChangesBar({
 	projectId: givenProjectId,
 	environmentId: givenEnvironmentId,
 	onDiscard,

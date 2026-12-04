@@ -44,6 +44,16 @@ MIGRATE_IMAGE="${2:?usage: console-image-smoke.sh <runner-image> <migrate-image>
 PORT=3000
 BOOT_TIMEOUT_SECONDS=120
 MODES=(hosted "")
+# CONSOLE_SMOKE_MODES overrides the list, space-separated, with `unset` for the empty mode. The
+# community image (release-platform.yml) boots `unset` only: hosted is production's mode, and
+# production runs the enterprise image, never the community one.
+if [ -n "${CONSOLE_SMOKE_MODES:-}" ]; then
+	MODES=()
+	for m in $CONSOLE_SMOKE_MODES; do
+		[ "$m" = unset ] && m=""
+		MODES+=("$m")
+	done
+fi
 # Each one is a startup failure that the image's own boot reports only in its log.
 FATAL_PATTERNS='instrumentation hook|MODULE_NOT_FOUND|Cannot find module|refusing to start'
 

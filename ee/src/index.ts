@@ -7,20 +7,38 @@
 // from core (`@/...`) are used (erased at compile time) — runtime data access goes
 // through `core.db`, so this package never imports core runtime internals.
 
-import type {
-  EnterpriseEditionReport,
-  EnterpriseEntrypoint,
-  LicenseState,
+import {
+  type EnterpriseEditionReport,
+  type EnterpriseEntrypoint,
+  GROUP_RECONCILE_UNCHANGED,
+  type IdentityGroupsPort,
+  type LicenseState,
+  SIGN_IN_POLICY_OK,
 } from "@alethia/enterprise-api";
 import { sso } from "@better-auth/sso";
 import { OpenFgaClient } from "@openfga/sdk";
 import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins/organization";
-import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { Entitlements, ResolvedScope } from "@/lib/authz/types";
-import type { CoreContext, EnterpriseModule } from "@/lib/enterprise";
+import type {
+  CoreContext,
+  EnterpriseModule,
+  EnterpriseWorkersStop,
+  SignInPolicyGate,
+} from "@/lib/enterprise";
 import { activityExportPort } from "./activity-export";
-import { agentPolicy, type EntitlementResolver } from "./agent-policy";
+import { agentPolicy } from "./agent-policy";
+import { feature as auditStream } from "./audit-stream";
+import { feature as enforcedSso } from "./enforced-sso";
+import type {
+  EnterpriseFeature,
+  EnterpriseFeatureContext,
+  JitPredicate,
+  SsoSignInListener,
+} from "./feature";
+import { feature as groupMapping } from "./group-mapping";
+import { feature as scim } from "./scim";
+import { feature as sessionPolicy } from "./session-policy";
 import { type PlanLadderInputs, planEntitlements, resolveOrgEntitlements } from "./entitlements";
 import { customRolesPort } from "./custom-roles";
 import { FgaTupleSync } from "./fga-tuple-sync";
@@ -39,10 +57,12 @@ import { resolveActiveScope } from "./scope";
 import { ssoProviderCapPlugin } from "./sso-provider-cap";
 import { SSO_DOMAIN_TOKEN_PREFIX, ssoEntitlementGuardPlugin, ssoPort } from "./sso-ports";
 import {
-  type EnterpriseAuthPlugin,
   SSO_PROVISIONED_ROLE,
+  SsoSignInCapture,
   ssoProvisioningPlugin,
 } from "./sso-provisioning";
+
+export type { EnterpriseFeature, EnterpriseFeatureContext } from "./feature";
 
 /** One OpenFGA client when configured (shared by the engine + the dual-write writer). */
 function buildFgaClient(core: CoreContext): OpenFgaClient | null {
@@ -125,53 +145,28 @@ export function editionReport(
 }
 
 /**
- * One enterprise module's registration entry: what it adds to the instance when `register(core)`
- * runs: Better Auth plugins (endpoints and before/after hooks), appended after `organization()` and
- * `sso()` in the order of {@link ENTERPRISE_FEATURES}, and — for the one module that provides it —
- * the approval engine's agent policy.
- */
-export interface EnterpriseFeature {
-  /** The module's name; for the ones below it is also its directory under `ee/src/`. */
-  id: string;
-  /** Whether the module is built. A planned module holds its place with `built: false`. */
-  built: boolean;
-  /** The Better Auth plugins this module mounts, built from the injected core capabilities. */
-  authPlugins: (core: CoreContext) => EnterpriseAuthPlugin[];
-  /**
-   * The agent policy this module gives the approval engine (core's
-   * lib/approvals/enterprise-policy.ts), built from the module's entitlement resolver. At most one
-   * entry provides it; `register` mounts the first.
-   */
-  agentPolicy?: (resolveEntitlements: EntitlementResolver) => EnterpriseAgentPolicy;
-}
-
-/** The entry of a module that is planned and not built: it registers nothing. */
-function notBuilt(id: string): EnterpriseFeature {
-  return { id, built: false, authPlugins: () => [] };
-}
-
-/**
  * Every enterprise module, in registration order. A module that is not built yet holds its place
- * with a {@link notBuilt} entry. The unit that builds it replaces that one line with the entry its
- * own directory exports and adds the import for it; `register` below does not change.
+ * with the `notBuilt(...)` entry its own directory exports (./feature). The unit that builds it
+ * changes that entry inside its own directory; neither this list nor `register` below changes.
  */
 export const ENTERPRISE_FEATURES: readonly EnterpriseFeature[] = [
-  // Access for a member who arrives through single sign-on (./sso-provisioning).
+  // Access for a member who arrives through single sign-on, and the sign-in fan-out to the identity
+  // modules' listeners (./sso-provisioning).
   {
     id: "sso-provisioning",
     built: true,
-    authPlugins: (core) => [ssoProvisioningPlugin(core)],
+    authPlugins: (core, ctx) => [ssoProvisioningPlugin(core, ssoSignInFanOut(ctx))],
   },
   // Enforced single sign-on — ee/src/enforced-sso/
-  notBuilt("enforced-sso"),
+  enforcedSso,
   // Identity-provider group to role mapping — ee/src/group-mapping/
-  notBuilt("group-mapping"),
+  groupMapping,
   // SCIM provisioning — ee/src/scim/
-  notBuilt("scim"),
+  scim,
   // Audit-log streaming — ee/src/audit-stream/
-  notBuilt("audit-stream"),
+  auditStream,
   // Second factor and session policy — ee/src/session-policy/
-  notBuilt("session-policy"),
+  sessionPolicy,
   // Agent policy: a different approver and the OAuth client allow-list (./agent-policy).
   {
     id: "agent-policy",
@@ -180,6 +175,127 @@ export const ENTERPRISE_FEATURES: readonly EnterpriseFeature[] = [
     agentPolicy,
   },
 ];
+
+/**
+ * The one claims capture of this process: the SSO plugin's `provisionUser` callback records into it
+ * and ./sso-provisioning's after-hook takes from it (see `SsoSignInCapture`).
+ */
+const ssoSignInCapture = new SsoSignInCapture();
+
+/** The sign-in listeners of every module that provides one, in registry order. */
+function ssoSignInListeners(
+  features: readonly EnterpriseFeature[],
+  ctx: EnterpriseFeatureContext,
+): SsoSignInListener[] {
+  return features.flatMap((feature) => (feature.onSsoSignIn ? [feature.onSsoSignIn(ctx)] : []));
+}
+
+/**
+ * The just-in-time predicate of every module that provides one, combined: an organization allows
+ * just-in-time provisioning only when every one of them allows it. Undefined while none provides
+ * one, so the SSO path behaves as it always has.
+ */
+export function jitPredicate(
+  features: readonly EnterpriseFeature[],
+  ctx: EnterpriseFeatureContext,
+): JitPredicate | undefined {
+  const predicates = features.flatMap((feature) => (feature.jitAllowed ? [feature.jitAllowed(ctx)] : []));
+  if (predicates.length === 0) return undefined;
+  return async (organizationId) => {
+    for (const allowed of predicates) {
+      if (!(await allowed(organizationId))) return false;
+    }
+    return true;
+  };
+}
+
+/** What ./sso-provisioning fans a completed sign-in out to, from the registry. */
+function ssoSignInFanOut(ctx: EnterpriseFeatureContext) {
+  return {
+    capture: ssoSignInCapture,
+    listeners: ssoSignInListeners(ENTERPRISE_FEATURES, ctx),
+    jitAllowed: jitPredicate(ENTERPRISE_FEATURES, ctx),
+  };
+}
+
+/**
+ * The sign-in policy gate the registry composes, or undefined while no module provides a part of
+ * it (core then gates nothing, as today). Each part is asked in registry order and the first
+ * step-up is the answer. The personal organization — the one whose id is the user's own — is never
+ * gated (editions identity spec §6).
+ */
+export function signInPolicyGate(
+  features: readonly EnterpriseFeature[],
+  ctx: EnterpriseFeatureContext,
+): SignInPolicyGate | undefined {
+  const parts = features.flatMap((feature) => (feature.signInPolicy ? [feature.signInPolicy(ctx)] : []));
+  if (parts.length === 0) return undefined;
+  return async (session, organizationId) => {
+    if (organizationId === session.userId) return SIGN_IN_POLICY_OK;
+    for (const part of parts) {
+      const decision = await part(session, organizationId);
+      if (decision.kind !== "ok") return decision;
+    }
+    return SIGN_IN_POLICY_OK;
+  };
+}
+
+/**
+ * The identity group port of the first module that provides one, or null while none does. A module
+ * that needs the port while building its own members reaches it through the context's
+ * `identityGroups`, which forwards here once the registry has been read.
+ */
+function identityGroupsProvider(
+  features: readonly EnterpriseFeature[],
+  ctx: EnterpriseFeatureContext,
+): IdentityGroupsPort | null {
+  const provider = features.find((feature) => feature.identityGroups);
+  return provider?.identityGroups?.(ctx) ?? null;
+}
+
+/**
+ * Starts the background loop of every module that has one, in registry order, and answers how to
+ * stop them all. A loop that fails to start is logged and the rest still start.
+ */
+export function startFeatureWorkers(
+  features: readonly EnterpriseFeature[],
+  ctx: EnterpriseFeatureContext,
+): EnterpriseWorkersStop {
+  const stops: (() => void | Promise<void>)[] = [];
+  for (const feature of features) {
+    if (!feature.start) continue;
+    try {
+      stops.push(feature.start(ctx));
+    } catch (err) {
+      console.error(`[enterprise] the ${feature.id} worker failed to start`, err);
+    }
+  }
+  return async () => {
+    for (const stop of stops) await stop();
+  };
+}
+
+/**
+ * The identity group port every module's context carries: it forwards to the registry's provider
+ * once `bind` has run, and answers "nothing changed" and "not managed" before that and while no
+ * module provides the port.
+ */
+export function forwardingIdentityGroups(): {
+  port: IdentityGroupsPort;
+  bind: (provider: IdentityGroupsPort | null) => void;
+} {
+  let bound: IdentityGroupsPort | null = null;
+  return {
+    port: {
+      reconcileGroups: async (input) =>
+        bound ? bound.reconcileGroups(input) : { ok: true, value: GROUP_RECONCILE_UNCHANGED },
+      isTeamManaged: async (input) => (bound ? bound.isTeamManaged(input) : false),
+    },
+    bind: (provider) => {
+      bound = provider;
+    },
+  };
+}
 
 export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
   core,
@@ -203,6 +319,17 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
     const granted = licensedEntitlements(await resolveInstanceLicense(), new Date(), core.plans);
     return granted ?? resolveOrgEntitlements(orgId, core.plans);
   };
+
+  // What every module's members are built from, and the identity group port the registry provides
+  // (bound before any member is built, so a module that reconciles through it reaches the provider).
+  const groups = forwardingIdentityGroups();
+  const features: EnterpriseFeatureContext = {
+    core,
+    resolveEntitlements,
+    identityGroups: groups.port,
+  };
+  const identityGroups = identityGroupsProvider(ENTERPRISE_FEATURES, features);
+  groups.bind(identityGroups);
 
   // Resolve + log the instance license once at boot (fire-and-forget — never blocks or crashes
   // register). A verified licence in a granting state ⇒ every org is enterprise; otherwise per-org
@@ -263,6 +390,12 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
     // The token is a DNS TXT record at `_alethia-sso-<providerId>`; the plugin
     // stores it in the core `verification` table (no schema change needed).
     domainVerification: { enabled: true, tokenPrefix: SSO_DOMAIN_TOKEN_PREFIX },
+    // The sign-in fan-out (./sso-provisioning): on every sign-in, not only the first, the plugin
+    // hands this callback the verified token response (OIDC) or the mapped user info (SAML), which
+    // the capture holds until the sign-in's after-hook joins it to the session. It only records;
+    // it writes nothing and never throws, so the sign-in itself is unchanged.
+    provisionUser: ssoSignInCapture.record,
+    provisionUserOnEveryLogin: true,
   });
 
   return {
@@ -540,7 +673,7 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
 
       // The enterprise modules' own plugins, after organization() and sso() so their
       // hooks see what those two wrote.
-      ...ENTERPRISE_FEATURES.flatMap((feature) => feature.authPlugins(core)),
+      ...ENTERPRISE_FEATURES.flatMap((feature) => feature.authPlugins(core, features)),
     ],
 
     // Map a verified user to their active org — the personal org named explicitly, else a
@@ -585,6 +718,16 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
         (process.env.ALETHIA_LICENSE_KEY ?? "") !== "",
         core.plans,
       ),
+
+    // The identity group port (group mapping), when a module provides it: core's team roster asks it
+    // whether a team is managed by the identity provider. Absent ⇒ no team is.
+    identityGroups: identityGroups ?? undefined,
+
+    // The sign-in policy gate, when a module provides a part of it. Absent ⇒ core gates nothing.
+    signInPolicyGate: signInPolicyGate(ENTERPRISE_FEATURES, features),
+
+    // Every module's background loop, started once per process by core's startEnterpriseWorkers().
+    startWorkers: () => startFeatureWorkers(ENTERPRISE_FEATURES, features),
 
     // OpenFGA engine + dual-write, both only when OpenFGA is configured; otherwise
     // undefined ⇒ the community PostgresRbacPDP + no-op seam stay in place.

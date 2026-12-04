@@ -8,6 +8,7 @@ import { activityRouter } from "@/lib/rpc/procedures/activity";
 import { agentsRouter } from "@/lib/rpc/procedures/agents";
 import { alertsRouter } from "@/lib/rpc/procedures/alerts";
 import { approvalsRouter } from "@/lib/rpc/procedures/approvals";
+import { auditStreamRouter } from "@/lib/rpc/procedures/audit-stream";
 import { billingRouter } from "@/lib/rpc/procedures/billing";
 import { canvasRouter } from "@/lib/rpc/procedures/canvas";
 import { classificationRouter } from "@/lib/rpc/procedures/classification";
@@ -21,8 +22,12 @@ import { membersRouter } from "@/lib/rpc/procedures/members";
 import { overviewRouter } from "@/lib/rpc/procedures/overview";
 import { projectsRouter } from "@/lib/rpc/procedures/projects";
 import { runnersRouter } from "@/lib/rpc/procedures/runners";
+import { scimRouter } from "@/lib/rpc/procedures/scim";
 import { settingsRouter } from "@/lib/rpc/procedures/settings";
+import { signInPolicyRouter } from "@/lib/rpc/procedures/sign-in-policy";
 import { ssoRouter } from "@/lib/rpc/procedures/sso";
+import { ssoEnforcementRouter } from "@/lib/rpc/procedures/sso-enforcement";
+import { ssoGroupMappingRouter } from "@/lib/rpc/procedures/sso-group-mapping";
 import { supportRouter } from "@/lib/rpc/procedures/support";
 import { usageRouter } from "@/lib/rpc/procedures/usage";
 import { workspaceRouter } from "@/lib/rpc/procedures/workspace";
@@ -37,6 +42,7 @@ export const router = {
 	agents: agentsRouter,
 	alerts: alertsRouter,
 	approvals: approvalsRouter,
+	auditStream: auditStreamRouter,
 	billing: billingRouter,
 	canvas: canvasRouter,
 	classification: classificationRouter,
@@ -50,8 +56,12 @@ export const router = {
 	overview: overviewRouter,
 	projects: projectsRouter,
 	runners: runnersRouter,
+	scim: scimRouter,
 	settings: settingsRouter,
+	signInPolicy: signInPolicyRouter,
 	sso: ssoRouter,
+	ssoEnforcement: ssoEnforcementRouter,
+	ssoGroupMapping: ssoGroupMappingRouter,
 	support: supportRouter,
 	usage: usageRouter,
 	workspace: workspaceRouter,

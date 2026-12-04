@@ -41,7 +41,7 @@ vi.mock("@/lib/rpc/client", () => ({
 		},
 		// The board's reads (#6119), which the jobs, environments and addons topics also invalidate.
 		canvas: Object.fromEntries(
-			["environmentStatus", "environmentJobs", "chartWorkloads", "iacSource", "addons", "byoCharts"].map(
+			["environmentStatus", "environmentJobs", "chartWorkloads", "iacSource", "addons", "byoCharts", "gitBoard"].map(
 				(name) => [name, { key: () => [`canvas-${name}-orpc`] }],
 			),
 		),

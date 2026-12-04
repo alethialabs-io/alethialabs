@@ -50,6 +50,12 @@ const CAPABILITY_ORDER: Record<InstanceCapability, number> = {
 	byoRunners: 7,
 	managedPools: 8,
 	agentPolicy: 9,
+	enforcedSso: 10,
+	requireSecondFactor: 11,
+	sessionPolicy: 12,
+	groupMapping: 13,
+	scim: 14,
+	auditStream: 15,
 };
 
 /** Whether a reported capability name is one this build knows. */

@@ -83,6 +83,7 @@ import {
 	environmentCost,
 	environmentDrift,
 	environmentProbes,
+	gitPullRequests,
 	jobs,
 	projectAddons,
 	projectCaches,
@@ -107,6 +108,8 @@ import {
 import type { ComponentStatus } from "@/lib/db/schema/enums";
 import { githubRepoName } from "@/lib/addons/gitops-bump/github";
 import { gitopsModeRefusal } from "@/lib/git/gitops-support";
+import type { ChangePullRequestState } from "@/lib/git/change-pr/change-pr";
+import type { ManagementState } from "@/lib/management-mode/switch";
 import { readGitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import { structuralHash } from "@/lib/promotions/diff";
 import {
@@ -1423,6 +1426,50 @@ export async function readDestroyTree(
 	});
 }
 
+/**
+ * What the Architecture board shows about where a project's design lives (GIT-G7b, #6937): the
+ * management state (mode, design repository, branch and file, the commit last synced and where the
+ * last merge's sync stands) and, for a git-managed project, where its latest change pull request
+ * stands. `change` is null for a UI-managed project, whose staged edits are applied, not proposed.
+ * `changeState` is the opened change pull request's own state as the loop last recorded it (open,
+ * closed, merged), or null when nothing was opened or the loop has no row for it.
+ */
+export interface GitBoardState {
+	management: ManagementState;
+	change: ChangePullRequestState | null;
+	changeState: "open" | "closed" | "merged" | null;
+}
+
+/**
+ * The board's git state for `projectId`. `view` on the project, then every read as that actor: the
+ * management read bounds its rows by the actor's org; the change read and the pull request's row run
+ * under RLS.
+ */
+export async function readGitBoard(projectId: string): Promise<GitBoardState> {
+	const actor = await authorize("view", { type: "project", id: projectId });
+	// Loaded when read, not when this module loads: the git loop's graph is large, and every importer
+	// of the canvas reads (the board's write actions among them) would otherwise carry it.
+	const [{ readManagementState }, { readChangePullRequestState }] = await Promise.all([
+		import("@/lib/management-mode/switch"),
+		import("@/lib/git/change-pr/change-pr"),
+	]);
+	const management = await readManagementState(actor, projectId);
+	if (management.mode !== "git") return { management, change: null, changeState: null };
+	const change = await readChangePullRequestState(actor, projectId);
+	if (change.phase !== "done" || change.status !== "opened" || !change.target) {
+		return { management, change, changeState: null };
+	}
+	const repoRowId = change.target.repo_row_id;
+	const [row] = await withActorScope(actor, (tx) =>
+		tx
+			.select({ state: gitPullRequests.state })
+			.from(gitPullRequests)
+			.where(and(eq(gitPullRequests.repo_id, repoRowId), eq(gitPullRequests.number, change.number)))
+			.limit(1),
+	);
+	return { management, change, changeState: row?.state ?? null };
+}
+
 // ── The procedures ─────────────────────────────────────────────────────────────────────────────
 
 /** A project and one of its environments; a null environment means the project's default one. */
@@ -1502,4 +1549,12 @@ export const canvasRouter = {
 	cloudInventory: query
 		.input(z.object({ identityId: z.string().uuid() }))
 		.handler(({ input }) => getCloudIdentityInventory(input.identityId)),
+	/**
+	 * Where the project's design lives and, when that is a repository, whether the board is synced
+	 * with it and where its change pull request stands (GIT-G7b). Project-scoped, not per environment:
+	 * the design file holds every environment.
+	 */
+	gitBoard: query
+		.input(z.object({ projectId: z.string().uuid() }))
+		.handler(({ input }) => readGitBoard(input.projectId)),
 };

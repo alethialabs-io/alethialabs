@@ -28,6 +28,7 @@ const BLOCKS: Record<ProjectStatus, boolean> = {
 	FAILED: false,
 	DESTROYING: true,
 	DESTROYED: false,
+	RELEASED: false,
 };
 
 /** `count` blockers named p01/e01, p02/e02, … */

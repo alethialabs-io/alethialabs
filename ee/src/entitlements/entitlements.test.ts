@@ -26,6 +26,12 @@ const COMMUNITY: Entitlements = {
   byoRunners: false,
   managedPools: false,
   agentPolicy: false,
+  enforcedSso: false,
+  scim: false,
+  groupMapping: false,
+  auditStream: false,
+  sessionPolicy: false,
+  requireSecondFactor: false,
   quotas: { maxConcurrentJobs: 2, priorityLevel: 0, includedRunnerMinutes: 200, activityRetentionDays: 7 },
 };
 
@@ -34,6 +40,7 @@ const PRO: Entitlements = {
   organizations: true,
   alerting: true,
   byoRunners: true,
+  requireSecondFactor: true,
   quotas: { maxConcurrentJobs: 8, priorityLevel: 10, includedRunnerMinutes: 500, activityRetentionDays: 30 },
 };
 
@@ -48,6 +55,12 @@ const ENTERPRISE: Entitlements = {
   byoRunners: true,
   managedPools: true,
   agentPolicy: true,
+  enforcedSso: true,
+  scim: true,
+  groupMapping: true,
+  auditStream: true,
+  sessionPolicy: true,
+  requireSecondFactor: true,
   quotas: { maxConcurrentJobs: null, priorityLevel: 30, includedRunnerMinutes: 20_000, activityRetentionDays: 365 },
 };
 

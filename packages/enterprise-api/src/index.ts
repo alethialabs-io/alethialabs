@@ -797,3 +797,150 @@ export interface AdvancedAlertingPort {
 export interface AdvancedAlertingPortProvider {
   advancedAlerting?: AdvancedAlertingPort;
 }
+
+// ── Identity governance ──────────────────────────────────────────────────────────────────────
+//
+// The capability ids, the sign-in policy decision and the group port of the editions wave's
+// identity features: enforced single sign-on, SCIM provisioning, identity-provider group mapping,
+// audit-log streaming, the session policy and the second-factor requirement. Each feature has its
+// own capability id, so a plan or a licence grants them one by one.
+
+/**
+ * The capability ids of the identity features, as data. Each is the name of an entitlement switch
+ * the application reads for the target organization:
+ *
+ * - `enforcedSso`: members of the organization must sign in through its identity provider.
+ * - `scim`: the organization's identity provider provisions and deprovisions its members.
+ * - `groupMapping`: identity-provider groups decide team membership and the member role.
+ * - `auditStream`: the organization's activity log is streamed to a destination it owns.
+ * - `sessionPolicy`: the organization limits how long a session lives and may stay idle.
+ * - `requireSecondFactor`: the organization requires its members to prove a second factor.
+ */
+export const IDENTITY_CAPABILITIES = [
+  "enforcedSso",
+  "scim",
+  "groupMapping",
+  "auditStream",
+  "sessionPolicy",
+  "requireSecondFactor",
+] as const;
+
+/** One identity capability id. */
+export type IdentityCapability = (typeof IDENTITY_CAPABILITIES)[number];
+
+/** Whether an unknown value is one of the {@link IDENTITY_CAPABILITIES}. */
+export function isIdentityCapability(value: unknown): value is IdentityCapability {
+  return (
+    typeof value === "string" &&
+    IDENTITY_CAPABILITIES.some((capability) => capability === value)
+  );
+}
+
+// ── The sign-in policy decision ──────────────────────────────────────────────────────────────
+
+/**
+ * What a session must do before it may act in an organization, as data. Each is a step-up the
+ * application shows the person:
+ *
+ * - `sso`: sign in again through the organization's identity provider.
+ * - `second_factor`: prove a second factor the person already has.
+ * - `enrol_second_factor`: set up a second factor, then prove it.
+ * - `reauthenticate`: the session is too old or was idle too long; sign in again.
+ */
+export const SIGN_IN_POLICY_STEP_UPS = [
+  "sso",
+  "second_factor",
+  "enrol_second_factor",
+  "reauthenticate",
+] as const;
+
+/** One step-up of {@link SIGN_IN_POLICY_STEP_UPS}. */
+export type SignInPolicyStepUp = (typeof SIGN_IN_POLICY_STEP_UPS)[number];
+
+/**
+ * The answer of the sign-in policy gate for one session entering one organization: `ok`, or the
+ * step-up the session must complete first.
+ *
+ * A step-up names the capability whose policy asked for it, so a surface can explain which rule
+ * applies, and carries a sentence that is safe to show the person as it is.
+ */
+export type SignInPolicyDecision =
+  | { kind: "ok" }
+  | {
+      kind: SignInPolicyStepUp;
+      capability: IdentityCapability;
+      message: string;
+    };
+
+/** The `ok` decision: the session may act in the organization. */
+export const SIGN_IN_POLICY_OK: SignInPolicyDecision = { kind: "ok" };
+
+// ── The identity group port ──────────────────────────────────────────────────────────────────
+
+/**
+ * Every operation of {@link IdentityGroupsPort}, as data. An implementation and its tests enumerate
+ * this list, so an operation added to the port without a test case is visible.
+ */
+export const IDENTITY_GROUPS_PORT_OPERATIONS = [
+  "reconcileGroups",
+  "isTeamManaged",
+] as const satisfies readonly (keyof IdentityGroupsPort)[];
+
+/** One operation name of {@link IdentityGroupsPort}. */
+export type IdentityGroupsPortOperation =
+  (typeof IDENTITY_GROUPS_PORT_OPERATIONS)[number];
+
+/** One member of one organization. */
+export interface OrganizationMemberRef {
+  organizationId: string;
+  userId: string;
+}
+
+/** One team of one organization. */
+export interface OrganizationTeamRef {
+  organizationId: string;
+  teamId: string;
+}
+
+/** What one group reconcile changed for one member. */
+export interface GroupReconcileResult {
+  /** The teams the member was added to. */
+  teamsAdded: readonly string[];
+  /** The teams the member was removed from. */
+  teamsRemoved: readonly string[];
+  /** The member role that was written, or null when the role was left as it was. */
+  roleSet: string | null;
+}
+
+/** The reconcile result that changed nothing. */
+export const GROUP_RECONCILE_UNCHANGED: GroupReconcileResult = {
+  teamsAdded: [],
+  teamsRemoved: [],
+  roleSet: null,
+};
+
+/**
+ * Identity-provider groups applied to an organization's members.
+ *
+ * `reconcileGroups` makes one member's team memberships and member role match what the
+ * organization's one group source says about them. It runs after a sign-in that carried group
+ * claims, after a SCIM group change, after a mapping change, after a reactivation and in the daily
+ * sweep. It refuses unless the organization holds the `groupMapping` entitlement.
+ *
+ * `isTeamManaged` answers whether a team's membership is managed by the identity provider, in
+ * which case a person's hand edit of it is refused. It is deliberately NOT gated by the
+ * entitlement: when a licence or a contract lapses, a linked team stays managed, because
+ * enforcement keeps enforcing and only its settings become read-only.
+ */
+export interface IdentityGroupsPort {
+  reconcileGroups(input: OrganizationMemberRef): Promise<PortResult<GroupReconcileResult>>;
+  isTeamManaged(input: OrganizationTeamRef): Promise<boolean>;
+}
+
+/**
+ * The optional member a registered extension module carries to apply identity-provider groups. A
+ * module without it does not provide the capability, and no team is managed.
+ */
+export interface IdentityGroupsPortProvider {
+  identityGroups?: IdentityGroupsPort;
+}
