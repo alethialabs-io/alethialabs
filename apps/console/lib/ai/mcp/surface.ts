@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from "zod";
+import { AUDIT_STREAM_TOOLS } from "@/lib/ai/mcp/identity/audit-stream";
+import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
+import { GROUP_MAPPING_TOOLS } from "@/lib/ai/mcp/identity/group-mapping";
+import { SCIM_TOOLS } from "@/lib/ai/mcp/identity/scim";
+import { SIGN_IN_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sign-in-policy";
+import { SSO_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sso-policy";
 import { isDeniedToolName } from "@/lib/ai/tools/registry";
 import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 
@@ -55,6 +61,7 @@ export const TOOL_GROUPS = [
 	"operations",
 	"jobs",
 	"feedback",
+	ACCESS_GROUP,
 ] as const;
 
 /** One `?features=` tool group. */
@@ -412,12 +419,13 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 20 tools ──────────────────────────────────────────────────────────────────────────────────
+// ── the 20 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Twelve tools survive `?readonly` (the eleven reads and `send_feedback`); eight are writes.
+ * Of the 20 core tools, twelve survive `?readonly` (the eleven reads and `send_feedback`); eight are
+ * writes. The `access` group follows them, declared by its feature modules.
  */
 export const EXTERNAL_TOOLS = {
 	list_resources: {
@@ -898,6 +906,14 @@ export const EXTERNAL_TOOLS = {
 		outputSchema: z.object({ received: z.boolean() }),
 		replaces: [],
 	},
+
+	// The `access` group (EDN-P0, #8649): the identity-governance settings, each feature's tools from
+	// its own module under lib/ai/mcp/identity/, which states the group's scope rule (contract.ts).
+	...SSO_POLICY_TOOLS,
+	...GROUP_MAPPING_TOOLS,
+	...SCIM_TOOLS,
+	...AUDIT_STREAM_TOOLS,
+	...SIGN_IN_POLICY_TOOLS,
 } satisfies Record<string, ExternalToolContract>;
 
 /** The name of a declared external tool. */
@@ -1051,13 +1067,18 @@ function flag(value: boolean): string {
  * Renders the external tool table that `lib/ai/TOOLS.md` carries between its
  * `external-tools` markers. The test compares the file to this output, so the document is
  * regenerated from the contract rather than kept in step by hand.
+ *
+ * The `access` group is left out: each of its features documents its tools on its own CLI reference
+ * page (apps/docs reference/cli/identity/), so adding one never edits this shared document.
  */
 export function renderToolTable(): string {
-	const rows = listExternalTools().map((tool) => {
-		const hints = HINTS.map((hint) => flag(tool.annotations[hint])).join("/");
-		const replaces = tool.replaces.length > 0 ? tool.replaces.map((n) => `\`${n}\``).join(", ") : "—";
-		return `| \`${tool.name}\` | ${tool.scope ?? "—"} | ${tool.kind} | ${tool.group} | ${hints} | ${replaces} |`;
-	});
+	const rows = listExternalTools()
+		.filter((tool) => tool.group !== ACCESS_GROUP)
+		.map((tool) => {
+			const hints = HINTS.map((hint) => flag(tool.annotations[hint])).join("/");
+			const replaces = tool.replaces.length > 0 ? tool.replaces.map((n) => `\`${n}\``).join(", ") : "—";
+			return `| \`${tool.name}\` | ${tool.scope ?? "—"} | ${tool.kind} | ${tool.group} | ${hints} | ${replaces} |`;
+		});
 	return [
 		"| Tool | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |",
 		"|---|---|---|---|---|---|",

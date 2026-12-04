@@ -87,6 +87,12 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
+The table holds the 20 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
+its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
+a read needs `read`; a write needs `apply` and only records a change request a person approves; no
+secret crosses in either direction; enrolling a second factor is console-only.
+
 <!-- external-tools:start -->
 | Tool | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |
 |---|---|---|---|---|---|
