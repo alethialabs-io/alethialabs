@@ -417,13 +417,37 @@ export const grantWire = z.object({
 
 /** An SSO identity provider (GET /api/cli/sso). Secrets / oidc+saml config JSON are
  * never on the wire; only the provider type (oidc|saml), the claimed domain, the
- * issuer, and whether it is enabled (its domain is verified). Mirrors `sso_provider`. */
+ * issuer, whether it is enabled (its domain is verified), and Alethia's and the IdP's
+ * details, read from the stored config (#8363). Mirrors `sso_provider`. */
 export const ssoProviderWire = z.object({
 	id: z.uuid(),
 	provider_type: z.string(),
 	domain: z.string(),
 	issuer: z.string(),
 	enabled: z.boolean(),
+	/**
+	 * Alethia's details for the IdP (#8363), each carrying the provider id. SAML: the SP entity id
+	 * (on a SAML provider, the same value as `issuer`), the ACS URL and the SP metadata URL. OIDC:
+	 * the redirect URI. A field that does not apply is absent.
+	 */
+	sp: z.object({
+		entity_id: z.string().optional(),
+		acs_url: z.string().optional(),
+		metadata_url: z.string().optional(),
+		redirect_uri: z.string().optional(),
+	}),
+	/**
+	 * The IdP's details as stored. SAML: its entity id, sign-on URL and signing certificate (subject,
+	 * SHA-256, expiry — never the PEM). OIDC: its issuer URL. A field that does not apply is absent.
+	 */
+	idp: z.object({
+		entity_id: z.string().optional(),
+		sso_url: z.string().optional(),
+		issuer: z.string().optional(),
+		certificate: z
+			.object({ subject: z.string(), sha256: z.string(), not_after: z.string(), expired: z.boolean() })
+			.optional(),
+	}),
 });
 
 /** The active org's billing state (GET /api/cli/billing). A minimal, client-safe view of

@@ -53,14 +53,19 @@ func TestSsoDraftMissing_NamesEachProtocolsOwnFields(t *testing.T) {
 		draft ssoDraft
 		want  []string
 	}{
-		{"nothing", ssoDraft{}, []string{"[provider_id]", "--type", "--domain", "--issuer"}},
+		{"nothing", ssoDraft{}, []string{"[provider_id]", "--type", "--domain"}},
+		{"OIDC without its issuer", ssoDraft{ProviderID: "a", Type: "oidc", Domain: "d", ClientID: "c", ClientSecret: "s"},
+			[]string{"--issuer"}},
 		{"complete OIDC", ssoOIDCDraft(), nil},
 		{"OIDC without its secret", ssoDraft{ProviderID: "a", Type: "oidc", Domain: "d", Issuer: "i", ClientID: "c"},
 			[]string{"--client-secret"}},
-		{"SAML without its settings", ssoDraft{ProviderID: "a", Type: "saml", Domain: "d", Issuer: "i"},
-			[]string{"--entry-point", "--cert-file"}},
-		{"complete SAML, entity id left to default", ssoDraft{ProviderID: "a", Type: "SAML", Domain: "d", Issuer: "i",
-			EntryPoint: "https://idp/sso", Cert: "PEM"}, nil},
+		// #8363: SAML takes no issuer, and needs its IdP's own entity id.
+		{"SAML without its settings", ssoDraft{ProviderID: "a", Type: "saml", Domain: "d"},
+			[]string{"--idp-entity-id", "--entry-point", "--cert-file"}},
+		{"complete SAML", ssoDraft{ProviderID: "a", Type: "SAML", Domain: "d",
+			EntryPoint: "https://idp/sso", Cert: "PEM", IdpEntityID: "urn:idp"}, nil},
+		{"SAML from its metadata URL", ssoDraft{ProviderID: "a", Type: "saml", Domain: "d", IdpMetadataURL: "https://idp/md"}, nil},
+		{"SAML from its metadata file", ssoDraft{ProviderID: "a", Type: "saml", Domain: "d", IdpMetadataXML: "<x/>"}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,7 +79,7 @@ func TestSsoDraftMissing_NamesEachProtocolsOwnFields(t *testing.T) {
 
 func TestResolveSsoDraft_ScriptedRefusalNamesTheMissingFlagsAndAnExample(t *testing.T) {
 	withNoInput(t, true)
-	_, err := resolveSsoDraft(ssoDraft{ProviderID: "okta", Type: "saml", Domain: "example.com", Issuer: "https://sp"})
+	_, err := resolveSsoDraft(ssoDraft{ProviderID: "okta", Type: "saml", Domain: "example.com", IdpEntityID: "urn:idp"})
 	var ce *clierr.Error
 	if !errors.As(err, &ce) || ce.Code != clierr.CodeInputRequired {
 		t.Fatalf("err = %v, want an input-required refusal", err)
@@ -87,6 +92,20 @@ func TestResolveSsoDraft_ScriptedRefusalNamesTheMissingFlagsAndAnExample(t *test
 	}
 	if !strings.HasPrefix(ce.Hint, "alethia sso create") {
 		t.Errorf("hint = %q, want a complete command line", ce.Hint)
+	}
+}
+
+func TestResolveSsoDraft_RefusesAnIssuerOnSAML(t *testing.T) {
+	withNoInput(t, true)
+	_, err := resolveSsoDraft(ssoDraft{ProviderID: "okta", Type: "SAML", Domain: "example.com", Issuer: "https://okta"})
+	var ce *clierr.Error
+	if !errors.As(err, &ce) || ce.Code != clierr.CodeInvalidUsage {
+		t.Fatalf("err = %v, want an invalid-usage refusal", err)
+	}
+	for _, want := range []string{"--issuer is not used for SAML", "--idp-entity-id", "--idp-metadata-url"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal should say %q: %q", want, err.Error())
+		}
 	}
 }
 
@@ -110,7 +129,7 @@ func TestResolveSsoDraft_AsksTwiceOnATerminal(t *testing.T) {
 	forms := 0
 	runHuhForm = func(groups ...*huh.Group) error { forms++; return nil }
 	// The protocol is known, so only the second form (its settings) has anything to ask.
-	if _, err := resolveSsoDraft(ssoDraft{ProviderID: "okta", Type: "oidc", Domain: "d", Issuer: "i"}); err != nil {
+	if _, err := resolveSsoDraft(ssoDraft{ProviderID: "okta", Type: "oidc", Domain: "d"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if forms != 1 {
@@ -128,8 +147,16 @@ func TestResolveSsoDraft_AsksTwiceOnATerminal(t *testing.T) {
 		t.Errorf("a failed form: err = %v, want it passed through", err)
 	}
 	runHuhForm = func(...*huh.Group) error { forms++; return nil }
-	if _, err := resolveSsoDraft(ssoDraft{ProviderID: "a", Domain: "d", Issuer: "i", Type: "saml"}); err != nil {
+	if _, err := resolveSsoDraft(ssoDraft{ProviderID: "a", Domain: "d", Type: "saml"}); err != nil {
 		t.Fatalf("SAML settings: %v", err)
+	}
+	// SAML from its metadata has nothing left to ask.
+	forms = 0
+	if _, err := resolveSsoDraft(ssoDraft{ProviderID: "a", Domain: "d", Type: "saml", IdpMetadataURL: "https://idp/md"}); err != nil {
+		t.Fatalf("SAML from metadata: %v", err)
+	}
+	if forms != 0 {
+		t.Errorf("asked %d forms for a SAML provider whose metadata fills its settings", forms)
 	}
 }
 
@@ -386,7 +413,7 @@ func TestSsoCreateCmd_ScriptedDryRunReadsTheCertificateAndSendsNothing(t *testin
 	// --dry-run is registered by the command registry, which Execute applies in the real binary.
 	applyCommandMeta()
 	code, out := run("sso", "create", "adfs", "--type", "saml", "--domain", "example.com",
-		"--issuer", "https://example.com/sso/sp", "--entry-point", "https://adfs.example.com/adfs/ls",
+		"--idp-entity-id", "http://adfs.example.com/adfs/services/trust", "--entry-point", "https://adfs.example.com/adfs/ls",
 		"--cert-file", certPath, "--dry-run", "--no-input", "-o", "json")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
@@ -450,7 +477,7 @@ func TestSsoCreateCmd_ScriptedSendsTheRegistration(t *testing.T) {
 	s, run := orgFormEnv(t, orgFormDefaultPayloads())
 	// The fake answers the POST with no record, so the command reaches the route and reports it.
 	code, out := run("sso", "create", "adfs", "--type", "saml", "--domain", "example.com",
-		"--issuer", "https://example.com/sso/sp", "--entry-point", "https://adfs.example.com/adfs/ls",
+		"--idp-entity-id", "http://adfs.example.com/adfs/services/trust", "--entry-point", "https://adfs.example.com/adfs/ls",
 		"--cert-file", certPath, "--no-input")
 	if !s.saw(http.MethodPost, "/api/cli/sso") {
 		t.Fatalf("the registration was not sent (exit %d): %s", code, out)
@@ -480,5 +507,102 @@ func TestSsoUpdateCmd_RefusesAMissingCertificateFile(t *testing.T) {
 	}
 	if muts := s.mutations(); len(muts) > 0 {
 		t.Errorf("sent %v", muts)
+	}
+}
+
+// ssoTestMetadata writes an IdP metadata file and returns its path and its body.
+func ssoTestMetadata(t *testing.T) (string, string) {
+	t.Helper()
+	body := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:idp"/>`
+	path := filepath.Join(t.TempDir(), "idp-metadata.xml")
+	if err := os.WriteFile(path, []byte(body+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, body
+}
+
+func TestSsoCreateCmd_ScriptedSendsTheIdpMetadataFile(t *testing.T) {
+	path, body := ssoTestMetadata(t)
+	s, run := orgFormEnv(t, orgFormDefaultPayloads())
+	run("sso", "create", "okta", "--type", "saml", "--domain", "example.com", "--idp-metadata-file", path, "--no-input")
+	sent := s.body(http.MethodPost, "/api/cli/sso")
+	var got map[string]string
+	if err := json.Unmarshal([]byte(sent), &got); err != nil {
+		t.Fatalf("POST body %q: %v", sent, err)
+	}
+	if got["idp_metadata_xml"] != body || got["issuer"] != "" {
+		t.Errorf("sent %+v, want the metadata document and no issuer", got)
+	}
+}
+
+func TestSsoCreateCmd_RefusesTwoMetadataSourcesAndAnUnreadableFile(t *testing.T) {
+	path, _ := ssoTestMetadata(t)
+	for _, args := range [][]string{
+		{"--idp-metadata-url", "https://idp/md", "--idp-metadata-file", path},
+		{"--idp-metadata-file", filepath.Join(t.TempDir(), "absent.xml")},
+	} {
+		s, run := orgFormEnv(t, orgFormDefaultPayloads())
+		code, out := run(append([]string{"sso", "create", "okta", "--type", "saml", "--domain", "example.com", "--no-input"}, args...)...)
+		if code == 0 || !strings.Contains(out, "--idp-metadata-") {
+			t.Errorf("%v: exit %d: %s", args, code, out)
+		}
+		if muts := s.mutations(); len(muts) > 0 {
+			t.Errorf("%v: sent %v", args, muts)
+		}
+	}
+}
+
+func TestSsoUpdateCmd_ScriptedSendsTheIdpMetadataURL(t *testing.T) {
+	s, run := orgFormEnv(t, orgFormDefaultPayloads())
+	code, out := run("sso", "update", orgFormSsoID, "--idp-metadata-url", "https://idp/md", "--no-input")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var sent map[string]string
+	if err := json.Unmarshal([]byte(s.body(http.MethodPatch, "/api/cli/sso/"+orgFormSsoID)), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || sent["idp_metadata_url"] != "https://idp/md" {
+		t.Errorf("sent %+v, want only the metadata URL", sent)
+	}
+}
+
+func TestSsoFieldRows_ShowAlethiasAndTheIdpsDetailsForSAML(t *testing.T) {
+	p := &api.SsoProvider{
+		ID: "s1", ProviderType: "saml", Domain: "acme.com", Issuer: "https://a/md?providerId=okta", Enabled: true,
+		Sp: api.SsoProviderSP{EntityID: "https://a/md?providerId=okta", AcsURL: "https://a/acs/okta", MetadataURL: "https://a/md?providerId=okta"},
+		Idp: api.SsoProviderIdP{EntityID: "urn:okta", SsoURL: "https://okta/sso",
+			Certificate: &api.SsoCertificate{Subject: "CN=okta", Sha256: "AA", NotAfter: "2036-12-03T00:00:00.000Z"}},
+	}
+	got := map[string]string{}
+	for _, r := range ssoFieldRows(p, "table") {
+		got[r[0]] = r[1]
+	}
+	want := map[string]string{
+		"ACS URL": "https://a/acs/okta", "SP entity ID": "https://a/md?providerId=okta", "SP metadata URL": "https://a/md?providerId=okta",
+		"IdP entity ID": "urn:okta", "IdP single sign-on URL": "https://okta/sso", "IdP signing certificate": "CN=okta, valid until 3 Dec 2036",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if _, ok := got["Issuer"]; ok {
+		t.Error("a SAML provider's card shows an Issuer row; its issuer is the SP entity ID, shown as such")
+	}
+	if _, ok := got["Redirect URI"]; ok {
+		t.Error("a SAML provider's card shows an OIDC row")
+	}
+	p.Idp.Certificate.Expired = true
+	p.Idp.Certificate.NotAfter = "not a date"
+	if rows := ssoIdpRows(*p); rows[2][1] != "CN=okta, expired not a date" {
+		t.Errorf("an expired certificate with an unreadable date: %v", rows[2])
+	}
+}
+
+func TestSsoDetailLines_AlignsTheValues(t *testing.T) {
+	got := ssoDetailLines([][]string{{"ACS URL", "a"}, {"SP metadata URL", "b"}})
+	if got != "  ACS URL          a\n  SP metadata URL  b" {
+		t.Errorf("got %q", got)
 	}
 }
