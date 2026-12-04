@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The GitHub App and the pull-request loop (beta wave, spec git-app-pr-loop.md §4.8, seam GIT-S1 — the
-// wave's only migration). Six tables:
+// wave's only migration). The tables:
 //
 //  1. git_app_registrations  — a self-hosted control plane's own App: host, API base, app id, slug,
 //                              client id, and its private key, webhook secret and client secret
@@ -14,6 +14,8 @@
 //  6. git_webhook_deliveries — every delivery, claimed once by its delivery id.
 //  7. git_install_requests   — an install an org member REQUESTED, waiting for an account owner
 //                              (#8484, added after the seam).
+//  8. git_app_registration_states — a self-hosted App setup started and not yet answered by GitHub
+//                              (GIT-G8, #6882, added after the seam).
 //
 // THIS FILE DECIDES NOTHING. It is the shape the App core (GIT-G1), the webhook route (GIT-G2) and
 // the PR loop (GIT-G5, G6) build on. Row security, and the triggers that keep each child row's
@@ -99,6 +101,14 @@ export const gitAppRegistrations = pgTable(
 		slug: text().notNull(),
 		client_id: text().notNull(),
 		secrets: jsonb().$type<EncryptedSecret>().notNull(),
+		/**
+		 * The App's name and the GitHub account that owns it, as GitHub returned them when the App was
+		 * created (GIT-G8). Shown on the GitHub connector and used to build the App's settings URL. Null
+		 * on a row written before G8, which nothing wrote.
+		 */
+		name: text(),
+		owner_login: text(),
+		owner_type: gitAccountType(),
 		/** The instance admin who created it. No FK, like `jobs.user_id`. */
 		created_by: uuid().notNull(),
 		created_at: ts(),
@@ -107,6 +117,45 @@ export const gitAppRegistrations = pgTable(
 	(t) => [
 		unique("git_app_registrations_host_app_id_key").on(t.host, t.app_id),
 		unique("git_app_registrations_host_slug_key").on(t.host, t.slug),
+	],
+);
+
+/**
+ * A self-hosted App setup that an instance admin STARTED and GitHub has not yet answered (GIT-G8,
+ * lib/git/app-registration/state.ts). One row per start.
+ *
+ * The `state` GitHub carries is `<id>.<HMAC of the id under the auth secret>`, so nothing secret is
+ * stored here: the row says who started, from which org, for which owner and name, and until when.
+ * `consumed_at` is set once, by the callback that redeems it, before the one-time code is exchanged;
+ * a second callback with the same state finds it set. A started setup expires after one hour, GitHub's
+ * own limit for the manifest flow. Service role only (programmables.sql), like the registrations.
+ */
+export const gitAppRegistrationStates = pgTable(
+	"git_app_registration_states",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		/** The org the setup was started from; the callback returns there. No FK, as above. */
+		org_id: uuid().notNull(),
+		/** That org's slug when the setup started, for the return path. */
+		return_slug: text().notNull(),
+		/** The instance admin who started it, and the only person who may finish it. */
+		started_by: uuid().notNull(),
+		/** `organization`: registered under `owner_login`; `user`: under the person's own account. */
+		owner_type: gitAccountType().notNull(),
+		owner_login: text(),
+		app_name: text().notNull(),
+		created_at: ts(),
+		expires_at: timestamp({ withTimezone: true }).notNull(),
+		consumed_at: timestamp({ withTimezone: true }),
+	},
+	(t) => [
+		check(
+			"git_app_registration_states_owner_shape",
+			sql`(${t.owner_type} = 'organization') = (${t.owner_login} IS NOT NULL)`,
+		),
+		check("git_app_registration_states_name_length", sql`char_length(${t.app_name}) BETWEEN 1 AND 34`),
+		check("git_app_registration_states_expiry", sql`${t.expires_at} > ${t.created_at}`),
+		index("idx_git_app_registration_states_open").on(t.expires_at),
 	],
 );
 
@@ -391,6 +440,7 @@ export const gitWebhookDeliveries = pgTable(
 );
 
 export type GitAppRegistration = typeof gitAppRegistrations.$inferSelect;
+export type GitAppRegistrationState = typeof gitAppRegistrationStates.$inferSelect;
 export type GitInstallation = typeof gitInstallations.$inferSelect;
 export type GitInstallRequest = typeof gitInstallRequests.$inferSelect;
 export type GitInstallationRepo = typeof gitInstallationRepos.$inferSelect;
