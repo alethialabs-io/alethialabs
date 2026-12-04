@@ -26,6 +26,7 @@
 		"./pages/subprocessors": "./src/pages/subprocessors.tsx",
 		"./pages/terms": "./src/pages/terms.tsx",
 		"./processing": "./src/processing.ts",
+		"./security.txt": "./static/.well-known/security.txt",
 		"./thresholds": "./src/thresholds.ts",
 		"./turnover": "./src/turnover.ts"
 	},
