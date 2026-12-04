@@ -490,7 +490,9 @@ export function startAuditStreamWorker(
 ): () => Promise<void> {
   // Degraded only after three minutes without a finished pass: one pass can wait on several slow
   // receivers (each request may take ten seconds), and that is not a stuck loop.
-  core.loops.register(LOOP_ID, { intervalMs: TICK_MS, degradedMultiplier: 36 });
+  void core.loops
+    .register(LOOP_ID, { intervalMs: TICK_MS, degradedMultiplier: 36 })
+    .catch((err) => deps.log("[audit-stream] could not register the supervised loop", { err }));
   const cache: CredentialCache = new Map();
   const pending: Pending = { all: true, due: false, orgs: new Set() };
   let stopped = false;
