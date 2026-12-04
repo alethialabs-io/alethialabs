@@ -12,12 +12,13 @@ import (
 // method returns, and the *Err fields force the error path. Mutating calls record
 // their arguments so tests can assert what was sent.
 type fakeClient struct {
-	whoami   *api.WhoAmI
-	orgs     []api.OrgSummary
-	members  []api.Member
-	teams    []api.Team
-	runners  []api.Runner
-	clusters []api.ClusterSummary
+	whoami    *api.WhoAmI
+	githubApp *api.GitHubAppStatus
+	orgs      []api.OrgSummary
+	members   []api.Member
+	teams     []api.Team
+	runners   []api.Runner
+	clusters  []api.ClusterSummary
 	// Service-account tokens (non-interactive auth). The three recorded fields are what the
 	// assertions read back: a mint that dropped the name or the expiry would otherwise look fine.
 	serviceTokens      []api.ServiceToken
@@ -197,9 +198,10 @@ var (
 	_ = fakeClient{}.fakeSignInPolicy
 )
 
-func (f *fakeClient) Whoami() (*api.WhoAmI, error)                   { return f.whoami, f.err }
-func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)            { return f.orgs, f.err }
-func (f *fakeClient) ListMembers(orgID string) ([]api.Member, error) { return f.members, f.err }
+func (f *fakeClient) Whoami() (*api.WhoAmI, error)                      { return f.whoami, f.err }
+func (f *fakeClient) GetGitHubAppStatus() (*api.GitHubAppStatus, error) { return f.githubApp, f.err }
+func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)               { return f.orgs, f.err }
+func (f *fakeClient) ListMembers(orgID string) ([]api.Member, error)    { return f.members, f.err }
 
 func (f *fakeClient) InviteMember(orgID, email, role string) (*api.Invitation, error) {
 	f.invitedEmail, f.invitedRole = email, role
