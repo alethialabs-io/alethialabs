@@ -19,7 +19,7 @@ import { log } from "@/lib/observability/log";
 import { TimedOut, TooLarge, isAbort, readCapped } from "@/lib/sso/oidc-discovery";
 
 /** How long reading a metadata URL may take, request and body together. */
-export const SAML_METADATA_TIMEOUT_MS = 10_000;
+const SAML_METADATA_TIMEOUT_MS = 10_000;
 
 /** The largest metadata document read — the enterprise reader's own cap. */
 export const SAML_METADATA_MAX_BYTES = 512 * 1024;
