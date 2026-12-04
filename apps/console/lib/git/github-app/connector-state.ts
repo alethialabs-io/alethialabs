@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// What the GitHub connector says about the org's Alethia GitHub App (GIT-G3, #6936).
+//
+// The GitHub connector on the Connectors board is ONE connector with two parts (founder ruling
+// 2026-12-02): the App installation is the ORG's connection — repositories, pull requests, checks —
+// and the OAuth link stays as each PERSON's own GitHub account. This module answers the first part;
+// the second is the board's existing token read (`token_health`).
+//
+// The answer is one of four states, decided here and nowhere else, so the card, the table row, the
+// manage sheet and the board's Status facet cannot disagree about it:
+//
+//   - `not_configured` — this console has no GitHub App and the org has no installation. Only an
+//                        instance admin can fix it (the App wizard, GIT-G8).
+//   - `not_installed`  — the App exists; the org has no live installation and no pending request.
+//                        `removed` installations read as this: an uninstall is a fresh start.
+//   - `pending_owner`  — a member asked a GitHub organization's owners to install it (#8484).
+//   - `installed`      — at least one installation is `active` or `suspended`. Active ones first.
+//
+// WHAT LEAVES THE SERVER. Logins, GitHub's own numeric ids as text, the repository selection, and a
+// link to the installation's settings page on GitHub. No token, no key, no permission set beyond
+// what the sheet prints. The installation's settings URL is built from fixed github.com paths and
+// GitHub's numeric installation id (`isGitHubId`), so nothing a row holds is pasted into a URL raw.
+
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { withActorScope } from "@/lib/db";
+import { gitInstallations } from "@/lib/db/schema";
+import { isGitHubId } from "./app-client";
+import { GITHUB_WEB_HOST } from "./credentials";
+import type { GitHubInstallRequestView } from "./install-requests";
+
+/** One live installation of the App, as the GitHub connector prints it. */
+export interface GitHubAppInstallationView {
+	/** The `git_installations` row id. */
+	id: string;
+	/** The GitHub account the App is installed on (`acme`, or a person's login). */
+	accountLogin: string;
+	accountType: "organization" | "user";
+	/** `all` — every repository of the account; `selected` — the ones an owner picked. */
+	repositorySelection: "all" | "selected";
+	status: "active" | "suspended";
+	/** The installation's settings page on GitHub: add or remove repositories, suspend, uninstall. */
+	manageUrl: string;
+}
+
+/** The org's App state; see the file header for what each kind means. */
+export type GitHubAppState =
+	| { kind: "not_configured" }
+	| {
+			kind: "not_installed";
+			/**
+			 * Whether a GitHub repository no installation covers is still read with a person's OAuth link
+			 * (`githubOAuthRepoFallbackEnabled`, removed by #8231). The sheet says so only while it is.
+			 */
+			oauthRepoFallback: boolean;
+	  }
+	| {
+			kind: "pending_owner";
+			request: GitHubInstallRequestView;
+			/** Whether the person reading the board is the one whose install recorded the request. */
+			requestedByViewer: boolean;
+	  }
+	| {
+			kind: "installed";
+			/** Every active or suspended installation, active ones first, oldest first within each. */
+			installations: GitHubAppInstallationView[];
+	  };
+
+/** The parts of a `git_installations` row this reads. */
+export interface InstallationRow {
+	id: string;
+	installation_id: string;
+	account_login: string;
+	account_type: "organization" | "user";
+	repository_selection: "all" | "selected";
+	status: "pending_owner" | "active" | "suspended" | "removed";
+}
+
+/**
+ * The settings page of one installation on github.com, or null when the installation id is not
+ * GitHub's numeric shape. An organization's installation lives under the organization; a personal
+ * account's under that person's settings, which only they can open.
+ */
+export function installationManageUrl(row: Pick<InstallationRow, "installation_id" | "account_login" | "account_type">): string | null {
+	if (!isGitHubId(row.installation_id)) return null;
+	const base = `https://${GITHUB_WEB_HOST}`;
+	return row.account_type === "organization"
+		? `${base}/organizations/${encodeURIComponent(row.account_login)}/settings/installations/${row.installation_id}`
+		: `${base}/settings/installations/${row.installation_id}`;
+}
+
+/**
+ * Decides the App state from what was read. Pure.
+ *
+ * A live installation outranks a pending request (the request is about to be resolved by the
+ * install that created it), and either outranks the App being unconfigured: an installation made
+ * before the App's registration went away still has repositories the org's projects name, and its
+ * sheet is where that is seen.
+ */
+export function deriveGitHubAppState(input: {
+	appConfigured: boolean;
+	installations: readonly InstallationRow[];
+	pendingRequest: GitHubInstallRequestView | null;
+	viewerUserId: string;
+	oauthRepoFallback: boolean;
+}): GitHubAppState {
+	const live: GitHubAppInstallationView[] = [];
+	for (const status of ["active", "suspended"] as const) {
+		for (const row of input.installations) {
+			if (row.status !== status) continue;
+			const manageUrl = installationManageUrl(row);
+			if (!manageUrl) continue;
+			live.push({
+				id: row.id,
+				accountLogin: row.account_login,
+				accountType: row.account_type,
+				repositorySelection: row.repository_selection,
+				status,
+				manageUrl,
+			});
+		}
+	}
+	if (live.length > 0) return { kind: "installed", installations: live };
+	if (input.pendingRequest) {
+		return {
+			kind: "pending_owner",
+			request: input.pendingRequest,
+			requestedByViewer: input.pendingRequest.requestedBy === input.viewerUserId,
+		};
+	}
+	return input.appConfigured
+		? { kind: "not_installed", oauthRepoFallback: input.oauthRepoFallback }
+		: { kind: "not_configured" };
+}
+
+/**
+ * The org's live (`active` or `suspended`) installations, oldest first. On the app role under the
+ * actor's scope, with the org predicate stated as well, so it can only ever read the actor's org.
+ */
+export async function readLiveInstallations(actor: { userId: string; orgId: string }): Promise<InstallationRow[]> {
+	return withActorScope(actor, (tx) =>
+		tx
+			.select({
+				id: gitInstallations.id,
+				installation_id: gitInstallations.installation_id,
+				account_login: gitInstallations.account_login,
+				account_type: gitInstallations.account_type,
+				repository_selection: gitInstallations.repository_selection,
+				status: gitInstallations.status,
+			})
+			.from(gitInstallations)
+			.where(and(eq(gitInstallations.org_id, actor.orgId), inArray(gitInstallations.status, ["active", "suspended"])))
+			.orderBy(asc(gitInstallations.created_at)),
+	);
+}
