@@ -73,7 +73,8 @@ alethia
 │   ├── create [name] [--region <r>] [--cloud-account <label>] [--stage <s>] [--iac-version <v>] [-f alethia.yaml]
 │   ├── env                           # manage a project's environments (--project <p>)
 │   │   ├── list
-│   │   └── add [name] [--stage <s>] [--region <r>]
+│   │   ├── add [name] [--stage <s>] [--region <r>]
+│   │   └── release [name] [--reason <r>] [--out <file>] [--download-only] [-y/--yes]   # stop managing it; destroys nothing
 │   ├── component                     # alias: components, comp (--project <p>)
 │   │   ├── kinds
 │   │   ├── list [--kind <k>] [--env <e>]

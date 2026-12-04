@@ -23,6 +23,7 @@ import {
   cliRunnerRegistrationResponse,
   cliDesignApplyResponse,
   cliDestroyTreeResponse,
+  cliReleaseResponse,
   cliRunnersResponse,
   cliSigningKeysResponse,
   cliUsageResponse,
@@ -83,6 +84,8 @@ const cases: ReadonlyArray<[string, z.ZodType]> = [
   ["job_response.json", cliJobResponse],
   // #5249: the destroy tree `alethia project destroy --cascade` prints before it confirms.
   ["destroy_tree.json", cliDestroyTreeResponse],
+  // #6927: what `alethia project env release` reads back — here the approval_required variant.
+  ["release.json", cliReleaseResponse],
   ["init_identity.json", initIdentityWire],
   ["connect_identity.json", connectIdentityWire],
   ["usage.json", cliUsageResponse],
