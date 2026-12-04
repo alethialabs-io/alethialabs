@@ -9,7 +9,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), getServiceDb: vi.fn() }));
+const db = vi.hoisted(() => ({ getServiceDb: vi.fn() }));
+vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), getServiceDb: db.getServiceDb }));
 vi.mock("@/app/server/actions/projects", () => ({
 	getProjectAsFormData: vi.fn(),
 	planProject: vi.fn(),
@@ -43,6 +44,7 @@ import {
 	cancelProjectModeSwitch,
 	getProjectManagement,
 	retrySync,
+	setRescanOnPush,
 	switchProjectToGit,
 	switchProjectToUi,
 } from "@/app/server/actions/git/management-mode";
@@ -100,5 +102,34 @@ describe("the management-mode actions", () => {
 		calls.retrySync.mockResolvedValue({ ok: false, reason: "nothing_failed" });
 		const result = await retrySync({ projectId: PROJECT });
 		expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: "conflict", code: "nothing_failed" }) });
+	});
+});
+
+describe("setRescanOnPush (#6937)", () => {
+	/** A service database whose update answers `rows`, recording what was set. */
+	function updating(rows: { rescanOnPush: boolean }[]) {
+		const set = vi.fn(() => ({ where: () => ({ returning: async () => rows }) }));
+		db.getServiceDb.mockReturnValue({ update: () => ({ set }) });
+		return set;
+	}
+
+	it("writes the opt-in behind project edit, bound to the addressed org first", async () => {
+		const set = updating([{ rescanOnPush: true }]);
+		expect(await setRescanOnPush({ projectId: PROJECT, enabled: true })).toEqual({ ok: true, data: { rescanOnPush: true } });
+		expect(calls.assertProjectInActorOrg).toHaveBeenCalledWith(ACTOR, PROJECT);
+		expect(calls.authorize).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
+		expect(set).toHaveBeenCalledWith(expect.objectContaining({ rescan_on_push: true }));
+	});
+
+	it("a project the update does not find is a not-found refusal", async () => {
+		updating([]);
+		const result = await setRescanOnPush({ projectId: PROJECT, enabled: false });
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.error.kind).toBe("not-found");
+	});
+
+	it("refuses a malformed input before anything is asked", async () => {
+		expect((await setRescanOnPush({ projectId: "nope", enabled: true })).ok).toBe(false);
+		expect(calls.authorize).not.toHaveBeenCalled();
 	});
 });
