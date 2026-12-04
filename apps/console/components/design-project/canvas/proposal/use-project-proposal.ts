@@ -62,6 +62,7 @@ export function proposalCardNodes(view: ProposalView | null | undefined, designN
 			config: {
 				proposalId: changeset.proposal_id,
 				revision: changeset.revision,
+				origin: view.origin,
 				mappedKind: kindOfChange(change),
 				change,
 			},
