@@ -23,9 +23,9 @@
 // what the sheet prints. The installation's settings URL is built from fixed github.com paths and
 // GitHub's numeric installation id (`isGitHubId`), so nothing a row holds is pasted into a URL raw.
 
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { withActorScope } from "@/lib/db";
-import { gitInstallations } from "@/lib/db/schema";
+import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
 import { isGitHubId } from "./app-client";
 import { GITHUB_WEB_HOST } from "./credentials";
 import type { GitHubInstallRequestView } from "./install-requests";
@@ -152,5 +152,49 @@ export async function readLiveInstallations(actor: { userId: string; orgId: stri
 			.from(gitInstallations)
 			.where(and(eq(gitInstallations.org_id, actor.orgId), inArray(gitInstallations.status, ["active", "suspended"])))
 			.orderBy(asc(gitInstallations.created_at)),
+	);
+}
+
+/** Whether the org has an active or suspended installation; the repository picker then offers GitHub. */
+export async function orgHasLiveInstallation(actor: { userId: string; orgId: string }): Promise<boolean> {
+	return (await readLiveInstallations(actor)).length > 0;
+}
+
+/** The most installation repositories the picker lists. Past it, search is the way in. */
+export const PICKER_REPO_CAP = 1000;
+
+/** One repository an active installation can see, as the picker lists it. */
+export interface InstallationRepoRow {
+	provider_repo_id: string;
+	full_name: string;
+	default_branch: string;
+	private: boolean;
+}
+
+/**
+ * The repositories the org's ACTIVE installations can see now (`removed_at` null), by name, at most
+ * {@link PICKER_REPO_CAP}. A suspended installation lends nothing: the App cannot read its
+ * repositories. Same scoping as {@link readLiveInstallations}.
+ */
+export async function readActiveInstallationRepos(actor: { userId: string; orgId: string }): Promise<InstallationRepoRow[]> {
+	return withActorScope(actor, (tx) =>
+		tx
+			.select({
+				provider_repo_id: gitInstallationRepos.provider_repo_id,
+				full_name: gitInstallationRepos.full_name,
+				default_branch: gitInstallationRepos.default_branch,
+				private: gitInstallationRepos.private,
+			})
+			.from(gitInstallationRepos)
+			.innerJoin(gitInstallations, eq(gitInstallations.id, gitInstallationRepos.git_installation_id))
+			.where(
+				and(
+					eq(gitInstallations.org_id, actor.orgId),
+					eq(gitInstallations.status, "active"),
+					isNull(gitInstallationRepos.removed_at),
+				),
+			)
+			.orderBy(asc(gitInstallationRepos.full_name))
+			.limit(PICKER_REPO_CAP),
 	);
 }

@@ -51,8 +51,23 @@ export type RepositoryAuthErrorCode =
 	| "unauthorized"
 	| "missing_token";
 
+/**
+ * Why the repository picker's GitHub list is what it is, when it comes from the org's Alethia GitHub
+ * App (GIT-G3): `installed` — the list is the active installations' repositories; `no_access` — an
+ * installation exists but can see none; `suspended` — every installation is suspended;
+ * `pending_owner` — a request waits for an organization owner; `not_installed` — nothing yet.
+ * `manageUrl` is the installation's settings page on GitHub ("Grant access on GitHub").
+ */
+export interface GitHubPickerState {
+	kind: "installed" | "no_access" | "suspended" | "pending_owner" | "not_installed";
+	accountLogin: string | null;
+	manageUrl: string | null;
+}
+
 export interface FetchRepositoriesResult {
 	repositories: Repository[];
+	/** GitHub only, when the list comes from the App rather than the person's OAuth link. */
+	githubApp?: GitHubPickerState;
 	error?: string;
 	authErrorCode?: RepositoryAuthErrorCode;
 	authProvider?: "github" | "gitlab" | "bitbucket";

@@ -19,6 +19,21 @@ vi.mock("@/app/server/actions/identities", () => ({
 	getLinkedProviders: vi.fn(),
 	getValidProviderToken: vi.fn(),
 }));
+// The org's GitHub App (GIT-G3). By default this console has no App and the org no installation, so
+// GitHub is listed through the person's OAuth link exactly as before; the App tests below set both.
+vi.mock("@/lib/authz/guard", () => ({
+	currentActor: vi.fn(async () => ({ userId: "user-1", orgId: "org-1", credential: "session" })),
+}));
+vi.mock("@/lib/git/github-app/credentials", () => ({
+	loadAppCredentials: vi.fn(async () => null),
+	loadAppCredentialsFor: vi.fn(async () => null),
+}));
+vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
+vi.mock("@/lib/git/github-app/connector-state", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/git/github-app/connector-state")>()),
+	readLiveInstallations: vi.fn(async () => []),
+	readActiveInstallationRepos: vi.fn(async () => []),
+}));
 
 import {
 	createRepository,
@@ -32,6 +47,13 @@ import {
 	getValidProviderToken,
 } from "@/app/server/actions/identities";
 import { log } from "@/lib/observability/log";
+import { loadAppCredentials } from "@/lib/git/github-app/credentials";
+import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
+import {
+	type InstallationRow,
+	readActiveInstallationRepos,
+	readLiveInstallations,
+} from "@/lib/git/github-app/connector-state";
 
 const fetchMock = vi.fn();
 
@@ -83,6 +105,11 @@ beforeEach(() => {
 	// Silence the SUT's expected logger errors in error-path tests.
 	vi.spyOn(log, "error").mockImplementation(() => {});
 	vi.mocked(getGitlabBaseUrl).mockReturnValue("https://gitlab.com");
+	// clearAllMocks keeps implementations, so the App's defaults are restored for every test.
+	vi.mocked(loadAppCredentials).mockResolvedValue(null);
+	vi.mocked(readPendingInstallRequest).mockResolvedValue(null);
+	vi.mocked(readLiveInstallations).mockResolvedValue([]);
+	vi.mocked(readActiveInstallationRepos).mockResolvedValue([]);
 });
 
 describe("fetchAllRepositories", () => {
@@ -513,5 +540,94 @@ describe("fetchRepositoriesByProvider", () => {
 		fetchMock.mockRejectedValue(new Error("DNS failure"));
 		const r = await fetchRepositoriesByProvider("github");
 		expect(r).toEqual({ repositories: [], error: "DNS failure" });
+	});
+});
+
+describe("fetchRepositoriesByProvider — GitHub through the org's App (GIT-G3, D7)", () => {
+	const installation = (over: Partial<InstallationRow> = {}): InstallationRow => ({
+		id: "inst-row",
+		installation_id: "4242",
+		account_login: "acme",
+		account_type: "organization",
+		repository_selection: "selected",
+		status: "active",
+		...over,
+	});
+
+	beforeEach(() => {
+		// An App is configured on this console; any non-null value reads as configured.
+		vi.mocked(loadAppCredentials).mockResolvedValue({} as never);
+	});
+
+	it("lists the active installation's repositories and never asks GitHub with a personal token", async () => {
+		vi.mocked(readLiveInstallations).mockResolvedValue([installation()]);
+		vi.mocked(readActiveInstallationRepos).mockResolvedValue([
+			{ provider_repo_id: "77", full_name: "acme/shop-api", default_branch: "main", private: true },
+		]);
+		const r = await fetchRepositoriesByProvider("github");
+		expect(r.repositories).toEqual([
+			{
+				id: "77",
+				name: "shop-api",
+				full_name: "acme/shop-api",
+				url: "https://github.com/acme/shop-api",
+				private: true,
+				default_branch: "main",
+				provider: "github",
+			},
+		]);
+		expect(r.githubApp).toEqual({
+			kind: "installed",
+			accountLogin: "acme",
+			manageUrl: "https://github.com/organizations/acme/settings/installations/4242",
+		});
+		expect(getValidProviderToken).not.toHaveBeenCalled();
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("says no_access, with the installation's settings link, when it can see no repository", async () => {
+		vi.mocked(readLiveInstallations).mockResolvedValue([installation()]);
+		const r = await fetchRepositoriesByProvider("github");
+		expect(r.repositories).toEqual([]);
+		expect(r.githubApp?.kind).toBe("no_access");
+		expect(r.githubApp?.manageUrl).toContain("/settings/installations/4242");
+	});
+
+	it("says suspended when every installation is suspended, and lists nothing", async () => {
+		vi.mocked(readLiveInstallations).mockResolvedValue([installation({ status: "suspended" })]);
+		const r = await fetchRepositoriesByProvider("github");
+		expect(r).toMatchObject({ repositories: [], githubApp: { kind: "suspended", accountLogin: "acme" } });
+		expect(readActiveInstallationRepos).not.toHaveBeenCalled();
+	});
+
+	it("says pending_owner while a request waits for an owner", async () => {
+		vi.mocked(readPendingInstallRequest).mockResolvedValue({
+			id: "r",
+			accountLogin: "acme",
+			requesterLogin: null,
+			requestedBy: "user-1",
+			createdAt: "2026-12-02T10:00:00.000Z",
+			expiresAt: "2026-12-16T10:00:00.000Z",
+		});
+		const r = await fetchRepositoriesByProvider("github");
+		expect(r).toMatchObject({ repositories: [], githubApp: { kind: "pending_owner", accountLogin: "acme" } });
+	});
+
+	it("says not_installed, and does not fall back to the OAuth listing, when nothing is installed", async () => {
+		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
+		const r = await fetchRepositoriesByProvider("github");
+		expect(r).toEqual({ repositories: [], githubApp: { kind: "not_installed", accountLogin: null, manageUrl: null } });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("feeds fetchAllRepositories the same list", async () => {
+		vi.mocked(getLinkedProviders).mockResolvedValue(["github"] as never);
+		vi.mocked(readLiveInstallations).mockResolvedValue([installation()]);
+		vi.mocked(readActiveInstallationRepos).mockResolvedValue([
+			{ provider_repo_id: "77", full_name: "acme/shop-api", default_branch: "main", private: false },
+		]);
+		const r = await fetchAllRepositories();
+		expect(r.repositories.map((x) => x.full_name)).toEqual(["acme/shop-api"]);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

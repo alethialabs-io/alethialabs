@@ -39,11 +39,18 @@ import {
 } from "@/lib/connectors/git-providers";
 
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
-import { Repository } from "@/app/server/actions/git/types";
+import type { GitHubPickerState, Repository } from "@/app/server/actions/git/types";
+import { githubAppInstallHref } from "@/components/connectors/connectors-query";
+import {
+  GITHUB_APP_PARAM,
+  githubAppNotice,
+  parseGitHubAppReturn,
+} from "@/components/connectors/github-app-notice";
 import { getLinkedProviders } from "@/app/server/actions/identities";
 import { useRepositoryContext } from "@/components/design-project/repository-context";
 import { resolveGitProvider } from "@/lib/git/provider-host";
-import { AlertCircle, PencilLine, Plus, RefreshCw } from "lucide-react";
+import { AlertCircle, ExternalLink, PencilLine, Plus, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { useEffect, useEffectEvent, useState } from "react";
 
 interface RepositorySelectorProps {
@@ -100,6 +107,83 @@ const PROVIDER_LABEL: Record<PublicGitProvider, string> = {
 function linkCallbackUrl(): string {
   const { origin, pathname, search } = window.location;
   return `${origin}${pathname}${search}`;
+}
+
+/**
+ * Where a GitHub App install started from this selector returns to: the create flow when the
+ * selector is on it (`/<org>/~/new`), else the org's Connectors board. Those are the only two shapes
+ * the install route keeps (`parseInstallReturnTo`); the org is the address's first segment.
+ */
+function installReturnPath(): string {
+  const [, org = "", tilde, page] = window.location.pathname.split("/");
+  return tilde === "~" && page === "new" ? `/${org}/~/new` : `/${org}/~/connectors`;
+}
+
+/** Starts the org's GitHub App install (GIT-G3, D7): GitHub repositories come from the App. */
+function startGitHubAppInstall(): void {
+  window.location.assign(githubAppInstallHref(installReturnPath()));
+}
+
+/** The one toast id every selector on a page shares, so the install return is said once. */
+const GITHUB_APP_RETURN_TOAST = "github-app-return";
+
+/**
+ * Says how a GitHub App install that started from this selector ended (`?github_app=` on the create
+ * flow), once, and removes the param from the address. Several selectors can be mounted on one page,
+ * so the toast carries one id and the second call replaces the first. The address is rewritten with
+ * the History API rather than the router, so the selector needs no Next.js router to render.
+ */
+function sayGitHubAppReturn(): void {
+  const url = new URL(window.location.href);
+  const raw = url.searchParams.get(GITHUB_APP_PARAM);
+  if (raw === null) return;
+  url.searchParams.delete(GITHUB_APP_PARAM);
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  const outcome = parseGitHubAppReturn(raw);
+  if (!outcome) return;
+  const org = window.location.pathname.split("/")[1] ?? "";
+  const notice = githubAppNotice(outcome, { orgName: org });
+  const options = {
+    id: GITHUB_APP_RETURN_TOAST,
+    ...(notice.retry ? { action: { label: "Try again", onClick: startGitHubAppInstall } } : {}),
+  };
+  if (notice.tone === "success") toast.success(notice.message, options);
+  else if (notice.tone === "info") toast.info(notice.message, options);
+  else toast.error(notice.message, options);
+}
+
+/**
+ * The words the repository row shows in place of the repository list when GitHub cannot list any
+ * through the App yet, and the one action it offers there. Null when the list itself is the answer.
+ */
+function githubAppPrompt(
+  state: GitHubPickerState | null,
+): { text: string; action: { label: string; href: string | null } | null } | null {
+  if (!state) return null;
+  switch (state.kind) {
+    case "not_installed":
+      return {
+        text: "Install the Alethia app to list GitHub repositories",
+        action: { label: "Install on GitHub", href: null },
+      };
+    case "pending_owner":
+      return {
+        text: state.accountLogin
+          ? `Waiting for an owner of ${state.accountLogin} to approve the Alethia app`
+          : "Waiting for a GitHub owner to approve the Alethia app",
+        action: null,
+      };
+    case "suspended":
+      return {
+        text: state.accountLogin
+          ? `The Alethia app is suspended on GitHub for ${state.accountLogin}`
+          : "The Alethia app is suspended on GitHub",
+        action: state.manageUrl ? { label: "Open on GitHub", href: state.manageUrl } : null,
+      };
+    case "installed":
+    case "no_access":
+      return null;
+  }
 }
 
 const GIT_PROVIDERS = [
@@ -243,6 +327,11 @@ export function RepositorySelector({
       ? sharedCtx.loadingRepos || ownFetchingRepos
       : ownFetchingRepos;
   const [error, setError] = useState<string | null>(null);
+  // GitHub's list through the org's App (GIT-G3): why it is what it is. Null for every other provider,
+  // for an instance with no App, and while nothing has been fetched.
+  const [githubApp, setGitHubApp] = useState<GitHubPickerState | null>(null);
+  const githubState = selectedProvider === "github" ? githubApp : null;
+  const githubPrompt = githubAppPrompt(githubState);
   const [authRecoveryProvider, setAuthRecoveryProvider] =
     useState<PublicGitProvider | null>(null);
   const [showLinkOptions, setShowLinkOptions] = useState(false);
@@ -292,6 +381,7 @@ export function RepositorySelector({
           throw new Error(data.error);
         }
         setRepositories(data.repositories || []);
+        setGitHubApp(providerName === "github" ? (data.githubApp ?? null) : null);
       })
       .catch((err: unknown) => {
         console.error(`Error fetching ${providerName} repositories:`, err);
@@ -344,6 +434,11 @@ export function RepositorySelector({
     if (!sharedCtx) void loadInitialData();
   }, [sharedCtx]);
 
+  // The GitHub App install's return, when it started from this selector on the create flow.
+  useEffect(() => {
+    sayGitHubAppReturn();
+  }, []);
+
   const handleProviderChange = async (provider: PublicGitProvider) => {
     setSelectedProvider(provider);
     onChange(""); // Reset selected repository when provider changes
@@ -360,11 +455,9 @@ export function RepositorySelector({
       // `oauth2.link` was deleted in 1.7; generic providers link through linkSocial
       // like any other. Only github needs an explicit scope — gitlab/bitbucket scopes
       // stay server-configured.
-      const { error } = await authClient.linkSocial({
-        provider: providerName,
-        ...(providerName === "github" ? { scopes: ["repo"] } : {}),
-        callbackURL,
-      });
+      // GitHub asks for no extra scope (D7, GIT-G3): repositories come from the org's App, and the
+      // link is the person's identity only.
+      const { error } = await authClient.linkSocial({ provider: providerName, callbackURL });
 
       // The whole error object, so the sentence can be chosen from its status and code.
       if (error) throw error;
@@ -393,10 +486,10 @@ export function RepositorySelector({
           variant="outline"
           size="sm"
           className={className}
-          onClick={() => handleLinkAccount(provider)}
+          onClick={() => (provider === "github" ? startGitHubAppInstall() : handleLinkAccount(provider))}
         >
           <GitProviderIcon provider={provider} className={iconClassName} mono={false} />{" "}
-          {text}
+          {provider === "github" ? "Install the GitHub app" : text}
         </Button>
       </DisabledReason>
     );
@@ -571,7 +664,36 @@ export function RepositorySelector({
           </Select>
 
           {/* Repository Selection with Combobox or Error State */}
-          {error ? (
+          {githubPrompt && !error ? (
+            <div
+              data-slot="github-app-prompt"
+              className="flex min-h-9 flex-1 flex-wrap items-center justify-between gap-2 px-3 py-1"
+            >
+              <span className="text-sm text-muted-foreground">{githubPrompt.text}</span>
+              {githubPrompt.action &&
+                (githubPrompt.action.href ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    nativeButton={false}
+                    render={<a href={githubPrompt.action.href} target="_blank" rel="noopener noreferrer" />}
+                  >
+                    {githubPrompt.action.label}
+                    <ExternalLink className="ml-1 size-3" aria-hidden />
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={startGitHubAppInstall}
+                  >
+                    {githubPrompt.action.label}
+                  </Button>
+                ))}
+            </div>
+          ) : error ? (
             <div className="flex-1 flex items-center gap-2 px-3 min-h-9">
               <AlertCircle
                 className={cn(
@@ -626,7 +748,10 @@ export function RepositorySelector({
                       !value && "text-muted-foreground",
                       fetchingRepos && "opacity-50",
                     )}
-                    disabled={fetchingRepos || repositories.length === 0}
+                    disabled={
+                      fetchingRepos ||
+                      (repositories.length === 0 && githubState?.kind !== "no_access")
+                    }
                   >
                     {value ? (
                       <div className="flex items-center gap-2 w-full truncate text-left">
@@ -653,7 +778,7 @@ export function RepositorySelector({
                         />
                         Fetching repositories...
                       </span>
-                    ) : repositories.length === 0 ? (
+                    ) : repositories.length === 0 && githubState?.kind !== "no_access" ? (
                       "No repositories found"
                     ) : (
                       placeholder || "Select repository..."
@@ -670,8 +795,26 @@ export function RepositorySelector({
                 >
                   <CommandInput placeholder="Search repositories..." />
                   <CommandList>
-                    <CommandEmpty>No repository found.</CommandEmpty>
-                    <CommandGroup>
+                    {githubState?.kind === "no_access" ? (
+                      <CommandEmpty className="space-y-2 px-4 py-5 text-left">
+                        <p className="text-sm font-medium text-foreground">
+                          The Alethia app can&apos;t see any repositories in {githubState.accountLogin ?? "this account"} yet
+                        </p>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          It was installed with no repositories selected. Choose the ones Alethia may read on
+                          GitHub; this list updates when you come back.
+                        </p>
+                      </CommandEmpty>
+                    ) : (
+                      <CommandEmpty>No repository found.</CommandEmpty>
+                    )}
+                    <CommandGroup
+                      heading={
+                        githubState?.kind === "installed" && githubState.accountLogin
+                          ? `${githubState.accountLogin} · through the Alethia app`
+                          : undefined
+                      }
+                    >
                       {repoSearch.results.map((repo) => (
                         <CommandItem
                           key={repo.id}
@@ -696,6 +839,21 @@ export function RepositorySelector({
                     </CommandGroup>
                   </CommandList>
                 </Command>
+                {githubState?.manageUrl &&
+                  (githubState.kind === "installed" || githubState.kind === "no_access") && (
+                    <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+                      <span>{githubState.kind === "installed" ? "Missing a repository?" : ""}</span>
+                      <a
+                        href={githubState.manageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline"
+                      >
+                        Grant access on GitHub
+                        <ExternalLink className="size-3" aria-hidden />
+                      </a>
+                    </div>
+                  )}
               </PopoverContent>
             </Popover>
           )}
@@ -772,6 +930,7 @@ export function RepositorySelector({
       {repositories.length === 0 &&
         !fetchingRepos &&
         !error &&
+        !githubState &&
         selectedProvider && (
           <p className="text-xs text-muted-foreground italic px-1">
             No repositories found for this account.
