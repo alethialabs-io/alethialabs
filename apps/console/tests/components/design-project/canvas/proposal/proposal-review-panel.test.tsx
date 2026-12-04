@@ -23,7 +23,7 @@ import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
 const h = vi.hoisted(() => ({
 	handlers: {} as Record<string, FakeHandler>,
 	calls: [] as FakeCall[],
-	decide: vi.fn(),
+	decide: vi.fn<(input: DecideProposalChangesInput) => Promise<unknown>>(),
 	aside: vi.fn(),
 	place: vi.fn(),
 }));
@@ -108,8 +108,7 @@ function mount(): ReactElement {
 
 /** The decisions of each call the board made. */
 function decisionsSent(): DecideProposalChangesInput["decisions"][] {
-	const calls: [DecideProposalChangesInput][] = h.decide.mock.calls;
-	return calls.map(([input]) => input.decisions);
+	return h.decide.mock.calls.map(([input]) => input.decisions);
 }
 
 beforeEach(() => {
