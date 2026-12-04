@@ -1,0 +1,219 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The inspector for one proposed change (GIT-A3, #6874): why it is proposed, what it costs, how sure
+// the scan is, what it adds — and Accept or Reject. Drawn in the board's one `InspectorFrame`, like
+// every other subject, so a proposed card is inspected the way any card is.
+//
+// WHY is the evidence as the server checked it: each reason names its repository, file and line, and
+// the text it matched. A reason the server could not locate in the scanned files is shown, marked as
+// not found — never hidden, because "the model said so" is exactly what a person needs to see.
+//
+// For a removal the safe choice is the primary one: "Keep it" rejects the proposal; "Accept removal"
+// stages the removal in the draft, where nothing is destroyed until Review plan → Deploy.
+
+import { FileText } from "lucide-react";
+import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
+import { Button } from "@repo/ui/button";
+import { SectionHeading } from "@repo/ui/section-heading";
+import { StatusBadge } from "@repo/ui/status-badge";
+import type { ProposalChange, ProposalChangeset, ProposalEvidence } from "@/lib/proposals/contract";
+import { useAnyNode } from "@/lib/canvas/store/use-board";
+import { useBoard } from "@/lib/canvas/store/canvas-store-provider";
+import { NODE_REGISTRY } from "../graph/node-registry";
+import { nodeOfKind } from "../graph/types";
+import { cardIdentity } from "../nodes/node-name";
+import { InspectorFrame } from "../inspector-shell/inspector-frame";
+import { useCloseInspector } from "../inspector-shell/subject";
+import { confidenceWord, kindOfChange, reasonCount, undecided } from "./proposal-model";
+import { proposedFlag, proposedSpec } from "./proposal-node";
+import { useProjectProposal } from "./use-project-proposal";
+import { type BoardDecision, useProposalDecisions } from "./use-proposal-decisions";
+
+/** A link to the line a reason was found at, on a GitHub repository; null on any other host. */
+function evidenceHref(e: ProposalEvidence): string | null {
+	if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(e.repo_url.replace(/\.git$/, ""))) return null;
+	const repo = e.repo_url.replace(/\.git$/, "");
+	return `${repo}/blob/HEAD/${e.path}${e.line ? `#L${e.line}` : ""}`;
+}
+
+/** "acme/shop-api", the short form of a repository URL. */
+function repoName(url: string): string {
+	return url.replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "");
+}
+
+/** One reason, as the scan found it. */
+function Reason({ evidence }: { evidence: ProposalEvidence }) {
+	const where = `${repoName(evidence.repo_url)} · ${evidence.path}${evidence.line ? `:${evidence.line}` : ""}`;
+	const href = evidenceHref(evidence);
+	return (
+		<li className="flex flex-col gap-1.5 border border-border bg-background px-2.5 py-2">
+			<span className="flex flex-wrap items-center gap-2">
+				<FileText aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+				{href ? (
+					<a href={href} target="_blank" rel="noreferrer" className="font-mono text-ui-sm underline-offset-4 hover:underline">
+						{where}
+					</a>
+				) : (
+					<span className="font-mono text-ui-sm">{where}</span>
+				)}
+				<StatusBadge
+					status={evidence.verified ? "Found in the scan" : "Not found in the scanned files"}
+					tier={evidence.verified ? "active" : "idle"}
+					className="ml-auto"
+				/>
+			</span>
+			<code className="whitespace-pre-wrap break-all bg-muted px-2 py-1 font-mono text-ui-xs">{evidence.signal}</code>
+		</li>
+	);
+}
+
+/** The scalar settings of a payload, as label and value: what accepting adds. */
+function settingsOf(payload: Record<string, unknown>): { field: string; value: string }[] {
+	return Object.entries(payload)
+		.filter(([field, value]) => field !== "cloud_identity_id" && (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
+		.filter(([, value]) => value !== "")
+		.map(([field, value]) => ({ field: field.replaceAll("_", " "), value: String(value) }));
+}
+
+/** How sure a change is, in a sentence: the word, and what it rests on. */
+function surenessSentence(change: ProposalChange): string {
+	const count = reasonCount(change);
+	if (count.total === 0) return "No file was cited for it.";
+	if (count.unverifiedOnly) return "None of its reasons were found in the files the scan read.";
+	if (count.verified === count.total) {
+		return count.total === 1 ? "Its reason was found in the files the scan read." : "Every reason was found in the files the scan read.";
+	}
+	return `${count.verified} of ${count.total} reasons were found in the files the scan read.`;
+}
+
+/** The cost section's line. */
+function costLine(change: ProposalChange, basis: "live" | "fallback"): string {
+	if (!change.cost) return "Not priced: choose a cloud account to price this proposal.";
+	const prices = basis === "live" ? "live prices" : "built-in prices";
+	if (change.op === "CREATE") return `${formatMonthlyRate(change.cost.monthly)} · ${prices}`;
+	const delta = formatMonthlyDelta(change.op === "DELETE" ? -change.cost.monthly : change.cost.monthly);
+	return `${delta} · ${prices}`;
+}
+
+/** The inspector for the proposed card `nodeId`. */
+export function ProposalChangePanel({
+	nodeId,
+	projectId,
+	changeset,
+}: {
+	nodeId: string;
+	projectId: string;
+	changeset: ProposalChangeset;
+}) {
+	const node = nodeOfKind(useAnyNode(nodeId), "proposal");
+	const close = useCloseInspector();
+	const board = useBoard();
+	const { decide, pending, message } = useProposalDecisions(projectId);
+	if (!node) return null;
+	// Read the change from the changeset, not the card: the card is gone the moment it is decided.
+	const change = changeset.changes.find((c) => c.key === node.data.config.change.key) ?? node.data.config.change;
+	const kind = kindOfChange(change);
+	const Icon = kind ? NODE_REGISTRY[kind].icon : NODE_REGISTRY.proposal.icon;
+	const { eyebrow, title } = cardIdentity(node.data);
+	const spec = proposedSpec(kind, change, node.data.provider);
+	const left = undecided(changeset);
+	const position = left.findIndex((c) => c.key === change.key);
+
+	/** Takes the decision; on success the card leaves the board, so the inspector closes with it. */
+	const take = async (decision: BoardDecision) => {
+		const outcome = await decide(changeset, change, decision);
+		if (outcome.ok) board.view.getState().setSubject(null);
+	};
+
+	const removal = change.op === "DELETE";
+	const actions = removal ? (
+		<>
+			<Button type="button" size="sm" pending={pending} onClick={() => void take("rejected")}>
+				Keep it
+			</Button>
+			<Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void take("accepted")}>
+				Accept removal
+			</Button>
+		</>
+	) : (
+		<>
+			<Button type="button" size="sm" pending={pending} onClick={() => void take("accepted")}>
+				Accept
+			</Button>
+			<Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void take("rejected")}>
+				Reject
+			</Button>
+		</>
+	);
+
+	return (
+		<InspectorFrame
+			icon={<Icon className="h-4 w-4" />}
+			external
+			eyebrow={`${proposedFlag(change.op)} · ${eyebrow}`}
+			title={title}
+			summary={spec || undefined}
+			error={message}
+			onClose={close}
+		>
+			<div className="space-y-5" data-testid="proposal-change-panel">
+				<section className="space-y-2">
+					<SectionHeading level={3} title="Why" />
+					{change.why.length > 0 ? (
+						<ul className="space-y-2">
+							{change.why.map((e, i) => (
+								<Reason key={`${e.repo_url}:${e.path}:${e.line ?? i}`} evidence={e} />
+							))}
+						</ul>
+					) : (
+						<p className="text-ui-sm text-muted-foreground">No file was cited for this change.</p>
+					)}
+				</section>
+				<section className="space-y-2">
+					<SectionHeading level={3} title="Cost" />
+					<p className="font-mono text-ui-sm">{costLine(change, change.cost?.basis ?? "fallback")}</p>
+				</section>
+				<section className="space-y-2">
+					<SectionHeading level={3} title="How sure" />
+					<p className="text-ui-sm">
+						<span className="font-medium capitalize">{confidenceWord(change.confidence)}</span>
+						<span className="text-muted-foreground"> · {surenessSentence(change)}</span>
+					</p>
+				</section>
+				{!removal && (
+					<section className="space-y-2">
+						<SectionHeading level={3} title={change.op === "UPDATE" ? "What it changes" : "What it adds"} />
+						<dl className="flex flex-col gap-1 text-ui-sm">
+							{settingsOf(change.payload).map((s) => (
+								<div key={s.field} className="flex gap-3">
+									<dt className="w-2/5 shrink-0 text-muted-foreground first-letter:uppercase">{s.field}</dt>
+									<dd className="min-w-0 truncate font-mono">{s.value}</dd>
+								</div>
+							))}
+						</dl>
+					</section>
+				)}
+				<div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+					{actions}
+					{position >= 0 && (
+						<span className="ml-auto text-ui-xs text-muted-foreground">
+							{position + 1} of {left.length}
+						</span>
+					)}
+				</div>
+			</div>
+		</InspectorFrame>
+	);
+}
+
+/**
+ * The inspector subject for a proposed card: the panel over the proposal as the board reads it now.
+ * Nothing while the proposal is not ready — the card it names is not drawn then either.
+ */
+export function ProposalChangeSubject({ nodeId, projectId }: { nodeId: string; projectId: string }) {
+	const view = useProjectProposal(projectId);
+	if (view?.state !== "ready") return null;
+	return <ProposalChangePanel nodeId={nodeId} projectId={projectId} changeset={view.changeset} />;
+}
