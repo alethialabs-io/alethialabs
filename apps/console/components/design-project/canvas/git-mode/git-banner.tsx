@@ -14,7 +14,7 @@ import { GitBranch } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import type { GitBoardState } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitLastMerge } from "@/lib/rpc/procedures/canvas";
 import {
 	type BannerState,
 	bannerState,
@@ -40,8 +40,11 @@ function GitHubLink({ href, children }: { href: string; children: string }) {
 	);
 }
 
-/** The banner's link for `state`: the file it shows, or the merge being synced. */
-function bannerLink(state: BannerState, target: DesignTarget): { href: string; label: string } | null {
+/**
+ * The banner's link for `state`: the file it shows, or — while a merge syncs or after its sync failed —
+ * that sync's "Alethia sync" check when the sync recorded it, else the merged pull request.
+ */
+function bannerLink(state: BannerState, target: DesignTarget, lastMerge: GitLastMerge | null): { href: string; label: string } | null {
 	if (!target.repository) return null;
 	switch (state.kind) {
 		case "synced":
@@ -50,6 +53,7 @@ function bannerLink(state: BannerState, target: DesignTarget): { href: string; l
 			return { href: fileUrl(target.repository, target.branch, target.path), label: "View file" };
 		case "syncing":
 		case "failed":
+			if (lastMerge?.checkUrl && lastMerge.mergeSha === state.mergeSha) return { href: lastMerge.checkUrl, label: "View check" };
 			return { href: pullRequestUrl(target.repository, state.pullRequest), label: `View #${state.pullRequest}` };
 	}
 }
@@ -67,8 +71,8 @@ export function GitBannerView({ projectId, state }: { projectId: string; state: 
 	const target = designTarget(state.management);
 	if (!target) return null;
 	const banner = bannerState(state.management);
-	const view = bannerView(banner, target);
-	const link = bannerLink(banner, target);
+	const view = bannerView(banner, target, state.lastMerge);
+	const link = bannerLink(banner, target, state.lastMerge);
 
 	return (
 		<div

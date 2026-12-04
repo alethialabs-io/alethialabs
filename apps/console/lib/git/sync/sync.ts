@@ -54,6 +54,7 @@ import {
 import { syncHostFor, type SyncHost } from "./host";
 import { parseSyncJobKey, syncJobKey } from "./keys";
 import { refreshSyncCheckAfterJob } from "./refresh";
+import { recordSyncReport } from "./recorded";
 import { reportSync } from "./report";
 import {
 	environmentNames,
@@ -284,6 +285,8 @@ export async function advanceAfterSyncDesignFile(
 	/** Reports `input` when a host is available; the sync itself never waits on GitHub. */
 	const report = async (input: SyncCheckInput): Promise<void> => {
 		if (host) await reportSync(host, pr, input);
+		// No host, no check: the board still learns what the sync came to (recorded.ts).
+		else await recordSyncReport({ pullRequestId: pr.pullRequestId, mergeSha: pr.mergeSha, projectId: pr.project.projectId }, input, null);
 	};
 	/** Reports and answers a failure. */
 	const fail = async (reason: SyncFailure): Promise<SyncEnd> => {
