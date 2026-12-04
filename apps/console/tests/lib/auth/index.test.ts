@@ -80,6 +80,7 @@ vi.mock("@/lib/db/schema", () => ({
 	oauthRefreshToken: {},
 	oauthResource: {},
 	organization: {},
+	passkey: {},
 	rateLimit: {},
 	session: {},
 	ssoProvider: {},
