@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.9.0
+
+### Minor Changes
+
+- 3eb76fd: The Terms of Service move to version 2026-12-07 for the public beta, in English and Bulgarian. Section 8 states that Alethia is in public beta until general availability, that features may change or be removed and preview features may be withdrawn, that a bug can cause an unexpected change or cost in a customer's cloud account, that paid plans keep their full price, refund and withdrawal terms during the beta (with a refund of the unused period if a change takes away something material that was paid for), that feedback may be used freely, and that no plan bought through the Service carries a service level or service credits. Section 5 states paid plans given without payment (Early Access grants, gifts and guest passes) and what happens when one ends. Section 2 names the federated clouds and says a non-federated cloud's token is stored encrypted. Section 10 says a beta label reduces neither the care owed nor consumer rights, and section 15 names the re-acceptance prompt. The Privacy Policy moves to version 2026-12-07: it names the federated clouds, says non-federated cloud tokens and connector API keys are stored encrypted, and lists AI assistant conversations.
+- 0165062: Ships the site's security.txt (RFC 9116) verbatim as `static/.well-known/security.txt`, exported as `@alethialabs/legal/security.txt`: Contact security@alethialabs.io, Expires 2027-06-01, Preferred-Languages en and bg, Policy https://alethialabs.io/security, Canonical https://alethialabs.io/.well-known/security.txt. A site serves the file unchanged at /.well-known/security.txt. A test fails 30 days before it expires.
+
 ## 0.8.0
 
 ### Minor Changes
