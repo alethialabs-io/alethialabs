@@ -17,6 +17,8 @@ import { describe, expect, it, vi } from "vitest";
 
 const requireMcpAuth = vi.fn((_auth: unknown, handler: unknown, _opts?: unknown) => handler);
 
+// A build with no sign-in policy gate: this suite is not about the gate (tests/lib/sign-in-policy-coverage/ is).
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
 vi.mock("@better-auth/mcp", () => ({
 	mcp: vi.fn(() => ({ id: "mcp" })),
 	requireMcpAuth: (auth: unknown, handler: unknown, opts?: unknown) =>
