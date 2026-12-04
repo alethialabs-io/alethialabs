@@ -654,7 +654,7 @@ function onActivityAppended(listener: (organizationId: string) => void): () => v
  * Emails every active owner of `organizationId` the notice (see `CoreContext.emailOrgOwners`), with
  * the alert email template. The email modules are imported when first used.
  */
-async function emailOrgOwners(organizationId: string, notice: OwnerNotice): Promise<number> {
+export async function emailOrgOwners(organizationId: string, notice: OwnerNotice): Promise<number> {
   const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }] = await Promise.all([
     import("@/lib/authz/member-lifecycle"),
     import("@repo/email/config"),
