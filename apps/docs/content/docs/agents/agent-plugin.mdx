@@ -1,0 +1,95 @@
+---
+title: Agent plugin
+description: Install the Alethia agent plugin in Claude Code, Cursor or Codex to add the MCP server and eight skills that tell the agent how to use it.
+---
+
+The Alethia agent plugin adds two things to a coding agent: the Alethia MCP server, and eight
+skills. A skill tells the agent when to use the Alethia tools and in what order. The plugin is open
+source under Apache-2.0, at [alethialabs-io/agent-plugin](https://github.com/alethialabs-io/agent-plugin).
+
+The plugin changes no permission. The agent still acts as you, and it still cannot approve an apply
+or a destroy. See the [security model](/agents/security).
+
+## The skills
+
+| Skill | What the agent does with it |
+| --- | --- |
+| `design-infrastructure` | Turns a request into a checked design and saves it. Nothing is created in the cloud. |
+| `import-a-repo` | Scans a Git repository, shows what it needs and what it costs on each cloud, and creates a project from it. |
+| `plan-and-request-apply` | Plans an environment, shows you the plan, and asks you to approve the apply or the destroy. |
+| `connect-a-cloud` | Checks which cloud accounts are connected, and guides you through connecting AWS, GCP, Azure or Hetzner. |
+| `debug-a-failed-job` | Reads a failed job's logs, explains the cause, and proposes a fix. |
+| `cost-review` | Answers cost questions: the cost change of a plan, clouds compared, and usage against your plan. |
+| `day-2-operations` | Checks health and drift, and makes routine changes through a plan and your approval. |
+| `self-host-install` | Helps you install your own Alethia, then points the plugin at it. |
+
+Each skill uses only the tools in the [tool reference](/agents/tools).
+
+## Before you begin
+
+- Your console origin: the address you sign in to Alethia at. `alethia auth status` prints it as
+  `web origin`. The MCP endpoint is that origin plus `/api/mcp`.
+
+## Install the plugin
+
+<Steps>
+
+### Set the server address
+
+The plugin has no server address built in. It reads `ALETHIA_MCP_URL` from your environment. Set it
+in the shell you start the agent from:
+
+```bash
+export ALETHIA_MCP_URL=https://<your-console-origin>/api/mcp
+```
+
+### Install it in your agent
+
+<Tabs items={["Claude Code", "Cursor", "Codex"]}>
+<Tab value="Claude Code">
+
+```bash
+claude plugin marketplace add alethialabs-io/agent-plugin
+claude plugin install alethia-agent@alethialabs
+```
+
+Start Claude Code, run `/mcp`, and authenticate `alethia`.
+
+</Tab>
+<Tab value="Cursor">
+
+Add `alethialabs-io/agent-plugin` as a plugin in Cursor. Its `mcp.json` reads the address as
+`${env:ALETHIA_MCP_URL}`. Start Cursor from a shell where `ALETHIA_MCP_URL` is set, then log in to
+`alethia` in Cursor's MCP settings.
+
+</Tab>
+<Tab value="Codex">
+
+```bash
+codex plugin marketplace add alethialabs-io/agent-plugin
+codex plugin add alethia-agent@alethialabs
+codex mcp add alethia --url "$ALETHIA_MCP_URL"
+codex mcp login alethia
+```
+
+Codex does not read environment variables in a plugin's server settings, so the plugin gives Codex
+the skills only. `codex mcp add` adds the server, with the address from your shell. Also follow
+[Show the tools to the model](/agents/codex#show-the-tools-to-the-model).
+
+</Tab>
+</Tabs>
+
+### Check that it worked
+
+Ask the agent to list your Alethia projects. It calls `list_resources`. Then ask it to plan a
+project: it follows the `plan-and-request-apply` skill, shows you the plan and gives you an approval
+link.
+
+</Steps>
+
+## Related
+
+- [Claude Code](/agents/claude-code), [Cursor](/agents/cursor), [Codex](/agents/codex): add the MCP
+  server without the plugin.
+- [MCP tool reference](/agents/tools): what each tool reads or does.
+- [Security model for agents](/agents/security): what limits the agent.
