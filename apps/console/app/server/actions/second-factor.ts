@@ -124,7 +124,10 @@ export async function verifySecondFactor(raw: SecondFactorCodeInput): Promise<Ac
 			if (left !== null && typeof left !== "number") {
 				throw new Error("second-factor: the module answered a proof it does not describe");
 			}
-			if (kind === "totp" || kind === "recovery_code") return { kind, recoveryCodesLeft: left };
+			if (kind === "totp" || kind === "recovery_code") {
+				const proof: SecondFactorProof = { kind, recoveryCodesLeft: left };
+				return proof;
+			}
 			throw new Error("second-factor: the module answered a proof it does not describe");
 		},
 	})(raw);
