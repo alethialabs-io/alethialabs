@@ -109,12 +109,20 @@ on:
         type: boolean
         default: false
       keyless_db:
-        description: "KEYLESS DB (#1450/#1513) for THIS RUN ONLY, on the named engine. Same effect as vars.E2E_KEYLESS_DB=1 + E2E_KEYLESS_DB_ENGINE (and the _GCP/_AZURE engine siblings), without a variable that leaks into the scheduled nightly. Version and instance class still come from the E2E_KEYLESS_DB_ENGINE_VERSION / _INSTANCE_CLASS vars (and their per-cloud siblings); with none set, postgres takes per-cloud defaults and mysql is refused before any spend, naming the missing vars. Not on cli-demo (refused): the CLI-created deploy carries no database."
+        description: "KEYLESS DB (#1450/#1513) for THIS RUN ONLY, on the named engine. Same effect as vars.E2E_KEYLESS_DB=1 + E2E_KEYLESS_DB_ENGINE (and the _GCP/_AZURE engine siblings), without a variable that leaks into the scheduled nightly. Version and instance class come from keyless_db_version / keyless_db_class below, else the E2E_KEYLESS_DB_ENGINE_VERSION / _INSTANCE_CLASS vars (and their per-cloud siblings); with none set, postgres takes per-cloud defaults and mysql is refused before any spend, naming the missing vars. Not on cli-demo (refused): the CLI-created deploy carries no database."
         type: choice
         options:
           - ""
           - postgres
           - mysql
+        default: ""
+      keyless_db_version:
+        description: "KEYLESS DB engine version for THIS RUN ONLY (e.g. azure mysql 8.0.21). Overrides E2E_KEYLESS_DB_ENGINE_VERSION AND its _GCP/_AZURE siblings for this run, because a sibling would otherwise win over the base. The vars are engine-agnostic, so a standing MySQL version would break every Postgres keyless run on that cloud; naming it per dispatch is the only way to drive a MySQL cell without that hazard. Blank keeps the vars / postgres defaults."
+        type: string
+        default: ""
+      keyless_db_class:
+        description: "KEYLESS DB instance class for THIS RUN ONLY (e.g. azure B_Standard_B1ms). Overrides E2E_KEYLESS_DB_INSTANCE_CLASS and its _GCP/_AZURE siblings, for the same reason as keyless_db_version. Blank keeps the vars / postgres defaults."
+        type: string
         default: ""
       secrets_xacct:
         description: "CROSS-ACCOUNT SECRETS (#1268) for THIS RUN ONLY. Same effect as vars.E2E_SECRETS_XACCT, without the leak. The target-account vars (E2E_SECRETS_XACCT_*) must still be wired; a partial set is refused before any spend. Not on cli-demo (refused)."
@@ -2001,12 +2009,13 @@ jobs:
           #    and SELECTS THE ENGINE — on the base name and on every per-cloud engine sibling below,
           #    because t2ArgoEnvForProvider lets a sibling WIN over the base and a standing
           #    E2E_KEYLESS_DB_ENGINE_GCP would otherwise overrule the engine the dispatch asked for.
-          #    Version and class are NOT overridden: they stay the vars' (or, for postgres with none
-          #    set, keylessPostgresDefaults' per-cloud shape). Withheld on cli-demo, as above.
+          #    Version and class come from the keyless_db_version / keyless_db_class inputs when given
+          #    (overriding base AND siblings, for the same reason), else the vars', else for postgres
+          #    keylessPostgresDefaults' per-cloud shape. Withheld on cli-demo, as above.
           ALETHIA_E2E_KEYLESS_DB: ${{ env.E2E_DIMENSION != 'cli-demo' && (inputs.keyless_db != '' && '1' || vars.E2E_KEYLESS_DB) || '' }}
           ALETHIA_E2E_KEYLESS_DB_ENGINE: ${{ inputs.keyless_db || vars.E2E_KEYLESS_DB_ENGINE }}
-          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION: ${{ vars.E2E_KEYLESS_DB_ENGINE_VERSION }}
-          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS: ${{ vars.E2E_KEYLESS_DB_INSTANCE_CLASS }}
+          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION: ${{ inputs.keyless_db_version || vars.E2E_KEYLESS_DB_ENGINE_VERSION }}
+          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS: ${{ inputs.keyless_db_class || vars.E2E_KEYLESS_DB_INSTANCE_CLASS }}
           ALETHIA_E2E_KEYLESS_DB_NAME: ${{ vars.E2E_KEYLESS_DB_NAME }}
           ALETHIA_E2E_KEYLESS_DB_SERVICE: ${{ vars.E2E_KEYLESS_DB_SERVICE }}
           ALETHIA_E2E_KEYLESS_DB_IMAGE: ${{ vars.E2E_KEYLESS_DB_IMAGE }}
@@ -2032,13 +2041,13 @@ jobs:
           #    TestPerCloudSiblingsReachTheNightly now can. gcp + azure only, matching the A0.6 repo
           #    wave above — alibaba/hetzner carry the product's own documented exclusion and skip.
           ALETHIA_E2E_KEYLESS_DB_ENGINE_GCP: ${{ inputs.keyless_db || vars.E2E_KEYLESS_DB_ENGINE_GCP }}
-          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION_GCP: ${{ vars.E2E_KEYLESS_DB_ENGINE_VERSION_GCP }}
-          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS_GCP: ${{ vars.E2E_KEYLESS_DB_INSTANCE_CLASS_GCP }}
+          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION_GCP: ${{ inputs.keyless_db_version || vars.E2E_KEYLESS_DB_ENGINE_VERSION_GCP }}
+          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS_GCP: ${{ inputs.keyless_db_class || vars.E2E_KEYLESS_DB_INSTANCE_CLASS_GCP }}
           ALETHIA_E2E_KEYLESS_DB_IMAGE_GCP: ${{ vars.E2E_KEYLESS_DB_IMAGE_GCP }}
           ALETHIA_E2E_KEYLESS_DB_CLIENT_IMAGE_GCP: ${{ vars.E2E_KEYLESS_DB_CLIENT_IMAGE_GCP }}
           ALETHIA_E2E_KEYLESS_DB_ENGINE_AZURE: ${{ inputs.keyless_db || vars.E2E_KEYLESS_DB_ENGINE_AZURE }}
-          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION_AZURE: ${{ vars.E2E_KEYLESS_DB_ENGINE_VERSION_AZURE }}
-          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS_AZURE: ${{ vars.E2E_KEYLESS_DB_INSTANCE_CLASS_AZURE }}
+          ALETHIA_E2E_KEYLESS_DB_ENGINE_VERSION_AZURE: ${{ inputs.keyless_db_version || vars.E2E_KEYLESS_DB_ENGINE_VERSION_AZURE }}
+          ALETHIA_E2E_KEYLESS_DB_INSTANCE_CLASS_AZURE: ${{ inputs.keyless_db_class || vars.E2E_KEYLESS_DB_INSTANCE_CLASS_AZURE }}
           ALETHIA_E2E_KEYLESS_DB_IMAGE_AZURE: ${{ vars.E2E_KEYLESS_DB_IMAGE_AZURE }}
           ALETHIA_E2E_KEYLESS_DB_CLIENT_IMAGE_AZURE: ${{ vars.E2E_KEYLESS_DB_CLIENT_IMAGE_AZURE }}
           # ── CROSS-ACCOUNT KEYLESS REGISTRY PULL (#1047) — the last unproven link in epic #1046.
