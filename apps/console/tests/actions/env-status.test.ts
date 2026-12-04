@@ -15,6 +15,7 @@ vi.mock("@/lib/observability/log", () => ({
 
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { log } from "@/lib/observability/log";
+import type { ProjectStatus } from "@/lib/db/schema/enums";
 import {
 	ENV_TRANSITIONS,
 	type EnvTransitionContext,
@@ -142,9 +143,13 @@ describe("ENV_TRANSITIONS table", () => {
 			expect(ENV_TRANSITIONS.release.from).not.toContain(inFlight);
 		}
 		// No plan, deploy, destroy or callback may move a released env: Alethia no longer manages it.
-		for (const [ctx, t] of Object.entries(ENV_TRANSITIONS)) {
-			expect(t.from, ctx).not.toContain("RELEASED");
-		}
+		const movesReleased = Object.entries(ENV_TRANSITIONS)
+			.filter(([, t]) => {
+				const from: readonly ProjectStatus[] = t.from;
+				return from.includes("RELEASED");
+			})
+			.map(([ctx]) => ctx);
+		expect(movesReleased).toEqual([]);
 	});
 
 	it("lets a destroy start from ACTIVE (the destroy-vs-provision race tail)", () => {
