@@ -115,3 +115,41 @@ func TestReleaseEnvironment_PostsTheBodyAndDecodesBothAnswers(t *testing.T) {
 		t.Errorf("bodies = %+v, want %+v twice", bodies, req)
 	}
 }
+
+func TestAttachmentName_NeverNamesAPathOrNothingUseful(t *testing.T) {
+	for header, want := range map[string]string{
+		`attachment; filename="shop-prod-handover.tar.gz"`: "shop-prod-handover.tar.gz",
+		`attachment; filename="..\\..\\x.tar.gz"`:          "x.tar.gz",
+		`attachment; filename=".."`:                        "",
+		"":                                                 "",
+		"attachment; filename":                             "",
+	} {
+		if got := attachmentName(header); got != want {
+			t.Errorf("attachmentName(%q) = %q, want %q", header, got, want)
+		}
+	}
+}
+
+func TestReleaseEnvironment_KeepsTheControlPlanesRefusal(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "download it again", "code": "stale_bundle"})
+	}))
+
+	_, err := c.ReleaseEnvironment("shop", ReleaseRequest{Env: "prod"})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != "stale_bundle" {
+		t.Fatalf("err = %v, want the 409 stale_bundle kept", err)
+	}
+}
+
+func TestDownloadHandoverBundle_AnUnreachableControlPlaneIsAnError(t *testing.T) {
+	isolateConfigDir(t)
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	c.baseURL = "http://127.0.0.1:1/api"
+
+	if _, err := c.DownloadHandoverBundle("shop", "prod"); err == nil {
+		t.Fatal("a control plane nobody answers on must fail the download")
+	}
+}
