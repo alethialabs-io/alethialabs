@@ -34,12 +34,6 @@ vi.mock("@/lib/cli/service-token", async (importOriginal) => {
 	return { ...actual, resolveServiceToken };
 });
 
-// The sign-in policy's per-use check (lib/auth/step-up.ts) has its own suite
-// (tests/lib/sign-in-policy-gate/cli-per-use.test.ts); here it lets every request through.
-vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
-	cliSignInPolicy: async () => ({ refusal: null }),
-}));
 vi.mock("@/lib/db", () => ({ getServiceDb }));
 
 import { resolveBreakglassOperator } from "@/lib/breakglass/auth";

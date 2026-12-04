@@ -17,13 +17,6 @@ vi.mock("@/lib/enterprise", async (importOriginal) => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/owner", () => ({ getOwnerScope: vi.fn() }));
-// The sign-in policy gate the enterprise build registers (lib/auth/step-up.ts) has its own suites
-// (tests/lib/sign-in-policy-gate/); here every entry passes it, as in a build with no gate.
-vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
-	enforceOrgEntry: async () => {},
-	cliOrgSignInPolicyRefusal: async () => null,
-}));
 vi.mock("@/lib/auth/scope", () => ({ getActiveScope: vi.fn() }));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/lib/authz/actor-context", () => ({ getInjectedActor: vi.fn() }));
