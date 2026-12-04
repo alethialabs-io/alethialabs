@@ -26,6 +26,17 @@ export const APPLY_OPERATIONS = ["deploy", "destroy"] as const;
 /** One of {@link APPLY_OPERATIONS}. */
 export type ApplyOperation = (typeof APPLY_OPERATIONS)[number];
 
+/**
+ * Everything an approval can authorize: the two job operations, plus an agent's environment `release`
+ * (#6927), which runs no job. Kept apart from {@link APPLY_OPERATIONS} because a release is never
+ * requested through the plan flow (`request_apply` / `request_destroy`, the `/api/approvals` body):
+ * those accept only the two job operations.
+ */
+export const APPROVAL_OPERATIONS = [...APPLY_OPERATIONS, "release"] as const;
+
+/** One of {@link APPROVAL_OPERATIONS}. */
+export type ApprovalOperation = (typeof APPROVAL_OPERATIONS)[number];
+
 // Defined in an import-free module so client components can read them (see ./scopes.ts).
 export { AGENT_SCOPES, type AgentScope } from "./scopes";
 

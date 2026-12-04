@@ -53,7 +53,7 @@ export async function maybeAutoHeal(
 	// Never apply while another job is touching this env's state (one tofu apply per state), and
 	// never resurrect a deliberately torn-down env (DESTROYED). The enqueueAutoHeal CAS below
 	// enforces the same from-set; this early-out just avoids the wasted last-deploy lookup.
-	if (["QUEUED", "PROVISIONING", "DESTROYING", "DESTROYED"].includes(env.status))
+	if (["QUEUED", "PROVISIONING", "DESTROYING", "DESTROYED", "RELEASED"].includes(env.status))
 		return;
 	// Circuit breaker: stop retrying after repeated failures (drift is still surfaced for a human).
 	if (env.auto_heal_failures >= MAX_AUTO_HEAL_FAILURES) return;

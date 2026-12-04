@@ -720,10 +720,16 @@ export const agentScope = pgEnum("agent_scope", [
 	"destroy",
 ]);
 
-/** What an apply approval authorizes: a DEPLOY or a DESTROY job (spec §4.3). `APPLY_OPERATIONS`. */
+/**
+ * What an approval authorizes: a DEPLOY or a DESTROY job (spec §4.3, `APPLY_OPERATIONS`), or an
+ * agent's environment `release` (#6927, `APPROVAL_OPERATIONS`). A release runs no job: its approval
+ * binds the environment's last state-writing job as `plan_job_id` and the handover bundle's digest
+ * as `plan_sha256`, so a run since, or a moved state, supersedes it.
+ */
 export const approvalOperation = pgEnum("approval_operation", [
 	"deploy",
 	"destroy",
+	"release",
 ]);
 
 /**

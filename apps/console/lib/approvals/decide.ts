@@ -81,7 +81,8 @@ export async function decideApproval(
 	if (!approval || approval.org_id !== actor.orgId) {
 		throw new ApprovalError("not_found", "That approval was not found in this organization.");
 	}
-	const verb = approval.operation === "deploy" ? "deploy" : "destroy";
+	// The operation IS the verb a decider needs: deploy, destroy, or release (#6927).
+	const verb = approval.operation;
 	const allowed = await getPdp().can(actor, verb, { type: "project", id: approval.project_id });
 	if (!allowed.allowed) throw new ApprovalError("not_found", "That approval was not found in this organization.");
 

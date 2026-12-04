@@ -17,7 +17,8 @@ import {
 import { notifyScaler } from "@/lib/scaler";
 
 /** Env statuses a probe never runs for: torn down, or being torn down. */
-const NEVER_PROBED: ReadonlySet<string> = new Set(["DESTROYED", "DESTROYING"]);
+// RELEASED (#6927): Alethia stopped managing it, so it stops watching it too.
+const NEVER_PROBED: ReadonlySet<string> = new Set(["DESTROYED", "DESTROYING", "RELEASED"]);
 
 /**
  * Whether an env is believed to hold a cluster a probe can dial (#6736). The caller has already

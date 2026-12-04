@@ -150,6 +150,8 @@ export interface HandoverFacts {
 	resources: number;
 	/** The template version the project was created with (`projects.iac_version`). */
 	iacVersion: string;
+	/** Whether `module/` and the lock file are in the bundle (false for a cloud with no template). */
+	moduleIncluded: boolean;
 }
 
 /**
@@ -169,9 +171,16 @@ running in ${where}, and ${f.cloud} keeps billing you for them. You manage them 
 | File | What it is |
 | --- | --- |
 | \`tofu.tfstate\` | The OpenTofu state, as Alethia last wrote it. It can hold sensitive values: store it like a secret. |
-| \`module/\` | The module source the environment was applied from (template version ${f.iacVersion}). |
+${
+	f.moduleIncluded
+		? `| \`module/\` | The module source the environment was applied from (template version ${f.iacVersion}). |
 | \`.terraform.lock.hcl\` | The provider versions and checksums that module was locked to. |
-
+`
+		: `
+The module source is not in this bundle: this environment's cloud has no Alethia template, so the
+module it was applied from is your own. Use that module, at the version last deployed.
+`
+}
 ## Move the state to your own backend
 
 1. Copy \`module/\` and \`.terraform.lock.hcl\` into a directory you control.

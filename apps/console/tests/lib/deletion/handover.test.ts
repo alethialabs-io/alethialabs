@@ -73,10 +73,17 @@ describe("handoverBundle", () => {
 
 describe("handoverReadme", () => {
 	it("says it keeps running and billing, names the account, and how to migrate the state", () => {
-		const readme = handoverReadme({ ref: "shop/prod", cloud: "AWS", account: "123456789012", resources: 47, iacVersion: "1.4.0" });
+		const readme = handoverReadme({ ref: "shop/prod", cloud: "AWS", account: "123456789012", resources: 47, iacVersion: "1.4.0", moduleIncluded: true });
 		expect(readme).toContain("# Handover: shop/prod");
 		expect(readme).toContain("Its 47 resources keep\nrunning in AWS 123456789012, and AWS keeps billing you for them.");
 		expect(readme).toContain("tofu init -migrate-state");
 		expect(readme).toContain("template version 1.4.0");
+	});
+
+	it("says when the module source is not included", () => {
+		const readme = handoverReadme({ ref: "shop/prod", cloud: "Civo", account: null, resources: 3, iacVersion: "1.4.0", moduleIncluded: false });
+		expect(readme).toContain("The module source is not in this bundle");
+		expect(readme).not.toContain("| `module/` |");
+		expect(readme).toContain("running in Civo, and Civo keeps billing you");
 	});
 });
