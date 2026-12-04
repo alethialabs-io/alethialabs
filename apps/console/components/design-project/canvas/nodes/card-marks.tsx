@@ -6,7 +6,9 @@
 // (#6835).
 //
 // The design system is grayscale, so no mark is a hue. Each is a SHAPE and a WORD: a pending change
-// is a dashed outline with a flag reading "+ New" or "~ Edited"; a validation problem is a triangle
+// is a dashed outline with a flag reading "+ New" or "~ Edited"; a change a design proposal suggests
+// and nobody has accepted yet is a DOTTED outline reading "? Proposed" (GIT-A3) — dotted against
+// dashed is the whole difference, so it reads without a colour; a validation problem is a triangle
 // with the problem's own sentence. The same facts, in the same words, make the card's spoken
 // description, so what the eye reads and what is announced cannot drift apart.
 //
@@ -19,8 +21,12 @@ import { createContext, useContext } from "react";
 import { cn } from "@repo/ui/utils";
 import { cardDescriptionId } from "./node-name";
 
-/** A pending change a card can show. A removed node has no card to show it on. */
-export type PendingMarkOp = "new" | "modified";
+/**
+ * A pending change a card can show. A removed node has no card to show it on. `proposed` is the
+ * mark of a proposal's card: a suggestion beside the draft, not a change in it, so the board's bar
+ * never counts it.
+ */
+export type PendingMarkOp = "new" | "modified" | "proposed";
 
 /** What the board knows about its cards beyond each one's own config. */
 export interface BoardMarks {
@@ -44,11 +50,16 @@ export function useBoardMarks(): BoardMarks {
 export const PENDING_MARK: Record<PendingMarkOp, { glyph: string; word: string; spoken: string }> = {
 	new: { glyph: "+", word: "New", spoken: "New, not saved yet" },
 	modified: { glyph: "~", word: "Edited", spoken: "Edited, not saved yet" },
+	proposed: { glyph: "?", word: "Proposed", spoken: "Proposed, not in the design until accepted" },
 };
 
 /** The outline a card with a pending change wears: dashed, so it reads without a colour. */
 export const PENDING_OUTLINE_CLASS =
 	"outline outline-1 outline-dashed outline-offset-[3px] outline-foreground";
+
+/** The outline a proposed card wears: dotted, the one shape difference from a pending change. */
+export const PROPOSED_OUTLINE_CLASS =
+	"outline outline-1 outline-dotted outline-offset-[3px] outline-foreground";
 
 /**
  * The flag on a card with a pending change, sitting on the card's top-left corner. `compact` keeps
@@ -62,7 +73,10 @@ export function PendingMark({ op, compact }: { op: PendingMarkOp; compact?: bool
 			data-testid="pending-mark"
 			data-op={op}
 			title={mark.spoken}
-			className="absolute -top-2.5 left-2 flex items-center gap-1 border border-dashed border-foreground bg-background px-1 font-mono text-ui-3xs uppercase leading-4 tracking-wide text-foreground"
+			className={cn(
+				"absolute -top-2.5 left-2 flex items-center gap-1 border border-foreground bg-background px-1 font-mono text-ui-3xs uppercase leading-4 tracking-wide text-foreground",
+				op === "proposed" ? "border-dotted" : "border-dashed",
+			)}
 		>
 			<span aria-hidden="true">{mark.glyph}</span>
 			<span className={cn(compact && "sr-only")}>{mark.word}</span>
