@@ -26,7 +26,9 @@ export type Subject =
 	| { kind: "node"; id: string }
 	| { kind: "collection"; nodeKind: NodeKind }
 	| { kind: "environment" }
-	| { kind: "selection"; ids: string[] };
+	| { kind: "selection"; ids: string[] }
+	/** The design proposal open on the project, as a whole (GIT-A3): every change, and Accept all. */
+	| { kind: "proposal" };
 
 /** The inspector's tabs. Which of them a subject offers is the inspector's decision. */
 export type InspectorTab = "configure" | "connections" | "status" | "sources" | "activity";

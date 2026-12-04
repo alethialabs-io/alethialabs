@@ -14,6 +14,7 @@
 //   a collection         its members; a row opens that member, with a crumb back
 //   the environment      Settings, Sources, Status and Activity
 //   several cards        what can be done to all of them
+//   the whole proposal   every change, undecided first, and Accept all (GIT-A3)
 //   nothing              the rail is closed
 //
 // Every one of them is drawn in `InspectorFrame`. There is no "which card is open" beside "what is
@@ -39,6 +40,7 @@ import { ExternalPanel } from "../inspector/external-panel";
 import { EnvironmentSources } from "./environment-sources";
 import { InspectorEmbed, InspectorFrame } from "./inspector-frame";
 import { ProposalChangeSubject } from "../proposal/proposal-change-panel";
+import { ProposalReviewSubject } from "../proposal/proposal-review-panel";
 import { NodeSubject } from "./node-subject";
 import {
 	addonIdOf,
@@ -81,6 +83,9 @@ export function Inspector({ projectId, environmentId, destroyEnvironment }: Insp
 			return (
 				<NodeSubjectRouter id={subject.id} projectId={projectId} environmentId={environmentId} />
 			);
+		case "proposal":
+			// `inspectorOpen` declines the proposal without a project, so this is never reached without one.
+			return projectId ? <ProposalReviewSubject projectId={projectId} /> : null;
 	}
 }
 
