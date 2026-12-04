@@ -37,6 +37,8 @@ vi.mock("@better-auth/mcp", () => ({
 vi.mock("@/lib/auth", () => ({ auth: {}, mcpResourceUrl: "https://alethialabs.io/api/mcp" }));
 vi.mock("@/lib/ai/mcp/actor", () => ({ resolveMcpActor: vi.fn() }));
 vi.mock("@/lib/billing/ai-guard", () => ({ isAiSurfaceEnabled: vi.fn(async () => true) }));
+// No sign-in policy gate (the community build): the route asks it about the token's approving session.
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
 
 // The server is the real one; only its handlers and its call record are stood in.
 vi.mock("@/lib/ai/mcp/server", async () => {

@@ -15,6 +15,8 @@ const getOwner = vi.fn();
 const getActiveScope = vi.fn();
 const authorizeUserId = vi.fn();
 
+// A build with no sign-in policy gate: this suite is not about the gate (tests/lib/sign-in-policy-coverage/ is).
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
 vi.mock("@/lib/auth/owner", () => ({ getOwner: () => getOwner() }));
 vi.mock("@/lib/auth/scope", () => ({ getActiveScope: (o: string) => getActiveScope(o) }));
 vi.mock("@/lib/authz/guard", () => ({
