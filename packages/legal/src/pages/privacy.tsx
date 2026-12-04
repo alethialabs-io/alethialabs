@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 /** Public GDPR privacy notice for Alethia's website and hosted service. */
 export default function PrivacyPage() {
 	return (
-		<LegalShell title="Privacy Policy" lastUpdated="December 4, 2026">
+		<LegalShell title="Privacy Policy" lastUpdated="December 7, 2026">
 			<p>
 				This notice explains how <strong>{CURRENT_LEGAL_OPERATOR}</strong>, EIK{" "}
 				{LEGAL_ENTITY.registrationNumber}, at {LEGAL_ENTITY.registeredAddress}{" "}
@@ -40,8 +40,9 @@ export default function PrivacyPage() {
 			<p>
 				Project configuration, repositories and commit references, provisioning
 				jobs, infrastructure plans, state, evidence receipts, audit events,
-				operational logs, support conversations, and the metadata needed to
-				manage your environments. Customer-supplied content can contain personal
+				operational logs, support conversations, AI assistant conversations and
+				the project context sent with them, and the metadata needed to manage
+				your environments. Customer-supplied content can contain personal
 				data, so you should submit only what is needed.
 			</p>
 			<h3>Credentials and connected services</h3>
@@ -49,8 +50,14 @@ export default function PrivacyPage() {
 				Git-provider OAuth tokens are encrypted at rest. Cloud connections
 				retain only federation configuration such as role, tenant, project,
 				audience, and issuer identifiers.{" "}
-				<strong>Alethia does not store static cloud access keys.</strong> Cloud
-				access uses short-lived, federated credentials.
+				<strong>
+					On AWS, Google Cloud, Azure, and Alibaba Cloud, Alethia stores no
+					cloud access key;
+				</strong>{" "}
+				access uses short-lived, federated credentials. Clouds without
+				federation (such as Hetzner) use a scoped API token you supply, which
+				we store encrypted at rest, or not at all when you run your own runner.
+				API keys you enter for a connector are stored encrypted at rest.
 			</p>
 			<h3>Billing and payment data</h3>
 			<p>

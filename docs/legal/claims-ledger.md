@@ -215,6 +215,23 @@ version rather than a re-seal.
 | On the list until unsubscribe or account deletion; the opt-out is kept | claim `privacy.retention.release-email-list` (the OFF write keeps the contact; `VENDOR_ERASURES` now names the contact) |
 | Subprocessors page | `processing.ts` adds two SES purposes, one per basis; no new party |
 
+### 2026-12-04: public beta Terms (LEG-L2, #6949)
+
+Founder ruling 2026-12-04: an agent drafts the beta, no-SLA and paid-plans-without-payment text, modelled
+on GitHub's Pre-release License Terms and Terms of Service section K, Vercel's Terms section 24 and
+Public Beta Agreement, and Linear's Terms (Free Version, 5.2); the founder approves it in one read. The
+Terms and the Privacy Policy move to version 2026-12-07, so every user re-accepts the Terms through the
+console gate.
+
+| Statement | Result |
+| --- | --- |
+| A guest pass gives Pro for 14 days | claim `terms.guest-pass-length` |
+| Guest passes only for people whose organizations never paid; one per person, ever | claim `terms.guest-pass-eligibility` |
+| Nothing deleted when a grant ends; owner keeps Hobby, the rest read-only | claim `terms.grant-end-nothing-deleted` |
+| Federated clouds store no key; token clouds store the token encrypted (Terms section 2, Privacy section 1) | fixes finding `privacy.static-cloud-keys`, removed |
+| AI assistant conversations listed (Privacy section 1) | fixes finding `privacy.ai-conversations-not-listed`, removed |
+| Public beta, preview features, no service level | a statement of what is NOT promised; nothing in the code to tie |
+
 ## Internal records
 
 - `GDPR_ACCOUNTABILITY.md`: the cloud-key rule now matches the token clouds; the AI row names
