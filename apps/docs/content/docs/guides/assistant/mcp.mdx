@@ -21,7 +21,7 @@ destroy. How MCP and the [CLI](/agents/cli) fit together is in [Alethia for agen
 | Transport | Remote MCP over Streamable HTTP: `POST` requests to `/api/mcp`. No `GET`, `DELETE` or SSE transport. |
 | Protocol | The current revision, 2026-07-28, and the 2025 revisions 2025-11-25, 2025-06-18 and 2025-03-26. The 2024 revisions are refused. |
 | Sign-in | OAuth 2.1. The client finds the authorization server from the `401` answer, and you sign in in the browser. |
-| Client registration | A Client ID Metadata Document: the client's ID is the HTTPS URL of a document it publishes. Anonymous dynamic registration is refused. |
+| Client registration | Automatic. The client either uses a Client ID Metadata Document, where its ID is the HTTPS URL of a document it publishes, or registers through dynamic client registration as a public client with PKCE. You do not enter a client ID or a client secret. |
 
 No test record per client is published yet. Setup for Claude Code, Claude, Cursor, VS Code and Codex
 is under [Pick a client](/agents#pick-a-client).
