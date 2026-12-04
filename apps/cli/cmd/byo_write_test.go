@@ -613,8 +613,9 @@ func TestByoWritesFailLoudly(t *testing.T) {
 // foreign-key violation — while telling the user their private repo needed a credential set up
 // somewhere, and there was nowhere.
 //
-// What actually authorizes a private clone is the job-time token minted from the owner's linked
-// OAuth account, scoped to the repositories the project declares. The attach verbs now say so.
+// What actually authorizes a private clone is a job-time token scoped to the repositories the project
+// declares: on GitHub from the organization's Alethia GitHub App (GIT-G3), on GitLab from the owner's
+// linked account. The attach verbs say so.
 //
 // Asserted on the flag SET rather than on a string in help text: a flag can be re-added without
 // touching the prose, and this must fail if it is.
@@ -628,8 +629,10 @@ func TestByoAttachOffersNoGitCredentialFlag(t *testing.T) {
 		}
 		// And the real mechanism must be discoverable at the point of use, or removing the flag
 		// just leaves the user with no answer instead of a wrong one.
-		if !strings.Contains(c.cmd.Long, "linked GitHub/GitLab account") {
-			t.Errorf("%s help does not say how a private repository is authorized", c.name)
+		for _, says := range []string{"Alethia GitHub App", "linked GitLab account"} {
+			if !strings.Contains(c.cmd.Long, says) {
+				t.Errorf("%s help does not say how a private repository is authorized (%q)", c.name, says)
+			}
 		}
 	}
 }

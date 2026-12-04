@@ -111,10 +111,11 @@ Nothing is asked, and `--repo` is required: leaving it out exits `9` and sends n
 above has a flag, so any attach the form can perform, a script can perform.
 
 <Callout type="info">
-  **A private repository needs no credential flag.** The runner fetches a short-lived token at job
-  time from your linked GitHub or GitLab account, scoped to the repositories this project declares,
-  and refreshed per job — so nothing is stored against the source. Link that account once in the
-  console and private repositories work.
+  **A private repository needs no credential flag.** On GitHub, the runner reads it through your
+  organization's Alethia GitHub App, with a short-lived token scoped to the repositories this project
+  declares. Install the app on Connectors and grant it the repository. If the app cannot see the
+  repository, the attach is refused with a link to the GitHub connector. On GitLab, the token comes
+  from your linked GitLab account. Each token is fetched per job, so nothing is stored against the source.
 </Callout>
 
 An environment holds **at most one** source, so re-attaching replaces it.
