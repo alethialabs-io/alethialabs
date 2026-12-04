@@ -46,7 +46,7 @@ vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 vi.mock("@/lib/ai/mcp/feedback", () => ({ sendAgentFeedback: vi.fn() }));
 
 import { HANDLED_TOOL_NAMES } from "@/lib/ai/mcp/handlers";
-import { ACCESS_TOOL_NAMES, createAccessHandlers, defaultAccessDeps } from "@/lib/ai/mcp/identity";
+import { ACCESS_TOOL_NAMES, createAccessHandlers } from "@/lib/ai/mcp/identity";
 import {
 	ACCESS_CHANGE_REQUEST,
 	ACCESS_CHANGE_SCOPE,
@@ -81,6 +81,7 @@ import {
 } from "@/lib/ai/mcp/surface";
 import { buildExternalAgentTools } from "@/lib/ai/tools";
 import { isExternalTool } from "@/lib/ai/tools/registry";
+import { createAccessChangeStore } from "@/lib/approvals/access-change/store";
 import type { Actor } from "@/lib/authz/types";
 
 /** The eight tools `?readonly` removes, in listing order. */
@@ -844,7 +845,10 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 	});
 
 	it("refuses a change request while no write path is registered for the setting, and never makes the change", async () => {
-		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, defaultAccessDeps, () => ({
+		// The store over a family table with nothing registered: what a setting whose parity unit has not
+		// landed gets. The default table cannot stand in for it once every unit has registered its family.
+		const unregistered = createAccessChangeStore(() => null);
+		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, unregistered, () => ({
 			summary: "Turn SSO enforcement on.",
 			change: { enforced: true },
 		}));

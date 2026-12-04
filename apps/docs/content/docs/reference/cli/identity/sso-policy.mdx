@@ -6,5 +6,75 @@ description: The alethia commands and MCP tools for the organization's enforced 
 This page covers the `alethia sso policy` commands and the MCP tools for the organization's enforced
 single sign-on policy: the enforcement switch and its status.
 
-The commands and the MCP tools for this setting are not released. Until they are, this page lists
-none.
+When single sign-on is enforced, every member must sign in through one of the organization's
+identity providers that has a verified domain. Owners always keep their email-code entry, so a
+broken identity provider cannot lock the organization out. You can't turn this entry off.
+
+Every change runs the same checks as the console's setting:
+
+- Only an owner of the organization can change it.
+- The organization needs an Enterprise plan. Without it, or after the licence lapses, the setting is
+  read-only: `get` keeps working and every change is refused with `402`. An organization that
+  enforced single sign-on keeps enforcing it.
+- To turn it on, at least one identity provider must have a verified domain. Otherwise the change
+  is refused with `409`.
+
+If your organization's sign-in policy asks for more than your current login, a command is refused.
+Complete the sign-in in the console, then run `alethia login` and approve it from that browser
+session.
+
+## `alethia sso policy get`
+
+Shows whether single sign-on is enforced, whether the plan includes it, whether the setting is
+read-only, whether you can change it, and the verified providers and domains.
+
+```bash
+alethia sso policy get
+alethia sso policy get --output json
+```
+
+## `alethia sso policy on`
+
+Turns enforced single sign-on on.
+
+**This can lock members out.** From their next request, a member who did not sign in through the
+identity provider is asked to sign in through it. Their CLI logins are refused until they sign in
+through the identity provider and run `alethia login` again. The command prints this warning and
+asks you to confirm. In a script, pass `--yes`. Without `--yes` and with nobody to ask, the command
+exits `9` and changes nothing.
+
+```bash
+alethia sso policy on
+alethia sso policy on --yes
+alethia sso policy on --dry-run
+```
+
+If single sign-on is already enforced, the command asks nothing and reports that nothing changed.
+`--dry-run` says what would change and sends nothing.
+
+## `alethia sso policy off`
+
+Turns enforced single sign-on off. Members can again enter the organization however they signed in.
+
+```bash
+alethia sso policy off
+```
+
+`--dry-run` says what would change and sends nothing.
+
+## MCP tools
+
+The enforced SSO tools are in the `access` group (`?features=access`). The read needs the `read`
+scope. The change request needs `apply`, and it changes nothing by itself: it asks a person to
+approve the change in the console. Approving runs the same write as the console's setting, as the
+person who approves, so only an owner's approval can change it.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_sso_policy` | `read` | Whether single sign-on is enforced, the plan, whether the caller can change it, and the verified providers and domains. |
+| `request_sso_policy_change` | `apply` | Asks a person to approve turning enforced single sign-on on or off. |
+
+## Related
+
+- [Identity APIs: enforced SSO policy](/reference/api/identity/cli-sso-policy)
+- [MCP tools](/agents/tools)

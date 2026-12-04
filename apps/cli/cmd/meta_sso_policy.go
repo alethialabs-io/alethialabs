@@ -5,13 +5,34 @@ package cmd
 
 import "github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
 
-// metaSsoPolicy is the registry's entries for the enforced SSO policy: the organization's enforcement switch and its status, including the members it would lock out.
+// metaSsoPolicy is the registry's entries for the enforced SSO policy: the organization's
+// enforcement switch and its status (#8657).
 //
-// Empty on purpose (EDN-P0, #8649): the seams unit joins this family in commandRegistry so that
-// EDN-P-sso-policy (#8657) adds its commands and their entries in its own files and never edits a shared list. The
-// family's commands hang under `alethia sso policy`, sit in the Organization help group, and register through
-// the init() of their own sso_policy*.go file, as sso.go does. Every runnable command gets an entry here
-// with its facts and literal examples, and every command that takes input gets an interactive form.
+// The family's commands hang under `alethia sso policy`, which sits in the Organization help group
+// through `alethia sso`, and register through the init() of sso_policy.go. None takes a value, so
+// none has a form; `on` asks before it can lock members out, and takes --yes with nobody to ask.
 //
 // Personal second-factor enrolment (TOTP, passkeys) is console-only and has no command here.
-var metaSsoPolicy = []cmdmeta.Meta{}
+var metaSsoPolicy = []cmdmeta.Meta{
+	{
+		Path: "alethia sso policy get", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso policy get", Note: "Whether members must sign in through the identity provider"},
+			{Cmd: "alethia sso policy get --output json"},
+		},
+	},
+	{
+		Path: "alethia sso policy on", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso policy on", Note: "Require single sign-on; you confirm, because it can lock members out"},
+			{Cmd: "alethia sso policy on --yes", Note: "Require it from a script"},
+			{Cmd: "alethia sso policy on --dry-run", Note: "Say what would change and send nothing"},
+		},
+	},
+	{
+		Path: "alethia sso policy off", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso policy off", Note: "Let members enter however they signed in"},
+		},
+	},
+}
