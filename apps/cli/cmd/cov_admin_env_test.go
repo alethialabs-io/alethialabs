@@ -241,7 +241,7 @@ func miscClearFleetChanged() {
 // anything else, with the flags each one needs to get past cobra's argument validation.
 func miscAdminCommands() [][]string {
 	return [][]string{
-		{"whoami"},
+		{"whoami"}, {"github", "app", "status"},
 		{"org", "list"}, {"org", "settings"}, {"org", "switch", "acme"},
 		{"members", "list"}, {"members", "add", "new@x.com"}, {"members", "remove", "m1"},
 		{"teams", "list"}, {"teams", "create", "SRE"}, {"teams", "delete", "t1"},
