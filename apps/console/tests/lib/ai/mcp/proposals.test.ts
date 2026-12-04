@@ -10,7 +10,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const proposalServer = vi.hoisted(() => ({
+	readProposal: vi.fn(),
+	readProjectProposal: vi.fn(),
+	decideAndStageProposalChanges: vi.fn(),
+	placeProposal: vi.fn(),
+}));
+vi.mock("@/lib/proposals/server", () => proposalServer);
 
+import { defaultProposalDeps } from "@/lib/ai/mcp/proposal-deps";
 import { PROPOSAL_TOOLS } from "@/lib/ai/mcp/proposal-tools";
 import { createProposalHandlers, PROPOSAL_TOOL_NAMES, type ProposalDeps } from "@/lib/ai/mcp/proposals";
 import { McpToolRefusal } from "@/lib/ai/mcp/served";
@@ -93,6 +101,18 @@ describe("read_proposal", () => {
 		expect(out.changes).toEqual([
 			expect.objectContaining({ key: "database:main", reasons: 1, verified_reasons: 0, monthly_cost: null, decided_by: null }),
 		]);
+	});
+
+	it("reads a proposal it may see by its id", async () => {
+		const readProposal = vi.fn(async (): Promise<ProposalView | null> => ({
+			state: "failed",
+			proposal_id: PROPOSAL,
+			origin: "rescan",
+			failure: "A repository scan did not finish.",
+		}));
+		const out = await createProposalHandlers(deps({ readProposal })).read_proposal.call({ proposal_id: PROPOSAL }, ctx);
+		expect(readProposal).toHaveBeenCalledWith(PROPOSAL);
+		expect(out).toMatchObject({ state: "failed", origin: "rescan", failure: "A repository scan did not finish.", revision: null });
 	});
 
 	it("answers none for a project with no open proposal, and refuses an id it cannot see", async () => {
@@ -197,5 +217,16 @@ describe("place_proposal", () => {
 			ctx,
 		);
 		expect(out).toMatchObject({ status: "refused", reason: "unusable_identity" });
+	});
+});
+
+describe("the default dependencies", () => {
+	it("are the proposal server's own calls, so the tools decide through the board's path", () => {
+		expect(defaultProposalDeps).toEqual({
+			readProposal: proposalServer.readProposal,
+			readProjectProposal: proposalServer.readProjectProposal,
+			decide: proposalServer.decideAndStageProposalChanges,
+			place: proposalServer.placeProposal,
+		});
 	});
 });
