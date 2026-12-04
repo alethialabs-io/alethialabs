@@ -12,7 +12,10 @@
 //   · the body is translated field for field — each protocol's fields to its own section, a field of
 //     the other protocol refused on create, an unknown field refused on update;
 //   · each refusal kind becomes its HTTP status with the write path's sentence, and nothing secret is
-//     ever on the wire.
+//     ever on the wire;
+//   · #8363: a SAML body's IdP metadata (URL or document) is read through the shared path and fills
+//     what the body did not pass, and the answer is the stored row with Alethia's and the IdP's
+//     details.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,15 +27,29 @@ const h = vi.hoisted(() => ({
 	register: vi.fn(),
 	update: vi.fn(),
 	remove: vi.fn(),
+	readMetadata: vi.fn(),
+	rows: [] as unknown[],
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz/guard", () => ({ authorizeCli: h.authorizeCli }));
-vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+vi.mock("@/lib/db", () => {
+	const chain: Record<string, unknown> = {};
+	Object.assign(chain, {
+		select: () => chain,
+		from: () => chain,
+		where: () => chain,
+		limit: () => chain,
+		then: (resolve: (v: unknown) => void) => resolve(h.rows),
+	});
+	return { getServiceDb: () => chain };
+});
+vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.acme.test" }) }));
 vi.mock("@/lib/sso/provider-writes", () => ({
 	registerSsoProviderAs: h.register,
 	updateSsoProviderAs: h.update,
 	deleteSsoProviderAs: h.remove,
+	readSamlIdpMetadataAs: h.readMetadata,
 }));
 
 import { DELETE, PATCH } from "@/app/api/cli/sso/[id]/route";
@@ -47,6 +64,38 @@ const STORED = {
 	issuer: "https://acme.okta.com",
 	type: "oidc" as const,
 	domainVerified: false,
+};
+
+/** The stored OIDC row the route reads back after a write. */
+const OIDC_ROW = {
+	id: ID,
+	providerId: "okta",
+	organizationId: ACTOR.orgId,
+	domain: "acme.com",
+	issuer: "https://acme.okta.com",
+	oidcConfig: JSON.stringify({ clientId: "0oa1", clientSecret: "s3cret" }),
+	samlConfig: null,
+	domainVerified: false,
+};
+
+/** The stored SAML row: our SP entity id as issuer, the IdP's id in its config. */
+const SAML_ROW = {
+	...OIDC_ROW,
+	providerId: "adfs",
+	issuer: "https://console.acme.test/api/auth/sso/saml2/sp/metadata?providerId=adfs",
+	oidcConfig: null,
+	samlConfig: JSON.stringify({ entryPoint: "https://adfs.acme.com/sso", cert: "not-a-cert", idpMetadata: { entityID: "urn:adfs" } }),
+};
+
+/** The OIDC provider on the wire. */
+const OIDC_WIRE = {
+	id: ID,
+	provider_type: "oidc",
+	domain: "acme.com",
+	issuer: "https://acme.okta.com",
+	enabled: false,
+	sp: { redirect_uri: "https://console.acme.test/api/auth/sso/callback/okta" },
+	idp: { issuer: "https://acme.okta.com" },
 };
 
 /** A JSON request with `method` and `body`. */
@@ -74,6 +123,7 @@ const OIDC_BODY = {
 beforeEach(() => {
 	vi.clearAllMocks();
 	h.authorizeCli.mockResolvedValue({ actor: ACTOR, credential: "session" });
+	h.rows = [OIDC_ROW];
 });
 
 describe("POST /api/cli/sso", () => {
@@ -93,10 +143,7 @@ describe("POST /api/cli/sso", () => {
 		const res = await POST(request("POST", "/api/cli/sso", { ...OIDC_BODY, mapping_email: "upn" }));
 		expect(res.status).toBe(201);
 		const body: unknown = await res.json();
-		expect(body).toEqual({
-			sso_provider: { id: ID, provider_type: "oidc", domain: "acme.com", issuer: "https://acme.okta.com", enabled: false },
-			domain_verification: { record: "_alethia-sso-okta", token: "tok-1" },
-		});
+		expect(body).toEqual({ sso_provider: OIDC_WIRE, domain_verification: { record: "_alethia-sso-okta", token: "tok-1" } });
 		expect(JSON.stringify(body)).not.toContain("s3cret");
 		expect(h.register).toHaveBeenCalledWith(ACTOR, {
 			providerId: "okta",
@@ -106,17 +153,17 @@ describe("POST /api/cli/sso", () => {
 		});
 	});
 
-	it("passes a SAML provider's sign-on URL, certificate and IdP entity id", async () => {
+	it("passes a SAML provider's sign-on URL, certificate and IdP entity id, and answers Alethia's details", async () => {
 		h.register.mockResolvedValue({
 			ok: true,
 			value: { provider: { ...STORED, type: "saml" }, domainVerification: { record: "r", token: "t" } },
 		});
-		await POST(
+		h.rows = [SAML_ROW];
+		const res = await POST(
 			request("POST", "/api/cli/sso", {
 				type: "saml",
 				provider_id: "adfs",
 				domain: "acme.com",
-				issuer: "https://sp.acme.com",
 				entry_point: "https://adfs.acme.com/sso",
 				cert: "MIIC",
 				idp_entity_id: "urn:adfs",
@@ -124,10 +171,58 @@ describe("POST /api/cli/sso", () => {
 		);
 		expect(h.register.mock.calls[0]?.[1]).toEqual({
 			providerId: "adfs",
-			issuer: "https://sp.acme.com",
+			issuer: undefined,
 			domain: "acme.com",
 			settings: { type: "saml", entryPoint: "https://adfs.acme.com/sso", cert: "MIIC", idpEntityId: "urn:adfs", mapping: undefined },
 		});
+		const body: unknown = await res.json();
+		expect(body).toMatchObject({
+			sso_provider: {
+				issuer: SAML_ROW.issuer,
+				sp: {
+					entity_id: SAML_ROW.issuer,
+					acs_url: "https://console.acme.test/api/auth/sso/saml2/sp/acs/adfs",
+					metadata_url: SAML_ROW.issuer,
+				},
+				idp: { entity_id: "urn:adfs", sso_url: "https://adfs.acme.com/sso" },
+			},
+		});
+		expect(JSON.stringify(body)).not.toContain("not-a-cert");
+	});
+
+	it("reads a SAML body's IdP metadata URL and fills what the body did not pass", async () => {
+		h.readMetadata.mockResolvedValue({
+			ok: true,
+			value: { entityId: "urn:okta", ssoUrl: "https://okta/sso", cert: "PEM", certificates: [] },
+		});
+		h.register.mockResolvedValue({
+			ok: true,
+			value: { provider: { ...STORED, type: "saml" }, domainVerification: { record: "r", token: "t" } },
+		});
+		h.rows = [SAML_ROW];
+		await POST(
+			request("POST", "/api/cli/sso", {
+				type: "saml",
+				provider_id: "okta",
+				domain: "acme.com",
+				idp_metadata_url: "https://okta/md",
+				idp_entity_id: "urn:explicit",
+			}),
+		);
+		expect(h.readMetadata).toHaveBeenCalledWith(ACTOR, { url: "https://okta/md" });
+		expect(h.register.mock.calls[0]?.[1]).toMatchObject({
+			settings: { type: "saml", entryPoint: "https://okta/sso", cert: "PEM", idpEntityId: "urn:explicit" },
+		});
+	});
+
+	it("answers a metadata the reader refused with its sentence, and writes nothing", async () => {
+		h.readMetadata.mockResolvedValue({ ok: false, refusal: { kind: "invalid", message: "not SAML metadata" } });
+		const res = await POST(
+			request("POST", "/api/cli/sso", { type: "saml", provider_id: "okta", domain: "acme.com", idp_metadata_xml: "<x/>" }),
+		);
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "not SAML metadata" });
+		expect(h.register).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -135,6 +230,13 @@ describe("POST /api/cli/sso", () => {
 		["a SAML field on an OIDC provider", { ...OIDC_BODY, cert: "MIIC" }, "cert"],
 		["a provider id with capitals", { ...OIDC_BODY, provider_id: "Okta" }, "provider_id"],
 		["an unknown type", { ...OIDC_BODY, type: "ldap" }, "type"],
+		["an OIDC provider with no issuer", { ...OIDC_BODY, issuer: undefined }, "issuer"],
+		["SAML metadata on an OIDC provider", { ...OIDC_BODY, idp_metadata_url: "https://x" }, "idp_metadata_url"],
+		[
+			"a SAML provider with neither its values nor its metadata",
+			{ type: "saml", provider_id: "okta", domain: "acme.com", idp_entity_id: "urn:x" },
+			"entry_point",
+		],
 	])("answers %s with 400 naming the field, and writes nothing", async (_label, body, field) => {
 		const res = await POST(request("POST", "/api/cli/sso", body));
 		expect(res.status).toBe(400);
@@ -183,9 +285,7 @@ describe("PATCH /api/cli/sso/:id", () => {
 			params(),
 		);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({
-			sso_provider: { id: ID, provider_type: "oidc", domain: "acme.io", issuer: "https://acme.okta.com", enabled: false },
-		});
+		expect(await res.json()).toEqual({ sso_provider: OIDC_WIRE });
 		expect(h.update).toHaveBeenCalledWith(ACTOR, ID, {
 			domain: "acme.io",
 			mapping: { email: undefined, name: "displayName" },

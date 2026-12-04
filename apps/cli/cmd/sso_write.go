@@ -41,6 +41,7 @@ var ssoCreateFlags struct {
 	ClientID, ClientSecret          string
 	ClientSecretStdin               bool
 	EntryPoint, CertFile, IdpEntity string
+	IdpMetadataURL, IdpMetadataFile string
 	MappingEmail, MappingName       string
 }
 
@@ -51,6 +52,7 @@ var ssoUpdateFlags struct {
 	ClientID, ClientSecret          string
 	ClientSecretStdin               bool
 	EntryPoint, CertFile, IdpEntity string
+	IdpMetadataURL, IdpMetadataFile string
 	MappingEmail, MappingName       string
 }
 
@@ -72,14 +74,18 @@ and in the DNS record that verifies the domain.
 
   OIDC  --issuer is the issuer URL; its discovery document is read and checked. Pass --client-id
         and the client secret (--client-secret-stdin reads it from stdin).
-  SAML  --entry-point is the IdP's sign-on URL and --cert-file its signing certificate (PEM).
-        --idp-entity-id is the IdP's entity id; left out, it is the --issuer.
+  SAML  No --issuer: Alethia sets the provider's SP entity ID. Pass the IdP's metadata with
+        --idp-metadata-url or --idp-metadata-file, and its entity ID, single sign-on URL and
+        signing certificate are read from it. Or pass them: --idp-entity-id, --entry-point (the
+        IdP single sign-on URL) and --cert-file (PEM). A value you pass wins over the metadata's.
 
 --mapping-email and --mapping-name name the IdP claims that carry a person's email and name; left
 out, each protocol's defaults apply. Omit anything on a terminal and you are asked for it.
 
-The provider starts unverified: publish the DNS TXT record this prints, then verify the domain in
-the console's SSO settings before anyone can sign in through it. The client secret and the
+For SAML, this prints Alethia's details for your IdP: the ACS URL, the SP entity ID and the SP
+metadata URL, to paste into the SAML app in your identity provider. The provider starts
+unverified: publish the DNS TXT record this prints, then verify the domain in the console's SSO
+settings before anyone can sign in through it. The client secret and the
 certificate are never printed back. --dry-run checks the input and sends nothing.
 
 Single sign-on requires an Enterprise plan, and only an organization owner or admin can register a
@@ -97,7 +103,13 @@ type ssoDraft struct {
 	ProviderID, Type, Domain, Issuer string
 	ClientID, ClientSecret           string
 	EntryPoint, Cert, IdpEntityID    string
+	IdpMetadataURL, IdpMetadataXML   string
 	MappingEmail, MappingName        string
+}
+
+// fromMetadata reports whether the draft names the SAML IdP's metadata, which fills the IdP values.
+func (d ssoDraft) fromMetadata() bool {
+	return strings.TrimSpace(d.IdpMetadataURL) != "" || strings.TrimSpace(d.IdpMetadataXML) != ""
 }
 
 // spec is the draft as the client sends it.
@@ -106,13 +118,15 @@ func (d ssoDraft) spec() api.SsoProviderSpec {
 		Type: d.Type, ProviderID: d.ProviderID, Domain: d.Domain, Issuer: d.Issuer,
 		ClientID: d.ClientID, ClientSecret: d.ClientSecret,
 		EntryPoint: d.EntryPoint, Cert: d.Cert, IdpEntityID: d.IdpEntityID,
+		IdpMetadataURL: d.IdpMetadataURL, IdpMetadataXML: d.IdpMetadataXML,
 		MappingEmail: d.MappingEmail, MappingName: d.MappingName,
 	}
 }
 
-// missing returns the fields the draft still needs, in the order of the spec: the four every
-// provider takes, then the ones its protocol takes. An unknown protocol needs nothing more here;
-// the protocol check refuses it.
+// missing returns the fields the draft still needs, in the order of the spec: the three every
+// provider takes, then the ones its protocol takes. SAML needs its IdP's three values unless its
+// metadata is given, which fills them. An unknown protocol needs nothing more here; the protocol
+// check refuses it.
 func (d ssoDraft) missing() []orgField {
 	const command = "alethia sso create"
 	var out []orgField
@@ -124,14 +138,17 @@ func (d ssoDraft) missing() []orgField {
 	need(d.ProviderID, orgFieldKeyProviderID)
 	need(d.Type, orgFieldKeyProtocol)
 	need(d.Domain, orgFieldKeyDomain)
-	need(d.Issuer, orgFieldKeyIssuer)
 	switch strings.ToLower(strings.TrimSpace(d.Type)) {
 	case "oidc":
+		need(d.Issuer, orgFieldKeyIssuer)
 		need(d.ClientID, orgFieldKeyClientID)
 		need(d.ClientSecret, orgFieldKeyClientSecret)
 	case "saml":
-		need(d.EntryPoint, orgFieldKeyEntryPoint)
-		need(d.Cert, orgFieldKeyCert)
+		if !d.fromMetadata() {
+			need(d.IdpEntityID, orgFieldKeyIdpEntityID)
+			need(d.EntryPoint, orgFieldKeyEntryPoint)
+			need(d.Cert, orgFieldKeyCert)
+		}
 	}
 	return out
 }
@@ -175,6 +192,37 @@ func readCertFile(path string) (string, error) {
 	return cert, nil
 }
 
+// readMetadataFile returns the IdP metadata XML in path, or "" when no path was given.
+func readMetadataFile(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", invalidInputError("read --idp-metadata-file %s: %v", path, err)
+	}
+	xml := strings.TrimSpace(string(raw))
+	if xml == "" {
+		return "", invalidInputError("--idp-metadata-file %s is empty", path)
+	}
+	return xml, nil
+}
+
+// metadataSourceRefusal refuses naming the IdP's metadata twice.
+func metadataSourceRefusal(url, file string) error {
+	if strings.TrimSpace(url) != "" && strings.TrimSpace(file) != "" {
+		return refusal(clierr.CodeInvalidUsage, "",
+			"--idp-metadata-url and --idp-metadata-file both name the IdP's metadata: pass one of them")
+	}
+	return nil
+}
+
+// errSamlIssuer is the refusal of --issuer on a SAML provider (#8363): on SAML the issuer is
+// Alethia's own SP entity id, which Alethia sets, so the flag would name the wrong party.
+var errSamlIssuer = refusal(clierr.CodeInvalidUsage, "",
+	"--issuer is not used for SAML: Alethia sets its own SP entity ID. Pass your IdP's entity ID as --idp-entity-id, or pass --idp-metadata-url.")
+
 // runSsoCreateCmd is `sso create`: it reads the secret and the certificate, fills the draft from
 // the flags and the form, and registers the provider.
 func runSsoCreateCmd(cmd *cobra.Command, args []string, stdin io.Reader) error {
@@ -188,10 +236,18 @@ func runSsoCreateCmd(cmd *cobra.Command, args []string, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if err := metadataSourceRefusal(f.IdpMetadataURL, f.IdpMetadataFile); err != nil {
+		return err
+	}
+	metadata, err := readMetadataFile(f.IdpMetadataFile)
+	if err != nil {
+		return err
+	}
 	draft := ssoDraft{
 		Type: f.Type, Domain: f.Domain, Issuer: f.Issuer,
 		ClientID: f.ClientID, ClientSecret: secret,
 		EntryPoint: f.EntryPoint, Cert: cert, IdpEntityID: f.IdpEntity,
+		IdpMetadataURL: strings.TrimSpace(f.IdpMetadataURL), IdpMetadataXML: metadata,
 		MappingEmail: f.MappingEmail, MappingName: f.MappingName,
 	}
 	if len(args) > 0 {
@@ -221,6 +277,9 @@ func resolveSsoDraft(draft ssoDraft) (ssoDraft, error) {
 			return draft, err
 		}
 		draft.Type = canonical
+	}
+	if draft.Type == "saml" && strings.TrimSpace(draft.Issuer) != "" {
+		return draft, errSamlIssuer
 	}
 	missing := draft.missing()
 	if len(missing) == 0 {
@@ -255,7 +314,6 @@ func askSsoDraft(draft ssoDraft) (ssoDraft, error) {
 			Value(&draft.Type))
 	}
 	input(orgFieldKeyDomain, &draft.Domain)
-	input(orgFieldKeyIssuer, &draft.Issuer)
 	if len(first) > 0 {
 		if err := runHuhForm(huh.NewGroup(first...)); err != nil {
 			return draft, err
@@ -275,21 +333,20 @@ func askSsoDraft(draft ssoDraft) (ssoDraft, error) {
 		}
 	}
 	if draft.Type == "oidc" {
+		settings(orgFieldKeyIssuer, &draft.Issuer, plain(&draft.Issuer))
 		settings(orgFieldKeyClientID, &draft.ClientID, plain(&draft.ClientID))
 		// Masked: the secret is a credential, and an unmasked field leaves it in the scrollback.
 		settings(orgFieldKeyClientSecret, &draft.ClientSecret, func(f orgField) huh.Field {
 			return huh.NewInput().Title(f.Title).Description(f.Description).EchoMode(huh.EchoModePassword).
 				Value(&draft.ClientSecret).Validate(requireNonEmpty("client secret"))
 		})
-	} else {
+	} else if !draft.fromMetadata() {
+		// The IdP's own three values; its metadata, when given, fills them instead.
+		settings(orgFieldKeyIdpEntityID, &draft.IdpEntityID, plain(&draft.IdpEntityID))
 		settings(orgFieldKeyEntryPoint, &draft.EntryPoint, plain(&draft.EntryPoint))
 		settings(orgFieldKeyCert, &draft.Cert, func(f orgField) huh.Field {
 			return huh.NewText().Title(f.Title).Description(f.Description).Value(&draft.Cert).
 				Validate(requireNonEmpty("signing certificate"))
-		})
-		// Optional: left blank, the route takes the issuer as the IdP entity id.
-		settings(orgFieldKeyIdpEntityID, &draft.IdpEntityID, func(f orgField) huh.Field {
-			return huh.NewInput().Title(f.Title).Description(f.Description).Value(&draft.IdpEntityID)
 		})
 	}
 	if len(second) > 0 {
@@ -307,17 +364,19 @@ func askSsoDraft(draft ssoDraft) (ssoDraft, error) {
 // ssoCreateRequest is the request `sso create` sends, as a dry run reports it. The secret and the
 // certificate are reported as present or absent, never by value.
 type ssoCreateRequest struct {
-	ProviderID      string `json:"provider_id"`
-	Type            string `json:"type"`
-	Domain          string `json:"domain"`
-	Issuer          string `json:"issuer"`
-	ClientID        string `json:"client_id,omitempty"`
-	HasClientSecret bool   `json:"has_client_secret"`
-	EntryPoint      string `json:"entry_point,omitempty"`
-	HasCert         bool   `json:"has_cert"`
-	IdpEntityID     string `json:"idp_entity_id,omitempty"`
-	MappingEmail    string `json:"mapping_email,omitempty"`
-	MappingName     string `json:"mapping_name,omitempty"`
+	ProviderID         string `json:"provider_id"`
+	Type               string `json:"type"`
+	Domain             string `json:"domain"`
+	Issuer             string `json:"issuer,omitempty"`
+	ClientID           string `json:"client_id,omitempty"`
+	HasClientSecret    bool   `json:"has_client_secret"`
+	EntryPoint         string `json:"entry_point,omitempty"`
+	HasCert            bool   `json:"has_cert"`
+	IdpEntityID        string `json:"idp_entity_id,omitempty"`
+	IdpMetadataURL     string `json:"idp_metadata_url,omitempty"`
+	HasIdpMetadataFile bool   `json:"has_idp_metadata_file"`
+	MappingEmail       string `json:"mapping_email,omitempty"`
+	MappingName        string `json:"mapping_name,omitempty"`
 }
 
 // ssoRegistration is the `object` of a create's result: the provider, and the record that will
@@ -342,6 +401,7 @@ func runSsoCreate(c ssoCreator, p *Printer, draft ssoDraft, dryRun bool) error {
 				ProviderID: draft.ProviderID, Type: draft.Type, Domain: draft.Domain, Issuer: draft.Issuer,
 				ClientID: draft.ClientID, HasClientSecret: draft.ClientSecret != "",
 				EntryPoint: draft.EntryPoint, HasCert: draft.Cert != "", IdpEntityID: draft.IdpEntityID,
+				IdpMetadataURL: draft.IdpMetadataURL, HasIdpMetadataFile: draft.IdpMetadataXML != "",
 				MappingEmail: draft.MappingEmail, MappingName: draft.MappingName,
 			}},
 		}, fmt.Sprintf("Would register %s provider %s for %s", draft.Type, draft.ProviderID, draft.Domain))
@@ -358,12 +418,33 @@ func runSsoCreate(c ssoCreator, p *Printer, draft ssoDraft, dryRun bool) error {
 	if provider == nil || record == nil {
 		return errNoRecord("SSO provider")
 	}
+	sentence := fmt.Sprintf("Registered %s provider %s for %s (%s).", provider.ProviderType, draft.ProviderID, provider.Domain, provider.ID)
+	if draft.fromMetadata() {
+		sentence += "\nRead your IdP's metadata:\n" + ssoDetailLines(ssoIdpRows(*provider))
+	}
+	sentence += "\nAlethia's details for your IdP:\n" + ssoDetailLines(ssoSpRows(*provider))
+	sentence += fmt.Sprintf("\nPublish a DNS TXT record named %s with the value %s, "+
+		"then verify the domain in the console's SSO settings; sign-in stays off until it is verified.",
+		record.Record, record.Token)
 	return printChange(p, MutationResult{
 		ID: provider.ID, Kind: govKindSsoProvider, Action: ResultCreated,
 		Object: ssoRegistration{Provider: provider, DomainVerification: record},
-	}, fmt.Sprintf("Registered %s provider %s for %s (%s). Publish a DNS TXT record named %s with the value %s, "+
-		"then verify the domain in the console's SSO settings; sign-in stays off until it is verified.",
-		provider.ProviderType, draft.ProviderID, provider.Domain, provider.ID, record.Record, record.Token))
+	}, sentence)
+}
+
+// ssoDetailLines renders label/value rows as aligned, indented lines.
+func ssoDetailLines(rows [][]string) string {
+	width := 0
+	for _, r := range rows {
+		if len(r[0]) > width {
+			width = len(r[0])
+		}
+	}
+	lines := make([]string, len(rows))
+	for i, r := range rows {
+		lines[i] = fmt.Sprintf("  %-*s  %s", width, r[0], r[1])
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ── update ──────────────────────────────────────────────────────────────────────────────────────
@@ -374,9 +455,10 @@ var ssoUpdateCmd = &cobra.Command{
 	Long: `Change a configured identity provider. Name it with --domain, the email domain it serves, or
 pass its id; with neither on a terminal, pick from the organization's providers.
 
-Pass only what changes: --new-domain, --issuer, and the protocol's own settings (OIDC:
+Pass only what changes: --new-domain and the protocol's own settings (OIDC: --issuer,
 --client-id, --client-secret or --client-secret-stdin; SAML: --entry-point, --cert-file,
---idp-entity-id). Everything not passed keeps its stored value, the secret and the certificate
+--idp-entity-id, or --idp-metadata-url / --idp-metadata-file, which fill the ones you leave out —
+reading the metadata again is how a rotated certificate is picked up). Everything not passed keeps its stored value, the secret and the certificate
 included. --mapping-email or --mapping-name REPLACES the stored claim mapping as a whole. With
 nothing to change on a terminal, you are asked, starting from the provider's current values.
 
@@ -402,16 +484,18 @@ var ssoUpdatePickSpec = orgPickSpec{
 // ssoChangeRequest is the change `sso update` sends, as a dry run reports it. A secret or a
 // certificate is reported as present, never by value.
 type ssoChangeRequest struct {
-	ID              string `json:"id"`
-	Domain          string `json:"domain,omitempty"`
-	Issuer          string `json:"issuer,omitempty"`
-	ClientID        string `json:"client_id,omitempty"`
-	HasClientSecret bool   `json:"has_client_secret"`
-	EntryPoint      string `json:"entry_point,omitempty"`
-	HasCert         bool   `json:"has_cert"`
-	IdpEntityID     string `json:"idp_entity_id,omitempty"`
-	MappingEmail    string `json:"mapping_email,omitempty"`
-	MappingName     string `json:"mapping_name,omitempty"`
+	ID                 string `json:"id"`
+	Domain             string `json:"domain,omitempty"`
+	Issuer             string `json:"issuer,omitempty"`
+	ClientID           string `json:"client_id,omitempty"`
+	HasClientSecret    bool   `json:"has_client_secret"`
+	EntryPoint         string `json:"entry_point,omitempty"`
+	HasCert            bool   `json:"has_cert"`
+	IdpEntityID        string `json:"idp_entity_id,omitempty"`
+	IdpMetadataURL     string `json:"idp_metadata_url,omitempty"`
+	HasIdpMetadataFile bool   `json:"has_idp_metadata_file"`
+	MappingEmail       string `json:"mapping_email,omitempty"`
+	MappingName        string `json:"mapping_name,omitempty"`
 }
 
 // empty reports whether the change names nothing to change.
@@ -439,10 +523,18 @@ func runSsoUpdateCmd(cmd *cobra.Command, args []string, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if err := metadataSourceRefusal(f.IdpMetadataURL, f.IdpMetadataFile); err != nil {
+		return err
+	}
+	metadata, err := readMetadataFile(f.IdpMetadataFile)
+	if err != nil {
+		return err
+	}
 	change := api.SsoProviderChange{
 		Domain: strings.TrimSpace(f.Domain), Issuer: strings.TrimSpace(f.Issuer),
 		ClientID: strings.TrimSpace(f.ClientID), ClientSecret: secret,
 		EntryPoint: strings.TrimSpace(f.EntryPoint), Cert: cert, IdpEntityID: strings.TrimSpace(f.IdpEntity),
+		IdpMetadataURL: strings.TrimSpace(f.IdpMetadataURL), IdpMetadataXML: metadata,
 		MappingEmail: strings.TrimSpace(f.MappingEmail), MappingName: strings.TrimSpace(f.MappingName),
 	}
 	token, err := getAuthToken()
@@ -488,6 +580,7 @@ func runSsoUpdate(c ssoUpdater, p *Printer, ref orgRef, change api.SsoProviderCh
 				ID: ref.ID, Domain: change.Domain, Issuer: change.Issuer,
 				ClientID: change.ClientID, HasClientSecret: change.ClientSecret != "",
 				EntryPoint: change.EntryPoint, HasCert: change.Cert != "", IdpEntityID: change.IdpEntityID,
+				IdpMetadataURL: change.IdpMetadataURL, HasIdpMetadataFile: change.IdpMetadataXML != "",
 				MappingEmail: change.MappingEmail, MappingName: change.MappingName,
 			}},
 		}, "Would update SSO provider "+orgRefLabel(ref))
@@ -509,22 +602,31 @@ func runSsoUpdate(c ssoUpdater, p *Printer, ref orgRef, change api.SsoProviderCh
 		sentence)
 }
 
-// promptSsoChange asks what to change, starting from the provider's current domain and issuer. A
-// setting left blank keeps its stored value; secrets are never shown, only replaced.
+// promptSsoChange asks what to change, starting from the provider's current domain and its
+// identity: the issuer of an OIDC provider, the IdP entity id of a SAML one (#8363 — a SAML
+// provider's issuer is Alethia's SP entity id, never typed). A setting left blank keeps its stored
+// value; secrets are never shown, only replaced.
 func promptSsoChange(current api.SsoProvider) (api.SsoProviderChange, error) {
 	const command = "alethia sso update"
+	saml := current.ProviderType == "saml"
 	domainField := mustOrgField(command, orgFieldKeyDomain)
-	issuerField := mustOrgField(command, orgFieldKeyIssuer)
-	if !canPromptForm() {
-		return api.SsoProviderChange{}, refuseNoForm(domainField, issuerField)
+	identityField := mustOrgField(command, orgFieldKeyIssuer)
+	identity := current.Issuer
+	if saml {
+		identityField = mustOrgField(command, orgFieldKeyIdpEntityID)
+		identity = current.Idp.EntityID
 	}
-	domain, issuer := current.Domain, current.Issuer
-	var a, b, c string
+	if !canPromptForm() {
+		return api.SsoProviderChange{}, refuseNoForm(domainField, identityField)
+	}
+	domain := current.Domain
+	stored := identity
+	var a, b string
 	fields := []huh.Field{
 		huh.NewInput().Title(domainField.Title).Description(domainField.Description).Value(&domain).
 			Validate(requireNonEmpty("domain")),
-		huh.NewInput().Title(issuerField.Title).Description(issuerField.Description).Value(&issuer).
-			Validate(requireNonEmpty("issuer")),
+		huh.NewInput().Title(identityField.Title).Description(identityField.Description).Value(&identity).
+			Validate(requireNonEmpty(strings.ToLower(identityField.Title))),
 	}
 	blank := " Leave blank to keep the stored one."
 	if current.ProviderType == "oidc" {
@@ -537,11 +639,9 @@ func promptSsoChange(current api.SsoProvider) (api.SsoProviderChange, error) {
 	} else {
 		entry := mustOrgField(command, orgFieldKeyEntryPoint)
 		cert := mustOrgField(command, orgFieldKeyCert)
-		entity := mustOrgField(command, orgFieldKeyIdpEntityID)
 		fields = append(fields,
 			huh.NewInput().Title(entry.Title).Description(entry.Description+"."+blank).Value(&a),
-			huh.NewText().Title(cert.Title).Description(cert.Description+"."+blank).Value(&b),
-			huh.NewInput().Title(entity.Title).Description(entity.Description+"."+blank).Value(&c))
+			huh.NewText().Title(cert.Title).Description(cert.Description+"."+blank).Value(&b))
 	}
 	if err := runHuhForm(huh.NewGroup(fields...)); err != nil {
 		return api.SsoProviderChange{}, err
@@ -550,13 +650,17 @@ func promptSsoChange(current api.SsoProvider) (api.SsoProviderChange, error) {
 	if d := strings.TrimSpace(domain); d != current.Domain {
 		change.Domain = d
 	}
-	if i := strings.TrimSpace(issuer); i != current.Issuer {
-		change.Issuer = i
+	if i := strings.TrimSpace(identity); i != stored {
+		if saml {
+			change.IdpEntityID = i
+		} else {
+			change.Issuer = i
+		}
 	}
 	if current.ProviderType == "oidc" {
 		change.ClientID, change.ClientSecret = strings.TrimSpace(a), strings.TrimSpace(b)
 	} else {
-		change.EntryPoint, change.Cert, change.IdpEntityID = strings.TrimSpace(a), strings.TrimSpace(b), strings.TrimSpace(c)
+		change.EntryPoint, change.Cert = strings.TrimSpace(a), strings.TrimSpace(b)
 	}
 	return change, nil
 }
@@ -643,26 +747,30 @@ func init() {
 	c := ssoCreateCmd.Flags()
 	c.StringVar(&ssoCreateFlags.Type, "type", "", "The protocol the identity provider speaks: oidc or saml")
 	c.StringVar(&ssoCreateFlags.Domain, "domain", "", "The email domain the provider serves, e.g. example.com")
-	c.StringVar(&ssoCreateFlags.Issuer, "issuer", "", "The issuer URL (OIDC: where discovery is read; SAML: also the default IdP entity id)")
+	c.StringVar(&ssoCreateFlags.Issuer, "issuer", "", "OIDC: the issuer URL, where discovery is read (SAML takes none: Alethia sets its SP entity ID)")
 	c.StringVar(&ssoCreateFlags.ClientID, "client-id", "", "OIDC client id")
 	c.StringVar(&ssoCreateFlags.ClientSecret, "client-secret", "", "OIDC client secret (prefer --client-secret-stdin)")
 	c.BoolVar(&ssoCreateFlags.ClientSecretStdin, "client-secret-stdin", false, "Read the OIDC client secret from stdin")
-	c.StringVar(&ssoCreateFlags.EntryPoint, "entry-point", "", "SAML: the IdP's sign-on URL")
+	c.StringVar(&ssoCreateFlags.EntryPoint, "entry-point", "", "SAML: the IdP single sign-on URL")
 	c.StringVar(&ssoCreateFlags.CertFile, "cert-file", "", "SAML: a file holding the IdP's signing certificate (PEM)")
-	c.StringVar(&ssoCreateFlags.IdpEntity, "idp-entity-id", "", "SAML: the IdP's entity id (default: the issuer)")
+	c.StringVar(&ssoCreateFlags.IdpEntity, "idp-entity-id", "", "SAML: the IdP's own entity ID (never Alethia's SP entity ID)")
+	c.StringVar(&ssoCreateFlags.IdpMetadataURL, "idp-metadata-url", "", "SAML: the IdP's metadata URL; read once, it fills the IdP values you leave out")
+	c.StringVar(&ssoCreateFlags.IdpMetadataFile, "idp-metadata-file", "", "SAML: a file holding the IdP's metadata XML; it fills the IdP values you leave out")
 	c.StringVar(&ssoCreateFlags.MappingEmail, "mapping-email", "", "The IdP claim that carries a person's email")
 	c.StringVar(&ssoCreateFlags.MappingName, "mapping-name", "", "The IdP claim that carries a person's name")
 
 	u := ssoUpdateCmd.Flags()
 	u.StringVar(&ssoUpdateFlags.Select, "domain", "", "Change the provider serving this email domain, instead of naming a provider id")
 	u.StringVar(&ssoUpdateFlags.Domain, "new-domain", "", "Serve this email domain from now on (it must be verified again)")
-	u.StringVar(&ssoUpdateFlags.Issuer, "issuer", "", "A new issuer URL")
+	u.StringVar(&ssoUpdateFlags.Issuer, "issuer", "", "OIDC: a new issuer URL")
 	u.StringVar(&ssoUpdateFlags.ClientID, "client-id", "", "OIDC: a new client id")
 	u.StringVar(&ssoUpdateFlags.ClientSecret, "client-secret", "", "OIDC: a new client secret (prefer --client-secret-stdin)")
 	u.BoolVar(&ssoUpdateFlags.ClientSecretStdin, "client-secret-stdin", false, "Read a new OIDC client secret from stdin")
-	u.StringVar(&ssoUpdateFlags.EntryPoint, "entry-point", "", "SAML: a new sign-on URL")
+	u.StringVar(&ssoUpdateFlags.EntryPoint, "entry-point", "", "SAML: a new IdP single sign-on URL")
 	u.StringVar(&ssoUpdateFlags.CertFile, "cert-file", "", "SAML: a file holding a new signing certificate (PEM)")
-	u.StringVar(&ssoUpdateFlags.IdpEntity, "idp-entity-id", "", "SAML: a new IdP entity id")
+	u.StringVar(&ssoUpdateFlags.IdpEntity, "idp-entity-id", "", "SAML: a new IdP entity ID")
+	u.StringVar(&ssoUpdateFlags.IdpMetadataURL, "idp-metadata-url", "", "SAML: the IdP's metadata URL; read once, it fills the IdP values you leave out")
+	u.StringVar(&ssoUpdateFlags.IdpMetadataFile, "idp-metadata-file", "", "SAML: a file holding the IdP's metadata XML; it fills the IdP values you leave out")
 	u.StringVar(&ssoUpdateFlags.MappingEmail, "mapping-email", "", "The IdP claim that carries a person's email (replaces the stored mapping)")
 	u.StringVar(&ssoUpdateFlags.MappingName, "mapping-name", "", "The IdP claim that carries a person's name (replaces the stored mapping)")
 

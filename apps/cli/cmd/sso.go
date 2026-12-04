@@ -4,7 +4,9 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
+	"time"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
@@ -117,15 +119,67 @@ func renderSsoProvider(out io.Writer, format string, p *api.SsoProvider) error {
 	return ui.RenderCard(out, format, "SSO provider "+p.ID, ssoFieldRows(p, format), p)
 }
 
-// ssoFieldRows returns the key/value fields of an SSO provider.
+// ssoFieldRows returns the key/value fields of an SSO provider: who it is, then Alethia's details
+// for the IdP and the IdP's details as stored (#8363), each row present only when it applies.
 func ssoFieldRows(p *api.SsoProvider, outFmt string) [][]string {
-	return [][]string{
+	rows := [][]string{
 		{"ID", p.ID},
 		{"Provider", p.ProviderType},
 		{"Domain", p.Domain},
-		{"Issuer", p.Issuer},
-		{"Enabled", ui.Cell(outFmt, ui.WireBool(p.Enabled), ui.YesNo(p.Enabled))},
 	}
+	if p.ProviderType != "saml" {
+		rows = append(rows, []string{"Issuer", p.Issuer})
+	}
+	rows = append(rows, []string{"Enabled", ui.Cell(outFmt, ui.WireBool(p.Enabled), ui.YesNo(p.Enabled))})
+	rows = append(rows, ssoSpRows(*p)...)
+	return append(rows, ssoIdpRows(*p)...)
+}
+
+// nonEmptyRows keeps the label/value pairs whose value is set.
+func nonEmptyRows(pairs ...[2]string) [][]string {
+	var rows [][]string
+	for _, pair := range pairs {
+		if pair[1] != "" {
+			rows = append(rows, []string{pair[0], pair[1]})
+		}
+	}
+	return rows
+}
+
+// ssoSpRows are Alethia's details for the IdP, as the provider sheet labels them.
+func ssoSpRows(p api.SsoProvider) [][]string {
+	return nonEmptyRows(
+		[2]string{"ACS URL", p.Sp.AcsURL},
+		[2]string{"SP entity ID", p.Sp.EntityID},
+		[2]string{"SP metadata URL", p.Sp.MetadataURL},
+		[2]string{"Redirect URI", p.Sp.RedirectURI},
+	)
+}
+
+// ssoIdpRows are the IdP's details as stored; the signing certificate by subject and expiry only.
+func ssoIdpRows(p api.SsoProvider) [][]string {
+	cert := ""
+	if c := p.Idp.Certificate; c != nil {
+		state := "valid until"
+		if c.Expired {
+			state = "expired"
+		}
+		cert = fmt.Sprintf("%s, %s %s", c.Subject, state, ssoDate(c.NotAfter))
+	}
+	return nonEmptyRows(
+		[2]string{"IdP entity ID", p.Idp.EntityID},
+		[2]string{"IdP single sign-on URL", p.Idp.SsoURL},
+		[2]string{"IdP signing certificate", cert},
+	)
+}
+
+// ssoDate is an RFC 3339 instant as a date ("3 Dec 2036"), or the text as given when it is not one.
+func ssoDate(instant string) string {
+	t, err := time.Parse(time.RFC3339, instant)
+	if err != nil {
+		return instant
+	}
+	return t.UTC().Format("2 Jan 2006")
 }
 
 func init() {

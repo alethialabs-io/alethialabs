@@ -22,6 +22,9 @@ const toastSuccess = vi.fn();
 
 vi.mock("@/app/server/actions/sso", () => ({
 	updateSsoProvider: (...a: unknown[]) => updateSsoProvider(...a),
+	registerSsoProvider: vi.fn(),
+	readSamlIdpMetadata: vi.fn(),
+	describeSamlCertificate: vi.fn(),
 }));
 vi.mock("@/lib/rpc/client", () => ({ orpc: { sso: { key: () => [["sso"]] } } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -33,6 +36,8 @@ vi.mock("sonner", () => ({
 }));
 
 import { ProviderSheet } from "@/components/settings/sso/provider-sheet";
+
+const ORIGIN = "https://console.example";
 
 const PROVIDER = {
 	id: "5f0c1f3a-2b1e-4c6d-9a8b-7c6d5e4f3a2b",
@@ -55,9 +60,9 @@ function render(ui: ReactElement) {
 	return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-/** Opens the Identity provider section and changes the issuer, so the edit has something to save. */
+/** Opens the "Your IdP's details" section and changes the issuer, so the edit has something to save. */
 async function editIssuer(user: ReturnType<typeof userEvent.setup>, value: string) {
-	await user.click(screen.getByRole("button", { name: /Identity provider/i }));
+	await user.click(screen.getByRole("button", { name: /Your IdP.s details/i }));
 	const issuer = await screen.findByLabelText("Issuer URL");
 	await user.clear(issuer);
 	await user.type(issuer, value);
@@ -69,7 +74,7 @@ beforeEach(() => {
 
 describe("ProviderSheet — a refused save", () => {
 	it("cannot save an edit that changes nothing", () => {
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage />);
+		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage origin={ORIGIN} />);
 		expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 	});
 
@@ -80,7 +85,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -110,7 +115,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -124,7 +129,7 @@ describe("ProviderSheet — a refused save", () => {
 		updateSsoProvider.mockResolvedValue({ ok: true, data: { updated: true } });
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage />);
+		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
