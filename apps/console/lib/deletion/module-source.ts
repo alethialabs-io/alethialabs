@@ -15,6 +15,8 @@ import "server-only";
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isEnumMember } from "@/lib/coerce";
+import { cloudProvider } from "@/lib/db/schema/enums";
 import type { HandoverFile } from "./handover";
 
 /** Where the project templates sit relative to the console app's directory. */
@@ -23,8 +25,6 @@ const TEMPLATES_DIR = join(process.cwd(), "..", "..", "infra", "templates", "pro
 /** The lock file's name, carried at the bundle's root rather than inside `module/`. */
 const LOCK_FILE = ".terraform.lock.hcl";
 
-/** A cloud slug is a plain lower-case word; anything else never reaches the file system. */
-const CLOUD_SLUG = /^[a-z][a-z0-9-]*$/;
 
 /** Every regular file under `dir`, relative to `root`, skipping tofu's own working directories. */
 function walk(root: string, dir: string, out: string[]): void {
@@ -38,7 +38,8 @@ function walk(root: string, dir: string, out: string[]): void {
 
 /** The template module for `cloud` as bundle files under `module/`, and its lock file, or nulls when absent. */
 export function templateModule(cloud: string): { module: HandoverFile[]; lock: HandoverFile | null } {
-	if (!CLOUD_SLUG.test(cloud)) return { module: [], lock: null };
+	// Only a known cloud's name ever reaches the file system — never a string from elsewhere.
+	if (!isEnumMember(cloud, cloudProvider.enumValues)) return { module: [], lock: null };
 	const root = join(TEMPLATES_DIR, cloud);
 	try {
 		if (!statSync(root).isDirectory()) return { module: [], lock: null };
