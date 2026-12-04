@@ -29,28 +29,6 @@ function ownerId(s: { userId?: string; orgId?: string }): Owner {
 }
 
 /**
- * THAT THE USER IS TOLD — which is a different question from WHAT they are told, and the only
- * half of it this leg can ask.
- *
- * The delete refusal below reaches the user through `toast.error(...)` on a message thrown by a
- * `"use server"` action, and the `qa` leg is a PRODUCTION build (`next build` + `next start`),
- * where Next redacts a thrown Error's message and substitutes a digest. So the sentence the
- * action wrote is genuinely unmatchable here — but "an error toast appeared" is not, and it is
- * exactly what separates a working refusal from a SILENT one: a regression that closed the dialog
- * and said nothing would otherwise pass every remaining assertion in these tests, because
- * "stayed put, row count unchanged" is true of a silent failure too.
- *
- * `[data-sonner-toast]` is sonner's own attribute on each toast `<li>` and `data-type` carries the
- * variant, so this asserts the ERROR toast specifically. It is asserted BEFORE the long waits
- * below: sonner dismisses a toast after ~4s.
- */
-async function expectErrorToast(page: Page): Promise<void> {
-	await expect(
-		page.locator('[data-sonner-toast][data-type="error"]'),
-	).toBeVisible({ timeout: 15_000 });
-}
-
-/**
  * THAT THE USER IS TOLD, on the create screen — beside the name field, not in a toast (#6131, F035).
  *
  * The Configure screen asks the read router whether the org holds the name WHILE the user types
@@ -272,24 +250,12 @@ test.describe("Projects — duplicate name behavior", () => {
 test.describe("Projects — delete guard on a live environment", () => {
 	test.slow();
 
-	// ASSERTED ON BEHAVIOUR, NOT ON THE SERVER'S WORDING — the same reason, and the same remedy,
-	// as the duplicate-name tests above. `deleteProject` refuses with a bare
-	// `throw new Error("This project has live or in-flight environments…")` out of a `"use server"`
-	// action, and a Next PRODUCTION build — which is what the `qa` leg drives, `next build` then
-	// `next start` — redacts a thrown Error's message before it reaches the client. So
-	// `project-general.tsx`'s `toast.error(e.message)` cannot render that sentence on this leg, and
-	// `/live or in-flight/i` was unmatchable BY CONSTRUCTION. It is recorded `failed` in
-	// `gate-baseline.json` and had never passed.
-	//
-	// The refusal itself was working the whole time: the failure snapshot shows the dialog closed,
-	// the page still on `settings/general`, and the project profile still rendering the project. So
-	// the two things that distinguish a refusal from a delete are asserted directly — the row
-	// survives, and the success path's `router.push(/{org})` never fired.
-	//
-	// Plus the third thing, which those two cannot see: that the user was TOLD. "Dialog closed,
-	// still on the page, project still there" is equally true of a refusal that says nothing at
-	// all, so without `expectErrorToast` a regression to a silent failure reads as correct
-	// behaviour. See that helper for why only the toast's EXISTENCE is in reach on this leg.
+	// The refusal is said BEFORE the user types anything (#6927, CON-L14): the delete dialog opens on
+	// the blocker list, which names the live environment, and the typed confirmation stays disabled
+	// while anything is on it. This replaced a refusal that arrived only after the name was typed and
+	// Delete pressed, as an error toast whose sentence a production build redacts — so what is
+	// asserted now is the list itself, in the user's words, plus the two things that distinguish a
+	// refusal from a delete: nothing can be confirmed, and the project survives.
 	test("delete is refused while an environment is ACTIVE", async ({ owner }) => {
 		const name = `e2e-live-${Date.now()}`;
 		const project = await seedProject(ownerId(owner), {
@@ -306,17 +272,15 @@ test.describe("Projects — delete guard on a live environment", () => {
 		await owner.page.getByRole("button", { name: /^Delete project$/ }).click();
 		const dialog = owner.page.getByRole("alertdialog");
 		await expect(dialog.getByText(/delete this project\?/i)).toBeVisible();
-		// Delete is destroy-class (#7198): the confirm stays disabled until the name is typed.
-		const confirm = dialog.getByRole("button", { name: /delete project/i });
-		await expect(confirm).toBeDisabled();
-		await dialog.getByRole("textbox").fill(name);
-		await expect(confirm).toBeEnabled();
-		await confirm.click();
-		// Before the wait below: the toast is gone in ~4s.
-		await expectErrorToast(owner.page);
-		// Long enough that a delete which SUCCEEDED would certainly have navigated by now: passing
-		// this by being slow must not be confusable with passing by being refused.
-		await owner.page.waitForTimeout(8_000);
+		// The blocker list names the live environment, with the two ways to resolve it.
+		await expect(dialog.getByRole("heading", { name: "Resolve first" })).toBeVisible({ timeout: 15_000 });
+		await expect(dialog.getByText(`${name}/production`)).toBeVisible();
+		await expect(dialog.getByRole("button", { name: /^Release production$/ })).toBeVisible();
+		// Delete is destroy-class (#7198), and blocked: neither the name nor the confirm can be used.
+		await expect(dialog.getByRole("textbox")).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: /delete project/i })).toBeDisabled();
+		await dialog.getByRole("button", { name: /^Cancel$/ }).click();
+		await expect(dialog).toBeHidden();
 		await expect(owner.page).toHaveURL(/\/settings\/general/);
 		expect(await projectCount(owner.orgId!, name)).toBe(1);
 	});

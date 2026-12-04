@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The console's read of what blocks a delete (app/server/actions/deletion.ts, #6927): each target is
-// authorized with the READ permission on the thing being deleted before anything is listed, the
-// organization and the cloud account are keyed on the ACTOR's organization (never the client's), and
-// each list goes through a client of the right reach.
+// The read of what blocks a delete (lib/rpc/procedures/deletion.ts, #6927): each target is authorized
+// with the READ permission on the thing being deleted before anything is listed, the organization and
+// the cloud account are keyed on the ACTOR's organization (never the client's), each list goes through
+// a client of the right reach, and the reader is told what they may destroy or release per project.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,12 +16,14 @@ vi.mock("@/lib/db", () => ({
 	withActorScope: vi.fn((_actor: unknown, cb: (tx: unknown) => unknown) => cb("scoped-tx")),
 }));
 vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn(async () => []) }));
+const { pdpCan } = vi.hoisted(() => ({ pdpCan: vi.fn() }));
+vi.mock("@/lib/authz", () => ({ getPdp: () => ({ can: pdpCan }) }));
 
-import { listDeleteBlockersAction } from "@/app/server/actions/deletion";
 import { authorizeRead, currentActor } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { listDeleteBlockers } from "@/lib/deletion/list";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
+import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const E = "22222222-2222-4222-8222-222222222222";
@@ -32,36 +34,36 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(currentActor).mockResolvedValue(actor as never);
 	vi.mocked(authorizeRead).mockResolvedValue(actor as never);
+	pdpCan.mockImplementation(async (_a: unknown, action: string) => ({ allowed: action === "destroy" }));
 });
 
-describe("listDeleteBlockersAction", () => {
+describe("readDeleteBlockers", () => {
 	it("a project: bound to the org, read-authorized, listed in an owner-scoped transaction", async () => {
-		expect(await listDeleteBlockersAction({ kind: "project", projectId: P })).toEqual({ ok: true, data: { blockers: [] } });
+		expect(await readDeleteBlockers({ kind: "project", projectId: P })).toEqual({ subjectId: P, blockers: [], may: {} });
 		expect(assertProjectInActorOrg).toHaveBeenCalledWith(actor, P);
 		expect(authorizeRead).toHaveBeenCalledWith("view", { type: "project", id: P });
 		expect(listDeleteBlockers).toHaveBeenCalledWith("scoped-tx", { kind: "project", projectId: P });
 	});
 
 	it("an environment: the same, naming the environment", async () => {
-		await listDeleteBlockersAction({ kind: "environment", projectId: P, environmentId: E });
+		await readDeleteBlockers({ kind: "environment", projectId: P, environmentId: E });
 		expect(listDeleteBlockers).toHaveBeenCalledWith("scoped-tx", { kind: "environment", projectId: P, environmentId: E });
 	});
 
 	it("the organization is the actor's, on the service client", async () => {
-		await listDeleteBlockersAction({ kind: "organization" });
+		await readDeleteBlockers({ kind: "organization" });
 		expect(authorizeRead).toHaveBeenCalledWith("view", { type: "org", id: "org-1" });
 		expect(listDeleteBlockers).toHaveBeenCalledWith("service-db", { kind: "organization", orgId: "org-1" });
 	});
 
 	it("the personal workspace has no organization delete to list", async () => {
 		vi.mocked(currentActor).mockResolvedValue({ ...actor, orgId: "user-1" } as never);
-		const result = await listDeleteBlockersAction({ kind: "organization" });
-		expect(result).toMatchObject({ ok: false, error: { kind: "not-found" } });
+		await expect(readDeleteBlockers({ kind: "organization" })).rejects.toMatchObject({ kind: "not-found" });
 		expect(listDeleteBlockers).not.toHaveBeenCalled();
 	});
 
 	it("a cloud account is keyed on the actor's org and the account the PDP allowed", async () => {
-		await listDeleteBlockersAction({ kind: "cloud_account", cloudIdentityId: CI });
+		await readDeleteBlockers({ kind: "cloud_account", cloudIdentityId: CI });
 		expect(authorizeRead).toHaveBeenCalledWith("view", { type: "cloud_identity", id: CI });
 		expect(listDeleteBlockers).toHaveBeenCalledWith("service-db", {
 			kind: "cloud_account",
@@ -72,14 +74,29 @@ describe("listDeleteBlockersAction", () => {
 
 	it("lists nothing for someone the PDP refuses", async () => {
 		vi.mocked(authorizeRead).mockRejectedValue(new ForbiddenError("view", { type: "project", id: P }));
-		const result = await listDeleteBlockersAction({ kind: "project", projectId: P });
-		expect(result).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		await expect(readDeleteBlockers({ kind: "project", projectId: P })).rejects.toBeInstanceOf(ForbiddenError);
 		expect(listDeleteBlockers).not.toHaveBeenCalled();
 	});
 
-	it("refuses an id that is not a uuid before anything is asked", async () => {
-		const result = await listDeleteBlockersAction({ kind: "project", projectId: "../other" });
-		expect(result).toMatchObject({ ok: false, error: { kind: "validation" } });
-		expect(authorizeRead).not.toHaveBeenCalled();
+	it("tells the reader what they may do per project that holds a blocker — destroy here, not release", async () => {
+		vi.mocked(listDeleteBlockers).mockResolvedValueOnce([
+			{
+				kind: "environment",
+				ref: "shop/prod",
+				projectId: P,
+				projectName: "shop",
+				projectSlug: "shop",
+				environmentId: E,
+				environmentName: "prod",
+				status: "ACTIVE",
+				resources: 47,
+				cloudIdentityId: null,
+				resolve: ["destroy", "release"],
+			},
+		]);
+		const view = await readDeleteBlockers({ kind: "project", projectId: P });
+		expect(view.may).toEqual({ [P]: { destroy: true, release: false } });
+		expect(pdpCan).toHaveBeenCalledWith(actor, "release", { type: "project", id: P });
 	});
+
 });

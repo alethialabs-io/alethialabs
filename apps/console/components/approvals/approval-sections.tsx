@@ -195,6 +195,30 @@ function Count({ n, word, strong = false }: { n: number; word: string; strong?: 
  * requester was shown the same eight characters.
  */
 export function PlanSection({ approval, orgSlug }: { approval: ApprovalDetail; orgSlug: string }) {
+	if (approval.operation === "release") return <ReleaseSection approval={approval} />;
+	return <ReviewedPlanSection approval={approval} orgSlug={orgSlug} />;
+}
+
+/**
+ * What a release hands over (#6927): it runs no plan, so there is no plan to read. The approval binds
+ * the environment's last state-writing job and the handover bundle's digest, and the release refuses
+ * to run if the state has moved since — so the digest is the check a person can do by eye.
+ */
+function ReleaseSection({ approval }: { approval: ApprovalDetail }) {
+	return (
+		<section aria-label="What gets released">
+			<SectionHeading level={3} title="What gets released" description="Alethia stops managing it and destroys nothing." />
+			<p className="text-ui-md text-text-primary">
+				{approval.environment_name}&apos;s resources keep running in your cloud, and your cloud keeps billing for them. No plan,
+				deploy or destroy can run on it again. A release cannot be undone.
+			</p>
+			<p className="font-mono text-ui-sm text-muted-foreground">Handover bundle sha256 {approval.digest_prefix}…</p>
+		</section>
+	);
+}
+
+/** The Reviewed plan section — or, for a destroy, What gets destroyed. */
+function ReviewedPlanSection({ approval, orgSlug }: { approval: ApprovalDetail; orgSlug: string }) {
 	const isDestroy = approval.operation === "destroy";
 	const plan = useQuery({
 		...orpc.jobs.planResult.queryOptions({ input: { id: approval.plan_job_id } }),
