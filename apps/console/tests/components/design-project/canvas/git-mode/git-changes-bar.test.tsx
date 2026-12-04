@@ -73,6 +73,7 @@ function gitState(overrides: Partial<GitBoardState> = {}): GitBoardState {
 		},
 		change: { phase: "none" },
 		open: null,
+		lastMerge: null,
 		...overrides,
 	};
 }
@@ -215,6 +216,37 @@ describe("the bar of a git-managed board", () => {
 	});
 });
 
+describe("after the merge", () => {
+	it("the idle bar keeps the last merge's result, and its popover says each environment's road", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				lastMerge: {
+					number: 42,
+					mergeSha: SYNCED,
+					outcome: "synced",
+					failure: null,
+					environments: [
+						{
+							environment: "production",
+							route: "awaiting_approval",
+							text: "awaiting approval in the console",
+							blockers: ["the merger has no linked Alethia account"],
+						},
+					],
+					checkUrl: null,
+					syncedAt: "2026-12-04T10:00:00.000Z",
+				},
+			});
+		render(tree(<PendingChangesBar projectId={PROJECT} />));
+		const chip = await screen.findByTestId("git-merge-chip");
+		expect(chip).toHaveTextContent("#42 merged · Awaiting approval");
+		await userEvent.setup().click(chip);
+		const lines = await screen.findByRole("list", { name: "After the merge, by environment" });
+		expect(lines).toHaveTextContent("awaiting approval in the console (the merger has no linked Alethia account)");
+		expect(screen.getByRole("link", { name: "Review and approve" })).toHaveAttribute("href", "/acme/~/approvals");
+	});
+});
+
 describe("opening the pull request", () => {
 	it("stages the draft for the board's environment, then starts the change pull request", async () => {
 		h.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
@@ -267,6 +299,25 @@ describe("the banner", () => {
 		expect(await screen.findByText("Sync failed at 8d41b07")).toBeInTheDocument();
 		await userEvent.setup().click(screen.getByRole("button", { name: "Retry sync" }));
 		expect(h.retrySync).toHaveBeenCalledWith({ projectId: PROJECT });
+	});
+
+	it("a failed sync says why in the check's words, and links the check it recorded", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				management: { ...gitState().management, last_sync: { status: "failed", merge_sha: "8d41b07ff0", pull_request_number: 42 } },
+				lastMerge: {
+					number: 42,
+					mergeSha: "8d41b07ff0",
+					outcome: "failed",
+					failure: { reason: "write_refused", text: "A component in the merged file could not be written as declared." },
+					environments: [],
+					checkUrl: "https://github.com/acme/shop-infra/runs/991",
+					syncedAt: null,
+				},
+			});
+		render(tree(<GitBanner projectId={PROJECT} />));
+		expect(await screen.findByText(/A component in the merged file could not be written as declared\./)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "View check" })).toHaveAttribute("href", "https://github.com/acme/shop-infra/runs/991");
 	});
 
 	it("draws nothing for a UI-managed project", async () => {
