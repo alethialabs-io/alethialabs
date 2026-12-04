@@ -25,8 +25,10 @@ registered per [organization](/reference/glossary) via the `@better-auth/sso` pl
 server actions in `apps/console/app/server/actions/sso.ts` parse it to surface the IdP entry point and
 a **SHA-256 fingerprint of the signing certificate**, and classify each row's protocol as
 `oidc` | `saml` | `unknown` (a row with neither config is reported `unknown` rather than mislabelled).
-Registration collects the IdP entity ID, SSO entry-point URL, and X.509 signing certificate (see
-[access control → SSO](/guides/access/sso)).
+Registration collects the IdP entity ID, SSO entry-point URL, and X.509 signing certificate, typed
+or read once from the IdP's metadata (see [access control → SSO](/guides/access/sso)). Alethia sets
+the SP entity ID (the plugin's `issuer`) to the provider's SP metadata URL; it is never the IdP's
+entity ID.
 
 Domain verification (DNS `TXT` at `_alethia-sso-<providerId>`) and the same
 `alethia-sso-entitlement-guard` gate apply to SAML exactly as to OIDC, and users are provisioned
