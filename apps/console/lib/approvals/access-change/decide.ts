@@ -12,8 +12,9 @@
 // two clicks cannot both win), then the setting's own console write runs AS THE APPROVING PERSON
 // (`AccessChangeFamily.apply`, ./family.ts), with every check that write makes — so an approval can
 // never do more than the approver could do directly. Its outcome is recorded: `applied`, or `failed`
-// with the write's refusal. A process that dies between the two leaves the row `approved`, which reads
-// as "decided, not made"; nothing retries a write on its own.
+// with the write's refusal. A process that dies between the two leaves the row `approved`; after a
+// grace period the sweep in ./sweep.ts records it `failed` (interrupted). Nothing retries a write on
+// its own.
 //
 // REJECTING OR EXPIRING CHANGES NOTHING: neither path reaches a family.
 
