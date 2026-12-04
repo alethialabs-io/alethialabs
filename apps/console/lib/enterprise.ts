@@ -63,6 +63,7 @@ import type { session } from "@/lib/db/schema";
 import type { AlertEventContext } from "@/types/jsonb.types";
 import { sendInviteEmail } from "@/lib/email/notify-email";
 import { assertSafeUrl, safeDeliver } from "@/lib/net/ssrf-guard";
+import { registerLoop, superviseLoop } from "@/lib/observability/heartbeats";
 import { log } from "@/lib/observability/log";
 import { issuerUrl, mintWorkloadToken, oidcIssuerConfigured } from "@/lib/oidc/issuer";
 import { isMember } from "@/lib/platform/provision";
@@ -224,6 +225,15 @@ export interface CoreContext {
    * worker's wake-up: a hint to look, never the event itself. Answers the removal.
    */
   onActivityAppended: (listener: (organizationId: string) => void) => () => void;
+  /**
+   * The console's supervised-loop registry (lib/observability/heartbeats.ts), so a module's
+   * background worker (the audit-stream delivery worker) reports its last run, success and error to
+   * /api/health like every other in-process loop, instead of running unsupervised.
+   */
+  loops: {
+    register: typeof registerLoop;
+    supervise: typeof superviseLoop;
+  };
   /**
    * What the ee/ plan ladder (ee/src/entitlements/) decides from. Core states the facts and the
    * baseline; which capability switches a plan turns on is decided in ee/, never here.
@@ -491,6 +501,10 @@ function loadEnterprise(): void {
       },
       emailOrgOwners,
       onActivityAppended,
+      loops: {
+        register: (id, opts) => registerLoop(id, opts),
+        supervise: <T>(id: string, fn: () => Promise<T>) => superviseLoop(id, fn),
+      },
       plans: {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
