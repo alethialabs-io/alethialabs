@@ -48,6 +48,11 @@ vi.mock("@/app/server/actions/canvas-writes", () => ({
 	discardStagedDesignAction: vi.fn(),
 	saveDesignAction: (...a: unknown[]) => saveDesign(...a),
 }));
+// The proposal overlay's decisions (GIT-A3) are not this file's subject either.
+vi.mock("@/app/server/actions/proposals", () => ({
+	decideProposalChangeAction: vi.fn(),
+	setProposalAsideAction: vi.fn(),
+}));
 vi.mock("@/lib/rpc/client", async () => {
 	const { fakeOrpc } = await import("@/tests/helpers/fake-orpc");
 	return { orpc: fakeOrpc({}).orpc };
