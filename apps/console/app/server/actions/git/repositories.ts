@@ -14,6 +14,71 @@ import {
 	Repository,
 } from "./types";
 import { log } from "@/lib/observability/log";
+import { currentActor } from "@/lib/authz/guard";
+import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import {
+	deriveGitHubAppState,
+	readActiveInstallationRepos,
+	readLiveInstallations,
+} from "@/lib/git/github-app/connector-state";
+import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
+import type { GitHubPickerState } from "./types";
+
+/**
+ * GitHub's repositories as the org's Alethia GitHub App sees them (GIT-G3, D7), or null when this
+ * console has no App and the org no installation — the caller then lists through the person's OAuth
+ * link as before. Not exported: in a "use server" file every export is a callable action.
+ */
+async function githubRepositoriesFromApp(): Promise<FetchRepositoriesResult | null> {
+	const actor = await currentActor();
+	const [installations, pendingRequest, appConfigured] = await Promise.all([
+		readLiveInstallations(actor),
+		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
+		loadAppCredentials().then(
+			(app) => app !== null,
+			() => false,
+		),
+	]);
+	const state = deriveGitHubAppState({
+		appConfigured,
+		installations,
+		pendingRequest,
+		viewerUserId: actor.userId,
+		oauthRepoFallback: false,
+	});
+	if (state.kind === "not_configured") return null;
+	const picker = (kind: GitHubPickerState["kind"], accountLogin: string | null = null, manageUrl: string | null = null) => ({
+		kind,
+		accountLogin,
+		manageUrl,
+	});
+	if (state.kind === "not_installed") return { repositories: [], githubApp: picker("not_installed") };
+	if (state.kind === "pending_owner") {
+		return { repositories: [], githubApp: picker("pending_owner", state.request.accountLogin) };
+	}
+	const active = state.installations.find((i) => i.status === "active");
+	if (!active) {
+		const suspended = state.installations[0];
+		return {
+			repositories: [],
+			githubApp: picker("suspended", suspended?.accountLogin ?? null, suspended?.manageUrl ?? null),
+		};
+	}
+	const rows = await readActiveInstallationRepos(actor);
+	const repositories: Repository[] = rows.map((r) => ({
+		id: r.provider_repo_id,
+		name: r.full_name.slice(r.full_name.indexOf("/") + 1),
+		full_name: r.full_name,
+		url: `https://github.com/${r.full_name}`,
+		private: r.private,
+		default_branch: r.default_branch,
+		provider: "github",
+	}));
+	return {
+		repositories,
+		githubApp: picker(repositories.length > 0 ? "installed" : "no_access", active.accountLogin, active.manageUrl),
+	};
+}
 
 export async function fetchAllRepositories(): Promise<{
 	repositories: Repository[];
@@ -31,6 +96,13 @@ export async function fetchAllRepositories(): Promise<{
 		await Promise.all(
 			providers.map(async (provider) => {
 				try {
+					if (provider === "github") {
+						const fromApp = await githubRepositoriesFromApp();
+						if (fromApp) {
+							allRepos.push(...fromApp.repositories);
+							return;
+						}
+					}
 					const token = await getValidProviderToken(provider);
 					if (!token) return;
 
@@ -266,6 +338,12 @@ export async function fetchRepositoriesByProvider(
 	provider: "github" | "gitlab" | "bitbucket",
 ): Promise<FetchRepositoriesResult> {
 	try {
+		// GitHub repositories come from the org's App installation (D7); the person's OAuth link is
+		// read only on an instance with no App, where nothing else can list them.
+		if (provider === "github") {
+			const fromApp = await githubRepositoriesFromApp();
+			if (fromApp) return fromApp;
+		}
 		const token = await getValidProviderToken(provider);
 		if (!token) {
 			return {
