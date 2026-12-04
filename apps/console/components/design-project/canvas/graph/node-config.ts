@@ -30,6 +30,10 @@ export function configName(data: CanvasNodeData): string | undefined {
 			return data.config.name;
 		case "addon":
 			return data.config.name || data.config.id;
+		case "proposal": {
+			const name = data.config.change.payload.name;
+			return typeof name === "string" ? name : undefined;
+		}
 		default:
 			return undefined;
 	}
