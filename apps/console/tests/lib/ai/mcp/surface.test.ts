@@ -809,6 +809,8 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 					digest_prefix: "abcd1234",
 					expires_at: "2026-12-04T13:00:00.000Z",
 					approve_path: "/acme/approvals?approval=apr_1",
+					// The store answers the RECORDED summary (EDN-P1): a repeated key's first request.
+					summary: request.summary,
 				};
 			},
 		};
@@ -841,7 +843,7 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 		]);
 	});
 
-	it("refuses a change request while no store can record one, and never makes the change", async () => {
+	it("refuses a change request while no write path is registered for the setting, and never makes the change", async () => {
 		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, defaultAccessDeps, () => ({
 			summary: "Turn SSO enforcement on.",
 			change: { enforced: true },
