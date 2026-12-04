@@ -501,10 +501,7 @@ function loadEnterprise(): void {
       },
       emailOrgOwners,
       onActivityAppended,
-      loops: {
-        register: (id, opts) => registerLoop(id, opts),
-        supervise: <T>(id: string, fn: () => Promise<T>) => superviseLoop(id, fn),
-      },
+      loops: { register: registerLoop, supervise: superviseLoop },
       plans: {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
