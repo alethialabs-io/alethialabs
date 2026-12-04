@@ -583,6 +583,20 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
 	},
+	// EDN-E8: audit-log streaming. The bootstrap names no org and no row — the entitlement, U's manage
+	// decision and the instance's delivery settings, identical at both addresses for a viewer on the
+	// same plan; the destination list asks `member:manage_members`, which U does not hold.
+	"auditStream.bootstrap": {
+		kind: "not-org-scoped",
+		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
+		input: undefined,
+	},
+	"auditStream.destinations": {
+		kind: "gated",
+		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+		input: undefined,
+		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+	},
 	// The caller's own connected agents in the addressed org: U holds one grant in each.
 	"agents.connected": {
 		kind: "org-scoped",
