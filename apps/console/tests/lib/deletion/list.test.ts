@@ -15,6 +15,7 @@ import type { ProjectStatus } from "@/lib/db/schema/enums";
 interface EnvRow {
 	projectId: string;
 	projectName: string;
+	projectSlug: string | null;
 	environmentId: string;
 	environmentName: string;
 	status: ProjectStatus;
@@ -69,6 +70,7 @@ function env(over: Partial<EnvRow> & Pick<EnvRow, "environmentName" | "status">)
 	return {
 		projectId: "p1",
 		projectName: "shop",
+		projectSlug: "shop",
 		environmentId: `e-${over.environmentName}`,
 		placementMode: "dedicated",
 		projectCloudIdentityId: "ci-1",

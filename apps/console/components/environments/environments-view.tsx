@@ -57,6 +57,7 @@ import type { SwitcherEnv } from "@/app/server/actions/resolve";
 import { runInFlight } from "@/components/clusters/cluster-posture";
 import { MissingClusterActions } from "@/components/clusters/missing-cluster-actions";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { useDeleteBlockers } from "@/components/deletion/delete-blockers";
 import { DataTable } from "@/components/data-table";
 import { ByoAdmissionSheet } from "@/components/environments/byo-admission-sheet";
 import { NewEnvironmentDialog } from "@/components/environments/new-environment-dialog";
@@ -343,6 +344,12 @@ function EnvironmentsBody({
 		return state.clusterMissing !== null && env !== undefined && !runInFlight(env.status);
 	});
 	const deletingFailed = pendingDelete !== null && mayHoldResources(pendingDelete.status);
+	// What blocks deleting the environment being confirmed (#6927): read while its dialog is open.
+	const deleteBlockers = useDeleteBlockers(
+		{ kind: "environment", projectId, environmentId: pendingDelete?.id ?? projectId },
+		pendingDelete !== null,
+		"environment",
+	);
 
 	return (
 		<div className="space-y-8">
@@ -575,6 +582,8 @@ function EnvironmentsBody({
 					subject: pendingDelete?.name ?? "",
 					consequences: ["The environment record", "Its staged configuration"],
 				}}
+				gate={deleteBlockers.gate}
+				blocked={deleteBlockers.blocked}
 				mutation={remove}
 				variables={pendingDelete}
 			/>

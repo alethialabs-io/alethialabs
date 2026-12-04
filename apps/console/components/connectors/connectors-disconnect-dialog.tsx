@@ -19,6 +19,7 @@ import {
 	type ConfirmSeverity,
 	type ConfirmableMutation,
 } from "@/components/confirm/confirm-action";
+import { useDeleteBlockers } from "@/components/deletion/delete-blockers";
 import { CLOUD_ACCOUNT, PROJECT } from "@/lib/copy/vocabulary";
 import { orpc } from "@/lib/rpc/client";
 
@@ -139,6 +140,14 @@ export function ConnectorsDisconnectDialog({ target, onClose, mutation }: Connec
 		? (shown?.identityId ?? shown?.integration.connection_details?.cloud_identity_id ?? null)
 		: null;
 	const projects = useQuery(orpc.workspace.projects.queryOptions({ enabled: identityId !== null }));
+	// What still lives in this cloud account (#6927): a disconnect removes the access every destroy
+	// needs, so it is refused while an environment or a deployed runner here holds resources. Only a
+	// cloud account has such a list; a Git or pluggable connector disconnects with none.
+	const blockers = useDeleteBlockers(
+		{ kind: "cloud_account", cloudIdentityId: identityId ?? "00000000-0000-0000-0000-000000000000" },
+		target !== null && identityId !== null,
+		"cloud account",
+	);
 
 	if (!shown) return null;
 
@@ -169,6 +178,8 @@ export function ConnectorsDisconnectDialog({ target, onClose, mutation }: Connec
 			confirmLabel="Disconnect"
 			pendingLabel="Disconnecting…"
 			severity={copy.severity}
+			gate={identityId !== null ? blockers.gate : undefined}
+			blocked={identityId !== null && blockers.blocked}
 			mutation={mutation}
 			variables={target}
 		/>

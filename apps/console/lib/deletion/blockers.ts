@@ -130,6 +130,8 @@ export interface EnvironmentBlocker {
 	ref: string;
 	projectId: string;
 	projectName: string;
+	/** The project's URL slug, so a surface can link to where the blocker is resolved; null if it has none. */
+	projectSlug: string | null;
 	environmentId: string;
 	environmentName: string;
 	status: ProjectStatus;

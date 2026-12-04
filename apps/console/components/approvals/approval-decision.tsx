@@ -340,7 +340,12 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 	const via = requesterName(approval);
 	const at = (iso: string | null) => (iso ? formatDate(iso, "time") : "an earlier time");
 	const approver = approval.approver_user_id !== null && approval.approver_user_id === viewerId ? "You" : (approval.approver_name ?? "A teammate");
-	const action = approval.operation === "destroy" ? `destroy ${approval.environment_name}` : "deploy this plan";
+	const action =
+		approval.operation === "destroy"
+			? `destroy ${approval.environment_name}`
+			: approval.operation === "release"
+				? `release ${approval.environment_name}`
+				: "deploy this plan";
 	const until = formatDate(approval.expires_at, "time");
 
 	let body: React.ReactNode;
@@ -352,8 +357,11 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 			sub = `If it doesn't start by ${until}, the approval expires.`;
 			break;
 		case "consumed":
-			body = `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. The ${approval.operation} has started.`;
-			sub = "Each approval runs one job once.";
+			body =
+				approval.operation === "release"
+					? `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. ${approval.environment_name} is released: Alethia no longer manages it.`
+					: `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. The ${approval.operation} has started.`;
+			sub = approval.operation === "release" ? "Each approval releases once." : "Each approval runs one job once.";
 			extra = approval.consumed_job_id ? (
 				<Button
 					variant="outline"
