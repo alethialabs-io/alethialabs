@@ -18,18 +18,18 @@ vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), getServiceDb: vi.fn() }));
 const calls = vi.hoisted(() => ({
 	authorizeCli: vi.fn(),
 	cliMayActOnProject: vi.fn(),
-	resolveCliProject: vi.fn(),
+	resolveCliProjectAuthorized: vi.fn(),
 	resolveCliEnvironment: vi.fn(),
 	requestRelease: vi.fn(),
 	downloadHandoverFor: vi.fn(),
 	approvePathForOrg: vi.fn(),
 }));
 vi.mock("@/lib/authz/guard", () => ({ authorizeCli: calls.authorizeCli }));
-vi.mock("@/lib/cli/project-access", () => ({ cliMayActOnProject: calls.cliMayActOnProject }));
-vi.mock("@/lib/cli/resolve-project", () => ({
-	resolveCliProject: calls.resolveCliProject,
-	resolveCliEnvironment: calls.resolveCliEnvironment,
+vi.mock("@/lib/cli/project-access", () => ({
+	cliMayActOnProject: calls.cliMayActOnProject,
+	resolveCliProjectAuthorized: calls.resolveCliProjectAuthorized,
 }));
+vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliEnvironment: calls.resolveCliEnvironment }));
 vi.mock("@/lib/deletion/release-request", () => ({
 	requestRelease: calls.requestRelease,
 	downloadHandoverFor: calls.downloadHandoverFor,
@@ -78,7 +78,7 @@ function releasedAs(): Record<string, unknown> {
 beforeEach(() => {
 	for (const fn of Object.values(calls)) fn.mockReset();
 	calls.authorizeCli.mockResolvedValue({ actor: ACTOR, credential: "session", orgScope: ["org-a"] });
-	calls.resolveCliProject.mockResolvedValue({ id: PROJECT });
+	calls.resolveCliProjectAuthorized.mockResolvedValue({ id: PROJECT });
 	calls.cliMayActOnProject.mockResolvedValue(true);
 	calls.resolveCliEnvironment.mockResolvedValue({ id: ENV, name: "prod", stage: "production" });
 	calls.approvePathForOrg.mockImplementation(async (_org: string, id: string) => `/acme/~/approvals?selected=${id}`);
@@ -150,10 +150,10 @@ describe("POST — refusals", () => {
 		expect(calls.requestRelease).not.toHaveBeenCalled();
 	});
 
-	it("a project or environment this org does not have is 404", async () => {
-		calls.resolveCliProject.mockResolvedValue(null);
+	it("a project this caller cannot see, or an environment it does not have, is 404", async () => {
+		calls.resolveCliProjectAuthorized.mockResolvedValue(null);
 		expect((await POST(post(BODY), params)).status).toBe(404);
-		calls.resolveCliProject.mockResolvedValue({ id: PROJECT });
+		calls.resolveCliProjectAuthorized.mockResolvedValue({ id: PROJECT });
 		calls.resolveCliEnvironment.mockResolvedValue(null);
 		expect((await POST(post(BODY), params)).status).toBe(404);
 		expect(calls.requestRelease).not.toHaveBeenCalled();

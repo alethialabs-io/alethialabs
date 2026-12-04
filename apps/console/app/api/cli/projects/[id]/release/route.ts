@@ -16,8 +16,8 @@ import { readCliAgentMark } from "@/lib/agents/cli-agent";
 import { approvalErrorResponse, approvePathForOrg, cliApprovalActor } from "@/lib/approvals/http";
 import { authorizeCli } from "@/lib/authz/guard";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
-import { cliMayActOnProject } from "@/lib/cli/project-access";
-import { resolveCliEnvironment, resolveCliProject } from "@/lib/cli/resolve-project";
+import { cliMayActOnProject, resolveCliProjectAuthorized } from "@/lib/cli/project-access";
+import { resolveCliEnvironment } from "@/lib/cli/resolve-project";
 import { cliJson } from "@/lib/cli/respond";
 import { ReleaseRefusedError, releaseRef } from "@/lib/deletion/release";
 import { downloadHandoverFor, requestRelease } from "@/lib/deletion/release-request";
@@ -32,18 +32,16 @@ const RELEASE_REF_HEADER = "X-Alethia-Release-Ref";
 const BUNDLE_RESOURCES_HEADER = "X-Alethia-Bundle-Resources";
 
 /**
- * The environment `envRef` of project `idOrName` for `actor`, once `project:release` is allowed there,
- * or the response that refuses it: 404 for a project or environment this org does not have, 403 for
- * a caller without `project:release` (the refusal is recorded).
+ * The environment `envRef` of the already-resolved project `projectId` for `actor`, once
+ * `project:release` is allowed there, or the response that refuses it: 403 for a caller without
+ * `project:release` (the refusal is recorded), 404 for an environment the project does not have.
  */
 async function target(
 	actor: Actor,
-	idOrName: string,
+	projectId: string,
 	envRef: string,
 ): Promise<{ projectId: string; environmentId: string } | { error: NextResponse }> {
-	const project = await resolveCliProject(actor.orgId, idOrName);
-	if (!project) return { error: NextResponse.json({ error: "Project not found" }, { status: 404 }) };
-	if (!(await cliMayActOnProject(actor, project.id, "release"))) {
+	if (!(await cliMayActOnProject(actor, projectId, "release"))) {
 		return {
 			error: NextResponse.json(
 				{
@@ -54,9 +52,9 @@ async function target(
 			),
 		};
 	}
-	const env = await resolveCliEnvironment(project.id, envRef);
+	const env = await resolveCliEnvironment(projectId, envRef);
 	if (!env) return { error: NextResponse.json({ error: `Environment "${envRef}" not found` }, { status: 404 }) };
-	return { projectId: project.id, environmentId: env.id };
+	return { projectId, environmentId: env.id };
 }
 
 /** The response for a refusal the release path throws, or null for anything else. */
@@ -83,7 +81,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 		return NextResponse.json({ error: "Name the environment to hand over with ?env=." }, { status: 400 });
 	}
 	try {
-		const resolved = await target(actor, id, envRef);
+		// The project in the caller's org that the caller may view, then `project:release` on it.
+		const project = await resolveCliProjectAuthorized(actor, id, "view");
+		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+		const resolved = await target(actor, project.id, envRef);
 		if ("error" in resolved) return resolved.error;
 		const { subject, handover } = await downloadHandoverFor(actor, resolved.projectId, resolved.environmentId);
 		// A plain Response: the body is the archive's bytes, not JSON, so no wire contract applies.
@@ -128,7 +129,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 	}
 	const body = parsed.data;
 	try {
-		const resolved = await target(actor, id, body.env);
+		const project = await resolveCliProjectAuthorized(actor, id, "view");
+		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+		const resolved = await target(actor, project.id, body.env);
 		if ("error" in resolved) return resolved.error;
 		const outcome = await requestRelease(actor, {
 			projectId: resolved.projectId,
