@@ -5,6 +5,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import * as jose from "jose";
 import { env } from "next-runtime-env";
 import {
+	approvingSessionClaims,
 	CLI_DEVICE_RATE_LIMIT,
 	DEVICE_ACCESS_DENIED,
 	deviceCodeFail,
@@ -83,6 +84,7 @@ export async function POST(req: Request) {
 			verification_code: cliLogins.verification_code,
 			expires_at: cliLogins.expires_at,
 			created_at: cliLogins.created_at,
+			approving_session_id: cliLogins.approving_session_id,
 		});
 
 	if (!claimed?.profile_id) {
@@ -123,10 +125,15 @@ export async function POST(req: Request) {
 	const secret = new TextEncoder().encode(jwtSecret);
 	const alg = "HS256";
 
+	// The row is deleted by the claim above, so the session that approved the login travels on in
+	// both tokens; the sign-in policy reads it on every use (lib/auth/cli-device-code.ts).
+	const approval = approvingSessionClaims(claimed.approving_session_id);
+
 	const accessToken = await new jose.SignJWT({
 		sub: claimed.profile_id,
 		email: profile?.email,
 		type: "access",
+		...approval,
 	})
 		.setProtectedHeader({ alg })
 		.setIssuedAt()
@@ -139,6 +146,7 @@ export async function POST(req: Request) {
 		sub: claimed.profile_id,
 		email: profile?.email,
 		type: "refresh",
+		...approval,
 	})
 		.setProtectedHeader({ alg })
 		.setIssuedAt()
