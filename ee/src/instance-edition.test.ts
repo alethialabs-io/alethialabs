@@ -84,11 +84,11 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: two built modules, five planned. */
+/** The registry as the build names it today: three built modules, four planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
   { id: "enforced-sso", built: false },
-  { id: "group-mapping", built: false },
+  { id: "group-mapping", built: true },
   { id: "scim", built: false },
   { id: "audit-stream", built: false },
   { id: "session-policy", built: false },
@@ -371,13 +371,13 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the five identity modules (EDN-S4) as not built, each exported from its own directory", () => {
+  it("holds the identity modules (EDN-S4) each exported from its own directory, group mapping (EDN-E6) built", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
     expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
       { id: "enforced-sso", built: false },
-      { id: "group-mapping", built: false },
+      { id: "group-mapping", built: true },
       { id: "scim", built: false },
       { id: "audit-stream", built: false },
       { id: "session-policy", built: false },
@@ -385,13 +385,14 @@ describe("editionReport — what the build reports", () => {
   });
 });
 
-// EDN-S4: with no identity module built, the registry composes nothing a request could meet — no
-// sign-in gate, no identity group port, no just-in-time predicate — and its worker start is a no-op.
-describe("the identity registry while no identity module is built", () => {
-  it("registers no sign-in policy gate and no identity group port", () => {
+// EDN-S4: with only group mapping (EDN-E6) built among the identity modules, the registry composes
+// the identity group port and nothing else a request could meet — no sign-in gate, no just-in-time
+// predicate.
+describe("the identity registry while only group mapping is built", () => {
+  it("registers no sign-in policy gate, and the identity group port group mapping provides", () => {
     const mod = register(stubCore());
     expect(mod.signInPolicyGate).toBeUndefined();
-    expect(mod.identityGroups).toBeUndefined();
+    expect(mod.identityGroups).toBeDefined();
   });
 
   it("composes no gate and no just-in-time predicate from the registry", () => {
@@ -401,7 +402,7 @@ describe("the identity registry while no identity module is built", () => {
     expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
   });
 
-  it("starts no worker, and its stop resolves", async () => {
+  it("starts the group-mapping sweep, and its stop resolves", async () => {
     const mod = register(stubCore());
     const stop = mod.startWorkers?.();
     expect(stop).toBeDefined();
