@@ -182,8 +182,12 @@ describe("the OpenAPI document is honest about authentication", () => {
 	});
 
 	it("says an operation that needs only a credential asks no permission and needs no scope", () => {
-		const repositories = operations().filter((each) => each.path.startsWith("/api/cli/repositories/"));
-		expect(repositories.length).toBe(3);
+		// GitHub's listing reads the org's App installation (GIT-G3), so it asks `view` on connectors;
+		// GitLab and Bitbucket read only the caller's own provider token.
+		const repositories = operations().filter(
+			(each) => each.path.startsWith("/api/cli/repositories/") && each.path !== "/api/cli/repositories/github",
+		);
+		expect(repositories.length).toBe(2);
 		for (const { operation } of repositories) {
 			expect(operation["x-alethia-permission"]).toBe("none");
 			expect(operation["x-alethia-scopes"]).toEqual([]);

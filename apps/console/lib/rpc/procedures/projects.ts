@@ -18,6 +18,7 @@ import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { isCloudOffered } from "@/lib/cloud-providers/availability";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { isGitProvider } from "@/lib/connectors/git-providers";
+import { orgHasLiveInstallation } from "@/lib/git/github-app/connector-state";
 import { withActorScope } from "@/lib/db";
 import { type GitProvider, jobs, projects } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -115,15 +116,22 @@ export async function readScanProposal(jobId: string): Promise<ScanProposalResul
 // ── The import panel ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * The git providers linked to the signed-in person's login (Better Auth's account rows). No session
- * is no accounts; any OTHER failure throws, so the panel renders an error rather than the Link panel
- * — "nothing is linked" is a claim, and an outage is not evidence for it.
+ * The git providers the repository picker offers: those linked to the signed-in person's login
+ * (Better Auth's account rows), plus GitHub whenever the org has a live Alethia GitHub App
+ * installation — the org's connection lists its repositories whether or not this person linked their
+ * own account (GIT-G3). No session is no accounts; any OTHER failure throws, so the panel renders an
+ * error rather than the Link panel — "nothing is linked" is a claim, and an outage is not evidence
+ * for it.
  */
 export async function readLinkedGitProviders(): Promise<GitProvider[]> {
 	if (!(await getOwner())) return [];
-	const accounts = await auth.api.listUserAccounts({ headers: await headers() });
+	const [accounts, installed] = await Promise.all([
+		auth.api.listUserAccounts({ headers: await headers() }),
+		currentActor().then(orgHasLiveInstallation),
+	]);
 	const linked = new Set<GitProvider>();
 	for (const a of accounts) if (isGitProvider(a.providerId)) linked.add(a.providerId);
+	if (installed) linked.add("github");
 	return [...linked];
 }
 
