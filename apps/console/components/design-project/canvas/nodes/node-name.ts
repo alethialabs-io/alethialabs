@@ -67,6 +67,12 @@ export function cardIdentity(data: CanvasNodeData): CardIdentity {
 		};
 	}
 	if (data.kind === "chart") return { eyebrow: "Helm chart", title: data.config.id };
+	if (data.kind === "proposal") {
+		// A proposed change reads through the kind it is for: "Database orders".
+		const mapped = data.config.mappedKind ? NODE_REGISTRY[data.config.mappedKind] : null;
+		const eyebrow = mapped?.eyebrow ?? def.eyebrow;
+		return { eyebrow, title: configName(data) || mapped?.label || def.label };
+	}
 	return { eyebrow: def.eyebrow, title: configName(data) || def.label };
 }
 
