@@ -1,0 +1,22 @@
+{
+	"settings": {
+		"entitled": false,
+		"can_manage": false,
+		"group_source": "none",
+		"group_claim": "string",
+		"providers": [
+			{
+				"id": "string",
+				"provider_id": "string",
+				"type": "oidc"
+			}
+		]
+	},
+	"saml_providers_updated": 0,
+	"reconciled": {
+		"members": 0,
+		"teams_added": 0,
+		"teams_removed": 0,
+		"roles_set": 0
+	}
+}

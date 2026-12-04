@@ -1,0 +1,13 @@
+{
+	"claim_groups": [
+		{
+			"id": "string",
+			"sso_provider_id": "string",
+			"provider_id": "string",
+			"claim_value": "string",
+			"label": "string",
+			"observed_members": 0,
+			"created_at": "string"
+		}
+	]
+}
