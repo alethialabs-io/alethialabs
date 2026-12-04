@@ -171,12 +171,25 @@ export function ConfirmAction<V = never>({
 				onOpenChange(next);
 			}}
 		>
-			<AlertDialogContent>
+			<AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
-				{gate ? <div aria-live="polite">{gate}</div> : null}
+				{/* The gate scrolls on its own, so a long blocker list (an org with dozens of live
+				    environments) never pushes Cancel and the confirmation below the viewport. It is a
+				    focusable, named region so a keyboard can scroll it too. */}
+				{gate ? (
+					<div
+						aria-live="polite"
+						role="region"
+						aria-label="What must be resolved first"
+						tabIndex={0}
+						className="max-h-[40dvh] overflow-y-auto"
+					>
+						{gate}
+					</div>
+				) : null}
 				{severity.level === "destroy" ? (
 					<TypedConfirmation
 						subject={severity.subject}
