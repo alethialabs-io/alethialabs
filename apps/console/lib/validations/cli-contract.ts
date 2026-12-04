@@ -31,6 +31,7 @@ import { groupMappingCliContract, groupMappingCliFixtures } from "@/lib/validati
 import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
 import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
 import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
+import { proposalsCliContract } from "@/lib/validations/cli-proposals";
 
 // The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
 // per parity unit, so no two units edit this file. Re-exported here because a route imports its
@@ -40,6 +41,8 @@ export * from "@/lib/validations/cli-group-mapping";
 export * from "@/lib/validations/cli-scim";
 export * from "@/lib/validations/cli-sign-in-policy";
 export * from "@/lib/validations/cli-sso-policy";
+// Repository proposals (#8730) keep theirs beside them the same way.
+export * from "@/lib/validations/cli-proposals";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -1543,6 +1546,8 @@ export const cliContract = {
 	...scimCliContract,
 	...auditStreamCliContract,
 	...signInPolicyCliContract,
+	// Repository proposals (#8730).
+	...proposalsCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;

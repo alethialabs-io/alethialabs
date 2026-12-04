@@ -1,13 +1,13 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 20 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 23 tools that read, change designs, scan and decide proposals, plan, apply, destroy and follow jobs, their arguments, and what each returns.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
     (lib/ai/mcp/handlers.ts). The access group's rule: lib/ai/mcp/identity/contract.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 20 tools below. Twelve change nothing, and a
-client connected with `?readonly` sees only those: the eleven reads and `send_feedback`.
+The MCP server at `<console origin>/api/mcp` offers the 23 tools below. Thirteen change nothing, and a
+client connected with `?readonly` sees only those: the twelve reads and `send_feedback`.
 
 Every tool:
 
@@ -34,6 +34,7 @@ Every tool:
 | `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or the approval stands, whether it is done, and when to ask again. |
 | `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in a field named `untrusted_output`, and the next cursor. |
 | `validate_design` | `design` | Whether the design is valid, and each problem with its path and, where known, a fix. Nothing is saved. |
+| `read_proposal` | `project_id` or `proposal_id` | What a repository scan proposes: `state`, the `revision` to decide at, and each change with its `key`, evidence counts, monthly cost and decision. Never scans again. |
 
 Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
 
@@ -47,6 +48,24 @@ These tools change records in Alethia, never your cloud. A problem you can fix c
 | `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid` or `conflict`) and the new `revision`. |
 | `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
+
+## Proposals
+
+A repository scan proposes components for a project. These tools decide what it proposes. They
+change the proposal and the project's staged changes, never your cloud. Both are checked at the
+`revision` that `read_proposal` returned: if the proposal changed since, the tool answers `refused`
+with `reason` `stale_revision`. Read it again and retry.
+
+| Tool | Scope | Arguments | Returns |
+| --- | --- | --- | --- |
+| `decide_proposal_change` | `design` | `proposal_id`, `revision`, `decisions` (each a `key`, a `decision` of `accepted`, `edited` or `rejected`, and for `edited` a `payload`), `environment_id` (optional) | `status` (`decided` or `refused`), the new `revision`, and the keys it `staged` and `unstaged`. All the decisions are recorded, or none. |
+| `place_proposal` | `design` | `proposal_id`, `revision`, `identity_id`, `region` | `status` (`placed` or `refused`) and the changes priced for that cloud account. Decisions are kept. Never scans again. |
+
+An accepted change is staged, not applied. In a git-managed project, call
+`open_change_pull_request` next. In any other project, a plan and `request_apply` apply it, with
+your approval. Each decision records the agent and the person it acts for. A refusal has a
+`reason` (the same codes as [`alethia proposal`](/reference/cli/proposal)) and a `message` with
+the next step.
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), applied in order, all or
 none. Read the design with `get_resource` and pass its `revision` as `base_revision`. If the design

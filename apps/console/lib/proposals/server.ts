@@ -49,6 +49,7 @@ import {
 	priceProposalSchema,
 	type ProposalChangeResult,
 	type ProposalChangeset,
+	type ProposalDecider,
 	type ProposalEvidence,
 	type ProposalPlacement,
 	type ProposalView,
@@ -68,8 +69,12 @@ import {
 	loadScanJobs,
 	lockProposalKey,
 	type ScanJobRow,
+	stageProposedChange,
+	stagingEnvironment,
+	unstageComponent,
 	updateProposal,
 } from "./repository";
+import { type ProposalStagedResult, type ProposalStaging, stagedComponentOf, stagingPlan } from "./stage";
 
 /** The sentence a proposal carries when one of its scans ended without a digest. */
 const SCAN_FAILED =
@@ -524,14 +529,29 @@ export async function priceProposal(raw: PriceProposalInput): Promise<ProposalPr
 type Decision = DecideProposalChangesInput["decisions"][number];
 
 /**
- * The changes with `decisions` applied, or the refusal for the first decision that cannot be: a key
- * the changeset does not have, or an edit that is not a valid configuration for its component (or
- * renames it). Pure, so a batch is all-or-nothing by construction: nothing is written unless every
- * decision applied.
+ * Who is deciding, as a change records it: the person, the credential they act through, and the
+ * agent's OAuth client when an agent acts for them — so an agent's decision names both.
+ */
+function deciderOf(actor: Actor, at: Date): ProposalDecider {
+	return {
+		user_id: actor.userId,
+		credential: actor.credential,
+		client_id: actor.credential === "agent_oauth" ? (actor.credentialRef ?? null) : null,
+		on_behalf_of_agent: actor.onBehalfOfAgent === true,
+		decided_at: at.toISOString(),
+	};
+}
+
+/**
+ * The changes with `decisions` applied, each recording `decider`, or the refusal for the first
+ * decision that cannot be: a key the changeset does not have, or an edit that is not a valid
+ * configuration for its component (or renames it). Pure, so a batch is all-or-nothing by
+ * construction: nothing is written unless every decision applied.
  */
 function applyDecisions(
 	changes: readonly ProposalChange[],
 	decisions: readonly Decision[],
+	decider: ProposalDecider,
 ): { ok: true; changes: ProposalChange[] } | { ok: false; reason: "unknown_change" | "invalid_payload"; key: string } {
 	const byKey = new Map(decisions.map((d) => [d.key, d]));
 	for (const d of decisions) {
@@ -546,35 +566,101 @@ function applyDecisions(
 		changes: changes.map((c) => {
 			const d = byKey.get(c.key);
 			if (!d) return c;
-			return { ...c, decision: d.decision, ...(d.decision === "edited" ? { payload: d.payload } : {}) };
+			return {
+				...c,
+				decision: d.decision,
+				decided_by: decider,
+				...(d.decision === "edited" ? { payload: d.payload } : {}),
+			};
 		}),
 	};
 }
 
+/** Where a staged call stages: an environment of the proposal's project, or its default (null). */
+interface StageRequest {
+	environmentId: string | null;
+}
+
 /**
- * Records decisions on one proposal at one revision (contract `DecideProposalChanges`): every one, at
- * the next revision, or none. The single-change call below is this with one decision, so the board,
- * a batch on the board ("Accept all", Discard) and a later CLI or agent all decide through the same
- * checks, under the same lock, onto the same row. Nothing is staged here: the canvas applies accepted
- * changes to its draft (decision R-1).
+ * The one decision path every surface shares. Records `raw`'s decisions on one proposal at one
+ * revision — every one, at the next revision, or none — and, with `stage`, writes the accepted and
+ * edited changes into the project's staged changes in the same transaction (lib/proposals/stage.ts).
  */
-export async function decideProposalChanges(raw: DecideProposalChangesInput): Promise<ProposalChangeResult> {
+async function decideOnRow(raw: DecideProposalChangesInput, stage: StageRequest | null): Promise<ProposalStagedResult> {
 	const input = decideProposalChangesSchema.parse(raw);
 	const actor = await currentActor();
-	return withActorScope(actor, async (tx) => {
+	return withActorScope(actor, async (tx): Promise<ProposalStagedResult> => {
 		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
 		const loaded = await checkWritable(await findProposal(tx, input.proposal_id), actor.userId, input.revision);
 		if (!loaded.ok) return loaded;
-		const applied = applyDecisions(loaded.changeset.changes, input.decisions);
+		const applied = applyDecisions(loaded.changeset.changes, input.decisions, deciderOf(actor, new Date()));
 		if (!applied.ok) return applied;
+		const projectId = loaded.row.project_id;
+		const staging: ProposalStaging = { project_id: projectId, environment_id: null, staged: [], unstaged: [] };
+		if (stage !== null && projectId !== null) {
+			const plan = stagingPlan(
+				loaded.changeset.changes,
+				applied.changes,
+				input.decisions.map((d) => d.key),
+			);
+			// An unplaced changeset is shaped with a stand-in cloud account; staging it would put that
+			// stand-in into the project's design. A change taken back can still be unstaged.
+			if (plan.put.length > 0 && loaded.changeset.placement === null) return { ok: false, reason: "not_placed" };
+			const environmentId = await stagingEnvironment(tx, projectId, stage.environmentId);
+			if (environmentId === null) return { ok: false, reason: "unknown_environment" };
+			for (const change of plan.put) {
+				await stageProposedChange(tx, {
+					projectId,
+					environmentId,
+					component: stagedComponentOf(change),
+					userId: actor.userId,
+					change,
+				});
+			}
+			for (const change of plan.drop) {
+				await unstageComponent(tx, { projectId, environmentId, component: stagedComponentOf(change) });
+			}
+			staging.environment_id = environmentId;
+			staging.staged = plan.put.map((c) => c.key);
+			staging.unstaged = plan.drop.map((c) => c.key);
+		}
 		const changeset: ProposalChangeset = {
 			...loaded.changeset,
 			revision: loaded.row.revision + 1,
 			changes: applied.changes,
 		};
 		await updateProposal(tx, loaded.row.id, { changeset, revision: changeset.revision });
-		return { ok: true, changeset };
+		return { ok: true, changeset, staging };
 	});
+}
+
+/**
+ * Records decisions on one proposal at one revision (contract `DecideProposalChanges`): every one, at
+ * the next revision, or none. The single-change call below is this with one decision, so the board,
+ * a batch on the board ("Accept all", Discard), the CLI and an agent all decide through the same
+ * checks, under the same lock, onto the same row ({@link decideOnRow}). Nothing is staged here: the
+ * canvas applies accepted changes to its draft (decision R-1).
+ */
+export async function decideProposalChanges(raw: DecideProposalChangesInput): Promise<ProposalChangeResult> {
+	const result = await decideOnRow(raw, null);
+	if (result.ok) return { ok: true, changeset: result.changeset };
+	// Without staging no staging refusal can arise; the narrowing says so to the compiler.
+	if (result.reason === "unknown_environment" || result.reason === "not_placed") return { ok: false, reason: "not_found" };
+	return result.key === undefined ? { ok: false, reason: result.reason } : { ok: false, reason: result.reason, key: result.key };
+}
+
+/**
+ * {@link decideProposalChanges} for a surface with no draft — the CLI and an agent (#8730, founder
+ * ruling 2026-12-04): the same decision, and in the same transaction every accepted or edited change
+ * is staged in the project's `environmentId` (its default when null), and every change taken back is
+ * unstaged. Nothing is applied. A proposal no project holds yet records the decisions and stages
+ * nothing.
+ */
+export async function decideAndStageProposalChanges(
+	raw: DecideProposalChangesInput,
+	target: { environmentId: string | null },
+): Promise<ProposalStagedResult> {
+	return decideOnRow(raw, { environmentId: target.environmentId });
 }
 
 /**
