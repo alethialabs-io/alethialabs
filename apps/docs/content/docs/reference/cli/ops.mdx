@@ -250,7 +250,7 @@ alethia ops unstick-env 5c1f0a92-3d77-4a10-b8e2-7f9d4c6b1a03 --from PROVISIONING
 | Reason | Why you are breaking glass; it is written to the immutable audit before the act | `--reason` |
 
 Both sides are project statuses: `DRAFT`, `QUEUED`, `PROVISIONING`, `ACTIVE`, `FAILED`,
-`DESTROYING`, `DESTROYED`. Anything else is refused before the request is made, because the server
+`DESTROYING`, `DESTROYED`, `RELEASED`. Anything else is refused before the request is made, because the server
 refuses it too.
 
 Picked from the list, `--from` starts at the status the environment is in. Given an id on the

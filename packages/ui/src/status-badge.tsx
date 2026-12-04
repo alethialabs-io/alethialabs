@@ -68,6 +68,9 @@ export const STATUS_TIER: Record<string, StatusTier> = {
 	offline: "idle",
 	draining: "idle",
 	draft: "idle",
+	// An environment Alethia stopped managing (#6927): its resources still run in the customer's
+	// cloud, so it is present, not gone — the idle ring, never the destroyed one.
+	released: "idle",
 	cancelled: "idle",
 	canceled: "idle",
 	// failed — terminal error
