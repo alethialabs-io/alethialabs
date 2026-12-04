@@ -23,7 +23,6 @@
       "versioning": "prerelease",
       "prerelease": true,
       "prerelease-type": "alpha",
-      "release-as": "1.0.0-alpha.4",
       "extra-files": [
         {
           "type": "json",
