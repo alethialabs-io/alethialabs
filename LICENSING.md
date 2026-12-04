@@ -32,6 +32,7 @@ the `alethialabs-io` organisation are governed by their own `LICENSE` and
 | Repository | Licence | Notes |
 |---|---|---|
 | `alethia-starter-apps`, `alethia-starter-chart`, `alethia-starter-ai`, `alethia-examples` | `Apache-2.0` | Template repositories. They are deliberately not AGPL: an application built from a template does not have to be published |
+| `agent-plugin` | `Apache-2.0` | Agent configuration and skills that users install into their own coding agents and adapt there, so the same reasoning as the templates applies |
 
 ## Copyright and chain-of-title status
 
