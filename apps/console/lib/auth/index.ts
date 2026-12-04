@@ -38,6 +38,16 @@ import {
 	oauthResource,
 	organization,
 	rateLimit,
+	scimConnectionBinding,
+	scimGroup,
+	scimGroupMember,
+	scimIdentityTombstone,
+	scimManagedConnection,
+	scimManagedConnectionEvent,
+	scimManagedCredential,
+	scimProjectionGrant,
+	scimSubject,
+	scimUser,
 	session,
 	ssoProvider,
 	team,
@@ -308,6 +318,12 @@ export const auth = betterAuth({
 	database: withEncryptedOAuthTokens(
 		drizzleAdapter(getServiceDb(), {
 			provider: "pg",
+			// Real database transactions for the flows Better Auth runs in one (sign-up, accepting an
+			// invitation, removing a member, …). `@better-auth/scim` refuses to run without them
+			// (every SCIM route answers 501), because its writes must commit or roll back together.
+			// Database `after` hooks are queued until the transaction commits, so the hooks below
+			// still see committed rows.
+			transaction: true,
 			// organization/member/invitation + ssoProvider are mapped for the enterprise
 			// organization + SSO plugins (getAuthPlugins); inert in community (the plugins
 			// aren't loaded).
@@ -337,6 +353,18 @@ export const auth = betterAuth({
 				jwks,
 				// Built-in rate limiter's backing store (rateLimit: storage "database").
 				rateLimit,
+				// `@better-auth/scim` (EDN-E7, ee/src/scim/): every model its schema declares, the
+				// three managed-catalogue ones included. Inert in community (no scim plugin).
+				scimConnectionBinding,
+				scimGroup,
+				scimGroupMember,
+				scimIdentityTombstone,
+				scimManagedConnection,
+				scimManagedConnectionEvent,
+				scimManagedCredential,
+				scimProjectionGrant,
+				scimSubject,
+				scimUser,
 			},
 		}),
 	),

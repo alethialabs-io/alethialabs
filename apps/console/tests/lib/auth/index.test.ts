@@ -81,6 +81,16 @@ vi.mock("@/lib/db/schema", () => ({
 	oauthResource: {},
 	organization: {},
 	rateLimit: {},
+	scimConnectionBinding: {},
+	scimGroup: {},
+	scimGroupMember: {},
+	scimIdentityTombstone: {},
+	scimManagedConnection: {},
+	scimManagedConnectionEvent: {},
+	scimManagedCredential: {},
+	scimProjectionGrant: {},
+	scimSubject: {},
+	scimUser: {},
 	session: {},
 	ssoProvider: {},
 	team: {},
@@ -100,6 +110,7 @@ const { values, insert } = vi.hoisted(() => {
 });
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({ insert })) }));
 
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { auth } from "@/lib/auth";
 import { subscribeAccountByDefault, subscribeOnSignIn } from "@/lib/release-emails/auto-subscribe";
 import { getAuthConfig } from "@/lib/config/auth";
@@ -115,6 +126,9 @@ const opts = (auth as any).options;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const findPlugin = (id: string) => opts.plugins.find((p: any) => p.id === id);
 
+// Read before `beforeEach` clears the mocks: the adapter is built once, when lib/auth is loaded.
+const adapterConfig: unknown = vi.mocked(drizzleAdapter).mock.calls[0]?.[1];
+
 beforeEach(() => {
 	vi.clearAllMocks();
 });
@@ -129,6 +143,26 @@ describe("base options", () => {
 	it("keeps email+password disabled and uses uuid id generation", () => {
 		expect(opts.emailAndPassword.enabled).toBe(false);
 		expect(opts.advanced.database.generateId).toBe("uuid");
+	});
+
+	it("runs Better Auth's writes in real transactions and maps every SCIM model (EDN-E7)", () => {
+		// `@better-auth/scim` answers 501 on every route without native transactions.
+		expect(adapterConfig).toMatchObject({ provider: "pg", transaction: true });
+		const schema: unknown = typeof adapterConfig === "object" && adapterConfig !== null ? Reflect.get(adapterConfig, "schema") : null;
+		for (const model of [
+			"scimConnectionBinding",
+			"scimGroup",
+			"scimGroupMember",
+			"scimIdentityTombstone",
+			"scimManagedConnection",
+			"scimManagedConnectionEvent",
+			"scimManagedCredential",
+			"scimProjectionGrant",
+			"scimSubject",
+			"scimUser",
+		]) {
+			expect(schema).toHaveProperty(model);
+		}
 	});
 
 	it("passes the configured trusted client-IP header to Better Auth", () => {

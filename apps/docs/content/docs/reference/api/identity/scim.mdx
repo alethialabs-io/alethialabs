@@ -1,0 +1,165 @@
+---
+title: SCIM API
+description: The SCIM 2.0 endpoint an identity provider uses to provision and deprovision an organization's members, with bearer and OAuth client-credentials authentication.
+---
+
+An organization's identity provider, such as Okta or Microsoft Entra ID, uses this API to create, update, deactivate and delete the organization's members. The API follows SCIM 2.0 ([RFC 7643](https://www.rfc-editor.org/rfc/rfc7643) and [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644)).
+
+SCIM is part of the Enterprise plan. An organization admin creates a SCIM connection, and Alethia shows its first credential once. If the plan lapses, the identity provider can still deactivate and delete members, but it cannot add new ones.
+
+## Base URL
+
+```text
+${APP_URL}/api/auth/scim/v2
+```
+
+Okta calls this value the SCIM connector base URL. Entra ID calls it the tenant URL.
+
+## Availability
+
+SCIM is available only when the instance has the `SCIM_CREDENTIAL_HASH_SECRET` secret set. Without it, every SCIM path answers `404`. Each connection belongs to one organization, and every request acts on that organization only.
+
+## Authentication
+
+Every request carries a bearer token in the `Authorization` header. Two kinds of token are accepted.
+
+### Bearer credential
+
+A connection credential is used directly as the token:
+
+```text
+Authorization: Bearer ba_scim_credential_…
+```
+
+Each credential has an expiry. The default is one year, and the maximum is one year. A connection can have at most two live credentials, so you can give the identity provider a new credential before you revoke the old one. The organization's owners receive an email 30 days and 7 days before a live credential expires. Alethia stores a digest of the credential, never the credential itself.
+
+### OAuth 2.0 client credentials
+
+The identity provider can exchange a client ID and client secret for a short-lived access token ([RFC 6749 §4.4](https://www.rfc-editor.org/rfc/rfc6749#section-4.4)):
+
+- the client ID is the connection ID (`ba_scim_connection_…`);
+- the client secret is a credential of that connection.
+
+#### `POST /api/auth/scim/oauth/token`
+
+Send the request as `application/x-www-form-urlencoded`. The client can authenticate with HTTP Basic or with `client_id` and `client_secret` in the body.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `grant_type` | yes | `client_credentials` |
+| `client_id` | yes, unless sent with HTTP Basic | the connection ID |
+| `client_secret` | yes, unless sent with HTTP Basic | a credential of the connection |
+| `scope` | no | space-separated scopes; each must be granted to the credential. The default is every scope the credential has |
+
+```bash
+curl -X POST "$APP_URL/api/auth/scim/oauth/token" \
+  -u "$SCIM_CONNECTION_ID:$SCIM_CREDENTIAL" \
+  -d grant_type=client_credentials
+```
+
+**Response:**
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs…",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "scim.users.read scim.users.write scim.groups.read scim.groups.write"
+}
+```
+
+An access token is valid for one hour, and never after its credential expires. When the credential is revoked, every access token issued from it stops working at once.
+
+| Status | `error` | When |
+|---|---|---|
+| `400` | `invalid_request` | `grant_type` is missing |
+| `400` | `unsupported_grant_type` | `grant_type` is not `client_credentials` |
+| `400` | `invalid_scope` | a requested scope is not granted to the credential |
+| `401` | `invalid_client` | the client ID or the client secret is not valid |
+
+### Scopes
+
+| Scope | Allows |
+|---|---|
+| `scim.users.read` | `GET` on `/Users` |
+| `scim.users.write` | `POST`, `PUT`, `PATCH` and `DELETE` on `/Users` |
+| `scim.groups.read` | `GET` on `/Groups` |
+| `scim.groups.write` | `POST`, `PUT`, `PATCH` and `DELETE` on `/Groups` |
+
+## Resources
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/ServiceProviderConfig` | the features this service supports |
+| `GET` | `/Schemas`, `/Schemas/{id}` | the resource schemas |
+| `GET` | `/ResourceTypes`, `/ResourceTypes/{id}` | the resource types |
+| `GET` | `/Users` | list users, with filters and paging |
+| `POST` | `/Users` | create a user |
+| `GET` | `/Users/{id}` | read a user |
+| `PUT` | `/Users/{id}` | replace a user |
+| `PATCH` | `/Users/{id}` | update a user |
+| `DELETE` | `/Users/{id}` | delete a user |
+| `GET` | `/Groups` | list groups, with filters and paging |
+| `POST` | `/Groups` | create a group |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/Groups/{id}` | read, replace, update or delete a group |
+
+Requests and responses use `application/scim+json`. `application/json` is also accepted.
+
+### Users and memberships
+
+A SCIM user is a member of the connection's organization:
+
+| SCIM change | Effect in Alethia |
+|---|---|
+| Create, or `active: true` | the person becomes a member with the `member` role |
+| `active: false` | the membership is suspended and its access is revoked |
+| `DELETE` | the membership is removed. The person's Alethia account stays |
+
+These rules apply to every change:
+
+- A user's primary email must be in one of the organization's verified single sign-on domains. Any other address is refused.
+- When an account with that email exists, the SCIM user is linked to it, and SCIM does not change its profile.
+- SCIM never changes an account's email address. It changes the display name only when the organization is the person's only organization.
+- SCIM cannot deactivate, delete or change an owner. The request is refused with `409`.
+- Members created over the plan's seat count are not refused.
+- Suspending or deleting a member signs the person out only when they have no other active organization.
+- While an organization has an active SCIM connection, single sign-on does not create memberships.
+
+Alethia stores these user attributes only: `userName`, `name` (`formatted`, `givenName`, `familyName`), `displayName`, `emails`, `active` and `externalId`. Other attributes, including the Enterprise User extension, are accepted and discarded.
+
+### Filters
+
+`GET /Users` and `GET /Groups` accept `filter`, `startIndex`, `count`, `attributes` and `excludedAttributes`. Filters use the `eq` operator:
+
+| Resource | Attributes |
+|---|---|
+| Users | `id`, `userName` (not case-sensitive), `externalId`, `emails.value`, `emails[type eq "work"].value` |
+| Groups | `id`, `displayName`, `externalId` |
+
+For example:
+
+```text
+GET /api/auth/scim/v2/Users?filter=userName eq "ada@example.com"
+```
+
+## Errors
+
+Errors use the SCIM error schema:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+  "status": "409",
+  "detail": "Owners are not changed by the identity provider. Change an owner in Alethia."
+}
+```
+
+| Status | When |
+|---|---|
+| `400` | the request is not valid SCIM. `scimType` names the problem |
+| `401` | the token is missing, unknown, expired or revoked |
+| `403` | the token lacks the scope, the email is not in a verified domain, or the plan does not include SCIM for a new user |
+| `404` | the resource does not exist in this connection |
+| `409` | the `userName` or `externalId` is already used, or the request would change an owner |
+| `415` | the content type is not `application/scim+json` or `application/json` |
+| `501` | the instance database does not support transactions |

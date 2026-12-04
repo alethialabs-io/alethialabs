@@ -93,6 +93,8 @@ import {
 	projects,
 	runners,
 	role,
+	scimManagedConnection,
+	scimManagedConnectionEvent,
 	ssoProvider,
 	supportCases,
 	team,
@@ -162,6 +164,9 @@ export interface Seeded {
 	/** #6129 part 2: one SSO provider per org (W registers it). */
 	ssoX: string;
 	ssoY: string;
+	/** EDN-E7: one SCIM connection per org (W created it), with one event — the connection's public id. */
+	scimConnX: string;
+	scimConnY: string;
 	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
 	dimensionX: string;
 	dimensionY: string;
@@ -1152,6 +1157,25 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		markers: (out, s) => ({ x: hasElement(out, "id", s.ssoX), y: hasElement(out, "id", s.ssoY) }),
 	},
+	// EDN-E7: SCIM. The bootstrap names no org and no row — the entitlement, U's manage decision, the
+	// instance's SCIM availability and its URLs, identical at both addresses for a viewer on the same
+	// plan. The connection list is the addressed org's (`member:view`, which U holds); an event read
+	// addresses one connection by id, and another org's id answers as an unknown one: empty.
+	"scim.bootstrap": {
+		kind: "not-org-scoped",
+		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
+		input: undefined,
+	},
+	"scim.connections": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: hasElement(out, "connectionId", s.scimConnX), y: hasElement(out, "connectionId", s.scimConnY) }),
+	},
+	"scim.events": {
+		kind: "by-id",
+		input: (s, org) => ({ connectionId: org === "x" ? s.scimConnX : s.scimConnY }),
+		reveals: (out) => Array.isArray(out) && out.length > 0,
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
@@ -1321,6 +1345,8 @@ export async function runRpcTenancySuite(opts: {
 		roleY: "",
 		ssoX: "",
 		ssoY: "",
+		scimConnX: "",
+		scimConnY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1644,6 +1670,35 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ sso: seeded.ssoX, dimension: seeded.dimensionX, value: seeded.valueX } = await seedSettings(ORG_X, "x"));
 			({ sso: seeded.ssoY, dimension: seeded.dimensionY, value: seeded.valueY } = await seedSettings(ORG_Y, "y"));
+			// EDN-E7's markers: a SCIM connection per org, its provisioning domain the org's id, and one
+			// event on it. Inserted as the plugin's rows are shaped; the plugin itself is not needed here.
+			const seedScim = async (orgId: string, org: Org): Promise<string> => {
+				const connectionId = `ba_scim_connection_it6896${org}${orgId.slice(0, 8)}`;
+				const now = new Date();
+				const [c] = await db
+					.insert(scimManagedConnection)
+					.values({
+						creationRequestId: `it-6896-${org}-${orgId}`,
+						connectionId,
+						provisioningDomainId: orgId,
+						status: "active",
+						revision: 1,
+						createdAt: now,
+						createdBy: W,
+					})
+					.returning({ id: scimManagedConnection.id });
+				await db.insert(scimManagedConnectionEvent).values({
+					connectionRecordId: c.id,
+					eventKey: `it-6896-${org}-${orgId}:1`,
+					sequence: 1,
+					type: "connection.created",
+					actorId: W,
+					createdAt: now,
+				});
+				return connectionId;
+			};
+			seeded.scimConnX = await seedScim(ORG_X, "x");
+			seeded.scimConnY = await seedScim(ORG_Y, "y");
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
@@ -1757,6 +1812,8 @@ export async function runRpcTenancySuite(opts: {
 			// Values and assignments cascade with their dimension.
 			await db.delete(classificationDimension).where(inArray(classificationDimension.org_id, [ORG_X, ORG_Y]));
 			await db.delete(ssoProvider).where(inArray(ssoProvider.organizationId, [ORG_X, ORG_Y]));
+			// Events cascade with their connection.
+			await db.delete(scimManagedConnection).where(inArray(scimManagedConnection.provisioningDomainId, [ORG_X, ORG_Y]));
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
