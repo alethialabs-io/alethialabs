@@ -9,7 +9,10 @@
 // which view the board happened to be in. Both render this now.
 
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import type { ConnectorState } from "@/components/connectors/connectors-query";
+import {
+	type ConnectorState,
+	offersGitHubAppInstall,
+} from "@/components/connectors/connectors-query";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -85,7 +88,9 @@ export function ConnectorAction({
 		return (
 			<span
 				title={
-					isGit
+					integration.github_app?.kind === "not_configured"
+						? "This instance has no GitHub app yet. An instance admin creates one in Instance setup."
+						: isGit
 						? "This git provider has no OAuth app configured on this instance. See the docs to enable it."
 						: "This cloud needs Alethia platform credentials, which aren't configured on this instance. See the docs to enable managed cloud connections."
 				}
@@ -93,6 +98,25 @@ export function ConnectorAction({
 			>
 				Unavailable
 			</span>
+		);
+	}
+
+	// GitHub's one action while the org has no installation and no request waiting: install the
+	// Alethia app (GIT-G3). It comes before Reconnect: the card's label then says the App is missing,
+	// and the install also renews the person's link on the way back.
+	if (offersGitHubAppInstall(integration)) {
+		return (
+			<DisabledReason reason={denied}>
+				<Button
+					size="sm"
+					className="h-7 px-2.5 text-xs"
+					aria-label={isConnecting ? `Installing app on ${integration.name}…` : `Install app on ${integration.name}`}
+					pending={isConnecting}
+					onClick={onConnect}
+				>
+					{isConnecting ? "Installing…" : "Install app"}
+				</Button>
+			</DisabledReason>
 		);
 	}
 
@@ -112,6 +136,12 @@ export function ConnectorAction({
 	}
 
 	if (isConnected) return manage;
+
+	// GitHub with a live installation or an owner request: the org's connection exists whether or not
+	// this person linked their own account, and its sheet is where it is read and managed.
+	if (integration.github_app?.kind === "installed" || integration.github_app?.kind === "pending_owner") {
+		return manage;
+	}
 
 	if (integration.cloud_health === "testing") {
 		// The state label beside it already says "Verifying…", so the inline [·] mark is decorative:
