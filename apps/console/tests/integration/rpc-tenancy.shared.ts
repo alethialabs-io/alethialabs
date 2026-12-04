@@ -79,6 +79,8 @@ import {
 	cloudRegions,
 	designProposals,
 	grants,
+	idpClaimGroup,
+	idpGroupMapping,
 	invoice,
 	jobs,
 	member,
@@ -93,6 +95,7 @@ import {
 	projects,
 	runners,
 	role,
+	scimGroup,
 	ssoProvider,
 	supportCases,
 	team,
@@ -162,6 +165,13 @@ export interface Seeded {
 	/** #6129 part 2: one SSO provider per org (W registers it). */
 	ssoX: string;
 	ssoY: string;
+	/** EDN-E6: one claim group on each org's SSO provider, a role mapping from it, and one SCIM group. */
+	claimGroupX: string;
+	claimGroupY: string;
+	groupMappingX: string;
+	groupMappingY: string;
+	scimGroupX: string;
+	scimGroupY: string;
 	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
 	dimensionX: string;
 	dimensionY: string;
@@ -298,6 +308,13 @@ function outcomeOf(outcome: Outcome): unknown {
 	return { ok: false, code, status: outcome.status };
 }
 
+
+/**
+ * The ids the link-team preview fixture names. Fixed for the suite so every call carries the same
+ * input; U is refused before either is looked up (enterprise), so neither needs to exist.
+ */
+const LINK_PREVIEW_TEAM = randomUUID();
+const LINK_PREVIEW_GROUP = randomUUID();
 
 /** A project of X the usage project reads address (seeded in `beforeAll`, authored by W). */
 const USAGE_PROJECT_X = randomUUID();
@@ -1152,6 +1169,35 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		markers: (out, s) => ({ x: hasElement(out, "id", s.ssoX), y: hasElement(out, "id", s.ssoY) }),
 	},
+	// EDN-E6: identity-provider group mapping. The bootstrap lists the org's SSO providers; the three
+	// lists are the org's claim groups, mappings and SCIM groups (W's, seeded per org). The link-team
+	// preview asks `member:manage_members`, which U does not hold.
+	"ssoGroupMapping.bootstrap": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: hasItem(out, "providers", s.ssoX), y: hasItem(out, "providers", s.ssoY) }),
+	},
+	"ssoGroupMapping.claimGroups": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.claimGroupX), y: listHas(out, s.claimGroupY) }),
+	},
+	"ssoGroupMapping.mappings": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.groupMappingX), y: listHas(out, s.groupMappingY) }),
+	},
+	"ssoGroupMapping.scimGroups": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.scimGroupX), y: listHas(out, s.scimGroupY) }),
+	},
+	"ssoGroupMapping.linkTeamPreview": {
+		kind: "gated",
+		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+		input: { teamId: LINK_PREVIEW_TEAM, source: { kind: "claim", claimGroupId: LINK_PREVIEW_GROUP } },
+		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
@@ -1321,6 +1367,12 @@ export async function runRpcTenancySuite(opts: {
 		roleY: "",
 		ssoX: "",
 		ssoY: "",
+		claimGroupX: "",
+		claimGroupY: "",
+		groupMappingX: "",
+		groupMappingY: "",
+		scimGroupX: "",
+		scimGroupY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1644,6 +1696,46 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ sso: seeded.ssoX, dimension: seeded.dimensionX, value: seeded.valueX } = await seedSettings(ORG_X, "x"));
 			({ sso: seeded.ssoY, dimension: seeded.dimensionY, value: seeded.valueY } = await seedSettings(ORG_Y, "y"));
+			// EDN-E6's markers: a claim group on the org's SSO provider, a role mapping from it, and a SCIM
+			// group in the org's provisioning domain — each W's, in each org.
+			const seedGroupMapping = async (
+				orgId: string,
+				org: Org,
+				providerId: string,
+			): Promise<{ claimGroup: string; mapping: string; scim: string }> => {
+				const [g] = await db
+					.insert(idpClaimGroup)
+					.values({ org_id: orgId, sso_provider_id: providerId, claim_value: `it-edn-e6-${org}`, label: `It EDN-E6 ${org}`, created_by: W })
+					.returning({ id: idpClaimGroup.id });
+				const [m] = await db
+					.insert(idpGroupMapping)
+					.values({ org_id: orgId, claim_group_id: g.id, member_role: "member", created_by: W })
+					.returning({ id: idpGroupMapping.id });
+				const now = new Date();
+				const [sg] = await db
+					.insert(scimGroup)
+					.values({
+						connectionId: `it-edn-e6-${org}-${orgId}`,
+						provisioningDomainId: orgId,
+						displayName: `it-edn-e6-scim-${org}`,
+						displayNameKey: `it-edn-e6-${orgId}`,
+						orderKey: `it-edn-e6-${orgId}`,
+						createdAt: now,
+						updatedAt: now,
+					})
+					.returning({ id: scimGroup.id });
+				return { claimGroup: g.id, mapping: m.id, scim: sg.id };
+			};
+			({
+				claimGroup: seeded.claimGroupX,
+				mapping: seeded.groupMappingX,
+				scim: seeded.scimGroupX,
+			} = await seedGroupMapping(ORG_X, "x", seeded.ssoX));
+			({
+				claimGroup: seeded.claimGroupY,
+				mapping: seeded.groupMappingY,
+				scim: seeded.scimGroupY,
+			} = await seedGroupMapping(ORG_Y, "y", seeded.ssoY));
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
@@ -1753,6 +1845,10 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(invoice).where(inArray(invoice.organizationId, [ORG_X, ORG_Y]));
 			await purgeAuthzActivityLog(inArray(authzActivityLog.org_id, [ORG_X, ORG_Y, ...USERS]));
 			await db.delete(grants).where(inArray(grants.org_id, [ORG_X, ORG_Y, ...USERS]));
+			// A mapping restricts its claim group's (and team's) deletion, so it goes first; claim groups
+			// cascade with their SSO provider. A SCIM group names its org only by text.
+			await db.delete(idpGroupMapping).where(inArray(idpGroupMapping.org_id, [ORG_X, ORG_Y]));
+			await db.delete(scimGroup).where(inArray(scimGroup.provisioningDomainId, [ORG_X, ORG_Y]));
 			await db.delete(team).where(inArray(team.organizationId, [ORG_X, ORG_Y]));
 			// Values and assignments cascade with their dimension.
 			await db.delete(classificationDimension).where(inArray(classificationDimension.org_id, [ORG_X, ORG_Y]));
