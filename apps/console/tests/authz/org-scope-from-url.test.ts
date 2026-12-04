@@ -47,6 +47,12 @@ vi.mock("@/lib/db", () => ({
 		}),
 	}),
 }));
+// The sign-in policy gate the enterprise build registers (lib/auth/step-up.ts) has its own suites
+// (tests/lib/sign-in-policy-gate/); this one is about which org the address resolves to.
+vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
+	enforceOrgEntry: async () => {},
+}));
 vi.mock("@/lib/auth/owner", () => ({
 	// The session is on org A for every case below. That is the point: it never wins.
 	getOwnerScope: vi.fn(async () => ({
