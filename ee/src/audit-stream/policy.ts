@@ -126,6 +126,9 @@ export function redactError(message: string): string {
   return cleaned.length > MAX_ERROR_LENGTH ? `${cleaned.slice(0, MAX_ERROR_LENGTH - 1)}…` : cleaned;
 }
 
+/** The environment variables a setting reads (a plain map, so a test passes only the ones it sets). */
+export type EnvReader = Readonly<Record<string, string | undefined>>;
+
 /** The environment switch a self-managed operator sets to allow destinations on private addresses (Q27). */
 export const ALLOW_PRIVATE_DESTINATIONS_ENV = "ALETHIA_AUDIT_STREAM_ALLOW_PRIVATE_DESTINATIONS";
 
@@ -137,6 +140,6 @@ export const ALLOW_PRIVATE_DESTINATIONS_ENV = "ALETHIA_AUDIT_STREAM_ALLOW_PRIVAT
  * The same rule is read by the console when a destination is saved
  * (lib/validations/audit-stream.ts `privateDestinationsAllowed`); the two must agree.
  */
-export function privateDestinationsAllowed(env: NodeJS.ProcessEnv): boolean {
+export function privateDestinationsAllowed(env: EnvReader): boolean {
   return env[ALLOW_PRIVATE_DESTINATIONS_ENV] === "1" && env.ALETHIA_DEPLOYMENT_MODE !== "hosted";
 }
