@@ -309,6 +309,28 @@ export const whoamiWire = z.object({
 	default_runner: z.object({ id: z.uuid(), name: z.string() }).nullable(),
 });
 
+/**
+ * This instance's GitHub App, read-only (GET /api/cli/github-app/status, GIT-G8). The App itself is
+ * created in the console by an instance admin — GitHub needs a person to click Create — so the CLI
+ * only reads where things stand and prints `manage_url`, the GitHub connector's sheet. `webhook` is
+ * given to instance admins only and is null for everyone else; `manage_url` is null when the
+ * instance has no public address set. Nothing here is a secret.
+ */
+export const githubAppStatusWire = z.object({
+	deployment: z.enum(["hosted", "self_hosted"]),
+	registered: z.boolean(),
+	name: z.string().nullable(),
+	owner: z.string().nullable(),
+	app_id: z.string().nullable(),
+	webhook: z
+		.object({
+			state: z.enum(["verified", "pending", "failed", "unknown"]),
+			checked_at: z.string().nullable(),
+		})
+		.nullable(),
+	manage_url: z.string().nullable(),
+});
+
 /** A member of an org (GET /api/cli/orgs/:id/members). `email`/`name` joined from user. */
 export const memberWire = z.object({
 	id: z.uuid(),
@@ -1461,6 +1483,7 @@ export const cliContract = {
 	DeployRunnerResponse: deployRunnerWire,
 	LatestRelease: cliLatestReleaseWire,
 	WhoAmI: whoamiWire,
+	GitHubAppStatus: githubAppStatusWire,
 	OrgsResponse: cliOrgsResponse,
 	MembersResponse: cliMembersResponse,
 	TeamsResponse: cliTeamsResponse,

@@ -135,7 +135,7 @@ export function GitHubAppSection({ app }: { app: GitHubAppState }) {
 				)}
 			{app.kind === "not_configured" && (
 				<p className="text-ui-sm leading-relaxed text-muted-foreground">
-					This instance has no GitHub app yet. An instance admin creates one in Instance setup.
+					This instance has no GitHub app yet. An instance admin creates it from the GitHub connector.
 				</p>
 			)}
 		</section>
@@ -251,3 +251,4 @@ export function GitHubAppSheetFooter({
 		</div>
 	);
 }
+export { PERMISSION_LABEL as GITHUB_PERMISSION_LABEL, PERMISSION_ORDER as GITHUB_PERMISSION_ORDER };
