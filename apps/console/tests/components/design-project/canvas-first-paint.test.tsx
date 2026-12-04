@@ -33,8 +33,9 @@ vi.mock("@/app/server/actions/canvas-writes", () => ({
 }));
 // The proposal overlay's decisions (GIT-A3) are not this file's subject either.
 vi.mock("@/app/server/actions/proposals", () => ({
-	decideProposalChangeAction: vi.fn(),
+	decideProposalChangesAction: vi.fn(),
 	setProposalAsideAction: vi.fn(),
+	placeProposalAction: vi.fn(),
 }));
 vi.mock("@/lib/actions/use-action-mutation", () => ({
 	useActionMutation: () => ({
