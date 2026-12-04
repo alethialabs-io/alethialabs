@@ -60,7 +60,9 @@ export function ProposalNode({ id, selected }: NodeProps<CanvasNode<"proposal">>
 	const { eyebrow, title } = cardIdentity(node.data);
 	const reasons = reasonCount(change);
 	const price = priceLabel(change);
-	const sure = confidenceWord(change.confidence);
+	// The agent's own confidence is not evidence, so its changes say "agent" in place of a word.
+	const agent = node.data.config.origin === "agent";
+	const sure = agent ? "agent" : confidenceWord(change.confidence);
 	const spec = proposedSpec(mappedKind, change, node.data.provider);
 	const flag = proposedFlag(change.op);
 	const reasonsText = reasons.unverifiedOnly ? "unverified" : reasonsLabel(reasons);
@@ -82,7 +84,7 @@ export function ProposalNode({ id, selected }: NodeProps<CanvasNode<"proposal">>
 					pending: PENDING_MARK.proposed.spoken,
 					notes: [
 						price === "unpriced" ? "Unpriced" : `About ${price}`,
-						`${sure} confidence`,
+						agent ? "Proposed by the agent" : `${sure} confidence`,
 						reasons.unverifiedOnly ? "Its evidence was not found in the scanned files" : reasonsText,
 					],
 				}}
