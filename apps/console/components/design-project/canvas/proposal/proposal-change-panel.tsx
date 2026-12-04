@@ -192,13 +192,16 @@ export function ProposalChangePanel({
 					<SectionHeading level={3} title="Cost" />
 					<p className="font-mono text-ui-sm">{costLine(change, change.cost?.basis ?? "fallback")}</p>
 				</section>
-				<section className="space-y-2">
-					<SectionHeading level={3} title="How sure" />
-					<p className="text-ui-sm">
-						<span className="font-medium capitalize">{confidenceWord(change.confidence)}</span>
-						<span className="text-muted-foreground"> · {surenessSentence(change)}</span>
-					</p>
-				</section>
+				{/* An agent's change: its own confidence is not evidence, so "How sure" is not shown. */}
+				{node.data.config.origin !== "agent" && (
+					<section className="space-y-2">
+						<SectionHeading level={3} title="How sure" />
+						<p className="text-ui-sm">
+							<span className="font-medium capitalize">{confidenceWord(change.confidence)}</span>
+							<span className="text-muted-foreground"> · {surenessSentence(change)}</span>
+						</p>
+					</section>
+				)}
 				{!removal && (
 					<section className="space-y-2">
 						<SectionHeading level={3} title={change.op === "UPDATE" ? "What it changes" : "What it adds"} />
