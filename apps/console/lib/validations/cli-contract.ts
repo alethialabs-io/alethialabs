@@ -26,6 +26,20 @@ import {
 } from "@/lib/db/schema/enums";
 import { CHANGE_CONFLICT_STATUSES } from "@/lib/git/change-pr/outcome";
 import type { NodeSize } from "@/types/jsonb.types";
+import { auditStreamCliContract, auditStreamCliFixtures } from "@/lib/validations/cli-audit-stream";
+import { groupMappingCliContract, groupMappingCliFixtures } from "@/lib/validations/cli-group-mapping";
+import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
+import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
+import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
+
+// The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
+// per parity unit, so no two units edit this file. Re-exported here because a route imports its
+// response schema from this module (the OpenAPI drift test reads that specifier).
+export * from "@/lib/validations/cli-audit-stream";
+export * from "@/lib/validations/cli-group-mapping";
+export * from "@/lib/validations/cli-scim";
+export * from "@/lib/validations/cli-sign-in-policy";
+export * from "@/lib/validations/cli-sso-policy";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -1476,6 +1490,25 @@ export const cliContract = {
 	RunnerKubeconfigMintSpec: runnerKubeconfigMintSpec,
 	RunnerKubeconfigMintResult: runnerKubeconfigMintResult,
 	KubeconfigMintCredential: kubeconfigMintCredential,
+	// The identity-governance features (EDN-P0, #8649), each from its own module.
+	...ssoPolicyCliContract,
+	...groupMappingCliContract,
+	...scimCliContract,
+	...auditStreamCliContract,
+	...signInPolicyCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
+
+/**
+ * The fixture file of each identity-governance entry in {@link cliContract}, from the same modules.
+ * `scripts/gen-cli-fixtures.ts` spreads it into its own table, so a feature that adds an entry names
+ * its fixture beside it instead of in the generator.
+ */
+export const identityCliFixtures = {
+	...ssoPolicyCliFixtures,
+	...groupMappingCliFixtures,
+	...scimCliFixtures,
+	...auditStreamCliFixtures,
+	...signInPolicyCliFixtures,
+};

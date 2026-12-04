@@ -47,6 +47,12 @@ func commandRegistry() *cmdmeta.Registry {
 		metaOps,
 		metaBuiltin,
 		metaMCP,
+		// The identity-governance families (EDN-P0, #8649), one per parity unit.
+		metaSsoPolicy,
+		metaGroupMapping,
+		metaScim,
+		metaAuditStream,
+		metaSignInPolicy,
 	)
 }
 
