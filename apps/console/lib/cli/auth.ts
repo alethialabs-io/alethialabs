@@ -4,6 +4,7 @@
 import * as jose from "jose";
 import { env } from "next-runtime-env";
 import { cliAgentRefusal } from "@/lib/agents/cli-agent";
+import { cliSignInPolicy } from "@/lib/auth/step-up";
 import { isServiceToken, resolveServiceToken } from "@/lib/cli/service-token";
 
 /**
@@ -33,8 +34,14 @@ function unauthorized(message: string) {
 	return new Response(JSON.stringify({ error: message }), { status: 401 });
 }
 
-/** What verifying a CLI bearer answers: the credential's payload, or the Response to return. */
-type CliTokenVerification = { payload: CliTokenPayload; error: null } | { payload: null; error: Response };
+/**
+ * What verifying a CLI bearer answers: the credential's payload, or the Response to return. A
+ * device login verified where there is a sign-in policy gate also carries `signInSessionId`, the
+ * session that approved it (lib/auth/step-up.ts `CliSignInPolicy`).
+ */
+type CliTokenVerification =
+	| { payload: CliTokenPayload; error: null; signInSessionId?: string | null }
+	| { payload: null; error: Response; signInSessionId?: undefined };
 
 /**
  * Verifies the CLI bearer on `req` (a service token or a device-login JWT) and returns its payload.
@@ -43,12 +50,21 @@ type CliTokenVerification = { payload: CliTokenPayload; error: null } | { payloa
  * held to the org's agent access switch: while it is off the request is refused here, before any
  * route runs, and every marked request is recorded with the agent tool calls. An unmarked request is
  * answered exactly as the bearer alone decides.
+ *
+ * A device-login credential is then held to the sign-in policy of the organization the request acts
+ * in, on every use: the web session that approved the login must still satisfy it
+ * (lib/auth/step-up.ts `cliSignInPolicy`). With no gate nothing is read.
  */
 export async function verifyCliToken(req: Request): Promise<CliTokenVerification> {
 	const verified = await verifyCliBearer(req);
 	if (verified.error) return verified;
 	const refusal = await cliAgentRefusal(req, verified.payload);
-	return refusal ? { payload: null, error: refusal } : verified;
+	if (refusal) return { payload: null, error: refusal };
+	const policy = await cliSignInPolicy(req, verified.payload);
+	if (policy.refusal) return { payload: null, error: policy.refusal };
+	return policy.signInSessionId === undefined
+		? verified
+		: { ...verified, signInSessionId: policy.signInSessionId };
 }
 
 /** The bearer check {@link verifyCliToken} runs before the agent mark is read. */
