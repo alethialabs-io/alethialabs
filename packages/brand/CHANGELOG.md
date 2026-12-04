@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.4.3
+
+### Patch Changes
+
+- b0cbb67: Drops the Services link from the site header's Company menu and from the site footer's Company column. The /services page is being removed from the public site.
+
 ## 0.4.2
 
 ### Patch Changes
