@@ -69,13 +69,21 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// Re-dated 2026-12-31 → 2026-12-03 before any deployment (founder, 2026-12-02: publish the
 		// pages now rather than on 31.12). Only the version, the effective date and the displayed
 		// "last updated" date changed. Card sales still start only when the NRA e-shop number exists.
-		version: "2026-12-03",
-		effectiveDate: "2026-12-03",
+		// Bumped for the public beta (LEG-L2, #6949; founder ruling 2026-12-04), in both languages:
+		// section 8 states the public beta, preview features, and that no plan bought through the
+		// Service carries a service level or service credits; section 5 states paid plans given
+		// without payment (Early Access grants, gifts, guest passes) and what happens when one ends;
+		// section 2 states which clouds are federated and that a non-federated cloud's token is stored
+		// encrypted; section 10 says a beta label reduces neither care nor consumer rights; section 15
+		// names the re-acceptance prompt. That changes what a reader agrees to, so it is a NEW version
+		// and every user re-accepts through the console gate.
+		version: "2026-12-07",
+		effectiveDate: "2026-12-07",
 		path: "/terms",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"416dadd321aee02b8f2f5dcc22f6f8a6953cd707e03a8b9b4402b2b90777f1ff",
+			"2b6e811c8f7fb6c22f97b52f58087723bcbc671dceb74e82a0a803847e2e8796",
 		source: "packages/legal/src/pages/terms.tsx",
 	},
 	{
@@ -94,13 +102,17 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// eu-central-1 and the opt-out is kept so nobody is added again. A new purpose for every
 		// account holder is a material change, so it is a NEW version: 2026-12-03 was already
 		// published (promotion #8597), and its bytes stay pinned to that version.
-		version: "2026-12-04",
-		effectiveDate: "2026-12-04",
+		// Bumped with the beta Terms (LEG-L2, #6949): section 1 says which clouds are federated, that a
+		// non-federated cloud's token and connector API keys are stored encrypted, and lists AI
+		// assistant conversations with the project context sent with them — the two findings the
+		// register (docs/legal/legal-set.json) held against the sealed 2026-12-04 text.
+		version: "2026-12-07",
+		effectiveDate: "2026-12-07",
 		path: "/privacy",
 		locales: ["en"],
 		acceptanceRequired: false,
 		contentHash:
-			"aa5d824f1db30ba9a15f0cbcc171a1a73d70319966f4df86369bc482efddc77c",
+			"0b904c4ad739828d594f742943f07552ca2b72d934d8b61359a999bfe9747460",
 		source: "packages/legal/src/pages/privacy.tsx",
 	},
 	{
