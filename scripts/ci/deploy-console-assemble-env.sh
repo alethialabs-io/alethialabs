@@ -377,6 +377,18 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   echo "ALETHIA_SES_EVENTS_TOPIC_ARNS=$SES_TOPIC_ARNS"
   # Support: staff Slack ping on a new case/reply (lib/support/slack-notify.ts). Unset → no-op.
   emit SUPPORT_SLACK_WEBHOOK_URL
+  # Inbound support mail (MAIL-L3 #7250; contract apps/console/lib/support/inbound/env.ts): support@
+  # → SES receiving → S3 + SNS → /api/webhooks/support-inbound. The four non-secret values come from
+  # alethialabs-io/ops `tofu output support_inbound`; the key pair is alethia-support-inbound-reader's,
+  # minted outside tofu (ops infra/email-ses-account/README.md step 11). OPTIONAL, deliberately not in
+  # required-vault-keys.txt: emitted empty until the vault holds all six, and the console treats an
+  # empty or partial set as "not configured" (the route answers 503, the sweep does nothing).
+  emit ALETHIA_SUPPORT_INBOUND_TOPIC_ARNS
+  emit ALETHIA_SUPPORT_INBOUND_BUCKET
+  emit ALETHIA_SUPPORT_INBOUND_PREFIX
+  emit ALETHIA_SUPPORT_INBOUND_REGION
+  emit ALETHIA_SUPPORT_INBOUND_ACCESS_KEY_ID
+  emit ALETHIA_SUPPORT_INBOUND_SECRET_ACCESS_KEY
   # Admin staff dashboard @ admin.alethialabs.io (source in the private alethialabs-io/web
   # repo; it runs on this box from this .env): the staff allowlist, the Cloudflare Access team
   # domain + application AUD the app verifies the Access token against (both empty ⇒ admin
