@@ -1,0 +1,183 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// GIT-A3 (#6874): what the board makes of a design proposal. Pinned here, against a real draft (the
+// board's own document store, seeded with a new project's design):
+//   · which changes are drawn as proposed cards — undecided, with a card, and not already in the draft;
+//   · how a change reads: its confidence word, its price, its reasons;
+//   · what accepting a change does to the draft, for each op, and that a change with nothing to apply
+//     to says so instead of pretending.
+
+import { beforeEach, describe, expect, it } from "vitest";
+import { formToGraph } from "@/components/design-project/canvas/graph/form-to-graph";
+import {
+	applyToDraft,
+	confidenceWord,
+	draftHolds,
+	type DraftWriter,
+	kindOfChange,
+	priceLabel,
+	proposalKeyOf,
+	proposalNodeId,
+	proposedCards,
+	reasonCount,
+	undecidedMonthly,
+} from "@/components/design-project/canvas/proposal/proposal-model";
+import { proposalCardNodes } from "@/components/design-project/canvas/proposal/use-project-proposal";
+import { buildDefaultFormValues } from "@/components/design-project/source-project";
+import { boardFor } from "@/lib/canvas/store/board";
+import type { ProposalChange, ProposalChangeset } from "@/lib/proposals/contract";
+
+const SCOPE = "proj-a3:env-a";
+const board = boardFor(SCOPE);
+const PROPOSAL = "0b0f4a52-7d5c-4a8e-9a53-0d6f1f1c2e11";
+const API = "https://github.com/acme/shop-api";
+
+/** A proposed change with sensible defaults. */
+function change(over: Partial<ProposalChange> & Pick<ProposalChange, "key" | "component_type">): ProposalChange {
+	return {
+		op: "CREATE",
+		payload: {},
+		why: [],
+		confidence: 0.9,
+		cost: null,
+		decision: "pending",
+		...over,
+	};
+}
+
+const DB = change({
+	key: "database:orders",
+	component_type: "database",
+	payload: { name: "orders", engine: "postgres", engine_version: "16", cloud_identity_id: "unplaced" },
+	why: [
+		{ repo_url: API, path: "go.mod", line: 14, signal: "github.com/jackc/pgx/v5", verified: true },
+		{ repo_url: API, path: "config/db.yml", signal: "adapter: postgresql", verified: false },
+	],
+	cost: { monthly: 51, currency: "USD", basis: "live" },
+});
+const CACHE = change({ key: "cache:sessions", component_type: "cache", payload: { name: "sessions" }, confidence: 0.6 });
+const REPO = change({ key: `source_repo:${API}`, component_type: "source_repo", payload: { repo_url: API } });
+
+/** A changeset over `changes`. */
+function changeset(changes: ProposalChange[]): ProposalChangeset {
+	return { proposal_id: PROPOSAL, revision: 2, base_design_revision: null, placement: null, changes };
+}
+
+/** The draft's design nodes. */
+const nodes = () => board.document.getState().designNodes;
+
+/** A writer onto the board's draft. */
+function writer(): DraftWriter {
+	const doc = () => board.document.getState();
+	return {
+		designNodes: nodes,
+		addNodeWithConfig: (kind, config, identity) => {
+			doc().addNodeWithConfig(kind, config, identity, undefined, null);
+		},
+		updateNodeConfig: (id, patch) => doc().updateNodeConfig(id, patch),
+		removeNodes: (ids) => {
+			doc().removeNodes(ids);
+		},
+	};
+}
+
+beforeEach(() => {
+	sessionStorage.clear();
+	board.reset();
+	board.openDraftScope(SCOPE);
+	board.reseed(formToGraph(buildDefaultFormValues(), []), { scope: SCOPE, revision: "r1" });
+});
+
+describe("reading a change", () => {
+	it("maps each component type to its board kind; a source repository has no card", () => {
+		expect(kindOfChange(DB)).toBe("database");
+		expect(kindOfChange(REPO)).toBeNull();
+		expect(kindOfChange({ component_type: "toString" })).toBeNull();
+	});
+
+	it("says how sure in a word, at 0.8 and 0.5", () => {
+		expect([0.95, 0.8, 0.79, 0.5, 0.49].map(confidenceWord)).toEqual(["high", "high", "medium", "medium", "low"]);
+	});
+
+	it("counts reasons and keeps the unverified ones", () => {
+		expect(reasonCount(DB)).toEqual({ total: 2, verified: 1, unverifiedOnly: false });
+		expect(reasonCount(change({ key: "q", component_type: "queue", why: [{ repo_url: API, path: "q.yml", signal: "sqs", verified: false }] }))).toEqual({
+			total: 1,
+			verified: 0,
+			unverifiedOnly: true,
+		});
+	});
+
+	it("prices a new component as a rate, an edit or removal as a signed delta, nothing as unpriced", () => {
+		expect(priceLabel(DB)).toBe("$51.00/mo");
+		expect(priceLabel({ ...DB, op: "DELETE" })).toMatch(/^[−-]\$51/);
+		expect(priceLabel(CACHE)).toBe("unpriced");
+	});
+
+	it("totals what the undecided changes would cost, a removal counting against", () => {
+		const removal = change({ key: "queue:jobs", component_type: "queue", op: "DELETE", cost: { monthly: 1, currency: "USD", basis: "live" } });
+		expect(undecidedMonthly(changeset([DB, CACHE, removal]))).toBe(50);
+		expect(undecidedMonthly(changeset([CACHE]))).toBeNull();
+	});
+
+	it("names a card by its change key, and reads the key back", () => {
+		expect(proposalKeyOf(proposalNodeId(REPO.key))).toBe(REPO.key);
+		expect(proposalKeyOf("db-1")).toBeNull();
+	});
+});
+
+describe("which changes are drawn", () => {
+	it("draws the undecided changes that have a card and that the draft does not hold", () => {
+		const accepted = { ...CACHE, decision: "accepted" as const };
+		expect(proposedCards(changeset([DB, accepted, REPO]), nodes()).map((c) => c.key)).toEqual(["database:orders"]);
+	});
+
+	it("stops drawing a new component once the draft holds one of that kind and name", () => {
+		board.document.getState().addNodeWithConfig("database", { name: "orders" }, null, undefined, null);
+		expect(draftHolds(DB, nodes())).toBe(true);
+		expect(proposedCards(changeset([DB]), nodes())).toEqual([]);
+	});
+
+	it("draws a card as a board node beside the design, never in it", () => {
+		const view = { state: "ready" as const, proposal_id: PROPOSAL, origin: "scan" as const, changeset: changeset([DB]) };
+		const [card] = proposalCardNodes(view, nodes());
+		expect(card?.id).toBe(proposalNodeId(DB.key));
+		expect(card?.data.kind).toBe("proposal");
+		expect(card?.deletable).toBe(false);
+		expect(nodes().some((n) => n.id === card?.id)).toBe(false);
+		expect(proposalCardNodes({ state: "scanning", proposal_id: PROPOSAL, origin: "scan", pending_scans: 1 }, nodes())).toEqual([]);
+	});
+});
+
+describe("accepting into the draft", () => {
+	it("adds a new component with its proposed settings, never the placeholder account", () => {
+		expect(applyToDraft(DB, null, writer())).toBe(true);
+		const added = nodes().find((n) => n.data.kind === "database");
+		expect(added?.data.kind === "database" && added.data.config.name).toBe("orders");
+		expect(added && "cloud_identity_id" in added.data.config).toBe(false);
+	});
+
+	it("updates the environment's singleton instead of adding a second one", () => {
+		const before = nodes().filter((n) => n.data.kind === "cluster").length;
+		const cluster = change({ key: "cluster", component_type: "cluster", payload: { node_desired_size: 5 } });
+		expect(applyToDraft(cluster, null, writer())).toBe(true);
+		const after = nodes().filter((n) => n.data.kind === "cluster");
+		expect(after).toHaveLength(before);
+		expect(after[0]?.data.kind === "cluster" && after[0].data.config.node_desired_size).toBe(5);
+	});
+
+	it("removes a component for a removal, and says when there is nothing to remove", () => {
+		const removal = change({ key: "database:orders", component_type: "database", op: "DELETE", payload: { name: "orders" } });
+		expect(applyToDraft(removal, null, writer())).toBe(false);
+		board.document.getState().addNodeWithConfig("database", { name: "orders" }, null, undefined, null);
+		expect(applyToDraft(removal, null, writer())).toBe(true);
+		expect(nodes().some((n) => n.data.kind === "database")).toBe(false);
+	});
+
+	it("adds a source repository to the project's list once", () => {
+		expect(applyToDraft(REPO, null, writer())).toBe(true);
+		expect(draftHolds(REPO, nodes())).toBe(true);
+		expect(applyToDraft(REPO, null, writer())).toBe(false);
+	});
+});
