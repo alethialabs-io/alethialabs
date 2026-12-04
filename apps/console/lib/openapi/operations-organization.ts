@@ -39,6 +39,7 @@ import {
 	cliTeamResponse,
 	cliTeamsResponse,
 	cliUsageResponse,
+	githubAppStatusWire,
 	whoamiWire,
 } from "@/lib/validations/cli-contract";
 import {
@@ -90,6 +91,17 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 			"The caller's user, the active organization (null in the personal scope) and that organization's default runner (null when none). The active organization is the one `X-Alethia-Org` selects, or the credential's own.",
 		permission: { action: "view", resource: "org" },
 		responses: [ok(whoamiWire, "The caller's identity."), notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/github-app/status",
+		operationId: "getGitHubAppStatus",
+		tag: "Account",
+		summary: "Get this instance's GitHub App status",
+		description:
+			"Whether this instance has its GitHub App, its name, owner and app id, the webhook's state (instance admins only, null otherwise), and `manage_url`, the GitHub connector in the console. Read-only: an instance admin creates the App in the console, because GitHub needs a person to click Create.",
+		permission: { action: "view", resource: "connector" },
+		responses: [ok(githubAppStatusWire, "This instance's GitHub App."), serverError],
 	},
 	{
 		method: "get",

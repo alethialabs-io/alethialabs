@@ -152,10 +152,12 @@ function resolveConnectLink(
 	if (!integration) {
 		return { kind: "refused", message: "This link names a connector that is not available here." };
 	}
-	// GitHub with an App on this instance: the link (the CLI's and the agents' refusal points here,
-	// GIT-G3) opens the GitHub sheet, where the installation is read and its one action is offered.
-	// It never sends anyone to GitHub on arrival. Reading the sheet needs no permission.
-	if (integration.github_app && integration.github_app.kind !== "not_configured") {
+	// GitHub: the link (the CLI's and the agents' refusal points here, GIT-G3) opens the GitHub sheet,
+	// where the installation is read and its one action is offered — or, with no App on this
+	// instance yet, where an instance admin creates it and everyone else reads who can (GIT-G8; the
+	// registration callback returns here too). It never sends anyone to GitHub on arrival. Reading
+	// the sheet needs no permission.
+	if (integration.github_app) {
 		return { kind: "manage", integration };
 	}
 	if (!acceptsNewConnections(integration, offeredClouds)) {

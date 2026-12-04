@@ -27,16 +27,9 @@ import {
 	rowOwner,
 } from "./state";
 import { readRegistrationSummary } from "./store";
+import type { RegistrationLaunch } from "./wire";
 
-/** What the browser needs to continue on GitHub. Holds no secret: the state is bound to this person. */
-export interface RegistrationLaunch {
-	/** The github.com page the form is POSTed to, with `?state=` on it. */
-	action: string;
-	/** The manifest, JSON-encoded, as the form's `manifest` field. */
-	manifest: string;
-	/** When the state stops being accepted (ISO 8601). */
-	expiresAt: string;
-}
+export type { RegistrationLaunch } from "./wire";
 
 /** Why a start was refused. Each is an HTTP status in the route. */
 export type StartRefusal =
