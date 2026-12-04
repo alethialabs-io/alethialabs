@@ -663,6 +663,13 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
 	},
+	// The board's git state (#6937) is project-scoped: it names the project it answered for, and another
+	// org's project is refused before any row is read.
+	"canvas.gitBoard": {
+		kind: "by-id",
+		input: (s, org) => ({ projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
+	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
 		input: (s, org) => ({ identityId: identityOf(s, org) }),

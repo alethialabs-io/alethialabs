@@ -62,6 +62,7 @@ import { NodePalette } from "./node-palette";
 import { BoardGuide } from "./board-guide";
 import { BoardPreview } from "./board-preview";
 import { EnvironmentStatusNotice } from "./environment-status-notice";
+import { GitBanner } from "./git-mode/git-banner";
 import { EnvironmentStatusScope } from "./environment-status-scope";
 import {
 	SHORTCUT_BOARD_REMOVE,
@@ -509,7 +510,7 @@ function CanvasInner({
 	// ── The board's regions ──────────────────────────────────────────────────────────────────────
 	//
 	//   top-centre     the toolbar, and under it what has to be said in place (the status notice,
-	//                  the empty state's sentence about a seed)
+	//                  a git-managed project's banner, the empty state's sentence about a seed)
 	//   bottom-left    how the board is looked at: zoom and fit
 	//   bottom-centre  the changes bar
 	//   right          the inspector, a flex sibling of the board, so it never covers a card
@@ -578,6 +579,10 @@ function CanvasInner({
 					{/* The environment-status read failed with nothing to show: say so, rather than let
 					    every node quietly read as its design state. */}
 					<EnvironmentStatusNotice />
+
+					{/* A git-managed project: where its design lives and whether the board is synced with it
+					    (#6937). Nothing for a UI-managed one. */}
+					<GitBanner projectId={projectId} />
 
 					{/* The empty state's one sentence about a seed (`board-guide.tsx`) is drawn here. */}
 					<div ref={setNoticeRegion} className="flex max-w-full justify-center empty:hidden" />

@@ -2,29 +2,31 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Where a reviewed changeset GOES (#6764).
+// Where a changeset GOES (#6764, #6937).
 //
-// The review view does two things with a changeset: it asks for a plan of it, and it commits it.
-// What those mean depends on how the project is managed, and the review view must not know which:
+// What the board does with a changeset depends on how the project is managed:
 //
 //   - `apply`        — the design is saved to the environment and planned; committing deploys
-//                      exactly the plan that was reviewed.
-//   - `pull-request` — the project is managed in git, so the design lives in `alethia.yaml`;
-//                      committing opens a pull request that changes the file.
+//                      exactly the plan that was reviewed. The review view drives this one.
+//   - `pull-request` — the project is managed in git, so the design lives in `alethia.yaml`. The
+//                      board stages its draft and opens (or updates) the change pull request; the
+//                      plan runs on the pull request as its "Alethia plan" check, never in the
+//                      console first (founder ruling on #6937, 2026-12-02).
 //
-// Both kinds are part of the contract. Only the `apply` sink is implemented here; the pull-request
-// sink is built against `packages/core/designfile`, whose `Edit` is what `ChangesetEdit` mirrors.
-// No file in this directory reads a project's management mode: `useChangesetSink` is the one place
-// that will choose.
+// No file in this directory reads a project's management mode. The board's changes bar does
+// (components/design-project/canvas/pending-changes-bar.tsx): a git-managed project gets the git bar,
+// which holds the `pull-request` sink, and every other project the review view, which holds `apply`.
 
 import { useMemo } from "react";
-import { planEnvironmentAction, saveDesignAction } from "@/app/server/actions/canvas-writes";
+import { planEnvironmentAction, saveDesignAction, stageDesignAction } from "@/app/server/actions/canvas-writes";
 import { applyPlan } from "@/app/server/actions/jobs";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import { configName } from "@/components/design-project/canvas/graph/node-config";
 import type { CanvasNode } from "@/components/design-project/canvas/graph/types";
 import type { ActionResult } from "@/lib/actions/result";
-import type { ProjectFormData } from "@/lib/validations/project-form.schema";
+import type { ChangeStart } from "@/lib/git/change-pr/change-pr";
+import type { designSaveSchema, ProjectFormData } from "@/lib/validations/project-form.schema";
+import type { z } from "zod";
 import { diffFields, diffNodes } from "./derive";
 import type { FieldChange, PendingChange, StagedOperation } from "./types";
 
@@ -81,12 +83,11 @@ export interface CommitOutcome {
 }
 
 /**
- * The seam between the review view and what a project does with a reviewed changeset. The review
- * view calls only this.
+ * The `apply` sink: plan the changeset, then commit the reviewed plan. The review view calls only this.
  */
-export interface ChangesetSink {
-	readonly kind: ChangesetSinkKind;
-	/** The verb on the commit button: "Deploy" or "Open pull request". */
+export interface ApplyChangesetSink {
+	readonly kind: "apply";
+	/** The verb on the commit button: "Deploy". */
 	readonly primaryLabel: string;
 	/** Compute a plan of the changeset. Answers the plan job to review. */
 	plan(input: ChangesetInput): Promise<ActionResult<{ planJobId: string }>>;
@@ -94,15 +95,34 @@ export interface ChangesetSink {
 	commit(input: CommitInput): Promise<ActionResult<CommitOutcome>>;
 }
 
-/** The `apply` sink's own type, so a caller that needs to know can narrow by `kind`. */
-export interface ApplyChangesetSink extends ChangesetSink {
-	readonly kind: "apply";
+/** What the pull-request sink is handed: the board's whole draft for the environment it edits. */
+export interface PullRequestInput {
+	projectId: string;
+	/** The environment's id; null means the project's default environment. */
+	environmentId: string | null;
+	/**
+	 * The whole drafted design, validated as a SAVE is (a project with no cloud account yet can stage
+	 * too). Staged as the diff against what the environment holds.
+	 */
+	design: z.infer<typeof designSaveSchema>;
 }
 
-/** The `pull-request` sink's own type. Declared here, implemented with the git wave. */
-export interface PullRequestChangesetSink extends ChangesetSink {
+/**
+ * The `pull-request` sink: stages the draft and opens, or brings up to date, the project's change
+ * pull request. A start the server refused for a reason the board words itself (`not_synced`,
+ * `unsupported_component`, a conflict, …) is a SUCCESSFUL answer carrying `{ ok: false, reason }`:
+ * the refusal is the pull request's state, not an error of the call.
+ */
+export interface PullRequestChangesetSink {
 	readonly kind: "pull-request";
+	/** The verb on the bar's primary button: "Open pull request". */
+	readonly primaryLabel: string;
+	/** Stage the draft, then start the change pull request from everything staged. */
+	open(input: PullRequestInput): Promise<ActionResult<ChangeStart>>;
 }
+
+/** A sink of either kind. A caller that needs one narrows by `kind`. */
+export type ChangesetSink = ApplyChangesetSink | PullRequestChangesetSink;
 
 /**
  * The pending changes as design-file edits.
@@ -182,9 +202,38 @@ export function createApplySink(): ApplyChangesetSink {
 }
 
 /**
- * The sink for a project's changesets. Returns the `apply` sink for every project until the
- * pull-request sink lands; the choice between the two is made here and nowhere else.
+ * The `pull-request` sink. `open` stages the draft first (`stageDesignAction`): the file is rendered
+ * from the STAGED rows, and the board's draft lives in the tab until then. A refused stage is answered
+ * as it is and nothing is opened. Then `openChangePullRequest` (app/server/actions/git/change-pr.ts),
+ * which authorizes `edit` and answers its own refusals as data; a THROW from it (an authorization
+ * failure, no server answer) propagates, and the caller's `useActionMutation` turns it into a failure.
+ *
+ * That action is loaded when `open` runs, not with this module: its module graph is the git loop's,
+ * and every board that imports this sink (and every board test) would otherwise carry it.
  */
-export function useChangesetSink(_projectId: string): ChangesetSink {
+export function createPullRequestSink(): PullRequestChangesetSink {
+	return {
+		kind: "pull-request",
+		primaryLabel: "Open pull request",
+		open: async (input) => {
+			const staged = await stageDesignAction({
+				projectId: input.projectId,
+				environmentId: input.environmentId,
+				design: input.design,
+			});
+			if (!staged.ok) return staged;
+			const { openChangePullRequest } = await import("@/app/server/actions/git/change-pr");
+			return { ok: true, data: await openChangePullRequest(input.projectId) };
+		},
+	};
+}
+
+/** The `apply` sink, for the review view: it plans and deploys, which only a UI-managed project does. */
+export function useApplySink(): ApplyChangesetSink {
 	return useMemo(() => createApplySink(), []);
+}
+
+/** The `pull-request` sink, for a board that already knows its project is git-managed. */
+export function usePullRequestSink(): PullRequestChangesetSink {
+	return useMemo(() => createPullRequestSink(), []);
 }

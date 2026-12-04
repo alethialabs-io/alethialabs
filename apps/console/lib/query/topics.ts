@@ -128,6 +128,11 @@ export const TOPIC_KEYS = {
 		// The board's review view (#6833): whether the latest plan is the one to deploy moves when a
 		// plan starts or ends and when a build, deploy or destroy is queued after it.
 		orpc.canvas.reviewPlan.key(),
+		// The board's git state (#6937): a change pull request's render and a merge's sync are DESIGN_FILE
+		// jobs. A render's outcome is recorded in its `execution_metadata`, which this trigger fires on.
+		// The `projects` trigger does not fire on `last_synced_sha` or `management_mode`, so the sync is
+		// heard here (its job ending) and on `environments` (the components it writes).
+		orpc.canvas.gitBoard.key(),
 		[...DESTROY_HOLD_KEY],
 		orpc.usage.org.key(),
 		orpc.usage.project.key(),
@@ -170,6 +175,8 @@ export const TOPIC_KEYS = {
 		orpc.canvas.reviewPlan.key(),
 		orpc.canvas.chartWorkloads.key(),
 		orpc.canvas.iacSource.key(),
+		// The board's git state (#6937): a merge's sync writes the components (see `jobs`).
+		orpc.canvas.gitBoard.key(),
 		[...DESTROY_HOLD_KEY],
 		orpc.clusters.key(),
 		orpc.evidence.key(),
