@@ -1,0 +1,13 @@
+{
+	"policy": {
+		"entitled": false,
+		"enforced": false,
+		"read_only": false,
+		"can_manage": false,
+		"owner_email_code_bypass": true,
+		"verified_providers": 0,
+		"verified_domains": [
+			"string"
+		]
+	}
+}
