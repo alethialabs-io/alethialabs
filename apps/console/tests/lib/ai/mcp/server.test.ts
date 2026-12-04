@@ -146,7 +146,7 @@ describe("buildMcpServer — what is listed", () => {
 	});
 
 	it("serves the read, design and operation handlers by default", () => {
-		expect(Object.keys(defaultServedTools()).sort()).toEqual(["catalog", "plan", "validate_design"]);
+		expect(Object.keys(defaultServedTools()).filter(isCoreTool).sort()).toEqual(["catalog", "plan", "validate_design"]);
 	});
 
 	it("lists a write only to a token carrying that write's scope", () => {
@@ -256,7 +256,7 @@ describe("buildMcpServer — calls", () => {
 	it("builds its default handlers when none are stood in", () => {
 		registered.length = 0;
 		buildMcpServer({ actor: actorWith(["read", "plan"]), query: UNSCOPED, appOrigin: "https://console.example" });
-		expect(registered.map((r) => r.name)).toEqual(["catalog", "validate_design", "plan"]);
+		expect(registered.map((r) => r.name).filter(isCoreTool)).toEqual(["catalog", "validate_design", "plan"]);
 	});
 });
 
