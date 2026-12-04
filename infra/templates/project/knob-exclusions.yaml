@@ -135,6 +135,10 @@ variables:
     variable: custom_iac_vars
     component: platform
     reason: "The bring-your-own-IaC caller's raw tfvars bag, forwarded to the customer's own root module — not a knob of the built-in template."
+  - cloud: azure
+    variable: azure_db_engine
+    component: database
+    reason: "The database engine. It is also threaded into modules/vnet, but only to pick the dedicated database subnet's service delegation (Microsoft.DBforPostgreSQL vs Microsoft.DBforMySQL), which Azure requires to match the server (#1450). That read is the database's own subnet, not a network setting, so the knob stays with the database component the provider's database merge reaches."
   - cloud: gcp
     variable: custom_iac_vars
     component: platform
