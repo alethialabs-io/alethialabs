@@ -5,6 +5,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { JOB_FINISHED_STATUSES, JOB_LOG_END_EVENT, JOB_LOG_SETTLE_MS } from "@/components/jobs/job-log-contract";
 import { getOwner } from "@/lib/auth/owner";
 import { getActiveScope } from "@/lib/auth/scope";
+import { apiSignInPolicyRefusal, requestSignInPolicyDecision } from "@/lib/auth/step-up";
 import { authorizeUserId } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
 import { jobLogs, jobs } from "@/lib/db/schema";
@@ -80,6 +81,12 @@ export async function GET(
 	if (!inScope) {
 		return new Response("Not found", { status: 404 });
 	}
+	// The org's sign-in policy, for the request's session (lib/auth/step-up.ts): asked of the org the
+	// job belongs to, so a job of the caller's personal org (never gated) streams whatever the scope.
+	// In scope, the job's org is one of the two the predicate above compared it with.
+	const jobOrgId = job.org_id === actor.orgId ? actor.orgId : actor.userId;
+	const policy = await requestSignInPolicyDecision(owner, jobOrgId);
+	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, jobOrgId);
 	// Job visibility follows project visibility (lib/jobs/visibility.ts): a reader who may not view
 	// the job's project is answered exactly as for a job that does not exist, as every jobs read is.
 	if (!(await isJobVisible(actor, job))) {
