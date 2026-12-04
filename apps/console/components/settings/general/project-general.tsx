@@ -26,6 +26,7 @@ import { z } from "zod";
 import { removeProject, renameProject } from "@/app/server/actions/project-settings";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { DesignSourceSection } from "@/components/settings/general/design-source";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
@@ -218,6 +219,9 @@ function ProjectGeneralForm({
           </form>
         </SettingsPanel>
       </SettingsSection>
+
+      {/* Where the design lives: the console or a design file in git (#6937). */}
+      <DesignSourceSection projectId={project.id} orgSlug={orgSlug} />
 
       <SettingsSection title="Danger zone" className="mb-0">
         <SettingsPanel danger>
