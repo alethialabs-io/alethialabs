@@ -1,0 +1,9 @@
+# Alethia Labs security contact (RFC 9116).
+# Report a vulnerability in Alethia, alethialabs.io or the hosted console to the address below.
+# We acknowledge a report within five business days.
+
+Contact: mailto:security@alethialabs.io
+Expires: 2027-06-01T00:00:00.000Z
+Preferred-Languages: en, bg
+Policy: https://alethialabs.io/security
+Canonical: https://alethialabs.io/.well-known/security.txt

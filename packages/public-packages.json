@@ -7,7 +7,7 @@
     "cloud-catalog": {},
     "email": {},
     "format": { "omitExports": ["./conformance"] },
-    "legal": { "shipSource": true },
+    "legal": { "shipSource": true, "staticDirs": ["static"] },
     "org-slug": {},
     "plan-catalog": {},
     "platform": {},
