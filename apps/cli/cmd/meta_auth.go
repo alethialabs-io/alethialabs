@@ -41,6 +41,16 @@ var metaAuth = []cmdmeta.Meta{
 			{Cmd: "alethia whoami --output json", Note: "The same as one json object."},
 		},
 	},
+	// GIT-G8: read-only; the App is created in the console by an instance admin.
+	{Path: "alethia github", Group: groupSettings},
+	{Path: "alethia github app"},
+	{
+		Path: "alethia github app status", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia github app status", Note: "Whether this instance has its GitHub App, and the console link to manage it."},
+			{Cmd: "alethia github app status --output json", Note: "The same as one json object."},
+		},
+	},
 	{Path: "alethia auth", Group: groupSettings},
 	// Reads the credential store and sends nothing.
 	{
