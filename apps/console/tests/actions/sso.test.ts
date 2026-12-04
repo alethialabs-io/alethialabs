@@ -45,6 +45,7 @@ function mockDb(rows: unknown[]) {
 			return db;
 		},
 		orderBy: () => db,
+		groupBy: () => db,
 		then: (resolve: (v: unknown) => void) => resolve(rows),
 	});
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
@@ -89,6 +90,9 @@ describe("readSsoProviders (sso.providers)", () => {
 			ssoUrl: null,
 			certFingerprint: null,
 			clientId: "client-abc",
+			idpEntityId: null,
+			cert: null,
+			linkedAccounts: 0,
 		});
 		// Secret is never exposed on the returned shape.
 		expect(JSON.stringify(rows[0])).not.toContain("shhh");
@@ -112,6 +116,26 @@ describe("readSsoProviders (sso.providers)", () => {
 		expect(row.certFingerprint).toBe(CERT_FP);
 		expect(row.clientId).toBeNull();
 		expect(row.domainVerified).toBe(false);
+		// #8363: the certificate is summarised for the page, never echoed as PEM.
+		expect(row.cert).toMatchObject({ sha256: CERT_FP, expired: expect.any(Boolean) });
+		expect(JSON.stringify(row)).not.toContain(CERT_BARE.slice(0, 40));
+	});
+
+	it("reads a SAML provider's IdP entity id apart from its issuer, the SP entity id (#8363)", async () => {
+		mockDb([
+			{
+				id: "p-9",
+				providerId: "okta",
+				domain: "acme.com",
+				issuer: "https://console.example/api/auth/sso/saml2/sp/metadata?providerId=okta",
+				oidcConfig: null,
+				samlConfig: JSON.stringify({ entryPoint: "https://idp/sso", idpMetadata: { entityID: "http://www.okta.com/exk1" } }),
+				domainVerified: true,
+			},
+		]);
+		const [row] = await getSsoProviders();
+		expect(row.idpEntityId).toBe("http://www.okta.com/exk1");
+		expect(row.issuer).toBe("https://console.example/api/auth/sso/saml2/sp/metadata?providerId=okta");
 	});
 
 	it("accepts a PEM-wrapped cert and yields the same fingerprint", async () => {

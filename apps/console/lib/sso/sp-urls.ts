@@ -38,3 +38,13 @@ export function samlSpUrls(origin: string, providerId: string): SamlSpUrls {
 export function oidcRedirectUri(origin: string, providerId: string): string {
 	return `${authBase(origin)}/sso/callback/${encodeURIComponent(providerId)}`;
 }
+
+/**
+ * The SP entity id Alethia gives a new SAML provider: its SP metadata URL, the convention the big
+ * IdPs expect (#8363). Alethia sets it; the admin never types it. A provider registered before
+ * #8363 keeps the value it was stored with (often its IdP's own id), so a stored provider's SP
+ * entity id is its `issuer`, not this.
+ */
+export function samlSpEntityId(origin: string, providerId: string): string {
+	return samlSpUrls(origin, providerId).metadataUrl;
+}

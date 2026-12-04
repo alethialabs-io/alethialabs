@@ -55,6 +55,7 @@ const forwardingPort: SsoPort = {
 		return { ok: true, value: { verified: true } };
 	},
 	test: async () => ({ ok: true, value: { ok: true, checks: [] } }),
+	readSamlMetadata: notReached,
 };
 
 const enterprise = vi.hoisted(() => {

@@ -109,6 +109,7 @@ function discoveringPort() {
 		requestDomainVerification: unused,
 		verifyDomain: unused,
 		test: unused,
+		readSamlMetadata: unused,
 	};
 	return { port, stored };
 }

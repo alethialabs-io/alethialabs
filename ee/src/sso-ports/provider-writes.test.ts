@@ -11,8 +11,10 @@ import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX } from "../sso-provider-cap";
 import {
+  SSO_CERT_UNREADABLE_MESSAGE,
   SSO_EDITED_CONCURRENTLY_MESSAGE,
   SSO_IDENTITY_LOCKED_MESSAGE,
+  SSO_IDP_ENTITY_IS_SP_MESSAGE,
   SSO_NO_FIELDS_MESSAGE,
   SSO_PRIVATE_KEY_JWT_MESSAGE,
   SSO_PROVIDER_ID_TAKEN_MESSAGE,
@@ -21,6 +23,7 @@ import {
   SSO_USER_LIMIT_MESSAGE,
   type ProviderRow,
   type SsoWriteDb,
+  certificateRefusal,
   deleteProvider,
   registerProvider,
   resolveUpdate,
@@ -145,6 +148,11 @@ function context(overrides: Partial<SsoWriteContext> = {}) {
   return { ctx, storeVerificationValue };
 }
 
+/** A self-signed test certificate (CN=idp.example.test), DER in base64, valid until 2126. */
+const CERT = "MIIBmDCCAT6gAwIBAgIUUrbQyYYvab1rshmkYYaouhA/YhUwCgYIKoZIzj0EAwIwMTEZMBcGA1UEAwwQaWRwLmV4YW1wbGUudGVzdDEUMBIGA1UECgwLRXhhbXBsZSBJZFAwIBcNMjYxMjA0MTA0MzM0WhgPMjEyNjExMTAxMDQzMzRaMDExGTAXBgNVBAMMEGlkcC5leGFtcGxlLnRlc3QxFDASBgNVBAoMC0V4YW1wbGUgSWRQMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeQ/XY1j7Aucuw/lfaYtw+mTyQObYZGSnht6zPTNRyxH/Q+D4ohEsPirk+PbkOwOr16p868oTE8joyyADwGuQC6MyMDAwHQYDVR0OBBYEFOUHVKu91HSJ2lrvt1QYjosHLu/wMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgNfDDgm99p/lJSVejXUUY8Jq+L64Ol30Kgs2WVmCxDwECIQDs4VAcvBdv5Rtj6uXLGuqRp9WRvQAP2Vk6JL5n4O1wWA==";
+/** A test certificate (CN=old.example.test), DER in base64, that expired on 1 Mar 2025. */
+const EXPIRED_CERT = "MIIBajCCARCgAwIBAgIUC3C+tLbvGpsM/eA95na0Z2lCvPEwCgYIKoZIzj0EAwIwGzEZMBcGA1UEAwwQb2xkLmV4YW1wbGUudGVzdDAeFw0yNDAxMDEwMDAwMDBaFw0yNTAzMDEwMDAwMDBaMBsxGTAXBgNVBAMMEG9sZC5leGFtcGxlLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQfKNL6Aiw4AfFNmqJIyeHeBVIb4lCH5qcw15zQ8AwgtvmT1jsEGLjkwafG1zvIiCBZOPrVTsKFeNjNAu8ZeVneozIwMDAdBgNVHQ4EFgQUyZI+AH2+aLcu3x6RIHkW3BDRHZYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiB5ELHx6ogzCG5IqHxs8tXaFH7qEEfE/N34Pyh1Ocyz0QIhAJZDe+wbnYMkiUWzkiS7+7a3ugqZvPFSUQt1iDuOqe7m";
+
 const SAML: SsoRegisterInput = {
   organizationId: ORG,
   providerId: "acme",
@@ -153,7 +161,7 @@ const SAML: SsoRegisterInput = {
   settings: {
     type: "saml",
     entryPoint: "https://idp.acme.test/sso",
-    cert: "MIIC-PEM",
+    cert: CERT,
     idpEntityId: "urn:acme:idp",
     mapping: { email: "mail", name: "" },
   },
@@ -337,6 +345,23 @@ describe("a configuration's own rules", () => {
     expect(settingsRefusal(issuer, settings)).toBe(message);
   });
 
+  it.each([
+    ["an IdP entity id equal to the SP entity id", { ...SAML.settings, idpEntityId: ` ${SAML.issuer}` }, SSO_IDP_ENTITY_IS_SP_MESSAGE],
+    ["a certificate that does not parse", { ...SAML.settings, cert: "MIIC-not-a-cert" }, SSO_CERT_UNREADABLE_MESSAGE],
+    [
+      "an expired certificate",
+      { ...SAML.settings, cert: EXPIRED_CERT },
+      "This certificate expired on 1 Mar 2025, so sign-in would fail. Download the current one from your IdP.",
+    ],
+  ] as const)("refuses %s (#8363)", (_label, settings, message) => {
+    expect(settingsRefusal(SAML.issuer, settings)).toBe(message);
+  });
+
+  it("judges a certificate's expiry at the moment it is asked", () => {
+    expect(certificateRefusal(CERT, new Date("2127-01-01T00:00:00Z"))).toMatch(/^This certificate expired on /);
+    expect(certificateRefusal(EXPIRED_CERT, new Date("2025-02-28T00:00:00Z"))).toBeNull();
+  });
+
   it("accepts each protocol's complete settings", () => {
     expect(settingsRefusal(SAML.issuer, SAML.settings)).toBeNull();
     expect(settingsRefusal(OIDC.issuer, OIDC.settings)).toBeNull();
@@ -400,9 +425,9 @@ function typed(row: ReturnType<typeof samlRow> | ReturnType<typeof oidcRow>): Pr
 
 describe("editing a provider", () => {
   it("merges a new certificate into the stored SAML config and keeps the rest", () => {
-    const resolved = resolveUpdate(typed(samlRow()), { providerId: "acme", organizationId: ORG, saml: { cert: "NEW" } });
+    const resolved = resolveUpdate(typed(samlRow()), { providerId: "acme", organizationId: ORG, saml: { cert: CERT } });
     expect("columns" in resolved && JSON.parse(resolved.columns.samlConfig ?? "{}")).toMatchObject({
-      cert: "NEW",
+      cert: CERT,
       entryPoint: "https://idp.acme.test/sso",
       idpMetadata: { entityID: "urn:acme:idp" },
     });
@@ -491,6 +516,43 @@ describe("editing a provider", () => {
       saml: { idpEntityId: "urn:acme:idp" },
     });
     expect("identityChanged" in resolved && resolved.identityChanged).toBe(true);
+  });
+
+  // #8363 — the SP entity id and the IdP entity id are two parties' ids.
+  describe("the SP and IdP entity ids", () => {
+    /** A provider registered before #8363: one value stored as both ids. */
+    const conflated = () =>
+      samlRow({ issuer: "urn:acme:idp", entryPoint: "https://idp.acme.test/sso", cert: CERT, idpMetadata: { entityID: "urn:acme:idp" } });
+
+    it("refuses an edit that sets the IdP entity id to the SP entity id", () => {
+      expect(
+        resolveUpdate(typed(samlRow()), { providerId: "acme", organizationId: ORG, saml: { idpEntityId: "https://idp.acme.test" } }),
+      ).toEqual({ reason: "invalid", capability: "sso", message: SSO_IDP_ENTITY_IS_SP_MESSAGE });
+    });
+
+    it("lets a provider registered before the split change its certificate without touching either id", () => {
+      const row = { ...typed(conflated()), issuer: "urn:acme:idp" };
+      const resolved = resolveUpdate(row, { providerId: "acme", organizationId: ORG, saml: { cert: CERT } });
+      expect("columns" in resolved).toBe(true);
+    });
+
+    it("moves a SAML provider to another SP entity id in its config too, as a change of identity", () => {
+      const row = { ...typed(conflated()), issuer: "urn:acme:idp" };
+      const standard = "https://console.acme.test/api/auth/sso/saml2/sp/metadata?providerId=acme";
+      const resolved = resolveUpdate(row, { providerId: "acme", organizationId: ORG, issuer: standard });
+      expect("columns" in resolved && resolved.columns.issuer).toBe(standard);
+      expect("columns" in resolved && JSON.parse(resolved.columns.samlConfig ?? "{}")).toMatchObject({
+        issuer: standard,
+        idpMetadata: { entityID: "urn:acme:idp" },
+      });
+      expect("identityChanged" in resolved && resolved.identityChanged).toBe(true);
+    });
+
+    it("refuses a new certificate that has expired", () => {
+      expect(
+        resolveUpdate(typed(samlRow()), { providerId: "acme", organizationId: ORG, saml: { cert: EXPIRED_CERT } }),
+      ).toMatchObject({ reason: "invalid", message: expect.stringMatching(/^This certificate expired on 1 Mar 2025/) });
+    });
   });
 
   it("un-verifies a provider whose domain changes, and only then", () => {

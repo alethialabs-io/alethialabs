@@ -376,6 +376,7 @@ export const SSO_PORT_OPERATIONS = [
   "requestDomainVerification",
   "verifyDomain",
   "test",
+  "readSamlMetadata",
 ] as const satisfies readonly (keyof SsoPort)[];
 
 /** One operation name of {@link SsoPort}. */
@@ -433,8 +434,8 @@ export interface SsoAttributeMapping {
 /**
  * A protocol's settings as an administrator gives them. These are the only settings a provider is
  * written with: OIDC endpoints come from the issuer's discovery document, and SAML is configured
- * manually (a sign-on URL, a signing certificate and the identity provider's entity id), never from
- * a metadata document.
+ * manually (a sign-on URL, a signing certificate and the identity provider's entity id). A metadata
+ * document is only ever read into those three ({@link SsoPort.readSamlMetadata}); it is never stored.
  */
 export type SsoProtocolSettings =
   | { type: "oidc"; clientId: string; clientSecret: string; mapping?: SsoAttributeMapping }
@@ -450,6 +451,10 @@ export type SsoProtocolSettings =
 export interface SsoRegisterInput {
   organizationId: string;
   providerId: string;
+  /**
+   * OIDC: the issuer URL its discovery document is read from. SAML: OUR service-provider entity id
+   * (the audience the IdP's assertions name), which the caller sets — never the IdP's entity id.
+   */
   issuer: string;
   domain: string;
   settings: SsoProtocolSettings;
@@ -545,6 +550,27 @@ export interface SsoRegistered {
   domainVerification: SsoDomainVerificationToken;
 }
 
+/**
+ * A SAML identity provider's metadata document to read, for one organization. The caller has
+ * already fetched a metadata URL through its outbound guard; the port only ever reads XML.
+ */
+export interface SsoSamlMetadataInput {
+  organizationId: string;
+  xml: string;
+}
+
+/**
+ * What a SAML identity provider's metadata says, in the three values a provider is configured with
+ * by hand: the IdP's entity id, its single sign-on URL, and its signing certificates (PEM, in the
+ * order the document lists them; more than one while the IdP rotates its key). Nothing else in the
+ * document is kept.
+ */
+export interface SsoSamlIdpMetadata {
+  entityId: string;
+  ssoUrl: string;
+  certificates: string[];
+}
+
 /** One check of a connection test. */
 export interface SsoConnectionCheck {
   id: string;
@@ -597,6 +623,13 @@ export interface SsoPort {
     input: SsoProviderRef,
     ctx: SsoPortContext,
   ): Promise<PortResult<SsoConnectionTestResult>>;
+  /**
+   * Reads a SAML identity provider's metadata document into the values a provider is configured
+   * with (#8363). Writes nothing. Refuses, as `invalid`, a document that is not SAML metadata, one
+   * that describes a service provider rather than an identity provider, and one without a single
+   * sign-on URL or a signing certificate.
+   */
+  readSamlMetadata(input: SsoSamlMetadataInput): Promise<PortResult<SsoSamlIdpMetadata>>;
 }
 
 /**
