@@ -16,6 +16,7 @@ import {
 	parseAppPrivateKey,
 	registrationCredentials,
 } from "@/lib/git/github-app/credentials";
+import type { GitAppRegistration } from "@/lib/db/schema";
 import { APP_JWT_CLOCK_DRIFT_SECONDS, APP_JWT_TTL_SECONDS, signAppJwt } from "@/lib/git/github-app/jwt";
 import { SHARED_KEY, testApp } from "./fake-github";
 
@@ -103,7 +104,7 @@ describe("registrationCredentials", () => {
 	});
 
 	/** A registration row whose envelope holds `fields`. */
-	async function row(fields: Record<string, string>) {
+	async function row(fields: Record<string, string>): Promise<GitAppRegistration> {
 		process.env.ALETHIA_CRED_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 		const secrets = await import("@/lib/crypto/secrets");
 		secrets.resetKeyringCache();
