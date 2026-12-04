@@ -63,7 +63,6 @@ import type { session } from "@/lib/db/schema";
 import type { AlertEventContext } from "@/types/jsonb.types";
 import { sendInviteEmail } from "@/lib/email/notify-email";
 import { assertSafeUrl, safeDeliver } from "@/lib/net/ssrf-guard";
-import { registerLoop, superviseLoop } from "@/lib/observability/heartbeats";
 import { log } from "@/lib/observability/log";
 import { issuerUrl, mintWorkloadToken, oidcIssuerConfigured } from "@/lib/oidc/issuer";
 import { isMember } from "@/lib/platform/provision";
@@ -228,11 +227,14 @@ export interface CoreContext {
   /**
    * The console's supervised-loop registry (lib/observability/heartbeats.ts), so a module's
    * background worker (the audit-stream delivery worker) reports its last run, success and error to
-   * /api/health like every other in-process loop, instead of running unsupervised.
+   * /api/health like every other in-process loop, instead of running unsupervised. Both load the
+   * registry when first called, so loading this file loads no logger.
    */
   loops: {
-    register: typeof registerLoop;
-    supervise: typeof superviseLoop;
+    /** Registers a loop and its interval, so /health shows it before its first tick. */
+    register: (id: string, opts: { intervalMs: number; degradedMultiplier?: number }) => Promise<void>;
+    /** Runs one tick under supervision; never throws, and answers undefined when the tick threw. */
+    supervise: <T>(id: string, fn: () => Promise<T>) => Promise<T | undefined>;
   };
   /**
    * What the ee/ plan ladder (ee/src/entitlements/) decides from. Core states the facts and the
@@ -501,7 +503,12 @@ function loadEnterprise(): void {
       },
       emailOrgOwners,
       onActivityAppended,
-      loops: { register: registerLoop, supervise: superviseLoop },
+      loops: {
+        register: async (id, opts) => {
+          (await import("@/lib/observability/heartbeats")).registerLoop(id, opts);
+        },
+        supervise: async (id, fn) => (await import("@/lib/observability/heartbeats")).superviseLoop(id, fn),
+      },
       plans: {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
