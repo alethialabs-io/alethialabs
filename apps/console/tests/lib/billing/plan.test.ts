@@ -22,7 +22,7 @@ import {
 describe("COMMUNITY_ENTITLEMENTS", () => {
 	it("is single-tenant with every capability off", () => {
 		const switches = Object.entries(COMMUNITY_ENTITLEMENTS).filter(([k]) => k !== "quotas");
-		expect(switches.length).toBe(10);
+		expect(switches.length).toBe(16);
 		expect(switches.filter(([, v]) => v !== false)).toEqual([]);
 		expect(COMMUNITY_ENTITLEMENTS.quotas).toEqual({
 			maxConcurrentJobs: 2,

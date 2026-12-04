@@ -16,6 +16,11 @@
 
 import {
   ACTIVITY_EXPORT_PORT_OPERATIONS,
+  GROUP_RECONCILE_UNCHANGED,
+  type GroupReconcileResult,
+  IDENTITY_GROUPS_PORT_OPERATIONS,
+  type IdentityGroupsPort,
+  type IdentityGroupsPortOperation,
   type ActivityExportEntry,
   type ActivityExportPortContext,
   type ActivityExportPortOperation,
@@ -53,6 +58,7 @@ import {
   ssoPort,
 } from "./sso-ports";
 import { certificatePem, runConnectionTest } from "./sso-ports/connection-test";
+import { forwardingIdentityGroups } from "./index";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const OTHER_ORG = "33333333-3333-4333-8333-333333333333";
@@ -93,6 +99,12 @@ const NO_PLAN: Entitlements = {
   byoRunners: false,
   managedPools: false,
   agentPolicy: false,
+  enforcedSso: false,
+  scim: false,
+  groupMapping: false,
+  auditStream: false,
+  sessionPolicy: false,
+  requireSecondFactor: false,
   quotas: {
     maxConcurrentJobs: 2,
     priorityLevel: 0,
@@ -577,5 +589,46 @@ describe("the activity export CSV", () => {
     }
     expect(csvCell(null)).toBe('""');
     expect(csvCell(true)).toBe('"true"');
+  });
+});
+
+// ── EDN-S4: the identity group port, as the registry hands it to the modules ─────────────────
+//
+// Every module is built from one context whose `identityGroups` forwards to the module that
+// provides the port. Until one does, it answers "nothing changed" and "not managed" — the answer
+// core's team roster relies on to keep every team editable by hand.
+
+describe("the identity group port in the registry's feature context", () => {
+  /** What each operation asks, typed over the protocol's operation names. */
+  const CASES: { [K in IdentityGroupsPortOperation]: (port: IdentityGroupsPort) => Promise<unknown> } = {
+    reconcileGroups: (port) => port.reconcileGroups({ organizationId: ORG, userId: "u-1" }),
+    isTeamManaged: (port) => port.isTeamManaged({ organizationId: ORG, teamId: "t-1" }),
+  };
+
+  it("covers every operation the protocol lists", () => {
+    expect(Object.keys(CASES).sort()).toEqual([...IDENTITY_GROUPS_PORT_OPERATIONS].sort());
+  });
+
+  it("answers nothing changed and not managed while no module provides the port", async () => {
+    const { port } = forwardingIdentityGroups();
+    expect(await CASES.reconcileGroups(port)).toEqual({ ok: true, value: GROUP_RECONCILE_UNCHANGED });
+    expect(await CASES.isTeamManaged(port)).toBe(false);
+  });
+
+  it("forwards every operation to the module that provides the port once bound", async () => {
+    const { port, bind } = forwardingIdentityGroups();
+    const reconciled: PortResult<GroupReconcileResult> = {
+      ok: true,
+      value: { teamsAdded: ["t-1"], teamsRemoved: [], roleSet: "admin" },
+    };
+    const provided: IdentityGroupsPort = {
+      reconcileGroups: vi.fn(async () => reconciled),
+      isTeamManaged: vi.fn(async () => true),
+    };
+    bind(provided);
+    expect(await CASES.reconcileGroups(port)).toEqual(reconciled);
+    expect(await CASES.isTeamManaged(port)).toBe(true);
+    expect(provided.reconcileGroups).toHaveBeenCalledWith({ organizationId: ORG, userId: "u-1" });
+    expect(provided.isTeamManaged).toHaveBeenCalledWith({ organizationId: ORG, teamId: "t-1" });
   });
 });

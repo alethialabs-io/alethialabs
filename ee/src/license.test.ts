@@ -132,6 +132,12 @@ describe("verifyLicense: issue → verify round trip", () => {
 				byoRunners: false,
 				managedPools: false,
 				agentPolicy: false,
+				enforcedSso: false,
+				scim: false,
+				groupMapping: false,
+				auditStream: false,
+				sessionPolicy: false,
+				requireSecondFactor: false,
 				quotas: {
 					maxConcurrentJobs: null,
 					priorityLevel: 30,

@@ -7,6 +7,8 @@
 //   1. connector_credentials.credentials.secret  (jsonb ConnectorCredentials.secret)
 //   2. cloud_identities.credentials.{token,s3_access_key,s3_secret_key}  (jsonb CloudCredentials)
 //   3. alert_channels.secret                      (jsonb EncryptedSecret)
+//      audit_stream_destination.secret            (jsonb EncryptedSecret; NULL for keyless S3)
+//      user_second_factor.secret                  (jsonb EncryptedSecret: a TOTP seed)
 //   4. cloud inventory `sensitive` text columns   (JSON.stringify(EncryptedSecret), 15 tables)
 //   5. account.{access_token,refresh_token,id_token}  (Better Auth linked-account OAuth tokens,
 //      sealed by lib/auth/oauth-token-crypto.ts; the pass is scripts/encrypt-oauth-tokens.ts, which
@@ -227,14 +229,32 @@ async function passCloudIdentities(sql: Sql, batch: number): Promise<ReencryptCo
 }
 
 /**
- * Re-encrypts the jsonb `secret` of every alert_channels row that has one, batched by id.
+ * The tables whose nullable jsonb `secret` column holds one sealed EncryptedSecret, and whether each
+ * has an `updated_at` to stamp when its secret is re-sealed. `user_second_factor` has none: a
+ * re-seal is not a change to the factor.
  */
-async function passAlertChannels(sql: Sql, batch: number): Promise<ReencryptCounts> {
+const SECRET_COLUMN_TABLES = [
+	{ table: "alert_channels", stampsUpdatedAt: true },
+	{ table: "audit_stream_destination", stampsUpdatedAt: true },
+	{ table: "user_second_factor", stampsUpdatedAt: false },
+] as const satisfies readonly { table: string; stampsUpdatedAt: boolean }[];
+
+/**
+ * Re-encrypts the jsonb `secret` of every row of one {@link SECRET_COLUMN_TABLES} table that has
+ * one, batched by id. Rows already at the active kid are skipped; undecryptable rows are counted and
+ * left untouched.
+ */
+async function passSecretColumn(
+	sql: Sql,
+	target: (typeof SECRET_COLUMN_TABLES)[number],
+	batch: number,
+): Promise<ReencryptCounts> {
 	const counts = emptyCounts();
+	const { table, stampsUpdatedAt } = target;
 	let cursor = ZERO_UUID;
 	for (;;) {
 		const rows = await sql<{ id: string; secret: EncryptedSecret }[]>`
-			select id, secret from alert_channels
+			select id, secret from ${sql(table)}
 			 where id > ${cursor} and secret is not null
 			 order by id limit ${batch}`;
 		if (rows.length === 0) break;
@@ -243,14 +263,18 @@ async function passAlertChannels(sql: Sql, batch: number): Promise<ReencryptCoun
 			try {
 				const { value, changed } = reencryptEnvelope(row.secret);
 				if (changed && value != null) {
-					await sql`update alert_channels set secret = ${sql.json(jsonParam(value))}, updated_at = now() where id = ${row.id}`;
+					if (stampsUpdatedAt) {
+						await sql`update ${sql(table)} set secret = ${sql.json(jsonParam(value))}, updated_at = now() where id = ${row.id}`;
+					} else {
+						await sql`update ${sql(table)} set secret = ${sql.json(jsonParam(value))} where id = ${row.id}`;
+					}
 					counts.changed++;
 				} else {
 					counts.skipped++;
 				}
 			} catch {
 				counts.failed++;
-				console.warn(`  ! alert_channels ${row.id}: could not decrypt (skipped)`);
+				console.warn(`  ! ${table} ${row.id}: could not decrypt (skipped)`);
 			}
 			cursor = row.id;
 		}
@@ -340,9 +364,11 @@ async function main(): Promise<void> {
 		console.log(fmt("cloud_identities", ident));
 		addCounts(total, ident);
 
-		const chan = await passAlertChannels(sql, batch);
-		console.log(fmt("alert_channels", chan));
-		addCounts(total, chan);
+		for (const target of SECRET_COLUMN_TABLES) {
+			const c = await passSecretColumn(sql, target, batch);
+			console.log(fmt(target.table, c));
+			addCounts(total, c);
+		}
 
 		const accountTokens = await encryptAccountTokens(sql, batch);
 		console.log(fmt("account (OAuth tokens)", accountCountsAsReencrypt(accountTokens)));

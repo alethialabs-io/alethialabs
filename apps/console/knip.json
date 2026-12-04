@@ -18,7 +18,8 @@
   "ignoreDependencies": [
     "@repo/assets",
     "@react-email/ui",
-    "@stryker-mutator/api"
+    "@stryker-mutator/api",
+    "@better-auth/passkey"
   ],
   "ignoreBinaries": [
     "helm"
