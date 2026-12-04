@@ -52,6 +52,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ getServiceDb: () => h.chain }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: () => h.defaultSync }));
 vi.mock("@/lib/observability/log", () => ({ log: { error: vi.fn() } }));
+// No identity group port: whether a team is managed by an identity provider is
+// tests/lib/enterprise-identity/team-managed.test.ts's question, and with the group-mapping module
+// built (EDN-E6) an enterprise build would otherwise answer it from this file's scripted database.
+vi.mock("@/lib/enterprise", () => ({ getIdentityGroupsPort: () => null }));
 
 import {
 	activeMembershipRole,
