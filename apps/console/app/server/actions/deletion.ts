@@ -18,7 +18,7 @@ import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorizeDeferred, authorizeRead, currentActor } from "@/lib/authz/guard";
-import type { Actor } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import type { DeleteBlocker } from "@/lib/deletion/blockers";
 import { type DeleteTarget, listDeleteBlockers } from "@/lib/deletion/list";
@@ -108,7 +108,8 @@ async function releasable(projectId: string, environmentId: string): Promise<{ a
 	await assertProjectInActorOrg(await currentActor(), projectId);
 	const actor = await authorizeDeferred("release", { type: "project", id: projectId });
 	if (actor.credential !== "session" || actor.ceiling) {
-		throw new ActionRefusal("forbidden", "A release from the console is a person's own. An agent asks for one and waits for approval.", undefined, "approval_required");
+		// An agent's release is never run from here: it asks on its own path and waits for approval.
+		throw new ForbiddenError("release", { type: "project", id: projectId }, "approval_required");
 	}
 	// The service client, keyed on both ids: the subject joins the cloud account, which may be
 	// another member's connection.
