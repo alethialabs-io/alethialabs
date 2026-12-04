@@ -65,7 +65,7 @@ import { DEV, type OverviewFixture, PROJECT_ID, envRow, overviewOf, pageOf, read
 
 const KEY = orpc.environments.overview.queryKey({ input: { project: "payments" } });
 
-/** The server's sentence for a live or in-flight environment (lib/db/live-env-statuses.ts). */
+/** A server refusal for a blocked environment delete, as the page shows it verbatim. */
 const LIVE_REFUSAL = "Destroy this environment before deleting it.";
 
 /** A default environment (no delete control) and one non-default environment, `production`. */
