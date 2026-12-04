@@ -354,6 +354,11 @@ func ResolveChartWorkloadBindings(
 	return res
 }
 
+// DatabaseNameOutputKey is databaseNameOutputKey, exported for the T2 keyless e2e: the harness must
+// connect to the database the bootstrap Job granted on, which is this output's value and not the
+// name the canvas asked for (Azure names its database <project>_<environment>, run 47325543554).
+func DatabaseNameOutputKey(provider string) string { return databaseNameOutputKey(provider) }
+
 // databaseNameOutputKey maps a provider to the tofu output holding the environment's database name —
 // the outputs the bootstrap and BYO users Jobs connect with. "" → no such output, so a `database`
 // facet on the administrative path is unsatisfied rather than guessed.
