@@ -38,9 +38,8 @@ vi.mock("@/lib/canvas/environment-status-context", () => ({
 	useEnvironmentStatus: () => ({ iac: null }),
 }));
 
-const { BoardGuide, PROPOSAL_PENDING, SEED_UNCHECKED } = await import(
-	"@/components/design-project/canvas/board-guide"
-);
+const { BoardGuide, SEED_UNCHECKED } = await import("@/components/design-project/canvas/board-guide");
+const { PROPOSAL_SCANNING } = await import("@/components/design-project/canvas/proposal/proposal-notice");
 const { BOARD_SENTENCE, NOT_ENABLED } = await import(
 	"@/components/design-project/canvas/empty/board-guide-view"
 );
@@ -100,10 +99,17 @@ function machineTypes(): unknown {
 	return cluster?.data.kind === "cluster" ? cluster.data.config.instance_types : undefined;
 }
 
+/** The reads the guide made besides the proposal's, which it always reads. */
+function boardReads(): string[] {
+	return h.calls.map((c) => c.path).filter((path) => path !== "proposals.forProject");
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	h.calls.length = 0;
 	h.handlers["connectors.board"] = async () => ({ offeredClouds: OFFERED });
+	// The project's open proposal (GIT-A3): none, unless a test says otherwise.
+	h.handlers["proposals.forProject"] = async () => ({ projectId: "proj-1", proposal: null });
 	sessionStorage.clear();
 	board.reset();
 	board.openDraftScope(SCOPE);
@@ -186,7 +192,7 @@ describe("starting from a template", () => {
 		expect(clouds.getAllByRole("button").map((b) => b.textContent)).toEqual(
 			[PROVIDERS.aws, PROVIDERS.gcp, PROVIDERS.azure, PROVIDERS.hetzner].map((p) => p.shortName),
 		);
-		expect(h.calls.map((c) => c.path)).toEqual(["connectors.board"]);
+		expect(boardReads()).toEqual(["connectors.board"]);
 	});
 
 	it("is disabled, with the reason, until the offered clouds have loaded", async () => {
@@ -254,7 +260,7 @@ describe("starting from a template", () => {
 		expect(screen.queryByRole("group", { name: "Cloud to size for" })).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Start from the Standard template" })).toBeEnabled();
 		// The offered list is not read when nothing needs it.
-		expect(h.calls).toEqual([]);
+		expect(boardReads()).toEqual([]);
 	});
 });
 
@@ -378,15 +384,29 @@ describe("a seed from the create screen", () => {
 		expect(screen.queryByText(BOARD_SENTENCE)).not.toBeInTheDocument();
 	});
 
-	it("a proposal seed is 'coming with the repository scan': said, not applied, not removed", async () => {
+	it("a proposal seed is read from the server, never applied to the draft, and leaves the URL", async () => {
 		visit("seed=v1.proposal.0b0f4a52-7d5c-4a8e-9a53-0d6f1f1c2e11");
 		const before = board.document.getState().designNodes;
 		render(guide(handlers()));
-		expect(await screen.findByRole("status")).toHaveTextContent(PROPOSAL_PENDING);
+		await waitFor(() => expect(h.replace).toHaveBeenCalled());
 		expect(board.document.getState().designNodes).toBe(before);
 		expect(board.document.getState().appliedSeedKeys).toEqual([]);
-		expect(h.replace).not.toHaveBeenCalled();
-		expect(screen.getByRole("button", { name: "Add a component" })).toBeEnabled();
+		expect(h.calls.map((c) => c.path)).toContain("proposals.forProject");
+	});
+
+	it("a proposal still scanning says so, and offers no other start meanwhile", async () => {
+		h.handlers["proposals.forProject"] = async () => ({
+			projectId: "proj-1",
+			proposal: {
+				state: "scanning",
+				proposal_id: "0b0f4a52-7d5c-4a8e-9a53-0d6f1f1c2e11",
+				origin: "scan",
+				pending_scans: 1,
+			},
+		});
+		render(guide(handlers()));
+		expect(await screen.findByRole("status")).toHaveTextContent(PROPOSAL_SCANNING);
+		expect(screen.queryByText(BOARD_SENTENCE)).not.toBeInTheDocument();
 	});
 
 	it("a seed that cannot be checked, because the offered clouds did not load, is not applied", async () => {
