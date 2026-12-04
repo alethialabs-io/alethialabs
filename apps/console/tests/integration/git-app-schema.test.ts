@@ -5,14 +5,15 @@
 // security, against real Postgres.
 //
 // Nothing reads or writes these tables yet, so this file is what holds the seam to what it says:
-//   1. the catalog — RLS ENABLEd on all seven tables, `owner_all` on the five org-bounded ones and NO
-//      policy on the two service-role tables;
+//   1. the catalog — RLS ENABLEd on every table below, `owner_all` on the org-bounded ones and NO
+//      policy on the service-role ones;
 //   2. tenancy as BEHAVIOUR — a child row's org is its parent's whatever the writer says, an
 //      installation cannot move org, a plan cannot name another org's environment, a proposal cannot
 //      attach to another org's project;
 //   3. the constraints a later lane leans on — one installation per App, one open proposal per
 //      project, a git-managed project names its file, a commit column holds a commit;
-//   4. the app role — another org reads nothing, and the App registrations are not readable at all.
+//   4. the app role — another org reads nothing, and the App registrations and started App setups
+//      are not readable at all.
 //
 // The app-role cases need a distinct `alethia_app` connection (ALETHIA_APP_DATABASE_URL): the
 // migration role is BYPASSRLS, so an isolation assertion run through it passes by construction.
@@ -24,6 +25,7 @@ import { z } from "zod";
 import { getServiceDb, withScope } from "@/lib/db";
 import {
 	designProposals,
+	gitAppRegistrationStates,
 	gitAppRegistrations,
 	gitInstallationRepos,
 	gitInstallations,
@@ -48,7 +50,7 @@ const ORG_BOUNDED = [
 	"git_pr_plans",
 	"git_install_requests",
 ];
-const SERVICE_ONLY = ["git_app_registrations", "git_webhook_deliveries"];
+const SERVICE_ONLY = ["git_app_registrations", "git_webhook_deliveries", "git_app_registration_states"];
 
 const rlsRows = z.array(z.object({ name: z.string(), rls: z.boolean() }));
 const policyRows = z.array(z.object({ tbl: z.string(), name: z.string() }));
@@ -291,6 +293,18 @@ describeIfDb("git wave schema and row security (GIT-S1)", () => {
 		let text = "";
 		try {
 			await withScope({ ownerId: ORG_A, orgId: ORG_A }, (tx) => tx.select({ id: gitAppRegistrations.id }).from(gitAppRegistrations));
+		} catch (err) {
+			text = errorText(err);
+		}
+		expect(text).toMatch(/permission denied/);
+	});
+
+	it.skipIf(!APP_ROLE_DISTINCT)("gives the app role no access to started App setups at all", async () => {
+		let text = "";
+		try {
+			await withScope({ ownerId: ORG_A, orgId: ORG_A }, (tx) =>
+				tx.select({ id: gitAppRegistrationStates.id }).from(gitAppRegistrationStates),
+			);
 		} catch (err) {
 			text = errorText(err);
 		}
