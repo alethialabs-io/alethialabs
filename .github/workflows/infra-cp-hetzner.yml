@@ -1,11 +1,14 @@
 name: Infra - CP Hetzner
 
+# VALIDATE ONLY (#8070). The hosted production box's IaC is owned by the private ops repo
+# (alethialabs-io/ops, infra/cp-hetzner, #7971 cutover step 7), which uses the SAME state
+# (alethia-tofu-state-270587882865 · hetzner/terraform.tfstate) and applies by hand from a reviewed
+# plan. This workflow used to `tofu apply -auto-approve` on every push to main touching
+# infra/cp-hetzner and then write DEPLOY_HOST / TUNNEL_TOKEN back into the vault; both are gone so
+# that two repos can never apply one state. The directory itself is deleted in #8072.
+
 on:
   pull_request:
-    paths:
-      - 'infra/cp-hetzner/**'
-  push:
-    branches: [main]
     paths:
       - 'infra/cp-hetzner/**'
 
@@ -18,24 +21,17 @@ on:
 # away. The currency is slots REQUESTED, so a superseded run costs the same as a useful one until
 # it dies.
 #
-# `github.ref` and NOT `github.event.pull_request.number || github.ref`: this workflow also fires on
-# `push`, where the number renders EMPTY and every push to `main` would collapse into one group,
-# cancelling a real deploy-path run. `cla.yml` records that trap; it is PR-only, so it can use the
-# number. `github.ref` is distinct for both events here.
+# PR-only since #8070, so a superseded run is simply cancelled: there is no apply left to protect.
 concurrency:
   group: infra-cp-hetzner-${{ github.ref }}
-  # Never cancel a live infrastructure apply; it can leave the control plane half-applied.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   TF_DIR: infra/cp-hetzner
   TOFU_VERSION: "1.10.10"
-  ASM_SECRET_ID: alethia/prod/env
-  ASM_REGION: eu-central-1
 
 jobs:
   plan:
@@ -59,79 +55,3 @@ jobs:
         uses: ./.github/actions/iac-checks
         with:
           working-directory: ${{ env.TF_DIR }}
-
-  apply:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      contents: read
-      id-token: write # assume the deploy role via GitHub OIDC — no stored AWS keys
-    steps:
-      - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v2
-        with:
-          tofu_version: ${{ env.TOFU_VERSION }}
-
-      # Least-priv OIDC role (infra/aws-oidc → alethia-cp-deployer): S3 state on
-      # hetzner/* + read/write the alethia/prod/env secret. No static keys anywhere.
-      - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ vars.CP_HETZNER_DEPLOYER_ROLE_ARN }}
-          aws-region: ${{ env.ASM_REGION }}
-
-      # Load the infra TF-vars from the vault (Hetzner/Cloudflare tokens live in ASM,
-      # not GitHub). Masked, then exported for the tofu steps.
-      - name: Load TF-vars from Secrets Manager
-        run: |
-          set -euo pipefail
-          json="$(aws secretsmanager get-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --query SecretString --output text)"
-          load() {
-            local var="$1" key="$2" val
-            val="$(printf '%s' "$json" | jq -r --arg k "$key" '.[$k] // ""')"
-            echo "::add-mask::$val"
-            echo "$var=$val" >> "$GITHUB_ENV"
-          }
-          load TF_VAR_hcloud_token          HCLOUD_TOKEN
-          load TF_VAR_cloudflare_api_token  CLOUDFLARE_API_TOKEN
-          load TF_VAR_cloudflare_zone_id    CLOUDFLARE_ZONE_ID
-          load TF_VAR_cloudflare_account_id CLOUDFLARE_ACCOUNT_ID
-          load TF_VAR_ssh_public_key        DEPLOY_SSH_PUBLIC_KEY
-
-          # The retired Email Routing keys (MANAGE_EMAIL_ROUTING, EMAIL_FORWARD_TO,
-          # EMAIL_ROUTING_ADDRESS_ID, EMAIL_ROUTING_RULE_IDS) are deliberately not read (#7261):
-          # their variables no longer exist, and tofu ignores an undeclared TF_VAR_ in silence, so a
-          # stale key in the secret cannot bring the routing back.
-
-      - name: OpenTofu Init
-        working-directory: ${{ env.TF_DIR }}
-        # AWS-native S3 backend — the assumed OIDC role authenticates it; no static keys.
-        run: |
-          tofu init -upgrade \
-            -backend-config="bucket=alethia-tofu-state-270587882865" \
-            -backend-config="key=hetzner/terraform.tfstate" \
-            -backend-config="region=eu-central-1" \
-            -backend-config="use_lockfile=true"
-
-      - name: OpenTofu Apply
-        working-directory: ${{ env.TF_DIR }}
-        # The five variables this root declares without a default arrive as TF_VAR_* from the
-        # Secrets Manager step above; every other one carries a default. Nothing is passed from
-        # a repo Actions variable — if you add one, confirm the variable is declared in
-        # infra/cp-hetzner/variables.tf, because tofu ignores an undeclared TF_VAR_ in silence.
-        run: tofu apply -auto-approve
-
-      # Chain provisioned outputs back into the vault so deploy-console needs no manual
-      # editing: merge DEPLOY_HOST (server IP) + TUNNEL_TOKEN into alethia/prod/env.
-      - name: Chain outputs → Secrets Manager
-        working-directory: ${{ env.TF_DIR }}
-        run: |
-          set -euo pipefail
-          host="$(tofu output -raw server_ipv4)"
-          tok="$(tofu output -raw tunnel_token)"
-          cur="$(aws secretsmanager get-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --query SecretString --output text)"
-          tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
-          printf '%s' "$cur" | jq --arg h "$host" --arg t "$tok" '.DEPLOY_HOST=$h | .TUNNEL_TOKEN=$t' > "$tmp"
-          aws secretsmanager put-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --secret-string "file://$tmp" >/dev/null
-          echo "Merged DEPLOY_HOST + TUNNEL_TOKEN into $ASM_SECRET_ID."
