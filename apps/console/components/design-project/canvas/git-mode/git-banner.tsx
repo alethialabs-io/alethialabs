@@ -24,6 +24,7 @@ import {
 	fileUrl,
 	pullRequestUrl,
 } from "./git-board-state";
+import { PullRequestsList } from "./pull-requests-list";
 import { gitBoardKey, useGitBoard } from "./use-git-board";
 
 /** A link that leaves the console for GitHub: it navigates, it does not act. */
@@ -103,6 +104,7 @@ export function GitBannerView({ projectId, state }: { projectId: string; state: 
 			</span>
 			{view.detail && <span className="min-w-0 text-muted-foreground">{view.detail}</span>}
 			<span className="ml-auto flex items-center gap-1">
+				<PullRequestsList path={target.path} pullRequests={state.pullRequests} />
 				{link && <GitHubLink href={link.href}>{link.label}</GitHubLink>}
 				{banner.kind === "failed" && (
 					<Button

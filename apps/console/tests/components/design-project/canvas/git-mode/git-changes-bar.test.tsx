@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { EMPTY_ENVIRONMENT_STATUS } from "@/lib/canvas/component-status";
 import { EnvironmentStatusProvider } from "@/lib/canvas/environment-status-context";
 import { board } from "@/lib/canvas/store/board";
-import type { GitBoardState } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitPlanLine } from "@/lib/rpc/procedures/canvas";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
 import { queryWrapper } from "@/tests/helpers/query-wrapper";
 
@@ -74,6 +74,7 @@ function gitState(overrides: Partial<GitBoardState> = {}): GitBoardState {
 		change: { phase: "none" },
 		open: null,
 		lastMerge: null,
+		pullRequests: [],
 		...overrides,
 	};
 }
@@ -318,6 +319,43 @@ describe("the banner", () => {
 		render(tree(<GitBanner projectId={PROJECT} />));
 		expect(await screen.findByText(/A component in the merged file could not be written as declared\./)).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "View check" })).toHaveAttribute("href", "https://github.com/acme/shop-infra/runs/991");
+	});
+
+	it("Pull requests lists every open pull request on the file: origin, author, plan check", async () => {
+		const plan: GitPlanLine[] = [{ environment: "production", status: "succeeded", counts: null, verdict: "pass" }];
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				pullRequests: [
+					{
+						number: 43,
+						url: "https://github.com/acme/shop-infra/pull/43",
+						kind: "external",
+						attribution: { openedVia: "push", source: "push", agent: null, actedForUserId: null, advisoryAgent: { clientId: "claude-code", name: "Claude Code", known: true } },
+						author: { login: "boris-gh", memberName: "Boris Borisov" },
+						openedForName: null,
+						plan,
+					},
+					{
+						number: 45,
+						url: "https://github.com/acme/shop-infra/pull/45",
+						kind: "external",
+						attribution: { openedVia: "push", source: "push", agent: null, actedForUserId: null, advisoryAgent: null },
+						author: { login: "deploy-helper[bot]", memberName: null },
+						openedForName: null,
+						plan: [],
+					},
+				],
+			});
+		render(tree(<GitBanner projectId={PROJECT} />));
+		await userEvent.setup().click(await screen.findByTestId("git-pull-requests"));
+		const list = await screen.findByRole("list", { name: "Open pull requests on alethia.yaml" });
+		expect(list).toHaveTextContent("#43");
+		expect(list).toHaveTextContent("Plan passed");
+		expect(list).toHaveTextContent("pushed to a branch");
+		expect(list).toHaveTextContent("@boris-gh (Boris Borisov) · says it was written by Claude Code (not verified)");
+		expect(list).toHaveTextContent("@deploy-helper[bot] · a bot");
+		expect(list).toHaveTextContent("Merging this needs a console approval: its author isn't an Alethia member.");
+		expect(within(list).getAllByRole("listitem").filter((li) => li.hasAttribute("data-list-item"))).toHaveLength(2);
 	});
 
 	it("draws nothing for a UI-managed project", async () => {
