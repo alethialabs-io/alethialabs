@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The inspector for one proposed change (GIT-A3, #6874): why it is proposed, what it costs, how sure
-// the scan is, what it adds — and Accept or Reject. Drawn in the board's one `InspectorFrame`, like
+// the scan is, what it adds — and Accept, Edit or Reject. Drawn in the board's one `InspectorFrame`, like
 // every other subject, so a proposed card is inspected the way any card is.
 //
 // WHY is the evidence as the server checked it: each reason names its repository, file and line, and
@@ -26,7 +26,7 @@ import { nodeOfKind } from "../graph/types";
 import { cardIdentity } from "../nodes/node-name";
 import { InspectorFrame } from "../inspector-shell/inspector-frame";
 import { useCloseInspector } from "../inspector-shell/subject";
-import { confidenceWord, kindOfChange, reasonCount, undecided } from "./proposal-model";
+import { confidenceWord, draftNodeFor, kindOfChange, reasonCount, undecided } from "./proposal-model";
 import { proposedFlag, proposedSpec } from "./proposal-node";
 import { useProjectProposal } from "./use-project-proposal";
 import { type BoardDecision, useProposalDecisions } from "./use-proposal-decisions";
@@ -127,6 +127,18 @@ export function ProposalChangePanel({
 		if (outcome.ok) board.view.getState().setSubject(null);
 	};
 
+	/**
+	 * Edit: accept the change into the draft, then open the component's own settings — the same form
+	 * every card is configured with — so it is changed there before anything is saved. One undo step
+	 * takes the acceptance back, and with it the edits made on top.
+	 */
+	const edit = async () => {
+		const outcome = await decide(changeset, change, "accepted");
+		if (!outcome.ok) return;
+		const added = draftNodeFor(change, board.document.getState().designNodes);
+		board.view.getState().setSubject(added ? { kind: "node", id: added.id } : null);
+	};
+
 	const removal = change.op === "DELETE";
 	const actions = removal ? (
 		<>
@@ -142,6 +154,11 @@ export function ProposalChangePanel({
 			<Button type="button" size="sm" pending={pending} onClick={() => void take("accepted")}>
 				Accept
 			</Button>
+			{kind !== null && (
+				<Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void edit()}>
+					Edit
+				</Button>
+			)}
 			<Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void take("rejected")}>
 				Reject
 			</Button>
