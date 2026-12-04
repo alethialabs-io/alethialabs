@@ -23,7 +23,8 @@ vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
 vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
 // The org's GitHub App (GIT-G3): no App on this console and no installation, unless a test says so.
-vi.mock("@/lib/git/github-app/credentials", () => ({
+vi.mock("@/lib/git/github-app/credentials", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/git/github-app/credentials")>()),
 	loadAppCredentials: vi.fn(async () => null),
 	loadAppCredentialsFor: vi.fn(async () => null),
 }));
