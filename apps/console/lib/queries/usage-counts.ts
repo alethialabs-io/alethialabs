@@ -39,7 +39,7 @@ import { jobs, projectCluster, projectEnvironments, projects } from "@/lib/db/sc
  */
 export function managedClusterPredicate(): SQL {
 	return sql`(${projectEnvironments.last_deployed_at} is not null
-		and ${projectEnvironments.status} <> 'DESTROYED'
+		and ${projectEnvironments.status} not in ('DESTROYED', 'RELEASED')
 		and ${projectCluster.status} <> 'DESTROYED')`;
 }
 

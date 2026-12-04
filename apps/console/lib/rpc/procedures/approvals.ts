@@ -58,7 +58,8 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 	const projectIds = await viewableProjectIds(actor);
 	const approval = await withActorScope(actor, (tx) => readApprovalDetail(tx, actor.orgId, projectIds, id));
 	if (!approval) return null;
-	const verb = approval.operation === "deploy" ? "deploy" : "destroy";
+	// The operation IS the verb a decider needs: deploy, destroy, or release (#6927).
+	const verb = approval.operation;
 	const allowed = await getPdp().can(actor, verb, { type: "project", id: approval.project_id });
 	const canDecide = allowed.allowed && actor.credential === "session" && !actor.ceiling;
 	const approveBlock =

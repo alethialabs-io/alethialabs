@@ -6,7 +6,7 @@
 // nothing but zod and types (lib/approvals/types.ts reaches the database).
 
 import { z } from "zod";
-import type { ApplyOperation, ApprovalStatus } from "@/lib/approvals/types";
+import type { ApplyOperation, ApprovalOperation, ApprovalStatus } from "@/lib/approvals/types";
 
 /** The tool that requests each operation, and the operation each tool requests. */
 const IN_APP_APPROVAL_TOOLS = {
@@ -25,13 +25,13 @@ export function isInAppApprovalToolName(name: string): name is InAppApprovalTool
 /** The approval states, as lib/approvals/types.ts lists them (held equal by the type check below). */
 const APPROVAL_STATUS_VALUES = ["pending", "approved", "rejected", "expired", "superseded", "consumed"] as const;
 
-/** The two operations, as lib/approvals/types.ts lists them. */
-const OPERATION_VALUES = ["deploy", "destroy"] as const;
+/** The approval operations, as lib/approvals/types.ts lists them (a release, #6927, included). */
+const OPERATION_VALUES = ["deploy", "destroy", "release"] as const;
 
 /** Compile-time: the local lists name exactly the engine's values, in both directions. */
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const statusesMatch: Same<(typeof APPROVAL_STATUS_VALUES)[number], ApprovalStatus> = true;
-const operationsMatch: Same<(typeof OPERATION_VALUES)[number], ApplyOperation> = true;
+const operationsMatch: Same<(typeof OPERATION_VALUES)[number], ApprovalOperation> = true;
 void statusesMatch;
 void operationsMatch;
 

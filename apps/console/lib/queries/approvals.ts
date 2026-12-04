@@ -18,7 +18,7 @@
 
 import { and, count, eq, ilike, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { viewOf } from "@/lib/approvals/read";
-import { APPROVAL_STATUSES, type ApplyOperation, type ApprovalStatus } from "@/lib/approvals/types";
+import { APPROVAL_STATUSES, type ApprovalOperation, type ApprovalStatus } from "@/lib/approvals/types";
 import type { CredentialKind } from "@/lib/authz/types";
 import type { Tx } from "@/lib/db";
 import { getServiceDb } from "@/lib/db";
@@ -63,7 +63,7 @@ export interface ApprovalListFilter {
 export interface ApprovalListItem {
 	id: string;
 	status: ApprovalStatus;
-	operation: ApplyOperation;
+	operation: ApprovalOperation;
 	project_id: string;
 	project_name: string;
 	environment_id: string;

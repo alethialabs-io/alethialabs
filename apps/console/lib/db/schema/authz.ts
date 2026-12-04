@@ -10,6 +10,7 @@ import {
 	bigint,
 	boolean,
 	index,
+	jsonb,
 	pgTable,
 	primaryKey,
 	text,
@@ -17,6 +18,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { ActivityDetails } from "@/types/jsonb.types";
 
 /** The permission registry, seeded from lib/authz/registry.ts. Key = `resource:action`. */
 export const permission = pgTable("permission", {
@@ -130,6 +132,11 @@ export const authzActivityLog = pgTable(
 		// is deliberately NOT declared here: drizzle would emit it on the ADD COLUMN, and a volatile
 		// default there rewrites the table and stamps every existing row with the migration's own id.
 		xact_id: bigint({ mode: "number" }),
+		// Structured detail of an event whose one sentence is not enough (#6927): today only an
+		// environment release, which records the reason, the resource count, the cloud account and
+		// the handover bundle's digest. NULL on every other row. Nullable with no default, so adding it
+		// does not rewrite this WORM table.
+		details: jsonb().$type<ActivityDetails>(),
 	},
 	(t) => [
 		// The audit stream's cursor read (E8): `WHERE org_id = ? AND (xact_id, id) > (?, ?)` ordered by
