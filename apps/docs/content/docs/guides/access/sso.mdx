@@ -23,26 +23,41 @@ can use different IdPs.
 Open **Settings → Single Sign-On** and select **Register provider**.
 
 ### Choose the protocol
-Pick **OpenID Connect** or SAML. Protocol details are in [OIDC](/reference/standards/oidc) and
+Pick **OIDC** or **SAML 2.0**. Protocol details are in [OIDC](/reference/standards/oidc) and
 [SAML and SCIM](/reference/standards/scim-saml).
 
-### Enter the IdP's details
+### Name the provider
+Enter a **Provider id**, a short slug such as `okta`, and the **Email domain** whose users sign in
+through this provider, such as `company.com`. The provider id goes into Alethia's URLs, so it
+cannot change later.
+
+### Copy Alethia's details into your IdP
+**Alethia's details for your IdP** shows the values your IdP needs. Each one has a **Copy** button,
+and its hint names the field in Okta and Entra ID.
 
 | OIDC | SAML |
 | --- | --- |
-| **Issuer URL** | **IdP Entity ID (issuer)** |
-| **Client ID** and **Client secret** from the IdP's OIDC application | **IdP sign-on URL** and **Signing certificate (X.509)** from the IdP's SAML metadata |
+| **Redirect URI** | **ACS URL**, **SP entity ID** and **SP metadata URL** |
 
-### Set the domain and mapping
-Enter a **Provider id**, a short slug such as `okta`, and the **Email domain** whose users sign in
-through this provider, such as `company.com`. Change **Email claim** and **Name claim** if your IdP
-uses other names.
+Alethia sets the SAML **SP entity ID**. You do not type it.
+
+### Enter your IdP's details
+
+| OIDC | SAML |
+| --- | --- |
+| **Issuer URL** | The IdP's **metadata URL**, its **metadata file**, or each value by hand |
+| **Client ID** and **Client secret** from the IdP's OIDC application | **IdP entity ID**, **IdP single sign-on URL** and **IdP signing certificate (X.509)** |
+
+For SAML, a metadata URL is easiest. Alethia reads it once and fills in the three values, so check
+them before you register. Alethia stores the values, not the URL. The IdP entity ID is your IdP's
+ID. It is never Alethia's SP entity ID, and the form refuses that value.
+
+### Change the mapping (optional)
+Change the **Email** and **Name** claim (OIDC) or attribute (SAML) if your IdP uses other names.
 
 ### Review and register
-Check the summary and register the provider. It shows **Pending domain**.
-
-### Configure your IdP
-The provider shows the **Redirect URI** (OIDC) and the **Start URL**. Add them to your IdP application.
+Check the summary and register the provider. It shows **Pending domain**, Alethia's details for
+your IdP, and the **Start URL** your members sign in at.
 
 ### Verify the domain
 Select **Show DNS record**, add that record to your domain's DNS, then select **Verify domain**.
@@ -64,7 +79,12 @@ available yet: users are added when they first sign in.
 ## Edit or remove a provider
 
 **Edit provider** changes the details. Leave the client secret or certificate blank to keep the
-stored one. **Remove provider** stops sign-in through it; the members' accounts and memberships stay.
+stored one.
+
+A SAML provider registered before 4 December 2026 can have the same value as its SP entity ID and
+its IdP entity ID. It keeps that value, because your IdP sends assertions for it. **Use the standard
+SP entity ID** moves it to the value Alethia gives new providers. Change the Audience URI in your
+IdP at the same time. You cannot do this while anyone signs in through the provider. **Remove provider** stops sign-in through it; the members' accounts and memberships stay.
 It cannot be undone.
 
 ## Related
