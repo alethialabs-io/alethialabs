@@ -20,7 +20,14 @@
 
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ChangePullRequestRefusal } from "@/lib/git/change-pr/outcome";
-import type { GitBoardState, GitLastMerge, GitMergeEnvironment, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import type {
+	GitBoardState,
+	GitDesignPullRequest,
+	GitLastMerge,
+	GitMergeEnvironment,
+	GitOpenChange,
+	GitPlanLine,
+} from "@/lib/rpc/procedures/canvas";
 import { formatRelative } from "@repo/format";
 import { countOf, planCountsSentence } from "../review/changeset-status";
 
@@ -611,4 +618,46 @@ export function renderRefusal(
 ): { reason: ChangePullRequestRefusal; names: string[]; jobId: string } | null {
 	if (!change || change.phase !== "done" || change.status !== "refused") return null;
 	return { reason: change.reason, names: change.names ?? [], jobId: change.jobId };
+}
+
+// ── pull requests from anywhere (canvas section 8) ──────────────────────────────────────────
+
+/** Where an open pull request on the design file came from, as its row says it. */
+export function pullRequestOrigin(pr: GitDesignPullRequest): string {
+	const { attribution } = pr;
+	switch (attribution.source) {
+		case "board":
+			return "from this board";
+		case "cli":
+			return "from the CLI";
+		case "mcp":
+			return `from ${attribution.agent?.name ?? "an agent"}`;
+		case "rescan":
+			return "re-scan";
+		case "push":
+			return "pushed to a branch";
+		case null:
+			if (pr.kind === "proposal") return "switch to git";
+			if (pr.kind === "change") return "from Alethia";
+			return "pushed to a branch";
+	}
+}
+
+/**
+ * Who opened it, as the row names them: the member Alethia's writer acted for; else the GitHub author
+ * with the member that login is linked to; a bot or an unlinked login says so.
+ */
+export function pullRequestAuthor(pr: GitDesignPullRequest): { text: string; linked: boolean } {
+	if (pr.openedForName) return { text: pr.openedForName, linked: true };
+	const login = pr.author.login;
+	if (!login) return { text: "Alethia app", linked: true };
+	if (pr.author.memberName) return { text: `@${login} (${pr.author.memberName})`, linked: true };
+	if (login.endsWith("[bot]")) return { text: `@${login} · a bot`, linked: false };
+	return { text: `@${login} · not linked to a member`, linked: false };
+}
+
+/** The advisory agent a pull request's body names, worded as unverified; null when none. */
+export function advisoryAgentText(pr: GitDesignPullRequest): string | null {
+	const agent = pr.attribution.advisoryAgent;
+	return agent ? `says it was written by ${agent.name} (not verified)` : null;
 }

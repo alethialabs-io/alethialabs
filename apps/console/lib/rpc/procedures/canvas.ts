@@ -78,6 +78,7 @@ import { queryEnvironmentJobsPage } from "@/lib/queries/environment-jobs";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
 import { assertProjectCloudOffered } from "@/lib/queries/projects";
 import {
+	account,
 	auditLog,
 	cloudIdentities,
 	environmentCost,
@@ -86,6 +87,7 @@ import {
 	gitPrPlans,
 	gitPullRequests,
 	jobs,
+	member,
 	projectAddons,
 	projectCaches,
 	projectChartWorkloads,
@@ -105,12 +107,14 @@ import {
 	projectStorageBuckets,
 	projectTopics,
 	projects,
+	user,
 } from "@/lib/db/schema";
 import type { ComponentStatus } from "@/lib/db/schema/enums";
 import { githubRepoName } from "@/lib/addons/gitops-bump/github";
 import { gitopsModeRefusal } from "@/lib/git/gitops-support";
 import type { ChangePullRequestState } from "@/lib/git/change-pr/change-pr";
 import type { ManagementState } from "@/lib/management-mode/switch";
+import type { PullRequestAttribution } from "@/lib/git/pr-loop/opened-via";
 import type { SyncCheckInput, SyncFailure, SyncRoute } from "@/lib/git/sync/summary";
 import { readGitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import { structuralHash } from "@/lib/promotions/diff";
@@ -1465,6 +1469,29 @@ export interface GitBoardState {
 	open: GitOpenChange | null;
 	/** The last merge into the design branch and what its sync recorded; null before any merge. */
 	lastMerge: GitLastMerge | null;
+	/**
+	 * Every open pull request into the design branch the loop follows, however it was opened (the
+	 * board, the CLI, an agent, a push, a re-scan), newest first, at most {@link DESIGN_PULL_REQUESTS_MAX}.
+	 */
+	pullRequests: GitDesignPullRequest[];
+}
+
+/** How many open pull requests the board lists: a design file has a handful open at once. */
+export const DESIGN_PULL_REQUESTS_MAX = 25;
+
+/** An open pull request on the design file, as the board's list shows it (canvas section 8). */
+export interface GitDesignPullRequest {
+	number: number;
+	url: string;
+	kind: "proposal" | "change" | "external";
+	/** How it was opened and for whom (display only; lib/git/pr-loop/opened-via.ts). */
+	attribution: PullRequestAttribution;
+	/** Its GitHub author, and the org member that login is linked to, when it is. */
+	author: { login: string | null; memberName: string | null };
+	/** The org member Alethia's writer opened it for (board, CLI, agent), when there is one. */
+	openedForName: string | null;
+	/** The "Alethia plan" lines of its current head. */
+	plan: GitPlanLine[];
 }
 
 /** One environment's road after a merge, in the sync check's own words. */
@@ -1566,6 +1593,97 @@ async function readLastMerge(projectId: string, orgId: string, repository: strin
 }
 
 /**
+ * The open pull requests into `branch` of repository row `repoRowId` in org `orgId`, with their plan
+ * lines and who opened them. Names are read only for members of `orgId`: a GitHub login linked to a
+ * person outside the org stays a login. Service role, bounded by the org on every row.
+ */
+async function readDesignPullRequests(orgId: string, repository: string, repoRowId: string, branch: string): Promise<GitDesignPullRequest[]> {
+	const [{ describeAttribution }, { GITHUB_AUTH_PROVIDER_ID }] = await Promise.all([
+		import("@/lib/git/pr-loop/opened-via"),
+		import("@/lib/git/github-app/user-link"),
+	]);
+	const db = getServiceDb();
+	const rows = await db
+		.select({
+			id: gitPullRequests.id,
+			number: gitPullRequests.number,
+			kind: gitPullRequests.kind,
+			authorId: gitPullRequests.author_id,
+			authorLogin: gitPullRequests.author_login,
+			openedVia: gitPullRequests.opened_via,
+			openedForUserId: gitPullRequests.opened_for_user_id,
+			agentHint: gitPullRequests.agent_hint,
+		})
+		.from(gitPullRequests)
+		.where(
+			and(
+				eq(gitPullRequests.repo_id, repoRowId),
+				eq(gitPullRequests.base_ref, branch),
+				eq(gitPullRequests.state, "open"),
+				eq(gitPullRequests.org_id, orgId),
+			),
+		)
+		.orderBy(desc(gitPullRequests.number))
+		.limit(DESIGN_PULL_REQUESTS_MAX);
+	if (rows.length === 0) return [];
+	const ids = rows.map((r) => r.id);
+	const [planRows, linked] = await Promise.all([
+		db
+			.select({ pullRequestId: gitPrPlans.pull_request_id, environment: projectEnvironments.name, status: gitPrPlans.status, metadata: jobs.execution_metadata })
+			.from(gitPrPlans)
+			.innerJoin(gitPullRequests, and(eq(gitPullRequests.id, gitPrPlans.pull_request_id), eq(gitPullRequests.head_sha, gitPrPlans.head_sha)))
+			.innerJoin(projectEnvironments, eq(projectEnvironments.id, gitPrPlans.environment_id))
+			.leftJoin(jobs, eq(jobs.id, gitPrPlans.plan_job_id))
+			.where(and(inArray(gitPrPlans.pull_request_id, ids), eq(gitPrPlans.org_id, orgId)))
+			.orderBy(asc(projectEnvironments.name)),
+		(async () => {
+			const authorIds = rows.map((r) => r.authorId).filter((id): id is string => id !== null);
+			const forIds = rows.map((r) => r.openedForUserId).filter((id): id is string => id !== null);
+			const accounts =
+				authorIds.length === 0
+					? []
+					: await db
+							.select({ githubId: account.accountId, userId: account.userId })
+							.from(account)
+							.where(and(eq(account.providerId, GITHUB_AUTH_PROVIDER_ID), inArray(account.accountId, authorIds)));
+			const userIds = [...new Set([...forIds, ...accounts.map((a) => a.userId)])];
+			const names =
+				userIds.length === 0
+					? []
+					: await db
+							.select({ id: user.id, name: user.name, email: user.email })
+							.from(user)
+							.innerJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, orgId)))
+							.where(inArray(user.id, userIds));
+			const nameOf = new Map(names.map((n) => [n.id, n.name || n.email]));
+			// A GitHub account linked to two users names nobody (user-link.ts's rule).
+			const byGithub = new Map<string, string | null>();
+			for (const a of accounts) byGithub.set(a.githubId, byGithub.has(a.githubId) ? null : a.userId);
+			return { nameOf, byGithub };
+		})(),
+	]);
+	return rows.map((r) => {
+		const linkedUser = r.authorId ? (linked.byGithub.get(r.authorId) ?? null) : null;
+		return {
+			number: r.number,
+			url: `https://github.com/${repository}/pull/${r.number}`,
+			kind: r.kind,
+			attribution: describeAttribution(r),
+			author: { login: r.authorLogin, memberName: linkedUser ? (linked.nameOf.get(linkedUser) ?? null) : null },
+			openedForName: r.openedForUserId ? (linked.nameOf.get(r.openedForUserId) ?? null) : null,
+			plan: planRows
+				.filter((p) => p.pullRequestId === r.id)
+				.map((p) => ({
+					environment: p.environment,
+					status: p.status,
+					counts: p.status === "succeeded" ? planCounts(p.metadata?.plan_result) : null,
+					verdict: p.metadata?.verify_result?.verdict ?? null,
+				})),
+		};
+	});
+}
+
+/**
  * The board's git state for `projectId`. `view` on the project, then every read in the actor's org:
  * the management read and the open-change read bound their rows by it, the change read runs under RLS.
  */
@@ -1579,19 +1697,25 @@ export async function readGitBoard(projectId: string): Promise<GitBoardState> {
 		import("@/lib/git/change-pr/open-change"),
 	]);
 	const management = await readManagementState(actor, projectId);
-	if (management.mode !== "git") return { management, change: null, open: null, lastMerge: null };
-	const [change, history, lastMerge] = await Promise.all([
+	if (management.mode !== "git") return { management, change: null, open: null, lastMerge: null, pullRequests: [] };
+	const { readDesignSource } = await import("@/lib/git/sync/last-merge");
+	const source = await readDesignSource(projectId, actor.orgId);
+	const [change, history, lastMerge, pullRequests] = await Promise.all([
 		readChangePullRequestState(actor, projectId),
 		readOpenChange(projectId, actor.orgId),
 		readLastMerge(projectId, actor.orgId, management.repository),
+		source?.repoRowId && source.branch && management.repository
+			? readDesignPullRequests(actor.orgId, management.repository, source.repoRowId, source.branch)
+			: Promise.resolve([]),
 	]);
 	const opened = history.open;
-	if (!opened) return { management, change, open: null, lastMerge };
+	if (!opened) return { management, change, open: null, lastMerge, pullRequests };
 	const { outcome } = opened;
 	return {
 		management,
 		change,
 		lastMerge,
+		pullRequests,
 		open: {
 			number: outcome.number,
 			url: outcome.url,
