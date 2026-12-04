@@ -17,7 +17,7 @@ import { emailDomain, providerDomains, resolveScimIdentity } from "./identity";
 import { feature, hasActiveScimConnection } from "./index";
 import { issueAccessToken, readTokenRequest, verifyAccessToken } from "./oauth";
 import { deactivates } from "./plugin";
-import { isOwnerRole, projectScimIdentity, type ProjectionDeps } from "./projection";
+import { isOwnerRole, nonPersonalMemberships, projectScimIdentity, type ProjectionDeps } from "./projection";
 import type { ScimQueryRunner } from "./rows";
 
 const dialect = new PgDialect();
@@ -377,6 +377,14 @@ describe("projection onto memberships (§5)", () => {
 		);
 		await expect(projectScimIdentity(deps, ORG, USER)).resolves.toBe("refused");
 		expect(db.ran.some((statement) => statement.sql.includes("delete from session"))).toBe(false);
+	});
+
+	it("does not count an organization the person owns alone (their sign-up primary org)", async () => {
+		const db = fakeDb([{ match: "count(*)::int as n", rows: [{ n: 0 }] }]);
+		await expect(nonPersonalMemberships(db, USER, { activeOnly: true, excludeOrganizationId: ORG })).resolves.toBe(0);
+		const statement = db.ran[0]?.sql ?? "";
+		expect(statement).toContain("'owner' = any(string_to_array(replace(m.role, ' ', ''), ','))");
+		expect(statement).toContain("o.user_id <> m.user_id");
 	});
 
 	it("knows an owner role in a comma list", () => {

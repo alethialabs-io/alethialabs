@@ -88,6 +88,14 @@ export async function membershipOf(
 /**
  * How many memberships the person holds outside their personal scope (whose id is their own).
  * `activeOnly` counts the active ones; `excludeOrganizationId` leaves one organization out.
+ *
+ * An organization the person OWNS ALONE (no other member) is not counted either. That is the
+ * primary organization sign-up creates for every new account, and counting it would mean nobody
+ * ever has "no other membership": a deprovisioned person's sessions would never be revoked (Q17),
+ * and SCIM would never keep their name in step. Like an Enterprise Managed User, whose identity
+ * provider owns the account, an organization nobody else is in is not another tenant's interest.
+ * The rule reads the rows as they are, so the primary organizations created before SCIM stopped
+ * creating them are covered too.
  */
 export async function nonPersonalMemberships(
 	db: ScimQueryRunner,
@@ -95,11 +103,18 @@ export async function nonPersonalMemberships(
 	options: { activeOnly: boolean; excludeOrganizationId?: string },
 ): Promise<number> {
 	const rows = await db.execute(sql`
-		select count(*)::int as n from member
-		 where user_id = ${userId}::uuid
-		   and organization_id <> ${userId}::uuid
-		   ${options.activeOnly ? sql`and status = 'active'` : sql``}
-		   ${options.excludeOrganizationId ? sql`and organization_id <> ${options.excludeOrganizationId}::uuid` : sql``}
+		select count(*)::int as n from member m
+		 where m.user_id = ${userId}::uuid
+		   and m.organization_id <> ${userId}::uuid
+		   ${options.activeOnly ? sql`and m.status = 'active'` : sql``}
+		   ${options.excludeOrganizationId ? sql`and m.organization_id <> ${options.excludeOrganizationId}::uuid` : sql``}
+		   and not (
+		     'owner' = any(string_to_array(replace(m.role, ' ', ''), ','))
+		     and not exists (
+		       select 1 from member o
+		        where o.organization_id = m.organization_id and o.user_id <> m.user_id
+		     )
+		   )
 	`);
 	return rows[0] === undefined ? 0 : int(rows[0], "n", "memberships");
 }

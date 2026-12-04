@@ -348,6 +348,15 @@ describe("databaseHooks.user.create.after", () => {
 		expect(subscribeAccountByDefault).toHaveBeenCalledWith({ id: "user-1", email: "owner@test.io", emailVerified: undefined });
 	});
 
+	it("creates no primary org for an account SCIM provisions, and still grants the personal scope (EDN-E7)", async () => {
+		await afterCreate()({ id: "scim-1", email: "ada@corp.test", name: "Ada" }, { path: "/scim/v2/Users" });
+		expect(provisionPrimaryOrg).not.toHaveBeenCalled();
+		expect(ensureMemberGrant).toHaveBeenCalledWith("scim-1", "scim-1", "owner");
+		// Any other route still provisions one.
+		await afterCreate()({ id: "u3", email: "u3@test.io" }, { path: "/sign-in/email-otp" });
+		expect(provisionPrimaryOrg).toHaveBeenCalledTimes(1);
+	});
+
 	it("passes username:null when the created user has no username field", async () => {
 		await afterCreate()({ id: "u2", email: "u2@test.io" });
 		expect(provisionPrimaryOrg).toHaveBeenCalledWith({

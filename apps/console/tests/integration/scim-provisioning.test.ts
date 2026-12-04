@@ -24,7 +24,7 @@
 // lifecycle, the grant writes, the activity log and the plugin are real.
 
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
@@ -46,7 +46,7 @@ vi.mock("@/lib/billing/seats", async (importOriginal) => ({
 
 import { seedAuthz } from "@/lib/authz/seed";
 import { getServiceDb } from "@/lib/db";
-import { grants, member, scimUser, session, user } from "@/lib/db/schema";
+import { grants, member, organization, scimUser, session, user } from "@/lib/db/schema";
 import { editionState } from "@/lib/enterprise";
 import { describeIfDb } from "./db";
 import {
@@ -76,6 +76,8 @@ afterAll(() => {
 const db = () => getServiceDb();
 
 let fx: ScimFixture;
+/** Organizations a case created outside the fixture, removed after it. */
+const soloOrgs: string[] = [];
 let auth: ScimTestAuth;
 let token: string;
 
@@ -142,6 +144,10 @@ describeIfDb("SCIM provisioning (enterprise edition)", () => {
 	});
 
 	afterAll(async () => {
+		if (soloOrgs.length > 0) {
+			await db().delete(member).where(inArray(member.organizationId, soloOrgs));
+			await db().delete(organization).where(inArray(organization.id, soloOrgs));
+		}
 		if (fx) await removeScimFixture(fx);
 	});
 
@@ -445,6 +451,19 @@ describeIfDb("SCIM provisioning (enterprise edition)", () => {
 			expect(await membership(created.userId)).toMatchObject({ status: "suspended" });
 			expect(await sessionCount(created.userId)).toBe(1);
 		});
+
+		it("revokes sessions when the only other organization is one the person owns alone", async () => {
+			const created = await createUser({ userName: at("solo-org") });
+			// The primary org sign-up creates for an account (before SCIM stopped creating one).
+			const soloOrg = randomUUID();
+			await db().insert(organization).values({ id: soloOrg, name: `it-solo-${fx.run}` });
+			soloOrgs.push(soloOrg);
+			await db().insert(member).values({ organizationId: soloOrg, userId: created.userId, role: "owner" });
+			await giveSession(created.userId);
+			await patchUser(created.id, [{ op: "replace", path: "active", value: false }]);
+			expect(await membership(created.userId)).toMatchObject({ status: "suspended" });
+			expect(await sessionCount(created.userId)).toBe(0);
+		});
 	});
 
 	// ── 3. What SCIM may change about a person, and what it stores ────────────────────────────────
@@ -469,6 +488,24 @@ describeIfDb("SCIM provisioning (enterprise edition)", () => {
 			expect((await replace("Third Name", at("moved-again"))).status).toBe(200);
 			const [multi] = await db().select({ email: user.email, name: user.name }).from(user).where(eq(user.id, created.userId));
 			expect(multi).toEqual({ email, name: "Second Name" });
+		});
+
+		it("keeps the name in step when the only other organization is one the person owns alone", async () => {
+			const email = at("solo-rename");
+			const created = await createUser({ userName: email, displayName: "Before", emails: [{ value: email, primary: true }] });
+			const soloOrg = randomUUID();
+			await db().insert(organization).values({ id: soloOrg, name: `it-solo-name-${fx.run}` });
+			soloOrgs.push(soloOrg);
+			await db().insert(member).values({ organizationId: soloOrg, userId: created.userId, role: "owner" });
+			const put = await call("PUT", `/Users/${created.id}`, {
+				schemas: [SCIM_USER_SCHEMA],
+				userName: email,
+				displayName: "After",
+				emails: [{ value: email, primary: true }],
+			});
+			expect(put.status).toBe(200);
+			const [row] = await db().select({ name: user.name }).from(user).where(eq(user.id, created.userId));
+			expect(row?.name).toBe("After");
 		});
 
 		it("stores only the minimal attributes (F2), read back from the row", async () => {
