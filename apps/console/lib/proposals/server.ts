@@ -34,15 +34,21 @@ import { mergeScansToFormData } from "@/lib/scanner/to-project";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
 	type DecideProposalChangeInput,
+	type DecideProposalChangesInput,
 	decideProposalChangeSchema,
+	decideProposalChangesSchema,
 	isPlacementProvider,
 	type PlaceProposalInput,
+	type ProposalChange,
 	placeProposalSchema,
 	type ProposalChangeResult,
 	type ProposalChangeset,
 	type ProposalEvidence,
 	type ProposalPlacement,
 	type ProposalView,
+	type SetProposalAsideInput,
+	type SetProposalAsideResult,
+	setProposalAsideSchema,
 } from "./contract";
 import { dockerfilePath, materialiseChangeset } from "./materialise";
 import { editedPayloadProblem } from "./payload";
@@ -130,6 +136,21 @@ async function mayRead(row: DesignProposal, userId: string): Promise<boolean> {
 		if (e instanceof ForbiddenError) return false;
 		throw e;
 	}
+}
+
+/**
+ * Whether `userId` may WRITE a stored proposal (decide, place, set aside): its author while
+ * unattached; once attached, a person who may see the project and also edit it. A person who may see
+ * the project but not edit it is refused with a `ForbiddenError` (the denial is recorded), not told
+ * the proposal does not exist — they can see it on the board. False means "as if it did not exist".
+ *
+ * Deciding stages nothing (decision R-1), but an accepted change is one the board then saves, so the
+ * bar is the board's own write permission, `edit` on the project.
+ */
+async function mayWrite(row: DesignProposal, userId: string): Promise<boolean> {
+	if (!(await mayRead(row, userId))) return false;
+	if (row.project_id !== null) await authorizeRead("edit", { type: "project", id: row.project_id });
+	return true;
 }
 
 /** A scan proposal as stored, with the scan jobs it was read against (in sorted id order). */
@@ -323,9 +344,9 @@ export async function readProjectProposal(projectId: string): Promise<ProposalVi
  */
 type Loaded = { ok: true; row: DesignProposal; changeset: ProposalChangeset } | { ok: false; reason: "not_found" | "not_ready" | "stale_revision" };
 
-/** Applies {@link Loaded}'s three checks to a row. */
+/** Applies {@link Loaded}'s three checks to a row; see {@link mayWrite} for who may write. */
 async function checkWritable(row: DesignProposal | null, userId: string, revision: number): Promise<Loaded> {
-	if (!row || !(await mayRead(row, userId))) return { ok: false, reason: "not_found" };
+	if (!row || !(await mayWrite(row, userId))) return { ok: false, reason: "not_found" };
 	if (row.status !== "ready" || !row.changeset) return { ok: false, reason: "not_ready" };
 	if (row.revision !== revision) return { ok: false, reason: "stale_revision" };
 	return { ok: true, row, changeset: row.changeset };
@@ -365,34 +386,90 @@ export async function placeProposal(raw: PlaceProposalInput): Promise<ProposalCh
 	});
 }
 
+/** One decision as {@link applyDecisions} takes it: a key, and what was decided. */
+type Decision = DecideProposalChangesInput["decisions"][number];
+
 /**
- * Records one decision on one change (contract `DecideProposalChange`) and returns the changeset at
- * its new revision. An edited payload must be a valid configuration for the change's component and
- * keep its name (the name is part of the key). Nothing is staged here: the canvas applies accepted
+ * The changes with `decisions` applied, or the refusal for the first decision that cannot be: a key
+ * the changeset does not have, or an edit that is not a valid configuration for its component (or
+ * renames it). Pure, so a batch is all-or-nothing by construction: nothing is written unless every
+ * decision applied.
+ */
+function applyDecisions(
+	changes: readonly ProposalChange[],
+	decisions: readonly Decision[],
+): { ok: true; changes: ProposalChange[] } | { ok: false; reason: "unknown_change" | "invalid_payload"; key: string } {
+	const byKey = new Map(decisions.map((d) => [d.key, d]));
+	for (const d of decisions) {
+		const target = changes.find((c) => c.key === d.key);
+		if (!target) return { ok: false, reason: "unknown_change", key: d.key };
+		if (d.decision === "edited" && editedPayloadProblem(target, d.payload) !== null) {
+			return { ok: false, reason: "invalid_payload", key: d.key };
+		}
+	}
+	return {
+		ok: true,
+		changes: changes.map((c) => {
+			const d = byKey.get(c.key);
+			if (!d) return c;
+			return { ...c, decision: d.decision, ...(d.decision === "edited" ? { payload: d.payload } : {}) };
+		}),
+	};
+}
+
+/**
+ * Records decisions on one proposal at one revision (contract `DecideProposalChanges`): every one, at
+ * the next revision, or none. The single-change call below is this with one decision, so the board,
+ * a batch on the board ("Accept all", Discard) and a later CLI or agent all decide through the same
+ * checks, under the same lock, onto the same row. Nothing is staged here: the canvas applies accepted
  * changes to its draft (decision R-1).
  */
-export async function decideProposalChange(raw: DecideProposalChangeInput): Promise<ProposalChangeResult> {
-	const input = decideProposalChangeSchema.parse(raw);
+export async function decideProposalChanges(raw: DecideProposalChangesInput): Promise<ProposalChangeResult> {
+	const input = decideProposalChangesSchema.parse(raw);
 	const actor = await currentActor();
 	return withActorScope(actor, async (tx) => {
 		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
 		const loaded = await checkWritable(await findProposal(tx, input.proposal_id), actor.userId, input.revision);
 		if (!loaded.ok) return loaded;
-		const target = loaded.changeset.changes.find((c) => c.key === input.key);
-		if (!target) return { ok: false, reason: "unknown_change" };
-		if (input.decision === "edited" && editedPayloadProblem(target, input.payload) !== null) {
-			return { ok: false, reason: "invalid_payload" };
-		}
+		const applied = applyDecisions(loaded.changeset.changes, input.decisions);
+		if (!applied.ok) return applied;
 		const changeset: ProposalChangeset = {
 			...loaded.changeset,
 			revision: loaded.row.revision + 1,
-			changes: loaded.changeset.changes.map((c) =>
-				c.key !== input.key
-					? c
-					: { ...c, decision: input.decision, ...(input.decision === "edited" ? { payload: input.payload } : {}) },
-			),
+			changes: applied.changes,
 		};
 		await updateProposal(tx, loaded.row.id, { changeset, revision: changeset.revision });
 		return { ok: true, changeset };
+	});
+}
+
+/**
+ * Records one decision on one change (contract `DecideProposalChange`) and returns the changeset at
+ * its new revision: {@link decideProposalChanges} with one decision.
+ */
+export async function decideProposalChange(raw: DecideProposalChangeInput): Promise<ProposalChangeResult> {
+	const input = decideProposalChangeSchema.parse(raw);
+	const decision: Decision =
+		input.decision === "edited"
+			? { key: input.key, decision: "edited", payload: input.payload }
+			: { key: input.key, decision: input.decision };
+	return decideProposalChanges({ proposal_id: input.proposal_id, revision: input.revision, decisions: [decision] });
+}
+
+/**
+ * Sets a proposal aside (contract `SetProposalAside`): closes it, in any state but closed. Needs no
+ * revision — whatever the changeset holds, the person has chosen to continue without it.
+ */
+export async function setProposalAside(raw: SetProposalAsideInput): Promise<SetProposalAsideResult> {
+	const input = setProposalAsideSchema.parse(raw);
+	const actor = await currentActor();
+	return withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+		const row = await findProposal(tx, input.proposal_id);
+		if (!row || row.status === "closed" || !(await mayWrite(row, actor.userId))) {
+			return { ok: false, reason: "not_found" };
+		}
+		await updateProposal(tx, row.id, { status: "closed" });
+		return { ok: true };
 	});
 }
