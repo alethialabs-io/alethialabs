@@ -108,8 +108,8 @@ import {
 import type { ComponentStatus } from "@/lib/db/schema/enums";
 import { githubRepoName } from "@/lib/addons/gitops-bump/github";
 import { gitopsModeRefusal } from "@/lib/git/gitops-support";
-import { type ChangePullRequestState, readChangePullRequestState } from "@/lib/git/change-pr/change-pr";
-import { type ManagementState, readManagementState } from "@/lib/management-mode/switch";
+import type { ChangePullRequestState } from "@/lib/git/change-pr/change-pr";
+import type { ManagementState } from "@/lib/management-mode/switch";
 import { readGitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import { structuralHash } from "@/lib/promotions/diff";
 import {
@@ -1447,6 +1447,12 @@ export interface GitBoardState {
  */
 export async function readGitBoard(projectId: string): Promise<GitBoardState> {
 	const actor = await authorize("view", { type: "project", id: projectId });
+	// Loaded when read, not when this module loads: the git loop's graph is large, and every importer
+	// of the canvas reads (the board's write actions among them) would otherwise carry it.
+	const [{ readManagementState }, { readChangePullRequestState }] = await Promise.all([
+		import("@/lib/management-mode/switch"),
+		import("@/lib/git/change-pr/change-pr"),
+	]);
 	const management = await readManagementState(actor, projectId);
 	if (management.mode !== "git") return { management, change: null, changeState: null };
 	const change = await readChangePullRequestState(actor, projectId);

@@ -36,9 +36,9 @@ vi.mock("@/app/server/actions/canvas-writes", () => ({
 	saveDesignAction: vi.fn(),
 	planEnvironmentAction: vi.fn(),
 	stageDesignAction: h.stageDesignAction,
-	openChangePullRequestAction: h.openChangePullRequest,
-	retrySyncAction: h.retrySync,
 }));
+vi.mock("@/app/server/actions/git/change-pr", () => ({ openChangePullRequest: h.openChangePullRequest }));
+vi.mock("@/app/server/actions/git/management-mode", () => ({ retrySync: h.retrySync }));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn() }));
 // The graph → form step and the save schema are their own tests' subjects; here a draft stages.
 const DESIGN = { project: { project_name: "shop" } };
@@ -190,23 +190,20 @@ describe("the bar of a git-managed board", () => {
 describe("opening the pull request", () => {
 	it("stages the draft for the board's environment, then starts the change pull request", async () => {
 		h.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
-		h.openChangePullRequest.mockResolvedValue({ ok: true, data: { ok: true, jobId: "job-5", branch: "alethia/change", created: true } });
+		h.openChangePullRequest.mockResolvedValue({ ok: true, jobId: "job-5", branch: "alethia/change", created: true });
 		board.document.getState().addNode("database");
 		render(tree(<PendingChangesBar projectId={PROJECT} />));
 		const bar = await gitBar();
 		expect(bar).toHaveAttribute("data-state", "staged");
 		expect(within(bar).getByText("1 staged change")).toBeInTheDocument();
 		await userEvent.setup().click(within(bar).getByRole("button", { name: "Open pull request" }));
-		await waitFor(() => expect(h.openChangePullRequest).toHaveBeenCalledWith({ projectId: PROJECT }));
+		await waitFor(() => expect(h.openChangePullRequest).toHaveBeenCalledWith(PROJECT));
 		expect(h.stageDesignAction).toHaveBeenCalledWith({ projectId: PROJECT, environmentId: ENVIRONMENT, design: DESIGN });
 	});
 
 	it("a start the server refused is a notice naming what it refused, and nothing else is sent", async () => {
 		h.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
-		h.openChangePullRequest.mockResolvedValue({
-			ok: true,
-			data: { ok: false, reason: "unsupported_component", kinds: ["production/observability"] },
-		});
+		h.openChangePullRequest.mockResolvedValue({ ok: false, reason: "unsupported_component", kinds: ["production/observability"] });
 		board.document.getState().addNode("database");
 		render(tree(<PendingChangesBar projectId={PROJECT} />));
 		await userEvent.setup().click(within(await gitBar()).getByRole("button", { name: "Open pull request" }));

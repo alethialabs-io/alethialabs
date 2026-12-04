@@ -19,8 +19,6 @@
 import { z } from "zod";
 import { tryDestroyProject, tryPlanProject, tryProvisionProject, tryQueueDriftDetection } from "@/app/server/actions/projects";
 import { resolveActiveEnvironmentId } from "@/app/server/actions/resolve";
-import { openChangePullRequest } from "@/app/server/actions/git/change-pr";
-import { retrySync } from "@/app/server/actions/git/management-mode";
 import { applyStagedChanges, discardStagedChanges, stageChanges } from "@/app/server/actions/staged-changes";
 import { readDestroyTree } from "@/lib/rpc/procedures/canvas";
 import { defineAction } from "@/lib/actions/define-action";
@@ -107,32 +105,6 @@ export async function stageDesignAction(raw: z.input<typeof saveDesignInput>) {
 				return { environmentId, staged: count };
 			}),
 	})(raw);
-}
-
-/** A project, for the project-wide writes: a change pull request holds every environment. */
-const projectInput = z.object({ projectId: uuid });
-
-/**
- * Opens, or brings up to date, the change pull request of a git-managed project from everything
- * staged in it (#6937) — the board's door to `openChangePullRequest`, which authorizes `edit` on the
- * project and does the work. Its own refusals (`not_synced`, `unsupported_component`, a conflict, …)
- * are its ANSWER, `{ ok: false, reason }`, which the board words; only a failure of the call itself
- * (authorization, no answer) is a refusal of this action.
- */
-export async function openChangePullRequestAction(raw: z.input<typeof projectInput>) {
-	return defineAction({
-		input: projectInput,
-		run: async ({ input }) => openChangePullRequest(input.projectId),
-	})(raw);
-}
-
-/**
- * Re-runs the last failed sync of a git-managed project — the board banner's "Retry sync" (#6937). The
- * board's door to `retrySync` (app/server/actions/git/management-mode.ts), which authorizes `edit` on
- * the project, refuses when nothing failed, and answers on the action contract itself.
- */
-export async function retrySyncAction(raw: z.input<typeof projectInput>) {
-	return retrySync(raw);
 }
 
 /** Clears the environment's staged changes (the pending-changes bar's Discard). */

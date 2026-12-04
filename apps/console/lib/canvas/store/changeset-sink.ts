@@ -18,12 +18,7 @@
 // which holds the `pull-request` sink, and every other project the review view, which holds `apply`.
 
 import { useMemo } from "react";
-import {
-	openChangePullRequestAction,
-	planEnvironmentAction,
-	saveDesignAction,
-	stageDesignAction,
-} from "@/app/server/actions/canvas-writes";
+import { planEnvironmentAction, saveDesignAction, stageDesignAction } from "@/app/server/actions/canvas-writes";
 import { applyPlan } from "@/app/server/actions/jobs";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import { configName } from "@/components/design-project/canvas/graph/node-config";
@@ -209,8 +204,12 @@ export function createApplySink(): ApplyChangesetSink {
 /**
  * The `pull-request` sink. `open` stages the draft first (`stageDesignAction`): the file is rendered
  * from the STAGED rows, and the board's draft lives in the tab until then. A refused stage is answered
- * as it is and nothing is opened. Both run the board's write actions (`canvas-writes.ts`), so every
- * authorization and refusal is the one that already exists.
+ * as it is and nothing is opened. Then `openChangePullRequest` (app/server/actions/git/change-pr.ts),
+ * which authorizes `edit` and answers its own refusals as data; a THROW from it (an authorization
+ * failure, no server answer) propagates, and the caller's `useActionMutation` turns it into a failure.
+ *
+ * That action is loaded when `open` runs, not with this module: its module graph is the git loop's,
+ * and every board that imports this sink (and every board test) would otherwise carry it.
  */
 export function createPullRequestSink(): PullRequestChangesetSink {
 	return {
@@ -223,7 +222,8 @@ export function createPullRequestSink(): PullRequestChangesetSink {
 				design: input.design,
 			});
 			if (!staged.ok) return staged;
-			return openChangePullRequestAction({ projectId: input.projectId });
+			const { openChangePullRequest } = await import("@/app/server/actions/git/change-pr");
+			return { ok: true, data: await openChangePullRequest(input.projectId) };
 		},
 	};
 }

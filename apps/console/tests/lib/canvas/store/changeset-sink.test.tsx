@@ -18,8 +18,8 @@ vi.mock("@/app/server/actions/canvas-writes", () => ({
 	saveDesignAction: actions.saveDesignAction,
 	planEnvironmentAction: actions.planEnvironmentAction,
 	stageDesignAction: actions.stageDesignAction,
-	openChangePullRequestAction: actions.openChangePullRequest,
 }));
+vi.mock("@/app/server/actions/git/change-pr", () => ({ openChangePullRequest: actions.openChangePullRequest }));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: actions.applyPlan }));
 
 import {
@@ -161,12 +161,12 @@ describe("the pull-request sink (#6937)", () => {
 	it("open stages the draft, then starts the change pull request from everything staged", async () => {
 		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 2 } });
 		const started = { ok: true, jobId: "render-1", branch: "alethia/change-x", created: true };
-		actions.openChangePullRequest.mockResolvedValue({ ok: true, data: started });
+		actions.openChangePullRequest.mockResolvedValue(started);
 		const sent = input();
 
 		expect(await createPullRequestSink().open(sent)).toEqual({ ok: true, data: started });
 		expect(actions.stageDesignAction).toHaveBeenCalledWith(sent);
-		expect(actions.openChangePullRequest).toHaveBeenCalledWith({ projectId: PROJECT });
+		expect(actions.openChangePullRequest).toHaveBeenCalledWith(PROJECT);
 		expect(actions.stageDesignAction.mock.invocationCallOrder[0]).toBeLessThan(
 			actions.openChangePullRequest.mock.invocationCallOrder[0],
 		);
@@ -176,10 +176,10 @@ describe("the pull-request sink (#6937)", () => {
 		expect(actions.applyPlan).not.toHaveBeenCalled();
 	});
 
-	it("a refused start call is answered as it is", async () => {
+	it("a start that throws (no edit permission) propagates to the caller's mutation", async () => {
 		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
-		actions.openChangePullRequest.mockResolvedValue(refusal);
-		expect(await createPullRequestSink().open(input())).toEqual(refusal);
+		actions.openChangePullRequest.mockRejectedValue(new Error("forbidden"));
+		await expect(createPullRequestSink().open(input())).rejects.toThrow("forbidden");
 	});
 
 	it("a refused stage is answered as it is, and no pull request is started", async () => {
@@ -190,10 +190,7 @@ describe("the pull-request sink (#6937)", () => {
 
 	it("a refused start is the pull request's state, answered as data", async () => {
 		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
-		actions.openChangePullRequest.mockResolvedValue({
-			ok: true,
-			data: { ok: false, reason: "unsupported_component", kinds: ["prod/observability"] },
-		});
+		actions.openChangePullRequest.mockResolvedValue({ ok: false, reason: "unsupported_component", kinds: ["prod/observability"] });
 		expect(await createPullRequestSink().open(input())).toEqual({
 			ok: true,
 			data: { ok: false, reason: "unsupported_component", kinds: ["prod/observability"] },

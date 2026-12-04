@@ -13,7 +13,6 @@
 import { GitBranch } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
-import { retrySyncAction } from "@/app/server/actions/canvas-writes";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { GitBoardState } from "@/lib/rpc/procedures/canvas";
 import {
@@ -57,7 +56,11 @@ function bannerLink(state: BannerState, target: DesignTarget): { href: string; l
 
 /** The banner for a git-managed project's state; nothing for a UI-managed one. */
 export function GitBannerView({ projectId, state }: { projectId: string; state: GitBoardState }) {
-	const retry = useActionMutation(retrySyncAction, {
+	// The action is loaded when pressed: its module graph is the git loop's (see changeset-sink.ts).
+	const retry = useActionMutation(async (input: { projectId: string }) => {
+		const { retrySync } = await import("@/app/server/actions/git/management-mode");
+		return retrySync(input);
+	}, {
 		invalidates: [gitBoardKey()],
 		successMessage: "Sync queued again",
 	});
