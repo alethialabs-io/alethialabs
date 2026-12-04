@@ -8,6 +8,7 @@
 		"grants-and-scopes",
 		"access-portal",
 		"sso",
+		"sso-entra",
 		"activity-log"
 	]
 }
