@@ -13,14 +13,11 @@
 import * as jose from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The sign-in policy gate has its own tests (tests/lib/sign-in-policy-gate/, and the enforced-SSO
-// integration suite). With ee/dist built, enforced SSO (EDN-E5) registers a part of it, which would read
-// the database here; what this file is about is answered with every session let in.
-vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
-	enforceOrgEntry: async () => undefined,
-	cliSignInPolicy: async () => ({ refusal: null }),
-	cliOrgSignInPolicyRefusal: async () => null,
+// A build with no sign-in policy gate: this suite is not about the gate (tests/lib/sign-in-policy-coverage/ is).
+// Partial: the suite's other reads of the edition stay real; only the gate's lookup answers "none".
+vi.mock("@/lib/enterprise", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/enterprise")>()),
+	getEnterprise: () => null,
 }));
 
 // The agent gate (lib/agents/cli-agent.ts) has its own tests; here it is a stand-in, so what is
