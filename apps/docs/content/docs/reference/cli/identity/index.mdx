@@ -165,3 +165,19 @@ alethia completion powershell
 
 Follow the script's own header comments to install it for your shell — for example, source it from
 your shell profile or drop it into your completions directory.
+
+## Access governance
+
+These command families manage who can enter an organization. Each one has its own page with its
+commands and its MCP tools:
+
+| Family | Commands | Manages |
+| --- | --- | --- |
+| [Enforced SSO policy](/reference/cli/identity/sso-policy) | `alethia sso policy` | Whether members must sign in through SSO, and which members that would lock out. |
+| [IdP group mappings](/reference/cli/identity/group-mapping) | `alethia sso groups` | Which team or member role each identity-provider group maps to. |
+| [SCIM provisioning](/reference/cli/identity/scim) | `alethia scim` | SCIM connections and their credentials. |
+| [Audit-log streaming](/reference/cli/identity/audit-stream) | `alethia audit-stream` | Where the audit log is streamed, and whether delivery is working. |
+| [Sign-in policy](/reference/cli/identity/sign-in-policy) | `alethia sign-in-policy` | The second-factor requirement and the session lifetimes. |
+
+You enrol your own second factor, an authenticator app or a passkey, in the console. No command or
+MCP tool does it.

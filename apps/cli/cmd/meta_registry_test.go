@@ -299,3 +299,33 @@ func TestMeta_TheDescriptionIsOneVersionedDocument(t *testing.T) {
 		t.Error("the document carries a null")
 	}
 }
+
+// TestMeta_TheIdentityFamiliesAreJoinedAndOwnTheirCommands pins the seams of the identity-governance
+// families (EDN-P0, #8649). Each family's entries are joined into the registry, and every entry a
+// family holds names a command under that family's own root, so two parity units never describe
+// each other's commands. While a family is empty it lists nothing: no command is visible before its
+// unit lands.
+func TestMeta_TheIdentityFamiliesAreJoinedAndOwnTheirCommands(t *testing.T) {
+	families := []struct {
+		name  string
+		root  string
+		metas []cmdmeta.Meta
+	}{
+		{"metaSsoPolicy", "alethia sso policy", metaSsoPolicy},
+		{"metaGroupMapping", "alethia sso groups", metaGroupMapping},
+		{"metaScim", "alethia scim", metaScim},
+		{"metaAuditStream", "alethia audit-stream", metaAuditStream},
+		{"metaSignInPolicy", "alethia sign-in-policy", metaSignInPolicy},
+	}
+	registry := commandRegistry()
+	for _, family := range families {
+		for _, m := range family.metas {
+			if m.Path != family.root && !strings.HasPrefix(m.Path, family.root+" ") {
+				t.Errorf("%s holds %q, which is not under its root %q", family.name, m.Path, family.root)
+			}
+			if _, ok := registry.Lookup(m.Path); !ok {
+				t.Errorf("%s's entry %q is not in the registry: the family is not joined in commandRegistry", family.name, m.Path)
+			}
+		}
+	}
+}
