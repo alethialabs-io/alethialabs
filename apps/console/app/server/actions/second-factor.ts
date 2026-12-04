@@ -121,10 +121,11 @@ export async function verifySecondFactor(raw: SecondFactorCodeInput): Promise<Ac
 			const answer = await callSessionPolicyEndpoint("/alethia/second-factor/verify", { code: input.code });
 			const kind = prop(answer, "kind");
 			const left = prop(answer, "recoveryCodesLeft");
-			if ((kind !== "totp" && kind !== "recovery_code") || (left !== null && typeof left !== "number")) {
+			if (left !== null && typeof left !== "number") {
 				throw new Error("second-factor: the module answered a proof it does not describe");
 			}
-			return { kind, recoveryCodesLeft: left };
+			if (kind === "totp" || kind === "recovery_code") return { kind, recoveryCodesLeft: left };
+			throw new Error("second-factor: the module answered a proof it does not describe");
 		},
 	})(raw);
 }
