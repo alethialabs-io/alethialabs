@@ -271,10 +271,10 @@ async function passSecretColumn(
 					let updated: { count: number };
 					if (stampsUpdatedAt) {
 						updated = await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}, updated_at = now()
-							 where id = ${row.id} and ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb`;
+							 where ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb and id = ${row.id}`;
 					} else {
 						updated = await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}
-							 where id = ${row.id} and ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb`;
+							 where ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb and id = ${row.id}`;
 					}
 					// Compare-and-set: an owner who replaced the secret since it was read keeps theirs (it is
 					// already sealed under the active key), instead of having it overwritten with the old one.
