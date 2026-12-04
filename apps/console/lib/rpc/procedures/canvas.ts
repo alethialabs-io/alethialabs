@@ -25,7 +25,7 @@ import "server-only";
 // shares it), and `iacSource` calls `getIacSource` in-process (app/server/actions/byo-iac.ts belongs
 // to another unit's scope).
 
-import { and, desc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	AddonInstallState,
@@ -83,6 +83,7 @@ import {
 	environmentCost,
 	environmentDrift,
 	environmentProbes,
+	gitPrPlans,
 	gitPullRequests,
 	jobs,
 	projectAddons,
@@ -1426,48 +1427,112 @@ export async function readDestroyTree(
 	});
 }
 
+/** One environment's line of a pull request's "Alethia plan" check, as the board shows it. */
+export interface GitPlanLine {
+	environment: string;
+	/** The plan row's status (`git_pr_plans.status`). */
+	status: "queued" | "running" | "succeeded" | "failed" | "skipped" | "superseded";
+	/** What the plan changes, once it succeeded and its result parses; null otherwise. */
+	counts: ReviewPlan["summary"];
+	/** The plan's verify verdict (`pass`, `fail`, …), once it has one. */
+	verdict: string | null;
+}
+
+/**
+ * The project's open change pull request (GIT-G9, G9b): its number and address, its conflict status
+ * with what that names (components for `component_conflict`, target parts for `target_moved`), and the
+ * plan check's lines for its current head — empty until the loop has planned that head.
+ */
+export interface GitOpenChange {
+	number: number;
+	url: string;
+	conflict: "none" | "base_moved" | "component_conflict" | "target_moved";
+	names: string[];
+	plan: GitPlanLine[];
+}
+
 /**
  * What the Architecture board shows about where a project's design lives (GIT-G7b, #6937): the
  * management state (mode, design repository, branch and file, the commit last synced and where the
- * last merge's sync stands) and, for a git-managed project, where its latest change pull request
- * stands. `change` is null for a UI-managed project, whose staged edits are applied, not proposed.
- * `changeState` is the opened change pull request's own state as the loop last recorded it (open,
- * closed, merged), or null when nothing was opened or the loop has no row for it.
+ * last merge's sync stands); for a git-managed project, where its latest change render stands
+ * (`change`: rendering, opened, or refused); and the change pull request still open on GitHub
+ * (`open`), which a later refused render does not hide.
  */
 export interface GitBoardState {
 	management: ManagementState;
 	change: ChangePullRequestState | null;
-	changeState: "open" | "closed" | "merged" | null;
+	open: GitOpenChange | null;
 }
 
 /**
- * The board's git state for `projectId`. `view` on the project, then every read as that actor: the
- * management read bounds its rows by the actor's org; the change read and the pull request's row run
- * under RLS.
+ * The plan lines of pull request `number` of repository row `repoRowId` at its current head, in org
+ * `orgId`. Service role, bounded by the org on both rows; the caller authorized `view` on the project
+ * whose open change this is.
+ */
+async function readPlanLines(orgId: string, repoRowId: string, number: number): Promise<GitPlanLine[]> {
+	const rows = await getServiceDb()
+		.select({
+			environment: projectEnvironments.name,
+			status: gitPrPlans.status,
+			metadata: jobs.execution_metadata,
+		})
+		.from(gitPullRequests)
+		.innerJoin(
+			gitPrPlans,
+			and(eq(gitPrPlans.pull_request_id, gitPullRequests.id), eq(gitPrPlans.head_sha, gitPullRequests.head_sha)),
+		)
+		.innerJoin(projectEnvironments, eq(projectEnvironments.id, gitPrPlans.environment_id))
+		.leftJoin(jobs, eq(jobs.id, gitPrPlans.plan_job_id))
+		.where(
+			and(
+				eq(gitPullRequests.repo_id, repoRowId),
+				eq(gitPullRequests.number, number),
+				eq(gitPullRequests.org_id, orgId),
+				eq(gitPrPlans.org_id, orgId),
+			),
+		)
+		.orderBy(asc(projectEnvironments.name));
+	return rows.map((r) => ({
+		environment: r.environment,
+		status: r.status,
+		counts: r.status === "succeeded" ? planCounts(r.metadata?.plan_result) : null,
+		verdict: r.metadata?.verify_result?.verdict ?? null,
+	}));
+}
+
+/**
+ * The board's git state for `projectId`. `view` on the project, then every read in the actor's org:
+ * the management read and the open-change read bound their rows by it, the change read runs under RLS.
  */
 export async function readGitBoard(projectId: string): Promise<GitBoardState> {
 	const actor = await authorize("view", { type: "project", id: projectId });
 	// Loaded when read, not when this module loads: the git loop's graph is large, and every importer
 	// of the canvas reads (the board's write actions among them) would otherwise carry it.
-	const [{ readManagementState }, { readChangePullRequestState }] = await Promise.all([
+	const [{ readManagementState }, { readChangePullRequestState }, { readOpenChange }] = await Promise.all([
 		import("@/lib/management-mode/switch"),
 		import("@/lib/git/change-pr/change-pr"),
+		import("@/lib/git/change-pr/open-change"),
 	]);
 	const management = await readManagementState(actor, projectId);
-	if (management.mode !== "git") return { management, change: null, changeState: null };
-	const change = await readChangePullRequestState(actor, projectId);
-	if (change.phase !== "done" || change.status !== "opened" || !change.target) {
-		return { management, change, changeState: null };
-	}
-	const repoRowId = change.target.repo_row_id;
-	const [row] = await withActorScope(actor, (tx) =>
-		tx
-			.select({ state: gitPullRequests.state })
-			.from(gitPullRequests)
-			.where(and(eq(gitPullRequests.repo_id, repoRowId), eq(gitPullRequests.number, change.number)))
-			.limit(1),
-	);
-	return { management, change, changeState: row?.state ?? null };
+	if (management.mode !== "git") return { management, change: null, open: null };
+	const [change, history] = await Promise.all([
+		readChangePullRequestState(actor, projectId),
+		readOpenChange(projectId, actor.orgId),
+	]);
+	const opened = history.open;
+	if (!opened) return { management, change, open: null };
+	const { outcome } = opened;
+	return {
+		management,
+		change,
+		open: {
+			number: outcome.number,
+			url: outcome.url,
+			conflict: outcome.conflict,
+			names: outcome.conflict === "target_moved" ? (outcome.moved ?? []) : (outcome.conflicts ?? []),
+			plan: await readPlanLines(actor.orgId, opened.target.repoRowId, outcome.number),
+		},
+	};
 }
 
 // ── The procedures ─────────────────────────────────────────────────────────────────────────────
