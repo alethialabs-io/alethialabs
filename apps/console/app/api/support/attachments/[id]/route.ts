@@ -7,6 +7,7 @@
 import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth/owner";
 import { getActiveScope } from "@/lib/auth/scope";
+import { apiSignInPolicyRefusal, requestSignInPolicyDecision } from "@/lib/auth/step-up";
 import { authorizeUserId } from "@/lib/authz/guard";
 import { SUPPORT_ATTACHMENTS_BUCKET } from "@/lib/config/storage";
 import { getServiceDb } from "@/lib/db";
@@ -58,6 +59,9 @@ export async function GET(
 	if (!caseRow || caseRow.org_id !== actor.orgId) {
 		return NextResponse.json({ error: "Attachment not found" }, { status: 404 });
 	}
+	// The org's sign-in policy, for the request's session (lib/auth/step-up.ts), before any byte is read.
+	const policy = await requestSignInPolicyDecision(req, owner, caseRow.org_id);
+	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, caseRow.org_id);
 
 	const data = await storage.get(SUPPORT_ATTACHMENTS_BUCKET, att.storage_key);
 	if (!data) {

@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { EditionMisconfiguredError } from "@/lib/auth/errors";
 import { getActiveScope, tenancyMode } from "@/lib/auth/scope";
+import { SignInStepUpRequiredError, signInPolicyDecision } from "@/lib/auth/step-up";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
@@ -32,6 +33,11 @@ import type { RevokedReason } from "./topics";
 //   4. does the scope resolver still land on that org?                       → else "not-member"
 //      (the three arms of `currentActor()`, lib/authz/guard.ts: the org itself; the personal scope
 //      only in the single-tenant edition by configuration; an unconfigured edition throws)
+//   5. does the org's sign-in policy still admit the session behind the cookie? (the check
+//      `currentActor()` makes, lib/auth/step-up.ts)                         → else the stream CLOSES
+//      Not a `revoked` event: a step-up is not terminal, so this throws a `SignInStepUpRequiredError`,
+//      the route ends the stream as it does for a failed lookup, and the client's reconnect meets the
+//      connect path's own refusal (the step-up screen) instead of a stream it would stop retrying.
 //
 // KEEP THIS IN STEP WITH `currentActor()` + `urlScopedOrgId()`: a rule added there belongs here too,
 // so an open stream is held to the same rules as a fresh connect.
@@ -100,7 +106,10 @@ async function isActiveMember(userId: string, orgId: string): Promise<boolean> {
 	return row !== undefined;
 }
 
-/** Re-asks the connect path's questions for an open stream. Throws when a lookup fails. */
+/**
+ * Re-asks the connect path's questions for an open stream. Throws when a lookup fails, and when the
+ * org's sign-in policy asks the session to step up (the stream closes; see question 5 above).
+ */
 export async function reauthorize(snapshot: StreamSnapshot): Promise<ReauthResult> {
 	const { userId, addressOrgId, cookie } = snapshot;
 
@@ -125,6 +134,9 @@ export async function reauthorize(snapshot: StreamSnapshot): Promise<ReauthResul
 		if (mode === "unconfigured") throw new EditionMisconfiguredError();
 		if (mode !== "single-tenant") return { ok: false, reason: "not-member" };
 	}
+
+	const policy = await signInPolicyDecision({ userId, organizationId: actor.orgId, sessionId: session.session.id });
+	if (policy.kind !== "ok") throw new SignInStepUpRequiredError(actor.orgId, policy.kind, policy.message);
 
 	return { ok: true, actor, caps: await capabilitiesOf(actor) };
 }
