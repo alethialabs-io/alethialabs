@@ -26,6 +26,7 @@ vi.mock("@/lib/connectors/health", () => ({ markHealthy: vi.fn(), markFailed: vi
 // 1.7 selectors take the LOCAL account.id, so the actions resolve it first. Mocked as a
 // boundary like the auth api itself — the resolver has its own test.
 vi.mock("@/lib/auth/accounts", () => ({ resolveAccountId: vi.fn() }));
+vi.mock("@/lib/git/github-app/connector-state", () => ({ orgHasLiveInstallation: vi.fn(async () => false) }));
 
 import {
 	deleteProviderToken,
@@ -38,6 +39,7 @@ import { currentActor } from "@/lib/authz/guard";
 import { resolveAccountId } from "@/lib/auth/accounts";
 import { markFailed, markHealthy } from "@/lib/connectors/health";
 import { log } from "@/lib/observability/log";
+import { orgHasLiveInstallation } from "@/lib/git/github-app/connector-state";
 
 const listUserAccounts = vi.mocked(auth.api.listUserAccounts);
 const getAccessToken = vi.mocked(auth.api.getAccessToken);
@@ -75,6 +77,18 @@ describe("getLinkedProviders", () => {
 		vi.mocked(getOwner).mockResolvedValue(null);
 		expect(await getLinkedProviders()).toEqual([]);
 		expect(listUserAccounts).not.toHaveBeenCalled();
+	});
+
+	it("offers GitHub when the org has a live App installation, with no link of the person's own (GIT-G3)", async () => {
+		listUserAccounts.mockResolvedValue([{ providerId: "gitlab" }] as never);
+		vi.mocked(orgHasLiveInstallation).mockResolvedValueOnce(true);
+		expect([...(await getLinkedProviders())].sort()).toEqual(["github", "gitlab"]);
+	});
+
+	it("keeps the person's own links when the installation read fails", async () => {
+		listUserAccounts.mockResolvedValue([{ providerId: "gitlab" }] as never);
+		vi.mocked(orgHasLiveInstallation).mockRejectedValueOnce(new Error("db down"));
+		expect(await getLinkedProviders()).toEqual(["gitlab"]);
 	});
 
 	it("fails closed (empty) when the auth API throws", async () => {
