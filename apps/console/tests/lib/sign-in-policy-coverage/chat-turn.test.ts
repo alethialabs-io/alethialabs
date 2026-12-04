@@ -20,7 +20,7 @@ const THREAD = "7b9d1f3a-5c7e-4a9b-8d1f-3a5c7e9b1d2f";
 const h = vi.hoisted(() => ({
 	enterprise: null as null | { signInPolicyGate?: (s: unknown, org: string) => Promise<unknown> },
 	gate: vi.fn(),
-	findOwnerScope: vi.fn(),
+	getSession: vi.fn(),
 	resolveTurnActor: vi.fn(),
 	reserveTurn: vi.fn(),
 	routeGate: vi.fn(),
@@ -29,7 +29,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => h.enterprise }));
-vi.mock("@/lib/auth/owner", () => ({ getOwner: async () => USER, findOwnerScope: h.findOwnerScope }));
+vi.mock("@/lib/auth/owner", () => ({ getOwner: async () => USER }));
+vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: h.getSession } } }));
 vi.mock("@/lib/config/ai", () => ({ isAiConfigured: () => true }));
 vi.mock("@/lib/authz/guard", () => ({ resolveTurnActor: h.resolveTurnActor }));
 vi.mock("@/lib/agent/turn-claims", async (importOriginal) => ({
@@ -112,7 +113,7 @@ function turnRequest(orgId: string): Request {
 beforeEach(() => {
 	h.enterprise = null;
 	h.gate.mockReset();
-	h.findOwnerScope.mockReset().mockResolvedValue({ userId: USER, sessionId: SESSION });
+	h.getSession.mockReset().mockResolvedValue({ user: { id: USER }, session: { id: SESSION } });
 	h.resolveTurnActor.mockReset().mockImplementation(async (userId: string, orgId: string) => ({ userId, orgId }));
 	// A refusal from the claim: the turn got past every check before it.
 	h.reserveTurn.mockReset().mockResolvedValue({ outcome: "invalid", reason: "stood in" });
@@ -155,7 +156,7 @@ describe("a chat turn", () => {
 
 	it("asks nothing, and reads no session, in a build with no gate", async () => {
 		await serveTurn(turnRequest(ORG), SPEC);
-		expect(h.findOwnerScope).not.toHaveBeenCalled();
+		expect(h.getSession).not.toHaveBeenCalled();
 		expect(h.sessionReads).toBe(0);
 		expect(h.reserveTurn).toHaveBeenCalledOnce();
 	});

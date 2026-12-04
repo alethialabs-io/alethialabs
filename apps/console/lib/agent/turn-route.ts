@@ -300,10 +300,11 @@ async function projectVisible(actor: Actor, projectId: string): Promise<boolean>
 /**
  * The org gate, the sign-in policy, the route's own check and the project gate (§6.1, §6.2): the
  * actor and the thread's project, or the refusal to answer. The sign-in policy is asked about the
- * request's own session for the org the turn would run and bill in (the pinned org on a re-run), so a
+ * session `req` carries for the org the turn would run and bill in (the pinned org on a re-run), so a
  * step-up is a 403 before any claim or hold.
  */
 async function resolveActor<R>(
+	req: Request,
 	userId: string,
 	orgId: string,
 	turnId: string,
@@ -314,7 +315,7 @@ async function resolveActor<R>(
 	if (!actor || actor.userId !== userId) {
 		return { ok: false, response: earlyRefusal("org-forbidden", turnId) };
 	}
-	const policy = await requestSignInPolicyDecision(userId, actor.orgId);
+	const policy = await requestSignInPolicyDecision(req, userId, actor.orgId);
 	if (policy.kind !== "ok") return { ok: false, response: apiSignInPolicyRefusal(policy, actor.orgId) };
 	let projectId = spec.projectId;
 	if (spec.gate) {
@@ -437,7 +438,7 @@ export async function serveTurnBody<R>(
 
 	// One re-run when a racing first turn pinned the thread after the read above (§5.1 step 2).
 	for (let attempt = 0; attempt < 2; attempt++) {
-		const gate = await resolveActor(userId, billingOrgId, turn.turnId, spec, body.route);
+		const gate = await resolveActor(req, userId, billingOrgId, turn.turnId, spec, body.route);
 		if (!gate.ok) return gate.response;
 		const { actor, projectId } = gate;
 		const outcome = await runWithActor(actor, async (): Promise<{ response: Response } | { pinnedOrgId: string }> => {
