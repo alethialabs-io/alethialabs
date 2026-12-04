@@ -55,3 +55,16 @@ variable "allowed_cidr_blocks" {
   default     = []
   description = "Extra source CIDRs permitted inbound to the private subnet, on top of the module's own rules. Empty (the default) adds nothing."
 }
+
+# #1450. Which Flexible Server service the dedicated database subnet is delegated to. Azure refuses a
+# server whose subnet carries the other engine's delegation, so this must match azure_db_engine.
+variable "database_engine" {
+  type        = string
+  default     = "postgres"
+  description = "Engine of the Flexible Server that uses the database subnet (postgres or mysql); selects the subnet's service delegation."
+
+  validation {
+    condition     = contains(["postgres", "mysql"], var.database_engine)
+    error_message = "database_engine must be \"postgres\" or \"mysql\"."
+  }
+}
