@@ -41,7 +41,7 @@ import { orpc } from "@/lib/rpc/client";
 function releaseSchema(environmentRef: string) {
 	return z.object({
 		reason: z.string().trim().min(1, "Say why you are releasing it.").max(500, "Keep it under 500 characters."),
-		acknowledged: z.literal(true, { error: "Confirm that it keeps running and billing." }),
+		acknowledged: z.boolean().refine((v) => v, "Confirm that it keeps running and billing."),
 		confirmation: z.string().refine((v) => v.trim() === environmentRef, `Type ${environmentRef} exactly to confirm`),
 	});
 }
