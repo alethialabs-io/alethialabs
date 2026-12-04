@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -154,5 +155,48 @@ func TestGroupMapping_ClientCallsTheRoutes(t *testing.T) {
 	}
 	if len(got) != len(fixture) {
 		t.Errorf("made %d calls, want %d", len(got), len(fixture))
+	}
+}
+
+// TestGroupMapping_ClientReportsARefusal holds every client method to returning the control
+// plane's refusal, wrapped with what it was doing, and no record.
+func TestGroupMapping_ClientReportsARefusal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"refused","code":"sign_in_policy"}`))
+	}))
+	defer srv.Close()
+	c := &Client{baseURL: srv.URL + "/api", httpClient: srv.Client()}
+	src := GroupMappingSource{ClaimGroupID: "g1"}
+	calls := map[string]func() error{
+		"settings":  func() error { _, err := c.GetGroupMappingSettings(); return err },
+		"set":       func() error { _, err := c.UpdateGroupMappingSettings("none", "groups"); return err },
+		"list":      func() error { _, err := c.ListClaimGroups(); return err },
+		"create":    func() error { _, err := c.CreateClaimGroup("p", "v", "l"); return err },
+		"rename":    func() error { _, err := c.RenameClaimGroup("g1", "l"); return err },
+		"delete":    func() error { _, err := c.DeleteClaimGroup("g1"); return err },
+		"mappings":  func() error { _, err := c.ListGroupMappings(); return err },
+		"add-role":  func() error { _, err := c.CreateRoleMapping(src, "admin"); return err },
+		"unmap":     func() error { _, err := c.DeleteGroupMapping("m1"); return err },
+		"preview":   func() error { _, err := c.PreviewTeamLink("t1", src); return err },
+		"link":      func() error { _, err := c.LinkTeamToGroup("t1", src, []string{"u1"}); return err },
+		"scim":      func() error { _, err := c.ListGroupMappingScimGroups(); return err },
+		"reconcile": func() error { _, err := c.ReconcileGroupMappings(); return err },
+	}
+	for name, call := range calls {
+		var apiErr *APIError
+		if err := call(); !errors.As(err, &apiErr) || apiErr.Code != "sign_in_policy" {
+			t.Errorf("%s: err = %v, want the control plane's refusal", name, err)
+		}
+	}
+
+	// A request that cannot be built, and a server that cannot be reached.
+	bad := &Client{baseURL: "http://bad host", httpClient: srv.Client()}
+	if err := bad.doDeleteResult(bad.groupMappingURL("/mappings/m1"), &struct{}{}); err == nil {
+		t.Error("an unbuildable request succeeded")
+	}
+	srv.Close()
+	if _, err := c.DeleteGroupMapping("m1"); err == nil {
+		t.Error("an unreachable server succeeded")
 	}
 }

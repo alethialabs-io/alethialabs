@@ -69,10 +69,7 @@ func groupMappingError(err error) error {
 	if err == nil {
 		return nil
 	}
-	e, ok := governanceError(err).(*clierr.Error)
-	if !ok {
-		return err
-	}
+	e := clierr.From(governanceError(err))
 	switch e.Code {
 	case signInPolicyCode:
 		e.Message = "the organization's sign-in policy refused this request: complete sign-in in the console, " +
