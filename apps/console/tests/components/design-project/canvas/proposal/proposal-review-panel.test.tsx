@@ -108,7 +108,8 @@ function mount(): ReactElement {
 
 /** The decisions of each call the board made. */
 function decisionsSent(): DecideProposalChangesInput["decisions"][] {
-	return h.decide.mock.calls.map(([input]: [DecideProposalChangesInput]) => input.decisions);
+	const calls: [DecideProposalChangesInput][] = h.decide.mock.calls;
+	return calls.map(([input]) => input.decisions);
 }
 
 beforeEach(() => {
