@@ -35,6 +35,8 @@ import {
 	type SeedParam,
 } from "./empty/seed";
 import { SeedNotice } from "./empty/seed-notice";
+import { ProposalNotice } from "./proposal/proposal-notice";
+import { useProjectProposal } from "./proposal/use-project-proposal";
 
 /**
  * The kinds a design always carries and the board never draws as cards: the project root and the
@@ -58,10 +60,6 @@ export function boardIsEmpty(
 ): boolean {
 	return others.length === 0 && !designNodes.some((n) => !SUBSTRATE.has(n.data.kind));
 }
-
-/** The sentence for a proposal seed: its content has no reader on the board yet. */
-export const PROPOSAL_PENDING =
-	"This project's proposed design is coming with the repository scan and is not drawn here yet. The board is ready to use in the meantime.";
 
 /** The sentence for a seed that could not be checked because the offered clouds did not load. */
 export const SEED_UNCHECKED =
@@ -131,13 +129,16 @@ export function BoardGuide({
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const designNodes = useDesignNodes();
-	const others = useOutOfBandNodes({ projectId, environmentId, byoHelmEnabled, byoDescribeEnabled });
+	const others = useOutOfBandNodes({ projectId, environmentId, byoHelmEnabled, byoDescribeEnabled, proposals: true });
+	// The proposal open on the project (GIT-A3). While it is still scanning the board offers no other
+	// starting point: one at a time. Its cards, once ready, are among `others`.
+	const proposal = useProjectProposal(projectId);
 	const appliedSeedKeys = useStore(board.document, (s) => s.appliedSeedKeys);
 	// The template picked on the guide in this session. A seeded one is read from the draft instead.
 	const [picked, setPicked] = useState<AppliedTemplate | null>(null);
 
 	const empty = boardIsEmpty(designNodes, others);
-	const showGuide = empty && !governed;
+	const showGuide = empty && !governed && proposal?.state !== "scanning";
 	const projectCloud = effectiveProvider(designNodes, PROJECT_NODE_ID, identities);
 	const wire = searchParams.get(CANVAS_SEED_PARAM);
 
@@ -183,8 +184,12 @@ export function BoardGuide({
 	useEffect(() => {
 		if (seedParam?.status !== "ready") return;
 		const { wire: key, seed } = seedParam;
-		// A proposal's content has no reader yet; it stays in the URL for the one that will read it.
-		if (seed.kind === "proposal") return;
+		// A proposal is not applied to the draft: it is read from the server and drawn beside the
+		// design (GIT-A3), so the seed has done its job once the board is open. Nothing is recorded.
+		if (seed.kind === "proposal") {
+			removeSeedParam();
+			return;
+		}
 		// An attach flow this instance has off: nothing to open. Said in a sentence, not applied.
 		if (seed.kind === "byo" && !(seed.attach === "chart" ? canAttachChart : canAttachIac)) return;
 		if (handled.current === key) return;
@@ -226,7 +231,6 @@ export function BoardGuide({
 		if (seedParam.status === "refused") return seedRefusalSentence(seedParam.reason);
 		if (seedParam.status !== "ready") return null;
 		const { seed } = seedParam;
-		if (seed.kind === "proposal") return PROPOSAL_PENDING;
 		if (seed.kind === "byo" && !(seed.attach === "chart" ? canAttachChart : canAttachIac)) {
 			return byoOffSentence(seed.attach);
 		}
@@ -267,6 +271,7 @@ export function BoardGuide({
 
 	return (
 		<>
+			{noticeRegion ? createPortal(<ProposalNotice projectId={projectId} />, noticeRegion) : <ProposalNotice projectId={projectId} />}
 			{sentence !== null &&
 				(noticeRegion ? (
 					createPortal(
