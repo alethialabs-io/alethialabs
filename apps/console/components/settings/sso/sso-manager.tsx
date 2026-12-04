@@ -8,6 +8,7 @@
 // fake SCIM card (which advertised a /scim/v2 URL that never existed) are gone — SCIM is an honest
 // "talk to us" note instead.
 
+import { formatDate } from "@repo/format";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, Pencil, Plus, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -52,8 +53,8 @@ import {
 	SSO_TYPE_OPTIONS,
 	ssoFacetCounts,
 } from "./sso-filters";
-import { oidcRedirectUri, samlSpUrls } from "@/lib/sso/sp-urls";
 import { ProviderSheet } from "./provider-sheet";
+import { CopyRow, OidcSpRows, SamlSpRows } from "./sp-details";
 import { SsoNoAccess } from "./sso-no-access";
 
 /**
@@ -312,6 +313,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				onOpenChange={setSheetOpen}
 				provider={editing}
 				canManage={canManage}
+				origin={origin}
 			/>
 
 			{/* The console's one confirmation (R6 E-21): it names the provider, stays open while the
@@ -333,14 +335,14 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 	);
 }
 
-/** A copyable key/value row. */
-function KvRow({ label, value }: { label: string; value: string }) {
+/** A key/value row, copyable unless `copy` is false. */
+function KvRow({ label, value, copy = true }: { label: string; value: string; copy?: boolean }) {
 	return (
 		<div className="flex items-start justify-between gap-3 border-b border-border px-4 py-2.5 last:border-b-0">
 			<span className="shrink-0 text-ui-sm text-text-tertiary">{label}</span>
 			<span className="flex min-w-0 items-center gap-1.5">
 				<span className="truncate font-mono text-ui-xs text-text-secondary">{value}</span>
-				<CopyButton text={value} />
+				{copy && <CopyButton text={value} />}
 			</span>
 		</div>
 	);
@@ -521,26 +523,43 @@ function ProviderDetail({
 				</div>
 			)}
 
-			{/* What the IdP admin needs from us. */}
+			{/* What the IdP admin needs from us (#8363) — also for a member who cannot edit, since the
+			    IdP's admin is often not an Alethia admin. Each URL carries the provider id. */}
 			<div className="rounded-lg border border-border bg-surface shadow-sm">
 				<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
-					Service provider details
+					Alethia&apos;s details for your IdP
 				</div>
 				<div className="border-t border-border">
 					{p.type === "saml" ? (
-						<>
-							<KvRow label="ACS URL" value={samlSpUrls(origin, p.providerId).acsUrl} />
-							<KvRow
-								label="SP metadata URL"
-								value={samlSpUrls(origin, p.providerId).metadataUrl}
-							/>
-						</>
+						<SamlSpRows origin={origin} providerId={p.providerId} spEntityId={p.issuer} />
 					) : (
-						<KvRow label="Redirect URI" value={oidcRedirectUri(origin, p.providerId)} />
+						<OidcSpRows origin={origin} providerId={p.providerId} />
 					)}
-					<KvRow label="Start URL" value={`${origin}/sso/${slug}`} />
+					<CopyRow label="Start URL" value={`${origin}/sso/${slug}`} />
 				</div>
 			</div>
+
+			{/* What we hold of the IdP's side, read back from the stored config; never the certificate's PEM. */}
+			{p.type === "saml" && (
+				<div className="rounded-lg border border-border bg-surface shadow-sm">
+					<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+						Your IdP&apos;s details, as stored
+					</div>
+					<div className="border-t border-border">
+						<KvRow label="IdP entity ID" value={p.idpEntityId ?? "—"} copy={false} />
+						<KvRow label="IdP single sign-on URL" value={p.ssoUrl ?? "—"} copy={false} />
+						<KvRow
+							label="IdP signing certificate"
+							value={
+								p.cert
+									? `${p.cert.subject} · ${p.cert.expired ? "expired" : "expires"} ${formatDate(p.cert.notAfter)}`
+									: "—"
+							}
+							copy={false}
+						/>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }
