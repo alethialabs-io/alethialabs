@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { getOwnerScope } from "@/lib/auth/owner";
 import { EditionMisconfiguredError } from "@/lib/auth/errors";
 import { getActiveScope, tenancyMode } from "@/lib/auth/scope";
+import { cliOrgSignInPolicyRefusal, enforceOrgEntry } from "@/lib/auth/step-up";
 import { getPdp } from "@/lib/authz";
 import { enforceDecision } from "@/lib/authz/activity";
 import { getInjectedActor } from "@/lib/authz/actor-context";
@@ -33,7 +34,7 @@ import { member } from "@/lib/db/schema";
 export async function currentActor(): Promise<Actor> {
 	const injected = getInjectedActor();
 	if (injected) return injected;
-	const { userId, activeOrgId } = await getOwnerScope();
+	const { userId, sessionId, activeOrgId } = await getOwnerScope();
 	// THE ADDRESS DECIDES THE TENANT (#4133). `active_organization_id` is a per-session default and
 	// was the only input here, so a session pointing at A while the URL named B rendered A's data
 	// under B's slug — silently, because nothing compared the two. Where the address names an org,
@@ -43,8 +44,14 @@ export async function currentActor(): Promise<Actor> {
 	const urlOrgId = await urlScopedOrgId(userId);
 	// Every actor this function builds is a person's: a cookie session (an injected actor returned
 	// above already carries its own credential).
+	//
+	// Every actor it returns has passed the organization's sign-in policy for this session
+	// (lib/auth/step-up.ts): a step-up sends a page or an action to the step-up screen and answers an
+	// API route with a 403. The personal scope is never gated.
 	if (urlOrgId === null) {
-		return actorWithCredential(await getActiveScope(userId, activeOrgId), "session");
+		const actor = actorWithCredential(await getActiveScope(userId, activeOrgId), "session");
+		await enforceOrgEntry({ userId, sessionId, organizationId: actor.orgId });
+		return actor;
 	}
 
 	// WHAT COUNTS AS THE RESOLVER AGREEING. `getActiveScope` treats its org argument as a
@@ -55,7 +62,10 @@ export async function currentActor(): Promise<Actor> {
 	const actor = actorWithCredential(await getActiveScope(userId, urlOrgId), "session");
 
 	// 1. It landed on the org the address named. The multi-tenant answer.
-	if (actor.orgId === urlOrgId) return actor;
+	if (actor.orgId === urlOrgId) {
+		await enforceOrgEntry({ userId, sessionId, organizationId: actor.orgId });
+		return actor;
+	}
 
 	// 2. It collapsed to the PERSONAL scope — which is what a single-tenant edition means, not a
 	//    substitution. `lib/auth/scope.ts` ignores its org argument entirely when `getEnterprise()`
@@ -300,7 +310,7 @@ export async function authorizeInOrg(
 	resource: { type: Resource; id?: string },
 	orgId: string,
 ): Promise<Actor> {
-	const { userId } = await getOwnerScope();
+	const { userId, sessionId } = await getOwnerScope();
 	const actor = await resolveNamedOrgScope(userId, orgId, "session");
 	if (!actor) {
 		throw new ForbiddenError(
@@ -309,6 +319,7 @@ export async function authorizeInOrg(
 			`not scoped to organization ${orgId}`,
 		);
 	}
+	await enforceOrgEntry({ userId, sessionId, organizationId: orgId });
 	await getPdp().enforce(actor, action, {
 		type: resource.type,
 		id: resource.id,
@@ -425,6 +436,10 @@ export async function authorizeCliOrg(
 			}
 			const scoped = await resolveNamedOrgScope(actor.userId, orgId, "session");
 			if (!scoped) return { error: forbidden() };
+			// The path names an org the request's own scope is not: its sign-in policy is asked here,
+			// about the session that approved the device login (lib/auth/step-up.ts).
+			const stepUp = await cliOrgSignInPolicyRefusal(actor, orgId);
+			if (stepUp) return { error: stepUp };
 			const decision = await getPdp().can(scoped, action, {
 				type: resource.type,
 				id: resource.id,
@@ -682,7 +697,7 @@ async function authorizeCliWith(
 	resource: { type: Resource; id?: string },
 	decide: CliDecision,
 ): Promise<CliAuthorization | { error: Response }> {
-	const { payload, error } = await verifyCliToken(req);
+	const { payload, error, signInSessionId } = await verifyCliToken(req);
 	if (error) return { error };
 	const userId = payload?.sub;
 	if (!userId) {
@@ -753,10 +768,15 @@ async function authorizeCliWith(
 	// With a header the org is part of the REQUEST, so the resolved scope must BE it (see
 	// resolveNamedOrgScope). Without one there is nothing to compare against: resolving the
 	// caller's default scope is the whole intent, and that path is left alone.
-	const actor = headerOrg
+	const resolved = headerOrg
 		? await resolveNamedOrgScope(userId, headerOrg, "session")
 		: actorWithCredential(await getActiveScope(userId), "session");
-	if (!actor) return { error: forbidden() };
+	if (!resolved) return { error: forbidden() };
+	// The session that approved this device login rides on the actor, so a route whose path names
+	// another org asks that org's sign-in policy about it (`authorizeCliOrg`). The request's own org
+	// was asked about already, in verifyCliToken, which hands the session over only where there is
+	// a gate to ask.
+	const actor: Actor = signInSessionId === undefined ? resolved : { ...resolved, signInSessionId };
 	if (!(await decide(actor, action, { type: resource.type, id: resource.id }))) {
 		return { error: forbidden() };
 	}
