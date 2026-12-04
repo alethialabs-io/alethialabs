@@ -1,0 +1,20 @@
+{
+	"preview": {
+		"team_id": "string",
+		"already_linked": false,
+		"would_remove": [
+			{
+				"user_id": "string",
+				"name": "string",
+				"email": "string"
+			}
+		],
+		"would_add": [
+			{
+				"user_id": "string",
+				"name": "string",
+				"email": "string"
+			}
+		]
+	}
+}
