@@ -49,11 +49,13 @@ import {
 	componentLabel,
 	type DesignTarget,
 	gitBarState,
+	mergeSummary,
 	parseComponentName,
 	type RefusalNotice,
 	refusalNotice,
 	renderRefusal,
 } from "./git-board-state";
+import { MergeChip } from "./merge-chip";
 import { PlanChip } from "./plan-chip";
 import { GitReviewView } from "./git-review-view";
 import { useSentRevision } from "./sent-revision";
@@ -214,6 +216,8 @@ export function GitChangesBar({
 		draftMoved: sent !== revision,
 	});
 	const reviewVisible = reviewOpen && subject === null;
+	// The last merge's result stays on the idle bar until the next edit (canvas section 6).
+	const merged = mergeSummary(state.lastMerge, bannerState(state.management));
 
 	const open = useActionMutation((input: PullRequestInput & { revision: string }) => sink.open(input), {
 		invalidates: [gitBoardKey()],
@@ -331,6 +335,7 @@ export function GitChangesBar({
 						<div role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-sm">
 							<StatusBadge status={bar.kind} tier={bar.tier} showLabel={false} aria-hidden className="shrink-0" />
 							<span className="whitespace-nowrap font-medium">{bar.label}</span>
+							{bar.kind === "idle" && merged && state.lastMerge && <MergeChip merge={state.lastMerge} summary={merged} />}
 							{bar.pullRequest && bar.plan && state.open && (
 								<PlanChip
 									number={bar.pullRequest.number}
