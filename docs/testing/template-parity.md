@@ -63,6 +63,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `azure_cache_sku` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_cache_sku_name` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_db_allowed_cidrs` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
+| `azure_db_availability_zone` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_db_backup_retention_days` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_db_database_flags` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_db_engine` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | baseline |  (#2004) |
