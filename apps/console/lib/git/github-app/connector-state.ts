@@ -23,9 +23,11 @@
 // what the sheet prints. The installation's settings URL is built from fixed github.com paths and
 // GitHub's numeric installation id (`isGitHubId`), so nothing a row holds is pasted into a URL raw.
 
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { githubRepoName } from "@/app/api/jobs/[id]/git-token/installation-token";
 import { withActorScope } from "@/lib/db";
 import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
+import { type GitProviderHosts, resolveGitProvider } from "@/lib/git/provider-host";
 import { isGitHubId } from "./app-client";
 import { GITHUB_WEB_HOST } from "./credentials";
 import type { GitHubInstallRequestView } from "./install-requests";
@@ -197,4 +199,83 @@ export async function readActiveInstallationRepos(actor: { userId: string; orgId
 			.orderBy(asc(gitInstallationRepos.full_name))
 			.limit(PICKER_REPO_CAP),
 	);
+}
+
+/**
+ * Whether the org's Alethia GitHub App can read one repository, for a command that names it by URL
+ * (`alethia iac attach --repo`, `alethia chart attach --repo`; GIT-G3 canvas, "CLI and agents").
+ *
+ *   - `ok`            — not a github.com repository, no App on this console, or an active
+ *                       installation lists it. Also `ok` with no installation while the OAuth fallback
+ *                       is on (#8231): a job still reads such a repository through its owner's link, so
+ *                       refusing it here would be stricter than the run.
+ *   - `not_covered`   — the org has an active installation and it does not list this repository.
+ *   - `not_installed` / `pending_owner` / `suspended` — no active installation, and no fallback.
+ *
+ * `fullName` is `owner/name` as the URL spelled it, for the sentence that names it.
+ */
+export type GitHubRepoReach =
+	| { ok: true }
+	| { ok: false; reason: "not_covered" | "not_installed" | "pending_owner" | "suspended"; fullName: string; accountLogin: string | null };
+
+/** What {@link githubRepoReach} reads, injectable for a test. */
+export interface GitHubRepoReachInput {
+	repoUrl: string;
+	appConfigured: boolean;
+	oauthRepoFallback: boolean;
+	installations: readonly InstallationRow[];
+	pendingRequest: GitHubInstallRequestView | null;
+	/** The lower-case `owner/name`s the active installations list, among the one asked about. */
+	covered: ReadonlySet<string>;
+	hosts: GitProviderHosts;
+}
+
+/** The `owner/name` of a github.com URL, as written, or null when it is not one. Pure. */
+export function githubFullName(repoUrl: string, hosts: GitProviderHosts): string | null {
+	const resolved = resolveGitProvider(repoUrl, hosts);
+	if (!resolved.ok || resolved.provider !== "github") return null;
+	const name = githubRepoName(repoUrl);
+	return name ? `${name.owner}/${name.name}` : null;
+}
+
+/** Decides {@link GitHubRepoReach} from what was read. Pure. */
+export function decideGitHubRepoReach(input: GitHubRepoReachInput): GitHubRepoReach {
+	const fullName = githubFullName(input.repoUrl, input.hosts);
+	if (fullName === null || !input.appConfigured) return { ok: true };
+	const active = input.installations.filter((i) => i.status === "active");
+	if (active.length > 0) {
+		return input.covered.has(fullName.toLowerCase())
+			? { ok: true }
+			: { ok: false, reason: "not_covered", fullName, accountLogin: active[0]?.account_login ?? null };
+	}
+	if (input.oauthRepoFallback) return { ok: true };
+	const suspended = input.installations.find((i) => i.status === "suspended");
+	if (suspended) return { ok: false, reason: "suspended", fullName, accountLogin: suspended.account_login };
+	if (input.pendingRequest) {
+		return { ok: false, reason: "pending_owner", fullName, accountLogin: input.pendingRequest.accountLogin };
+	}
+	return { ok: false, reason: "not_installed", fullName, accountLogin: null };
+}
+
+/** Whether an active installation of the org lists `fullName` (compared without regard to case). */
+export async function activeInstallationCovers(
+	actor: { userId: string; orgId: string },
+	fullName: string,
+): Promise<boolean> {
+	const rows = await withActorScope(actor, (tx) =>
+		tx
+			.select({ id: gitInstallationRepos.id })
+			.from(gitInstallationRepos)
+			.innerJoin(gitInstallations, eq(gitInstallations.id, gitInstallationRepos.git_installation_id))
+			.where(
+				and(
+					eq(gitInstallations.org_id, actor.orgId),
+					eq(gitInstallations.status, "active"),
+					isNull(gitInstallationRepos.removed_at),
+					sql`lower(${gitInstallationRepos.full_name}) = ${fullName.toLowerCase()}`,
+				),
+			)
+			.limit(1),
+	);
+	return rows.length > 0;
 }
