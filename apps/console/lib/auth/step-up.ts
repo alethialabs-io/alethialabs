@@ -3,7 +3,7 @@
 
 // The core half of the sign-in policy gate (editions identity spec §6). The enterprise module
 // decides what a session must do before it acts in an organization (`signInPolicyGate`,
-// lib/enterprise.ts); this module asks it, at the three places a session enters an organization:
+// lib/enterprise.ts); this module asks it, at the four places a session enters an organization:
 //
 //   1. A console request: `currentActor()` and `authorizeInOrg()` (lib/authz/guard.ts), with the
 //      request's own session. A step-up sends a page or a server action to a step-up screen
@@ -14,16 +14,23 @@
 //   3. A CLI request on a route whose path names another organization (`authorizeCliOrg`,
 //      lib/authz/guard.ts), about that same approving session (`Actor.signInSessionId`).
 //
+//   4. A surface that resolves its scope from a user id rather than through `currentActor()`, with
+//      the session the request carries (`requestSignInPolicyDecision`; a step-up is the 403
+//      `apiSignInPolicyRefusal` builds): a chat turn (lib/agent/turn-route.ts), the job log stream
+//      and the support attachment routes. The realtime re-check (lib/realtime/reauth.ts) asks about
+//      the session its stream snapshotted and closes the stream; an MCP OAuth token
+//      (app/api/mcp/route.ts) is asked about the session that approved its authorization (`sid`).
+//
 // Each asks `signInPolicyDecision`, which answers `ok` without a read for the personal organization
 // (never gated) and for a build with no gate (community, or no identity module built). Where there
 // is a gate, what an organization with no `org_sign_in_policy` row asks for is the evaluators'
 // answer (EDN-E5, EDN-E9; ee/src/sign-in-policy reads a missing row as the column defaults, which
 // ask nothing of a session).
 //
-// NOT ASKED YET, because these resolve a scope from a user id without going through the three
-// places above: a chat turn (`resolveTurnActor`), the realtime re-check (lib/realtime/reauth.ts),
-// the routes that call `getActiveScope` themselves (the job log stream, support attachments), and
-// an MCP OAuth token (an injected actor). Each needs its session handed to `signInPolicyDecision`.
+// tests/lib/sign-in-policy-coverage/org-entry-resolvers.test.ts enumerates every module that
+// resolves an organization scope (references `getActiveScope` or `resolveTurnActor`) and holds each
+// to one of: it asks the gate itself, a module it imports from (or that imports it) asks, or it is
+// recorded as not an org entry, with the reason.
 
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
@@ -33,7 +40,11 @@ import {
 	type SignInPolicyDecision,
 	type SignInPolicyStepUp,
 } from "@alethia/enterprise-api";
-import { approvingSessionIdOf, signInPolicyRefusal } from "@/lib/auth/cli-device-code";
+import {
+	approvingSessionIdOf,
+	SIGN_IN_POLICY_REFUSAL_CODE,
+	signInPolicyRefusal,
+} from "@/lib/auth/cli-device-code";
 import { safeNext } from "@/lib/auth/safe-next";
 import { getActiveScope } from "@/lib/auth/scope";
 import { ORG_PATH_HEADER } from "@/lib/authz/org-path";
@@ -42,6 +53,7 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { member, session } from "@/lib/db/schema";
 import { getEnterprise, type SignInPolicyGate, type SignInPolicySession } from "@/lib/enterprise";
+import { log } from "@/lib/observability/log";
 
 // ── Where a step-up is completed ──────────────────────────────────────────────────────────────
 
@@ -125,16 +137,20 @@ export function absentSignInSession(userId: string): SignInPolicySession {
 	};
 }
 
+/** A uuid in its canonical text form: the only shape a `session.id` has. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The facts the gate decides from for session `sessionId` of person `userId`: its row, or
- * {@link absentSignInSession} when there is no id, no such row (signed out, expired and swept), or a
- * row that belongs to someone else.
+ * {@link absentSignInSession} when there is no id, an id that is not a uuid (no session can have it,
+ * and the column's cast would throw), no such row (signed out, expired and swept), or a row that
+ * belongs to someone else.
  */
 export async function signInPolicySession(
 	userId: string,
 	sessionId: string | null | undefined,
 ): Promise<SignInPolicySession> {
-	if (!sessionId) return absentSignInSession(userId);
+	if (!sessionId || !UUID.test(sessionId)) return absentSignInSession(userId);
 	const [row] = await getServiceDb()
 		.select({
 			id: session.id,
@@ -297,4 +313,63 @@ export async function cliOrgSignInPolicyRefusal(
 		sessionId: actor.signInSessionId,
 	});
 	return decision.kind === "ok" ? null : signInPolicyRefusal(decision);
+}
+
+// ── 4. A surface that resolved its scope from a user id ───────────────────────────────────────
+
+/** A decision that is not `ok`: the step-up the gate asked for. */
+export type SignInPolicyStepUpDecision = Exclude<SignInPolicyDecision, { kind: "ok" }>;
+
+/**
+ * The id of `userId`'s session carried by request `req` (its cookie), or null when it carries none,
+ * carries another person's, or the lookup fails. Read from the request the caller was handed, never
+ * from Next's request-scoped `headers()`, so it answers the same inside a request, in a script and in
+ * a test. A failed lookup is logged and read as NO session: the gate then has no facts, so a policy
+ * that asks anything refuses — it is never read as a pass.
+ */
+async function requestSessionId(req: Request, userId: string): Promise<string | null> {
+	try {
+		// Imported here, when a gate exists, so a surface with no gate never loads the auth instance.
+		const { auth } = await import("@/lib/auth");
+		const found = await auth.api.getSession({ headers: req.headers });
+		return found?.user.id === userId ? found.session.id : null;
+	} catch (err) {
+		log.warn("[sign-in policy] the request's session could not be read; asking with no session", { err });
+		return null;
+	}
+}
+
+/**
+ * What the sign-in policy asks of request `req`'s session before `userId` acts in `organizationId`,
+ * for a surface that resolved its scope from a user id (`getOwner()`) rather than through
+ * `currentActor()`. `ok` without a read for the personal organization and for a build with no gate.
+ * Otherwise the session comes from `req` itself ({@link requestSessionId}); a request with none, with
+ * another person's, or whose lookup failed has no facts, so a policy that asks anything refuses it.
+ */
+export async function requestSignInPolicyDecision(
+	req: Request,
+	userId: string,
+	organizationId: string,
+): Promise<SignInPolicyDecision> {
+	if (organizationId === userId || !signInPolicyGate()) return SIGN_IN_POLICY_OK;
+	const sessionId = await requestSessionId(req, userId);
+	return signInPolicyDecision({ userId, organizationId, sessionId });
+}
+
+/**
+ * The 403 a console `/api/**` route answers a step-up with: `{ error, code: "sign_in_policy",
+ * step_up, href }`, where `href` is the step-up screen for the organization. The CLI's refusal
+ * (`signInPolicyRefusal`) has the same `code` and `step_up`; this one names the screen instead of
+ * `alethia login`.
+ */
+export function apiSignInPolicyRefusal(decision: SignInPolicyStepUpDecision, organizationId: string): Response {
+	return Response.json(
+		{
+			error: decision.message,
+			code: SIGN_IN_POLICY_REFUSAL_CODE,
+			step_up: decision.kind,
+			href: stepUpHref(decision.kind, organizationId),
+		},
+		{ status: 403 },
+	);
 }
