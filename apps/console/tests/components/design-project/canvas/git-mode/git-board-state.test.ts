@@ -13,6 +13,7 @@ import {
 	fileUrl,
 	type GitBarFacts,
 	gitBarState,
+	mergeSummary,
 	NOTHING_STAGED,
 	planCheck,
 	planLineView,
@@ -22,7 +23,7 @@ import {
 	renderRefusal,
 } from "@/components/design-project/canvas/git-mode/git-board-state";
 import { CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
-import type { GitBoardState, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitLastMerge, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
 
 const SYNCED = "3f9c2e1aa0b1c2d3e4f5";
 const MERGE = "8d41b07ff0e1d2c3b4a5";
@@ -136,6 +137,72 @@ describe("the banner (canvas section 1)", () => {
 			`https://github.com/acme/shop-infra/blob/${SYNCED}/deploy/my%20file.yaml`,
 		);
 		expect(pullRequestUrl("acme/shop-infra", 42)).toBe("https://github.com/acme/shop-infra/pull/42");
+	});
+});
+
+/** The last merge, #42 at MERGE, with `overrides`. */
+function merge42(overrides: Partial<GitLastMerge> = {}): GitLastMerge {
+	return { number: 42, mergeSha: MERGE, outcome: "synced", failure: null, environments: [], checkUrl: null, syncedAt: null, ...overrides };
+}
+
+/** An environment's road after the merge. */
+function road(environment: string, route: GitLastMerge["environments"][number]["route"]): GitLastMerge["environments"][number] {
+	return { environment, route, text: route, blockers: [] };
+}
+
+describe("the banner, with what the sync recorded (founder ruling 2026-12-04)", () => {
+	it("synced: says when, relative to now", () => {
+		const view = bannerView(
+			bannerState(management({ last_synced_sha: MERGE, last_sync: { status: "synced", merge_sha: MERGE, pull_request_number: 42 } })),
+			TARGET,
+			merge42({ syncedAt: "2026-12-04T08:00:00.000Z" }),
+			new Date("2026-12-04T10:00:00.000Z"),
+		);
+		expect(view.status).toMatch(/^Synced 8d41b07 · .+/);
+	});
+
+	it("sync failed: the check's sentence for the reason, before the drift sentence", () => {
+		const view = bannerView(
+			bannerState(management({ last_sync: { status: "failed", merge_sha: MERGE, pull_request_number: 42 } })),
+			TARGET,
+			merge42({ outcome: "failed", failure: { reason: "write_refused", text: "A component in the merged file could not be written as declared." } }),
+		);
+		expect(view.detail).toBe(
+			"A component in the merged file could not be written as declared. The board still shows 3f9c2e1, so it and the file on main differ until a sync succeeds.",
+		);
+	});
+
+	it("a recorded reason for ANOTHER merge is not borrowed", () => {
+		const view = bannerView(
+			bannerState(management({ last_sync: { status: "failed", merge_sha: MERGE, pull_request_number: 42 } })),
+			TARGET,
+			merge42({ mergeSha: "aaaaaaa", failure: { reason: "no_actor", text: "nope" } }),
+		);
+		expect(view.detail).toContain("The merged file could not be synced.");
+	});
+});
+
+describe("after the merge (canvas section 6)", () => {
+	const synced = bannerState(management());
+
+	it("syncing, deploying, awaiting approval, and the result once settled", () => {
+		const syncing = bannerState(management({ last_sync: { status: "syncing", merge_sha: MERGE, pull_request_number: 42 } }));
+		expect(mergeSummary(merge42(), syncing)?.label).toBe("#42 merged · Syncing");
+		expect(mergeSummary(merge42({ environments: [road("production", "deploying"), road("staging", "deployed")] }), synced)?.label).toBe(
+			"#42 merged · Deploying production",
+		);
+		expect(mergeSummary(merge42({ environments: [road("production", "awaiting_approval")] }), synced)).toMatchObject({
+			label: "#42 merged · Awaiting approval",
+			awaitingApproval: true,
+		});
+		expect(
+			mergeSummary(merge42({ environments: [road("production", "deployed"), road("staging", "deploy_failed")] }), synced),
+		).toMatchObject({ label: "#42 merged · 1 deployed · 1 failed", tier: "failed" });
+	});
+
+	it("nothing to say for a failed sync (the banner says it) or before any merge", () => {
+		expect(mergeSummary(merge42({ outcome: "failed" }), synced)).toBeNull();
+		expect(mergeSummary(null, synced)).toBeNull();
 	});
 });
 
