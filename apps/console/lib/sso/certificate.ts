@@ -21,7 +21,7 @@ export interface SamlCertificateSummary {
 }
 
 /** The PEM form of a SAML signing certificate stored as PEM or as bare base64. */
-export function samlCertPem(cert: string): string {
+function samlCertPem(cert: string): string {
 	return cert.includes("BEGIN CERTIFICATE")
 		? cert
 		: `-----BEGIN CERTIFICATE-----\n${cert.replace(/\s+/g, "")}\n-----END CERTIFICATE-----`;
