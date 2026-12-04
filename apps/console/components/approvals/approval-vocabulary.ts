@@ -8,7 +8,7 @@
 // `cli_session` is "Alethia CLI", `agent_oauth` the app's own name, and so on.
 
 import type { StatusTier } from "@repo/ui/status-badge";
-import type { ApplyOperation, ApprovalStatus } from "@/lib/approvals/types";
+import type { ApprovalOperation, ApprovalStatus } from "@/lib/approvals/types";
 import type { CredentialKind } from "@/lib/authz/types";
 
 /** Each effective status's label and its explicit `StatusBadge` tier (spec §0; gap G12). */
@@ -22,9 +22,10 @@ export const APPROVAL_STATUS: Record<ApprovalStatus, { label: string; tier: Stat
 };
 
 /** The operation as a person reads it. */
-export const OPERATION_LABEL: Record<ApplyOperation, string> = {
+export const OPERATION_LABEL: Record<ApprovalOperation, string> = {
 	deploy: "Deploy",
 	destroy: "Destroy",
+	release: "Release",
 };
 
 /** The credential kind as the "Requested through" facet names it. */
@@ -69,6 +70,6 @@ export function requestedThrough(a: RequesterCredential): { name: string; kind: 
 }
 
 /** The sheet's title and the dialog's accessible name: "Deploy · payments-api / staging". */
-export function approvalTitle(a: { operation: ApplyOperation; project_name: string; environment_name: string }): string {
+export function approvalTitle(a: { operation: ApprovalOperation; project_name: string; environment_name: string }): string {
 	return `${OPERATION_LABEL[a.operation]} · ${a.project_name} / ${a.environment_name}`;
 }

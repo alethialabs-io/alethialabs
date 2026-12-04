@@ -153,6 +153,9 @@ const nextConfig: NextConfig = {
 		"/**/*": [
 			"../../node_modules/.pnpm/@swc+helpers@*/node_modules/@swc/helpers/**",
 			"./lib/billing/factura/fonts/**",
+			// The handover bundle's module source (lib/deletion/module-source.ts, #6927): read from the
+			// file system at release time, so nothing imports it and the tracer would not find it.
+			"../../infra/templates/project/**",
 		],
 	},
 	// Shared workspace packages ship raw TS/TSX — Next must transpile them.

@@ -10,7 +10,7 @@ import { cn } from "@repo/ui/utils";
 import { KeyRound, type LucideIcon, MessageSquare, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { agentAppFor } from "@/lib/agents/catalog";
-import type { ApplyOperation, ApprovalStatus } from "@/lib/approvals/types";
+import type { ApprovalOperation, ApprovalStatus } from "@/lib/approvals/types";
 import type { CredentialKind } from "@/lib/authz/types";
 import { APPROVAL_STATUS, CREDENTIAL_LABEL, OPERATION_LABEL } from "./approval-vocabulary";
 
@@ -20,14 +20,14 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
 	return <StatusBadge status={status} tier={tier} label={label} />;
 }
 
-/** The operation: Destroy is a filled ink tag, Deploy an outlined one. */
-export function OperationTag({ operation }: { operation: ApplyOperation }) {
+/** The operation: Destroy and Release (both end what Alethia manages) are filled ink tags, Deploy an outlined one. */
+export function OperationTag({ operation }: { operation: ApprovalOperation }) {
 	return (
 		<span
 			data-operation={operation}
 			className={cn(
 				"inline-flex shrink-0 items-center rounded border px-1.5 font-mono text-ui-2xs uppercase tracking-wide",
-				operation === "destroy" ? "border-foreground bg-foreground text-background" : "border-border text-text-secondary",
+				operation !== "deploy" ? "border-foreground bg-foreground text-background" : "border-border text-text-secondary",
 			)}
 		>
 			{OPERATION_LABEL[operation]}

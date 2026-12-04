@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	AGENT_SCOPES,
-	APPLY_OPERATIONS,
+	APPROVAL_OPERATIONS,
 	APPROVAL_STATUSES,
 } from "@/lib/approvals/types";
 import { CREDENTIAL_KINDS } from "@/lib/authz/types";
@@ -33,8 +33,8 @@ describe("agent surface enums match the TS vocabularies", () => {
 		expect(agentScope.enumValues).toEqual([...AGENT_SCOPES]);
 	});
 
-	it("approval_operation is APPLY_OPERATIONS", () => {
-		expect(approvalOperation.enumValues).toEqual([...APPLY_OPERATIONS]);
+	it("approval_operation is APPROVAL_OPERATIONS (the job operations plus release, #6927)", () => {
+		expect(approvalOperation.enumValues).toEqual([...APPROVAL_OPERATIONS]);
 	});
 
 	it("apply_approval_status is APPROVAL_STATUSES", () => {
