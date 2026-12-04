@@ -5709,7 +5709,8 @@
 			"declaredAt": "infra/templates/project/azure/variables.tf:308",
 			"readBy": [
 				"azure",
-				"azure/modules/azure-db"
+				"azure/modules/azure-db",
+				"azure/modules/vnet"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
