@@ -30,6 +30,7 @@ import {
   saveOrgGeneral,
 } from "@/app/server/actions/org-settings";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { useDeleteBlockers } from "@/components/deletion/delete-blockers";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useLeavePageGuard } from "@/components/confirm/use-unsaved-guard";
 import { RegionError } from "@repo/ui/region-error";
@@ -290,6 +291,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
 
   // The typed confirmation is open; the dialog stays mounted and is driven by this.
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // What blocks deleting this organization (#6927): read while its confirmation is open.
+  const deleteBlockers = useDeleteBlockers({ kind: "organization" }, confirmingDelete, "organization");
   const remove = useActionMutation(deleteOrganization, {
     // The org is gone, so nothing under this address can be read again; `/dashboard` resolves the
     // next org and its own cache. Invalidating here would only refetch into a refusal.
@@ -540,6 +543,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
         confirmLabel="Delete organization"
         pendingLabel="Deleting…"
         severity={{ level: "destroy", subject: settings.name, consequences: DELETE_CONSEQUENCES }}
+        gate={deleteBlockers.gate}
+        blocked={deleteBlockers.blocked}
         mutation={remove}
         variables={confirmingDelete ? {} : null}
       />

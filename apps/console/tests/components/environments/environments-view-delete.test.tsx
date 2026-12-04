@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
 	deleteEnvironment: vi.fn(),
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
+// The blocker list (#6927) is its own unit (tests/components/deletion/); nothing blocks here.
+vi.mock("@/components/deletion/delete-blockers", () => ({ useDeleteBlockers: () => ({ gate: null, blocked: false }) }));
 vi.mock("@/lib/rpc/client", async () => {
 	const { fakeOrpc } = await import("@/tests/helpers/fake-orpc");
 	return { orpc: fakeOrpc(h.handlers).orpc };

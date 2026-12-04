@@ -50,6 +50,7 @@ const STATE_READS_AT_ONCE = 8;
 interface EnvironmentRow {
 	projectId: string;
 	projectName: string;
+	projectSlug: string | null;
 	environmentId: string;
 	environmentName: string;
 	status: ProjectStatus;
@@ -78,6 +79,7 @@ async function environmentRows(db: BlockerDb, where: SQL | undefined): Promise<E
 		.select({
 			projectId: projects.id,
 			projectName: projects.project_name,
+			projectSlug: projects.slug,
 			environmentId: projectEnvironments.id,
 			environmentName: projectEnvironments.name,
 			status: projectEnvironments.status,
@@ -202,6 +204,7 @@ export async function listDeleteBlockers(
 			ref: `${row.projectName}/${row.environmentName}`,
 			projectId: row.projectId,
 			projectName: row.projectName,
+			projectSlug: row.projectSlug,
 			environmentId: row.environmentId,
 			environmentName: row.environmentName,
 			status: row.status,
