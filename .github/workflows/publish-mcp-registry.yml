@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Publish to the MCP Registry
+
+# Publishes server.json (the hosted MCP server's listing) to the official MCP Registry,
+# registry.modelcontextprotocol.io, under the io.alethialabs namespace (#6868, AGT-L13).
+#
+# AUTH IS DNS, NOT GITHUB. The namespace is proved by an Ed25519 key whose public half is a TXT record
+# on the alethialabs.io apex (declared in the ops repo, infra/cp-hetzner/mcp-registry.tf). The private
+# half is MCP_PRIVATE_KEY on the `mcp-registry-publish` environment, which admits only `main`. It
+# reaches mcp-publisher through its environment, never on a command line.
+#
+# A registry version is immutable: the same version cannot be published twice. So the job reads the
+# registry first and publishes only when server.json carries a version the registry does not hold.
+# To change the listing, bump `version` in server.json in the same PR.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server.json"
+      - ".github/workflows/publish-mcp-registry.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: publish-mcp-registry
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: mcp-registry-publish
+    env:
+      MCP_PUBLISHER_VERSION: "1.8.21"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install mcp-publisher (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          base="https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o mcp-publisher_linux_amd64.tar.gz "$base/mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL -o checksums.txt "$base/registry_${MCP_PUBLISHER_VERSION}_checksums.txt"
+          grep ' mcp-publisher_linux_amd64.tar.gz$' checksums.txt | sha256sum -c -
+          tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Validate server.json
+        run: mcp-publisher validate server.json
+
+      - name: Is this version already published?
+        id: exists
+        run: |
+          set -euo pipefail
+          name=$(jq -r .name server.json)
+          version=$(jq -r .version server.json)
+          enc=$(jq -rn --arg n "$name" '$n|@uri')
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://registry.modelcontextprotocol.io/v0.1/servers/${enc}/versions/${version}")
+          case "$code" in
+            200) echo "published=true" >> "$GITHUB_OUTPUT"
+                 echo "::notice::${name}@${version} is already in the registry; bump version in server.json to publish a change." ;;
+            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "::error::registry answered HTTP ${code} for ${name}@${version}"; exit 1 ;;
+          esac
+
+      - name: Log in (DNS) and publish
+        if: steps.exists.outputs.published == 'false'
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mcp-publisher login dns --domain alethialabs.io
+          mcp-publisher publish server.json
+          mcp-publisher logout
