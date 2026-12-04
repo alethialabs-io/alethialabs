@@ -4,6 +4,23 @@
 		"provider_type": "string",
 		"domain": "string",
 		"issuer": "string",
-		"enabled": false
+		"enabled": false,
+		"sp": {
+			"entity_id": "string",
+			"acs_url": "string",
+			"metadata_url": "string",
+			"redirect_uri": "string"
+		},
+		"idp": {
+			"entity_id": "string",
+			"sso_url": "string",
+			"issuer": "string",
+			"certificate": {
+				"subject": "string",
+				"sha256": "string",
+				"not_after": "string",
+				"expired": false
+			}
+		}
 	}
 }
