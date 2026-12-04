@@ -275,6 +275,38 @@ export const decideProposalChangeSchema = z.discriminatedUnion("decision", [
 /** See {@link decideProposalChangeSchema}. */
 export type DecideProposalChangeInput = z.infer<typeof decideProposalChangeSchema>;
 
+/** One decision inside a batch: the change's key and what was decided, without the proposal target. */
+const batchDecisionSchema = z.discriminatedUnion("decision", [
+	z.object({ key: decisionTarget.key, decision: z.literal("accepted") }),
+	z.object({ key: decisionTarget.key, decision: z.literal("edited"), payload: z.record(z.string(), z.unknown()) }),
+	z.object({ key: decisionTarget.key, decision: z.literal("rejected") }),
+	z.object({ key: decisionTarget.key, decision: z.literal("pending") }),
+]);
+
+/** The most decisions one batch may carry: far above any proposal a scan produces. */
+const MAX_BATCH_DECISIONS = 200;
+
+/**
+ * Several decisions on one proposal, taken together at ONE revision: all of them are recorded and the
+ * revision rises once, or none is and the call is refused for the first change that could not be
+ * decided. The canvas's "Accept all" and the Discard that takes those back are each one of these, so
+ * one action on the board is one write and one revision; a later CLI or agent decides through the same
+ * call. A key may appear once.
+ */
+export const decideProposalChangesSchema = z
+	.object({
+		proposal_id: decisionTarget.proposal_id,
+		revision: decisionTarget.revision,
+		decisions: z.array(batchDecisionSchema).min(1).max(MAX_BATCH_DECISIONS),
+	})
+	.refine((input) => new Set(input.decisions.map((d) => d.key)).size === input.decisions.length, {
+		message: "a change may be decided once per call",
+		path: ["decisions"],
+	});
+
+/** See {@link decideProposalChangesSchema}. */
+export type DecideProposalChangesInput = z.infer<typeof decideProposalChangesSchema>;
+
 /**
  * Why a decision, or a new placement, was not taken. Nothing is staged and nothing is changed in
  * any of these cases.
@@ -303,10 +335,31 @@ export type ProposalRefusalReason = (typeof PROPOSAL_REFUSAL_REASONS)[number];
 /** The changeset after a call that changed it, or the reason it was left as it was. */
 export type ProposalChangeResult =
 	| { ok: true; changeset: ProposalChangeset }
-	| { ok: false; reason: ProposalRefusalReason };
+	| {
+			ok: false;
+			reason: ProposalRefusalReason;
+			/** The change the refusal is about, for `unknown_change` and `invalid_payload`. */
+			key?: string;
+	  };
 
 /** Takes one decision on one change and returns the changeset at its new revision. */
 export type DecideProposalChange = (input: DecideProposalChangeInput) => Promise<ProposalChangeResult>;
+
+/** Takes several decisions at once (see {@link decideProposalChangesSchema}). */
+export type DecideProposalChanges = (input: DecideProposalChangesInput) => Promise<ProposalChangeResult>;
+
+/**
+ * Sets a proposal aside: it is closed and no longer open on its project, so the board stops drawing it
+ * and a later scan starts a fresh one. This is the board's "Continue without it" for a failed scan and
+ * "Set the proposal aside" for one whose base moved. Decisions already taken stay recorded on the row.
+ */
+export const setProposalAsideSchema = z.object({ proposal_id: z.uuid() });
+
+/** See {@link setProposalAsideSchema}. */
+export type SetProposalAsideInput = z.infer<typeof setProposalAsideSchema>;
+
+/** Closed, or why it was not: `not_found` for a proposal the caller may not see or that is already closed. */
+export type SetProposalAsideResult = { ok: true } | { ok: false; reason: "not_found" };
 
 /** A cloud account and region to materialise a proposal for, as it arrives from a person. */
 export const placeProposalSchema = z.object({

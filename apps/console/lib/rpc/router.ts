@@ -21,6 +21,7 @@ import { jobsRouter } from "@/lib/rpc/procedures/jobs";
 import { membersRouter } from "@/lib/rpc/procedures/members";
 import { overviewRouter } from "@/lib/rpc/procedures/overview";
 import { projectsRouter } from "@/lib/rpc/procedures/projects";
+import { proposalsRouter } from "@/lib/rpc/procedures/proposals";
 import { runnersRouter } from "@/lib/rpc/procedures/runners";
 import { scimRouter } from "@/lib/rpc/procedures/scim";
 import { settingsRouter } from "@/lib/rpc/procedures/settings";
@@ -55,6 +56,7 @@ export const router = {
 	members: membersRouter,
 	overview: overviewRouter,
 	projects: projectsRouter,
+	proposals: proposalsRouter,
 	runners: runnersRouter,
 	scim: scimRouter,
 	settings: settingsRouter,
