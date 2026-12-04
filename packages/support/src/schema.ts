@@ -9,6 +9,7 @@
 // RLS never has to permit staff — see the console's lib/db/programmables.sql (the
 // console owns the DB + migrations; this schema is shared for query-building only).
 
+import { sql } from "drizzle-orm";
 import {
 	bigserial,
 	boolean,
@@ -28,11 +29,13 @@ import {
 	supportCaseSeverity,
 	supportCaseStatus,
 	supportCaseType,
+	supportInboundStatus,
 } from "./enums";
 import type {
 	SupportAbuseDetails,
 	SupportCaseContext,
 	SupportContactPrefs,
+	SupportInboundVerdicts,
 } from "./types";
 
 /**
@@ -94,9 +97,19 @@ export const supportMessages = pgTable(
 		body: text().notNull(),
 		// Staff-only note the customer never sees.
 		is_internal: boolean().default(false).notNull(),
+		// The normalised RFC 5322 Message-ID (no angle brackets, domain lower-cased) of an inbound
+		// email this message came from, or the one generated for an outbound staff reply. The
+		// THREADING key for inbound mail (lib/support/inbound/message-id.ts); never the idempotency
+		// key, which is the SES messageId on support_inbound_emails.
+		email_message_id: text(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
-	(t) => [index("idx_support_messages_case").on(t.case_id, t.created_at)],
+	(t) => [
+		index("idx_support_messages_case").on(t.case_id, t.created_at),
+		uniqueIndex("uq_support_messages_email_message_id")
+			.on(t.email_message_id)
+			.where(sql`email_message_id IS NOT NULL`),
+	],
 );
 
 /** An S3-backed attachment bound to a case (optionally to a specific message). */
@@ -134,6 +147,46 @@ export const supportCaseReads = pgTable(
 	(t) => [primaryKey({ columns: [t.case_id, t.user_id] })],
 );
 
+/**
+ * The inbound support-email ledger (MAIL-S2 #7249): one row per SES-received message, keyed on the
+ * SES `mail.messageId` (also the S3 object name). The row is inserted `ON CONFLICT (ses_message_id)
+ * DO NOTHING` BEFORE any case or message is written, in the same transaction, so an SNS retry or a
+ * reconcile-sweep overlap is a no-op. STAFF-ONLY: RLS on with no app-role policy and every grant
+ * revoked (lib/db/programmables.sql); written and read through getServiceDb() only, and never part
+ * of a customer query — an `unmatched` row holds mail from a sender nobody has authenticated.
+ */
+export const supportInboundEmails = pgTable(
+	"support_inbound_emails",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		// SES mail.messageId — the idempotency key.
+		ses_message_id: text().notNull(),
+		// The S3 object the raw MIME was fetched from (prefix + ses_message_id).
+		s3_key: text().notNull(),
+		// Normalised RFC 5322 Message-ID, when the sender set one.
+		rfc_message_id: text(),
+		from_address: text().notNull(),
+		subject: text(),
+		// SES mail.timestamp.
+		received_at: timestamp({ withTimezone: true }).notNull(),
+		verdicts: jsonb().$type<SupportInboundVerdicts>().notNull(),
+		status: supportInboundStatus().default("received").notNull(),
+		// Why a row is rejected / unmatched / failed (a short machine reason, e.g. `too_large`).
+		reason: text(),
+		case_id: uuid().references(() => supportCases.id, { onDelete: "set null" }),
+		support_message_id: uuid().references(() => supportMessages.id, {
+			onDelete: "set null",
+		}),
+		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+		processed_at: timestamp({ withTimezone: true }),
+	},
+	(t) => [
+		uniqueIndex("uq_support_inbound_emails_ses_message_id").on(t.ses_message_id),
+		// The staff triage queue: `unmatched` rows, oldest first.
+		index("idx_support_inbound_emails_status").on(t.status, t.created_at),
+	],
+);
+
 export type SupportCase = typeof supportCases.$inferSelect;
 export type NewSupportCase = typeof supportCases.$inferInsert;
 export type SupportMessage = typeof supportMessages.$inferSelect;
@@ -142,3 +195,5 @@ export type SupportCaseAttachment = typeof supportCaseAttachments.$inferSelect;
 export type NewSupportCaseAttachment =
 	typeof supportCaseAttachments.$inferInsert;
 export type SupportCaseRead = typeof supportCaseReads.$inferSelect;
+export type SupportInboundEmail = typeof supportInboundEmails.$inferSelect;
+export type NewSupportInboundEmail = typeof supportInboundEmails.$inferInsert;

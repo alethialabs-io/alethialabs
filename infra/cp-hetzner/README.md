@@ -49,6 +49,11 @@ read-only plan against that state the same day read *No changes*. The import blo
 these records (`dns-imports.tf`, `mail-imports.tf`) and the `removed` blocks for the old Email
 Routing objects had then done their job, and were deleted (#7151, #4374).
 
+**Until the first apply after #7249:** `inbound-mail.tf` adopts the `inbound` MX, published by hand
+on 2026-12-03. A read-only plan that day read **1 to import, 1 to change, 0 to add, 0 to destroy**:
+only that record, written back the same way (`content` and `allow_overwrite = false`). After that
+apply the plan reads *No changes* again and the import block can be dropped.
+
 Nothing in this stack should show **destroy** or **replace**; if it does, stop and read why.
 
 ## Company mail — Google Workspace (#7261)
@@ -130,10 +135,43 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 Here, run it as `pnpm creds prod-env -- bash -c '…'`, so the token stays in the child's
 environment.
 
-**Inbound support mail to the console** (MAIL-S1 #7246 / MAIL-L3 #7250) does not use the apex. A
-Workspace routing rule also delivers `support@` to a Cloudflare-handled subdomain, such as
-`inbound.alethialabs.io`. That subdomain has its own MX to Cloudflare and an Email Worker behind it.
-**Open question for MAIL-S1:** Cloudflare's subdomain routing lives under the zone's Email Routing,
-which is disabled, and which held the apex MX while it was enabled. Before re-enabling it for a
-subdomain, prove that the apex MX stays `smtp.google.com` afterwards. If it does not, the inbound
-host needs a zone of its own.
+### Inbound support mail — `inbound.alethialabs.io` (#7249, #7246)
+
+Inbound support mail to the console does not use the apex (maintainer ruling 2026-12-03, transport C).
+A Google Workspace routing rule also delivers `support@` to `support@inbound.alethialabs.io`. That
+subdomain's MX points at SES receiving in the `alethia-email` account, where a receipt rule stores the
+raw message in S3 and notifies the console over SNS. The SES side is in the ops repo,
+`infra/email-ses-account/inbound.tf`. `inbound-mail.tf` declares the one DNS record and adopts the copy
+published by hand on 2026-12-03:
+
+| Record | Value | Adopted by |
+|---|---|---|
+| `MX` `inbound` | `10 inbound-smtp.eu-central-1.amazonaws.com` | import, literal id |
+
+**The Workspace half is an admin-console step, not code** (a super admin, once):
+
+1. Google Admin console → **Apps → Google Workspace → Gmail → Routing**, at the top-level
+   organizational unit.
+2. **Routing → Configure** (add a setting). Description: `support@ → console (SES inbound)`.
+3. **Email messages to affect:** *Inbound* and *Internal – receiving*.
+4. **Envelope filter:** *Only affect specific envelope recipients* → *Single email address* →
+   `support@alethialabs.io`.
+5. **For the above types of messages, do the following:** *Modify message* → **Also deliver to** →
+   *Add more recipients* → **Add** → *Advanced* → *Change envelope recipient* → *Replace recipient*
+   → `support@inbound.alethialabs.io`.
+6. In the same recipient's options, under **Spam**, tick *Do not deliver spam to this recipient*,
+   so only mail Google accepted as non-spam reaches the console. Save.
+7. Test: send a message to `support@alethialabs.io` from an outside mailbox. It arrives in the
+   Workspace inbox as before, and an object appears under `support/` in
+   `alethia-support-inbound-604925221417` within a minute.
+
+If `support@` is an alias of a user rather than a user or group, the envelope recipient Google
+matches is still `support@alethialabs.io`, so the same filter applies.
+
+There is no SPF or DKIM record on `inbound`, because nothing sends from it. Cloudflare Email Routing
+stays disabled, so the Worker design (and its open question about the apex MX) is retired.
+
+```sh
+dig +short MX inbound.alethialabs.io   # expect exactly: 10 inbound-smtp.eu-central-1.amazonaws.com.
+dig +short MX alethialabs.io           # still exactly:  1 smtp.google.com.
+```

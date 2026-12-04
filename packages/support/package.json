@@ -1,6 +1,6 @@
 {
   "name": "@repo/support",
-  "version": "0.1.7",
+  "version": "0.3.0",
   "description": "The Alethia support-case model: schema, enums, statuses, validation, attachment storage and case emails.",
   "private": true,
   "exports": {
@@ -8,6 +8,7 @@
     "./enums": "./src/enums.ts",
     "./types": "./src/types.ts",
     "./status": "./src/status.ts",
+    "./email-thread": "./src/email-thread.ts",
     "./storage": "./src/storage.ts",
     "./validations": "./src/validations.ts",
     "./emails/*": "./src/emails/*.tsx"

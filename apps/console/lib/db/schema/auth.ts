@@ -9,15 +9,35 @@
 // `user_id uuid` column + the RLS backstop; the auth instance is configured with
 // advanced.database.generateId = "uuid".
 
+import { sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
+	check,
+	index,
 	integer,
 	pgTable,
 	text,
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+
+/** How a session signed in (EDN-E5; spec editions-identity-schema.md §3.2). */
+export const SESSION_SIGN_IN_METHODS = ["email_otp", "social", "sso", "passkey"] as const;
+
+/** One of `SESSION_SIGN_IN_METHODS`. */
+export type SessionSignInMethod = (typeof SESSION_SIGN_IN_METHODS)[number];
+
+/** Which second factor a session proved (EDN-E9; spec §3.2, §9.2 Q32). No SMS and no email. */
+export const SESSION_SECOND_FACTOR_KINDS = ["totp", "recovery_code", "passkey"] as const;
+
+/** One of `SESSION_SECOND_FACTOR_KINDS`. */
+export type SessionSecondFactorKind = (typeof SESSION_SECOND_FACTOR_KINDS)[number];
+
+/** `'a', 'b', …` for a CHECK constraint's IN list, from a closed list of literals declared in this module. */
+function sqlList(values: readonly string[]): string {
+	return values.map((v) => `'${v}'`).join(", ");
+}
 
 export const user = pgTable("user", {
 	id: uuid().primaryKey().defaultRandom(),
@@ -56,7 +76,37 @@ export const session = pgTable("session", {
 	activeTeamId: uuid(),
 	createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-});
+	// ── The sign-in policy's record of the session (EDN-S3, spec §3.2). Written by the enterprise
+	// hooks (E5, E9); NULL in community and on every session from before the migration, which every
+	// gate treats as non-compliant.
+	/** How the session signed in. */
+	signInMethod: text().$type<SessionSignInMethod>(),
+	/** The social provider id when `signInMethod = 'social'`, else NULL. */
+	signInProvider: text(),
+	/** Which `sso_provider`. No FK: a deleted provider makes the session non-compliant, not invalid. */
+	ssoProviderId: uuid(),
+	/** The OIDC `amr` included `mfa` or `hwk`, or the SAML AuthnContext named multi-factor (Q33). */
+	idpMfaAsserted: boolean(),
+	/** When this session proved a second factor. */
+	secondFactorVerifiedAt: timestamp({ withTimezone: true }),
+	secondFactorKind: text().$type<SessionSecondFactorKind>(),
+	/** Throttled write, at most once a minute, for the org idle timeout (Q30). */
+	lastActiveAt: timestamp({ withTimezone: true }),
+}, () => [
+	check(
+		"session_sign_in_method_known",
+		sql.raw(`sign_in_method IS NULL OR sign_in_method IN (${sqlList(SESSION_SIGN_IN_METHODS)})`),
+	),
+	check(
+		"session_second_factor_kind_known",
+		sql.raw(`second_factor_kind IS NULL OR second_factor_kind IN (${sqlList(SESSION_SECOND_FACTOR_KINDS)})`),
+	),
+	// A proved factor always names its kind, and a kind is never recorded without the proof.
+	check(
+		"session_second_factor_pair",
+		sql`(second_factor_verified_at IS NULL) = (second_factor_kind IS NULL)`,
+	),
+]);
 
 // One row per linked social account; carries the provider OAuth tokens that the
 // dedicated provider_tokens table used to hold (Phase D full consolidation).
@@ -114,8 +164,31 @@ export const rateLimit = pgTable("rate_limit", {
 	lastRequest: bigint({ mode: "number" }).notNull(),
 });
 
+// Better Auth `@better-auth/passkey` 1.7.29 plugin table (EDN-E9; spec §3.4): a user's WebAuthn
+// passkeys and security keys, used as a phishing-resistant second factor and as a first-factor
+// sign-in. INERT in community (no passkey plugin → never written), like `sso_provider`. Field for
+// field from the plugin's schema at the tag; `credentialID` is unique here (the plugin only indexes
+// it) because one authenticator credential belongs to one user. SERVICE-ROLE ONLY
+// (programmables.sql), like the other new identity tables.
+export const passkey = pgTable("passkey", {
+	id: uuid().primaryKey().defaultRandom(),
+	name: text(),
+	publicKey: text().notNull(),
+	userId: uuid()
+		.notNull()
+		.references(() => user.id, { onDelete: "cascade" }),
+	credentialID: text().notNull().unique(),
+	counter: integer().notNull(),
+	deviceType: text().notNull(),
+	backedUp: boolean().notNull(),
+	transports: text(),
+	createdAt: timestamp({ withTimezone: true }),
+	aaguid: text(),
+}, (t) => [index("passkey_user_idx").on(t.userId)]);
+
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
 export type Verification = typeof verification.$inferSelect;
 export type RateLimit = typeof rateLimit.$inferSelect;
+export type Passkey = typeof passkey.$inferSelect;

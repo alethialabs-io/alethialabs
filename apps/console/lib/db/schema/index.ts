@@ -57,6 +57,8 @@ export * from "./enterprise";
 export * from "./test-org";
 export * from "./teams";
 export * from "./sso";
+export * from "./scim";
+export * from "./enterprise-identity";
 export * from "./alerts";
 export * from "./connector-health";
 export * from "./email";

@@ -1408,6 +1408,20 @@
       "when": 1796235987404,
       "tag": "0200_open_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1796331369005,
+      "tag": "0201_dizzy_big_bertha",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796334838118,
+      "tag": "0202_chubby_overlord",
+      "breakpoints": true
     }
   ]
 }

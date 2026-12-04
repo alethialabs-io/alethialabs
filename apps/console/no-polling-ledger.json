@@ -77,6 +77,10 @@
 		"lib/stores/elench-drafts/heartbeat.ts :: setInterval": {
 			"count": 1,
 			"reason": "draft-claim heartbeat (ADR 0001): keeps this tab's claim on an open draft alive; a write, not a read"
+		},
+		"lib/support/inbound/sweep.ts :: setInterval": {
+			"count": 1,
+			"reason": "server sweeper: inbound support-email reconcile, the backstop for SNS pushes the webhook missed (a background job, not a page read)"
 		}
 	},
 	"polls": {}

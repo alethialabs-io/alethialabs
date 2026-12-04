@@ -1,5 +1,24 @@
 # @repo/support
 
+## 0.3.0
+
+### Minor Changes
+
+- da0b6f5: `sendEmail` takes an optional `replyTo` address and optional extra `headers` (for example `In-Reply-To` and `References`), on SES Simple and Raw content and over SMTP. A header SES sets itself (`Message-ID`, `From`, `Reply-To`, `Subject` and the rest of `SES_RESERVED_HEADERS`), a malformed name, or a value containing a line break is refused with an error before anything is sent. `checkedHeaders` is exported.
+
+  `@repo/support/email-thread` exports `staffReplyThreading`, which returns the headers, subject and stored id for a staff reply email so that the customer's emailed answer threads back onto the same support case. SES replaces any `Message-ID` a sender sets, so the generated id travels as the newest `References` entry.
+
+### Patch Changes
+
+- Updated dependencies [da0b6f5]
+  - @repo/email@0.3.0
+
+## 0.2.0
+
+### Minor Changes
+
+- 5fa363d: Adds the schema for inbound support email. `support_messages` gains `email_message_id`, the normalised RFC 5322 Message-ID that threads an emailed reply, with a partial unique index. A new `support_inbound_emails` ledger table (`supportInboundEmails`) and its `support_inbound_status` enum record each received message by its SES message id. New exported types: `SupportInboundEmail`, `NewSupportInboundEmail`, `SupportInboundStatus`, `SupportInboundVerdicts` and `SupportInboundVerdictStatus`. `SupportCaseContext` gains an optional `previousCaseNumber`.
+
 ## 0.1.7
 
 ### Patch Changes
