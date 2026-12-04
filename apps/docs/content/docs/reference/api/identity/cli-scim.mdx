@@ -1,0 +1,72 @@
+---
+title: SCIM connections
+description: API endpoints that the CLI uses to manage SCIM connections and their credentials.
+---
+
+These endpoints back the [`alethia scim`](/reference/cli/identity/scim) commands. They use the same
+authentication as the [CLI APIs](/reference/api/cli-apis): an `Authorization: Bearer {jwt}` header
+with a CLI-issued JWT. Each one acts on the organization the token is scoped to.
+
+They manage the connections. The identity provider itself uses the [SCIM API](/reference/api/identity/scim).
+
+Each endpoint runs the same read or write as the console's SCIM settings, as the caller:
+
+- The reads need permission to view the organization's members.
+- The writes need permission to manage members: an owner or an admin.
+- Creating a connection and issuing a credential need the Enterprise plan. Without it, or after the
+  licence lapses, they're refused with `402`. Revoking a credential and disconnecting a connection
+  keep working, so an organization can always shut off what it set up.
+- A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
+
+## Status
+
+### `GET /api/cli/scim`
+
+Returns `scim`: whether the plan includes SCIM (`entitled`), whether this instance serves it
+(`available`), whether the caller can manage it (`can_manage`), the SCIM base URL (`base_url`) and
+the OAuth token URL (`token_url`).
+
+## Connections
+
+### `GET /api/cli/scim/connections`
+
+Returns `connections`: each connection that isn't decommissioned, oldest first, with its
+`credentials`, newest first. A credential is listed by its metadata only: its ID, status, whether it
+is `live`, scopes, expiry and last use. A token is never listed. A connection's `connection_id` is
+also its OAuth client ID.
+
+### `POST /api/cli/scim/connections`
+
+Creates a connection with its first credential. Both fields are optional: `expires_in_days` is from 1
+to 365, and one year when left out; `scopes` is all four when left out.
+
+```json
+{ "expires_in_days": 90, "scopes": ["scim.users.read", "scim.users.write"] }
+```
+
+Returns `201` with `credential`: the connection ID, the credential ID, its expiry and scopes, the
+URLs, and `token`. The token is the bearer token and the OAuth client secret. This answer is the only
+time it's sent, with `Cache-Control: no-store`.
+
+### `GET /api/cli/scim/connections/{id}/events`
+
+Returns `events`: the connection's newest events, newest first. A connection of another
+organization returns no events.
+
+### `DELETE /api/cli/scim/connections/{id}`
+
+Disconnects the connection. It and all of its credentials stop working. The members it created stay
+members. Returns `decommissioned: true`.
+
+## Credentials
+
+### `POST /api/cli/scim/connections/{id}/credentials`
+
+Issues another credential for the connection, to rotate. The body is the same as for creating a
+connection. A connection that already holds two live credentials is refused with `409`. Returns
+`201` with `credential`, including its `token`, once.
+
+### `DELETE /api/cli/scim/connections/{id}/credentials/{credentialId}`
+
+Revokes the credential at once, for bearer use and for every OAuth token issued from it. Returns
+`revoked: true`.

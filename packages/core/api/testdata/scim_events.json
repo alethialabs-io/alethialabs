@@ -1,0 +1,11 @@
+{
+	"events": [
+		{
+			"sequence": 0,
+			"type": "string",
+			"actor_id": "string",
+			"credential_id": "string",
+			"created_at": "string"
+		}
+	]
+}

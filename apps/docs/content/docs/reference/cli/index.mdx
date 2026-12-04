@@ -367,6 +367,14 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia roles delete` | Delete a custom role | Removes, `--dry-run` |
 | `alethia roles list` | List roles (built-in templates + custom roles) | Reads only |
 | `alethia roles update` | Change a custom role's name or permissions | Changes, `--dry-run` |
+| `alethia scim connect` | Connect an identity provider, and issue its first credential | Changes, `--dry-run` |
+| `alethia scim disconnect` | Disconnect an identity provider | Removes, `--dry-run` |
+| `alethia scim events` | Show a SCIM connection's events | Reads only |
+| `alethia scim list` | List SCIM connections | Reads only |
+| `alethia scim revoke` | Revoke a SCIM credential | Removes, `--dry-run` |
+| `alethia scim rotate` | Issue a new credential for a connection | Changes, `--dry-run` |
+| `alethia scim show` | Show a SCIM connection and its credentials | Reads only |
+| `alethia scim status` | Show whether SCIM is available, and the URLs to configure | Reads only |
 | `alethia sso create` | Register an SSO identity provider | Changes, `--dry-run` |
 | `alethia sso delete` | Remove an SSO identity provider | Removes, `--dry-run` |
 | `alethia sso get` | Show a single SSO provider | Reads only |
