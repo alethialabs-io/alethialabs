@@ -1,0 +1,12 @@
+{
+	"deployment": "hosted",
+	"registered": false,
+	"name": "string",
+	"owner": "string",
+	"app_id": "string",
+	"webhook": {
+		"state": "verified",
+		"checked_at": "string"
+	},
+	"manage_url": "string"
+}

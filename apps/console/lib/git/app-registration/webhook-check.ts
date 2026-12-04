@@ -28,31 +28,9 @@ import { gitAppRegistrations, gitWebhookDeliveries } from "@/lib/db/schema";
 import { type FetchLike, GITHUB_API_VERSION, GITHUB_CALL_TIMEOUT_MS, githubRequest } from "@/lib/git/github-app/api";
 import { type GitHubAppCredentials, registrationCredentials } from "@/lib/git/github-app/credentials";
 import { signAppJwt } from "@/lib/git/github-app/jwt";
+import type { WebhookFailureReason, WebhookState } from "./wire";
 
-/** Why GitHub's ping did not produce a receipt, as the sheet explains it. */
-export type WebhookFailureReason =
-	/** No answer: a timeout or a refused connection — a private network or a firewall. */
-	| "unreachable"
-	/** Answered 401: the delivery arrived and its signature was refused — a proxy that strips the
-	 *  signature header, or a secret that is not this App's. */
-	| "signature_rejected"
-	/** Answered 403: something in front of the console refused it. */
-	| "refused"
-	/** Answered 404: the address serves something, but not this console's webhook route. */
-	| "not_found"
-	/** Answered 5xx: the console failed while handling it. */
-	| "server_error"
-	/** Answered 2xx, yet no receipt was written here: another service answered at that address. */
-	| "answered_elsewhere"
-	/** Any other answer. */
-	| "unexpected";
-
-/** The webhook's state, as the card, the sheet and `alethia github app status` print it. */
-export type WebhookState =
-	| { state: "verified"; checkedAt: string }
-	| { state: "pending" }
-	| { state: "failed"; reason: WebhookFailureReason; statusCode: number; checkedAt: string }
-	| { state: "unknown"; reason: "github_unavailable" | "no_ping" };
+export type { WebhookFailureReason, WebhookState } from "./wire";
 
 /** The newest signature-verified ping receipt for `registrationId`, or null. */
 export async function readVerifiedPing(registrationId: string): Promise<Date | null> {
