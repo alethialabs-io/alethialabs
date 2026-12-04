@@ -10,21 +10,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { registerSsoProviderAs } from "@/lib/sso/provider-writes";
 import { cliSsoProviderCreatedResponse, cliSsoProvidersResponse } from "@/lib/validations/cli-contract";
 import { createSsoProviderBody } from "@/lib/validations/cli-request-bodies";
-import { draftOf, ssoRefusalResponse, storedToWire } from "./sso-write";
-
-/** Maps an sso_provider row to its client-safe CLI wire shape. The oidc/saml config
- * JSON (and any embedded client secret) is never on the wire — only the provider type
- * (derived from which config is present), the claimed domain, the issuer, and whether
- * the provider is enabled (its domain is verified). */
-export function toSsoWire(row: typeof ssoProvider.$inferSelect) {
-	return {
-		id: row.id,
-		provider_type: row.oidcConfig ? "oidc" : "saml",
-		domain: row.domain,
-		issuer: row.issuer,
-		enabled: row.domainVerified,
-	};
-}
+import { draftOf, providerRow, ssoRefusalResponse, ssoWireOf } from "./sso-write";
 
 /**
  * Lists the active org's configured SSO identity providers (OIDC + SAML). Scoped by org_id, gated
@@ -42,7 +28,7 @@ export async function GET(req: Request) {
 			.where(eq(ssoProvider.organizationId, actor.orgId));
 
 		return cliJson(cliSsoProvidersResponse, {
-			sso_providers: rows.map(toSsoWire),
+			sso_providers: rows.map(ssoWireOf),
 		});
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
@@ -56,7 +42,8 @@ export async function GET(req: Request) {
  * caller must be an active owner or admin, the org must hold the Enterprise `sso` entitlement, the
  * provider caps must have room, and the configuration must pass the identity provider's own checks
  * (OIDC discovery included). 201 with the provider, unverified, and the DNS TXT record that will
- * verify its domain. The client secret and the certificate are never returned.
+ * verify its domain. A SAML body's IdP metadata (URL or document) is read first and fills the values
+ * it did not pass. The client secret and the certificate are never returned.
  */
 export async function POST(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
@@ -71,14 +58,15 @@ export async function POST(req: Request) {
 	}
 
 	try {
-		const outcome = await registerSsoProviderAs(actor, draftOf(parsed.data));
+		const draft = await draftOf(actor, parsed.data);
+		if (!draft.ok) return ssoRefusalResponse(draft.refusal);
+		const outcome = await registerSsoProviderAs(actor, draft.value);
 		if (!outcome.ok) return ssoRefusalResponse(outcome.refusal);
+		const row = await providerRow(actor.orgId, outcome.value.provider.id);
+		if (!row) return NextResponse.json({ error: "SSO provider not found" }, { status: 404 });
 		return cliJson(
 			cliSsoProviderCreatedResponse,
-			{
-				sso_provider: storedToWire(outcome.value.provider),
-				domain_verification: outcome.value.domainVerification,
-			},
+			{ sso_provider: ssoWireOf(row), domain_verification: outcome.value.domainVerification },
 			{ status: 201 },
 		);
 	} catch (err: unknown) {

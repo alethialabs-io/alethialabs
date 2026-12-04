@@ -252,7 +252,11 @@ export const createTeamBody = z.object({ name: z.string().min(1) });
 const ssoProviderFields = {
 	/** The email domain the provider is authoritative for. */
 	domain: z.string().trim().min(1).max(253),
-	/** OIDC: the issuer URL its discovery document is read from. SAML: the issuer (by default also the IdP entity id). */
+	/**
+	 * OIDC: the issuer URL its discovery document is read from. SAML takes none since #8363: Alethia
+	 * sets the SP entity id. A CLI from before #8363 sends the IdP's entity id here for SAML, and it
+	 * is read that way.
+	 */
 	issuer: z.string().trim().min(1).max(2048),
 	/** OIDC client id. */
 	client_id: z.string().trim().min(1).max(512),
@@ -262,8 +266,12 @@ const ssoProviderFields = {
 	entry_point: z.string().trim().min(1).max(2048),
 	/** SAML signing certificate (PEM or bare base64). */
 	cert: z.string().trim().min(1).max(20_000),
-	/** SAML IdP entity id. Defaults to the issuer on create. */
+	/** SAML IdP entity id — the IdP's own id, never Alethia's SP entity id. */
 	idp_entity_id: z.string().trim().min(1).max(2048),
+	/** SAML: the IdP's metadata URL, read once through the outbound guard; never stored. */
+	idp_metadata_url: z.string().trim().min(1).max(2048),
+	/** SAML: the IdP's metadata document (the XML of `--idp-metadata-file`); never stored. */
+	idp_metadata_xml: z.string().min(1).max(512 * 1024),
 	/** The IdP claim that carries the email (the protocol's default when absent). */
 	mapping_email: z.string().trim().min(1).max(256),
 	/** The IdP claim that carries the name (the protocol's default when absent). */
@@ -272,8 +280,9 @@ const ssoProviderFields = {
 
 /**
  * Body of POST /api/cli/sso — register an identity provider for the active organization. OIDC needs
- * `client_id` and `client_secret`; SAML needs `entry_point` and `cert`. A field of the other protocol
- * is refused rather than ignored.
+ * `issuer`, `client_id` and `client_secret`; SAML needs `entry_point` and `cert` (and the IdP entity
+ * id), or its IdP metadata as `idp_metadata_url` or `idp_metadata_xml`, which fills all three. A
+ * field of the other protocol is refused rather than ignored.
  */
 export const createSsoProviderBody = z
 	.object({
@@ -285,19 +294,36 @@ export const createSsoProviderBody = z
 			.max(64)
 			.regex(/^[a-z0-9-]+$/, "Lowercase letters, numbers and dashes only"),
 		domain: ssoProviderFields.domain,
-		issuer: ssoProviderFields.issuer,
+		issuer: ssoProviderFields.issuer.optional(),
 		client_id: ssoProviderFields.client_id.optional(),
 		client_secret: ssoProviderFields.client_secret.optional(),
 		entry_point: ssoProviderFields.entry_point.optional(),
 		cert: ssoProviderFields.cert.optional(),
 		idp_entity_id: ssoProviderFields.idp_entity_id.optional(),
+		idp_metadata_url: ssoProviderFields.idp_metadata_url.optional(),
+		idp_metadata_xml: ssoProviderFields.idp_metadata_xml.optional(),
 		mapping_email: ssoProviderFields.mapping_email.optional(),
 		mapping_name: ssoProviderFields.mapping_name.optional(),
 	})
 	.superRefine((body, ctx) => {
-		const own = body.type === "oidc" ? (["client_id", "client_secret"] as const) : (["entry_point", "cert"] as const);
+		// SAML's three IdP values may all come from its metadata instead (#8363).
+		const fromMetadata = body.idp_metadata_url !== undefined || body.idp_metadata_xml !== undefined;
+		if (body.idp_metadata_url !== undefined && body.idp_metadata_xml !== undefined) {
+			ctx.addIssue({ code: "custom", path: ["idp_metadata_xml"], message: "pass the IdP metadata as a URL or a document, not both" });
+		}
+		if (body.type === "oidc" && body.issuer === undefined) {
+			ctx.addIssue({ code: "custom", path: ["issuer"], message: "issuer is required for oidc" });
+		}
+		const own =
+			body.type === "oidc"
+				? (["client_id", "client_secret"] as const)
+				: fromMetadata
+					? ([] as const)
+					: (["entry_point", "cert"] as const);
 		const other =
-			body.type === "oidc" ? (["entry_point", "cert", "idp_entity_id"] as const) : (["client_id", "client_secret"] as const);
+			body.type === "oidc"
+				? (["entry_point", "cert", "idp_entity_id", "idp_metadata_url", "idp_metadata_xml"] as const)
+				: (["client_id", "client_secret"] as const);
 		for (const field of own) {
 			if (body[field] === undefined) ctx.addIssue({ code: "custom", path: [field], message: `${field} is required for ${body.type}` });
 		}
@@ -320,10 +346,16 @@ export const updateSsoProviderBody = z
 		entry_point: ssoProviderFields.entry_point.optional(),
 		cert: ssoProviderFields.cert.optional(),
 		idp_entity_id: ssoProviderFields.idp_entity_id.optional(),
+		idp_metadata_url: ssoProviderFields.idp_metadata_url.optional(),
+		idp_metadata_xml: ssoProviderFields.idp_metadata_xml.optional(),
 		mapping_email: ssoProviderFields.mapping_email.optional(),
 		mapping_name: ssoProviderFields.mapping_name.optional(),
 	})
-	.strict();
+	.strict()
+	.refine((body) => body.idp_metadata_url === undefined || body.idp_metadata_xml === undefined, {
+		path: ["idp_metadata_xml"],
+		message: "pass the IdP metadata as a URL or a document, not both",
+	});
 
 /** Body of POST /api/cli/orgs/:id/teams/:teamId/members — put one person on the team, by USER id
  * (the `user_id` of `alethia members list`, not the member id). */

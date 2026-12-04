@@ -68,6 +68,8 @@ const (
 	orgFieldKeyEntryPoint    = "entry-point"
 	orgFieldKeyCert          = "cert"
 	orgFieldKeyIdpEntityID   = "idp-entity-id"
+	orgFieldKeyIdpMetadata   = "idp-metadata-url"
+	orgFieldKeyIdpMetaFile   = "idp-metadata-file"
 )
 
 // Docs pages, relative to the repository root.
@@ -323,7 +325,7 @@ var orgFields = []orgField{
 		Command:     "alethia sso create",
 		Key:         orgFieldKeyIssuer,
 		Title:       "Issuer",
-		Description: "The issuer URL; for OIDC, where its discovery document is read",
+		Description: "OIDC only: the issuer URL, where its discovery document is read. SAML takes none; Alethia sets its SP entity ID",
 		Flag:        "issuer",
 		Page:        docsAccessPage,
 	},
@@ -346,7 +348,7 @@ var orgFields = []orgField{
 	{
 		Command:     "alethia sso create",
 		Key:         orgFieldKeyEntryPoint,
-		Title:       "Sign-on URL",
+		Title:       "IdP single sign-on URL",
 		Description: "SAML: the identity provider's single sign-on URL",
 		Flag:        "entry-point",
 		Page:        docsAccessPage,
@@ -363,8 +365,24 @@ var orgFields = []orgField{
 		Command:     "alethia sso create",
 		Key:         orgFieldKeyIdpEntityID,
 		Title:       "IdP entity ID",
-		Description: "SAML: the identity provider's entity id; the issuer when left out",
+		Description: "SAML: the identity provider's own entity ID, never Alethia's SP entity ID",
 		Flag:        "idp-entity-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyIdpMetadata,
+		Title:       "IdP metadata URL",
+		Description: "SAML: the identity provider's metadata URL, read once; it fills the sign-on URL, certificate and entity ID you leave out",
+		Flag:        "idp-metadata-url",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso create",
+		Key:         orgFieldKeyIdpMetaFile,
+		Title:       "IdP metadata file",
+		Description: "SAML: a file holding the identity provider's metadata XML; it fills what you leave out, as the URL does",
+		Flag:        "idp-metadata-file",
 		Page:        docsAccessPage,
 	},
 	{
@@ -388,7 +406,7 @@ var orgFields = []orgField{
 		Command:     "alethia sso update",
 		Key:         orgFieldKeyIssuer,
 		Title:       "Issuer",
-		Description: "The issuer URL; changing it is refused while anyone signs in through the provider",
+		Description: "OIDC only: the issuer URL; changing it is refused while anyone signs in through the provider",
 		Flag:        "issuer",
 		Page:        docsAccessPage,
 	},
@@ -411,7 +429,7 @@ var orgFields = []orgField{
 	{
 		Command:     "alethia sso update",
 		Key:         orgFieldKeyEntryPoint,
-		Title:       "Sign-on URL",
+		Title:       "IdP single sign-on URL",
 		Description: "SAML: the identity provider's single sign-on URL",
 		Flag:        "entry-point",
 		Page:        docsAccessPage,
@@ -428,8 +446,24 @@ var orgFields = []orgField{
 		Command:     "alethia sso update",
 		Key:         orgFieldKeyIdpEntityID,
 		Title:       "IdP entity ID",
-		Description: "SAML: the identity provider's entity id; the issuer when left out",
+		Description: "SAML: the identity provider's own entity ID, never Alethia's SP entity ID",
 		Flag:        "idp-entity-id",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyIdpMetadata,
+		Title:       "IdP metadata URL",
+		Description: "SAML: the identity provider's metadata URL, read once; it fills the sign-on URL, certificate and entity ID you leave out",
+		Flag:        "idp-metadata-url",
+		Page:        docsAccessPage,
+	},
+	{
+		Command:     "alethia sso update",
+		Key:         orgFieldKeyIdpMetaFile,
+		Title:       "IdP metadata file",
+		Description: "SAML: a file holding the identity provider's metadata XML; it fills what you leave out, as the URL does",
+		Flag:        "idp-metadata-file",
 		Page:        docsAccessPage,
 	},
 	{
