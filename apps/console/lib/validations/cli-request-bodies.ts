@@ -411,6 +411,21 @@ export const requestApprovalBody = z.object({
 	reason: z.string().max(500).nullish(),
 });
 
+/**
+ * Body of POST /api/cli/projects/:id/release — release one environment (#6927). `env` is required:
+ * a release never falls back to the project's default environment. `bundle_sha256` is the digest of
+ * the handover bundle the caller downloaded (GET on the same path); the release refuses one that no
+ * longer matches the environment's state (`stale_bundle`).
+ */
+export const releaseEnvironmentBody = z.object({
+	env: z.string().trim().min(1),
+	/** The typed `project/environment`. */
+	confirm: z.string().trim().min(1),
+	/** Why, recorded in Activity. */
+	reason: z.string().trim().min(1).max(500),
+	bundle_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 /** Body of POST /api/cli/tokens — mint a service token. */
 export const createTokenSchema = z.object({
 	name: z.string().trim().min(1, "a token needs a name").max(120),
