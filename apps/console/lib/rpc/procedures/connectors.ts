@@ -192,7 +192,13 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 	);
 
 	const tokens = new Set<string>(tokenRows.map((t) => t.provider));
-	const linkedAt = new Map<string, string>(tokenRows.map((t) => [t.provider, t.linked_at.toISOString()]));
+	// When each link was made, for the GitHub sheet's "Linked <date>". A driver that hands back
+	// something other than a Date leaves the date out rather than failing the board.
+	const linkedAt = new Map<string, string>(
+		tokenRows.flatMap((t): [string, string][] =>
+			t.linked_at instanceof Date ? [[t.provider, t.linked_at.toISOString()]] : [],
+		),
+	);
 	const tokenHealth = new Map<string, GitTokenHealth>();
 	for (const t of tokenRows) {
 		if (!t.expires_at || new Date(t.expires_at) > new Date()) {

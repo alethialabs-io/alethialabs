@@ -22,10 +22,20 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
 vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
+// The org's GitHub App (GIT-G3): no App on this console and no installation, unless a test says so.
+vi.mock("@/lib/git/github-app/credentials", () => ({
+	loadAppCredentials: vi.fn(async () => null),
+	loadAppCredentialsFor: vi.fn(async () => null),
+}));
+vi.mock("@/lib/git/github-app/connector-state", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/git/github-app/connector-state")>()),
+	readLiveInstallations: vi.fn(async () => []),
+}));
 
 import { getValidProviderToken } from "@/app/server/actions/identities";
 import { getPdp } from "@/lib/authz";
 import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
+import { readLiveInstallations } from "@/lib/git/github-app/connector-state";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
@@ -571,6 +581,38 @@ describe("readConnectorsBoard", () => {
 		expect(vi.mocked(readPendingInstallRequest).mock.calls[0]?.[0]).toBe(actor);
 		dbh.setQueue([[cloudCatalogRow], [], [configuredAws], []]);
 		expect((await readConnectorsBoard(actor)).githubAppInstallRequest).toBeNull();
+	});
+
+	it("puts the org's GitHub App state on the GitHub row, and on no other (GIT-G3)", async () => {
+		vi.mocked(readLiveInstallations).mockResolvedValueOnce([
+			{
+				id: "inst-1",
+				installation_id: "4242",
+				account_login: "acme",
+				account_type: "organization",
+				repository_selection: "selected",
+				status: "active",
+			},
+		]);
+		const git: Partial<Connector> = { id: "g", slug: "github", name: "GitHub", category: "git", auth_method: "oauth", status: "active", sort_order: 1 };
+		dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+		const board = await readConnectorsBoard(actor);
+		const github = board.integrations.find((i) => i.slug === "github");
+		expect(github?.github_app).toEqual({
+			kind: "installed",
+			installations: [
+				{
+					id: "inst-1",
+					accountLogin: "acme",
+					accountType: "organization",
+					repositorySelection: "selected",
+					status: "active",
+					manageUrl: "https://github.com/organizations/acme/settings/installations/4242",
+				},
+			],
+		});
+		expect(board.integrations.find((i) => i.slug === "aws")?.github_app).toBeUndefined();
+		expect(vi.mocked(readLiveInstallations).mock.calls[0]?.[0]).toBe(actor);
 	});
 
 	it("never puts a stored secret on the wire: only the named public identifiers travel", async () => {
