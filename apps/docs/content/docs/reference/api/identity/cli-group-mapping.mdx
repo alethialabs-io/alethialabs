@@ -1,0 +1,107 @@
+---
+title: Group mappings
+description: API endpoints that the CLI uses to map identity-provider groups to teams and member roles.
+---
+
+These endpoints back the [`alethia sso groups`](/reference/cli/identity/group-mapping) commands. They
+use the same authentication as the [CLI APIs](/reference/api/cli-apis): an
+`Authorization: Bearer {jwt}` header with a CLI-issued JWT. Each one acts on the organization the
+token is scoped to.
+
+Each endpoint runs the same read or write as the console's group-mapping settings, as the caller:
+
+- The reads need permission to view the organization's members.
+- The writes, and the link-team preview, need permission to manage members: an owner or an admin.
+- A write needs the Enterprise plan. Without it, or after the licence lapses, every write is refused
+  with `402` and the reads keep answering.
+- A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
+
+## Settings
+
+### `GET /api/cli/group-mapping`
+
+Returns `settings`: the group source (`none`, `scim` or `sso_claim`), the claim read when the source
+is `sso_claim`, whether the plan includes group mapping (`entitled`), whether the caller can change it
+(`can_manage`), and the organization's SSO `providers`.
+
+### `PUT /api/cli/group-mapping`
+
+Sets the group source and claim. While the source is `sso_claim`, the claim is added to every SAML
+provider's attribute mapping. Every active member is then reconciled.
+
+```json
+{ "group_source": "sso_claim", "group_claim": "groups" }
+```
+
+Returns the saved `settings`, `saml_providers_updated`, and `reconciled`: what applying the mappings
+changed.
+
+## Claim groups
+
+### `GET /api/cli/group-mapping/claim-groups`
+
+Returns `claim_groups`: each value an SSO provider sends in its group claim that a mapping can read.
+
+### `POST /api/cli/group-mapping/claim-groups`
+
+Adds a claim group. The value is matched exactly as the identity provider sends it. Returns `201` with
+the `claim_group`. A value the provider already has is refused with `409`.
+
+```json
+{ "sso_provider_id": "6f1c2a4e-1b2c-4d3e-8f90-123456789abc", "claim_value": "engineering", "label": "Engineering" }
+```
+
+### `PATCH /api/cli/group-mapping/claim-groups/{id}`
+
+Changes the group's `label`. Its value never changes. Returns the `claim_group`.
+
+### `DELETE /api/cli/group-mapping/claim-groups/{id}`
+
+Deletes the group after deleting and undoing every mapping that reads it. Returns `deleted` and
+`mappings_removed`.
+
+## Mappings
+
+### `GET /api/cli/group-mapping/mappings`
+
+Returns `mappings`, oldest first. Each one names its group (`source_kind`, `source_id`,
+`source_name`, `claim_value`) and what it gives (`target_kind`, then `team_id` and `team_name`, or
+`role`). A field that does not apply is `null`.
+
+### `POST /api/cli/group-mapping/mappings`
+
+Gives the members of a group a member role, `admin` or `member`. Name exactly one group:
+`claim_group_id` or `scim_group_id`. Every active member is then reconciled. Returns `201` with the
+`mapping` and `reconciled`.
+
+```json
+{ "claim_group_id": "0b7d2c1e-3f4a-4b5c-9d6e-7f8091a2b3c4", "role": "admin" }
+```
+
+### `DELETE /api/cli/group-mapping/mappings/{id}`
+
+Deletes the mapping and undoes what it gave. Returns `deleted` and `undone`.
+
+## Team links
+
+### `POST /api/cli/group-mapping/team-links/preview`
+
+Returns `preview`: whether the team is already linked, who linking it would take off the team
+(`would_remove`) and who it would put on it (`would_add`). Owners are never moved. Changes nothing.
+
+```json
+{ "team_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "claim_group_id": "0b7d2c1e-3f4a-4b5c-9d6e-7f8091a2b3c4" }
+```
+
+### `POST /api/cli/group-mapping/team-links`
+
+Links the team to the group. `confirm_removals` names the user IDs the preview listed in
+`would_remove`. When that is no longer who would be taken off, the link is refused with `409` and
+`code: "preview_stale"`, and nothing changes. Returns `201` with the `mapping`, `removed` and
+`reconciled`.
+
+## Reconcile
+
+### `POST /api/cli/group-mapping/reconcile`
+
+Applies every mapping to every active member now. Returns `reconciled`.

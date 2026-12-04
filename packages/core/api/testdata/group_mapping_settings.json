@@ -1,0 +1,15 @@
+{
+	"settings": {
+		"entitled": false,
+		"can_manage": false,
+		"group_source": "none",
+		"group_claim": "string",
+		"providers": [
+			{
+				"id": "string",
+				"provider_id": "string",
+				"type": "oidc"
+			}
+		]
+	}
+}
