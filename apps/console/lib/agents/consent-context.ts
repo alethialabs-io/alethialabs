@@ -9,12 +9,18 @@ import "server-only";
 // for), and per organization the person belongs to — whether the org refuses the app outright, what
 // the person's role there lets them grant, its projects, and the connection they already have there.
 //
+// An organization whose sign-in policy this request's session does not meet (lib/auth/step-up.ts) is
+// left out, before anything of it is read: the screen never shows its projects, and the person cannot
+// pick it. The answer action asks the gate again for the org it is handed (`authorizeInOrg`).
+//
 // It reads; it grants nothing. The answer is the `answerAgentConsent` server action.
 
 import { eq, inArray, and } from "drizzle-orm";
 import { readAgentPolicy } from "@/lib/approvals/context";
 import type { AgentScope } from "@/lib/approvals/types";
+import { findOwnerScope } from "@/lib/auth/owner";
 import { getActiveScope } from "@/lib/auth/scope";
+import { signInPolicyDecision } from "@/lib/auth/step-up";
 import { actorWithCredential } from "@/lib/authz/actor-credential";
 import { type AgentAppIdentity, agentAppIdentity } from "@/lib/agents/catalog";
 import {
@@ -30,7 +36,9 @@ import {
 } from "@/lib/agents/consent";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { member, oauthClient, organization, projects } from "@/lib/db/schema";
+import { getEnterprise } from "@/lib/enterprise";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
+import { log } from "@/lib/observability/log";
 
 /** One organization the person could connect the app in. */
 export interface ConsentOrg {
@@ -103,15 +111,36 @@ async function membershipsOf(userId: string): Promise<Membership[]> {
 	return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, role: r.role, personal: false }));
 }
 
-/** One org's half of the read, for `userId`; null when the person is not an active member there. */
+/**
+ * The id of `userId`'s session on this request, for the sign-in policy gate: null when the request
+ * carries none, carries another person's, or the lookup failed. Null hands the gate no facts, so a
+ * policy that asks anything leaves the org out — a failed lookup is never read as a pass.
+ */
+async function consentSessionId(userId: string): Promise<string | null> {
+	try {
+		const scope = await findOwnerScope();
+		return scope && scope.userId === userId && scope.sessionId ? scope.sessionId : null;
+	} catch (err) {
+		log.warn("[consent] the session could not be read; asking the sign-in policy with no session", { err });
+		return null;
+	}
+}
+
+/**
+ * One org's half of the read, for `userId` on session `sessionId`; null when the person is not an
+ * active member there, or the org's sign-in policy is not met by the session.
+ */
 async function consentOrg(
 	userId: string,
+	sessionId: string | null,
 	org: Membership,
 	clientId: string,
 	requested: readonly AgentScope[],
 ): Promise<ConsentOrg | null> {
 	const actor = actorWithCredential(await getActiveScope(userId, org.id), "session");
 	if (actor.orgId !== org.id) return null;
+	const policyDecision = await signInPolicyDecision({ userId, organizationId: org.id, sessionId });
+	if (policyDecision.kind !== "ok") return null;
 	const db = getServiceDb();
 	const [policy, refusal, roleAllows, viewable] = await Promise.all([
 		readAgentPolicy(db, org.id),
@@ -154,7 +183,12 @@ export async function readConsentContext(userId: string, oauthQuery: string, now
 		.limit(1);
 	const requested = partitionRequestedScopes(request.requestedScopes);
 	const memberships = await membershipsOf(userId);
-	const orgs = (await Promise.all(memberships.map((m) => consentOrg(userId, m, request.clientId, requested.agent)))).filter(
+	// The session is read only when there is a gate and an organization to ask it about.
+	const asksGate = memberships.some((m) => !m.personal) && Boolean(getEnterprise()?.signInPolicyGate);
+	const sessionId = asksGate ? await consentSessionId(userId) : null;
+	const orgs = (
+		await Promise.all(memberships.map((m) => consentOrg(userId, sessionId, m, request.clientId, requested.agent)))
+	).filter(
 		(o): o is ConsentOrg => o !== null,
 	);
 	return {

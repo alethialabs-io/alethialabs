@@ -16,8 +16,10 @@
 //
 //   4. A surface that resolves its scope from a user id rather than through `currentActor()`, with
 //      the session the request carries (`requestSignInPolicyDecision`; a step-up is the 403
-//      `apiSignInPolicyRefusal` builds): a chat turn (lib/agent/turn-route.ts), the job log stream
-//      and the support attachment routes. The realtime re-check (lib/realtime/reauth.ts) asks about
+//      `apiSignInPolicyRefusal` builds): a chat turn (lib/agent/turn-route.ts), the job log stream,
+//      the support attachment routes and the draft-claim heartbeat. The MCP consent screen
+//      (lib/agents/consent-context.ts) leaves out an organization whose policy its session does not
+//      meet (`signInPolicyDecision`). The realtime re-check (lib/realtime/reauth.ts) asks about
 //      the session its stream snapshotted and closes the stream; an MCP OAuth token
 //      (app/api/mcp/route.ts) is asked about the session that approved its authorization (`sid`).
 //
