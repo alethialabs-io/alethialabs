@@ -75,6 +75,20 @@ variable "high_availability" {
   default     = false
 }
 
+# Unpinned by default (null): Azure places the server in a zone with capacity. A hard-coded "1" made
+# the keyless e2e fail with RegionalAllocationFailed when swedencentral zone 1 had no Burstable
+# capacity (run 47315731817). Set it to pin a zone, e.g. "1" for the previous behaviour.
+variable "availability_zone" {
+  type        = string
+  description = "Availability zone to place the server in (\"1\", \"2\" or \"3\"). null (default) lets Azure choose."
+  default     = null
+
+  validation {
+    condition     = var.availability_zone == null || contains(["1", "2", "3"], coalesce(var.availability_zone, "x"))
+    error_message = "availability_zone must be null, \"1\", \"2\" or \"3\"."
+  }
+}
+
 variable "backup_retention_days" {
   type        = number
   description = "Backup retention period in days"
