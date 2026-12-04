@@ -27,12 +27,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
 	const previousEdition = process.env.ALETHIA_EDITION;
 	const previousRateLimit = process.env.ALETHIA_AUTH_RATE_LIMIT;
+	const previousCredKey = process.env.ALETHIA_CRED_ENCRYPTION_KEY;
 	// Before ANY import: the edition is decided on the first read of `lib/enterprise`, and the
 	// auth instance reads its rate limit when it is built. Every request here comes from one
 	// address, and the lockout under test is the module's, not the limiter's.
 	process.env.ALETHIA_EDITION = "enterprise";
 	process.env.ALETHIA_AUTH_RATE_LIMIT = "0";
-	return { previousEdition, previousRateLimit };
+	// Setting up an authenticator app seals its seed under the keyring (lib/crypto/secrets.ts). A
+	// throwaway key generated for this run only, unless the environment already provides one.
+	process.env.ALETHIA_CRED_ENCRYPTION_KEY ||= Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
+	return { previousEdition, previousRateLimit, previousCredKey };
 });
 
 import { auth } from "@/lib/auth";
@@ -55,6 +59,8 @@ afterAll(() => {
 	else process.env.ALETHIA_EDITION = h.previousEdition;
 	if (h.previousRateLimit === undefined) delete process.env.ALETHIA_AUTH_RATE_LIMIT;
 	else process.env.ALETHIA_AUTH_RATE_LIMIT = h.previousRateLimit;
+	if (h.previousCredKey === undefined) delete process.env.ALETHIA_CRED_ENCRYPTION_KEY;
+	else process.env.ALETHIA_CRED_ENCRYPTION_KEY = h.previousCredKey;
 });
 
 const db = () => getServiceDb();
