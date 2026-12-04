@@ -45,12 +45,20 @@ export interface AccessChangeView {
 	expires_at: string;
 	/** The console path a person opens to decide it. */
 	approve_path: string;
+	/**
+	 * The recorded change in one sentence. For a repeated key this is the FIRST request's summary, so
+	 * the agent is told what is actually waiting, not what it asked for the second time.
+	 */
+	summary: string;
 }
 
 /** Everything the access handlers reach outside themselves, so tests can stand each one in. */
 export interface AccessHandlerDeps {
-	/** Records `request` for a person to approve, or returns the request the same key recorded. */
-	requestChange(actor: Actor, request: AccessChangeRequest): Promise<AccessChangeView>;
+	/**
+	 * Records `request` for a person to approve, or returns the request the same key recorded.
+	 * `appOrigin` is the console's origin, for the link the people who decide are sent.
+	 */
+	requestChange(actor: Actor, request: AccessChangeRequest, appOrigin: string): Promise<AccessChangeView>;
 }
 
 /** The prefix that keeps an MCP change-request key apart from keys of other surfaces. */
@@ -89,20 +97,24 @@ export function servedAccessChange<I extends z.ZodObject>(
 		// The contract's input is built by accessChangeInput, so these two fields are always there;
 		// reading them through their own schema keeps that a checked fact rather than an assumption.
 		const fields = changeRequestFields.parse(input);
-		const view = await deps.requestChange(ctx.actor, {
-			feature,
-			tool,
-			summary,
-			change,
-			reason: fields.reason ?? null,
-			idempotencyKey: `${MCP_ACCESS_KEY_PREFIX}${fields.idempotency_key}`,
-		});
+		const view = await deps.requestChange(
+			ctx.actor,
+			{
+				feature,
+				tool,
+				summary,
+				change,
+				reason: fields.reason ?? null,
+				idempotencyKey: `${MCP_ACCESS_KEY_PREFIX}${fields.idempotency_key}`,
+			},
+			ctx.appOrigin,
+		);
 		return {
 			approval_id: view.id,
 			status: view.status,
 			approve_url: new URL(view.approve_path, ctx.appOrigin).toString(),
 			digest_prefix: view.digest_prefix,
-			summary,
+			summary: view.summary,
 			expires_at: view.expires_at,
 		};
 	});
