@@ -533,6 +533,15 @@ describe("request_release (#6927)", () => {
 		});
 	});
 
+	it("passes any other refusal through as it is", async () => {
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>(async () => {
+			throw new ApprovalError("plan_not_approvable", "never deployed");
+		});
+		await expect(createHandlers(deps({ requestRelease })).request_release.call(INPUT, CTX)).rejects.toMatchObject({
+			code: "plan_not_approvable",
+		});
+	});
+
 	it("refuses input with no reason or no typed reference before asking anything", async () => {
 		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>();
 		const tool = createHandlers(deps({ requestRelease })).request_release;
