@@ -28,3 +28,24 @@ output "tunnel_token" {
   value       = cloudflare_zero_trust_tunnel_cloudflared.cp.tunnel_token
   sensitive   = true
 }
+
+# ── Fixed egress (EDN-E8-INFRA, #8662) ─────────────────────────────────────────
+# The published set GET /api/meta/egress-ips serves (EDN-E8, #6897). After the apply it is written
+# to the alethia/prod/env vault as ALETHIA_EGRESS_IPS — see README "Fixed egress addresses".
+
+output "egress_ipv4" {
+  description = "Fixed egress IPv4 of the control plane (Primary IP, auto_delete off)."
+  value       = hcloud_primary_ip.egress_v4.ip_address
+}
+
+output "egress_ipv6_network" {
+  description = "Fixed egress IPv6 /64 of the control plane (Primary IP, auto_delete off)."
+  value       = hcloud_primary_ip.egress_v6.ip_network
+}
+
+# The published set, in the exact shape stored in the vault: CIDRs, IPv4 first, comma-separated.
+#   tofu output -raw egress_ips_published
+output "egress_ips_published" {
+  description = "Comma-separated CIDR list for ALETHIA_EGRESS_IPS (IPv4 /32 first, then the IPv6 /64)."
+  value       = join(",", ["${hcloud_primary_ip.egress_v4.ip_address}/32", hcloud_primary_ip.egress_v6.ip_network])
+}

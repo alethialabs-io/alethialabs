@@ -54,7 +54,80 @@ on 2026-12-03. A read-only plan that day read **1 to import, 1 to change, 0 to a
 only that record, written back the same way (`content` and `allow_overwrite = false`). After that
 apply the plan reads *No changes* again and the import block can be dropped.
 
+**Until the first apply after #8662:** `egress-ip.tf` adopts the server's two Primary IPs. A
+read-only plan on 2026-12-04 read **2 to import, 0 to add, 2 to change, 0 to destroy**: both
+`hcloud_primary_ip` objects, changed in place (`auto_delete` true → false, `delete_protection`
+false → true, `name`, `labels`). `hcloud_server.cp` reads no-op. After that apply the plan reads
+*No changes* again and the two import blocks can be dropped.
+
 Nothing in this stack should show **destroy** or **replace**; if it does, stop and read why.
+
+## Fixed egress addresses (#8662)
+
+Hosted audit-stream delivery (EDN-E8, #6897) leaves the box from its public addresses, and the
+console publishes them at `GET /api/meta/egress-ips` so a customer can allowlist them (spec §7.1,
+§9.3 decision 2). `egress-ip.tf` makes those addresses stable.
+
+**What it does.** Hetzner already holds a server's public addresses as two Primary IPs (one IPv4,
+one IPv6 /64). `alethia-cp` got its pair when it was created, with `auto_delete = true`, so the pair
+would be deleted with the server and a replacement would come up on new addresses. `egress-ip.tf`
+**adopts that pair** by import and sets `auto_delete = false` and `delete_protection = true`, with
+`prevent_destroy` in tofu. The published set is therefore the box's **current** addresses.
+
+**Why it adopts rather than creates.** Assigning a *new* Primary IP to an existing server needs the
+server powered off, and a server holds only one Primary IP per family, so it would also change the
+address the deploy path SSHes to (`DEPLOY_HOST`). Adopting the attached pair is an in-place API
+update on the IP objects:
+
+- the server is **not** stopped, rebooted or modified (its plan line is no-op);
+- the addresses do **not** change, so `DEPLOY_HOST`, the firewall, Caddy, the Cloudflare Tunnel and
+  every DNS record are untouched. None of them names the box's address: public traffic arrives
+  through the tunnel, which cloudflared dials outward;
+- expected downtime: **none**.
+
+**How it is applied.** `infra-cp-hetzner.yml` applies with `-auto-approve` on push to `main`, so
+this change is applied by the first promotion that carries it. If that must happen inside a
+chosen window instead, hold the PR as a draft until then, or apply it by hand from a read plan:
+
+```sh
+tofu init -backend-config=backend.hcl
+tofu plan -out=tfplan        # expect exactly: 2 to import, 0 to add, 2 to change, 0 to destroy
+tofu apply tfplan
+```
+
+If the plan shows **anything** on `hcloud_server.cp`, or any add, destroy or replace, stop: it is
+not this change. If an import fails with *Cannot import non-existent remote object*, the server's
+address has already changed; re-read it before publishing anything.
+
+Health check after the apply (it should never have dipped):
+
+```sh
+curl -fsSL -o /dev/null -w '%{http_code}\n' https://alethialabs.io/   # expect 200
+```
+
+**Publishing the set.** After the apply, write the published set to the vault so the console can
+serve it. The value is CIDRs, IPv4 first, comma-separated, exactly what the output prints:
+
+```sh
+tofu output -raw egress_ips_published   # e.g. 203.0.113.7/32,2001:db8:1:2::/64
+```
+
+Store it in `alethia/prod/env` as `ALETHIA_EGRESS_IPS` (a merge into the existing secret, as the
+workflow's "Chain outputs" step does for `DEPLOY_HOST`). Reaching the console container also needs
+the key in `scripts/ci/deploy-console-assemble-env.sh`; that line belongs to EDN-E8 (#6897), which
+reads it.
+
+**What reaches the outside from which address.** Containers on the default Docker bridge are
+NAT-ed to the host's IPv4, so deliveries leave from the IPv4 today. The IPv6 /64 is published too
+so that enabling IPv6 in Docker later is not a change to the set.
+
+**Changing the set** is announced to customers **30 days ahead** (spec §7.1). That covers moving
+hosted delivery off this box (for example onto the hosted shadow), adding an address, and replacing
+the server. A replacement is already the deliberate two-step in "Delete protection"; its second
+step must also create the new server with
+`public_net { ipv4 = hcloud_primary_ip.egress_v4.id, ipv6 = hcloud_primary_ip.egress_v6.id }` and
+drop the `assignee_*` arguments in `egress-ip.tf` (they would otherwise form a cycle). Without
+that, the new server comes up on fresh addresses and the published set is wrong.
 
 ## Company mail — Google Workspace (#7261)
 
