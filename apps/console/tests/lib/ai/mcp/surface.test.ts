@@ -13,6 +13,11 @@
 //   3. THE SCHEMAS. Each one is an object at the JSON Schema root, and a sample of every
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
+//   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 20 CORE
+//      tools, so a unit that adds an access tool changes none of them; every access tool is held to
+//      `accessContractViolations` (reads need `read`; a write only requests a change a person
+//      approves; no secret either way), and the change-request plumbing is exercised here directly.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,6 +46,20 @@ vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 vi.mock("@/lib/ai/mcp/feedback", () => ({ sendAgentFeedback: vi.fn() }));
 
 import { HANDLED_TOOL_NAMES } from "@/lib/ai/mcp/handlers";
+import { ACCESS_TOOL_NAMES, createAccessHandlers, defaultAccessDeps } from "@/lib/ai/mcp/identity";
+import {
+	ACCESS_CHANGE_REQUEST,
+	ACCESS_CHANGE_SCOPE,
+	ACCESS_GROUP,
+	ACCESS_READ,
+	ACCESS_READ_SCOPE,
+	accessChangeInput,
+	accessChangeRequestOutput,
+	accessContractViolations,
+	isSecretFieldName,
+} from "@/lib/ai/mcp/identity/contract";
+import { type AccessChangeRequest, type AccessHandlerDeps, servedAccessChange } from "@/lib/ai/mcp/identity/served";
+import { McpToolRefusal } from "@/lib/ai/mcp/served";
 import {
 	AGENT_SCOPES,
 	EXTERNAL_TOOLS,
@@ -54,12 +73,15 @@ import {
 	selectExternalTools,
 	toolContractViolations,
 	type AgentScope,
+	type ExternalToolContract,
 	type ExternalToolName,
+	type NamedExternalTool,
 	type SurfaceQuery,
 	type ToolContractCandidate,
 } from "@/lib/ai/mcp/surface";
 import { buildExternalAgentTools } from "@/lib/ai/tools";
 import { isExternalTool } from "@/lib/ai/tools/registry";
+import type { Actor } from "@/lib/authz/types";
 
 /** The eight tools `?readonly` removes, in listing order. */
 const WRITE_TOOLS: ExternalToolName[] = [
@@ -95,9 +117,34 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
+/** True when a tool is one of the 20 core tools, i.e. not in the `access` group. */
+function isCore(tool: { group: string }): boolean {
+	return tool.group !== ACCESS_GROUP;
+}
+
+/** The 20 core tools, in listing order. */
+function coreTools(): NamedExternalTool[] {
+	return listExternalTools().filter(isCore);
+}
+
+/** A connected agent acting for a person, with every scope. */
+function actorFixture(): Actor {
+	return {
+		userId: "user-1",
+		orgId: "org-1",
+		credential: "agent_oauth",
+		credentialRef: "client-1",
+		ceiling: { scopes: [...AGENT_SCOPES], projectIds: null },
+	};
+}
+
+/** The groups that have a core tool: every group but `access`, whose tools the parity units add. */
+const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
+
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
-		expect(HANDLED_TOOL_NAMES).toHaveLength(20);
+		const access: readonly string[] = ACCESS_TOOL_NAMES;
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(20);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -121,10 +168,10 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 20 tools: 11 reads, 8 writes and feedback", () => {
-		const tools = listExternalTools();
+	it("declares 20 core tools: 11 reads, 8 writes and feedback", () => {
+		const tools = coreTools();
 		expect(tools).toHaveLength(20);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS));
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 20));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
 		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(11);
@@ -137,11 +184,13 @@ describe("external tool contract — the declared tools", () => {
 		expect(broken).toEqual([]);
 	});
 
-	it("uses only declared scopes and groups, and every scope and group is used", () => {
+	it("uses only declared scopes and groups, and every scope and core group is used", () => {
 		const tools = listExternalTools();
 		const scopes = new Set(tools.map((tool) => tool.scope).filter((scope) => scope !== null));
 		expect([...scopes].sort()).toEqual([...AGENT_SCOPES].sort());
-		expect([...new Set(tools.map((tool) => tool.group))].sort()).toEqual([...TOOL_GROUPS].sort());
+		expect([...new Set(coreTools().map((tool) => tool.group))].sort()).toEqual([...CORE_GROUPS].sort());
+		const declaredGroups: readonly string[] = TOOL_GROUPS;
+		expect(tools.filter((tool) => !declaredGroups.includes(tool.group))).toEqual([]);
 	});
 
 	it("gates each write behind the scope the spec names", () => {
@@ -177,7 +226,7 @@ describe("external tool contract — the declared tools", () => {
 	});
 
 	it("requires an idempotency key on every write that creates something", () => {
-		const keyed = listExternalTools()
+		const keyed = coreTools()
 			.filter((tool) => "idempotency_key" in tool.inputSchema.shape)
 			.map((tool) => tool.name);
 		expect(keyed).toEqual(["apply_design_patch", "create_project", "scan_repo", "plan"]);
@@ -570,16 +619,17 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 20 tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES })).toHaveLength(20);
+	it("lists all 20 core tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(20);
 	});
 
-	it("lists 12 tools under readonly, none of them a write", () => {
+	it("lists 12 core tools under readonly, none of them a write", () => {
 		const listed = selectExternalTools({
 			query: { ...UNSCOPED, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
-		expect(listed).toHaveLength(12);
+		expect(listed.filter(isCore)).toHaveLength(12);
+		expect(listed.filter((tool) => tool.kind === "write")).toEqual([]);
 		expect(names(listed).filter((name) => WRITE_TOOLS.some((write) => write === name))).toEqual([]);
 		expect(names(listed)).toContain("send_feedback");
 	});
@@ -601,6 +651,11 @@ describe("external tool contract — URL scoping", () => {
 
 		const noScopes = names(selectExternalTools({ query: UNSCOPED, scopes: [] }));
 		expect(noScopes).toEqual(["send_feedback"]);
+
+		// An access change request needs the apply scope, so a read-and-plan token is offered none.
+		const access: readonly string[] = ACCESS_TOOL_NAMES;
+		const accessWrites = listExternalTools().filter((tool) => access.includes(tool.name) && tool.kind === "write");
+		expect(accessWrites.filter((tool) => planOnly.includes(tool.name))).toEqual([]);
 	});
 
 	it("narrows the list to the named feature groups, in listing order", () => {
@@ -623,5 +678,177 @@ describe("external tool contract — TOOLS.md", () => {
 		expect(from).toBeGreaterThanOrEqual(0);
 		expect(to).toBeGreaterThan(from);
 		expect(doc.slice(from + start.length, to)).toBe(renderToolTable());
+	});
+});
+
+describe("external tool contract — the access group (EDN-P0)", () => {
+	/** A complete access read, as a feature module declares one. */
+	const read: ExternalToolContract = {
+		title: "Read the SSO policy",
+		description: "Whether SSO is enforced, and which members it would lock out.",
+		kind: "read",
+		scope: ACCESS_READ_SCOPE,
+		group: ACCESS_GROUP,
+		annotations: ACCESS_READ,
+		inputSchema: z.object({}),
+		outputSchema: z.object({ enforced: z.boolean(), locked_out: z.array(z.object({ email: z.string() })) }),
+		replaces: [],
+	};
+
+	/** A complete access write: a change request a person approves. */
+	const write = {
+		title: "Request an SSO policy change",
+		description: "Ask a person to turn SSO enforcement on or off.",
+		kind: "write",
+		scope: ACCESS_CHANGE_SCOPE,
+		group: ACCESS_GROUP,
+		annotations: ACCESS_CHANGE_REQUEST,
+		inputSchema: accessChangeInput({ enforced: z.boolean() }),
+		outputSchema: accessChangeRequestOutput,
+		replaces: [],
+	} satisfies ExternalToolContract;
+
+	it("lists, handles and holds to the rule exactly the tools the feature modules declare", () => {
+		const declared = listExternalTools().filter((tool) => !isCore(tool));
+		expect(names(declared)).toEqual([...ACCESS_TOOL_NAMES]);
+		expect(Object.keys(createAccessHandlers()).sort()).toEqual([...ACCESS_TOOL_NAMES].sort());
+		const broken = declared
+			.map((tool) => ({ name: tool.name, violations: accessContractViolations(tool) }))
+			.filter((entry) => entry.violations.length > 0);
+		expect(broken).toEqual([]);
+	});
+
+	it("accepts a complete read and a complete change request, under the general rules too", () => {
+		expect(accessContractViolations(read)).toEqual([]);
+		expect(accessContractViolations(write)).toEqual([]);
+		expect(toolContractViolations("get_sso_policy", read)).toEqual([]);
+		expect(toolContractViolations("request_sso_policy_change", write)).toEqual([]);
+	});
+
+	it("refuses a read that asks for more than the read scope", () => {
+		expect(accessContractViolations({ ...read, scope: "apply" })).toEqual([
+			"an access read must require the read scope",
+		]);
+	});
+
+	it("refuses a write that could make the change instead of requesting it", () => {
+		expect(accessContractViolations({ ...write, outputSchema: z.object({ enforced: z.boolean() }) })).toEqual([
+			"an access write must return accessChangeRequestOutput: it requests a change, never makes one",
+		]);
+		expect(accessContractViolations({ ...write, scope: "design" })).toEqual([
+			"an access change request must require the apply scope",
+		]);
+		expect(accessContractViolations({ ...write, inputSchema: z.object({ enforced: z.boolean() }) })).toEqual([
+			"an access write must take a reason and an idempotency key (accessChangeInput)",
+		]);
+	});
+
+	it("refuses a secret in either direction, at any depth", () => {
+		expect(
+			accessContractViolations({
+				...read,
+				outputSchema: z.object({ credentials: z.array(z.object({ id: z.string(), bearer_token: z.string() })) }),
+			}),
+		).toEqual(["an access tool must not carry a secret: bearer_token"]);
+		expect(
+			accessContractViolations({
+				...write,
+				inputSchema: accessChangeInput({ url: z.string(), signing_secret: z.string() }),
+			}),
+		).toEqual(["an access tool must not carry a secret: signing_secret"]);
+	});
+
+	it("refuses an output with an open record, which could carry a field nobody named", () => {
+		expect(
+			accessContractViolations({ ...read, outputSchema: z.object({ config: z.record(z.string(), z.string()) }) }),
+		).toEqual(["an access tool's output must name every field it can carry"]);
+	});
+
+	it("refuses a tool outside the access group, and a meta tool", () => {
+		expect(accessContractViolations({ ...read, group: "resources" })).toEqual([
+			"an access tool must be in the access group",
+		]);
+		expect(accessContractViolations({ ...read, kind: "meta", scope: null })).toEqual([
+			"an access tool must be a read or a change request",
+		]);
+	});
+
+	it("reads a field as a secret by its words, not by a substring", () => {
+		for (const name of ["client_secret", "password", "bearer", "token", "api_key", "privateKey", "SCIM_TOKEN"]) {
+			expect(isSecretFieldName(name)).toBe(true);
+		}
+		for (const name of [
+			"token_prefix",
+			"key_id",
+			"idempotency_key",
+			"public_key",
+			"expires_at",
+			"credentials",
+			"second_factor",
+			"tokens_issued",
+		]) {
+			expect(isSecretFieldName(name)).toBe(false);
+		}
+	});
+
+	it("refuses every name for enrolling a second factor, which is console-only", () => {
+		for (const name of ["enrol_totp", "enroll_passkey", "register_webauthn", "start_enrolment"]) {
+			expect(toolContractViolations(name, read)).toEqual(["name is on the AI tool denylist"]);
+		}
+		expect(toolContractViolations("list_member_second_factors", read)).toEqual([]);
+	});
+
+	it("serves a write by recording a change request, and answers with that request", async () => {
+		const recorded: AccessChangeRequest[] = [];
+		const deps: AccessHandlerDeps = {
+			requestChange: async (_actor, request) => {
+				recorded.push(request);
+				return {
+					id: "apr_1",
+					status: "pending",
+					digest_prefix: "abcd1234",
+					expires_at: "2026-12-04T13:00:00.000Z",
+					approve_path: "/acme/approvals?approval=apr_1",
+				};
+			},
+		};
+		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, deps, (input) => ({
+			summary: input.enforced ? "Turn SSO enforcement on." : "Turn SSO enforcement off.",
+			change: { enforced: input.enforced },
+		}));
+		const ctx = { actor: actorFixture(), appOrigin: "https://alethialabs.io" };
+
+		const result = await handler.call({ enforced: true, idempotency_key: "key-0001", reason: "audit" }, ctx);
+
+		expect(handler.scope).toBe("apply");
+		expect(result).toEqual({
+			approval_id: "apr_1",
+			status: "pending",
+			approve_url: "https://alethialabs.io/acme/approvals?approval=apr_1",
+			digest_prefix: "abcd1234",
+			summary: "Turn SSO enforcement on.",
+			expires_at: "2026-12-04T13:00:00.000Z",
+		});
+		expect(recorded).toEqual([
+			{
+				feature: "sso_policy",
+				tool: "request_sso_policy_change",
+				summary: "Turn SSO enforcement on.",
+				change: { enforced: true },
+				reason: "audit",
+				idempotencyKey: "mcp:access:key-0001",
+			},
+		]);
+	});
+
+	it("refuses a change request while no store can record one, and never makes the change", async () => {
+		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, defaultAccessDeps, () => ({
+			summary: "Turn SSO enforcement on.",
+			change: { enforced: true },
+		}));
+		const ctx = { actor: actorFixture(), appOrigin: "https://alethialabs.io" };
+		const call = handler.call({ enforced: true, idempotency_key: "key-0001" }, ctx);
+		await expect(call).rejects.toBeInstanceOf(McpToolRefusal);
+		await expect(call).rejects.toMatchObject({ code: "approval_unavailable" });
 	});
 });

@@ -15,8 +15,13 @@ import {
 	uncontracted,
 	type OperationResponse,
 } from "@/lib/openapi/operation-kit";
+import { AUDIT_STREAM_OPERATIONS } from "@/lib/openapi/operations-audit-stream";
+import { GROUP_MAPPING_OPERATIONS } from "@/lib/openapi/operations-group-mapping";
 import { ORGANIZATION_OPERATIONS } from "@/lib/openapi/operations-organization";
 import { PLATFORM_OPERATIONS } from "@/lib/openapi/operations-platform";
+import { SCIM_OPERATIONS } from "@/lib/openapi/operations-scim";
+import { SIGN_IN_POLICY_OPERATIONS } from "@/lib/openapi/operations-sign-in-policy";
+import { SSO_POLICY_OPERATIONS } from "@/lib/openapi/operations-sso-policy";
 import {
 	cliAddonsResponse,
 	cliByoChartAttachResponse,
@@ -80,7 +85,8 @@ import { projectFormSchema } from "@/lib/validations/project-form.schema";
  * too).
  *
  * Jobs and projects are here; the other `/api/cli` families are in `operations-organization.ts` and
- * `operations-platform.ts`, and {@link OPERATIONS} is all three.
+ * `operations-platform.ts`, the identity-governance features each in their own `operations-<feature>.ts`
+ * (EDN-P0, #8649), and {@link OPERATIONS} is all of them.
  *
  * `tests/lib/openapi/drift.test.ts` parses every route file under the documented directories and
  * fails when a route or method exists with no entry here, an entry names a route that does not
@@ -709,4 +715,9 @@ export const OPERATIONS: readonly OpenApiOperation[] = [
 	...JOB_AND_PROJECT_OPERATIONS,
 	...ORGANIZATION_OPERATIONS,
 	...PLATFORM_OPERATIONS,
+	...SSO_POLICY_OPERATIONS,
+	...GROUP_MAPPING_OPERATIONS,
+	...SCIM_OPERATIONS,
+	...AUDIT_STREAM_OPERATIONS,
+	...SIGN_IN_POLICY_OPERATIONS,
 ];
