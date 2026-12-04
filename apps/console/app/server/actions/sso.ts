@@ -41,10 +41,14 @@ import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
 import { getSsoPort } from "@/lib/enterprise";
 import { safeFetch } from "@/lib/net/ssrf-guard";
+import { type SamlCertificateSummary, summarizeSamlCertificate } from "@/lib/sso/certificate";
+import { SAML_METADATA_MAX_BYTES } from "@/lib/sso/saml-metadata";
 import { ssoProviderType } from "@/lib/rpc/procedures/sso";
 import {
 	deleteSsoProviderAs,
+	readSamlIdpMetadataAs,
 	registerSsoProviderAs,
+	type SamlIdpDetails,
 	type SsoProviderEdit,
 	type SsoWriteRefusal,
 	updateSsoProviderAs,
@@ -66,6 +70,15 @@ export interface SsoProviderRow {
 	certFingerprint: string | null;
 	/** OIDC client id (never the secret), if configured. */
 	clientId: string | null;
+	/**
+	 * SAML: the IdP's entity id, as stored apart from `issuer` — which on a SAML provider is OUR SP
+	 * entity id (#8363). Null for OIDC, or a config that does not hold one.
+	 */
+	idpEntityId: string | null;
+	/** SAML: the signing certificate's subject, fingerprint and expiry — never the PEM. */
+	cert: SamlCertificateSummary | null;
+	/** How many sign-in accounts are linked through this provider: the people who sign in with it. */
+	linkedAccounts: number;
 }
 
 export interface SsoFilter {
@@ -230,7 +243,8 @@ const mappingInput = z.object({ email: z.string().max(256).optional(), name: z.s
 const registerInput = z.object({
 	providerId: z.string().trim().min(1).max(64).regex(/^[a-z0-9-]+$/),
 	domain: z.string().trim().min(1).max(253),
-	issuer: z.string().trim().min(1).max(2048),
+	/** OIDC: the issuer URL. A SAML provider has none to give: Alethia sets its SP entity id (#8363). */
+	issuer: z.string().trim().min(1).max(2048).optional(),
 	settings: z.discriminatedUnion("type", [
 		z.object({
 			type: z.literal("oidc"),
@@ -242,6 +256,8 @@ const registerInput = z.object({
 			type: z.literal("saml"),
 			entryPoint: z.string().trim().min(1).max(2048),
 			cert: z.string().trim().min(1).max(20_000),
+			/** The IdP's entity id. */
+			idpEntityId: z.string().trim().min(1).max(2048).optional(),
 			mapping: mappingInput.optional(),
 		}),
 	]),
@@ -253,8 +269,8 @@ export type SsoRegisterInput = z.input<typeof registerInput>;
 /**
  * Registers a provider for the ADDRESSED org through the shared write path: the PDP's
  * `member:manage_members` first, then the caller's active owner/admin membership, the plan, the
- * provider caps and the configuration's own rules (OIDC discovery included). A SAML provider's IdP
- * entity id is the issuer the form asks for. The domain is unverified until its TXT record is.
+ * provider caps and the configuration's own rules (OIDC discovery included). A SAML provider's SP
+ * entity id is set by Alethia, never typed (#8363). The domain is unverified until its TXT record is.
  */
 export async function registerSsoProvider(
 	raw: SsoRegisterInput,
@@ -282,6 +298,9 @@ const updateInput = z.object({
 	/** SAML. */
 	entryPoint: z.string().trim().min(1).max(2048).optional(),
 	cert: z.string().trim().min(1).max(20_000).optional(),
+	idpEntityId: z.string().trim().min(1).max(2048).optional(),
+	/** SAML: move a provider registered before #8363 to the SP entity id Alethia gives new ones. */
+	useStandardSpEntityId: z.literal(true).optional(),
 	/** IdP claim → user field mapping, merged into the stored config. */
 	mapping: z.record(z.string().max(64), z.string().max(256)).optional(),
 });
@@ -292,8 +311,9 @@ export type SsoUpdateInput = z.input<typeof updateInput>;
 /**
  * Updates a provider through the shared write path. The stored oidc/saml config is MERGED, so
  * omitted secrets (clientSecret, cert) are preserved — a secret is never round-tripped to the
- * browser just to save it back. On a SAML provider the form's one "IdP Entity ID (issuer)" value is
- * both the issuer and the IdP entity id, so a changed issuer moves both.
+ * browser just to save it back. On a SAML provider the SP entity id is never typed: `issuer` there
+ * is read as the IdP's entity id (the form before #8363 asked one value for both), and the SP
+ * entity id moves only by `useStandardSpEntityId`.
  */
 export async function updateSsoProvider(raw: SsoUpdateInput): Promise<ActionResult<{ updated: true }>> {
 	return defineAction({
@@ -306,20 +326,22 @@ export async function updateSsoProvider(raw: SsoUpdateInput): Promise<ActionResu
 			const mapping = input.mapping ? { email: input.mapping.email, name: input.mapping.name } : undefined;
 			const edit: SsoProviderEdit = {};
 			if (input.domain) edit.domain = input.domain;
-			if (input.issuer) edit.issuer = input.issuer;
+			if (mapping) edit.mapping = mapping;
 			if (type === "oidc") {
+				if (input.issuer) edit.issuer = input.issuer;
 				const oidc: NonNullable<SsoProviderEdit["oidc"]> = {};
 				if (input.clientId) oidc.clientId = input.clientId;
 				if (input.clientSecret) oidc.clientSecret = input.clientSecret;
-				if (mapping) oidc.mapping = mapping;
 				if (Object.keys(oidc).length > 0) edit.oidc = oidc;
 			} else if (type === "saml") {
 				const saml: NonNullable<SsoProviderEdit["saml"]> = {};
 				if (input.entryPoint) saml.entryPoint = input.entryPoint;
 				if (input.cert) saml.cert = input.cert;
-				if (input.issuer && input.issuer !== row.issuer) saml.idpEntityId = input.issuer;
-				if (mapping) saml.mapping = mapping;
+				if (input.idpEntityId) saml.idpEntityId = input.idpEntityId;
+				// The form before #8363 sends its one "issuer" back on every save; only a changed one is an edit.
+				else if (input.issuer && input.issuer !== row.issuer) saml.idpEntityId = input.issuer;
 				if (Object.keys(saml).length > 0) edit.saml = saml;
+				if (input.useStandardSpEntityId) edit.useStandardSpEntityId = true;
 			}
 
 			const outcome = await updateSsoProviderAs(actor, row.id, edit);
@@ -409,6 +431,53 @@ export async function testSsoProvider(raw: z.input<typeof providerIdInput>): Pro
 			const { actor, port } = await requireSsoAdmin();
 			const row = await ownedProvider(actor, input.id);
 			return portValue(await port.test({ providerId: row.providerId }, portContext));
+		},
+	})(raw);
+}
+
+/** An IdP metadata source: the URL the admin gave, or the XML of the file they chose. */
+const samlMetadataInput = z.union([
+	z.object({ url: z.string().trim().min(1).max(2048) }),
+	z.object({ xml: z.string().min(1).max(SAML_METADATA_MAX_BYTES) }),
+]);
+
+/** What the provider sheet sends to read an IdP's metadata ({@link readSamlIdpMetadata}). */
+export type SsoSamlMetadataInput = z.input<typeof samlMetadataInput>;
+
+/**
+ * Reads a SAML identity provider's metadata into the values the provider sheet fills in — the IdP
+ * entity id, its single sign-on URL and its signing certificates (#8363). Writes nothing: the admin
+ * checks the values and registers them. A URL is read once, through the outbound guard, and is not
+ * kept. Same gate as a registration: `member:manage_members`, an active owner/admin, the plan.
+ */
+export async function readSamlIdpMetadata(raw: SsoSamlMetadataInput): Promise<ActionResult<SamlIdpDetails>> {
+	return defineAction({
+		input: samlMetadataInput,
+		run: async ({ input }) => {
+			const { actor } = await requireSsoAdmin();
+			const outcome = await readSamlIdpMetadataAs(actor, input);
+			if (!outcome.ok) throwWriteRefusal(outcome.refusal);
+			return outcome.value;
+		},
+	})(raw);
+}
+
+/** A pasted signing certificate. */
+const certificateInput = z.object({ cert: z.string().trim().min(1).max(20_000) });
+
+/**
+ * Summarises a pasted signing certificate for the provider sheet — subject, fingerprint, expiry —
+ * so a wrong paste shows before Register (#8363). Null when the text is not a certificate. Writes
+ * nothing; asked only by someone who may manage the organization's identity providers.
+ */
+export async function describeSamlCertificate(
+	raw: z.input<typeof certificateInput>,
+): Promise<ActionResult<SamlCertificateSummary | null>> {
+	return defineAction({
+		input: certificateInput,
+		run: async ({ input }) => {
+			await requireSsoAdmin();
+			return summarizeSamlCertificate(input.cert);
 		},
 	})(raw);
 }

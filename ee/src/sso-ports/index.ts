@@ -33,6 +33,7 @@ import type { ScopeQueryRunner } from "../scope";
 import type { EnterpriseAuthPlugin } from "../sso-provisioning";
 import { runConnectionTest, type StoredSsoProvider } from "./connection-test";
 import { deleteProvider, registerProvider, type SsoWriteDb, updateProvider } from "./provider-writes";
+import { readIdpMetadata } from "./saml-metadata";
 
 /** The entitlement every operation of the port requires. */
 export const SSO_CAPABILITY = "sso";
@@ -78,7 +79,7 @@ export const SSO_WRITE_OPERATIONS = ["register", "update", "delete"] as const sa
 
 /**
  * The endpoint behind each port operation — for the provider writes, the plugin endpoint they
- * replace. `test` reaches no endpoint: the port performs it itself. Typed over every operation, so a
+ * replace. `test` and `readSamlMetadata` reach no endpoint: the port performs them itself. Typed over every operation, so a
  * new operation does not compile until it is given one.
  */
 export const SSO_OPERATION_ROUTES: { readonly [K in SsoPortOperation]: SsoRoute | null } = {
@@ -88,6 +89,22 @@ export const SSO_OPERATION_ROUTES: { readonly [K in SsoPortOperation]: SsoRoute 
   requestDomainVerification: { path: "/sso/request-domain-verification", target: "provider" },
   verifyDomain: { path: "/sso/verify-domain", target: "provider" },
   test: null,
+  readSamlMetadata: null,
+};
+
+/**
+ * Where each operation's organization comes from — the same answer as its route's `target` for an
+ * operation with an endpoint, and stated here for the two without one: `test` names a stored
+ * provider, `readSamlMetadata` names the organization it reads a document for (#8363).
+ */
+export const SSO_OPERATION_TARGETS: { readonly [K in SsoPortOperation]: SsoTarget } = {
+  register: "organization",
+  update: "provider",
+  delete: "provider",
+  requestDomainVerification: "provider",
+  verifyDomain: "provider",
+  test: "provider",
+  readSamlMetadata: "organization",
 };
 
 /**
@@ -203,8 +220,11 @@ function ok<T>(value: T): PortResult<T> {
   return { ok: true, value };
 }
 
+/** The operations the port performs itself, with no endpoint behind them. */
+type LocalOperation = "test" | "readSamlMetadata";
+
 /** The route of an operation that is performed through an endpoint. */
-function routeOf(operation: Exclude<SsoPortOperation, "test">): SsoRoute {
+function routeOf(operation: Exclude<SsoPortOperation, LocalOperation>): SsoRoute {
   const route = SSO_OPERATION_ROUTES[operation];
   if (route === null) throw new Error(`sso port: ${operation} has no endpoint`);
   return route;
@@ -216,7 +236,7 @@ function routeOf(operation: Exclude<SsoPortOperation, "test">): SsoRoute {
  */
 async function performed<T>(
   deps: SsoPortDeps,
-  operation: Exclude<SsoPortOperation, "test">,
+  operation: Exclude<SsoPortOperation, LocalOperation>,
   request: SsoConfigFields,
   send: (path: string, request: SsoConfigFields) => Promise<unknown>,
   value: (answer: unknown) => T,
@@ -278,6 +298,13 @@ export function ssoPort(deps: SsoPortDeps): SsoPort {
       const refused = await entitlementRefusal(deps, provider.organizationId);
       if (refused) return { ok: false, refusal: refused };
       return ok(await runConnectionTest(provider, ctx.fetch));
+    },
+    readSamlMetadata: async (input) => {
+      const refused = await entitlementRefusal(deps, input.organizationId);
+      if (refused) return { ok: false, refusal: refused };
+      const read = readIdpMetadata(input.xml);
+      if (!read.ok) return { ok: false, refusal: { reason: "invalid", capability: SSO_CAPABILITY, message: read.message } };
+      return ok(read.value);
     },
   };
 }
