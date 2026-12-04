@@ -101,7 +101,7 @@ export function githubAppNotice(
 		case "not_configured":
 			return {
 				tone: "error",
-				sentence: "This instance has no GitHub app yet. An instance admin creates one in Instance setup.",
+				sentence: "This instance has no GitHub app yet. An instance admin creates it from the GitHub connector.",
 				retry: false,
 			};
 		case "github_unavailable":

@@ -41,6 +41,25 @@ Email sign-in always works. Each OAuth provider you configure adds a button to t
 
 To send sign-in codes by email, see [Email](/self-host/email).
 
+## GitHub App
+
+Git-managed projects read repositories and plan pull requests through a GitHub App. Each
+self-hosted instance creates its own App, because GitHub sends the App's webhooks to the
+instance's address. Only github.com is supported.
+
+1. Set `ALETHIA_INSTANCE_ADMINS` to the email addresses of the people who may create the App,
+   separated by commas, and apply the change. An address counts only after its owner has verified
+   it. Organization owners are not instance admins unless you list them.
+2. Make sure `NEXT_PUBLIC_APP_URL` is an `https://` address that GitHub can reach from the internet.
+3. Sign in as an instance admin, open **Connectors**, and on the GitHub card choose
+   **Set up GitHub App**. Choose the GitHub organization or personal account that owns the App,
+   review what it asks for, and choose **Continue on GitHub**. On GitHub, choose
+   **Create GitHub App**. You return to the console, which stores the App's keys encrypted and
+   checks that GitHub can reach the webhook.
+
+The App is private: only the account that owns it can install it. `alethia github app status`
+shows whether the App exists and whether its webhook is verified.
+
 ## Database and object store
 
 The Compose bundle always uses its own Postgres and SeaweedFS. Compose sets their addresses, and a
