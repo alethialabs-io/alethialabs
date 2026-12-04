@@ -14,6 +14,7 @@ module "azure_db" {
   sku_name              = var.azure_db_sku_name
   storage_mb            = var.azure_db_storage_mb
   high_availability     = var.azure_db_high_availability
+  availability_zone     = var.azure_db_availability_zone
   backup_retention_days = var.azure_db_backup_retention_days
   port                  = var.azure_db_port
   iam_auth              = var.azure_db_iam_auth
