@@ -31,7 +31,8 @@ import { enforceDecision, recordActivity } from "@/lib/authz/activity";
 import { authorizeInOrg, currentActor } from "@/lib/authz/guard";
 import { type Actor, ForbiddenError, type ResourceRef } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
-import { liveEnvironmentsInOrg, liveEnvironmentsRefusal } from "@/lib/db/live-env-statuses";
+import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
+import { listDeleteBlockers } from "@/lib/deletion/list";
 import { organization } from "@/lib/db/schema";
 import { type OrgPrimaryAddress, withPrimaryAddress } from "@/lib/org/settings";
 import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE } from "@/lib/routing";
@@ -225,8 +226,9 @@ async function writeOrgGeneral(input: OrgGeneralValues): Promise<OrgGeneralSaved
  * org's owner.
  *
  * Deleting the org deletes its projects' rows and runs no destroy job, so it answers `conflict`
- * while any environment of any project in the org is live or in flight (#6752), naming the first
- * few (`liveEnvironmentsRefusal`). They are destroyed first, then the org is deleted.
+ * while anything in it blocks that (#6752, #6927) — an environment of any project that is live, in
+ * flight or FAILED with resources in its state, or a runner Alethia deployed — naming the first few.
+ * They are destroyed or released first, then the org is deleted.
  */
 export async function deleteOrganization(raw: Record<string, never>): Promise<ActionResult<{ deleted: true }>> {
 	return defineAction({
@@ -244,8 +246,8 @@ async function removeOrganization(): Promise<{ deleted: true }> {
 	await decideOrgEdit();
 	// Asked after the PDP, so only someone who may edit the org learns what is in it; and on the
 	// service client, because the environments that block the delete may be another member's.
-	const blockers = await liveEnvironmentsInOrg(getServiceDb(), actor.orgId);
-	if (blockers.length > 0) throw new ActionRefusal("conflict", liveEnvironmentsRefusal(blockers));
+	const blockers = await listDeleteBlockers(getServiceDb(), { kind: "organization", orgId: actor.orgId });
+	if (blockers.length > 0) throw new ActionRefusal("conflict", deleteBlockedMessage("organization", blockers), undefined, DELETE_BLOCKED_CODE);
 	const outcome = await callOrganizationEndpoint("/organization/delete", {
 		organizationId: actor.orgId,
 	});

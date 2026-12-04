@@ -41,6 +41,8 @@ vi.mock("@/lib/observability/log", () => ({
 	log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerException: vi.fn() }));
+// The delete-blocker backstop (#6927) is its own unit (tests/lib/deletion/); here it is a seam.
+vi.mock("@/lib/deletion/list", () => ({ assertNothingBlocks: vi.fn() }));
 
 import {
 	disconnectIdentity,
@@ -69,6 +71,8 @@ import { encryptSecret } from "@/lib/crypto/secrets";
 import { log } from "@/lib/observability/log";
 import { captureServerException } from "@/lib/analytics/server";
 import { projects } from "@/lib/db/schema";
+import { DeleteBlockedError } from "@/lib/deletion/blockers";
+import { assertNothingBlocks } from "@/lib/deletion/list";
 
 const SCOPE = { userId: "user-1", orgId: "org-1" };
 
@@ -855,6 +859,44 @@ describe("disconnectIdentity", () => {
 		]) {
 			expect(purge).not.toHaveBeenCalled();
 		}
+		expect(emitAlertEventSafe).not.toHaveBeenCalled();
+	});
+
+	it("asks the blocker list for this org and this account before anything is written (#6927)", async () => {
+		queue(
+			[{ provider: "aws" }], // provider-assert select
+			[{ org_id: "org-1" }], // reset update returning
+			[], // projects update
+		);
+		await disconnectIdentity(SCOPE, "ci-1", "aws");
+		expect(assertNothingBlocks).toHaveBeenCalledWith(db, {
+			kind: "cloud_account",
+			orgId: SCOPE.orgId,
+			cloudIdentityId: "ci-1",
+		});
+	});
+
+	it("refuses while an environment or a deployed runner still lives in the account: nothing is reset or unbound", async () => {
+		queue([{ provider: "aws" }]); // provider-assert select
+		vi.mocked(assertNothingBlocks).mockRejectedValueOnce(
+			new DeleteBlockedError("cloud_account", [
+				{
+					kind: "environment",
+					ref: "shop/prod",
+					projectId: "p1",
+					projectName: "shop",
+					environmentId: "e1",
+					environmentName: "prod",
+					status: "ACTIVE",
+					resources: 47,
+					cloudIdentityId: "ci-1",
+					resolve: ["destroy", "release"],
+				},
+			]),
+		);
+		await expect(disconnectIdentity(SCOPE, "ci-1", "aws")).rejects.toMatchObject({ code: "delete_blocked" });
+		expect(db._sets).toHaveLength(0);
+		expect(purgeCloudInventory).not.toHaveBeenCalled();
 		expect(emitAlertEventSafe).not.toHaveBeenCalled();
 	});
 
