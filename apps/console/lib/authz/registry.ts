@@ -129,6 +129,21 @@ export const ACTIONS = [
 	// A PROJECT action, not an org one, so a grant scoped to one project (or a team's projects) can
 	// carry it without handing over every project in the org. Costs no migration, as for `audit`.
 	"leave_git_mode",
+	// Releasing an environment (#6927, design signed off 2026-12-04): Alethia stops managing it and
+	// destroys nothing. Its resources keep running — and billing — in the customer's cloud, the
+	// person takes a handover bundle (state, module source, lock file, README), and the environment
+	// becomes RELEASED for good. It is how a delete blocker is resolved without a destroy, and it
+	// cannot be undone.
+	//
+	// The same class as `leave_git_mode` — Alethia stops managing something — and owner-only by
+	// default for the same reason: it is irreversible, and it hands live infrastructure outside every
+	// control this product has. NOT folded into `destroy`: an operator who may tear an environment
+	// down must not, by that grant alone, be able to walk it out of management with its resources
+	// still running. A custom role can carry it.
+	//
+	// A PROJECT action, so a grant scoped to one project can carry it. An agent's release never runs
+	// on its own: it is answered `approval_required`, and a person holding this verb approves it.
+	"release",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -146,7 +161,7 @@ export interface PermissionDef {
  *  not listed here is not a permission and can never be granted. */
 const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents"],
-	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode"],
+	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode", "release"],
 	runner: ["view", "create", "edit", "destroy", "deploy"],
 	cloud_identity: ["view", "manage_identities", "test"],
 	job: ["view", "create", "edit"],
@@ -178,6 +193,8 @@ const OPERATOR_ACTIVITY_ACTIONS: readonly Action[] = ["view_activity", "export_a
 const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
 	"project:leave_git_mode":
 		"Switch a project from git back to the console, so edits no longer go through a pull request",
+	"project:release":
+		"Release a project's environments: Alethia stops managing them and destroys nothing, so their resources keep running in your cloud",
 };
 
 /** The full permission registry, derived from the matrix. */
@@ -193,7 +210,11 @@ export const PERMISSIONS: PermissionDef[] = RESOURCES.flatMap((resource) =>
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);
 
 /** Keys that fall to the built-in owner role alone, beyond billing: admin is everything else. */
-const OWNER_ONLY_KEYS: readonly PermissionKey[] = ["org:manage_agents", "project:leave_git_mode"];
+const OWNER_ONLY_KEYS: readonly PermissionKey[] = [
+	"org:manage_agents",
+	"project:leave_git_mode",
+	"project:release",
+];
 
 /** Built-in role templates (org_id NULL, is_builtin=true). Custom roles (ee/) are
  *  org-scoped copies with deltas. `"*"` = every permission. */
@@ -211,7 +232,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
  *  CLI roles route and the roles-manager UI). Seeded onto the built-in `role` rows. */
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
-	admin: "Everything except billing, agent policy and taking a project out of git.",
+	admin: "Everything except billing, agent policy, taking a project out of git and releasing environments.",
 	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
 	viewer: "Read-only access.",
 };
@@ -253,8 +274,9 @@ export function roleDisplayName(name: string, builtin?: boolean): string {
 export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 	// Full control, including billing + member management.
 	owner: "*",
-	// Everything except billing, the org's agent policy (`org:manage_agents`) and taking a project
-	// out of git (`project:leave_git_mode`) — both owner-only by default; see their entries in ACTIONS.
+	// Everything except billing, the org's agent policy (`org:manage_agents`), taking a project out
+	// of git (`project:leave_git_mode`) and releasing an environment (`project:release`) — each
+	// owner-only by default; see their entries in ACTIONS.
 	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && !OWNER_ONLY_KEYS.includes(k)),
 	// Operate infrastructure (plan/deploy/destroy + view); not identities/members/billing.
 	// Also read alert config (operators care about ops alerts) but not mutate it, and read +
