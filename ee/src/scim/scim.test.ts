@@ -16,7 +16,7 @@ import { crossedThreshold, expiryNotice, noticeIdentifier } from "./expiry";
 import { emailDomain, providerDomains, resolveScimIdentity } from "./identity";
 import { feature, hasActiveScimConnection } from "./index";
 import { issueAccessToken, readTokenRequest, verifyAccessToken } from "./oauth";
-import { deactivates } from "./plugin";
+import { deactivates, scimCompanionPlugin } from "./plugin";
 import { isOwnerRole, nonPersonalMemberships, projectScimIdentity, type ProjectionDeps } from "./projection";
 import type { ScimQueryRunner } from "./rows";
 
@@ -250,7 +250,8 @@ describe("OAuth client credentials (§9.3 item 4)", () => {
 		expect(issued.expires_in).toBe(3600);
 		const verified = await verifyAccessToken(db, SECRET, issued.access_token);
 		expect(verified).toMatchObject({
-			connection: { id: CONNECTION, provisioningDomainId: ORG },
+			// The managed id is the plugin's own namespace; an access token is admitted as the OAuth one.
+			connection: { id: `oauth_${CONNECTION}`, provisioningDomainId: ORG },
 			credentialId: CREDENTIAL,
 			scopes: ["scim.users.read", "scim.users.write", "scim.groups.read", "scim.groups.write"],
 		});
@@ -404,6 +405,38 @@ describe("owner immunity: what deactivates (Q18)", () => {
 		expect(deactivates("PATCH", { Operations: [{ op: "replace", path: "displayName", value: "x" }] })).toBe(false);
 		expect(deactivates("PATCH", { Operations: [{ op: "remove", path: "active" }] })).toBe(false);
 		expect(deactivates("GET", {})).toBe(false);
+	});
+});
+
+describe("the companion plugin's database hooks", () => {
+	/** The companion's `databaseHooks`, from its `init`. */
+	async function hooks() {
+		const plugin = scimCompanionPlugin({
+			db: Object.create(null),
+			members: Object.create(null),
+			identityGroups: Object.create(null),
+			scimEntitled: async () => true,
+			secret: SECRET,
+		});
+		const init = plugin.init;
+		if (!init) throw new Error("the companion plugin has no init");
+		const result = await Reflect.apply(init, undefined, [Object.create(null)]);
+		return Reflect.get(Reflect.get(Object(result), "options"), "databaseHooks");
+	}
+
+	it("vetoes the plugin's own session sweep inside a SCIM request, and nowhere else (Q17)", async () => {
+		const before = Reflect.get(Reflect.get(Reflect.get(await hooks(), "session"), "delete"), "before");
+		await expect(before({ id: "s" }, { path: "/scim/v2/Users/:userId" })).resolves.toBe(false);
+		await expect(before({ id: "s" }, { path: "/sign-out" })).resolves.toBeUndefined();
+		await expect(before({ id: "s" }, null)).resolves.toBeUndefined();
+	});
+
+	it("never lets SCIM write an email, and drops the name without a single-membership record (Q16)", async () => {
+		const before = Reflect.get(Reflect.get(Reflect.get(await hooks(), "user"), "update"), "before");
+		await expect(before({ email: "new@x.test", name: "N" }, { path: "/scim/v2/Users", context: {} })).resolves.toEqual({
+			data: { email: undefined, emailVerified: undefined, name: undefined },
+		});
+		await expect(before({ email: "new@x.test" }, { path: "/update-user", context: {} })).resolves.toBeUndefined();
 	});
 });
 

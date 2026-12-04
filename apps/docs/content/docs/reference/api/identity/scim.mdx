@@ -70,6 +70,8 @@ curl -X POST "$APP_URL/api/auth/scim/oauth/token" \
 
 An access token is valid for one hour, and never after its credential expires. When the credential is revoked, every access token issued from it stops working at once.
 
+Users and groups provisioned with an access token are kept apart from those provisioned with a bearer credential of the same connection. Use one authentication mode per connection.
+
 | Status | `error` | When |
 |---|---|---|
 | `400` | `invalid_request` | `grant_type` is missing |

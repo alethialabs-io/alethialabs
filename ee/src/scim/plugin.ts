@@ -205,6 +205,15 @@ export function scimCompanionPlugin(deps: ScimPluginDeps): EnterpriseAuthPlugin 
 		init: () => ({
 			options: {
 				databaseHooks: {
+					session: {
+						delete: {
+							// The plugin deletes every session of a person none of whose SCIM sources is active,
+							// whatever else they belong to. Q17 says only when they have no other active
+							// membership, and ./projection decides that once the plugin has committed. So the
+							// plugin's own sweep is vetoed inside a SCIM request; returning false skips it.
+							before: async (_session, context) => (context?.path?.startsWith("/scim/v2/") ? false : undefined),
+						},
+					},
 					user: {
 						update: {
 							// SCIM never changes a person's email; it changes their name only when this

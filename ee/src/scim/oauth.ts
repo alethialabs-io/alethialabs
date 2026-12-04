@@ -17,7 +17,12 @@
 // and never past its credential.
 //
 // The plugin calls the verifier below (`authentication.verifyBearerToken`) only for a bearer that
-// is not a managed token, and marks the principal `oauth-bearer`.
+// is not a managed token, and marks the principal `oauth-bearer`. It refuses a verified principal
+// that claims a managed connection id (`ba_scim_connection_…` is the managed catalogue's own
+// namespace), so an access token is admitted as the connection's OAUTH connection,
+// `oauth_<connection id>` ({@link oauthConnectionId}): same organization, same credentials, its own
+// set of SCIM resources. An identity provider uses one mode per connection, and Entra's gallery
+// app uses OAuth only, so the two sets never need to be one.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as jose from "jose";
@@ -29,6 +34,11 @@ import {
 	type ScimScope,
 } from "./credentials";
 import type { ScimQueryRunner } from "./rows";
+
+/** The SCIM connection an access token of managed connection `connectionId` is admitted as. */
+export function oauthConnectionId(connectionId: string): string {
+	return `oauth_${connectionId}`;
+}
 
 /** The token endpoint's path under the auth server's base path (`/api/auth`). */
 export const SCIM_OAUTH_TOKEN_PATH = "/scim/oauth/token";
@@ -197,7 +207,7 @@ export async function verifyAccessToken(
 	const scopes = credential.scopes.filter((scope) => granted.includes(scope));
 	const tokenExpiry = typeof payload.exp === "number" ? new Date(payload.exp * 1000) : credential.expiresAt;
 	return {
-		connection: { id: credential.connectionId, provisioningDomainId: credential.provisioningDomainId },
+		connection: { id: oauthConnectionId(credential.connectionId), provisioningDomainId: credential.provisioningDomainId },
 		credentialId,
 		scopes,
 		expiresAt: tokenExpiry < credential.expiresAt ? tokenExpiry : credential.expiresAt,
