@@ -478,14 +478,16 @@ function loadEnterprise(): void {
       emitAlertEvent: emitAlertEventSafe,
       recordActivity,
       members: memberLifecycle,
-      sealSecret: encryptSecret,
-      openSecret: decryptSecret,
-      assertSafeUrl,
-      safeDeliver,
+      // Each is wrapped, so the module it comes from is read only when the enterprise module calls
+      // it: a test that mocks one of those modules without this member still loads the edition.
+      sealSecret: (fields) => encryptSecret(fields),
+      openSecret: (envelope) => decryptSecret(envelope),
+      assertSafeUrl: (url) => assertSafeUrl(url),
+      safeDeliver: (url, init) => safeDeliver(url, init),
       oidcIssuer: {
-        configured: oidcIssuerConfigured,
-        url: issuerUrl,
-        mintToken: mintWorkloadToken,
+        configured: () => oidcIssuerConfigured(),
+        url: () => issuerUrl(),
+        mintToken: (request) => mintWorkloadToken(request),
       },
       emailOrgOwners,
       onActivityAppended,
