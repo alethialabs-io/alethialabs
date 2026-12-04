@@ -143,7 +143,7 @@ function BoardSources({
 	byoDescribeEnabled,
 	children,
 }: DesignProjectCanvasProps & { children: ReactNode }) {
-	const others = useOutOfBandNodes({ projectId, environmentId, byoHelmEnabled, byoDescribeEnabled });
+	const others = useOutOfBandNodes({ projectId, environmentId, byoHelmEnabled, byoDescribeEnabled, proposals: true });
 	// The module's output names ride the same round-trip as its cards, so a service binding's
 	// facet→output picker (#823) has choices whenever there are BYO-IaC cards to bind to.
 	const iacOutputs = useIacOutputs();
