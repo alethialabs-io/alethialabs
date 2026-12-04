@@ -128,10 +128,10 @@ export function selectTokenEndpointAuthentication(supported: readonly string[] |
 }
 
 /** Thrown when a body outgrows {@link OIDC_DISCOVERY_MAX_BYTES}. */
-class TooLarge extends Error {}
+export class TooLarge extends Error {}
 
 /** Thrown when the deadline passes while the body is still arriving. */
-class TimedOut extends Error {}
+export class TimedOut extends Error {}
 
 /** The part of a response body stream {@link readCapped} uses (undici's and the DOM's both fit). */
 interface ByteStream {
@@ -142,7 +142,7 @@ interface ByteStream {
  * Reads a response body as text, refusing one larger than `maxBytes` and giving up at `deadline`.
  * The guard's own timer stops at the response headers, so the body needs one of its own.
  */
-async function readCapped(body: ByteStream | null, maxBytes: number, deadline: number): Promise<string> {
+export async function readCapped(body: ByteStream | null, maxBytes: number, deadline: number): Promise<string> {
 	if (!body) return "";
 	const reader = body.getReader();
 	const chunks: Uint8Array[] = [];
@@ -176,7 +176,7 @@ async function readCapped(body: ByteStream | null, maxBytes: number, deadline: n
 }
 
 /** Whether a thrown value is the abort of a request that ran out of time. */
-function isAbort(error: unknown): boolean {
+export function isAbort(error: unknown): boolean {
 	return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 

@@ -44,6 +44,9 @@ const PROVIDER = {
 	ssoUrl: null,
 	certFingerprint: null,
 	clientId: "abc",
+	idpEntityId: null,
+	cert: null,
+	linkedAccounts: 0,
 };
 
 /** Renders under a fresh QueryClient, which the mutation contract reads. */
