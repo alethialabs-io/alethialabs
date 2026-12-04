@@ -26,6 +26,12 @@ function entitlements(entitled: boolean): Entitlements {
 		byoRunners: false,
 		managedPools: false,
 		agentPolicy: entitled,
+		enforcedSso: false,
+		scim: false,
+		groupMapping: false,
+		auditStream: false,
+		sessionPolicy: false,
+		requireSecondFactor: false,
 		quotas: { maxConcurrentJobs: 2, priorityLevel: 0, includedRunnerMinutes: 200, activityRetentionDays: 7 },
 	};
 }

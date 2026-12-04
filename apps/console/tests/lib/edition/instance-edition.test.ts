@@ -55,6 +55,12 @@ const ALL_CAPABILITIES = [
 	"byoRunners",
 	"managedPools",
 	"agentPolicy",
+	"enforcedSso",
+	"requireSecondFactor",
+	"sessionPolicy",
+	"groupMapping",
+	"scim",
+	"auditStream",
 ];
 
 /** The enterprise modules as the enterprise package names them today: two built, five planned. */

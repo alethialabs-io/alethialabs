@@ -130,6 +130,19 @@ allow:
     surface: apps/console/lib/git/pr-loop/leave-git.ts
     reason: not a control a person clicks. When someone holding `project:leave_git_mode` (the built-in owner role by default, #8500) switches a project from git back to the console (a confirmed switch, `switchToUi`), the still-QUEUED read-only plan jobs of its open pull requests are cancelled as that person, through the same PDP check the job page's Cancel takes, so they do not run against a project no longer managed in git (#8501)
 
+  - mutation: revokeMemberGrant
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+  - mutation: cancelPendingInvitationsFrom
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+  - mutation: deleteOrgTeamMemberships
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+  - mutation: removeTeamMemberAsSystem
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+
   - mutation: discardChooserOrganization
     surface: apps/console/components/gifts/redeem/redeem-screen.tsx
     reason: not a control a person clicks. The chooser calls it on its own, in the same submit, after a redemption into the organization that submit just created was refused; the server removes that organization only while it is under half an hour old, empty and solely the caller's (lib/gifts/discard-new-org.ts, #8080)

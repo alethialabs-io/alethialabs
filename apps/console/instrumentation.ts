@@ -50,7 +50,7 @@ export async function register() {
 	// address from the personal scope. Bundled chunks can hold their own module instances, so this
 	// does not decide for them — each still rethrows a failed load on every call (lib/enterprise.ts);
 	// what this adds is a loud failure at startup, before the first request, in the common case.
-	const { editionState } = await import("@/lib/enterprise");
+	const { editionState, startEnterpriseWorkers } = await import("@/lib/enterprise");
 	const edition = editionState();
 	if (edition.kind === "failed") {
 		startupLog.error("enterprise edition failed to load — refusing to start", {
@@ -63,6 +63,10 @@ export async function register() {
 		component: "edition",
 		edition: edition.kind === "community" ? `community (${edition.reason})` : "enterprise",
 	});
+	// The enterprise modules' background loops (the audit-stream delivery worker, EDN-E8), started
+	// once per process. The community edition has none, and neither has an enterprise build whose
+	// modules start none — so until one is built this starts nothing.
+	startEnterpriseWorkers();
 	// Decide the private hosted package at BOOT (#8063). In hosted mode it is loaded and its invoice
 	// document port registered; with ALETHIA_REQUIRE_HOSTED_MODULE=1 (the console-hosted image only) a
 	// missing or unusable package refuses to start, because a hosted process issuing no фактури is the

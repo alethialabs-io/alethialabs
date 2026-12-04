@@ -35,12 +35,14 @@ export interface PlanResolutionInputs extends PlanLadderInputs {
 
 /**
  * The Pro plan's switches over the community baseline: organizations (invite + collaborate),
- * alerting (policies and channels) and bring-your-own runners.
+ * alerting (policies and channels), bring-your-own runners, and requiring a second factor of the
+ * organization's members (editions identity spec §9.3 Q35: "every team plan, Pro and up").
  */
 const PRO_SWITCHES: Partial<Switches> = {
   organizations: true,
   alerting: true,
   byoRunners: true,
+  requireSecondFactor: true,
 };
 
 /**
@@ -58,12 +60,20 @@ const ENTERPRISE_SWITCHES: Switches = {
   byoRunners: true,
   managedPools: true,
   agentPolicy: true, // the governance toggles of ../agent-policy
+  // The identity features (editions identity spec §9.3 Q35): each its own switch, all Enterprise
+  // except `requireSecondFactor`, which the Pro plan already carries.
+  enforcedSso: true,
+  scim: true,
+  groupMapping: true,
+  auditStream: true,
+  sessionPolicy: true,
+  requireSecondFactor: true,
 };
 
 /**
  * The entitlements a plan grants while it is in force. Each tier is additive over the one below:
  *  - community  → the baseline (single-tenant: own projects only)
- *  - pro        → + organizations + alerting + bring-your-own runners
+ *  - pro        → + organizations + alerting + bring-your-own runners + require a second factor
  *  - enterprise → every capability
  * The allowances are core's for the same plan. Any plan this does not name gets the baseline.
  * AI is not a plan entitlement: it is a standalone metered product with its own tier ladder.

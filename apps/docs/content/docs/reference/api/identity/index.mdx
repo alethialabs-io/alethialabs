@@ -1,0 +1,16 @@
+---
+title: Identity APIs
+description: API endpoints that the CLI uses to manage how an organization's members sign in, are provisioned and are audited.
+---
+
+These endpoints manage the identity settings of an organization. The CLI calls them, and they use the same authentication as the [CLI APIs](/reference/api/cli-apis): an `Authorization: Bearer {jwt}` header with a CLI-issued JWT.
+
+Each page in this section covers one feature:
+
+- the enforced single sign-on policy;
+- the mapping of identity-provider groups to teams and member roles;
+- SCIM connections and their credentials;
+- audit-log streaming destinations;
+- the second-factor requirement and the session policy.
+
+Every endpoint acts on the organization in its path. The caller must be allowed to manage that organization's members, and the organization must have the plan that includes the feature. A request that does not meet both conditions is refused.

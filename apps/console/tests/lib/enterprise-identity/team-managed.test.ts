@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// EDN-S4 — a person's hand edit of a team the identity provider manages is refused, through the one
+// roster write path both the console and the CLI call (lib/authz/team-membership.ts). The question
+// is the enterprise module's identity group port; with no port, no team is managed and every roster
+// stays editable, which is today's behaviour.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => {
+	const answers: unknown[][] = [];
+	const calls: string[] = [];
+	const chain: Record<string, unknown> = {};
+	for (const m of ["select", "from", "where", "limit", "insert", "values", "onConflictDoNothing", "returning", "update", "set", "delete"]) {
+		chain[m] = () => {
+			calls.push(m);
+			return chain;
+		};
+	}
+	chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+		const next = answers.shift();
+		if (next === undefined) return Promise.reject(new Error("no answer queued")).then(resolve, reject);
+		return Promise.resolve(next).then(resolve, reject);
+	};
+	chain.transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(chain);
+	const port: { current: { isTeamManaged: (input: { organizationId: string; teamId: string }) => Promise<boolean> } | null } = {
+		current: null,
+	};
+	return { answers, calls, chain, port };
+});
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ getServiceDb: () => h.chain }));
+vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: () => ({ syncTeamMember: vi.fn(), removeTeamMember: vi.fn() }) }));
+vi.mock("@/lib/observability/log", () => ({ log: { error: vi.fn() } }));
+vi.mock("@/lib/enterprise", () => ({ getIdentityGroupsPort: () => h.port.current }));
+
+import {
+	addTeamMembership,
+	removeTeamMembership,
+	TEAM_MANAGED_BY_IDP,
+	teamManagedByIdp,
+} from "@/lib/authz/team-membership";
+
+const REQ = { actorUserId: "admin-1", orgId: "org-1", teamId: "team-1", userId: "user-2" };
+
+/** A tuple writer that records what it was asked to mirror. */
+function recordingSync() {
+	return { syncTeamMember: vi.fn(async () => {}), removeTeamMember: vi.fn(async () => {}) };
+}
+
+beforeEach(() => {
+	h.answers.length = 0;
+	h.calls.length = 0;
+	h.port.current = null;
+});
+
+describe("a hand edit of an IdP-managed team", () => {
+	it("is refused on add, after the team is known to be the org's, with nothing written or mirrored", async () => {
+		h.answers.push([{ role: "admin" }], [{ role: "viewer" }], [{ id: "team-1" }]);
+		const sync = recordingSync();
+		const managed = vi.fn(async () => true);
+		expect(await addTeamMembership(REQ, sync, managed)).toEqual({ ok: false, refusal: TEAM_MANAGED_BY_IDP });
+		expect(managed).toHaveBeenCalledWith("org-1", "team-1");
+		expect(h.calls).not.toContain("insert");
+		expect(sync.syncTeamMember).not.toHaveBeenCalled();
+	});
+
+	it("is refused on removal, with nothing deleted or mirrored", async () => {
+		h.answers.push([{ role: "admin" }], [{ id: "team-1" }]);
+		const sync = recordingSync();
+		expect(await removeTeamMembership(REQ, sync, async () => true)).toEqual({
+			ok: false,
+			refusal: TEAM_MANAGED_BY_IDP,
+		});
+		expect(h.calls).not.toContain("delete");
+		expect(sync.removeTeamMember).not.toHaveBeenCalled();
+	});
+
+	it("says the identity provider manages it, as a `forbidden` the roster's callers already map", () => {
+		expect(TEAM_MANAGED_BY_IDP.kind).toBe("forbidden");
+		expect(TEAM_MANAGED_BY_IDP.message).toMatch(/managed by your identity provider/);
+	});
+
+	it("does not reveal that a team of another organization is managed: not found comes first", async () => {
+		h.answers.push([{ role: "admin" }], []);
+		const managed = vi.fn(async () => true);
+		expect(await removeTeamMembership(REQ, recordingSync(), managed)).toEqual({
+			ok: false,
+			refusal: { kind: "not-found", message: "Team not found." },
+		});
+		expect(managed).not.toHaveBeenCalled();
+	});
+});
+
+describe("teamManagedByIdp — the default reader", () => {
+	it("answers not managed while no enterprise module provides the identity group port", async () => {
+		expect(await teamManagedByIdp("org-1", "team-1")).toBe(false);
+	});
+
+	it("asks the port when one is provided", async () => {
+		const isTeamManaged = vi.fn(async () => true);
+		h.port.current = { isTeamManaged };
+		expect(await teamManagedByIdp("org-1", "team-1")).toBe(true);
+		expect(isTeamManaged).toHaveBeenCalledWith({ organizationId: "org-1", teamId: "team-1" });
+	});
+});

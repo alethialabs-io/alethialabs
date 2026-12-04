@@ -47,7 +47,7 @@ const (
 const (
 	docsCliIndexPage    = "apps/docs/content/docs/get-started/the-cli.mdx"
 	docsCliConfigPage   = "apps/docs/content/docs/reference/cli/configuration.mdx"
-	docsCliIdentityPage = "apps/docs/content/docs/reference/cli/identity.mdx"
+	docsCliIdentityPage = "apps/docs/content/docs/reference/cli/identity/index.mdx"
 )
 
 // shellGlobalFlagPages are the pages carrying a global-flags table.
