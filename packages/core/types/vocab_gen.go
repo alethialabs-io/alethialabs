@@ -9,12 +9,12 @@
 //
 // This is the ONE status vocabulary. Before it, apps/cli/pkg/utils/ui/styles.go decided a status
 // glyph from nine uppercase words and a default arm, with no case folding, against a console map
-// of 33 lower-cased keys — so the two surfaces disagreed on seven measured cases and
+// of 34 lower-cased keys — so the two surfaces disagreed on seven measured cases and
 // six pgEnums that shout on the wire missed every arm of the switch. The CLI now reads this file
 // and decides nothing.
 //
-// PROVENANCE IS EMITTED, and that is the point of the file rather than a decoration. 30 of the
-// 33 words are a drizzle enum value; 3 are in NO pgEnum and carry the declared origin
+// PROVENANCE IS EMITTED, and that is the point of the file rather than a decoration. 31 of the
+// 34 words are a drizzle enum value; 3 are in NO pgEnum and carry the declared origin
 // instead. The generator refuses to emit a word that can say neither, because a vocabulary with
 // no single owner drifts by OMISSION — a word nobody can account for looks exactly like one
 // everybody agreed on.
@@ -193,6 +193,9 @@ var StatusVocabulary = []StatusWord{
 	{Status: "draft", Tier: StatusTierIdle, Provenance: StatusFromEnum,
 		Sources: []string{"project_status.DRAFT"},
 		Note:    ""},
+	{Status: "released", Tier: StatusTierIdle, Provenance: StatusFromEnum,
+		Sources: []string{"project_status.RELEASED"},
+		Note:    ""},
 	{Status: "cancelled", Tier: StatusTierIdle, Provenance: StatusFromEnum,
 		Sources: []string{"commerce_order_state.cancelled", "promotion_status.CANCELLED", "provision_job_status.CANCELLED"},
 		Note:    ""},
@@ -250,6 +253,7 @@ var StatusTiers = map[string]StatusTier{
 	"offline":          StatusTierIdle,
 	"draining":         StatusTierIdle,
 	"draft":            StatusTierIdle,
+	"released":         StatusTierIdle,
 	"cancelled":        StatusTierIdle,
 	"canceled":         StatusTierIdle,
 	"failed":           StatusTierFailed,

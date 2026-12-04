@@ -16,6 +16,7 @@ describe("envLifecycleBadge", () => {
 		["FAILED", "failed", "Failed"],
 		["DRAFT", "idle", "Draft"],
 		["DESTROYED", "disabled", "Destroyed"],
+		["RELEASED", "idle", "Released"],
 		["ACTIVE", "active", "Live"],
 	])("%s reads as %s / %s", (status, tier, label) => {
 		expect(envLifecycleBadge(status)).toEqual({ tier, label });
