@@ -43,11 +43,14 @@ ann() {
 	if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::$1::$2"; else echo "$1: $2"; fi
 }
 
-# packages <ref> — print "<path> <component>" per release-please package at <ref>.
+# packages <ref> — print "<path> <component> <tag prefix>" per release-please package at <ref>. The
+# tag prefix is `<component>-v`, or `v` for a package with include-component-in-tag false (the
+# platform, tagged vX.Y.Z).
 packages() {
 	git show "$1:release-please-config.json" |
 		jq -r '.packages // {} | to_entries[] | select(.key != ".")
-			| "\(.key) \(.value.component // (.key | split("/") | last))"'
+			| (.value.component // (.key | split("/") | last)) as $c
+			| "\(.key) \($c) \(if .value["include-component-in-tag"] == false then "v" else $c + "-v" end)"'
 }
 
 # releasable <sha> — the commit would move a version: a feat/fix/perf/deps/revert subject, a `!`
@@ -59,13 +62,13 @@ releasable() {
 
 # cmd_lost <ref> — per package: ancestry (what is really new since the tag) minus the walk slice.
 cmd_lost() {
-	local ref="$1" head tmp pkg comp ver tag r0 rc=0 n c
+	local ref="$1" head tmp pkg comp prefix ver tag r0 rc=0 n c
 	head="$(git rev-parse --verify "$ref^{commit}" 2>/dev/null)" || { ann error "cannot resolve $ref"; return 2; }
 	tmp="$(mktemp -d)"
 	git log --format=%H "$head" >"$tmp/walk"
-	while read -r pkg comp; do
+	while read -r pkg comp prefix; do
 		ver="$(git show "$head:.release-please-manifest.json" | jq -r --arg p "$pkg" '.[$p] // empty')"
-		tag="$comp-v$ver"
+		tag="$prefix$ver"
 		if [ -z "$ver" ] || ! r0="$(git rev-parse --verify -q "refs/tags/$tag^{commit}")"; then
 			ann warning "$pkg: no tag $tag for the manifest's version — cannot place its release cursor."
 			continue
@@ -95,10 +98,10 @@ cmd_lost() {
 
 # cmd_pending <main> <dev> — dev commits per package that main does not contain.
 cmd_pending() {
-	local main dev pkg comp rc=0 list
+	local main dev pkg comp _prefix rc=0 list
 	main="$(git rev-parse --verify "$1^{commit}" 2>/dev/null)" || { ann error "cannot resolve $1"; return 2; }
 	dev="$(git rev-parse --verify "$2^{commit}" 2>/dev/null)" || { ann error "cannot resolve $2"; return 2; }
-	while read -r pkg comp; do
+	while read -r pkg comp _prefix; do
 		list="$(git log --no-merges --format='  %h %cI %s' "$main..$dev" -- "$pkg")"
 		if [ -n "$list" ]; then
 			rc=1
