@@ -24,7 +24,8 @@ vi.mock("@/app/server/actions/identities", () => ({
 vi.mock("@/lib/authz/guard", () => ({
 	currentActor: vi.fn(async () => ({ userId: "user-1", orgId: "org-1", credential: "session" })),
 }));
-vi.mock("@/lib/git/github-app/credentials", () => ({
+vi.mock("@/lib/git/github-app/credentials", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/git/github-app/credentials")>()),
 	loadAppCredentials: vi.fn(async () => null),
 	loadAppCredentialsFor: vi.fn(async () => null),
 }));
