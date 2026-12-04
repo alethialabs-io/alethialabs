@@ -1,0 +1,139 @@
+---
+title: Set up single sign-on with Microsoft Entra ID
+description: Connect Microsoft Entra ID to Alethia over SAML 2.0, so members sign in with their Entra accounts.
+---
+
+Configure Microsoft Entra ID as the SAML identity provider (IdP) for your Alethia organization.
+Members then sign in to Alethia with their Entra accounts, from Alethia or from the My Apps portal.
+
+**Supported features**
+
+- Service provider (SP) initiated SAML 2.0 sign-on. The My Apps tile also starts it, through the
+  **Sign on URL**.
+- Just-in-time user creation: the first SSO sign-in adds the person to your organization.
+
+Alethia refuses IdP-initiated SAML responses: every response must answer a request that Alethia sent.
+Automatic user provisioning (SCIM) is not available yet. For OpenID Connect (OIDC) instead of SAML,
+use [Set up single sign-on](/guides/access/sso).
+
+## Before you begin
+
+- An Alethia organization on the Enterprise plan, and an Alethia role that can manage SSO.
+- An Entra tenant, and an Entra role that can create enterprise applications, such as Cloud
+  Application Administrator. SAML SSO for an enterprise application works on every Entra ID edition.
+- Access to your email domain's DNS, to add one TXT record.
+- Your organization's **slug**: the first part of the console's URL path after the host.
+
+In this page, `<provider-id>` is the provider ID you choose in Alethia, and `<org-slug>` is your
+organization's slug. The URLs use `https://alethialabs.io`. On a self-hosted console, use your
+console's address instead.
+
+## Steps
+
+<Steps>
+
+### Start the provider in Alethia
+In Alethia, open **Settings → Single Sign-On**, select **Register provider**, and pick **SAML 2.0**.
+Enter a **Provider id**, such as `entra`, and the **Email domain** your members use, such as
+`company.com`. The provider ID cannot change later.
+
+### Copy Alethia's details
+Keep the sheet open. **Alethia's details for your IdP** shows the **ACS URL** and the
+**SP entity ID** for this provider ID.
+
+### Create the application in Entra
+In the [Microsoft Entra admin center](https://entra.microsoft.com), go to
+**Entra ID → Enterprise apps → New application**. Search for **Alethia** and add it. If it is not in
+the gallery yet, select **Create your own application**, enter `Alethia`, and pick **Integrate any
+other application you don't find in the gallery (Non-gallery)**.
+
+### Turn on SAML
+In the application, open **Single sign-on** and select **SAML**.
+
+### Enter the basic SAML configuration
+Select **Edit** on **Basic SAML Configuration** and enter these values:
+
+| Entra field | Value |
+| --- | --- |
+| **Identifier (Entity ID)** | `https://alethialabs.io/api/auth/sso/saml2/sp/metadata?providerId=<provider-id>` |
+| **Reply URL (Assertion Consumer Service URL)** | `https://alethialabs.io/api/auth/sso/saml2/sp/acs/<provider-id>` |
+| **Sign on URL** | `https://alethialabs.io/sso/<org-slug>` |
+
+Copy the first two from Alethia; they must match it exactly. Leave **Relay State** and
+**Logout Url** empty. Save.
+
+### Set the user identifier
+In **Attributes & Claims**, select **Unique User Identifier (Name ID)**. Set **Name identifier
+format** to **Persistent** and **Source attribute** to `user.objectid`. Save.
+
+Alethia uses the Name ID to recognize a person. The object ID never changes, but an email address
+or user principal name can.
+
+### Check the email and name claims
+Keep the default **emailaddress** claim, sourced from `user.mail`. Add a claim named `displayname`
+with the namespace `http://schemas.microsoft.com/identity/claims` and the source attribute
+`user.displayname`. Each member's **mail** attribute must be on the email domain you register.
+
+### Copy the federation metadata URL
+In **SAML Certificates**, copy **App Federation Metadata Url**. Keep **Signing Option** at its
+default, **Sign SAML assertion**, and the signing algorithm at **SHA-256**.
+
+### Assign users
+Open **Users and groups**, select **Add user/group**, and add the people or groups who sign in to
+Alethia. Entra refuses sign-in for anyone not assigned.
+
+### Enter Entra's details in Alethia
+Back in the Alethia sheet, paste the metadata URL into **IdP metadata URL**. Alethia fills in the
+**IdP entity ID**, **IdP single sign-on URL** and **IdP signing certificate (X.509)**. Check them.
+
+### Map the attributes
+In **Attribute mapping**, set these values:
+
+| Alethia field | Value |
+| --- | --- |
+| **Email attribute** | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress` |
+| **Name attribute** | `http://schemas.microsoft.com/identity/claims/displayname` |
+
+Then review and register the provider. It shows **Pending domain**.
+
+### Verify the domain
+Select **Show DNS record**, add the TXT record to your domain's DNS, then select **Verify domain**.
+The provider shows **Verified**, and SSO sign-in is on.
+
+</Steps>
+
+## Check that it worked
+
+1. In Alethia, select **Test connection** on the provider.
+2. In Entra, open the application's **Single sign-on** page and select **Test**, then
+   **Test sign in**. Entra opens the **Sign on URL**, and Alethia sends you back to Entra.
+3. Sign in as an assigned user. Alethia opens the console.
+
+You can also sign in at `https://alethialabs.io/sso/<org-slug>`, or select the Alethia tile in
+[My Apps](https://myapps.microsoft.com). With more than one provider in the organization, add
+`?provider=<provider-id>` to the URL.
+
+The first sign-in adds the person to your organization with the least-privileged role. To change
+their access, see [grants](/guides/access/access-portal).
+
+### If sign-in fails
+
+| Message or code | Cause | Fix |
+| --- | --- | --- |
+| Entra `AADSTS50105` | The user is not assigned to the application. | Assign the user or their group. |
+| Entra `AADSTS50011` | The Reply URL does not match. | Copy the **ACS URL** from Alethia again. |
+| Entra `AADSTS700016` | The Identifier does not match. | Copy the **SP entity ID** from Alethia again. |
+| "Single sign-on isn't set up for that organization." | No provider, or the `?provider=` value is wrong. | Check the provider ID in the Sign on URL. |
+| "Single sign-on is temporarily unavailable" | The domain is not verified yet. | Finish **Verify the domain**. |
+| Sign-in from the Entra tile fails, and from Alethia works | **Sign on URL** is empty, so Entra sends an IdP-initiated response. | Set the **Sign on URL**. |
+
+When Entra rotates its signing certificate, select **Edit provider** in Alethia and paste the
+metadata URL again.
+
+For help, open **Support** in the console, or use the [contact page](https://alethialabs.io/contact).
+
+## Related
+
+- [Set up single sign-on](/guides/access/sso)
+- [SAML and SCIM](/reference/standards/scim-saml)
+- [Invite members](/guides/access/members-and-invitations)
