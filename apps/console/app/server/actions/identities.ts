@@ -51,7 +51,8 @@ export async function getLinkedProviders(): Promise<PublicGitProvider[]> {
 		const [accounts, installed] = await Promise.all([
 			auth.api.listUserAccounts({ headers: await headers() }),
 			// The App half is an addition: a failed read of it leaves the person's own links standing.
-			currentActor()
+			Promise.resolve()
+				.then(() => currentActor())
 				.then(orgHasLiveInstallation)
 				.catch((err: unknown) => {
 					log.error("Unexpected error reading the org's GitHub App installation", { err });
