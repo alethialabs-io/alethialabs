@@ -10,13 +10,19 @@
 //   2. the state is one this console issued, to THIS person, unredeemed and under an hour old
 //      (state.ts) — else `state_invalid`, `state_used` or `state_expired`;
 //   3. that person is an instance admin NOW, re-read from `ALETHIA_INSTANCE_ADMINS` and their
-//      verified email — else `not_admin`. A link forwarded to someone else creates nothing;
+//      verified email — else `not_admin`. A link forwarded to someone else stores nothing here;
 //   4. the state is redeemed (one conditional UPDATE) — losing that race is `state_used`;
 //   5. only then is the code exchanged (conversion.ts) — a failure is `exchange_failed`;
 //   6. the App is stored, unless one already is — `already_registered`, naming the App just made so
 //      it can be deleted on GitHub.
 // The deployment is checked before any of it: the hosted service's App is configuration, never a
 // registration, so its callback answers `bad_request` and exchanges nothing.
+//
+// WHAT A REFUSAL DOES NOT DO. GitHub has already created the App when it sends the person here,
+// and a refusal before step 5 leaves the one-time code unexchanged: it stays good at GitHub until the
+// hour is up, for whoever holds it, and it travels in this URL. This console stores nothing on a
+// refusal, but it cannot un-create the App or void the code — which is why the sheet tells the admin
+// to delete an App GitHub made and this console did not keep.
 //
 // No outcome carries a key or a secret: only the outcome, the return slug, and — for
 // `already_registered` — the discarded App's public slug and owner.
