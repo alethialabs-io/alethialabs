@@ -43,6 +43,7 @@ import {
 } from "@/components/connectors/connectors-query";
 import {
 	GITHUB_APP_PARAM,
+	type GitHubAppReturn,
 	githubAppNotice,
 	parseGitHubAppReturn,
 } from "@/components/connectors/github-app-notice";
@@ -398,6 +399,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		);
 		setConnectLink(resolved);
 		if (resolved.kind === "open") markConnecting(resolved.integration);
+		else if (resolved.kind === "manage") openManage(resolved.integration);
 	}
 	const connectHandledRef = useRef(false);
 	useEffect(() => {
@@ -409,8 +411,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 			{ scroll: false },
 		);
 		if (connectLink.kind === "open") void runConnect(connectLink.integration);
-		else if (connectLink.kind === "manage") openManage(connectLink.integration);
-		else toast.info(connectLink.message);
+		else if (connectLink.kind === "refused") toast.info(connectLink.message);
 		// runConnect, pathname and searchParams are intentionally excluded — the ref makes this run once.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [connectLink, router]);
@@ -418,16 +419,28 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 	// The GitHub App install's return (`?github_app=<outcome>`, GIT-G3): once the board has loaded, say
 	// how the install ended, open the GitHub sheet when there is something new in it, and remove the
 	// param so a refresh does not say it twice. The value is untrusted: an unknown one is dropped.
-	const githubAppReturn = parseGitHubAppReturn(searchParams.get(GITHUB_APP_PARAM));
+	//
+	// The same split as `?connect=`: the sheet is opened WHILE RENDERING, once (`githubReturn` leaves
+	// `undefined` the first time it is set), and the effect does the rest — the toast and the URL.
+	const githubAppParam = searchParams.get(GITHUB_APP_PARAM);
+	const [githubReturn, setGitHubReturn] = useState<
+		{ github: ConnectorWithConnection | undefined; outcome: GitHubAppReturn | null } | undefined
+	>(undefined);
+	if (githubReturn === undefined && board.data && githubAppParam !== null) {
+		const outcome = parseGitHubAppReturn(githubAppParam);
+		const github = integrations.find((i) => i.slug === "github");
+		setGitHubReturn({ github, outcome });
+		if (github && (outcome === "bound" || outcome === "pending_owner")) openManage(github);
+	}
 	const githubAppHandledRef = useRef(false);
 	useEffect(() => {
-		if (githubAppHandledRef.current || !board.data || searchParams.get(GITHUB_APP_PARAM) === null) return;
+		if (githubAppHandledRef.current || githubReturn === undefined) return;
 		githubAppHandledRef.current = true;
 		router.replace(hrefWithParamPatch(pathname, searchParams.toString(), { [GITHUB_APP_PARAM]: null }), {
 			scroll: false,
 		});
-		if (!githubAppReturn) return;
-		const github = integrations.find((i) => i.slug === "github");
+		const { github, outcome } = githubReturn;
+		if (!outcome) return;
 		const app = github?.github_app;
 		const accountLogin =
 			app?.kind === "installed"
@@ -435,7 +448,7 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 				: app?.kind === "pending_owner"
 					? app.request.accountLogin
 					: null;
-		const notice = githubAppNotice(githubAppReturn, { accountLogin, orgName: orgSlug });
+		const notice = githubAppNotice(outcome, { accountLogin, orgName: orgSlug });
 		const retry = notice.retry
 			? {
 					label: "Try again",
@@ -445,10 +458,9 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		if (notice.tone === "success") toast.success(notice.message);
 		else if (notice.tone === "info") toast.info(notice.message);
 		else toast.error(notice.message, retry ? { action: retry } : undefined);
-		if (github && (githubAppReturn === "bound" || githubAppReturn === "pending_owner")) openManage(github);
-		// Runs once, when the board first answers; the ref keeps it from running again.
+		// pathname and searchParams are intentionally excluded — the ref makes this run once.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [board.data]);
+	}, [githubReturn, router, orgSlug]);
 
 	/** Re-runs a failed cloud verification with the stored configuration (no re-entry). */
 	const handleReverify = (integration: ConnectorWithConnection) => {
