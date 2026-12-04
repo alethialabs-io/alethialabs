@@ -93,3 +93,27 @@ func TestContract_ProposalDecision(t *testing.T) {
 	strictDecode(t, "proposal_decision.json", &resp)
 	assertNoExtraStructKeys(t, "proposal_decision.json", resp)
 }
+
+func TestProposalCalls_DecodeASuccessAndWrapAFailure(t *testing.T) {
+	ok := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"project_id": "p-1", "proposal_id": "pr-1", "revision": 5, "environment_id": "e-1",
+			"staged": []string{"database:main"}, "unstaged": []string{}, "changes": []any{},
+		})
+	}))
+	got, err := ok.DecideProposal(ProposalDecisionRequest{Project: "shop", Revision: 4, Decisions: []ProposalDecision{{Key: "database:main", Decision: "accepted"}}})
+	if err != nil || got.Revision != 5 || len(got.Staged) != 1 || got.EnvironmentID == nil || *got.EnvironmentID != "e-1" {
+		t.Fatalf("decide: %+v %v", got, err)
+	}
+
+	down := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(map[string]any{"error": "Project not found", "code": "not_found"})
+	}))
+	if _, err := down.GetProjectProposal("shop"); err == nil {
+		t.Error("read: want an error")
+	}
+	if _, err := down.PlaceProposal(ProposalPlacementRequest{Project: "shop"}); err == nil {
+		t.Error("place: want an error")
+	}
+}

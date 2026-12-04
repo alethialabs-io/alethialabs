@@ -25,6 +25,7 @@ type fakeProposals struct {
 	decided    *api.ProposalDecisionResult
 	decideErr  error
 	placed     *api.Proposal
+	placeErr   error
 	accounts   []api.CloudIdentity
 	gotDecide  *api.ProposalDecisionRequest
 	gotPlace   *api.ProposalPlacementRequest
@@ -41,7 +42,7 @@ func (f *fakeProposals) DecideProposal(req api.ProposalDecisionRequest) (*api.Pr
 
 func (f *fakeProposals) PlaceProposal(req api.ProposalPlacementRequest) (*api.Proposal, error) {
 	f.gotPlace = &req
-	return f.placed, nil
+	return f.placed, f.placeErr
 }
 
 func (f *fakeProposals) GetCloudIdentities() ([]api.CloudIdentity, error) { return f.accounts, nil }
