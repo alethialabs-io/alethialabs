@@ -746,6 +746,24 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: (s, org) => ({ projectId: projectOf(s, org) }),
 		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
 	},
+	// The create screen's proposal (GIT-A2) is addressed by its scans: the addressed org's pending scan
+	// answers a scanning proposal; another org's scan is not the reader's and answers none.
+	"proposals.fromScans": {
+		kind: "by-id",
+		input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
+		reveals: (out) => field(out, "state") === "scanning",
+	},
+	// Pricing a proposal on an account (GIT-A2) is addressed by the proposal: the addressed org's one is
+	// found (still scanning, so not ready to price); another org's is invisible under RLS, `not_found`.
+	"proposals.price": {
+		kind: "by-id",
+		input: (s, org) => ({
+			proposal_id: org === "x" ? s.proposalX : s.proposalY,
+			identity_id: identityOf(s, org),
+			region: regionOf(org),
+		}),
+		reveals: (out) => field(out, "reason") === "not_ready",
+	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
 		input: (s, org) => ({ identityId: identityOf(s, org) }),

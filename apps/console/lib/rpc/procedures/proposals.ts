@@ -12,7 +12,8 @@ import "server-only";
 // same as for none. The decisions are server actions (app/server/actions/proposals.ts).
 
 import { z } from "zod";
-import { readProjectProposal } from "@/lib/proposals/server";
+import { priceProposalSchema, proposalScanJobIdsSchema } from "@/lib/proposals/contract";
+import { priceProposal, proposeFromScans, readProjectProposal } from "@/lib/proposals/server";
 import { query } from "@/lib/rpc/base";
 
 /**
@@ -27,4 +28,14 @@ export const proposalsRouter = {
 			projectId: input.projectId,
 			proposal: await readProjectProposal(input.projectId),
 		})),
+	/**
+	 * The create screen's proposal (GIT-A2): the one proposal for the scans it holds, made on the
+	 * first read and stored — null when a scan is not the reader's. Its first read once every scan
+	 * has finished runs the inference, so the screen asks only then, and never again for that set.
+	 */
+	fromScans: query
+		.input(z.object({ jobIds: proposalScanJobIdsSchema }))
+		.handler(async ({ input }) => proposeFromScans(input.jobIds)),
+	/** What a proposal would cost on one cloud account and region, without placing it there. */
+	price: query.input(priceProposalSchema).handler(async ({ input }) => priceProposal(input)),
 };

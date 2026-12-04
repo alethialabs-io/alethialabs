@@ -4,6 +4,7 @@
 
 import { Check } from "lucide-react";
 
+import { formatMonthlyRate } from "@repo/format";
 import { NOT_OFFERED_SHORT } from "@/components/connectors/connectors-query";
 import { manageReason } from "@/components/errors/manage-gate";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
@@ -17,9 +18,15 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@repo/ui/select";
+import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 
 import type { AccountOption, UnofferedCloud } from "./deduce";
+import type { AccountPrice } from "./use-create-project-reads";
+
+/** What a refused account says, under the account it is about. */
+export const UNUSABLE_ACCOUNT =
+	"That account can no longer be used for new projects (it was removed or lost its verification). Pick another, or check it in Connectors.";
 
 interface CloudFieldProps {
 	/** The clouds a new project can be created on — the server's offered list. */
@@ -36,10 +43,28 @@ interface CloudFieldProps {
 	connectFor: (provider: CloudProviderSlug) => (() => void) | null;
 	/** Whether the viewer may connect a cloud account. */
 	canManage: boolean;
-	/** True when the starting point cannot be created without an account (an import). */
-	accountRequired: boolean;
 	/** The field's error, from the form or a server refusal. */
 	error: string | null;
+	/**
+	 * What an import's proposal would cost on each account, by account id (GIT-A2). Absent for a
+	 * starting point with no proposal, and empty until every scan has finished.
+	 */
+	prices?: ReadonlyMap<string, AccountPrice>;
+}
+
+/** Whether the server refused to price on an account because it cannot be placed on. */
+function refusedAccount(price: AccountPrice | undefined): boolean {
+	return price?.status === "REFUSED" && price.reason === "unusable_identity";
+}
+
+/** One account's price beside its name: a skeleton while it is read, nothing when it has none. */
+export function AccountPriceTag({ price }: { price: AccountPrice | undefined }) {
+	if (price === undefined) return null;
+	if (price.status === "PRICING") {
+		return <Skeleton aria-label="Pricing" className="inline-block h-3.5 w-16 align-middle" />;
+	}
+	if (price.status !== "PRICED" || price.monthly === null) return null;
+	return <span className="font-mono text-ui-xs text-muted-foreground">{formatMonthlyRate(price.monthly)}</span>;
 }
 
 /** The account's name with its id, project or subscription when there is one. */
@@ -64,8 +89,8 @@ export function CloudField({
 	onAccount,
 	connectFor,
 	canManage,
-	accountRequired,
 	error,
+	prices,
 }: CloudFieldProps) {
 	const onCloud = accounts.filter((a) => a.provider === provider);
 	const usable = onCloud.filter((a) => a.usable);
@@ -137,15 +162,21 @@ export function CloudField({
 						<SelectContent>
 							{usable.map((account) => (
 								<SelectItem key={account.identityId} value={account.identityId}>
-									{accountText(account)}
+									<span className="flex w-full items-center justify-between gap-3">
+										<span>{accountText(account)}</span>
+										<AccountPriceTag price={prices?.get(account.identityId)} />
+									</span>
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
 				</div>
 			) : usable.length === 1 && usable[0] ? (
-				<p className="text-ui-sm text-muted-foreground">
-					Using <span className="text-foreground">{accountText(usable[0])}</span>.
+				<p className="flex flex-wrap items-center gap-2 text-ui-sm text-muted-foreground">
+					<span>
+						Using <span className="text-foreground">{accountText(usable[0])}</span>.
+					</span>
+					<AccountPriceTag price={prices?.get(usable[0].identityId)} />
 				</p>
 			) : (
 				<div className="flex flex-wrap items-center gap-3">
@@ -153,7 +184,7 @@ export function CloudField({
 						{broken[0]
 							? `${accountText(broken[0])} could not be verified.`
 							: `No ${name} account connected.`}{" "}
-						{accountRequired ? "" : "You can create the project now and connect one in Architecture."}
+						You can create the project now and connect one in Architecture.
 					</p>
 					{connect ? (
 						<DisabledReason reason={connectReason}>
@@ -168,6 +199,10 @@ export function CloudField({
 			{error ? (
 				<p id="cloud_account_error" role="alert" className="text-ui-sm text-destructive">
 					{error}
+				</p>
+			) : refusedAccount(prices?.get(identityId)) ? (
+				<p role="alert" className="text-ui-sm text-foreground">
+					{UNUSABLE_ACCOUNT}
 				</p>
 			) : null}
 

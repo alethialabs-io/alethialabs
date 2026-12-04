@@ -378,3 +378,61 @@ export type PlaceProposalInput = z.infer<typeof placeProposalSchema>;
  * does not call a model.
  */
 export type PlaceProposal = (input: PlaceProposalInput) => Promise<ProposalChangeResult>;
+
+// ── The create flow (GIT-A2) ──────────────────────────────────────────────────────────────
+
+/**
+ * The most scans one proposal is read from. Not a product limit — the Hobby plan's daily scan limit
+ * is the only one — but a bound on what one request may name.
+ */
+export const MAX_PROPOSAL_SCANS = 100;
+
+/** The scan jobs one proposal is made from: at least one, each named once. */
+export const proposalScanJobIdsSchema = z
+	.array(z.uuid())
+	.min(1)
+	.max(MAX_PROPOSAL_SCANS)
+	.refine((ids) => new Set(ids).size === ids.length, { message: "a scan may be named once" });
+
+/**
+ * Attaches the proposal for a set of scans to a project the caller has just created. The scans may
+ * still be running: the proposal is attached in whatever state it is in, and a reader of the project
+ * finishes it once they are done (`ReadProjectProposal`). `identity_id` and `region` are where the
+ * person chose to place it; a ready proposal is placed there at once, a scanning one when it is ready.
+ */
+export const attachScanProposalSchema = z.object({
+	project_id: z.uuid(),
+	scan_job_ids: proposalScanJobIdsSchema,
+	identity_id: z.uuid().nullable(),
+	region: z.string().min(1),
+});
+
+/** See {@link attachScanProposalSchema}. */
+export type AttachScanProposalInput = z.infer<typeof attachScanProposalSchema>;
+
+/**
+ * The proposal now open on the project, or `not_found`: a scan the caller may not see, or a proposal
+ * already attached to a project.
+ */
+export type AttachScanProposalResult = { ok: true; proposal_id: string } | { ok: false; reason: "not_found" };
+
+/**
+ * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the
+ * create screen prices every account it offers, and only the one chosen is ever placed.
+ */
+export const priceProposalSchema = z.object({
+	proposal_id: z.uuid(),
+	identity_id: z.uuid(),
+	region: z.string().min(1),
+});
+
+/** See {@link priceProposalSchema}. */
+export type PriceProposalInput = z.infer<typeof priceProposalSchema>;
+
+/**
+ * A proposal's monthly total on a placement. `monthly` is null when no change could be priced;
+ * `basis` is `fallback` when any change was priced on the built-in table rather than live prices.
+ */
+export type ProposalPriceResult =
+	| { ok: true; placement: ProposalPlacement; monthly: number | null; basis: ProposalCost["basis"] | null }
+	| { ok: false; reason: Extract<ProposalRefusalReason, "not_found" | "not_ready" | "unusable_identity"> };

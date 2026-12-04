@@ -9,7 +9,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { type DesignProposal, designProposals, jobs, type NewDesignProposal } from "@/lib/db/schema";
+import { type DesignProposal, designProposals, jobs, type NewDesignProposal, projects } from "@/lib/db/schema";
 
 /** One scan job as a proposal reads it: whether it finished, and what the runner wrote. */
 export type ScanJobRow = Pick<typeof jobs.$inferSelect, "id" | "status" | "execution_metadata" | "config_snapshot">;
@@ -112,4 +112,30 @@ export async function updateProposal(tx: Tx, id: string, patch: ProposalPatch): 
 		.returning();
 	if (!row) throw new Error(`design proposal ${id} disappeared during an update`);
 	return row;
+}
+
+/**
+ * Attaches an unattached proposal to `projectId` and returns it, or null when it is attached already
+ * (to this project or another): a proposal is attached once, and never moved.
+ */
+export async function attachProposalToProject(tx: Tx, id: string, projectId: string): Promise<DesignProposal | null> {
+	const [row] = await tx
+		.update(designProposals)
+		.set({ project_id: projectId, updated_at: new Date() })
+		.where(and(eq(designProposals.id, id), isNull(designProposals.project_id)))
+		.returning();
+	return row ?? null;
+}
+
+/** Where a project says it runs: its cloud account (null when none is bound) and region; null for no such project. */
+export async function loadProjectPlacement(
+	tx: Tx,
+	projectId: string,
+): Promise<{ cloud_identity_id: string | null; region: string } | null> {
+	const [row] = await tx
+		.select({ cloud_identity_id: projects.cloud_identity_id, region: projects.region })
+		.from(projects)
+		.where(eq(projects.id, projectId))
+		.limit(1);
+	return row ?? null;
 }
