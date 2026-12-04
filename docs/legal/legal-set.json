@@ -648,7 +648,7 @@
 			"kind": "public-page",
 			"route": "/.well-known/security.txt",
 			"source": "packages/legal/static/.well-known/security.txt",
-			"status": "planned",
+			"status": "current",
 			"sealed": false,
 			"version": null,
 			"displayedDate": null,
