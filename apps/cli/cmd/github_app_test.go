@@ -7,10 +7,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 func TestRunGitHubAppStatus_Registered(t *testing.T) {
@@ -64,5 +68,29 @@ func TestRunGitHubAppStatus_Error(t *testing.T) {
 	fc := &fakeClient{err: errors.New("boom")}
 	if err := runGitHubAppStatus(fc, &bytes.Buffer{}, "table"); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// The command takes the fatal path when the control plane refuses the read, rather than printing
+// an empty card.
+func TestGitHubAppStatusCmd_FailsWhenTheControlPlaneRefuses(t *testing.T) {
+	credsPath := isolatedHome(t)
+	miscRestoreFlagState(t)
+	if err := saveCredentials(credsPath, types.ExchangeResponse{AccessToken: makeToken(t, time.Now().Add(time.Hour)), RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "forbidden"})
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("ALETHIA_WEB_ORIGIN", srv.URL)
+	t.Setenv("ALETHIA_NO_UPDATE_CHECK", "1")
+	run := miscTrapExit(t, func(args ...string) error {
+		execRootArgs(args)
+		return rootCmd.Execute()
+	})
+	if !run("github", "app", "status") {
+		t.Fatal("a refused read did not take the fatal path")
 	}
 }
