@@ -1298,6 +1298,13 @@ export const FIXTURES: Record<string, Fixture> = {
 			return { x: lists(s.verifiedDomainX), y: lists(s.verifiedDomainY) };
 		},
 	},
+	// EDN-E9: the second-factor and session policy names the org it answers for, as the SSO bootstrap
+	// does; a change the page makes targets THAT org.
+	"signInPolicy.policy": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: field(out, "organizationId") === s.orgX, y: field(out, "organizationId") === s.orgY }),
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
