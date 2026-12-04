@@ -31,8 +31,9 @@ export const runtime = "nodejs";
  * person's grants under that ceiling with no new authority. The grant is read on every request, so
  * disconnecting it answers the next request 401 although the JWT itself would still verify.
  *
- * The server (lib/ai/mcp/server.ts) lists the 20 declared external tools, including the writes:
- * `apply_design_patch`, `create_project`, `open_change_pull_request`, `scan_repo`, `plan`,
+ * The server (lib/ai/mcp/server.ts) lists the 23 declared external tools, including the writes:
+ * `apply_design_patch`, `create_project`, `open_change_pull_request`, `decide_proposal_change`,
+ * `place_proposal`, `scan_repo`, `plan`,
  * `request_apply`, `request_destroy` and `cancel_job`. An apply or a destroy is queued only after a person approved it in the console, and
  * only for the plan that was approved (lib/ai/mcp/handlers.ts).
  *

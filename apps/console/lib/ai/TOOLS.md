@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 20 tools an outside agent
-  is offered over the remote MCP server. All 20 have a handler and are served under their own
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 23 tools an outside agent
+  is offered over the remote MCP server. All 23 have a handler and are served under their own
   names; each read answers through the in-app tools it stands for.
 
 ## What the MCP route serves today
@@ -87,7 +87,7 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
-The table holds the 20 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+The table holds the 23 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
 out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
 its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
 a read needs `read`; a write needs `apply` and only records a change request a person approves; no
@@ -108,6 +108,9 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `apply_design_patch` | design | write | design | F/F/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
 | `open_change_pull_request` | design | write | design | F/F/T/T | — |
+| `read_proposal` | read | read | design | T/F/T/F | — |
+| `decide_proposal_change` | design | write | design | F/F/F/F | — |
+| `place_proposal` | design | write | design | F/F/F/F | — |
 | `scan_repo` | plan | write | scan | F/F/T/T | — |
 | `plan` | plan | write | operations | F/F/T/T | — |
 | `request_apply` | apply | write | operations | F/T/T/T | — |
@@ -118,8 +121,8 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `send_feedback` | — | meta | feedback | F/F/F/F | — |
 <!-- external-tools:end -->
 
-**Kind.** `read` tools change nothing. `write` tools are the eight that `?readonly` removes. `meta`
-is feedback: it needs no scope and stays under `?readonly`, which leaves 12 tools.
+**Kind.** `read` tools change nothing. `write` tools are the ten that `?readonly` removes. `meta`
+is feedback: it needs no scope and stays under `?readonly`, which leaves 13 tools.
 
 **Scope.** `read`, `design`, `plan`, `apply`, `destroy`. A scope is a ceiling on what the caller's own
 grants allow, never a grant. `apply` and `destroy` unlock only the request for an approval:

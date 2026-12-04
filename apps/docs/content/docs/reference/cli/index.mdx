@@ -5,7 +5,7 @@ description: Complete reference for all alethia CLI commands organized by group.
 
 alethia organizes its commands into groups (`connector`, `project`, `runner`, `jobs`, `cluster`,
 `org`, `members`, `teams`, `channels`, `alerts`, `roles`, `grants`, `sso`, `fleet`,
-`classification`, `ops`, `changes`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
+`classification`, `ops`, `changes`, `proposal`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
 `chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`), plus top-level
 auth (`login`/`logout`/`init`), identity
 (`whoami`/`config`/`open`), `billing`, `usage`, `activity`, and utility commands. All commands
@@ -135,6 +135,11 @@ alethia
 │   └── list
 ├── changes                           # git-managed projects: staged changes as a pull request (-p/--project)
 │   └── open-pr
+├── proposal                          # what a repository scan proposes (-p/--project)
+│   ├── show
+│   ├── accept [KEY...] [--all] [-e/--env]
+│   ├── reject [KEY...] [--all]
+│   └── place --account --region
 ├── probes                            # alias: probe — cluster-alive probes (-p/--project)
 │   └── list
 ├── protection                        # alias: protect — promotion gates per env (-p/--project)
@@ -302,6 +307,10 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia project preview` | Preview what a deploy would change | Changes, queues a job, `--dry-run` |
 | `alethia project retry-sync` | Run a git-managed project's last failed sync again | Changes, queues a job, `--dry-run` |
 | `alethia project update` | Change a project's switches: re-scan on push, where its design lives, or what plans on a pull request | Changes, `--dry-run` |
+| `alethia proposal accept` | Accept proposed changes and stage them | Changes, `--dry-run` |
+| `alethia proposal place` | Price the proposal on another cloud account and region | Changes, `--dry-run` |
+| `alethia proposal reject` | Reject proposed changes | Changes, `--dry-run` |
+| `alethia proposal show` | Show the proposal open on a project | Reads only |
 | `alethia runner deploy` | Have Alethia build a runner inside your AWS account | Changes, queues a job, `--dry-run` |
 | `alethia runner destroy` | Tear down a deployed runner's cloud resources | Removes, queues a job, `--dry-run` |
 | `alethia runner list` | List the runners that can take your jobs | Reads only |

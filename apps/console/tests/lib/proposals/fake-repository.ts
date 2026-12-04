@@ -7,7 +7,19 @@
 
 import { randomUUID } from "node:crypto";
 import type { DesignProposal, NewDesignProposal } from "@/lib/db/schema";
-import type { ProposalPatch, ScanJobRow } from "@/lib/proposals/repository";
+import type { ProposalChange } from "@/lib/proposals/contract";
+import type { ProposalPatch, ScanJobRow, StagedTarget } from "@/lib/proposals/repository";
+
+/** One staged row as the fake holds it: where it is staged, by whom, and the change. */
+export interface FakeStagedRow {
+	projectId: string;
+	environmentId: string;
+	userId: string;
+	componentType: string;
+	name: string | null;
+	op: ProposalChange["op"];
+	payload: Record<string, unknown>;
+}
 
 /** The rows the fake reads and writes, plus a record of the calls a test asserts on. */
 export interface FakeProposalDb {
@@ -17,6 +29,10 @@ export interface FakeProposalDb {
 	locks: string[];
 	/** Where each project says it runs, by project id (GIT-A2). */
 	projects?: Record<string, { cloud_identity_id: string | null; region: string }>;
+	/** The project's environments, the default one flagged; absent when a test stages nothing. */
+	environments?: { id: string; projectId: string; isDefault: boolean }[];
+	/** The staged changes (`project_changes`); absent when a test stages nothing. */
+	staged?: FakeStagedRow[];
 }
 
 /** Empties `db` in place, so a hoisted reference keeps pointing at the same object. */
@@ -26,6 +42,18 @@ export function resetProposalDb(db: FakeProposalDb): void {
 	db.loads = [];
 	db.locks = [];
 	db.projects = {};
+	db.environments = [];
+	db.staged = [];
+}
+
+/** True when a staged row is the one `target` names. */
+function isTarget(row: FakeStagedRow, target: StagedTarget): boolean {
+	return (
+		row.projectId === target.projectId &&
+		row.environmentId === target.environmentId &&
+		row.componentType === target.component.componentType &&
+		(target.component.name === null || row.name === target.component.name)
+	);
 }
 
 /** A stored row built from an insert, with the defaults the table gives. */
@@ -89,6 +117,25 @@ export function createFakeRepository(db: FakeProposalDb) {
 			return next;
 		},
 		loadProjectPlacement: async (_tx: unknown, projectId: string) => db.projects?.[projectId] ?? null,
+		stagingEnvironment: async (_tx: unknown, projectId: string, environmentId: string | null) =>
+			(db.environments ?? []).find(
+				(e) => e.projectId === projectId && (environmentId === null ? e.isDefault : e.id === environmentId),
+			)?.id ?? null,
+		unstageComponent: async (_tx: unknown, target: StagedTarget) => {
+			db.staged = (db.staged ?? []).filter((row) => !isTarget(row, target));
+		},
+		stageProposedChange: async (_tx: unknown, target: StagedTarget & { userId: string; change: ProposalChange }) => {
+			db.staged = (db.staged ?? []).filter((row) => !isTarget(row, target));
+			db.staged.push({
+				projectId: target.projectId,
+				environmentId: target.environmentId,
+				userId: target.userId,
+				componentType: target.change.component_type,
+				name: target.component.name,
+				op: target.change.op,
+				payload: target.change.payload,
+			});
+		},
 		updateProposal: async (_tx: unknown, id: string, patch: ProposalPatch) => {
 			const at = db.proposals.findIndex((p) => p.id === id);
 			const current = db.proposals[at];

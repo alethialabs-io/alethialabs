@@ -8,6 +8,7 @@ import { GROUP_MAPPING_TOOLS } from "@/lib/ai/mcp/identity/group-mapping";
 import { SCIM_TOOLS } from "@/lib/ai/mcp/identity/scim";
 import { SIGN_IN_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sign-in-policy";
 import { SSO_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sso-policy";
+import { PROPOSAL_TOOLS } from "@/lib/ai/mcp/proposal-tools";
 import { isDeniedToolName } from "@/lib/ai/tools/registry";
 import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 
@@ -419,12 +420,12 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 20 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 23 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 20 core tools, twelve survive `?readonly` (the eleven reads and `send_feedback`); eight are
+ * Of the 23 core tools, thirteen survive `?readonly` (the twelve reads and `send_feedback`); ten are
  * writes. The `access` group follows them, declared by its feature modules.
  */
 export const EXTERNAL_TOOLS = {
@@ -757,6 +758,9 @@ export const EXTERNAL_TOOLS = {
 		}),
 		replaces: [],
 	},
+
+	// Reading, deciding and placing what a repository scan proposes (#8730): ./proposal-tools.ts.
+	...PROPOSAL_TOOLS,
 
 	scan_repo: {
 		title: "Scan a repository",
