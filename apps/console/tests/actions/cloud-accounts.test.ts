@@ -70,6 +70,7 @@ import { authorize, authorizeQuiet } from "@/lib/authz/guard";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import * as conn from "@/lib/cloud-providers/connections";
+import { DeleteBlockedError } from "@/lib/deletion/blockers";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const actor: Actor = { userId: "user-1", orgId: "org-1", credential: "session" };
@@ -191,6 +192,31 @@ describe("verify / rename / disconnect", () => {
 		const r = await disconnectCloudAccount({ identityId: ID });
 		expect(conn.disconnectIdentity).toHaveBeenCalledWith(actor, ID, "azure");
 		expect(r).toEqual({ ok: true, data: { identityId: ID } });
+	});
+
+	it("disconnect while something still lives in the account is a conflict carrying delete_blocked (#6927)", async () => {
+		h.rows = [{ id: ID, provider: "aws" }];
+		vi.mocked(conn.disconnectIdentity).mockRejectedValue(
+			new DeleteBlockedError("cloud_account", [
+				{
+					kind: "runner",
+					ref: "eu-runner-1",
+					runnerId: "r1",
+					runnerName: "eu-runner-1",
+					resources: 9,
+					cloudIdentityId: ID,
+					resolve: ["destroy", "release"],
+				},
+			]),
+		);
+		expect(await disconnectCloudAccount({ identityId: ID })).toEqual({
+			ok: false,
+			error: {
+				kind: "conflict",
+				message: "eu-runner-1 blocks disconnecting this cloud account. Destroy or release it first.",
+				code: "delete_blocked",
+			},
+		});
 	});
 
 	it("a blank name is a validation refusal", async () => {

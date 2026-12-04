@@ -78,6 +78,11 @@ export function requiredScopes(action: Action, resource: Resource): readonly Age
 			return resource === "project" ? ["apply"] : AGENT_SCOPES;
 		case "destroy":
 			return resource === "project" ? ["destroy"] : AGENT_SCOPES;
+		// A release (#6927) ends Alethia's management of live infrastructure: the destroy class, so a
+		// credential needs the `destroy` scope to even ask. The ask itself is then held for a person's
+		// approval — scope is the ceiling, not the permission.
+		case "release":
+			return resource === "project" ? ["destroy"] : AGENT_SCOPES;
 		case "test":
 		case "manage_identities":
 		case "manage_members":
