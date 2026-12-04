@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SECURITY_PAGE } from "./pages/security-text";
 
@@ -12,7 +13,7 @@ import { SECURITY_PAGE } from "./pages/security-text";
  * it fails 30 days before the file expires, and then the fix is a new Expires date.
  */
 
-const FILE = new URL("../static/.well-known/security.txt", import.meta.url);
+const FILE = join(__dirname, "..", "static", ".well-known", "security.txt");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The file's fields, in order, as name/value pairs; comments and blank lines are skipped. */
