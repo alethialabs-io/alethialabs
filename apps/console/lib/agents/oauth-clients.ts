@@ -25,7 +25,8 @@
 // and says so.
 
 import "server-only";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
 import { agentOauthGrants, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken } from "@/lib/db/schema";
@@ -102,16 +103,26 @@ export function redirectHostsOf(uris: readonly string[]): string[] {
 	return [...hosts];
 }
 
+/**
+ * Renders the correlated subqueries below. They are built as queries, not as raw `sql` text, on
+ * purpose: in the select list of a single-table query drizzle renders a bare column reference
+ * UNQUALIFIED, so a raw `${oauthAccessToken.clientId} = ${oauthClient.clientId}` came out as
+ * `"client_id" = "client_id"` — the token table compared with itself, every token of every client
+ * counted for each row. A query builder's own WHERE always qualifies its columns.
+ */
+const qb = new QueryBuilder({ casing: "snake_case" });
+
 /** The newest token issued to the row's client: the later of its newest access and refresh token. */
-const lastTokenIssuedAt = sql`greatest(
-	(select max(${oauthAccessToken.createdAt}) from ${oauthAccessToken} where ${oauthAccessToken.clientId} = ${oauthClient.clientId}),
-	(select max(${oauthRefreshToken.createdAt}) from ${oauthRefreshToken} where ${oauthRefreshToken.clientId} = ${oauthClient.clientId})
+export const lastTokenIssuedAt = sql`greatest(
+	(${qb.select({ at: max(oauthAccessToken.createdAt) }).from(oauthAccessToken).where(eq(oauthAccessToken.clientId, oauthClient.clientId))}),
+	(${qb.select({ at: max(oauthRefreshToken.createdAt) }).from(oauthRefreshToken).where(eq(oauthRefreshToken.clientId, oauthClient.clientId))})
 )`.mapWith(oauthAccessToken.createdAt);
 
 /** How many live consent grants the row's client has. */
-const liveGrantCount = sql`(select count(*) from ${agentOauthGrants} where ${agentOauthGrants.client_id} = ${oauthClient.clientId} and ${agentOauthGrants.revoked_at} is null)`.mapWith(
-	Number,
-);
+export const liveGrantCount = sql`(${qb
+	.select({ n: count() })
+	.from(agentOauthGrants)
+	.where(and(eq(agentOauthGrants.client_id, oauthClient.clientId), isNull(agentOauthGrants.revoked_at)))})`.mapWith(Number);
 
 /** The list's sort key: registration time, ms-truncated (lib/queries/keyset.ts). */
 const sortKey = keysetSortKey(oauthClient.createdAt);

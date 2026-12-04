@@ -9,6 +9,7 @@
 // twice deletes nothing the second time — is tests/integration/oauth-client-reaper.test.ts.
 
 import { QueryBuilder } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	OAUTH_CLIENT_REAP_AGE_MS,
@@ -16,7 +17,7 @@ import {
 	reapableClientWhere,
 	startOAuthClientReaper,
 } from "@/lib/agents/oauth-client-reaper";
-import { redirectHostsOf, registrationOf } from "@/lib/agents/oauth-clients";
+import { lastTokenIssuedAt, liveGrantCount, redirectHostsOf, registrationOf } from "@/lib/agents/oauth-clients";
 import { oauthClient } from "@/lib/db/schema";
 
 const NOW = new Date("2026-12-04T12:00:00.000Z");
@@ -102,5 +103,24 @@ describe("the staff view's helpers", () => {
 				"not a url",
 			]),
 		).toEqual(["claude.ai", "127.0.0.1:33418"]);
+	});
+});
+
+describe("the staff list's per-client aggregates", () => {
+	// Rendered through the same drizzle configuration the service database uses, as the list's own
+	// single-table select. A raw `sql` correlation here once rendered `"client_id" = "client_id"`, so
+	// every client showed the newest token of ANY client (caught by the integration test, #8814).
+	const db = drizzle.mock({ casing: "snake_case" });
+	const rendered = db.select({ id: oauthClient.id, last: lastTokenIssuedAt, grants: liveGrantCount }).from(oauthClient).toSQL().sql;
+
+	it.each([['"oauth_access_token"'], ['"oauth_refresh_token"'], ['"agent_oauth_grants"']])(
+		"correlates the %s subquery on the row's own client id",
+		(table) => {
+			expect(rendered).toContain(`${table}."client_id" = "oauth_client"."client_id"`);
+		},
+	);
+
+	it("never compares an unqualified client id with itself", () => {
+		expect(rendered).not.toContain('"client_id" = "client_id"');
 	});
 });
