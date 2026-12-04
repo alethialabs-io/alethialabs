@@ -13,9 +13,9 @@
 // the target's own ids — the org, the project, the identity — so a service client never reads past
 // the target it was handed.
 
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { projectEnvironments, projectFabrics, projects, runners } from "@/lib/db/schema";
+import { jobs, projectEnvironments, projectFabrics, projects, runners } from "@/lib/db/schema";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { projectStateKey, runnerStateKey } from "@/lib/storage/tofu-state";
 import {
@@ -38,7 +38,7 @@ export type DeleteTarget =
 	| { kind: "cloud_account"; orgId: string; cloudIdentityId: string };
 
 /** The narrowest client this reads through — a transaction or the service client. */
-export type BlockerDb = Pick<Db, "select">;
+export type BlockerDb = Pick<Db, "select" | "selectDistinct">;
 
 /** Reads a state object's resources. A parameter so a test can answer without storage. */
 export type StateReader = (stateKey: string) => Promise<StateResources>;
@@ -139,10 +139,31 @@ async function deployedRunners(
 	return rows;
 }
 
-/** The state an environment's decision reads: its own object for a dedicated placement, none otherwise. */
-async function environmentState(row: EnvironmentRow, read: StateReader): Promise<StateResources> {
+/** The job types that WRITE an environment's state. A plan reads it and writes nothing. */
+const STATE_WRITING_JOB_TYPES = ["DEPLOY", "DESTROY"] as const;
+
+/**
+ * Which of `environmentIds` ever had a state-writing job (a DEPLOY or a DESTROY, whatever its
+ * outcome). An environment that never had one cannot hold anything in its cloud — a draft never
+ * applied, a FAILED first plan — so its state is not read at all: nothing was ever written there.
+ */
+async function everWroteState(db: BlockerDb, environmentIds: readonly string[]): Promise<ReadonlySet<string>> {
+	if (environmentIds.length === 0) return new Set();
+	const rows = await db
+		.selectDistinct({ environmentId: jobs.environment_id })
+		.from(jobs)
+		.where(and(inArray(jobs.environment_id, [...environmentIds]), inArray(jobs.job_type, [...STATE_WRITING_JOB_TYPES])));
+	return new Set(rows.flatMap((r) => (r.environmentId ? [r.environmentId] : [])));
+}
+
+/**
+ * The state an environment's decision reads: none when its status decides, the Fabric's marker for a
+ * shared placement, zero when no job ever wrote its state, and its own object otherwise.
+ */
+async function environmentState(row: EnvironmentRow, wrote: ReadonlySet<string>, read: StateReader): Promise<StateResources> {
 	if (!needsStateRead(row.status)) return { kind: "not_read" };
 	if (row.placementMode !== "dedicated") return { kind: "shared" };
+	if (!wrote.has(row.environmentId)) return { kind: "count", count: 0 };
 	return read(projectStateKey(row.projectId, row.environmentId));
 }
 
@@ -167,7 +188,11 @@ export async function listDeleteBlockers(
 		deployedRunners(db, target),
 	]);
 
-	const envStates = await mapLimited(envRows, STATE_READS_AT_ONCE, (row) => environmentState(row, read));
+	const wrote = await everWroteState(
+		db,
+		envRows.filter((r) => needsStateRead(r.status) && r.placementMode === "dedicated").map((r) => r.environmentId),
+	);
+	const envStates = await mapLimited(envRows, STATE_READS_AT_ONCE, (row) => environmentState(row, wrote, read));
 	const environmentBlockers: EnvironmentBlocker[] = [];
 	envRows.forEach((row, i) => {
 		const verdict = classifyEnvironment(row.status, envStates[i]);

@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StateResources } from "@/lib/deletion/blockers";
 import { assertNothingBlocks, type BlockerDb, type DeleteTarget, listDeleteBlockers } from "@/lib/deletion/list";
-import { projectEnvironments, runners } from "@/lib/db/schema";
+import { jobs, projectEnvironments, runners } from "@/lib/db/schema";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 
 /** An environment row as the list selects it. */
@@ -23,11 +23,17 @@ interface EnvRow {
 	fabricCloudIdentityId: string | null;
 }
 
-/** A fake client whose select awaits to the rows seeded for the table named in `.from()`. */
-function fakeDb(envRows: EnvRow[], runnerRows: { id: string; name: string; cloudIdentityId: string | null }[]) {
+/**
+ * A fake client whose select awaits to the rows seeded for the table named in `.from()`. `wrote` is
+ * the environments a state-writing job ever ran for — every environment, unless a test says otherwise.
+ */
+function fakeDb(
+	envRows: EnvRow[],
+	runnerRows: { id: string; name: string; cloudIdentityId: string | null }[],
+	wrote: readonly string[] = envRows.map((r) => r.environmentId),
+) {
 	const tables: unknown[] = [];
-	const db = {
-		select: () => {
+	const select = () => {
 			let table: unknown;
 			const chain: Record<string, unknown> = {};
 			Object.assign(chain, {
@@ -40,11 +46,19 @@ function fakeDb(envRows: EnvRow[], runnerRows: { id: string; name: string; cloud
 				leftJoin: () => chain,
 				where: () => chain,
 				then: (resolve: (rows: unknown[]) => void) =>
-					resolve(table === projectEnvironments ? envRows : table === runners ? runnerRows : []),
+					resolve(
+						table === projectEnvironments
+							? envRows
+							: table === runners
+								? runnerRows
+								: table === jobs
+									? wrote.map((environmentId) => ({ environmentId }))
+									: [],
+					),
 			});
 			return chain;
-		},
 	};
+	const db = { select, selectDistinct: select };
 	// The fake implements only what the list calls; the type it stands in for is far wider.
 	const typed: BlockerDb = db as unknown as BlockerDb;
 	return { db: typed, tables };
@@ -156,6 +170,38 @@ describe("listDeleteBlockers", () => {
 		const { read } = reader({ "runners/r1/tofu.tfstate": { kind: "unreadable" } });
 		const blockers = await listDeleteBlockers(db, { kind: "cloud_account", orgId: "org-1", cloudIdentityId: "ci-1" }, read);
 		expect(blockers).toMatchObject([{ kind: "runner", resources: null, resolve: ["destroy", "release"] }]);
+	});
+});
+
+describe("an environment no job ever wrote state for", () => {
+	it("is not read, and a draft or a failed first plan on it does not block (#6811's disconnect)", async () => {
+		const { db, tables } = fakeDb(
+			[env({ environmentName: "dev", status: "DRAFT" }), env({ environmentName: "qa", status: "FAILED" })],
+			[],
+			[],
+		);
+		const { read, keys } = reader();
+		expect(await listDeleteBlockers(db, { kind: "cloud_account", orgId: "org-1", cloudIdentityId: "ci-1" }, read)).toEqual([]);
+		expect(keys).toEqual([]);
+		expect(tables).toContain(jobs);
+	});
+
+	it("an ACTIVE one still blocks, by its own account, without a read", async () => {
+		const { db } = fakeDb([env({ environmentName: "prod", status: "ACTIVE" })], [], []);
+		const { read, keys } = reader();
+		expect(await listDeleteBlockers(db, PROJECT, read)).toMatchObject([{ ref: "shop/prod", resources: 0 }]);
+		expect(keys).toEqual([]);
+	});
+
+	it("one that did write state is read and decided by it", async () => {
+		const { db } = fakeDb(
+			[env({ environmentName: "dev", status: "DRAFT" }), env({ environmentName: "qa", status: "FAILED" })],
+			[],
+			["e-qa"],
+		);
+		const { read, keys } = reader({ "projects/p1/e-qa/tofu.tfstate": { kind: "count", count: 3 } });
+		expect((await listDeleteBlockers(db, PROJECT, read)).map((b) => b.ref)).toEqual(["shop/qa"]);
+		expect(keys).toEqual(["projects/p1/e-qa/tofu.tfstate"]);
 	});
 });
 
