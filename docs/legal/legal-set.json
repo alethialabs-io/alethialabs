@@ -9,9 +9,9 @@
 			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-03",
-			"displayedDate": "2026-12-03",
-			"contentHash": "416dadd321aee02b8f2f5dcc22f6f8a6953cd707e03a8b9b4402b2b90777f1ff",
+			"version": "2026-12-07",
+			"displayedDate": "2026-12-07",
+			"contentHash": "2b6e811c8f7fb6c22f97b52f58087723bcbc671dceb74e82a0a803847e2e8796",
 			"owner": "LEG-L2"
 		},
 		{
@@ -22,9 +22,9 @@
 			"source": "packages/legal/src/pages/privacy.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-04",
-			"displayedDate": "2026-12-04",
-			"contentHash": "aa5d824f1db30ba9a15f0cbcc171a1a73d70319966f4df86369bc482efddc77c",
+			"version": "2026-12-07",
+			"displayedDate": "2026-12-07",
+			"contentHash": "0b904c4ad739828d594f742943f07552ca2b72d934d8b61359a999bfe9747460",
 			"owner": "LEG-L1"
 		},
 		{
@@ -955,7 +955,7 @@
 			"document": "terms-acceptance",
 			"kind": "consent",
 			"status": "tied",
-			"quote": "> I have read and accept the Terms of Service (version 2026-12-03).",
+			"quote": "> I have read and accept the Terms of Service (version 2026-12-07).",
 			"evidence": [
 				{
 					"path": "packages/legal/src/documents.ts",
@@ -974,8 +974,8 @@
 				},
 				{
 					"path": "packages/legal/src/documents.ts",
-					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-03\",",
-					"shows": "The Terms of Service are sealed at version 2026-12-03, the version the example prints."
+					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-07\",",
+					"shows": "The Terms of Service are sealed at version 2026-12-07, the version the example prints."
 				}
 			],
 			"owner": "LEG-L5",
@@ -2759,6 +2759,69 @@
 			"requires": "The public pricing page lives in the private alethialabs-io/web repo. alethialabs-io/web PR #33 renders consumerPriceLabel under each self-serve plan and credit-pack price; it must be merged and deployed before these Terms take effect on 2026-12-31 (it ships with alethialabs-io/alethialabs #8411). Settled by reading alethialabs.io/pricing in production.",
 			"owner": "LEG-L2",
 			"verifiedOn": "2026-12-01"
+		},
+		{
+			"id": "terms.guest-pass-length",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "A guest pass gives Pro for 14 days.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/gifts/constants.ts",
+					"pattern": "export const GUEST_PASS_DAYS = 14;",
+					"shows": "A guest pass's plan lasts 14 days."
+				},
+				{
+					"path": "apps/console/lib/gifts/constants.ts",
+					"pattern": "export const GUEST_PASS_PLAN: GiftPlan = \"pro\";",
+					"shows": "The plan a guest pass gives is Pro."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-04"
+		},
+		{
+			"id": "terms.guest-pass-eligibility",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "A guest pass is only for someone whose organizations have never paid for a plan, and each person can redeem one guest pass, ever.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/gifts/redeem.ts",
+					"pattern": "export async function anyOrgHasEverPaid\\(tx: Tx, orgIds: readonly string\\[\\]\\): Promise<boolean> \\{",
+					"shows": "Redemption checks whether any organization of the person has ever paid."
+				},
+				{
+					"path": "apps/console/lib/gifts/redeem.ts",
+					"pattern": "once per person, EVER, by a durable record keyed on a keyed hash of the normalised email",
+					"shows": "One guest pass per person, ever, recorded against the person's email, not the account."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-04"
+		},
+		{
+			"id": "terms.grant-end-nothing-deleted",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "tied",
+			"quote": "Nothing is deleted when a grant ends: the owner keeps using what Hobby includes, and everything else, including other members’ access, becomes read-only until the plan is paid for again.",
+			"evidence": [
+				{
+					"path": "apps/console/lib/gifts/read-only.ts",
+					"pattern": "They keep READ access to everything — nothing is\\s*\\n?//\\s*removed — and lose every other verb\\.",
+					"shows": "After a gift ends, members other than the owner keep read access and lose every other verb; nothing is removed."
+				},
+				{
+					"path": "apps/console/lib/gifts/read-only.ts",
+					"pattern": "export async function isGiftLapsedOrg\\(orgId: string, now: Date = new Date\\(\\)\\): Promise<boolean> \\{",
+					"shows": "The lapsed-gift state the read-only gate reads."
+				}
+			],
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-04"
 		}
 	],
 	"findings": [
@@ -2818,53 +2881,6 @@
 			],
 			"owner": "REL-L4",
 			"foundOn": "2026-11-17"
-		},
-		{
-			"id": "privacy.static-cloud-keys",
-			"document": "privacy",
-			"quote": "Alethia does not store static cloud access keys.",
-			"says": "The policy says Alethia stores no static cloud access key and that cloud access uses short-lived federated credentials.",
-			"actually": "True for AWS, Google Cloud, Azure and Alibaba Cloud only. Hetzner, DigitalOcean and Civo have no federation: the customer's scoped API token is stored, encrypted at rest, unless a self-managed runner holds it. API keys entered for connectors (DNS, registries, secret stores, observability) are stored encrypted too, and the paragraph does not mention them. The page is sealed, so the fix is the re-seal's. Proposed text: \"On AWS, Google Cloud, Azure and Alibaba Cloud, Alethia stores no cloud access key; access uses short-lived, federated credentials. Clouds without federation (such as Hetzner) use a scoped API token you supply, which we store encrypted at rest, or not at all when you run your own runner. API keys you enter for a connector are stored encrypted at rest.\" The Security and Data Act pages already say this.",
-			"evidence": [
-				{
-					"path": "apps/console/app/server/actions/identities.ts",
-					"pattern": "TOKEN_CLOUD_PROVIDERS = \\[\"digitalocean\", \"hetzner\", \"civo\"\\] as const;",
-					"shows": "Three clouds are connected by a stored token."
-				},
-				{
-					"path": "apps/console/lib/cloud-providers/connections.ts",
-					"pattern": "token: encryptSecret\\(\\{ api_token: token \\}\\)",
-					"shows": "The token is stored, encrypted."
-				},
-				{
-					"path": "apps/console/app/server/actions/connectors.ts",
-					"pattern": "encryptSecret\\(secret\\)",
-					"shows": "Connector secrets are stored, encrypted."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-11-22"
-		},
-		{
-			"id": "privacy.ai-conversations-not-listed",
-			"document": "privacy",
-			"quote": "support conversations, and the metadata needed to manage your environments",
-			"says": "Section 1 lists the infrastructure and service data Alethia processes.",
-			"actually": "It does not list the AI assistant: the conversations (agent_threads and related tables) and the infrastructure context sent with a prompt, which go to the model provider when the assistant is on. The erasure plan already treats AI conversations as the subject's data. The page is sealed, so the fix is the re-seal's: add \"AI assistant conversations and the project context sent with them\" to the list.",
-			"evidence": [
-				{
-					"path": "apps/console/lib/db/schema/agent.ts",
-					"pattern": "export const agentThreads = pgTable\\(",
-					"shows": "Assistant conversations are stored."
-				},
-				{
-					"path": "apps/console/lib/privacy/erasure-plan.ts",
-					"pattern": "AI conversations are the subject's own content",
-					"shows": "The erasure plan names them."
-				}
-			],
-			"owner": "LEG-L2",
-			"foundOn": "2026-11-22"
 		},
 		{
 			"id": "module-processing.backup-store-unregistered",

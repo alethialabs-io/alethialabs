@@ -325,7 +325,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
 - **B6** ? not measured
-  - sealed register: ✅ met — `terms` is sealed at 2026-12-03; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
+  - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
 - **B7** ✅ met
   - off-box backup: ✅ met — newest complete copy `20261203T023908Z` finished 2026-12-03T02:39:12Z, 8 h before 2026-12-03T10:43:10Z (backup-status.yml run 47061902192 at 2026-12-03T07:55:27Z)
