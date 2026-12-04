@@ -25,7 +25,8 @@ import {
 	projectSchema,
 } from "@/lib/validations/project-form.schema";
 import { signedJob } from "@/lib/db/signed-job";
-import { isLiveEnvStatus, LIVE_ENVIRONMENT_REFUSAL } from "@/lib/db/live-env-statuses";
+import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
+import { listDeleteBlockers } from "@/lib/deletion/list";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordAllowed } from "@/lib/authz/activity";
@@ -3271,15 +3272,16 @@ export async function destroyProject(
 // Delete
 // ============================================================
 
-// Which environment statuses mean live (or in-flight) cloud infrastructure is `isLiveEnvStatus`
-// (lib/db/live-env-statuses.ts) — a project can't be deleted from under one, and neither can the
-// environment itself (`deleteEnvironment`); it must be destroyed first.
+// What blocks deleting a project or an environment is `listDeleteBlockers` (lib/deletion/list.ts,
+// #6927) — the same list the delete dialog, the CLI and MCP show before the person confirms. Each
+// delete below asks it again on confirm: the dialog's list is a courtesy, this is the rule.
 
 /**
  * Permanently deletes a project record. Child rows (environments, components, promotions, drift)
  * cascade; jobs keep their history with a null project reference. This does NOT tear down
- * provisioned cloud infrastructure — it refuses while any environment is live/in-flight, so the
- * caller must destroy those environments first.
+ * provisioned cloud infrastructure — it refuses while anything blocks it (an environment that is
+ * live, in flight, or FAILED with resources still in its state), so the caller must destroy or
+ * release those environments first.
  *
  * That refusal is RETURNED, not thrown (#4644): it used to be a `throw new Error("This project has
  * live or in-flight environments…")`, and a production build redacted it, so the Danger Zone closed
@@ -3293,18 +3295,9 @@ export async function deleteProject(
 	// below then refused.
 	const actor = await authorizeDeferred("destroy", { type: "project", id: projectId });
 	const outcome = await withActorScope(actor, async (tx): Promise<{ ok: true; name: string | undefined } | ProjectRefusal> => {
-		// Refuse while any environment is live/in-flight — deleting would orphan cloud resources.
-		const envs = await tx
-			.select({ status: projectEnvironments.status })
-			.from(projectEnvironments)
-			.where(eq(projectEnvironments.project_id, projectId));
-		if (envs.some((e) => isLiveEnvStatus(e.status))) {
-			return {
-				ok: false,
-				error:
-					"This project has live or in-flight environments. Destroy them before deleting the project.",
-			};
-		}
+		// Refuse while anything blocks it — deleting would orphan cloud resources (#6927).
+		const blockers = await listDeleteBlockers(tx, { kind: "project", projectId });
+		if (blockers.length > 0) return { ok: false, error: deleteBlockedMessage("project", blockers) };
 		// CASCADE handles all component tables. `returning` is the name as it was at the delete.
 		const [gone] = await tx
 			.delete(projects)
@@ -4045,12 +4038,13 @@ const deleteEnvironmentInput = z.object({
 /**
  * Deletes a non-default environment (the default is the project's anchor) and answers with its
  * name. Like `deleteProject`, this removes the row and runs no destroy job, so it refuses while the
- * environment is live or in flight (#6752): the environment is destroyed first, then deleted.
+ * environment blocks its own delete (#6752, #6927): live, in flight, or FAILED with resources still
+ * in its state. It is destroyed or released first, then deleted.
  *
  * On the mutation contract (#6800): every refusal is RETURNED. A project outside the addressed
  * organization and an environment that is not this project's are `not-found`; a refused `edit` is
- * `forbidden`; the default environment and a live or in-flight one are `conflict`, each with the
- * sentence the page shows as it is.
+ * `forbidden`; the default environment and a blocked one are `conflict`, each with the sentence the
+ * page shows as it is.
  */
 export async function deleteEnvironment(
 	raw: z.input<typeof deleteEnvironmentInput>,
@@ -4076,8 +4070,9 @@ export async function deleteEnvironment(
 				if (!env) throw new ActionRefusal("not-found", "Environment not found for this project.");
 				if (env.is_default)
 					throw new ActionRefusal("conflict", "The project's default environment cannot be deleted.");
-				if (isLiveEnvStatus(env.status))
-					throw new ActionRefusal("conflict", LIVE_ENVIRONMENT_REFUSAL);
+				const blockers = await listDeleteBlockers(tx, { kind: "environment", projectId, environmentId });
+				if (blockers.length > 0)
+					throw new ActionRefusal("conflict", deleteBlockedMessage("environment", blockers), undefined, DELETE_BLOCKED_CODE);
 				await tx
 					.delete(projectEnvironments)
 					.where(eq(projectEnvironments.id, environmentId));

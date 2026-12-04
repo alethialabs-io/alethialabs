@@ -15,6 +15,7 @@ import * as conn from "@/lib/cloud-providers/connections";
 import { CONNECTABLE_CLOUDS } from "@/lib/cloud-providers/generated/catalog";
 import { GCP_PROJECT_ID_REGEX } from "@/lib/cloud-providers/gcp-wif";
 import { getServiceDb } from "@/lib/db";
+import { DeleteBlockedError } from "@/lib/deletion/blockers";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
@@ -448,6 +449,12 @@ export async function disconnectCloudAccount(
 /** The body of {@link disconnectCloudAccount}, on already-validated input. */
 async function runDisconnectCloudAccount(input: z.output<typeof disconnectCloudAccountInput>): Promise<{ identityId: string }> {
 	const { actor, identity } = await authorizeIdentity(input.identityId);
-	await conn.disconnectIdentity(actor, identity.id, identity.provider);
+	try {
+		await conn.disconnectIdentity(actor, identity.id, identity.provider);
+	} catch (err) {
+		// The blocker backstop (#6927): shown as it is, so the dialog can say what still runs there.
+		if (err instanceof DeleteBlockedError) throw new ActionRefusal("conflict", err.message, undefined, err.code);
+		throw err;
+	}
 	return { identityId: identity.id };
 }
