@@ -39,6 +39,7 @@ import { readJobStatus } from "@/lib/rpc/procedures/jobs";
 import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval } from "./approval-store";
 import { readJobLogPage, type JobLogPage } from "./job-logs";
 import { DESIGN_TOOL_NAMES } from "./design";
+import { ACCESS_TOOL_NAMES } from "./identity";
 import { type FeedbackSubmission, sendAgentFeedback } from "./feedback";
 import { READ_TOOL_NAMES } from "./reads";
 import { type HandledTool, type HandlerContext, McpToolRefusal, served } from "./served";
@@ -189,14 +190,16 @@ const OPERATION_TOOL_NAMES = [
 export type OperationToolName = (typeof OPERATION_TOOL_NAMES)[number];
 
 /**
- * Every declared tool that has a handler, across the three handler modules: the reads
- * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts) and the ones here. Today that is
- * all twenty; `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
+ * Every declared tool that has a handler, across the handler modules: the reads
+ * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts), the ones here, and the `access`
+ * group (lib/ai/mcp/identity/index.ts). Today that is every declared tool;
+ * `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
  */
 export const HANDLED_TOOL_NAMES = [
 	...READ_TOOL_NAMES,
 	...DESIGN_TOOL_NAMES,
 	...OPERATION_TOOL_NAMES,
+	...ACCESS_TOOL_NAMES,
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link HANDLED_TOOL_NAMES}. */
