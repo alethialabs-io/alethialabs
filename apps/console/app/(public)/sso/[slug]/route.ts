@@ -22,8 +22,10 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { oauthAuthorizeContinuation } from "@/lib/auth/oauth-resume";
 import { safeNext } from "@/lib/auth/safe-next";
+import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
 import { organization, ssoProvider } from "@/lib/db/schema";
+import { redirectToPath } from "@/lib/http/redirect";
 
 /** better-auth's sign-in/sso response carries the IdP redirect target. */
 const signInResponse = z.object({ url: z.string().url() });
@@ -31,11 +33,12 @@ const signInResponse = z.object({ url: z.string().url() });
 /** The OAuth provider's refusal of a signed query it cannot verify (bad signature or expired). */
 const signatureRefusal = z.object({ error: z.literal("invalid_signature") });
 
-/** Fall back to the normal login page — never reveal whether the org/provider exists. */
-function toLogin(req: NextRequest, reason: string): NextResponse {
-	const url = new URL("/login", req.nextUrl.origin);
-	url.searchParams.set("sso_error", reason);
-	return NextResponse.redirect(url);
+/**
+ * Fall back to the normal login page — never reveal whether the org/provider exists. A relative
+ * redirect: behind the tunnel `req.nextUrl.origin` is the server's bind address (#8785).
+ */
+function toLogin(reason: string): NextResponse {
+	return redirectToPath(`/login?${new URLSearchParams({ sso_error: reason })}`);
 }
 
 export async function GET(
@@ -50,7 +53,7 @@ export async function GET(
 		.from(organization)
 		.where(eq(organization.slug, slug))
 		.limit(1);
-	if (!org) return toLogin(req, "unknown_org");
+	if (!org) return toLogin("unknown_org");
 
 	const wantedProvider = req.nextUrl.searchParams.get("provider");
 	const wantedDomain = req.nextUrl.searchParams.get("domain");
@@ -73,7 +76,7 @@ export async function GET(
 	const chosen = wantedDomain
 		? providers.find((p) => p.domain === wantedDomain)
 		: providers[0];
-	if (!chosen) return toLogin(req, "no_provider");
+	if (!chosen) return toLogin("no_provider");
 
 	// The provider's signed query, when the sign-in is resuming a connection. Verified by the server.
 	const oauthQuery = req.nextUrl.searchParams.get("oauth_query") || null;
@@ -88,7 +91,10 @@ export async function GET(
 		const forwardedHeaders = new Headers(req.headers);
 		forwardedHeaders.set("content-type", "application/json");
 		const res = await auth.handler(
-			new Request(`${req.nextUrl.origin}/api/auth/sign-in/sso`, {
+			// On the configured auth origin, not `req.nextUrl.origin` (the bind address behind the tunnel).
+			// better-auth builds the IdP's redirect URI from its own baseURL either way; this keeps the
+			// internal request from claiming an address nobody serves (#8785).
+			new Request(new URL("/api/auth/sign-in/sso", getAuthConfig().baseURL), {
 				method: "POST",
 				headers: forwardedHeaders,
 				body: JSON.stringify({
@@ -103,13 +109,13 @@ export async function GET(
 			// A refused signature (past its expiry, or altered) is not an SSO outage: the connection
 			// has to be started again from the client.
 			const refusedSignature = oauthQuery !== null && signatureRefusal.safeParse(body).success;
-			return toLogin(req, refusedSignature ? "connection_expired" : "sso_unavailable");
+			return toLogin(refusedSignature ? "connection_expired" : "sso_unavailable");
 		}
 		const parsed = signInResponse.safeParse(body);
-		if (!parsed.success) return toLogin(req, "sign_in_unavailable");
+		if (!parsed.success) return toLogin("sign_in_unavailable");
 		return NextResponse.redirect(parsed.data.url);
 	} catch {
 		// e.g. the provider's domain isn't verified yet — the plugin rejects sign-in.
-		return toLogin(req, "sso_unavailable");
+		return toLogin("sso_unavailable");
 	}
 }
