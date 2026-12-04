@@ -10,8 +10,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { deleteSsoProviderAs, updateSsoProviderAs } from "@/lib/sso/provider-writes";
 import { cliOkResponse, cliSsoProviderResponse } from "@/lib/validations/cli-contract";
 import { updateSsoProviderBody } from "@/lib/validations/cli-request-bodies";
-import { toSsoWire } from "../route";
-import { editOf, ssoRefusalResponse, storedToWire } from "../sso-write";
+import { editOf, providerRow, ssoRefusalResponse, ssoWireOf } from "../sso-write";
 
 /** Reads a single SSO identity provider by id, scoped to the active org. Gated on
  * `view` of `org`. 404 when the provider doesn't exist in the org. */
@@ -35,7 +34,7 @@ export async function GET(
 		if (!row) {
 			return NextResponse.json({ error: "SSO provider not found" }, { status: 404 });
 		}
-		return cliJson(cliSsoProviderResponse, { sso_provider: toSsoWire(row) });
+		return cliJson(cliSsoProviderResponse, { sso_provider: ssoWireOf(row) });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
@@ -67,9 +66,13 @@ export async function PATCH(
 	}
 
 	try {
-		const outcome = await updateSsoProviderAs(actor, id, editOf(parsed.data));
+		const edit = await editOf(actor, parsed.data);
+		if (!edit.ok) return ssoRefusalResponse(edit.refusal);
+		const outcome = await updateSsoProviderAs(actor, id, edit.value);
 		if (!outcome.ok) return ssoRefusalResponse(outcome.refusal);
-		return cliJson(cliSsoProviderResponse, { sso_provider: storedToWire(outcome.value) });
+		const row = await providerRow(actor.orgId, outcome.value.id);
+		if (!row) return NextResponse.json({ error: "SSO provider not found" }, { status: 404 });
+		return cliJson(cliSsoProviderResponse, { sso_provider: ssoWireOf(row) });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
