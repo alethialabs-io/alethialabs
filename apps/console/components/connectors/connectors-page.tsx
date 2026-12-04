@@ -39,6 +39,7 @@ import {
 	connectorState,
 	githubAppInstallHref,
 	listedConnectors,
+	offersGitHubAppInstall,
 	normalizeConnectorQuery,
 } from "@/components/connectors/connectors-query";
 import {
@@ -319,10 +320,12 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 		// (category `cloud`, auth_method `api_key`) fall into the api_key branch and open a blank sheet.
 		switch (connectRoute(integration)) {
 			case "git": {
-				// GitHub with an App on this instance: the org's connection is the App, so Connect is the
-				// App install (GIT-G3). The console's install route checks the person may manage connectors,
-				// keeps a single-use state and sends them to GitHub; the callback returns them here.
-				if (integration.github_app && integration.github_app.kind !== "not_configured") {
+				// GitHub with nothing installed (or a request waiting, from "Install on a different
+				// account"): Connect is the App install (GIT-G3). The console's install route checks the
+				// person may manage connectors, keeps a single-use state and sends them to GitHub; the
+				// callback returns them here. With the App installed, this is Reconnect: the person's own
+				// link is renewed below, as on every git provider.
+				if (offersGitHubAppInstall(integration) || integration.github_app?.kind === "pending_owner") {
 					window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`));
 					return;
 				}
