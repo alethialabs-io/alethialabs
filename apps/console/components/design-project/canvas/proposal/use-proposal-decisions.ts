@@ -38,7 +38,7 @@ const REFUSAL_SENTENCE: Record<ProposalRefusalReason, string> = {
 	not_ready: "The proposal is being read again, so nothing was decided. Try again in a moment.",
 	stale_revision: "This change was decided elsewhere while you were looking at it. The proposal now shows where it stands.",
 	unknown_change: "This change is no longer part of the proposal.",
-	invalid_payload: "These settings are not a valid configuration for this component, so nothing was decided.",
+	invalid_payload: "These settings are not valid for this component, so nothing was decided.",
 	base_moved: "The design this proposal was made against has changed since, so nothing was decided. Scan again, or set the proposal aside.",
 	unusable_identity: "That cloud account cannot be used for this project, so nothing was decided.",
 };
