@@ -35,6 +35,8 @@ export const OUT_OF_BAND = new Set<NodeKind>([
 	"chart_workload",
 	"addon",
 	"external",
+	// A design proposal's changes (GIT-A3): suggestions beside the design until one is accepted.
+	"proposal",
 ]);
 
 /** True for a node the design owns: one that is saved, diffed and undone. */

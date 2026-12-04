@@ -88,6 +88,7 @@ import {
 } from "./edges/connection-rules";
 import { DependencyEdge } from "./edges/dependency-edge";
 import { GatedEdge } from "./edges/gated-edge";
+import { ProposalNode } from "./proposal/proposal-node";
 
 // Every registry kind renders through the ONE data-driven card (ServiceNode → BaseNode), which
 // reads its facts + handles from NODE_REGISTRY — so a new kind is picked up here automatically and
@@ -99,6 +100,8 @@ const nodeTypes: NodeTypes = {
 		typedKeys(NODE_REGISTRY).map((kind) => [kind, ServiceNode]),
 	),
 	chart: ChartNode,
+	// A design proposal's undecided change (GIT-A3): a suggestion beside the design, its own card.
+	proposal: ProposalNode,
 	// The collapsed card for a high-cardinality kind (the Secrets vault). Synthetic — it has no
 	// store row; `buildRenderNodes` creates it from the members.
 	collection: CollectionNode,
