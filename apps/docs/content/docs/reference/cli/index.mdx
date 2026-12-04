@@ -171,6 +171,10 @@ alethia
 │   ├── create [provider_id] [--type oidc|saml] [--domain <d>] [--issuer <url>] [--client-id <id>] [--client-secret-stdin] [--idp-metadata-url <url>] [--idp-metadata-file <f>] [--entry-point <url>] [--cert-file <f>] [--idp-entity-id <id>]
 │   ├── update [id] [--domain <d>] [--new-domain <d>] [--issuer <url>] [--client-secret-stdin] [--cert-file <f>] …
 │   ├── delete [id] [--domain <d>] [-y/--yes]
+│   ├── policy                        # enforced single sign-on
+│   │   ├── get
+│   │   ├── on [-y/--yes]             # warns: can lock members out
+│   │   └── off
 │   └── groups                        # IdP group mappings
 │       ├── settings
 │       ├── set-source [source] [--claim <c>]
@@ -400,6 +404,9 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia sso groups set-source` | Set where group membership comes from | Changes, `--dry-run` |
 | `alethia sso groups settings` | Show the group source and claim | Reads only |
 | `alethia sso list` | List configured SSO providers | Reads only |
+| `alethia sso policy get` | Show whether single sign-on is enforced | Reads only |
+| `alethia sso policy off` | Stop requiring single sign-on | Changes, `--dry-run` |
+| `alethia sso policy on` | Require members to sign in through single sign-on | Changes, `--dry-run` |
 | `alethia sso update` | Change an SSO identity provider | Changes, `--dry-run` |
 | `alethia teams create` | Create a team in the active organization | Changes, `--dry-run` |
 | `alethia teams delete` | Delete a team from the active organization | Removes, `--dry-run` |

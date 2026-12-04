@@ -369,6 +369,37 @@ Destructive, so it asks you to type the provider's domain to confirm. `--yes` sk
 is required with `--no-input`; without it the command exits `9` and removes nothing. `--dry-run`
 names the provider that would be removed and removes nothing.
 
+## Enforced SSO policy
+
+`alethia sso policy` shows and switches enforced single sign-on: whether every member must sign in
+through the organization's identity provider. Each command below has its full reference and the
+matching MCP tools on [Enforced SSO policy](/reference/cli/identity/sso-policy).
+
+## `alethia sso policy get`
+
+Shows whether single sign-on is enforced, and the verified providers and domains.
+
+```bash
+alethia sso policy get
+```
+
+## `alethia sso policy on`
+
+Turns enforced single sign-on on. This can lock members out until they sign in through the identity
+provider, so the command warns and asks you to confirm; in a script, pass `--yes`.
+
+```bash
+alethia sso policy on --yes
+```
+
+## `alethia sso policy off`
+
+Turns enforced single sign-on off.
+
+```bash
+alethia sso policy off
+```
+
 ## IdP group mappings
 
 `alethia sso groups` maps the groups your identity provider sends to Alethia teams and member
