@@ -84,12 +84,12 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: two built modules, five planned. */
+/** The registry as the build names it today: three built modules (EDN-E7 built scim), four planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
   { id: "enforced-sso", built: false },
   { id: "group-mapping", built: false },
-  { id: "scim", built: false },
+  { id: "scim", built: true },
   { id: "audit-stream", built: false },
   { id: "session-policy", built: false },
   { id: "agent-policy", built: true },
@@ -371,14 +371,14 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the five identity modules (EDN-S4) as not built, each exported from its own directory", () => {
+  it("holds the five identity modules (EDN-S4), each exported from its own directory, as built only once built", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
     expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
       { id: "enforced-sso", built: false },
       { id: "group-mapping", built: false },
-      { id: "scim", built: false },
+      { id: "scim", built: true },
       { id: "audit-stream", built: false },
       { id: "session-policy", built: false },
     ]);
@@ -394,11 +394,17 @@ describe("the identity registry while no identity module is built", () => {
     expect(mod.identityGroups).toBeUndefined();
   });
 
-  it("composes no gate and no just-in-time predicate from the registry", () => {
+  it("composes no gate from the registry, and a just-in-time predicate (SCIM's, EDN-E7) that allows while SCIM is off", async () => {
     const core = stubCore();
     const ctx = stubFeatureContext(core);
     expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
-    expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
+    const previous = process.env.SCIM_CREDENTIAL_HASH_SECRET;
+    delete process.env.SCIM_CREDENTIAL_HASH_SECRET;
+    try {
+      await expect(jitPredicate(ENTERPRISE_FEATURES, ctx)?.("org-1")).resolves.toBe(true);
+    } finally {
+      if (previous !== undefined) process.env.SCIM_CREDENTIAL_HASH_SECRET = previous;
+    }
   });
 
   it("starts no worker, and its stop resolves", async () => {
