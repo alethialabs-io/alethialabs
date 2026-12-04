@@ -344,12 +344,21 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "disconnectCloudIdentity",
 		tag: "Cloud accounts",
 		summary: "Disconnect a cloud account",
-		description: "Returns the identity to its pending state; the projects that used it are left without a cloud account.",
+		description:
+			"Returns the identity to its pending state; the projects that used it are left without a cloud account. Refused while an environment or a runner Alethia deployed still holds resources in the account.",
 		permission: { action: "manage_identities", resource: "cloud_identity" },
 		pathParameters: PROVIDER,
 		body: identityOnlyBody(),
 		bodyUnvalidated: true,
-		responses: [uncontracted("The disconnect result. Not part of the checked wire contract."), badRequest],
+		responses: [
+			uncontracted("The disconnect result. Not part of the checked wire contract."),
+			badRequest,
+			{
+				status: 409,
+				description:
+					"`delete_blocked`: something Alethia manages still lives in this account. The body lists each blocker and how to resolve it. Nothing is written.",
+			},
+		],
 	},
 
 	// ── Repositories ──────────────────────────────────────────────────────────────────────────────
