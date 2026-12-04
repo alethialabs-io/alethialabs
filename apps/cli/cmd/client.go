@@ -98,6 +98,7 @@ type apiClient interface {
 	GetOrgSettings() (*api.OrgSettings, error)
 	ListAgents() ([]api.Agent, error)
 	GetAgent(id string) (*api.Agent, error)
+	GetGitHubAppStatus() (*api.GitHubAppStatus, error)
 
 	// The identity-governance families (EDN-P0, #8649). Each is declared in its family's own
 	// <family>_client.go, so the unit that builds a family adds its methods there, not here.
