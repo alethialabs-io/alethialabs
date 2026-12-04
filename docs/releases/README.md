@@ -14,17 +14,43 @@ written. User-facing material lives in the docs changelog section
 | What | Versioned by | Lives where |
 |---|---|---|
 | **Components**: the CLI (`apps/cli`) and the runner (`apps/runner`) | release-please, from conventional commits | `.release-please-manifest.json` and each component's `CHANGELOG.md` **on `main`**; tags `cli-vX.Y.Z` and `runner-vX.Y.Z` |
-| **Platform**: one console build plus the CLI and runner versions it is tested with | a person, at a release candidate | a platform release note, written from [`TEMPLATE.md`](./TEMPLATE.md) |
+| **Platform**: the console (enterprise and community), its migrations, the runner and the docs, published together | release-please package `deploy` (component `platform`), at a version a person chooses | `.release-please-manifest.json`, `deploy/CHANGELOG.md` and `deploy/releases.json` **on `main`**; tag `vX.Y.Z`; images `ghcr.io/alethialabs-io/<image>:X.Y.Z` |
 
-The console, the docs and the other web apps have no semver of their own. They deploy from `main`
-and are identified by the commit SHA they were built from. A platform release note pins that SHA
-(and the image digest) next to the CLI and runner versions, so a self-hoster can install one
-coherent set.
+Versions are SemVer pre-releases toward 1.0 (founder ruling 2026-12-03): `1.0.0-alpha.N` is shown as
+"Alethia 1.0 Early Access N", `1.0.0-beta.N` as "Beta N". The platform package uses release-please's
+`prerelease` versioning with type `alpha`, so an ordinary release moves `alpha.N` to `alpha.N+1`.
 
-Version policy for the public beta (spec `release-and-billing.md` §4.7, *Versioning*): stay on
-`0.x`; at the release candidate cut the CLI and the runner at one shared number with a `Release-As:`
-footer; reserve `1.0.0` for general availability; name the platform release `YYYY.MM-beta`
-(`2027.01-beta` for the first).
+## Cutting a platform release
+
+1. **Choose the version** with `"release-as"` on the `deploy` package in `release-please-config.json`,
+   in a PR into `dev`. The config is used rather than a `Release-As:` footer because it is reviewed as
+   a diff and does not depend on how the squash merge rewrites commit messages. The PR must change a
+   file under `deploy/`, or release-please has no commit for the package and opens no release PR.
+2. **Promote.** On `main`, release-please opens
+   `release-please--branches--main--components--platform`. It changes only the manifest,
+   `deploy/CHANGELOG.md` and `deploy/releases.json`, so `.claude/hooks/guard-merge.sh` admits it under
+   the release-PR rule (CLAUDE.md §4) once its checks are green and `dev` holds nothing under
+   `deploy/` that `main` lacks.
+3. **Merging it** creates the tag `vX.Y.Z` and a GitHub pre-release, and the tag runs
+   `.github/workflows/release-platform.yml`. That workflow tags `console`, `console-migrate`, `docs` and
+   `runner` with the version from the images `deploy-console.yml` already pushed for an equivalent
+   commit, builds and boots `console-community`, and checks each image anonymously
+   (`scripts/ci/release-platform.sh` says when re-tagging is honest).
+4. **Remove `release-as`** in a follow-up PR once the tag exists. Left in place, it makes release-please
+   propose the same version again.
+
+A platform release is **silent** unless a person makes it otherwise. Nothing in this repository
+writes a release post, sends a release email or adds a news entry. Posts are MDX in the private web
+repository, and its `release-email.yml` runs only when a person dispatches it. Release posts stay
+goal-gated (founder ruling 2026-12-04).
+
+`console-community` is the one image the release builds itself, and GHCR creates its package
+**private**. A person makes it public once, at
+`https://github.com/orgs/alethialabs-io/packages/container/console-community/settings`. The API cannot
+change a package's visibility. Until then, the release's `verify` job warns and does not fail.
+
+`console-migrate` is built from the enterprise `Dockerfile`, so it carries `ee/`. The community image's
+migrate stage (`Dockerfile.community --target migrate`) is booted by the release but not published.
 
 ## Why `dev` and `main` disagree on the manifest, and why that is correct
 
@@ -126,7 +152,7 @@ released.
 ## Writing a platform release note
 
 1. Copy [`TEMPLATE.md`](./TEMPLATE.md) to `apps/docs/content/docs/changelog/<release>.mdx`, for
-   example `2027.01-beta.mdx`, and add the file to that folder's `meta.json`, newest first after
+   example `1.0.0-beta.1.mdx`, and add the file to that folder's `meta.json`, newest first after
    `index`.
 2. Fill every field from `main` at the commit being released: the console image digest, the CLI and
    runner versions from `main`'s manifest, and the commit SHA.

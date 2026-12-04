@@ -1,0 +1,262 @@
+name: Release platform
+
+# Publishes one PLATFORM release: console, console-community, console-migrate, runner and docs, all at
+# ghcr.io/alethialabs-io/<image>:<version>, from the commit release-please tagged v<version>.
+#
+# WHERE THE VERSION COMES FROM. release-please's `deploy` package (component `platform`, tag `vX.Y.Z`
+# with no component prefix) in release-please-config.json. Merging its release PR on `main`
+# (release-please--branches--main--components--platform) writes the version into
+# .release-please-manifest.json, deploy/CHANGELOG.md and deploy/releases.json and creates the tag with
+# the GitHub App token, which — unlike GITHUB_TOKEN — triggers this workflow. docs/releases/README.md.
+#
+# WHAT IT DOES, per image:
+#   console, console-migrate, docs, runner   PROMOTED, not rebuilt: the `:<commit>` deploy-console.yml
+#                                            already pushed (and production pulled) for a commit with
+#                                            identical inputs gets the `:<version>` tag too
+#                                            (scripts/ci/release-platform.sh says when that is honest)
+#   console-community                        BUILT here from apps/console/Dockerfile.community, the
+#                                            community-only image (no ee/), booted against a throwaway
+#                                            Postgres, then pushed. Nothing else publishes it.
+#
+# SILENT BY CONSTRUCTION. This workflow writes no release post, sends no email and adds no news entry,
+# and no other workflow listens for it: release posts are MDX in the private web repo, written by a
+# person, and the release email is that repo's release-email.yml, which runs only on a manual
+# workflow_dispatch. The only public trace of a platform release is the git tag, the GitHub release
+# release-please creates (marked pre-release while the version is one: `prerelease: true` in the
+# config), and the image tags. So a technical release needs no flag to keep it quiet.
+#
+# It never deploys. Production is deploy-console.yml's, on every push to main.
+
+on:
+  push:
+    tags: ['v*']
+  # A re-run for an existing tag (an image that was not yet pushed, a registry hiccup). Every step is
+  # idempotent: a `:<version>` that already names the same digest is left alone, and one that names a
+  # different digest is refused, never moved.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'An existing platform release, without the v (e.g. 1.0.0-alpha.4)'
+        required: true
+        type: string
+
+# One run per release, never cancelled half-way: a cancelled promotion can leave some images tagged
+# and others not, which a re-run then finishes.
+concurrency:
+  group: release-platform-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/alethialabs-io
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tag, main and the first-parent walk the promote step reads
+      - name: Resolve the version and its commit
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then version="$INPUT_VERSION"; else version="${REF_NAME#v}"; fi
+          # SemVer, optionally with a pre-release. A `v*` tag that is not one (a stray `vnext`) is not
+          # a platform release; refuse rather than publish images under it.
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' is not a platform version (X.Y.Z or X.Y.Z-pre)."
+            exit 1
+          fi
+          sha="$(git rev-parse --verify "refs/tags/v${version}^{commit}")" || {
+            echo "::error::tag v${version} does not exist."
+            exit 1
+          }
+          # Only a commit on main is releasable: every promoted image was built from main.
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::v${version} (${sha}) is not on main."
+            exit 1
+          fi
+          { echo "version=$version"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+          echo "Platform release ${version} at ${sha}" >> "$GITHUB_STEP_SUMMARY"
+      - name: The release script's self-test
+        run: bash scripts/ci/release-platform.sh --self-test
+      - name: deploy/releases.json at the tag names this version
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          SHA: ${{ steps.v.outputs.sha }}
+        run: bash scripts/ci/release-platform.sh check-manifest
+
+  promote:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag console, console-migrate, docs and runner with the version
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: bash scripts/ci/release-platform.sh promote
+
+  community:
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    # The same throwaway database ci.yml's build-console job boots the console image against.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuse to move an existing console-community tag
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "${IMAGE_PREFIX}/console-community:${VERSION}" >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_ENV"
+            echo "::notice::console-community:${VERSION} already exists. A released version names one artefact, so it is not rebuilt; the verify job checks it."
+          else
+            echo "already=false" >> "$GITHUB_ENV"
+          fi
+      # VERSION=<commit>, as deploy-console.yml builds every other image: ALETHIA_SOURCE_COMMIT in the
+      # image then names the commit it was built from, which the console reports and the retag guard
+      # reads. The source label links the GHCR package to this repository.
+      - name: Build the community console and its migrate stage
+        if: env.already == 'false'
+        run: |
+          set -euo pipefail
+          for target in runner migrate; do
+            docker build -f apps/console/Dockerfile.community --target "$target" \
+              --build-arg VERSION="$SHA" \
+              --label org.opencontainers.image.source=https://github.com/alethialabs-io/alethialabs \
+              --label org.opencontainers.image.version="$VERSION" \
+              --label org.opencontainers.image.revision="$SHA" \
+              -t "community-${target}:release" .
+          done
+      # The image must SERVE before it is published: the same boot ci.yml runs on the enterprise image
+      # (#8214) — migrate a fresh database, start the image's own CMD, require /api/health and /login.
+      - name: Boot the community image and require it to serve
+        if: env.already == 'false'
+        env:
+          CONSOLE_SMOKE_MODES: unset
+        run: bash scripts/ci/console-image-smoke.sh community-runner:release community-migrate:release
+      - name: Push console-community
+        id: push
+        if: env.already == 'false'
+        run: |
+          set -euo pipefail
+          for tag in "$VERSION" "$SHA"; do
+            docker tag community-runner:release "${IMAGE_PREFIX}/console-community:${tag}"
+            docker push "${IMAGE_PREFIX}/console-community:${tag}"
+          done
+          digest="$(docker buildx imagetools inspect "${IMAGE_PREFIX}/console-community:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Attest the console-community image's build provenance
+        if: env.already == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_PREFIX }}/console-community
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  verify:
+    needs: [resolve, promote, community]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Two questions per image: does `:<version>` exist (with this run's token), and can ANYONE pull
+      # it (an anonymous registry token, the way `docker pull` on a stranger's machine asks)? A missing
+      # image fails the run. An image that exists but is not anonymously pullable fails it too, except
+      # console-community before its package is made public — GHCR's API cannot change a package's
+      # visibility, so that one step is a person's, and the run names it instead of failing on it.
+      - name: Every image exists at the version, and who can pull it
+        run: |
+          set -euo pipefail
+          rc=0
+          {
+            echo "### Platform release \`${VERSION}\`"
+            echo
+            echo "| image | digest | anonymous pull |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+          for img in console console-community console-migrate runner docs; do
+            ref="${IMAGE_PREFIX}/${img}:${VERSION}"
+            digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)"
+            if [ -z "$digest" ]; then
+              echo "::error::$ref does not exist."
+              echo "| \`$img\` | missing | — |" >> "$GITHUB_STEP_SUMMARY"
+              rc=1
+              continue
+            fi
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:alethialabs-io/${img}:pull" | jq -r '.token // empty' || true)"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H "Accept: ${accept}" \
+              "https://ghcr.io/v2/alethialabs-io/${img}/manifests/${VERSION}" || echo 000)"
+            if [ "$code" = 200 ]; then
+              anon=yes
+            elif [ "$img" = console-community ]; then
+              anon="no (HTTP $code)"
+              echo "::warning::console-community:${VERSION} exists but is not public. A person makes it public once: https://github.com/orgs/alethialabs-io/packages/container/console-community/settings → Danger Zone → Change visibility → Public."
+            else
+              anon="no (HTTP $code)"
+              echo "::error::$ref exists but cannot be pulled anonymously (HTTP $code). Every other platform image is public; check its package visibility."
+              rc=1
+            fi
+            echo "| \`$img\` | \`$digest\` | $anon |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$rc"

@@ -37,6 +37,11 @@
 #   bash scripts/ci/deploy-console-image-groups.sh --decide
 #   bash scripts/ci/deploy-console-image-groups.sh --retag
 #   bash scripts/ci/deploy-console-image-groups.sh --self-test   # hermetic: a stub `docker`, a temp repo
+#   bash scripts/ci/deploy-console-image-groups.sh --paths <image>  # the pathspecs <image> is built from
+#
+# `--paths` is read by scripts/ci/release-platform.sh, which tags a platform release from the images
+# this workflow pushed. It asks the same question as --retag ("did anything this image is built from
+# change since that commit?"), so it must read the same lists, not a copy of them.
 
 set -euo pipefail
 
@@ -287,9 +292,19 @@ STUB
   echo "deploy-console-image-groups self-test: all checks passed"
 }
 
+# --paths <image>: print the pathspecs of the group <image> belongs to. Unknown image → exit 2.
+paths_of() {
+  local img="$1" i
+  for i in $APPS_IMAGES; do [ "$i" = "$img" ] && { echo "$APPS_PATHS"; return 0; }; done
+  for i in $RUNNER_IMAGES; do [ "$i" = "$img" ] && { echo "$RUNNER_PATHS"; return 0; }; done
+  echo "deploy-console-image-groups: $img is in no image group" >&2
+  return 2
+}
+
 case "${1:-}" in
   --decide) decide ;;
   --retag) retag ;;
+  --paths) paths_of "${2:?usage: $0 --paths <image>}" ;;
   --self-test) self_test ;;
-  *) echo "usage: $0 --decide|--retag|--self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 --decide|--retag|--paths <image>|--self-test" >&2; exit 2 ;;
 esac
