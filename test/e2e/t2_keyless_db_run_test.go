@@ -38,10 +38,17 @@ const (
 
 // keylessDBParams is what the T2 driver hands this layer.
 type keylessDBParams struct {
-	cfg     keylessDBConfig
-	dbName  string // the database name after applyToSnapshot's overlay
-	metaRaw []byte // the base DEPLOY's execution_metadata
+	cfg    keylessDBConfig
+	dbName string // the database name after applyToSnapshot's overlay — the binding's TARGET name
+	// connectDB is the database the client connects to: the environment's database-name output
+	// (deployedDBName), which can differ from dbName. Empty ⇒ dbName.
+	connectDB string
+	metaRaw   []byte // the base DEPLOY's execution_metadata
 }
+
+// connectName is the database the probe client opens: the one the environment created and the
+// bootstrap Job granted on, falling back to the binding's target name when no output carries it.
+func (p keylessDBParams) connectName() string { return keylessConnectDB(p.dbName, p.connectDB) }
 
 // runT2KeylessDB proves keyless database auth end to end, in the order that fails EARLIEST and most
 // informatively:
@@ -72,6 +79,7 @@ func runT2KeylessDB(t *testing.T, ctx context.Context, kc string, p keylessDBPar
 		Provider:     p.cfg.provider,
 		Engine:       p.cfg.engine,
 		Database:     p.dbName,
+		ConnectedDB:  p.connectName(),
 		Service:      p.cfg.serviceName,
 		DwellSeconds: int(p.cfg.dwell / time.Second),
 		Verdict:      "FAIL",
@@ -311,7 +319,7 @@ func keylessCanary(t *testing.T) string {
 func keylessQuery(t *testing.T, ctx context.Context, kc string, p keylessDBParams, pod, canary string, timeout time.Duration) string {
 	t.Helper()
 	sql := keylessProbeSQL(p.cfg.engine, keylessCanaryTable, canary)
-	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.dbName, keylessEnginePort(p.cfg.engine), sql)
+	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.connectName(), keylessEnginePort(p.cfg.engine), sql)
 	out, err := keylessDebugExec(ctx, kc, p, pod, "probe", argv, timeout)
 	// kubectl debug --attach exits 0 even when the client inside failed, so a refused connection
 	// arrives as a "successful" exec whose output is the client's error. Read the output for that
@@ -385,7 +393,7 @@ func assertKeylessSurvivesRotation(t *testing.T, ctx context.Context, kc string,
 	t.Helper()
 	t.Logf("keyless: holding a session open for %s — past the cloud token's lifetime — then querying it again", p.cfg.dwell)
 	held := keylessHoldSQL(p.cfg.engine, p.cfg.dwell, keylessCanaryTable)
-	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.dbName, keylessEnginePort(p.cfg.engine), held)
+	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.connectName(), keylessEnginePort(p.cfg.engine), held)
 	out, err := keylessDebugExec(ctx, kc, p, pod, "dwell", argv, p.cfg.dwell+keylessDwellSlack)
 	if err != nil {
 		t.Fatalf("keyless: a session held open for %s did NOT survive — the connection died with the credential it never had:\n%v\n%s", p.cfg.dwell, err, out)
@@ -442,7 +450,7 @@ func assertUnscopedIdentityDenied(t *testing.T, ctx context.Context, kc string, 
 		t.Logf("keyless: the unscoped probe pod is not Running (%v) — attempting the connect anyway; a pod that cannot even start is not evidence either way", err)
 	}
 	sql := fmt.Sprintf("SELECT v FROM %s WHERE k = 'canary';", keylessCanaryTable)
-	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.dbName, keylessEnginePort(p.cfg.engine), sql)
+	argv := keylessClientArgv(p.cfg.engine, manifests.KeylessDBUser, p.connectName(), keylessEnginePort(p.cfg.engine), sql)
 	full := append([]string{"exec", pod, "-n", p.cfg.namespace, "-c", "client", "--"}, argv...)
 	out, err := nsKubectl(ctx, kc, full...)
 	if err == nil {
