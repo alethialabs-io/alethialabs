@@ -76,9 +76,11 @@ export const session = pgTable("session", {
 	activeTeamId: uuid(),
 	createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-	// ── The sign-in policy's record of the session (EDN-S3, spec §3.2). Written by the enterprise
-	// hooks (E5, E9); NULL in community and on every session from before the migration, which every
-	// gate treats as non-compliant.
+	// ── The sign-in policy's record of the session (EDN-S3, spec §3.2). Core records how the session
+	// signed in (`signInMethod`, `signInProvider`, `ssoProviderId`) in EVERY edition, from the session
+	// create hook (lib/auth/index.ts); the second-factor, IdP-assertion and activity columns are the
+	// enterprise hooks' to write (E5, E9). A column NULL here (a session from before the migration, or
+	// one no hook has written) has no facts, which every gate treats as non-compliant.
 	/** How the session signed in. */
 	signInMethod: text().$type<SessionSignInMethod>(),
 	/** The social provider id when `signInMethod = 'social'`, else NULL. */

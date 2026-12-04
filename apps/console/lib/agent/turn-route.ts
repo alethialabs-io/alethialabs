@@ -14,7 +14,8 @@ import "server-only";
 // The order of refusals (§9.3), every one before the budget hold:
 //   401 no session · 503 AI not configured · 400 malformed body · 413 over-long turn ·
 //   409 client-outdated (no `orgId` or no `turn`) · 400 malformed turn or approval output ·
-//   403 org-forbidden (§6.1) · the route's own check (`gate`) · 404 project-not-found (§6.2) · then
+//   403 org-forbidden (§6.1) · 403 `sign_in_policy` (the org's sign-in policy asks the request's
+//   session to step up, lib/auth/step-up.ts) · the route's own check (`gate`) · 404 project-not-found (§6.2) · then
 //   `reserveTurn`'s own refusals and the 402 budget refusal, all inside its one transaction (§5.1).
 //
 // MONEY. The hold is reserved only by `reserveTurn` and settled or released only by `finalizeTurn`,
@@ -59,6 +60,7 @@ import { cachedSystemMessage, thinkingOptions } from "@/lib/ai/provider-options"
 import { getOwner } from "@/lib/auth/owner";
 import { getPdp } from "@/lib/authz";
 import { runWithActor } from "@/lib/authz/actor-context";
+import { apiSignInPolicyRefusal, requestSignInPolicyDecision } from "@/lib/auth/step-up";
 import { resolveTurnActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import type { AgentStep } from "@/lib/billing/agent-metering";
@@ -296,8 +298,10 @@ async function projectVisible(actor: Actor, projectId: string): Promise<boolean>
 }
 
 /**
- * The org gate, the route's own check and the project gate (§6.1, §6.2): the actor and the thread's
- * project, or the refusal to answer.
+ * The org gate, the sign-in policy, the route's own check and the project gate (§6.1, §6.2): the
+ * actor and the thread's project, or the refusal to answer. The sign-in policy is asked about the
+ * request's own session for the org the turn would run and bill in (the pinned org on a re-run), so a
+ * step-up is a 403 before any claim or hold.
  */
 async function resolveActor<R>(
 	userId: string,
@@ -310,6 +314,8 @@ async function resolveActor<R>(
 	if (!actor || actor.userId !== userId) {
 		return { ok: false, response: earlyRefusal("org-forbidden", turnId) };
 	}
+	const policy = await requestSignInPolicyDecision(userId, actor.orgId);
+	if (policy.kind !== "ok") return { ok: false, response: apiSignInPolicyRefusal(policy, actor.orgId) };
 	let projectId = spec.projectId;
 	if (spec.gate) {
 		const { gate } = spec;
