@@ -28,11 +28,12 @@ const spies = vi.hoisted(() => ({
 	inferStack: vi.fn(),
 	recordAiUsage: vi.fn(async () => undefined),
 	identities: vi.fn(async (): Promise<{ id: string; provider: string; name: string; displayId: string }[]> => []),
+	authorizeRead: vi.fn(async (_action: string, _resource: { type: string; id?: string }) => who),
 }));
 
 vi.mock("@/lib/authz/guard", () => ({
 	authorize: async () => who,
-	authorizeRead: async () => who,
+	authorizeRead: spies.authorizeRead,
 	currentActor: async () => who,
 }));
 vi.mock("@/lib/jobs/visibility", () => ({ jobVisibleTo: async () => sql.raw("job_visible_to_reader") }));
@@ -156,6 +157,8 @@ beforeEach(() => {
 	}));
 	recordAiUsage.mockClear();
 	getVerifiedCloudIdentities.mockResolvedValue([]);
+	spies.authorizeRead.mockReset();
+	spies.authorizeRead.mockImplementation(async () => who);
 });
 
 describe("one inference per scan, for every process", () => {
@@ -277,15 +280,16 @@ describe("placing and deciding", () => {
 		expect(await server.decideProposalChange({ ...at, key: "database:other", decision: "accepted" })).toEqual({
 			ok: false,
 			reason: "unknown_change",
+			key: "database:other",
 		});
 		const proposed = changeset.changes.find((c) => c.key === "database:main");
 		if (!proposed) throw new Error("no database change");
 		expect(
 			await server.decideProposalChange({ ...at, key: "database:main", decision: "edited", payload: { ...proposed.payload, name: "renamed" } }),
-		).toEqual({ ok: false, reason: "invalid_payload" });
+		).toEqual({ ok: false, reason: "invalid_payload", key: "database:main" });
 		expect(
 			await server.decideProposalChange({ ...at, key: "database:main", decision: "edited", payload: { ...proposed.payload, min_capacity: "lots" } }),
-		).toEqual({ ok: false, reason: "invalid_payload" });
+		).toEqual({ ok: false, reason: "invalid_payload", key: "database:main" });
 	});
 
 	it("re-places on another account without a model call, carrying decisions over", async () => {
@@ -328,5 +332,123 @@ describe("placing and deciding", () => {
 		if (!author) throw new Error("no proposal");
 		db.value.proposals[0] = { ...author, created_by: "00000000-0000-4000-8000-0000000000a2" };
 		expect(await server.readProposal(changeset.proposal_id)).toBeNull();
+	});
+});
+
+// GIT-A3 (#6874): the board's decision path. "Accept all" and the Discard that takes it back are ONE
+// write at ONE revision, all or nothing; a proposal can be set aside; and once a proposal is attached
+// to a project, deciding needs the project's edit permission, not only its view.
+describe("deciding in a batch, setting aside, and who may write", () => {
+	const OTHER_USER = "00000000-0000-4000-8000-0000000000a2";
+	const PROJECT = "00000000-0000-4000-8000-00000000e001";
+
+	/** A ready proposal on an AWS account, and the server that made it. */
+	async function ready() {
+		getVerifiedCloudIdentities.mockResolvedValue([account("aws")]);
+		db.value.jobs = [job(JOB_API, API), job(JOB_WEB, WEB)];
+		const server = await freshServer();
+		const view = await server.proposeFromScans([JOB_API, JOB_WEB]);
+		if (view?.state !== "ready") throw new Error("expected ready");
+		return { server, changeset: view.changeset };
+	}
+
+	/** Attaches the stored proposal to {@link PROJECT}, made by someone else, as the create flow does. */
+	function attach() {
+		const row = db.value.proposals[0];
+		if (!row) throw new Error("no proposal");
+		db.value.proposals[0] = { ...row, project_id: PROJECT, created_by: OTHER_USER };
+	}
+
+	it("keys every change uniquely, so a decision lands on one change: two repositories are two keys", async () => {
+		const { changeset } = await ready();
+		const keys = changeset.changes.map((c) => c.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		expect(keys).toEqual(expect.arrayContaining([`source_repo:${API}`, `source_repo:${WEB}`]));
+	});
+
+	it("accepts every change at one revision, and takes them all back the same way", async () => {
+		const { server, changeset } = await ready();
+		const keys = changeset.changes.map((c) => c.key);
+		expect(keys.length).toBeGreaterThan(1);
+		const all = await server.decideProposalChanges({
+			proposal_id: changeset.proposal_id,
+			revision: changeset.revision,
+			decisions: keys.map((key) => ({ key, decision: "accepted" as const })),
+		});
+		if (!all.ok) throw new Error(all.reason);
+		expect(all.changeset.revision).toBe(changeset.revision + 1);
+		expect(all.changeset.changes.every((c) => c.decision === "accepted")).toBe(true);
+		const back = await server.decideProposalChanges({
+			proposal_id: changeset.proposal_id,
+			revision: all.changeset.revision,
+			decisions: keys.map((key) => ({ key, decision: "pending" as const })),
+		});
+		if (!back.ok) throw new Error(back.reason);
+		expect(back.changeset.revision).toBe(changeset.revision + 2);
+		expect(back.changeset.changes.every((c) => c.decision === "pending")).toBe(true);
+	});
+
+	it("records none of a batch when one decision is refused, and names that change", async () => {
+		const { server, changeset } = await ready();
+		const [first] = changeset.changes;
+		if (!first) throw new Error("no change");
+		const refused = await server.decideProposalChanges({
+			proposal_id: changeset.proposal_id,
+			revision: changeset.revision,
+			decisions: [
+				{ key: first.key, decision: "accepted" },
+				{ key: "queue:gone", decision: "accepted" },
+			],
+		});
+		expect(refused).toEqual({ ok: false, reason: "unknown_change", key: "queue:gone" });
+		const stored = db.value.proposals[0];
+		expect(stored?.revision).toBe(changeset.revision);
+		expect(stored?.changeset?.changes.every((c) => c.decision === "pending")).toBe(true);
+	});
+
+	it("refuses a batch that decides one change twice", async () => {
+		const { server, changeset } = await ready();
+		const [first] = changeset.changes;
+		if (!first) throw new Error("no change");
+		await expect(
+			server.decideProposalChanges({
+				proposal_id: changeset.proposal_id,
+				revision: changeset.revision,
+				decisions: [
+					{ key: first.key, decision: "accepted" },
+					{ key: first.key, decision: "rejected" },
+				],
+			}),
+		).rejects.toThrow();
+	});
+
+	it("sets a proposal aside: closed, no longer open on its project, and not closed twice", async () => {
+		const { server, changeset } = await ready();
+		attach();
+		expect((await server.readProjectProposal(PROJECT))?.proposal_id).toBe(changeset.proposal_id);
+		expect(await server.setProposalAside({ proposal_id: changeset.proposal_id })).toEqual({ ok: true });
+		expect(db.value.proposals[0]?.status).toBe("closed");
+		expect(await server.readProjectProposal(PROJECT)).toBeNull();
+		expect(await server.setProposalAside({ proposal_id: changeset.proposal_id })).toEqual({ ok: false, reason: "not_found" });
+	});
+
+	it("asks for the project's edit permission before deciding on an attached proposal", async () => {
+		const { server, changeset } = await ready();
+		attach();
+		const { ForbiddenError } = await import("@/lib/authz/types");
+		spies.authorizeRead.mockImplementation(async (action, resource) => {
+			if (action === "edit") throw new ForbiddenError("edit", { type: "project", id: resource.id });
+			return who;
+		});
+		const [first] = changeset.changes;
+		if (!first) throw new Error("no change");
+		// A viewer can still read it: the board draws the proposal for them.
+		expect((await server.readProjectProposal(PROJECT))?.state).toBe("ready");
+		await expect(
+			server.decideProposalChange({ proposal_id: changeset.proposal_id, revision: changeset.revision, key: first.key, decision: "accepted" }),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(server.setProposalAside({ proposal_id: changeset.proposal_id })).rejects.toBeInstanceOf(ForbiddenError);
+		expect(spies.authorizeRead).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
+		expect(db.value.proposals[0]?.revision).toBe(changeset.revision);
 	});
 });
