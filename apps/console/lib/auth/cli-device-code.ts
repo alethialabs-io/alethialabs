@@ -736,3 +736,59 @@ export function deviceRequestReadOutcome(
 			"Alethia could not load the details of this login request. Nothing below has been checked against the server.",
 	};
 }
+
+// ── The approving session (editions identity spec §3.9, §6.1 F1) ─────────────────────────────
+//
+// A CLI credential is accepted in an organization only while the web session that approved it
+// still satisfies that organization's sign-in policy, checked on every use. The approval route
+// records that session on the `cli_logins` row; the exchange deletes the row as it mints the token
+// pair, so the id travels on inside both tokens as a signed claim, and the refresh carries it into
+// every access token it mints. A token without the claim (minted before it existed) has no
+// approving session, which complies with no enforced organization.
+
+/** The claim the CLI tokens carry the approving session's id in. */
+export const CLI_APPROVING_SESSION_CLAIM = "approving_session_id";
+
+/** A session id's shape: Better Auth generates uuids here (`advanced.database.generateId`). */
+const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The approving session's id from a verified CLI token's claims, or null when the token carries
+ * none (or carries something that is not a session id).
+ */
+export function approvingSessionIdOf(claims: Readonly<Record<string, unknown>>): string | null {
+	const value = claims[CLI_APPROVING_SESSION_CLAIM];
+	return typeof value === "string" && SESSION_ID_SHAPE.test(value) ? value : null;
+}
+
+/** The claims to sign into a CLI token for its approving session: none when there is none. */
+export function approvingSessionClaims(sessionId: string | null | undefined): Record<string, string> {
+	return sessionId && SESSION_ID_SHAPE.test(sessionId)
+		? { [CLI_APPROVING_SESSION_CLAIM]: sessionId }
+		: {};
+}
+
+/** The `code` of a CLI request refused by an organization's sign-in policy. */
+export const SIGN_IN_POLICY_REFUSAL_CODE = "sign_in_policy";
+
+/** What the sign-in policy asked of the approving session, as the refusal names it. */
+export interface SignInPolicyStepUpAsked {
+	kind: string;
+	message: string;
+}
+
+/**
+ * The 403 a CLI request gets when its credential's approving session does not satisfy the
+ * organization's sign-in policy. `error` is the sentence the CLI prints, so it ends with what to do:
+ * approve a new login from a browser session that meets the policy.
+ */
+export function signInPolicyRefusal(asked: SignInPolicyStepUpAsked): Response {
+	return new Response(
+		JSON.stringify({
+			error: `${asked.message} Run \`alethia login\` and approve it from a browser session that meets this organization's sign-in policy.`,
+			code: SIGN_IN_POLICY_REFUSAL_CODE,
+			step_up: asked.kind,
+		}),
+		{ status: 403, headers: { "Content-Type": "application/json" } },
+	);
+}
