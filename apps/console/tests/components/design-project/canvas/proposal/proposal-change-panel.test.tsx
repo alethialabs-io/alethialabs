@@ -33,8 +33,9 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc(h.handlers, h.calls).orpc };
 });
 vi.mock("@/app/server/actions/proposals", () => ({
-	decideProposalChangeAction: h.decide,
+	decideProposalChangesAction: h.decide,
 	setProposalAsideAction: vi.fn(),
+	placeProposalAction: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
@@ -153,7 +154,7 @@ describe("the proposed change's inspector", () => {
 		const before = board.document.getState().history.past.length;
 		await user.click(screen.getByRole("button", { name: "Accept" }));
 		await waitFor(() => expect(board.document.getState().designNodes.some((n) => n.data.kind === "database")).toBe(true));
-		expect(h.decide).toHaveBeenCalledWith({ proposal_id: PROPOSAL, revision: 1, key: DB.key, decision: "accepted" });
+		expect(h.decide).toHaveBeenCalledWith({ proposal_id: PROPOSAL, revision: 1, decisions: [{ key: DB.key, decision: "accepted" }] });
 		expect(board.document.getState().history.past.length).toBe(before + 1);
 	});
 
@@ -165,6 +166,17 @@ describe("the proposed change's inspector", () => {
 		await user.click(screen.getByRole("button", { name: "Accept" }));
 		expect(await screen.findByText("This change is no longer part of the proposal.")).toBeInTheDocument();
 		expect(board.document.getState().designNodes).toBe(before);
+	});
+
+	it("Edit accepts the change and opens the new component's own settings", async () => {
+		answers({ ok: true, changeset: changeset([{ ...DB, decision: "accepted" }], 2) });
+		const user = userEvent.setup();
+		render(mount(DB));
+		await user.click(screen.getByRole("button", { name: "Edit" }));
+		await waitFor(() => expect(board.view.getState().subject?.kind).toBe("node"));
+		const subject = board.view.getState().subject;
+		const added = board.document.getState().designNodes.find((n) => n.data.kind === "database");
+		expect(subject?.kind === "node" && subject.id).toBe(added?.id);
 	});
 
 	it("makes keeping the component the primary choice for a removal", () => {
