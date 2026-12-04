@@ -32,6 +32,10 @@ vi.mock("@/lib/db", () => ({
 	withActorScope: async (_a: unknown, fn: (tx: unknown) => unknown) => fn({}),
 }));
 vi.mock("@/lib/auth/scope", () => ({ getActiveScope: h.scope }));
+// A build with no sign-in policy gate: the read asks it nothing and reads no session
+// (tests/lib/sign-in-policy-coverage/consent-screen.test.ts covers the gate).
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
+vi.mock("@/lib/auth/owner", () => ({ findOwnerScope: vi.fn() }));
 vi.mock("@/lib/jobs/visibility", () => ({ viewableProjectIds: h.viewable }));
 vi.mock("@/lib/approvals/context", () => ({ readAgentPolicy: h.policy }));
 vi.mock("@/lib/agents/consent", async (importOriginal) => ({
