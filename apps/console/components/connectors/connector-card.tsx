@@ -6,6 +6,7 @@ import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
 import { ConnectorAction } from "@/components/connectors/connectors-action";
+import { GitHubAppMeta } from "@/components/connectors/github-app-meta";
 import { NOT_OFFERED_SHORT, connectorState } from "@/components/connectors/connectors-query";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
@@ -97,6 +98,9 @@ export function ConnectorCard({
 	const cloudFailed = integration.cloud_health === "failed";
 	const cloudTesting = integration.cloud_health === "testing";
 	const accountCount = integration.accounts?.length ?? 0;
+	// GitHub's org connection is the App installation, which exists whether or not this person linked
+	// their own account: an installed App fills the dot as a link does (GIT-G3).
+	const showsConnected = isConnected || (integration.github_app !== undefined && state.health === "connected");
 	// A connected, healthy card is a pick target in pick mode (the whole card selects).
 	const isPick =
 		selectable &&
@@ -235,7 +239,7 @@ export function ConnectorCard({
 				<span
 					className={cn(
 						"mt-1 size-2.5 shrink-0 rounded-full",
-						isConnected
+						showsConnected
 							? "bg-foreground ring-4 ring-muted/60"
 							: "border-[1.5px] border-border",
 					)}
@@ -261,6 +265,7 @@ export function ConnectorCard({
 							Org
 						</span>
 					)}
+					<GitHubAppMeta integration={integration} />
 					<span className={cn(state.destructive && "text-destructive")}>
 						{state.label}
 					</span>

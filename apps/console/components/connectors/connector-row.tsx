@@ -6,6 +6,7 @@ import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { ConnectorAction } from "@/components/connectors/connectors-action";
+import { GitHubAppMeta } from "@/components/connectors/github-app-meta";
 import { NOT_OFFERED_SHORT, connectorState } from "@/components/connectors/connectors-query";
 import { TableCell, TableRow } from "@repo/ui/table";
 import { cn } from "@repo/ui/utils";
@@ -54,6 +55,8 @@ export function ConnectorRow({
 	const isGit = integration.category === "git";
 	const isCloud = integration.category === "cloud";
 	const accountCount = integration.accounts?.length ?? 0;
+	// As on the card: GitHub's installed App fills the dot whether or not this person linked (GIT-G3).
+	const showsConnected = isConnected || (integration.github_app !== undefined && state.health === "connected");
 	// A coming-soon row steps its description and status down one ink tier, and its state
 	// label already says "Coming soon" in words. It is NOT a blanket `opacity-50` on the row:
 	// that dimmed the `text-foreground` name to 3.6:1 and the `--muted-foreground` copy to
@@ -106,7 +109,7 @@ export function ConnectorRow({
 					<span
 						className={cn(
 							"size-2 shrink-0 rounded-full",
-							isConnected
+							showsConnected
 								? "bg-foreground ring-4 ring-muted/60"
 								: state.destructive
 									? "bg-destructive/70"
@@ -127,7 +130,11 @@ export function ConnectorRow({
 			</TableCell>
 
 			<TableCell className="font-mono text-ui-2xs text-muted-foreground">
-				{isCloud && isConnected ? (
+				{integration.github_app?.kind === "installed" ? (
+					<span className="inline-flex flex-wrap items-center gap-1.5">
+						<GitHubAppMeta integration={integration} />
+					</span>
+				) : isCloud && isConnected ? (
 					<span className="rounded-full border border-border/60 px-1.5 py-0.5">
 						{accountCount} {accountCount === 1 ? "account" : "accounts"}
 					</span>

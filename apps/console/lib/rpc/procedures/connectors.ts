@@ -29,7 +29,13 @@ import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup"
 import { keylessReadiness } from "@/lib/oidc/assertion-source";
 import type { KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { asGitProvider } from "@/lib/connectors/git-providers";
-import { loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
+import {
+	deriveGitHubAppState,
+	type GitHubAppState,
+	readLiveInstallations,
+} from "@/lib/git/github-app/connector-state";
+import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import { type GitHubInstallRequestView, readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
 import { getServiceDb, withScope } from "@/lib/db";
 import {
@@ -121,6 +127,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 					provider: account.providerId,
 					expires_at: account.accessTokenExpiresAt,
 					refreshable: isNotNull(account.refreshToken),
+					linked_at: account.createdAt,
 				})
 				.from(account)
 				.where(eq(account.userId, actor.userId))
@@ -185,6 +192,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 	);
 
 	const tokens = new Set<string>(tokenRows.map((t) => t.provider));
+	const linkedAt = new Map<string, string>(tokenRows.map((t) => [t.provider, t.linked_at.toISOString()]));
 	const tokenHealth = new Map<string, GitTokenHealth>();
 	for (const t of tokenRows) {
 		if (!t.expires_at || new Date(t.expires_at) > new Date()) {
@@ -212,6 +220,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				connected,
 				connection_details: null,
 				token_health: connected ? tokenHealth.get(slug) : undefined,
+				linked_at: connected ? linkedAt.get(slug) : undefined,
 			};
 		}
 
@@ -370,6 +379,24 @@ async function readCanManage(actor: Actor): Promise<boolean> {
 }
 
 /**
+ * Whether this console has a GitHub App to install. A half-configured App is logged where it is
+ * loaded for real (the install route); here it reads as no App, so the card offers no Install that
+ * could only fail.
+ */
+async function githubAppConfigured(): Promise<boolean> {
+	try {
+		return (await loadAppCredentials()) !== null;
+	} catch {
+		return false;
+	}
+}
+
+/** Puts the org's GitHub App state on the GitHub connector, and leaves every other connector as read. */
+function withGitHubApp(integrations: ConnectorWithConnection[], githubApp: GitHubAppState): ConnectorWithConnection[] {
+	return integrations.map((i) => (i.category === "git" && i.slug === "github" ? { ...i, github_app: githubApp } : i));
+}
+
+/**
  * The connectors board's read (#6124): the catalog with live status, the manage capability and the
  * instance's per-provider availability.
  *
@@ -388,10 +415,12 @@ export async function readConnectorsBoard(
 	actor: Actor,
 	filter: NormalizedConnectorQuery = {},
 ): Promise<ConnectorsBoard> {
-	const [first, canManage, githubAppInstallRequest] = await Promise.all([
+	const [first, canManage, githubAppInstallRequest, installations, appConfigured] = await Promise.all([
 		readConnectorsFor(actor),
 		readCanManage(actor),
 		readPendingInstallRequest(actor, { loadApp: loadAppCredentialsFor }),
+		readLiveInstallations(actor),
+		githubAppConfigured(),
 	]);
 	let integrations = first;
 	const expired = integrations.filter((i) => i.category === "git" && i.token_health === "expired");
@@ -401,6 +430,14 @@ export async function readConnectorsBoard(
 		);
 		integrations = await readConnectorsFor(actor);
 	}
+	const githubApp = deriveGitHubAppState({
+		appConfigured,
+		installations,
+		pendingRequest: githubAppInstallRequest,
+		viewerUserId: actor.userId,
+		oauthRepoFallback: githubOAuthRepoFallbackEnabled(),
+	});
+	integrations = withGitHubApp(integrations, githubApp);
 	const platformConfigured = computePlatformConfigured();
 	return {
 		view: buildConnectorsView(integrations, filter, platformConfigured),
