@@ -97,7 +97,8 @@ describe("RepositorySelector — Link buttons", () => {
 				providerAvailability={{ ...NONE, gitlab: true }}
 			/>,
 		);
-		const github = await screen.findByRole("button", { name: /connect github/i });
+		// GitHub's button installs the org's Alethia app (GIT-G3, D7); it is gated the same way.
+		const github = await screen.findByRole("button", { name: /install the github app/i });
 		const bitbucket = screen.getByRole("button", { name: /connect bitbucket/i });
 		const gitlab = screen.getByRole("button", { name: /connect gitlab/i });
 		// Described, not titled: a disabled button's `title` is never shown (the review of #5000).
@@ -123,13 +124,14 @@ describe("RepositorySelector — Link buttons", () => {
 				providerAvailability={{ github: true, gitlab: true, bitbucket: true }}
 			/>,
 		);
-		await user.click(await screen.findByRole("button", { name: /connect github/i }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("GitHub is not enabled on this instance.");
+		// GitLab, not GitHub: GitHub's button now starts the App install rather than an OAuth link.
+		await user.click(await screen.findByRole("button", { name: /connect gitlab/i }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("GitLab is not enabled on this instance.");
 		// The sentence is chosen from the failure; its code and the library's words are not shown.
 		expect(screen.getByRole("alert")).not.toHaveTextContent(/PROVIDER_NOT_FOUND|provider not found/);
 		expect(linkSocial).toHaveBeenCalledWith(
 			expect.objectContaining({
-				provider: "github",
+				provider: "gitlab",
 				callbackURL: `${window.location.origin}/acme/~/new?x=1`,
 			}),
 		);
