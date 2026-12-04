@@ -12,7 +12,9 @@ import { buildMcpServer } from "@/lib/ai/mcp/server";
 import { parseSurfaceQuery } from "@/lib/ai/mcp/surface";
 import { AGENT_SCOPES } from "@/lib/approvals/types";
 import { auth, mcpResourceUrl } from "@/lib/auth";
+import { SIGN_IN_POLICY_REFUSAL_CODE } from "@/lib/auth/cli-device-code";
 import { PROTECTED_RESOURCE_METADATA_PREFIX } from "@/lib/auth/mcp-resource";
+import { type SignInPolicyStepUpDecision, signInPolicyDecision } from "@/lib/auth/step-up";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { isAiSurfaceEnabled } from "@/lib/billing/ai-guard";
 
@@ -154,6 +156,33 @@ function refusalResponse(reason: McpActorRefusal, resource: string): Response {
 	}
 }
 
+/**
+ * The session that approved this token's authorization: the access token's `sid` claim. The OAuth
+ * provider stamps it from the browser session signed in at the authorization endpoint, where the
+ * consent (and its grant) was given, and a refreshed token carries the refresh token's recorded
+ * session, which is cleared when that session is deleted. Null when the claim is absent: a token
+ * with no approving session has no sign-in facts, so a policy that asks anything refuses it.
+ */
+function approvingSessionIdOfClaims(claims: object): string | null {
+	if (!("sid" in claims)) return null;
+	return typeof claims.sid === "string" && claims.sid.length > 0 ? claims.sid : null;
+}
+
+/**
+ * The 403 for a token whose approving session the organization's sign-in policy does not admit:
+ * `{ error, code: "sign_in_policy", step_up }`, the CLI's shape, naming the fix for an MCP client.
+ */
+function signInPolicyRefusal(decision: SignInPolicyStepUpDecision): Response {
+	return new Response(
+		JSON.stringify({
+			error: `${decision.message} Connect this MCP server again, and approve it from a browser session that meets this organization's sign-in policy.`,
+			code: SIGN_IN_POLICY_REFUSAL_CODE,
+			step_up: decision.kind,
+		}),
+		{ status: 403, headers: { "content-type": "application/json" } },
+	);
+}
+
 /** The console origin approval links are built on: the MCP resource's own origin. */
 function appOriginOf(resource: string): string {
 	return new URL(resource).origin;
@@ -184,6 +213,15 @@ const withActorFromToken: Parameters<typeof requireMcpAuth>[1] = async (req, acc
 	const resolved = await resolveMcpActor(accessTokenClaims, surface.query.projectId);
 	if (!resolved.ok) return refusalResponse(resolved.reason, resource);
 	const { actor } = resolved;
+
+	// The organization's sign-in policy, asked on every request about the session that approved
+	// this token (lib/auth/step-up.ts), so a policy switched on binds the next request.
+	const policy = await signInPolicyDecision({
+		userId: actor.userId,
+		organizationId: actor.orgId,
+		sessionId: approvingSessionIdOfClaims(accessTokenClaims),
+	});
+	if (policy.kind !== "ok") return signInPolicyRefusal(policy);
 
 	// The connector is a paid/ee surface; self-host (no Stripe) is always enabled.
 	if (!(await isAiSurfaceEnabled(actor.orgId))) {
