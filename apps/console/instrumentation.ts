@@ -117,6 +117,10 @@ export async function register() {
 	// re-runs the write — the approver approves a new request instead.
 	const { startAccessChangeSweeper } = await import("@/lib/approvals/access-change/sweep");
 	startAccessChangeSweeper();
+	// In-app reaper for OAuth clients that registered dynamically and never got a token (#8782): hourly,
+	// counts only. The rule and its safety are lib/agents/oauth-client-reaper.ts.
+	const { startOAuthClientReaper } = await import("@/lib/agents/oauth-client-reaper");
+	startOAuthClientReaper();
 	// In-app capability refresh: keeps the per-tenant capabilities catalog (launchable regions +
 	// instance-types) fresh via a hash-gated change-detector, and backfills never-synced connections
 	// (self-hostable; the /api/internal/capabilities/sweep route stays for hosted).
