@@ -49,6 +49,8 @@ export function subjectKey(subject: Subject): string {
 			return "environment";
 		case "selection":
 			return `selection:${subject.ids.join(",")}`;
+		case "proposal":
+			return "proposal";
 	}
 }
 
@@ -61,6 +63,8 @@ export function inspectorOpen(subject: Subject | null, ctx: InspectorContext = {
 	if (subject === null) return false;
 	if (subject.kind === "node" && addonIdOf(subject.id) !== null) return ctx.projectId !== undefined;
 	if (subject.kind === "selection") return subject.ids.length > 0;
+	// The whole proposal is read for a project; without one there is nothing to read it for.
+	if (subject.kind === "proposal") return ctx.projectId !== undefined;
 	return true;
 }
 

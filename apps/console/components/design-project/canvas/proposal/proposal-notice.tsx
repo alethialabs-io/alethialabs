@@ -19,7 +19,9 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { setProposalAsideAction } from "@/app/server/actions/proposals";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ProposalView } from "@/lib/proposals/contract";
+import { useBoard } from "@/lib/canvas/store/canvas-store-provider";
 import { undecided, undecidedMonthly } from "./proposal-model";
+import { useProposalReconcile } from "./use-proposal-reconcile";
 import { projectProposalQuery, useProjectProposal } from "./use-project-proposal";
 
 /** The sentence while the scan runs. */
@@ -36,10 +38,13 @@ function totalLine(monthly: number | null): string | null {
 function ProposalNoticeView({
 	view,
 	onSetAside,
+	onReview,
 	settingAside = false,
 }: {
 	view: ProposalView | null | undefined;
 	onSetAside: () => void;
+	/** Open the whole proposal in the inspector. */
+	onReview: () => void;
 	settingAside?: boolean;
 }) {
 	if (!view) return null;
@@ -80,13 +85,22 @@ function ProposalNoticeView({
 					<span className="font-mono">{total}</span>
 				</>
 			)}
+			<Button type="button" size="xs" variant="outline" className="ml-1" onClick={onReview}>
+				Review proposal
+			</Button>
 		</div>
 	);
 }
 
-/** The proposal's notice for a project, with its one action wired to the server. */
+/**
+ * The proposal's notice for a project, with its actions wired: set it aside, or open the whole
+ * proposal in the inspector. It is mounted for as long as the board is, so it also keeps the
+ * proposal's decisions in step with the draft's undo, redo and discard.
+ */
 export function ProposalNotice({ projectId }: { projectId: string }) {
 	const view = useProjectProposal(projectId);
+	const board = useBoard();
+	useProposalReconcile(projectId);
 	const setAside = useActionMutation(setProposalAsideAction, {
 		invalidates: [projectProposalQuery(projectId).queryKey],
 	});
@@ -95,6 +109,7 @@ export function ProposalNotice({ projectId }: { projectId: string }) {
 			<ProposalNoticeView
 				view={view}
 				settingAside={setAside.isPending}
+				onReview={() => board.view.getState().setSubject({ kind: "proposal" })}
 				onSetAside={() => {
 					if (view) setAside.submit({ proposal_id: view.proposal_id });
 				}}
