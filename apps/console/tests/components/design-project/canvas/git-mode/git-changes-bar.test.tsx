@@ -72,7 +72,7 @@ function gitState(overrides: Partial<GitBoardState> = {}): GitBoardState {
 			last_sync: { status: "synced", merge_sha: SYNCED, pull_request_number: 41 },
 		},
 		change: { phase: "none" },
-		changeState: null,
+		open: null,
 		...overrides,
 	};
 }
@@ -142,29 +142,57 @@ describe("the bar of a git-managed board", () => {
 		expect(screen.queryByRole("group", { name: "Changes and pull request" })).toBeNull();
 	});
 
-	it("a pull request that is open: shows its number and links to it", async () => {
+	it("a pull request that is open: shows its number, its plan check per environment, and links to it", async () => {
 		h.handlers["canvas.gitBoard"] = async () =>
 			gitState({
-				change: {
-					phase: "done",
-					jobId: "job-1",
-					status: "opened",
+				open: {
 					number: 42,
 					url: "https://github.com/acme/shop-infra/pull/42",
-					branch: "alethia/change",
-					head_sha: "abc",
-					created: true,
 					conflict: "none",
+					names: [],
+					plan: [
+						{ environment: "production", status: "succeeded", counts: { create: 1, update: 0, delete: 0, replace: 0 }, verdict: "pass" },
+						{ environment: "staging", status: "running", counts: null, verdict: null },
+					],
 				},
-				changeState: "open",
 			});
 		render(tree(<PendingChangesBar projectId={PROJECT} />));
 		const bar = await gitBar();
-		expect(within(bar).getByText("#42 open")).toBeInTheDocument();
+		expect(within(bar).getByText("#42")).toBeInTheDocument();
 		expect(within(bar).getByRole("link", { name: "View on GitHub" })).toHaveAttribute(
 			"href",
 			"https://github.com/acme/shop-infra/pull/42",
 		);
+		const chip = within(bar).getByTestId("git-plan-chip");
+		expect(chip).toHaveAttribute("data-check", "planning");
+		await userEvent.setup().click(chip);
+		const lines = await screen.findByRole("list", { name: "Plan by environment" });
+		expect(lines).toHaveTextContent("production");
+		expect(lines).toHaveTextContent("1 to add · 0 to change · 0 to destroy · verified");
+		expect(lines).toHaveTextContent("staging");
+	});
+
+	it("a component conflict: names each component, and Show on board is offered only for a drawn one", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				open: {
+					number: 42,
+					url: "https://github.com/acme/shop-infra/pull/42",
+					conflict: "component_conflict",
+					names: ["production/databases/orders", "staging/cluster"],
+					plan: [],
+				},
+			});
+		render(tree(<PendingChangesBar projectId={PROJECT} />));
+		const bar = await gitBar();
+		expect(bar).toHaveAttribute("data-state", "conflict");
+		expect(within(bar).getByText("#42 · 2 conflicts")).toBeInTheDocument();
+		const notice = await screen.findByTestId("git-refusal-notice");
+		expect(notice).toHaveAttribute("data-reason", "component_conflict");
+		expect(notice).toHaveTextContent("production / databases / orders");
+		expect(notice).toHaveTextContent("staging / cluster");
+		// Nothing named here is drawn on this (empty) board, so nothing offers to show it.
+		expect(within(notice).queryByRole("button", { name: /on the board/ })).toBeNull();
 	});
 
 	it("the file being written: the button is pending with its own verb, and the job is linked", async () => {
