@@ -13,6 +13,16 @@
 import * as jose from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The sign-in policy gate has its own tests (tests/lib/sign-in-policy-gate/, and the enforced-SSO
+// integration suite). With ee/dist built, enforced SSO (EDN-E5) registers a part of it, which would read
+// the database here; what this file is about is answered with every session let in.
+vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
+	enforceOrgEntry: async () => undefined,
+	cliSignInPolicy: async () => ({ refusal: null }),
+	cliOrgSignInPolicyRefusal: async () => null,
+}));
+
 // The agent gate (lib/agents/cli-agent.ts) has its own tests; here it is a stand-in, so what is
 // checked is that every verified bearer is handed to it and its refusal is the answer.
 const agentGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<Response | null> => null) }));
