@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// GIT-G7b (#6937): what a git-managed board says. One case per artboard of the signed-off canvas
+// (management/design/git-board-g7b-2026-12-02), with the canvas's example data: acme/shop-infra@main,
+// alethia.yaml, synced 3f9c2e1, change pull request #42.
+
+import { describe, expect, it } from "vitest";
+import {
+	bannerState,
+	bannerView,
+	designTarget,
+	fileUrl,
+	type GitBarFacts,
+	gitBarState,
+	NOTHING_STAGED,
+	pullRequestUrl,
+	refusalNotice,
+	renderRefusal,
+} from "@/components/design-project/canvas/git-mode/git-board-state";
+import { CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
+import type { GitBoardState } from "@/lib/rpc/procedures/canvas";
+
+const SYNCED = "3f9c2e1aa0b1c2d3e4f5";
+const MERGE = "8d41b07ff0e1d2c3b4a5";
+const TARGET = { repository: "acme/shop-infra", branch: "main", path: "alethia.yaml" };
+
+/** A git-managed project's management state; `last_sync` and the synced commit overridable. */
+function management(overrides: Partial<GitBoardState["management"]> = {}): GitBoardState["management"] {
+	return {
+		project_id: "p-1",
+		mode: "git",
+		repository: "acme/shop-infra",
+		branch: "main",
+		path: "alethia.yaml",
+		last_synced_sha: SYNCED,
+		switch: null,
+		last_sync: { status: "synced", merge_sha: SYNCED, pull_request_number: 41 },
+		...overrides,
+	};
+}
+
+/** An opened change pull request #42, as the board reads it. */
+const OPENED: GitBoardState["change"] = {
+	phase: "done",
+	jobId: "job-1",
+	status: "opened",
+	number: 42,
+	url: "https://github.com/acme/shop-infra/pull/42",
+	branch: "alethia/change-p-1-3f9c2e1",
+	head_sha: "abc",
+	created: true,
+	conflict: "none",
+};
+
+/** The bar's facts: nothing staged, nothing opened, synced. */
+function facts(overrides: Partial<GitBarFacts> = {}): GitBarFacts {
+	return {
+		target: TARGET,
+		lastSyncedSha: SYNCED,
+		staged: 0,
+		summary: "",
+		change: { phase: "none" },
+		changeState: null,
+		draftMoved: true,
+		...overrides,
+	};
+}
+
+describe("designTarget", () => {
+	it("names the repository, branch and file of a git-managed project", () => {
+		expect(designTarget(management())).toEqual(TARGET);
+	});
+
+	it("is null for a UI-managed project, so nothing git is drawn", () => {
+		expect(designTarget(management({ mode: "ui" }))).toBeNull();
+	});
+});
+
+describe("the banner (canvas section 1)", () => {
+	it("synced: the board shows the file at the synced commit", () => {
+		const state = bannerState(management());
+		expect(state).toEqual({ kind: "synced", sha: SYNCED });
+		expect(bannerView(state, TARGET)).toMatchObject({ tier: "active", status: "Synced 3f9c2e1" });
+	});
+
+	it("syncing: names the merge being synced and the commit the board still shows", () => {
+		const state = bannerState(management({ last_sync: { status: "syncing", merge_sha: MERGE, pull_request_number: 42 } }));
+		const view = bannerView(state, TARGET);
+		expect(view.status).toBe("Syncing 8d41b07");
+		expect(view.detail).toBe("from #42. The board shows 3f9c2e1 until the sync finishes.");
+		expect(view.tier).toBe("pending");
+	});
+
+	it("sync failed: the board and the file on the branch differ until a sync succeeds", () => {
+		const state = bannerState(management({ last_sync: { status: "failed", merge_sha: MERGE, pull_request_number: 42 } }));
+		const view = bannerView(state, TARGET);
+		expect(state.kind).toBe("failed");
+		expect(view.status).toBe("Sync failed at 8d41b07");
+		expect(view.detail).toContain("The board still shows 3f9c2e1, so it and the file on main differ until a sync succeeds.");
+		expect(view.tier).toBe("failed");
+	});
+
+	it("never synced: pull requests open after the first sync", () => {
+		const state = bannerState(management({ last_synced_sha: null, last_sync: null }));
+		expect(state).toEqual({ kind: "never-synced" });
+		expect(bannerView(state, TARGET)).toMatchObject({
+			status: "Not synced yet",
+			detail: "Pull requests from this board open after the first sync of the file.",
+		});
+	});
+
+	it("a first sync in flight reads as syncing, not as never synced", () => {
+		const state = bannerState(
+			management({ last_synced_sha: null, last_sync: { status: "syncing", merge_sha: MERGE, pull_request_number: 12 } }),
+		);
+		expect(state.kind).toBe("syncing");
+	});
+
+	it("links GitHub at the file and the pull request, path segments encoded", () => {
+		expect(fileUrl("acme/shop-infra", SYNCED, "deploy/my file.yaml")).toBe(
+			`https://github.com/acme/shop-infra/blob/${SYNCED}/deploy/my%20file.yaml`,
+		);
+		expect(pullRequestUrl("acme/shop-infra", 42)).toBe("https://github.com/acme/shop-infra/pull/42");
+	});
+});
+
+describe("the bar (canvas sections 2 and 3)", () => {
+	it("nothing staged: matches the file, and Open pull request says why it cannot be pressed", () => {
+		const bar = gitBarState(facts());
+		expect(bar).toMatchObject({ kind: "idle", label: "Matches alethia.yaml", detail: "3f9c2e1", canDiscard: false });
+		expect(bar.primary).toEqual({ action: "open", label: "Open pull request", disabledReason: NOTHING_STAGED });
+	});
+
+	it("staged: counts the changes and offers Discard and Open pull request", () => {
+		const bar = gitBarState(facts({ staged: 2, summary: "1 added · 1 edited" }));
+		expect(bar).toMatchObject({ kind: "staged", label: "2 staged changes", detail: "1 added · 1 edited", canDiscard: true });
+		expect(bar.primary).toEqual({ action: "open", label: "Open pull request", disabledReason: null });
+	});
+
+	it("staged before the first sync: the button carries the not_synced sentence (refused before the click)", () => {
+		const bar = gitBarState(facts({ staged: 1, lastSyncedSha: null }));
+		expect(bar.primary.disabledReason).toBe(
+			"alethia.yaml hasn't synced to this project yet, so there is no file to change. Pull requests open after the first sync.",
+		);
+	});
+
+	it("rendering: writing the file, the button pending with its own verb, Discard hidden", () => {
+		const bar = gitBarState(facts({ staged: 2, change: { phase: "rendering", jobId: "job-9" } }));
+		expect(bar).toMatchObject({
+			kind: "rendering",
+			label: "Writing alethia.yaml",
+			detail: "from 3f9c2e1 and 2 staged changes",
+			jobId: "job-9",
+			canDiscard: false,
+		});
+		expect(bar.primary).toMatchObject({ action: "wait", label: "Opening pull request…" });
+	});
+
+	it("open, nothing new staged: the primary is View on GitHub", () => {
+		const bar = gitBarState(facts({ staged: 2, change: OPENED, changeState: "open", draftMoved: false }));
+		expect(bar).toMatchObject({ kind: "opened", label: "#42 open", detail: null });
+		expect(bar.pullRequest).toEqual({ number: 42, url: "https://github.com/acme/shop-infra/pull/42" });
+		expect(bar.primary.action).toBe("view");
+	});
+
+	it("open, the draft moved since: the primary is Update pull request", () => {
+		const bar = gitBarState(facts({ staged: 3, change: OPENED, changeState: "open", draftMoved: true }));
+		expect(bar.primary).toEqual({ action: "update", label: "Update pull request", disabledReason: null });
+		expect(bar.detail).toBe("3 staged changes since it was opened");
+	});
+
+	it("an opened pull request with no loop row yet still reads as open", () => {
+		expect(gitBarState(facts({ change: OPENED, changeState: null, draftMoved: false })).kind).toBe("opened");
+	});
+
+	it("a merged or closed pull request is history: the bar is back to its staged or idle state", () => {
+		expect(gitBarState(facts({ change: OPENED, changeState: "merged" })).kind).toBe("idle");
+		expect(gitBarState(facts({ staged: 1, change: OPENED, changeState: "closed" })).kind).toBe("staged");
+	});
+});
+
+describe("refusals (canvas section 5 and the copy sheet)", () => {
+	it("every refusal code has a decided answer: a notice, or null where the board handles it elsewhere", () => {
+		const silent = CHANGE_PULL_REQUEST_REFUSALS.filter((reason) => refusalNotice(reason, TARGET) === null);
+		expect(silent).toEqual(["not_found", "not_git_managed"]);
+		const shown = CHANGE_PULL_REQUEST_REFUSALS.filter((reason) => !silent.includes(reason));
+		expect(shown.map((reason) => refusalNotice(reason, TARGET)?.sentence ?? "").filter((s) => s.length === 0)).toEqual([]);
+	});
+
+	it("repository_not_available names the repository and leads to Connectors › GitHub", () => {
+		expect(refusalNotice("repository_not_available", TARGET)).toMatchObject({
+			sentence: "Alethia can't reach acme/shop-infra. The repository was removed or the GitHub app installation isn't active.",
+			steps: ["connectors"],
+		});
+	});
+
+	it("unsupported_component names the change the file has no section for, and offers Discard", () => {
+		expect(refusalNotice("unsupported_component", TARGET, ["production/observability"])).toMatchObject({
+			title: "The pull request wasn't opened",
+			sentence: "alethia.yaml has no section for one of your staged changes:",
+			names: ["production/observability"],
+			footer: "Discard that change to open the pull request with the rest. Nothing was written.",
+			steps: ["discard"],
+		});
+	});
+
+	it("render_failed and github_unavailable say nothing was pushed, and offer to try again", () => {
+		expect(refusalNotice("render_failed", TARGET)).toMatchObject({
+			sentence: "alethia.yaml couldn't be written from your changes. Nothing was pushed.",
+			steps: ["view-job", "try-again"],
+		});
+		expect(refusalNotice("github_unavailable", TARGET)?.steps).toEqual(["try-again"]);
+	});
+
+	it("base_moved names the branch that moved", () => {
+		expect(refusalNotice("base_moved", TARGET)?.title).toBe("main moved");
+	});
+
+	it("renderRefusal reads a refused render's reason and names, and nothing else", () => {
+		expect(
+			renderRefusal({ phase: "done", jobId: "job-2", status: "refused", reason: "component_conflict", conflict: "component_conflict", names: ["production/databases/orders"] }),
+		).toEqual({ reason: "component_conflict", names: ["production/databases/orders"], jobId: "job-2" });
+		expect(renderRefusal(OPENED)).toBeNull();
+		expect(renderRefusal({ phase: "rendering", jobId: "job-3" })).toBeNull();
+		expect(renderRefusal(null)).toBeNull();
+	});
+});
