@@ -66,6 +66,7 @@ import { ensureMemberGrant } from "@/lib/authz/grants";
 import { seedAuthz } from "@/lib/authz/seed";
 import { getServiceDb } from "@/lib/db";
 import {
+	accessChangeRequests,
 	agentOauthGrants,
 	alertChannels,
 	alertDeliveries,
@@ -181,6 +182,9 @@ export interface Seeded {
 	/** AGT-L2: one connected agent of the CALLER U per org — a grant is only ever its own person's. */
 	grantX: string;
 	grantY: string;
+	/** EDN-P1: one waiting access change per org, W-requested (an agent of W asked for it). */
+	accessChangeX: string;
+	accessChangeY: string;
 }
 
 /** One of the two seeded orgs. */
@@ -231,6 +235,8 @@ export type Fixture =
 			input(seeded: Seeded, org: Org): unknown;
 			/** Whether the output IS that row's answer — a refusal or an empty answer reveals nothing. */
 			reveals(out: unknown, seeded: Seeded, org: Org): boolean;
+			/** See the `gated` variant's {@link ownerOfBoth}. */
+			ownerOfBoth?: true;
 	  }
 	| {
 			kind: "gated";
@@ -247,6 +253,13 @@ export type Fixture =
 			 * viewer (#6209 review).
 			 */
 			billingAdminInX?: true;
+			/**
+			 * Run this read with U an OWNER of both X and Y — for THIS read's calls only, put back to viewer
+			 * after. For a read only an org's administrators may see at all (EDN-P1's access changes,
+			 * `member:manage_members`): as a viewer U would read nothing at either address, which proves
+			 * nothing about which org answered.
+			 */
+			ownerOfBoth?: true;
 	  };
 
 /** The seeded support case of `org` (opened by the caller U). */
@@ -325,6 +338,13 @@ function codeOf(outcome: Outcome): string {
 	if (outcome.ok) return "ok";
 	if (outcome.error instanceof ORPCError) return outcome.error.code;
 	return isNotFound(outcome.error) ? "NOT_FOUND" : String(outcome.error);
+}
+
+/** Whether an access change sheet read (`{ request: { id } }`) is the request with this id. */
+function isAccessChangeSheet(out: unknown, id: string): boolean {
+	if (typeof out !== "object" || out === null || !("request" in out)) return false;
+	const row: unknown = out.request;
+	return typeof row === "object" && row !== null && "id" in row && row.id === id;
 }
 
 /** Whether a decision-sheet read (`{ approval: { id } }`) is the approval with this id. */
@@ -509,6 +529,23 @@ export const FIXTURES: Record<string, Fixture> = {
 		reveals: (out, s, org) => isApprovalSheet(out, org === "x" ? s.approvalX : s.approvalY),
 	},
 	// The org's agent policy: X keeps requests open 15 minutes, Y 240.
+	// EDN-P1. The access changes agents asked for: only an org's administrators (`member:manage_members`)
+	// see them, so U reads them as an owner of both orgs (`ownerOfBoth`) — at an address on Y it reads
+	// Y's waiting request and not X's, and the sheet's by-id read reveals only the addressed org's.
+	"approvals.accessChanges.pending": {
+		kind: "gated",
+		reason: "member:manage_members, which U holds here only as an owner of both orgs (ownerOfBoth)",
+		input: undefined,
+		ownerOfBoth: true,
+		enterprise: { x: "ok", y: "ok" },
+		markers: (out, s) => ({ x: listHas(out, s.accessChangeX), y: listHas(out, s.accessChangeY) }),
+	},
+	"approvals.accessChanges.get": {
+		kind: "by-id",
+		input: (s, org) => ({ id: org === "x" ? s.accessChangeX : s.accessChangeY }),
+		reveals: (out, s, org) => isAccessChangeSheet(out, org === "x" ? s.accessChangeX : s.accessChangeY),
+		ownerOfBoth: true,
+	},
 	"agents.policy": {
 		kind: "org-scoped",
 		input: undefined,
@@ -1357,6 +1394,8 @@ export async function runRpcTenancySuite(opts: {
 		approvalY: "",
 		grantX: "",
 		grantY: "",
+		accessChangeX: "",
+		accessChangeY: "",
 	};
 
 	/** One call through the ROUTE HANDLER, as the browser makes it, under the given request. */
@@ -1743,6 +1782,27 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ approval: seeded.approvalX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
 			({ approval: seeded.approvalY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
+			// EDN-P1: one waiting access change per org, asked for by an agent of W.
+			const seedAccessChange = async (orgId: string, org: Org): Promise<string> => {
+				const [r] = await db
+					.insert(accessChangeRequests)
+					.values({
+						org_id: orgId,
+						feature: "sso_policy",
+						tool: "request_sso_policy_change",
+						summary: `Turn enforced single sign-on on (${org}).`,
+						change: { enforced: true },
+						change_sha256: (org === "x" ? "a" : "b").repeat(64),
+						idempotency_key: `mcp:access:it-edn-p1-${org}`,
+						requester_user_id: W,
+						requester_credential: "agent_oauth",
+						expires_at: new Date(Date.now() + 7 * 86_400_000),
+					})
+					.returning({ id: accessChangeRequests.id });
+				return r.id;
+			};
+			seeded.accessChangeX = await seedAccessChange(ORG_X, "x");
+			seeded.accessChangeY = await seedAccessChange(ORG_Y, "y");
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
 			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.
@@ -1817,6 +1877,7 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
+			await db.delete(accessChangeRequests).where(inArray(accessChangeRequests.org_id, [ORG_X, ORG_Y]));
 			await db.delete(oauthConsent).where(eq(oauthConsent.userId, U));
 			await db.delete(oauthClient).where(like(oauthClient.clientId, "https://it-agt-l2-%"));
 			await db.delete(member).where(inArray(member.organizationId, [ORG_X, ORG_Y]));
@@ -1856,8 +1917,10 @@ export async function runRpcTenancySuite(opts: {
 			const revealed: Record<Org, boolean> = { x: false, y: false };
 			for (const org of [address, other]) {
 				const input = fixture.input(seeded, org);
-				const mismatched = await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: elsewhere }, input);
-				const matched = await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: here }, input);
+				const [mismatched, matched] = await asFixtureCaller(fixture, async (): Promise<[Outcome, Outcome]> => [
+					await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: elsewhere }, input),
+					await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: here }, input),
+				]);
 				expect(summary(mismatched), `${path} for ${org}'s row: the session changed the outcome`).toEqual(summary(matched));
 				revealed[org] = mismatched.ok && fixture.reveals(mismatched.value, seeded, org);
 			}
@@ -1872,12 +1935,18 @@ export async function runRpcTenancySuite(opts: {
 		 * into any other fixture's answer (#6209 review).
 		 */
 		async function asFixtureCaller<T>(fixture: Fixture, fn: () => Promise<T>): Promise<T> {
-			if (fixture.kind !== "gated" || !fixture.billingAdminInX) return fn();
-			await ensureMemberGrant(ORG_X, U, "owner");
+			const orgs =
+				(fixture.kind === "gated" || fixture.kind === "by-id") && fixture.ownerOfBoth
+					? [ORG_X, ORG_Y]
+					: fixture.kind === "gated" && fixture.billingAdminInX
+						? [ORG_X]
+						: [];
+			if (orgs.length === 0) return fn();
+			for (const org of orgs) await ensureMemberGrant(org, U, "owner");
 			try {
 				return await fn();
 			} finally {
-				await ensureMemberGrant(ORG_X, U, "viewer");
+				for (const org of orgs) await ensureMemberGrant(org, U, "viewer");
 			}
 		}
 
