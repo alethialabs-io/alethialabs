@@ -19,11 +19,16 @@ output "public_subnet_id" {
 }
 
 output "database_subnet_id" {
-  description = "ID of the subnet delegated to Microsoft.DBforPostgreSQL/flexibleServers (dedicated; a delegated subnet cannot host other resources)."
+  description = "ID of the subnet delegated to the database engine's Flexible Server service (Microsoft.DBforPostgreSQL or Microsoft.DBforMySQL; dedicated, a delegated subnet cannot host other resources)."
   value       = azurerm_subnet.database.id
 }
 
 output "application_gateway_subnet_id" {
   description = "ID of the subnet dedicated to an Application Gateway v2 (dedicated; the service refuses a subnet that holds any other resource)."
   value       = azurerm_subnet.application_gateway.id
+}
+
+output "database_subnet_delegation" {
+  description = "The Flexible Server service the database subnet is delegated to; it follows database_engine (#1450)."
+  value       = local.database_delegation.service
 }
