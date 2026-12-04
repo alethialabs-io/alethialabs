@@ -258,6 +258,11 @@ baseline:
     off: "alibaba,aws,gcp,hetzner"
     state: unreviewed
     issue: "#2004"
+  - variable: azure_db_availability_zone
+    on: "azure"
+    off: "alibaba,aws,gcp,hetzner"
+    state: unreviewed
+    issue: "#2004"
   - variable: azure_db_backup_retention_days
     on: "azure"
     off: "alibaba,aws,gcp,hetzner"
