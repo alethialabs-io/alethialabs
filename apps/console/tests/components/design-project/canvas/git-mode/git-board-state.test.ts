@@ -14,12 +14,15 @@ import {
 	type GitBarFacts,
 	gitBarState,
 	NOTHING_STAGED,
+	planCheck,
+	planLineView,
 	pullRequestUrl,
+	RESOLVE_CONFLICT_FIRST,
 	refusalNotice,
 	renderRefusal,
 } from "@/components/design-project/canvas/git-mode/git-board-state";
 import { CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
-import type { GitBoardState } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
 
 const SYNCED = "3f9c2e1aa0b1c2d3e4f5";
 const MERGE = "8d41b07ff0e1d2c3b4a5";
@@ -53,6 +56,16 @@ const OPENED: GitBoardState["change"] = {
 	conflict: "none",
 };
 
+/** Pull request #42, open, with `overrides` (its conflict, its plan lines). */
+function open42(overrides: Partial<GitOpenChange> = {}): GitOpenChange {
+	return { number: 42, url: "https://github.com/acme/shop-infra/pull/42", conflict: "none", names: [], plan: [], ...overrides };
+}
+
+/** A plan line of `environment` in `status`. */
+function line(environment: string, status: GitPlanLine["status"], extra: Partial<GitPlanLine> = {}): GitPlanLine {
+	return { environment, status, counts: null, verdict: null, ...extra };
+}
+
 /** The bar's facts: nothing staged, nothing opened, synced. */
 function facts(overrides: Partial<GitBarFacts> = {}): GitBarFacts {
 	return {
@@ -61,7 +74,8 @@ function facts(overrides: Partial<GitBarFacts> = {}): GitBarFacts {
 		staged: 0,
 		summary: "",
 		change: { phase: "none" },
-		changeState: null,
+		open: null,
+		syncing: false,
 		draftMoved: true,
 		...overrides,
 	};
@@ -158,25 +172,75 @@ describe("the bar (canvas sections 2 and 3)", () => {
 	});
 
 	it("open, nothing new staged: the primary is View on GitHub", () => {
-		const bar = gitBarState(facts({ staged: 2, change: OPENED, changeState: "open", draftMoved: false }));
-		expect(bar).toMatchObject({ kind: "opened", label: "#42 open", detail: null });
+		const bar = gitBarState(facts({ staged: 2, change: OPENED, open: open42(), draftMoved: false }));
+		expect(bar).toMatchObject({ kind: "opened", label: "#42", detail: null, plan: "waiting" });
 		expect(bar.pullRequest).toEqual({ number: 42, url: "https://github.com/acme/shop-infra/pull/42" });
 		expect(bar.primary.action).toBe("view");
 	});
 
 	it("open, the draft moved since: the primary is Update pull request", () => {
-		const bar = gitBarState(facts({ staged: 3, change: OPENED, changeState: "open", draftMoved: true }));
+		const bar = gitBarState(facts({ staged: 3, change: OPENED, open: open42(), draftMoved: true }));
 		expect(bar.primary).toEqual({ action: "update", label: "Update pull request", disabledReason: null });
 		expect(bar.detail).toBe("3 staged changes since it was opened");
 	});
 
-	it("an opened pull request with no loop row yet still reads as open", () => {
-		expect(gitBarState(facts({ change: OPENED, changeState: null, draftMoved: false })).kind).toBe("opened");
+	it("a refused update does not hide the pull request that is still open", () => {
+		const refused: GitBoardState["change"] = { phase: "done", jobId: "job-4", status: "refused", reason: "github_unavailable", conflict: "none" };
+		expect(gitBarState(facts({ staged: 1, change: refused, open: open42(), draftMoved: true })).kind).toBe("opened");
 	});
 
-	it("a merged or closed pull request is history: the bar is back to its staged or idle state", () => {
-		expect(gitBarState(facts({ change: OPENED, changeState: "merged" })).kind).toBe("idle");
-		expect(gitBarState(facts({ staged: 1, change: OPENED, changeState: "closed" })).kind).toBe("staged");
+	it("no pull request open (merged, closed, or never opened): the bar is back to its staged or idle state", () => {
+		expect(gitBarState(facts({ change: OPENED, open: null })).kind).toBe("idle");
+		expect(gitBarState(facts({ staged: 1, change: OPENED, open: null })).kind).toBe("staged");
+	});
+});
+
+describe("the plan check on an open pull request (canvas section 3)", () => {
+	it("sums the environments: planning, failed, not planned, passed, or not started", () => {
+		expect(planCheck([])).toBe("waiting");
+		expect(planCheck([line("production", "running"), line("staging", "queued")])).toBe("planning");
+		expect(planCheck([line("production", "succeeded"), line("staging", "failed")])).toBe("failed");
+		expect(planCheck([line("production", "succeeded", { verdict: "fail" })])).toBe("failed");
+		expect(planCheck([line("production", "skipped"), line("staging", "superseded")])).toBe("not-planned");
+		expect(planCheck([line("production", "succeeded", { verdict: "pass" }), line("staging", "skipped")])).toBe("passed");
+	});
+
+	it("a planned line says what it changes and whether it verified", () => {
+		expect(
+			planLineView(line("production", "succeeded", { verdict: "pass", counts: { create: 1, update: 1, delete: 0, replace: 0 } })),
+		).toEqual({ environment: "production", status: "Planned", tier: "active", detail: "1 to add · 1 to change · 0 to destroy · verified" });
+		expect(planLineView(line("production", "succeeded", { verdict: "fail" }))).toMatchObject({ status: "Failed", detail: "verification failed" });
+		expect(planLineView(line("staging", "queued"))).toMatchObject({ status: "Queued", detail: null });
+	});
+
+	it("the chip's dot follows the check", () => {
+		const bar = gitBarState(facts({ change: OPENED, open: open42({ plan: [line("production", "failed")] }), draftMoved: false }));
+		expect(bar).toMatchObject({ plan: "failed", tier: "failed" });
+	});
+});
+
+describe("conflicts (canvas section 4, GIT-G9b)", () => {
+	it("component_conflict: counts the conflicts; Update waits until the draft changes", () => {
+		const open = open42({ conflict: "component_conflict", names: ["production/databases/orders", "production/cluster"] });
+		const stuck = gitBarState(facts({ staged: 2, change: OPENED, open, draftMoved: false }));
+		expect(stuck).toMatchObject({ kind: "conflict", label: "#42 · 2 conflicts", tier: "failed" });
+		expect(stuck.primary).toEqual({ action: "update", label: "Update pull request", disabledReason: RESOLVE_CONFLICT_FIRST });
+		expect(gitBarState(facts({ staged: 2, change: OPENED, open, draftMoved: true })).primary.disabledReason).toBeNull();
+	});
+
+	it("target_moved: the old file; a new pull request waits for the old one to be closed", () => {
+		const bar = gitBarState(facts({ staged: 2, change: OPENED, open: open42({ conflict: "target_moved", names: ["path"] }) }));
+		expect(bar).toMatchObject({ kind: "conflict", label: "#42 · Old file" });
+		expect(bar.primary.label).toBe("Open new pull request");
+		expect(bar.primary.disabledReason).toContain("Close #42 on GitHub first");
+	});
+
+	it("base_moved: the branch moved; Update waits while the board syncs the new file", () => {
+		const refused: GitBoardState["change"] = { phase: "done", jobId: "job-5", status: "refused", reason: "base_moved", conflict: "base_moved" };
+		const syncing = gitBarState(facts({ staged: 2, change: refused, open: open42(), syncing: true }));
+		expect(syncing).toMatchObject({ kind: "conflict", label: "#42 · main moved", detail: "2 staged changes" });
+		expect(syncing.primary.disabledReason).toBe("The board is syncing the new alethia.yaml.");
+		expect(gitBarState(facts({ staged: 2, change: refused, open: open42(), syncing: false })).primary.disabledReason).toBeNull();
 	});
 });
 
