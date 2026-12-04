@@ -9,6 +9,7 @@
 import type { SsoDiscoveredOidc, SsoOidcDiscovery, SsoRegisterInput, SsoWriteContext } from "@alethia/enterprise-api";
 import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LAST_VERIFIED_PROVIDER_DOMAIN_MESSAGE, LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE } from "../enforced-sso/provider-guard";
 import { SSO_PROVIDERS_FULL_MESSAGE, SSO_PROVIDERS_MAX } from "../sso-provider-cap";
 import {
   SSO_CERT_UNREADABLE_MESSAGE,
@@ -87,6 +88,25 @@ interface FakeState {
   linked: boolean;
   /** An error the insert raises. */
   insertError?: unknown;
+  /** Whether the organization enforces single sign-on (its `org_sign_in_policy` row). */
+  enforced?: boolean;
+  /** How many verified providers the organization holds besides the one being written. */
+  otherVerified?: number;
+}
+
+/** An `org_sign_in_policy` row with single sign-on enforced and every other column at its default. */
+function enforcedPolicyRow() {
+  return {
+    sso_enforced: true,
+    require_second_factor: false,
+    second_factor_phishing_resistant_only: false,
+    require_idp_mfa_claim: false,
+    session_max_age_minutes: null,
+    session_idle_minutes: null,
+    jit_provisioning: true,
+    group_source: "none",
+    group_claim: "groups",
+  };
 }
 
 /** The stand-in: answers each statement by its text and records every one. */
@@ -98,6 +118,8 @@ function fakeDb(state: FakeState): { db: SsoWriteDb; statements: string[]; trans
       const text = queryText(query);
       statements.push(text);
       if (text.includes("pg_advisory_xact_lock")) return [];
+      if (text.includes("from org_sign_in_policy")) return state.enforced ? [enforcedPolicyRow()] : [];
+      if (text.includes("as verified from sso_provider")) return [{ verified: state.otherVerified ?? 0 }];
       if (text.startsWith("select 1 from sso_provider")) return state.idTaken ? [{ "?column?": 1 }] : [];
       if (text.includes("where user_id")) return [{ n: state.byUser }];
       if (text.includes("count(*)::int as n from sso_provider where organization_id")) return [{ n: state.byOrg }];
@@ -609,6 +631,29 @@ describe("editing a provider", () => {
     expect(update).not.toContain("saml_config =");
   });
 
+  it("refuses a domain change that would un-verify the last verified provider while SSO is enforced", async () => {
+    const { db, statements } = fakeDb({ ...emptyState(), row: samlRow(), enforced: true, otherVerified: 0 });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "new.test" }, context().ctx);
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "conflict", capability: "sso", message: LAST_VERIFIED_PROVIDER_DOMAIN_MESSAGE },
+    });
+    expect(statements.some((s) => s.startsWith("update"))).toBe(false);
+  });
+
+  it("allows that domain change while another verified provider remains", async () => {
+    const { db } = fakeDb({ ...emptyState(), row: samlRow(), enforced: true, otherVerified: 1 });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, domain: "new.test" }, context().ctx);
+    expect(result.ok).toBe(true);
+  });
+
+  it("does not read the policy for an edit that keeps the domain", async () => {
+    const { db, statements } = fakeDb({ ...emptyState(), row: oidcRow(), enforced: true });
+    const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } }, context().ctx);
+    expect(result.ok).toBe(true);
+    expect(statements.some((s) => s.includes("org_sign_in_policy"))).toBe(false);
+  });
+
   it("refuses an identity change while an account signs in through the provider, and writes nothing", async () => {
     const { db, statements } = fakeDb({ ...emptyState(), row: oidcRow(), linked: true });
     const result = await updateProvider(db, { providerId: "acme", organizationId: ORG, oidc: { clientId: "client-2" } }, context().ctx);
@@ -683,11 +728,41 @@ describe("deleting a provider", () => {
     const result = await deleteProvider(db, { providerId: "acme", organizationId: ORG });
     expect(result).toEqual({ ok: true, value: { deleted: true } });
     expect(transactions()).toBe(1);
-    expect(statements.map((s) => s.split(" ").slice(0, 3).join(" "))).toEqual([
-      expect.stringContaining("select"),
+    expect(statements.filter((s) => s.startsWith("delete")).map((s) => s.split(" ").slice(0, 3).join(" "))).toEqual([
       "delete from account",
       "delete from sso_provider",
     ]);
+    expect(statements[0]).toContain("for update");
+  });
+
+  it("refuses the last verified provider while single sign-on is enforced, and deletes nothing", async () => {
+    const { db, statements } = fakeDb({ ...emptyState(), row: samlRow(), enforced: true, otherVerified: 0 });
+    const result = await deleteProvider(db, { providerId: "acme", organizationId: ORG });
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "conflict", capability: "sso", message: LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE },
+    });
+    expect(statements.some((s) => s.startsWith("delete"))).toBe(false);
+    // The organization's provider lock is taken before the policy is read, so a switch-on that holds
+    // it is seen.
+    const lock = statements.findIndex((s) => s.includes("pg_advisory_xact_lock"));
+    const policy = statements.findIndex((s) => s.includes("from org_sign_in_policy"));
+    expect(lock).toBeGreaterThan(0);
+    expect(policy).toBeGreaterThan(lock);
+  });
+
+  it.each([
+    ["enforcement is off", { enforced: false, otherVerified: 0 }],
+    ["another verified provider remains", { enforced: true, otherVerified: 1 }],
+  ])("removes a verified provider when %s", async (_label, patch) => {
+    const { db } = fakeDb({ ...emptyState(), row: samlRow(), ...patch });
+    expect(await deleteProvider(db, { providerId: "acme", organizationId: ORG })).toEqual({ ok: true, value: { deleted: true } });
+  });
+
+  it("removes an unverified provider without reading the policy, enforcement or not", async () => {
+    const { db, statements } = fakeDb({ ...emptyState(), row: { ...samlRow(), domain_verified: false }, enforced: true });
+    expect(await deleteProvider(db, { providerId: "acme", organizationId: ORG })).toEqual({ ok: true, value: { deleted: true } });
+    expect(statements.some((s) => s.includes("org_sign_in_policy"))).toBe(false);
   });
 
   it.each([
