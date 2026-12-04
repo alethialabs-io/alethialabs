@@ -15,6 +15,7 @@ vi.mock("@/lib/observability/log", () => ({
 
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { log } from "@/lib/observability/log";
+import type { ProjectStatus } from "@/lib/db/schema/enums";
 import {
 	ENV_TRANSITIONS,
 	type EnvTransitionContext,
@@ -109,6 +110,7 @@ describe("ENV_TRANSITIONS table", () => {
 		"destroySuccess",
 		"destroyFailed",
 		"markDestroyed",
+		"release",
 	];
 
 	it("covers every context used by a real flow", () => {
@@ -133,6 +135,21 @@ describe("ENV_TRANSITIONS table", () => {
 		expect(ENV_TRANSITIONS.planSuccess.from).not.toContain("DESTROYED");
 		// A DESTROYED env is terminal — a destroy can't re-start on it either.
 		expect(ENV_TRANSITIONS.destroyStart.from).not.toContain("DESTROYED");
+	});
+
+	it("a release (#6927) moves only a SETTLED env to RELEASED, and RELEASED is terminal", () => {
+		expect(ENV_TRANSITIONS.release.to).toBe("RELEASED");
+		for (const inFlight of ["QUEUED", "PROVISIONING", "DESTROYING"] as const) {
+			expect(ENV_TRANSITIONS.release.from).not.toContain(inFlight);
+		}
+		// No plan, deploy, destroy or callback may move a released env: Alethia no longer manages it.
+		const movesReleased = Object.entries(ENV_TRANSITIONS)
+			.filter(([, t]) => {
+				const from: readonly ProjectStatus[] = t.from;
+				return from.includes("RELEASED");
+			})
+			.map(([ctx]) => ctx);
+		expect(movesReleased).toEqual([]);
 	});
 
 	it("lets a destroy start from ACTIVE (the destroy-vs-provision race tail)", () => {

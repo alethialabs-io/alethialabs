@@ -69,6 +69,7 @@ const BLOCKS: Record<ProjectStatus, boolean> = {
 	FAILED: false,
 	DESTROYING: true,
 	DESTROYED: false,
+	RELEASED: false,
 };
 const blocking = projectStatus.enumValues.filter((s) => BLOCKS[s]);
 const nonBlocking = projectStatus.enumValues.filter((s) => !BLOCKS[s]);

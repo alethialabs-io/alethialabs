@@ -125,6 +125,7 @@ const (
 	ProjectStatusFailed       ProjectStatus = "FAILED"
 	ProjectStatusDestroying   ProjectStatus = "DESTROYING"
 	ProjectStatusDestroyed    ProjectStatus = "DESTROYED"
+	ProjectStatusReleased     ProjectStatus = "RELEASED"
 )
 
 // AllProjectStatuses is every project_status value, in schema order.
@@ -136,6 +137,7 @@ var AllProjectStatuses = []ProjectStatus{
 	ProjectStatusFailed,
 	ProjectStatusDestroying,
 	ProjectStatusDestroyed,
+	ProjectStatusReleased,
 }
 
 // PlacementMode mirrors the placement_mode enum (lib/db/schema/enums.ts).
