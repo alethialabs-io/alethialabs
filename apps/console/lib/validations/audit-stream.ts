@@ -150,6 +150,9 @@ export const setAuditStreamEnabledInput = z.object({ id: z.uuid(), enabled: z.bo
 /** One of the destination kinds. */
 export const auditStreamKindSchema = z.enum(AUDIT_STREAM_KINDS);
 
+/** The environment variables a setting reads (a plain map, so a test passes only the ones it sets). */
+export type EnvReader = Readonly<Record<string, string | undefined>>;
+
 /** The environment switch that allows private destinations (ee/src/audit-stream/policy.ts). */
 export const ALLOW_PRIVATE_DESTINATIONS_ENV = "ALETHIA_AUDIT_STREAM_ALLOW_PRIVATE_DESTINATIONS";
 
@@ -158,7 +161,7 @@ export const ALLOW_PRIVATE_DESTINATIONS_ENV = "ALETHIA_AUDIT_STREAM_ALLOW_PRIVAT
  * operator set {@link ALLOW_PRIVATE_DESTINATIONS_ENV} to `1`. Never on the hosted service. The
  * enterprise worker reads the same rule (ee/src/audit-stream/policy.ts `privateDestinationsAllowed`).
  */
-export function privateDestinationsAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+export function privateDestinationsAllowed(env: EnvReader = process.env): boolean {
 	return env[ALLOW_PRIVATE_DESTINATIONS_ENV] === "1" && env.ALETHIA_DEPLOYMENT_MODE !== "hosted";
 }
 
@@ -192,7 +195,7 @@ function isAddressOrRange(value: string): boolean {
  * entry that is not an address, publishes nothing — a wrong list is worse than none, because
  * customers write firewall rules from it.
  */
-export function readEgressIps(env: NodeJS.ProcessEnv = process.env): EgressIps {
+export function readEgressIps(env: EnvReader = process.env): EgressIps {
 	const none: EgressIps = { schema_version: 1, published: false, addresses: [] };
 	if (env.ALETHIA_DEPLOYMENT_MODE !== "hosted") return none;
 	const entries = (env[EGRESS_IPS_ENV] ?? "")
