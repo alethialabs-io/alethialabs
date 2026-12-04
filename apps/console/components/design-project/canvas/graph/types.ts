@@ -5,7 +5,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { ChartWorkloadKind } from "@/lib/db/schema";
 import type { IacMember } from "@/lib/canvas/iac-inventory";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
-import type { ProposalChange } from "@/lib/proposals/contract";
+import type { ProposalChange, ProposalOrigin } from "@/lib/proposals/contract";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
 import type {
 	ChartValuePathMap,
@@ -136,6 +136,8 @@ export type ProposalNodeConfig = {
 	proposalId: string;
 	/** The changeset revision the card was drawn from: what a decision on it is checked against. */
 	revision: number;
+	/** What produced the proposal. An agent's change carries no scan evidence and no confidence word. */
+	origin: ProposalOrigin;
 	/** The board kind the change is for; null for a change with no card of its own (a source repo). */
 	mappedKind: NodeKind | null;
 	/** The proposed change itself, as the server holds it. */
