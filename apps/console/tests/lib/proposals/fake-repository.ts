@@ -15,6 +15,8 @@ export interface FakeProposalDb {
 	proposals: DesignProposal[];
 	loads: { ids: string[]; visible: unknown }[];
 	locks: string[];
+	/** Where each project says it runs, by project id (GIT-A2). */
+	projects?: Record<string, { cloud_identity_id: string | null; region: string }>;
 }
 
 /** Empties `db` in place, so a hoisted reference keeps pointing at the same object. */
@@ -23,6 +25,7 @@ export function resetProposalDb(db: FakeProposalDb): void {
 	db.proposals = [];
 	db.loads = [];
 	db.locks = [];
+	db.projects = {};
 }
 
 /** A stored row built from an insert, with the defaults the table gives. */
@@ -77,6 +80,15 @@ export function createFakeRepository(db: FakeProposalDb) {
 			db.proposals.push(row);
 			return row;
 		},
+		attachProposalToProject: async (_tx: unknown, id: string, projectId: string) => {
+			const at = db.proposals.findIndex((p) => p.id === id && p.project_id === null);
+			const current = db.proposals[at];
+			if (!current) return null;
+			const next = { ...current, project_id: projectId };
+			db.proposals[at] = next;
+			return next;
+		},
+		loadProjectPlacement: async (_tx: unknown, projectId: string) => db.projects?.[projectId] ?? null,
 		updateProposal: async (_tx: unknown, id: string, patch: ProposalPatch) => {
 			const at = db.proposals.findIndex((p) => p.id === id);
 			const current = db.proposals[at];

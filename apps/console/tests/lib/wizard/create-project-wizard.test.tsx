@@ -32,8 +32,7 @@ const DEFAULTS: CreateProjectValues = {
 	provider: "aws",
 	identityId: "",
 	region: "eu-west-1",
-	repoUrl: "",
-	ref: "",
+	repos: [],
 };
 
 /** The engine running the create-project wizard over a query string held in state. */

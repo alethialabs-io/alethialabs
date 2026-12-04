@@ -81,6 +81,8 @@ vi.mock("@/lib/rpc/client", () => {
 				nameAvailability: proc("projects.nameAvailability"),
 				duplicateTargets: proc("projects.duplicateTargets"),
 			},
+			// The board's open proposal rides the jobs topic: a scan ending finishes it (GIT-A2, #6873).
+			proposals: { forProject: proc("proposals.forProject") },
 			billing: {
 				summary: proc("billing.summary"),
 				paymentMethods: proc("billing.paymentMethods"),

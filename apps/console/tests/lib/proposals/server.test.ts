@@ -452,3 +452,102 @@ describe("deciding in a batch, setting aside, and who may write", () => {
 		expect(db.value.proposals[0]?.revision).toBe(changeset.revision);
 	});
 });
+
+// GIT-A2 (#6873): the create flow. Create may be pressed while scans run, so the proposal is attached
+// in whatever state it is in, and a READ of the project finishes it once the scans are done — placed
+// where the project says it runs. The screen prices every account it offers without placing it there.
+describe("attaching from the create flow, finishing on read, and pricing", () => {
+	const PROJECT = "00000000-0000-4000-8000-00000000e002";
+
+	it("attaches a proposal whose scan is still running, and a read of the project finishes it, once", async () => {
+		getVerifiedCloudIdentities.mockResolvedValue([account("aws"), account("hetzner")]);
+		db.value.jobs = [job(JOB_API, API, "PROCESSING", false)];
+		db.value.projects = { [PROJECT]: { cloud_identity_id: account("hetzner").id, region: "fsn1" } };
+		const server = await freshServer();
+		const attached = await server.attachScanProposal({
+			project_id: PROJECT,
+			scan_job_ids: [JOB_API],
+			identity_id: account("hetzner").id,
+			region: "fsn1",
+		});
+		if (!attached.ok) throw new Error(attached.reason);
+		expect(spies.authorizeRead).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
+		expect(await server.readProjectProposal(PROJECT)).toMatchObject({ state: "scanning", proposal_id: attached.proposal_id });
+		expect(inferStack).not.toHaveBeenCalled();
+
+		db.value.jobs = [job(JOB_API, API)];
+		const view = await server.readProjectProposal(PROJECT);
+		if (view?.state !== "ready") throw new Error(`expected ready, got ${view?.state}`);
+		expect(view.changeset.placement).toEqual({ identity_id: account("hetzner").id, provider: "hetzner", region: "fsn1" });
+		expect(await (await freshServer()).readProjectProposal(PROJECT)).toEqual(view);
+		expect(inferStack).toHaveBeenCalledTimes(1);
+		expect(db.value.locks).toContain(`proposal-row:${attached.proposal_id}`);
+	});
+
+	it("places a proposal that is already ready where the person chose", async () => {
+		getVerifiedCloudIdentities.mockResolvedValue([account("aws"), account("gcp")]);
+		db.value.jobs = [job(JOB_API, API)];
+		const server = await freshServer();
+		const read = await server.proposeFromScans([JOB_API]);
+		if (read?.state !== "ready") throw new Error("expected ready");
+		expect(read.changeset.placement?.provider).toBe("aws");
+		const attached = await server.attachScanProposal({
+			project_id: PROJECT,
+			scan_job_ids: [JOB_API],
+			identity_id: account("gcp").id,
+			region: "europe-west3",
+		});
+		expect(attached).toEqual({ ok: true, proposal_id: read.proposal_id });
+		const view = await server.readProjectProposal(PROJECT);
+		if (view?.state !== "ready") throw new Error("expected ready");
+		expect(view.changeset.placement).toEqual({ identity_id: account("gcp").id, provider: "gcp", region: "europe-west3" });
+		expect(inferStack).toHaveBeenCalledTimes(1);
+	});
+
+	it("attaches a proposal once: a second project gets a fresh one, never the first's", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		const server = await freshServer();
+		const first = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" });
+		const other = "00000000-0000-4000-8000-00000000e003";
+		const second = await server.attachScanProposal({ project_id: other, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" });
+		if (!first.ok || !second.ok) throw new Error("expected both attached");
+		expect(second.proposal_id).not.toBe(first.proposal_id);
+		expect(db.value.proposals.map((p) => p.project_id)).toEqual([PROJECT, other]);
+	});
+
+	it("refuses to attach scans the reader cannot see", async () => {
+		const server = await freshServer();
+		expect(
+			await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" }),
+		).toEqual({ ok: false, reason: "not_found" });
+		expect(db.value.proposals).toHaveLength(0);
+	});
+
+	it("prices a proposal on another account without placing it there", async () => {
+		getVerifiedCloudIdentities.mockResolvedValue([account("aws"), account("hetzner")]);
+		db.value.jobs = [job(JOB_API, API)];
+		const server = await freshServer();
+		const read = await server.proposeFromScans([JOB_API]);
+		if (read?.state !== "ready") throw new Error("expected ready");
+		const priced = await server.priceProposal({ proposal_id: read.proposal_id, identity_id: account("hetzner").id, region: "fsn1" });
+		if (!priced.ok) throw new Error(priced.reason);
+		expect(priced.placement).toEqual({ identity_id: account("hetzner").id, provider: "hetzner", region: "fsn1" });
+		expect(priced.monthly).toBeGreaterThan(0);
+		expect(priced.basis).toBe("fallback");
+		expect(db.value.proposals[0]?.revision).toBe(read.changeset.revision);
+		expect(db.value.proposals[0]?.changeset?.placement?.provider).toBe("aws");
+		expect(
+			await server.priceProposal({ proposal_id: read.proposal_id, identity_id: "00000000-0000-4000-8000-00000000dddd", region: "fsn1" }),
+		).toEqual({ ok: false, reason: "unusable_identity" });
+	});
+
+	it("does not price a proposal whose scans are still running", async () => {
+		db.value.jobs = [job(JOB_API, API, "PROCESSING", false)];
+		const server = await freshServer();
+		const read = await server.proposeFromScans([JOB_API]);
+		if (!read) throw new Error("expected a proposal");
+		expect(
+			await server.priceProposal({ proposal_id: read.proposal_id, identity_id: account("aws").id, region: "eu-central-1" }),
+		).toEqual({ ok: false, reason: "not_ready" });
+	});
+});
