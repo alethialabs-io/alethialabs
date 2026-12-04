@@ -29,7 +29,8 @@ import type { ToolSet } from "ai";
  * the other way: each of its read tools lists the names from this map that it stands for, and
  * `tests/lib/ai/mcp/surface.test.ts` fails when those lists stop adding up to exactly the tools
  * the route registers. Changing a `both` / `external` classification below therefore means placing
- * the tool in that contract too.
+ * the tool in that contract too. The `access` group's tools (lib/ai/mcp/identity/) stand for no
+ * in-app tool, so they have no entry here; they exist only on the external surface.
  */
 
 export type ToolAudience = "in-app" | "external" | "both" | "support";
@@ -120,9 +121,17 @@ export const AI_TOOL_DENIED_MODULES: readonly string[] = [
 	"components/clusters/kubeconfig-download/",
 ];
 
-/** Tool names no tool may be registered under, for the same reason (#5281). Matched as a substring,
- *  case-insensitively: `get_kubeconfig`, `mintKubeconfig` and `cluster_kubeconfig` are all refused. */
-export const AI_TOOL_DENIED_NAME_PARTS: readonly string[] = ["kubeconfig"];
+/**
+ * Tool names no tool may be registered under. Matched as a substring, case-insensitively:
+ * `get_kubeconfig`, `mintKubeconfig` and `cluster_kubeconfig` are all refused.
+ *
+ * - `kubeconfig` — for the same reason as the modules above (#5281).
+ * - `totp`, `passkey`, `webauthn`, `enrol` — a person's own second factor is enrolled in the console
+ *   and nowhere else (EDN-P0, #8649). An agent that could enrol one could add a factor the person
+ *   does not hold, so no tool, in-app or external, may be one. A tool that READS whether a member has
+ *   a second factor names it `second_factor`, which is not refused. `enrol` also catches `enroll`.
+ */
+export const AI_TOOL_DENIED_NAME_PARTS: readonly string[] = ["kubeconfig", "totp", "passkey", "webauthn", "enrol"];
 
 /** Whether `name` is a tool name the denylist refuses. */
 export function isDeniedToolName(name: string): boolean {
@@ -163,7 +172,7 @@ export function assertAudienceCoverage(toolNames: string[]): void {
 	if (denied.length > 0) {
 		throw new Error(
 			`tool(s) on the AI tool-scope denylist: ${denied.join(", ")}. ` +
-				`A tool may not issue a cluster credential (lib/ai/tools/registry.ts AI_TOOL_DENIED_NAME_PARTS).`,
+				`A tool may not issue a cluster credential or enrol a second factor (lib/ai/tools/registry.ts AI_TOOL_DENIED_NAME_PARTS).`,
 		);
 	}
 	const missing = toolNames.filter((n) => !(n in TOOL_AUDIENCE));
