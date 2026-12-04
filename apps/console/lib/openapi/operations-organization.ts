@@ -416,6 +416,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 			ok(cliSsoProviderCreatedResponse, "Registered; the domain is not verified yet.", 201),
 			badRequest,
 			forbidden,
+			notFound,
 			conflict,
 			serverError,
 		],
