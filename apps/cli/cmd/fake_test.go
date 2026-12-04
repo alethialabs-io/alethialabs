@@ -187,6 +187,16 @@ type fakeClient struct {
 	fakeSignInPolicy
 }
 
+// The family fakes are embedded before their units fill them, so nothing reads them yet; these
+// references keep the embedding (and the types) in use for the linter until something does.
+var (
+	_ = fakeClient{}.fakeSsoPolicy
+	_ = fakeClient{}.fakeGroupMapping
+	_ = fakeClient{}.fakeScim
+	_ = fakeClient{}.fakeAuditStream
+	_ = fakeClient{}.fakeSignInPolicy
+)
+
 func (f *fakeClient) Whoami() (*api.WhoAmI, error)                   { return f.whoami, f.err }
 func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)            { return f.orgs, f.err }
 func (f *fakeClient) ListMembers(orgID string) ([]api.Member, error) { return f.members, f.err }

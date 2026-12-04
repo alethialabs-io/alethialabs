@@ -130,12 +130,12 @@ const SECRET_LAST_WORD = "token";
  *  is not one: an idempotency key is the caller's own label, and a public key is public. */
 const NON_SECRET_KEY_QUALIFIERS: ReadonlySet<string> = new Set(["idempotency", "public"]);
 
-/** The lower-case words of a field name, split at every non-alphanumeric and at camelCase humps. */
+/** The lower-case words of a field name, split at `_`, `-`, `.` and camelCase humps. */
 function fieldWords(name: string): string[] {
 	return name
 		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
 		.toLowerCase()
-		.split(/[^a-z0-9]+/)
+		.split(/[_.-]/)
 		.filter((word) => word.length > 0);
 }
 
