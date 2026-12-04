@@ -133,6 +133,9 @@ export const TOPIC_KEYS = {
 		// The `projects` trigger does not fire on `last_synced_sha` or `management_mode`, so the sync is
 		// heard here (its job ending) and on `environments` (the components it writes).
 		orpc.canvas.gitBoard.key(),
+		// Settings › General "Where the design lives" (#6937): a switch's pull request render, its
+		// first sync (which flips the mode) and a running job that blocks a switch are all jobs.
+		orpc.settings.designSource.key(),
 		[...DESTROY_HOLD_KEY],
 		orpc.usage.org.key(),
 		orpc.usage.project.key(),

@@ -6,13 +6,16 @@
 // where a project's design lives, switch it ui ↔ git, cancel a waiting switch, and retry a failed
 // sync. PDP-gated on the project, and bound to the addressed org before the PDP. The work itself is
 // lib/management-mode/switch.ts and lib/git/sync/retry.ts; the CLI routes call the same functions.
-// The Settings › General surface that calls these is #6937's, after its sign-off.
+// The Settings › General surface that calls these is components/settings/general/design-source.tsx (#6937).
 
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
-import type { ActionResult } from "@/lib/actions/result";
+import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
+import { getServiceDb } from "@/lib/db";
+import { projects } from "@/lib/db/schema";
 import { designTargetSchema } from "@/lib/management-mode/design-target";
 import { type RetryOutcome, retrySync as retryProjectSyncOf, retryRefusalError } from "@/lib/git/sync/retry";
 import {
@@ -28,6 +31,7 @@ import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 const projectInput = z.object({ projectId: z.string().uuid() });
 const switchToGitInput = projectInput.extend({ target: designTargetSchema });
 const switchToUiInput = projectInput.extend({ confirm: z.boolean() });
+const rescanInput = projectInput.extend({ enabled: z.boolean() });
 
 /** Authorizes `action` on project `projectId` after binding it to the caller's addressed org. */
 async function projectActor(action: "view" | "edit", projectId: string): Promise<Actor> {
@@ -89,6 +93,27 @@ export async function retrySync(
 			const outcome = await retryProjectSyncOf(actor.orgId, projectId);
 			if (!outcome.ok) throw retryRefusalError(outcome.reason);
 			return outcome;
+		},
+	})(raw);
+}
+
+/**
+ * Turns GIT-G12's re-scan on push on or off for project `projectId` (Settings › General, #6937): the
+ * opt-in column only. The trigger (lib/git/rescan/**) still refuses a Hobby org and a project that is
+ * not git-managed, whatever it says, as the CLI's settings route documents. Needs `edit`.
+ */
+export async function setRescanOnPush(raw: z.input<typeof rescanInput>): Promise<ActionResult<{ rescanOnPush: boolean }>> {
+	return defineAction({
+		input: rescanInput,
+		run: async ({ input: { projectId, enabled } }) => {
+			const actor = await projectActor("edit", projectId);
+			const [row] = await getServiceDb()
+				.update(projects)
+				.set({ rescan_on_push: enabled, updated_at: new Date() })
+				.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId)))
+				.returning({ rescanOnPush: projects.rescan_on_push });
+			if (!row) throw new ActionRefusal("not-found", "Project not found.");
+			return { rescanOnPush: row.rescanOnPush };
 		},
 	})(raw);
 }
