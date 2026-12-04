@@ -458,9 +458,9 @@ export function ConnectorsPage({ orgSlug }: ConnectorsPageProps) {
 					onClick: () => window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`)),
 				}
 			: undefined;
-		if (notice.tone === "success") toast.success(notice.message);
-		else if (notice.tone === "info") toast.info(notice.message);
-		else toast.error(notice.message, retry ? { action: retry } : undefined);
+		if (notice.tone === "success") toast.success(notice.sentence);
+		else if (notice.tone === "info") toast.info(notice.sentence);
+		else toast.error(notice.sentence, retry ? { action: retry } : undefined);
 		// pathname and searchParams are intentionally excluded — the ref makes this run once.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [githubReturn, router, orgSlug]);

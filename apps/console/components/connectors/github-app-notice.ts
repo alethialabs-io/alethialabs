@@ -37,10 +37,13 @@ export function parseGitHubAppReturn(value: string | null): GitHubAppReturn | nu
 	return OUTCOMES.find((o) => o === value) ?? null;
 }
 
-/** One notice: its tone (which toast it is), the sentence, and whether "Try again" is offered. */
+/**
+ * One notice: its tone (which toast it is), the sentence the console wrote for the outcome (never
+ * anything GitHub sent), and whether "Try again" is offered.
+ */
 export interface GitHubAppNotice {
 	tone: "success" | "info" | "error";
-	message: string;
+	sentence: string;
 	/** True only when trying the same install again may work (GitHub could not be reached). */
 	retry: boolean;
 }
@@ -56,11 +59,11 @@ export function githubAppNotice(
 	const on = context.accountLogin ? ` on ${context.accountLogin}` : "";
 	switch (outcome) {
 		case "bound":
-			return { tone: "success", message: `The Alethia app is installed${on}.`, retry: false };
+			return { tone: "success", sentence: `The Alethia app is installed${on}.`, retry: false };
 		case "pending_owner":
 			return {
 				tone: "info",
-				message: context.accountLogin
+				sentence: context.accountLogin
 					? `Sent to ${context.accountLogin}'s owners. The GitHub card says when they approve.`
 					: "Sent to the organization's owners. The GitHub card says when they approve.",
 				retry: false,
@@ -68,45 +71,45 @@ export function githubAppNotice(
 		case "state_invalid":
 			return {
 				tone: "error",
-				message: "That install link expired or was started by someone else. Start it again from Install app.",
+				sentence: "That install link expired or was started by someone else. Start it again from Install app.",
 				retry: false,
 			};
 		case "bad_request":
-			return { tone: "error", message: "GitHub didn't send back what Alethia needs. Start the install again.", retry: false };
+			return { tone: "error", sentence: "GitHub didn't send back what Alethia needs. Start the install again.", retry: false };
 		case "user_not_verified":
-			return { tone: "error", message: "GitHub didn't confirm who you are. Start the install again.", retry: false };
+			return { tone: "error", sentence: "GitHub didn't confirm who you are. Start the install again.", retry: false };
 		case "installation_not_visible":
 			return {
 				tone: "error",
-				message:
+				sentence:
 					"Your GitHub account can't see that installation. Sign in to GitHub as a member of the organization and try again.",
 				retry: false,
 			};
 		case "bound_to_another_org":
 			return {
 				tone: "error",
-				message:
+				sentence:
 					"That installation already belongs to another Alethia organization. Install on a different GitHub account.",
 				retry: false,
 			};
 		case "unsupported_account":
 			return {
 				tone: "error",
-				message: "The app works on GitHub organizations and personal accounts, not enterprise accounts.",
+				sentence: "The app works on GitHub organizations and personal accounts, not enterprise accounts.",
 				retry: false,
 			};
 		case "not_configured":
 			return {
 				tone: "error",
-				message: "This instance has no GitHub app yet. An instance admin creates one in Instance setup.",
+				sentence: "This instance has no GitHub app yet. An instance admin creates one in Instance setup.",
 				retry: false,
 			};
 		case "github_unavailable":
-			return { tone: "error", message: "GitHub couldn't be reached. Try again in a minute.", retry: true };
+			return { tone: "error", sentence: "GitHub couldn't be reached. Try again in a minute.", retry: true };
 		case "forbidden":
 			return {
 				tone: "error",
-				message: `You can't add connections in ${context.orgName}. Someone who manages connectors can install it.`,
+				sentence: `You can't add connections in ${context.orgName}. Someone who manages connectors can install it.`,
 				retry: false,
 			};
 	}

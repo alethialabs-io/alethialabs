@@ -140,11 +140,11 @@ describe("the install callback's return notice", () => {
 	});
 
 	it("names the account when it is known, and stays a sentence when it is not", () => {
-		expect(githubAppNotice("bound", { accountLogin: "acme", orgName: "acme" }).message).toBe(
+		expect(githubAppNotice("bound", { accountLogin: "acme", orgName: "acme" }).sentence).toBe(
 			"The Alethia app is installed on acme.",
 		);
-		expect(githubAppNotice("bound", { orgName: "acme" }).message).toBe("The Alethia app is installed.");
-		expect(githubAppNotice("pending_owner", { accountLogin: "acme", orgName: "acme" }).message).toBe(
+		expect(githubAppNotice("bound", { orgName: "acme" }).sentence).toBe("The Alethia app is installed.");
+		expect(githubAppNotice("pending_owner", { accountLogin: "acme", orgName: "acme" }).sentence).toBe(
 			"Sent to acme's owners. The GitHub card says when they approve.",
 		);
 	});
@@ -152,7 +152,7 @@ describe("the install callback's return notice", () => {
 	it("offers Try again only where trying again can work", () => {
 		expect(githubAppNotice("github_unavailable", { orgName: "acme" })).toMatchObject({ tone: "error", retry: true });
 		expect(githubAppNotice("bound_to_another_org", { orgName: "acme" }).retry).toBe(false);
-		expect(githubAppNotice("forbidden", { orgName: "acme" }).message).toBe(
+		expect(githubAppNotice("forbidden", { orgName: "acme" }).sentence).toBe(
 			"You can't add connections in acme. Someone who manages connectors can install it.",
 		);
 	});
