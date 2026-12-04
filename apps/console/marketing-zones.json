@@ -23,7 +23,6 @@
             "/open-source",
             "/brand",
             "/about",
-            "/services",
             "/contact",
             "/contact/:path*",
             "/security",
