@@ -3,8 +3,187 @@ title: SCIM provisioning
 description: The alethia commands and MCP tools for SCIM provisioning.
 ---
 
-This page covers the `alethia scim` commands and the MCP tools for SCIM provisioning: connections
-and their credentials.
+This page covers the `alethia scim` commands and the MCP tools for SCIM provisioning. With SCIM, your
+identity provider, such as Okta or Microsoft Entra ID, creates, updates and removes your
+organization's members for you.
 
-The commands and the MCP tools for this setting are not released. Until they are, this page lists
-none.
+A **connection** is one identity provider. It signs in to Alethia with a **credential**:
+
+- As a bearer token, which Okta uses.
+- As the client secret of an OAuth client, which Entra ID uses. The OAuth client ID is the
+  connection ID.
+
+A credential lives for one year by default and for at most one year. A connection holds at most two
+live credentials, so you can rotate a credential without a gap. A new credential's token is shown
+once, when it is created. Alethia stores only a digest of it, so nobody can read it again.
+
+Every change runs the same checks as the console's SCIM settings. You must be an organization owner
+or admin. To connect an identity provider or to rotate a credential, the organization needs an
+Enterprise plan. When the plan or the licence lapses, those two are refused with `402`. The reads,
+revoking a credential and disconnecting keep working, so you can always shut off what you set up.
+
+If your organization's sign-in policy asks for more than your current login, a command is refused.
+Complete the sign-in in the console, then run `alethia login` and approve it from that browser
+session.
+
+## `alethia scim status`
+
+Shows whether the plan includes SCIM, whether this Alethia instance serves it, and whether you can
+manage it. It also shows the two URLs that you give your identity provider:
+
+- The SCIM base URL: Okta's **SCIM connector base URL**, or Entra ID's **Tenant URL**.
+- The OAuth token URL, for Entra ID's OAuth client credentials.
+
+```bash
+alethia scim status
+alethia scim status --output json
+```
+
+## `alethia scim list`
+
+Lists the connections: each one's ID, its status, how many of its credentials are live, and when the
+first live credential expires. A token is never listed.
+
+```bash
+alethia scim list
+alethia scim list --output json
+```
+
+## `alethia scim show`
+
+Shows one connection: its OAuth client ID, the SCIM base URL and the OAuth token URL, and each
+credential's status, scopes, expiry and last use. A token is never shown here.
+
+```bash
+alethia scim show
+```
+
+{/* fieldspec: alethia scim show */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Connection | Which SCIM connection; on a terminal, pick it from the organization's connections | `[connection]` | — |
+
+## `alethia scim events`
+
+Shows a connection's newest events, newest first: when it was created, and each credential that was
+issued, rotated or revoked.
+
+```bash
+alethia scim events
+```
+
+{/* fieldspec: alethia scim events */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Connection | Which SCIM connection; on a terminal, pick it from the organization's connections | `[connection]` | — |
+
+## `alethia scim connect`
+
+Connects an identity provider. The command creates a connection with its first credential and prints
+what you configure the identity provider with: the SCIM base URL, the OAuth token URL, the OAuth
+client ID and the token.
+
+<Callout type="warn">
+The token is shown once, on standard output. Copy it into your identity provider at once. If you lose
+it, rotate the credential and revoke the old one.
+</Callout>
+
+```bash
+alethia scim connect
+alethia scim connect --expires-in-days 90 --scope scim.users.read --scope scim.users.write
+alethia scim connect --dry-run
+```
+
+{/* fieldspec: alethia scim connect */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Expires in (days) | How many days the new credential lives, from 1 to 365; a year when left out | `--expires-in-days` | — |
+| Scopes | What the new credential may do: scim.users.read, scim.users.write, scim.groups.read, scim.groups.write; all four when left out | `--scope` | — |
+
+On a terminal, a value that you leave out is asked for. In a script, the defaults apply: one year, and
+all four scopes. Repeat `--scope`, or separate the scopes with commas. With `--output json`, the
+token is in the result's `object.token`. `--dry-run` checks the input and sends nothing.
+
+## `alethia scim rotate`
+
+Issues another credential for a connection. Give your identity provider the new token, then revoke
+the old credential with `alethia scim revoke`. A connection holds at most two live credentials, so a
+third one is refused with `409` until you revoke one. The token is shown once.
+
+```bash
+alethia scim rotate
+alethia scim rotate --expires-in-days 180
+```
+
+{/* fieldspec: alethia scim rotate */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Connection | Which SCIM connection; on a terminal, pick it from the organization's connections | `[connection]` | — |
+| Expires in (days) | How many days the new credential lives, from 1 to 365; a year when left out | `--expires-in-days` | — |
+| Scopes | What the new credential may do: scim.users.read, scim.users.write, scim.groups.read, scim.groups.write; all four when left out | `--scope` | — |
+
+## `alethia scim revoke`
+
+Revokes a credential at once. The identity provider can no longer use it, as a bearer token or
+through OAuth. This can't be undone. If the connection must keep working, rotate first.
+
+On a terminal, pick the credential from the organization's active credentials. You confirm; in a
+script, pass `--yes`. `--dry-run` names the credential and revokes nothing.
+
+```bash
+alethia scim revoke
+alethia scim revoke --dry-run
+```
+
+{/* fieldspec: alethia scim revoke */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Credential | Which credential to revoke; on a terminal, pick it from the organization's active credentials | `[credential]` | — |
+| Connection | The credential's connection; looked up from the credential when left out | `--connection` | — |
+
+## `alethia scim disconnect`
+
+Disconnects an identity provider. The connection and all of its credentials stop working, so the
+identity provider can no longer create, change or remove members. The members it created stay
+members, and you manage them by hand from then on. This can't be undone.
+
+On a terminal, pick the connection from the list. You confirm; in a script, pass `--yes`.
+
+```bash
+alethia scim disconnect
+```
+
+{/* fieldspec: alethia scim disconnect */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Connection | Which SCIM connection; on a terminal, pick it from the organization's connections | `[connection]` | — |
+
+## MCP tools
+
+The SCIM tools are in the `access` group (`?features=access`). The reads need the `read` scope. The
+change request needs `apply`, and it changes nothing by itself: it asks a person to approve the
+change in the console. Approving runs the same write as the console's settings, as the person who
+approves, with their permissions.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_scim_status` | `read` | Whether SCIM is available, whether the caller can manage it, and the SCIM base URL and OAuth token URL. |
+| `list_scim_connections` | `read` | Each connection, with its credentials' status, scopes, expiry and last use. |
+| `list_scim_connection_events` | `read` | A connection's newest events. |
+| `request_scim_change` | `apply` | Asks a person to approve revoking a credential or disconnecting a connection. |
+
+No MCP tool returns a token or accepts one, and no MCP tool connects an identity provider or issues
+a credential. Those actions create a secret, and only a person sees a secret: in the console, or at
+the terminal with `alethia scim connect` and `alethia scim rotate`. An agent that needs a new
+credential asks a person to create it.
+
+## Related
+
+- [Identity APIs: SCIM](/reference/api/identity/cli-scim)
+- [MCP tools](/agents/tools)
