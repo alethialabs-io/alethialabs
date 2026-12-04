@@ -96,14 +96,14 @@ export function priceLabel(change: Pick<ProposalChange, "op" | "cost">): string 
 }
 
 /** The name a proposed component goes by on the board: its config's name, else its key's. */
-function changeName(change: Pick<ProposalChange, "key" | "payload">): string {
+export function changeName(change: Pick<ProposalChange, "key" | "payload">): string {
 	const name = change.payload.name;
 	if (typeof name === "string" && name !== "") return name;
 	return parseProposalChangeKey(change.key)?.name ?? "";
 }
 
 /** The draft node a change is about: the one of its kind (a singleton) or of its kind and name. */
-function draftNodeFor(change: ProposalChange, designNodes: readonly CanvasNode[]): CanvasNode | undefined {
+export function draftNodeFor(change: ProposalChange, designNodes: readonly CanvasNode[]): CanvasNode | undefined {
 	const kind = kindOfChange(change);
 	if (kind === null) return undefined;
 	if (SINGLETON_KINDS.includes(kind)) return designNodes.find((n) => n.data.kind === kind);
