@@ -22,6 +22,8 @@ const toastSuccess = vi.fn();
 const push = vi.fn();
 const replace = vi.fn();
 
+// The blocker list (#6927) is its own unit (tests/components/deletion/); nothing blocks here.
+vi.mock("@/components/deletion/delete-blockers", () => ({ useDeleteBlockers: () => ({ gate: null, blocked: false }) }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push, replace, refresh: vi.fn() }),
 }));

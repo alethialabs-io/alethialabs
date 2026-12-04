@@ -14,6 +14,7 @@ import { canvasRouter } from "@/lib/rpc/procedures/canvas";
 import { classificationRouter } from "@/lib/rpc/procedures/classification";
 import { clustersRouter } from "@/lib/rpc/procedures/clusters";
 import { connectorsRouter } from "@/lib/rpc/procedures/connectors";
+import { deletionRouter } from "@/lib/rpc/procedures/deletion";
 import { environmentsRouter } from "@/lib/rpc/procedures/environments";
 import { evidenceRouter } from "@/lib/rpc/procedures/evidence";
 import { giftsRouter } from "@/lib/rpc/procedures/gifts";
@@ -49,6 +50,7 @@ export const router = {
 	classification: classificationRouter,
 	clusters: clustersRouter,
 	connectors: connectorsRouter,
+	deletion: deletionRouter,
 	environments: environmentsRouter,
 	evidence: evidenceRouter,
 	gifts: giftsRouter,

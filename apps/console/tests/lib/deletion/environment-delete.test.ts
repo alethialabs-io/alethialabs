@@ -70,6 +70,7 @@ function blocker(ref: string, resolve: DeleteBlocker["resolve"] = ["destroy", "r
 		ref,
 		projectId: "p1",
 		projectName,
+		projectSlug: projectName,
 		environmentId: "env-2",
 		environmentName,
 		status: "FAILED",

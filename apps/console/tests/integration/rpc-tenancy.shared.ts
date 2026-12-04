@@ -809,6 +809,13 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: { project: PROJECT_SLUG },
 		enterprise: { x: "ok", y: "ok" },
 	},
+	"deletion.blockers": {
+		// What blocks deleting a project (#6927): bound to the addressed org before the PDP, so a foreign
+		// project is refused; the answer names the project it is about.
+		kind: "by-id",
+		input: (s, org) => ({ kind: "project", projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(out, "subjectId") === projectOf(s, org),
+	},
 	"environments.byoAdmissionReport": {
 		kind: "by-id",
 		input: (s, org) => ({ projectId: projectOf(s, org), environmentId: envOf(s, org) }),

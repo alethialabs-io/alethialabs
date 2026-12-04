@@ -105,6 +105,7 @@ function env(ref: string, resolve: DeleteBlocker["resolve"] = ["destroy", "relea
 		ref,
 		projectId: "p",
 		projectName,
+		projectSlug: projectName,
 		environmentId: "e",
 		environmentName,
 		status: "ACTIVE",
