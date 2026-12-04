@@ -186,6 +186,15 @@ func TestContract_WhoAmI(t *testing.T) {
 	assertNoExtraStructKeys(t, "whoami.json", me)
 }
 
+func TestContract_GitHubAppStatus(t *testing.T) {
+	var status GitHubAppStatus
+	strictDecode(t, "github_app_status.json", &status)
+	if status.Webhook == nil || status.Webhook.State == "" {
+		t.Fatalf("expected a webhook state, got %+v", status.Webhook)
+	}
+	assertNoExtraStructKeys(t, "github_app_status.json", status)
+}
+
 func TestContract_Orgs(t *testing.T) {
 	var resp struct {
 		Orgs []OrgSummary `json:"orgs"`
