@@ -1128,9 +1128,10 @@ func TestT2RealCloudProvisioning(t *testing.T) {
 	if keylessOn {
 		remintBefore("the keyless database proof")
 		runT2KeylessDB(t, ctx, kc, keylessDBParams{
-			cfg:     keyless,
-			dbName:  keyless.snapshotDBName(full),
-			metaRaw: metaRaw,
+			cfg:       keyless,
+			dbName:    keyless.snapshotDBName(full),
+			connectDB: deployedDBName(keyless.provider, metaRaw),
+			metaRaw:   metaRaw,
 		})
 	}
 
