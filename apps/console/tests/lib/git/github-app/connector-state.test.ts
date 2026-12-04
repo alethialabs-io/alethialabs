@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	decideGitHubRepoReach,
 	deriveGitHubAppState,
 	type InstallationRow,
 	installationManageUrl,
@@ -120,5 +121,58 @@ describe("deriveGitHubAppState", () => {
 	it("drops a row whose installation id cannot make a link, rather than printing a broken one", () => {
 		const state = deriveGitHubAppState({ ...base, installations: [row({ installation_id: "x" })] });
 		expect(state.kind).toBe("not_installed");
+	});
+});
+
+describe("decideGitHubRepoReach — the CLI attach refusal (GIT-G3)", () => {
+	const hosts = { gitlabBaseUrl: "https://gitlab.com" };
+	const reachBase = {
+		repoUrl: "https://github.com/acme/billing",
+		appConfigured: true,
+		oauthRepoFallback: false,
+		installations: [] as InstallationRow[],
+		pendingRequest: null,
+		covered: new Set<string>(),
+		hosts,
+	};
+
+	it("asks nothing of a repository that is not on github.com, or of a console with no App", () => {
+		expect(decideGitHubRepoReach({ ...reachBase, repoUrl: "https://gitlab.com/acme/billing" })).toEqual({ ok: true });
+		expect(decideGitHubRepoReach({ ...reachBase, repoUrl: "oci://registry.example.com/acme/api" })).toEqual({ ok: true });
+		expect(decideGitHubRepoReach({ ...reachBase, appConfigured: false })).toEqual({ ok: true });
+	});
+
+	it("allows a repository an active installation lists, comparing without regard to case", () => {
+		expect(
+			decideGitHubRepoReach({
+				...reachBase,
+				repoUrl: "https://github.com/Acme/Billing.git",
+				installations: [row({})],
+				covered: new Set(["acme/billing"]),
+			}),
+		).toEqual({ ok: true });
+	});
+
+	it("refuses one the active installation does not list, naming it, even while the OAuth fallback is on", () => {
+		expect(
+			decideGitHubRepoReach({ ...reachBase, oauthRepoFallback: true, installations: [row({})] }),
+		).toEqual({ ok: false, reason: "not_covered", fullName: "acme/billing", accountLogin: "acme" });
+	});
+
+	it("allows anything with no installation while the OAuth fallback is on, as the run would", () => {
+		expect(decideGitHubRepoReach({ ...reachBase, oauthRepoFallback: true })).toEqual({ ok: true });
+	});
+
+	it("names suspended, then a waiting request, then not installed, with the fallback off", () => {
+		expect(decideGitHubRepoReach({ ...reachBase, installations: [row({ status: "suspended" })] })).toMatchObject({
+			ok: false,
+			reason: "suspended",
+		});
+		expect(decideGitHubRepoReach({ ...reachBase, pendingRequest: request })).toMatchObject({
+			ok: false,
+			reason: "pending_owner",
+			accountLogin: "acme",
+		});
+		expect(decideGitHubRepoReach(reachBase)).toMatchObject({ ok: false, reason: "not_installed" });
 	});
 });

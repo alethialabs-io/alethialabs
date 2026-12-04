@@ -27,6 +27,13 @@ vi.mock("@/lib/runners/auth", () => ({
 	verifyRunnerToken: async () => ({ runnerId: "runner-1", tokenHash: "h" }),
 }));
 vi.mock("@/lib/cli/auth", () => ({ verifyCliToken: async () => ({}) }));
+// The GitHub listing asks the org's App first (GIT-G3); with no App it lists through the token, which
+// is the path whose caught error this file follows.
+vi.mock("@/lib/authz/guard", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
+	authorizeCli: async () => ({ actor: { userId: "u", orgId: "o" }, credential: "session", orgScope: ["o"] }),
+}));
+vi.mock("@/lib/cli/github-app-refusal", () => ({ cliGitHubRepositories: async () => null }));
 
 const execute = vi.fn();
 vi.mock("@/lib/db", () => ({ getServiceDb: () => ({ execute }) }));
