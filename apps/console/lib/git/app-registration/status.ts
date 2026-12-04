@@ -15,55 +15,15 @@ import { inArray } from "drizzle-orm";
 import { deploymentMode } from "@/lib/billing/config";
 import { getServiceDb } from "@/lib/db";
 import { user } from "@/lib/db/schema";
-import { GITHUB_APP_PATHS, type GitHubAppManifestRefusal } from "@/lib/git/github-app/manifest";
+import { GITHUB_APP_PATHS } from "@/lib/git/github-app/manifest";
 import { instanceAdminEmails, isInstanceAdmin } from "./instance-admins";
 import { CONSOLE_ORIGIN_ENV, selfHostedManifest } from "./origin";
 import { readOpenRegistrationState } from "./state";
 import { appSettingsUrl, readRegistrationSummary } from "./store";
-import { storedWebhookState, type WebhookState } from "./webhook-check";
+import { storedWebhookState } from "./webhook-check";
+import type { GitHubAppSetupStatus, PersonLabel } from "./wire";
 
-/** A person as the sheet names them: their handle when they have one, else their name or email. */
-export interface PersonLabel {
-	id: string;
-	label: string;
-}
-
-/** The setup status. */
-export interface GitHubAppSetupStatus {
-	deployment: "hosted" | "self_hosted";
-	viewerIsAdmin: boolean;
-	/** The instance admins' emails; given only while there is no App. */
-	instanceAdmins: string[];
-	/** Whether this console's address can carry an App; admins only. */
-	address:
-		| { ok: true; origin: string; webhookUrl: string; installCallbackUrl: string; registrationCallbackUrl: string }
-		| { ok: false; reason: GitHubAppManifestRefusal; address: string; setting: string }
-		| null;
-	registration: {
-		name: string;
-		slug: string;
-		appId: string;
-		ownerLogin: string | null;
-		ownerType: "organization" | "user" | null;
-		createdAt: string;
-		/** Admins only. */
-		createdBy: PersonLabel | null;
-		/** The App's settings page on GitHub; admins only. */
-		settingsUrl: string | null;
-		/** Admins only. */
-		webhook: WebhookState | null;
-	} | null;
-	/** The newest setup in progress; admins only. */
-	pending: {
-		startedBy: PersonLabel;
-		startedByViewer: boolean;
-		ownerType: "organization" | "user";
-		ownerLogin: string | null;
-		appName: string;
-		startedAt: string;
-		expiresAt: string;
-	} | null;
-}
+export type { GitHubAppSetupStatus, PersonLabel } from "./wire";
 
 /** Labels for a set of user ids, on the service role. */
 async function personLabels(ids: string[]): Promise<Map<string, PersonLabel>> {
