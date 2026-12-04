@@ -29,6 +29,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+import { profiles } from "./accounts";
 import {
 	environmentLifecycle,
 	environmentStage,
@@ -108,6 +109,15 @@ export const projectEnvironments = pgTable(
 		// Powers the predecessor-healthy gate, the soak timer, and config-vs-desired divergence.
 		deployed_config_hash: text(),
 		last_deployed_at: timestamp({ withTimezone: true }),
+		// --- Release (#6927): Alethia stopped managing this environment, destroyed nothing -------
+		// Set together with status RELEASED, in the same guarded transition. The Activity entry the
+		// release writes is the record of WHY (reason, bundle digest, resource count); these two say
+		// when and by whom on the row itself, so the environment list can read "Released by … on …"
+		// without a join into the audit log. NULL for every environment that was never released.
+		released_at: timestamp({ withTimezone: true }),
+		// The person who released it, or who approved an agent's release. SET NULL on erasure: the
+		// Activity entry keeps the actor, and an erased account must not be pinned here.
+		released_by: uuid().references(() => profiles.id, { onDelete: "set null" }),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},

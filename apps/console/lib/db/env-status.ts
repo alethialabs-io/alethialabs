@@ -80,6 +80,13 @@ export const ENV_TRANSITIONS = {
 	// app/server/actions/missing-cluster.ts): no job, no cloud call. Only off a SETTLED env — never
 	// one with a job in flight (QUEUED/PROVISIONING/DESTROYING), whose runner will write the outcome.
 	markDestroyed: { from: ["ACTIVE", "FAILED", "DRAFT"], to: "DESTROYED" },
+
+	// ── A person's release (#6927): Alethia stops managing the environment and destroys nothing.
+	// Only off a SETTLED env, like markDestroyed: a runner in flight holds the state lock and will
+	// write its own outcome. DRAFT is in the set because a successful plan moves a DEPLOYED env back
+	// to DRAFT (planSuccess), so DRAFT can sit over running infrastructure. RELEASED is in no
+	// from-set at all, so every enqueue on a released env is refused by the CAS — it is terminal.
+	release: { from: ["ACTIVE", "FAILED", "DRAFT"], to: "RELEASED" },
 } satisfies Record<string, EnvTransition>;
 
 /**

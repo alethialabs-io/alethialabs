@@ -36,6 +36,11 @@ export const projectStatus = pgEnum("project_status", [
 	"FAILED",
 	"DESTROYING",
 	"DESTROYED",
+	// Alethia stopped managing the environment and destroyed nothing (#6927): its resources keep
+	// running in the customer's cloud, and the person took the handover bundle (state, module
+	// source, lock file, README). Terminal — it is in no transition's from-set, so no plan, deploy
+	// or destroy can be enqueued on it again. Never written as DESTROYED, because nothing was.
+	"RELEASED",
 ]);
 
 // An environment is either long-lived (`persistent` — dev/staging/prod) or time-bounded
