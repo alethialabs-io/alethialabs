@@ -45,7 +45,8 @@ import {
 	user,
 	verification,
 } from "@/lib/db/schema";
-import { profiles } from "@/lib/db/schema";
+import { profiles, type SessionSignInMethod } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { sendSignInCodeEmail } from "@/lib/email/auth-email";
 import { sendWelcomeEmail } from "@/lib/email/notify-email";
 import { log } from "@/lib/observability/log";
@@ -366,6 +367,16 @@ export const auth = betterAuth({
 			proTrialConsumedAt: { type: "date", required: false, input: false },
 		},
 	},
+	// How each session signed in (editions identity spec §3.2), stamped by the session create hook
+	// below. Declared so the adapter writes them: it keeps only the fields the auth schema names.
+	// Server-managed (input:false), so no request body can set them.
+	session: {
+		additionalFields: {
+			signInMethod: { type: "string", required: false, input: false },
+			signInProvider: { type: "string", required: false, input: false },
+			ssoProviderId: { type: "string", required: false, input: false },
+		},
+	},
 	account: {
 		accountLinking: {
 			enabled: true,
@@ -432,6 +443,17 @@ export const auth = betterAuth({
 		},
 		session: {
 			create: {
+				// Every sign-in records how it signed in, for the sign-in policy gate (lib/auth/step-up.ts).
+				// A path this does not recognise records nothing, and a NULL method complies with no
+				// policy, so an unrecognised path can only be stepped up, never let through. A failed
+				// lookup never fails the sign-in itself.
+				before: async (_s, ctx) => {
+					const record = await sessionSignInRecord(ctx).catch((err: unknown) => {
+						log.error("[auth] could not record how a session signed in", { err });
+						return null;
+					});
+					return record ? { data: { ...record } } : undefined;
+				},
 				// Every sign-in: apply the release-email default to accounts created before it existed
 				// (and to an address verified after sign-up). Fire and forget, memoised per process;
 				// it never throws and never blocks the sign-in.
@@ -472,4 +494,98 @@ async function upsertProfile(u: {
 function readUsername(u: object): string | null {
 	if ("username" in u && typeof u.username === "string") return u.username;
 	return null;
+}
+
+/** What a new session records about how it signed in (editions identity spec §3.2). */
+export interface SessionSignInRecord {
+	signInMethod: SessionSignInMethod;
+	/** The social provider id (`github`, `google`, `gitlab`, `bitbucket`) for `social`, else null. */
+	signInProvider: string | null;
+	/** The `sso_provider.id` row for `sso`, or null when it could not be named. */
+	ssoProviderId: string | null;
+}
+
+/** The parts of a Better Auth endpoint context the record is read from. */
+export interface SignInEndpoint {
+	/** The endpoint's route pattern, as Better Auth matches hooks against it (`/callback/:id`). */
+	path?: string;
+	params?: unknown;
+	body?: unknown;
+}
+
+/** How a sign-in endpoint signs in, read before any lookup: the method and the raw provider key. */
+interface SignInPath {
+	method: SessionSignInMethod;
+	/** `social`: the provider id. `sso`: the provider's public `provider_id`. Else null. */
+	provider: string | null;
+}
+
+/** A string member of an unknown record, or null. */
+function stringMember(value: unknown, key: string): string | null {
+	if (typeof value !== "object" || value === null) return null;
+	const member: unknown = Reflect.get(value, key);
+	return typeof member === "string" && member !== "" ? member : null;
+}
+
+/**
+ * How the endpoint at `endpoint.path` signs a person in, or null when it is not a sign-in path this
+ * instance serves. The paths are Better Auth 1.7's route patterns:
+ *
+ * - `/sign-in/email-otp`, and `/email-otp/verify-email` when it signs in after verifying: email code.
+ * - `/callback/:id`: every OAuth provider, the native ones and the generic OAuth ones (GitLab,
+ *   Bitbucket) alike, which 1.7 serves from the one core callback. `/sign-in/social` creates a
+ *   session only for an ID token posted to it, and names the provider in its body.
+ * - `/passkey/verify-authentication`: a passkey (the `@better-auth/passkey` plugin).
+ * - `/sso/callback/:providerId` (OIDC) and `/sso/saml2/sp/acs/:providerId` (SAML): single sign-on
+ *   through the named provider. The shared `/sso/callback` carries its provider in the OAuth state,
+ *   not the path; this instance does not configure it, so a session from it records `sso` with no
+ *   provider, which complies with no organization's enforcement.
+ */
+export function signInPathOf(endpoint: SignInEndpoint | null | undefined): SignInPath | null {
+	switch (endpoint?.path) {
+		case "/sign-in/email-otp":
+		case "/email-otp/verify-email":
+			return { method: "email_otp", provider: null };
+		case "/callback/:id":
+			return { method: "social", provider: stringMember(endpoint.params, "id") };
+		case "/sign-in/social":
+			return { method: "social", provider: stringMember(endpoint.body, "provider") };
+		case "/passkey/verify-authentication":
+			return { method: "passkey", provider: null };
+		case "/sso/callback/:providerId":
+		case "/sso/saml2/sp/acs/:providerId":
+			return { method: "sso", provider: stringMember(endpoint.params, "providerId") };
+		case "/sso/callback":
+			return { method: "sso", provider: null };
+		default:
+			return null;
+	}
+}
+
+/**
+ * The record a session created by `endpoint` carries, or null when the endpoint is not a sign-in
+ * path (see {@link signInPathOf}). For `sso` the provider's public id is resolved to its row id,
+ * which is what an organization's enforcement compares against; a provider with no row records null.
+ */
+export async function sessionSignInRecord(
+	endpoint: SignInEndpoint | null | undefined,
+): Promise<SessionSignInRecord | null> {
+	const signIn = signInPathOf(endpoint);
+	if (!signIn) return null;
+	if (signIn.method !== "sso") {
+		return {
+			signInMethod: signIn.method,
+			signInProvider: signIn.method === "social" ? signIn.provider : null,
+			ssoProviderId: null,
+		};
+	}
+	if (signIn.provider === null) {
+		return { signInMethod: "sso", signInProvider: null, ssoProviderId: null };
+	}
+	const [row] = await getServiceDb()
+		.select({ id: ssoProvider.id })
+		.from(ssoProvider)
+		.where(eq(ssoProvider.providerId, signIn.provider))
+		.limit(1);
+	return { signInMethod: "sso", signInProvider: null, ssoProviderId: row?.id ?? null };
 }

@@ -132,6 +132,9 @@ export async function POST(req: Request) {
 		// it was approved with. Otherwise the binding check above stays vacuous for that
 		// row's whole life and a second, different code could approve it.
 		user_code,
+		// The session that approved it: the sign-in policy asks about this session on every use of
+		// the credential (lib/auth/step-up.ts). Written on both paths, like the rest.
+		approving_session_id: session.session?.id ?? null,
 	};
 
 	try {
@@ -145,6 +148,7 @@ export async function POST(req: Request) {
 					verification_code: values.verification_code,
 					expires_at: values.expires_at,
 					user_code: values.user_code,
+					approving_session_id: values.approving_session_id,
 				},
 				// Closes the race between the SELECT above and this write: only an unowned,
 				// UNREFUSED row, or one already ours, may be re-bound. The denied_at clause
