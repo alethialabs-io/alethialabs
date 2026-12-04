@@ -14,6 +14,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/charmbracelet/huh"
 )
 
 // `alethia project env release` (#6927) over a scripted client. Who waits for a person is the
@@ -28,14 +29,22 @@ const releaseTestDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 // scriptedRelease is a releaseClient whose release answers `answers` in turn.
 type scriptedRelease struct {
 	downloadErr error
-	answers     []*api.ReleaseResponse
-	reads       []string
-	downloads   int
-	releases    []api.ReleaseRequest
-	polls       int
+	releaseErr  error
+	// noRef drops the project/environment reference from the downloaded bundle.
+	noRef bool
+	// envs and listErr answer the environment picker.
+	envs      []api.Environment
+	listErr   error
+	answers   []*api.ReleaseResponse
+	reads     []string
+	downloads int
+	releases  []api.ReleaseRequest
+	polls     int
 }
 
-func (s *scriptedRelease) ListEnvironments(string) ([]api.Environment, error) { return nil, nil }
+func (s *scriptedRelease) ListEnvironments(string) ([]api.Environment, error) {
+	return s.envs, s.listErr
+}
 
 func (s *scriptedRelease) RequestApproval(string, string, string) (*api.ApprovalResponse, error) {
 	return nil, errors.New("a release never requests an approval through the plan flow")
@@ -55,14 +64,21 @@ func (s *scriptedRelease) DownloadHandoverBundle(project, env string) (*api.Hand
 	if s.downloadErr != nil {
 		return nil, s.downloadErr
 	}
+	ref := "shop/prod"
+	if s.noRef {
+		ref = ""
+	}
 	return &api.HandoverBundle{
 		Bytes: []byte("tar"), SHA256: releaseTestDigest, Resources: 47,
-		FileName: "shop-prod-handover.tar.gz", Ref: "shop/prod",
+		FileName: "shop-prod-handover.tar.gz", Ref: ref,
 	}, nil
 }
 
 func (s *scriptedRelease) ReleaseEnvironment(project string, body api.ReleaseRequest) (*api.ReleaseResponse, error) {
 	s.releases = append(s.releases, body)
+	if s.releaseErr != nil && len(s.releases) == len(s.answers)+1 {
+		return nil, s.releaseErr
+	}
 	return s.answers[min(len(s.releases)-1, len(s.answers)-1)], nil
 }
 
@@ -264,4 +280,176 @@ func TestEnvRelease_WhatNobodyCanBeAskedIsRefusedBeforeTheDownload(t *testing.T)
 			}
 		})
 	}
+}
+
+// answerLines stubs askLine with answers, in turn, and records the titles it was asked.
+func answerLines(t *testing.T, answers ...string) *[]string {
+	t.Helper()
+	var asked []string
+	prev := askLine
+	askLine = func(title, _ string) (string, error) {
+		asked = append(asked, title)
+		if len(asked) > len(answers) {
+			return "", errors.New("asked more than the test answers")
+		}
+		return answers[len(asked)-1], nil
+	}
+	t.Cleanup(func() { askLine = prev })
+	return &asked
+}
+
+func TestEnvRelease_OnATerminalAsksTheReasonAndTheTypedReference(t *testing.T) {
+	clustersSetNoInput(t, false)
+	asked := answerLines(t, "Managed by our own pipeline now", "shop/prod")
+	c := &scriptedRelease{answers: []*api.ReleaseResponse{released(nil)}}
+	p, _ := approvalTestPrinter(Mode{})
+	o := releaseOpts(t.TempDir())
+	o.Reason, o.Yes = "", false
+
+	if err := releaseEnvironment(context.Background(), p, c, o); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if len(*asked) != 2 || len(c.releases) != 1 || c.releases[0].Reason != "Managed by our own pipeline now" {
+		t.Fatalf("asked %v, sent %+v", *asked, c.releases)
+	}
+}
+
+func TestEnvRelease_AWrongTypedReferenceReleasesNothing(t *testing.T) {
+	clustersSetNoInput(t, false)
+	answerLines(t, "prod")
+	c := &scriptedRelease{answers: []*api.ReleaseResponse{released(nil)}}
+	p, out := approvalTestPrinter(Mode{})
+	o := releaseOpts(t.TempDir())
+	o.Yes = false
+
+	if err := releaseEnvironment(context.Background(), p, c, o); err != nil {
+		t.Fatalf("a cancelled release is not an error: %v", err)
+	}
+	if len(c.releases) != 0 || !strings.Contains(out.String(), "nothing was released") {
+		t.Fatalf("sent %d release(s); output:\n%s", len(c.releases), out)
+	}
+}
+
+func TestEnvRelease_AnUnansweredQuestionStopsTheRelease(t *testing.T) {
+	clustersSetNoInput(t, false)
+	answerLines(t) // every question fails
+	for _, edit := range []func(*envReleaseOptions){
+		func(o *envReleaseOptions) { o.Reason = "" },
+		func(o *envReleaseOptions) { o.Yes = false },
+	} {
+		c := &scriptedRelease{answers: []*api.ReleaseResponse{released(nil)}}
+		p, _ := approvalTestPrinter(Mode{})
+		o := releaseOpts(t.TempDir())
+		edit(&o)
+		if err := releaseEnvironment(context.Background(), p, c, o); err == nil || len(c.releases) != 0 {
+			t.Fatalf("err = %v, releases = %d; want an error and no release", err, len(c.releases))
+		}
+	}
+}
+
+func TestEnvRelease_AnswersThatCannotBeTrustedAreRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		c    *scriptedRelease
+		code string
+	}{
+		{"a bundle with no reference to confirm", &scriptedRelease{noRef: true}, clierr.CodeInternal},
+		{"a release the control plane refused", &scriptedRelease{releaseErr: &api.APIError{StatusCode: http.StatusConflict, Code: "stale_bundle", Message: "download it again"}}, "stale_bundle"},
+		{"an answer that is neither outcome", &scriptedRelease{answers: []*api.ReleaseResponse{{Status: "queued"}}}, clierr.CodeInternal},
+		{"approval_required with no approval", &scriptedRelease{answers: []*api.ReleaseResponse{{Status: api.ReleaseStatusApprovalRequired}}}, clierr.CodeInternal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := approvalTestPrinter(Mode{})
+			err := releaseEnvironment(context.Background(), p, tc.c, releaseOpts(t.TempDir()))
+			if code := clierr.From(err).Code; code != tc.code {
+				t.Fatalf("code = %q (%v), want %q", code, err, tc.code)
+			}
+		})
+	}
+}
+
+func TestEnvRelease_AfterTheApprovalTheReleaseMustHappen(t *testing.T) {
+	fastApprovalPolls(t)
+	t.Run("answered approval_required again", func(t *testing.T) {
+		c := &scriptedRelease{answers: []*api.ReleaseResponse{approvalNeeded(), approvalNeeded()}}
+		p, _ := approvalTestPrinter(Mode{})
+		err := releaseEnvironment(context.Background(), p, c, releaseOpts(t.TempDir()))
+		if code := clierr.From(err).Code; code != clierr.CodeApprovalInvalid {
+			t.Fatalf("code = %q (%v), want %q", code, err, clierr.CodeApprovalInvalid)
+		}
+	})
+	t.Run("the second release failed", func(t *testing.T) {
+		c := &scriptedRelease{answers: []*api.ReleaseResponse{approvalNeeded()},
+			releaseErr: &api.APIError{StatusCode: http.StatusConflict, Code: "stale_bundle", Message: "download it again"}}
+		p, _ := approvalTestPrinter(Mode{})
+		err := releaseEnvironment(context.Background(), p, c, releaseOpts(t.TempDir()))
+		if code := clierr.From(err).Code; code != "stale_bundle" || len(c.releases) != 2 {
+			t.Fatalf("code = %q (%v) after %d release(s), want stale_bundle after 2", code, err, len(c.releases))
+		}
+	})
+}
+
+func TestWriteHandoverBundle_NamesTheFileItWrites(t *testing.T) {
+	t.Chdir(t.TempDir())
+	b := &api.HandoverBundle{Bytes: []byte("tar"), FileName: "shop-prod-handover.tar.gz"}
+	if path, err := writeHandoverBundle(b, ""); err != nil || path != "shop-prod-handover.tar.gz" {
+		t.Fatalf("suggested name: %q, %v", path, err)
+	}
+	b.FileName = ""
+	if path, err := writeHandoverBundle(b, ""); err != nil || path != "handover.tar.gz" {
+		t.Fatalf("fallback name: %q, %v", path, err)
+	}
+	if _, err := writeHandoverBundle(b, filepath.Join("missing", "dir", "b.tar.gz")); err == nil {
+		t.Fatal("a path in a directory that does not exist must fail")
+	}
+}
+
+func TestAskReleaseEnvironment_PicksFromTheProjectsEnvironments(t *testing.T) {
+	opened := projFormCounter(t)
+	if _, err := askReleaseEnvironment(&scriptedRelease{envs: []api.Environment{{Name: "prod", Stage: "production", Status: "ACTIVE"}}}, "shop"); err != nil || *opened != 1 {
+		t.Fatalf("err = %v, forms opened = %d; want the picker", err, *opened)
+	}
+	if _, err := askReleaseEnvironment(&scriptedRelease{}, "shop"); clierr.From(err).Code != clierr.CodeNotFound {
+		t.Fatalf("an empty project must be refused not_found, got %v", err)
+	}
+	if _, err := askReleaseEnvironment(&scriptedRelease{listErr: errors.New("down")}, "shop"); err == nil {
+		t.Fatal("a failed list must fail the question")
+	}
+	prev := runHuhForm
+	runHuhForm = func(...*huh.Group) error { return errors.New("dismissed") }
+	t.Cleanup(func() { runHuhForm = prev })
+	if _, err := askReleaseEnvironment(&scriptedRelease{envs: []api.Environment{{Name: "prod"}}}, "shop"); err == nil {
+		t.Fatal("a dismissed picker must fail the question")
+	}
+}
+
+func TestProjectEnvRelease_NamesTheEnvironmentOrAsksForIt(t *testing.T) {
+	t.Run("no environment and nobody to ask", func(t *testing.T) {
+		h := projEnv(t, &projServer{})
+		if exited := h.run("project", "env", "release", "--project", "web", "--no-input"); !exited {
+			t.Fatal("a release that names no environment must be refused with --no-input")
+		}
+	})
+	t.Run("no project and nobody to ask", func(t *testing.T) {
+		h := projEnv(t, &projServer{})
+		if exited := h.run("project", "env", "release", "prod", "--no-input"); !exited {
+			t.Fatal("a release that names no project must be refused with --no-input")
+		}
+	})
+	t.Run("no environment on a terminal, in a project that has none", func(t *testing.T) {
+		h := projEnv(t, &projServer{})
+		projTTY(t)
+		if exited := h.run("project", "env", "release", "--project", "web"); !exited {
+			t.Fatal("a project with no environment to release must be refused")
+		}
+	})
+	t.Run("no environment on a terminal", func(t *testing.T) {
+		h := projEnv(t, &projServer{envs: projSampleEnvs()})
+		projTTY(t)
+		opened := projFormCounter(t)
+		h.run("project", "env", "release", "--project", "web", "--out", filepath.Join(t.TempDir(), "b.tar.gz"))
+		if *opened == 0 {
+			t.Fatal("the environment picker was not opened")
+		}
+	})
 }

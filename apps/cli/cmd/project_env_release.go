@@ -302,12 +302,12 @@ func writeHandoverBundle(b *api.HandoverBundle, out string) (string, error) {
 		}
 		return "", fmt.Errorf("failed to write the handover bundle: %w", err)
 	}
-	if _, err := f.Write(b.Bytes); err != nil {
-		_ = f.Close()
-		return "", fmt.Errorf("failed to write the handover bundle: %w", err)
+	_, werr := f.Write(b.Bytes)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
 	}
-	if err := f.Close(); err != nil {
-		return "", fmt.Errorf("failed to write the handover bundle: %w", err)
+	if werr != nil {
+		return "", fmt.Errorf("failed to write the handover bundle: %w", werr)
 	}
 	return path, nil
 }
