@@ -885,6 +885,7 @@ describe("disconnectIdentity", () => {
 					ref: "shop/prod",
 					projectId: "p1",
 					projectName: "shop",
+					projectSlug: "shop",
 					environmentId: "e1",
 					environmentName: "prod",
 					status: "ACTIVE",
