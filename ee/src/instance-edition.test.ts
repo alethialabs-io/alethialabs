@@ -84,13 +84,13 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: two built modules, five planned. */
+/** The registry as the build names it today: three built modules (audit streaming, EDN-E8), four planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
   { id: "enforced-sso", built: false },
   { id: "group-mapping", built: false },
   { id: "scim", built: false },
-  { id: "audit-stream", built: false },
+  { id: "audit-stream", built: true },
   { id: "session-policy", built: false },
   { id: "agent-policy", built: true },
 ];
@@ -371,7 +371,7 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the five identity modules (EDN-S4) as not built, each exported from its own directory", () => {
+  it("holds the five identity modules (EDN-S4) in order, each exported from its own directory, built as each unit lands", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
@@ -379,14 +379,15 @@ describe("editionReport — what the build reports", () => {
       { id: "enforced-sso", built: false },
       { id: "group-mapping", built: false },
       { id: "scim", built: false },
-      { id: "audit-stream", built: false },
+      { id: "audit-stream", built: true },
       { id: "session-policy", built: false },
     ]);
   });
 });
 
-// EDN-S4: with no identity module built, the registry composes nothing a request could meet — no
-// sign-in gate, no identity group port, no just-in-time predicate — and its worker start is a no-op.
+// EDN-S4: with no sign-in identity module built, the registry composes nothing a request could meet —
+// no sign-in gate, no identity group port, no just-in-time predicate. Its one worker is the
+// audit-stream delivery worker (EDN-E8), which starts and stops cleanly over an empty database.
 describe("the identity registry while no identity module is built", () => {
   it("registers no sign-in policy gate and no identity group port", () => {
     const mod = register(stubCore());
@@ -401,7 +402,7 @@ describe("the identity registry while no identity module is built", () => {
     expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
   });
 
-  it("starts no worker, and its stop resolves", async () => {
+  it("starts the built workers, and their stop resolves", async () => {
     const mod = register(stubCore());
     const stop = mod.startWorkers?.();
     expect(stop).toBeDefined();
@@ -449,7 +450,7 @@ function stubFeatureContext(core: CoreContext): EnterpriseFeatureContext {
 
 function stubCore(withTeamPermission = false): CoreContext {
   const stub = {
-    db: {},
+    db: { execute: async () => [] },
     orgAc: withTeamPermission ? teamAc : orgAc,
     orgRoles: withTeamPermission ? teamRoles : orgRoles,
     reservedOrgSlugRefusal,
@@ -474,6 +475,10 @@ function stubCore(withTeamPermission = false): CoreContext {
     isNonActiveMember: vi.fn(async () => false),
     inviterRefusal: vi.fn(async () => null),
     fga: { isEnabled: () => false },
+    // The audit-stream worker's host (EDN-E8): a loop registry that runs the pass, a database with
+    // no destinations, and an activity subscription that never fires.
+    loops: { register: vi.fn(), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
+    onActivityAppended: () => () => {},
   };
   // A test-only stub: `db` and most of `fga` are never reached with OpenFGA off (see above).
   return stub as unknown as CoreContext;
