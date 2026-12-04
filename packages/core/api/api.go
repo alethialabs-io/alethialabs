@@ -1655,30 +1655,65 @@ type Grant struct {
 }
 
 // SsoProvider is a configured SSO identity provider. Secrets/config JSON are never on the
-// wire; Enabled reports whether its domain is verified.
+// wire; Enabled reports whether its domain is verified. Sp is Alethia's details for the IdP and
+// Idp the IdP's details as stored (#8363).
 type SsoProvider struct {
-	ID           string `json:"id"`
-	ProviderType string `json:"provider_type"`
-	Domain       string `json:"domain"`
-	Issuer       string `json:"issuer"`
-	Enabled      bool   `json:"enabled"`
+	ID           string         `json:"id"`
+	ProviderType string         `json:"provider_type"`
+	Domain       string         `json:"domain"`
+	Issuer       string         `json:"issuer"`
+	Enabled      bool           `json:"enabled"`
+	Sp           SsoProviderSP  `json:"sp"`
+	Idp          SsoProviderIdP `json:"idp"`
 }
 
-// SsoProviderSpec is the payload for CreateSsoProvider. Type is "oidc" or "saml". OIDC takes
-// ClientID and ClientSecret; SAML takes EntryPoint and Cert, and IdpEntityID (the issuer when
-// empty). The mapping fields name the IdP claims for email and name; empty keeps the defaults.
+// SsoProviderSP is what an identity provider's admin copies from Alethia. SAML: EntityID (the SP
+// entity id, which Alethia sets), AcsURL and MetadataURL. OIDC: RedirectURI. Each carries the
+// provider id; a field that does not apply is empty.
+type SsoProviderSP struct {
+	EntityID    string `json:"entity_id,omitempty"`
+	AcsURL      string `json:"acs_url,omitempty"`
+	MetadataURL string `json:"metadata_url,omitempty"`
+	RedirectURI string `json:"redirect_uri,omitempty"`
+}
+
+// SsoProviderIdP is the identity provider's side as stored. SAML: EntityID, SsoURL and the signing
+// Certificate's summary (never its PEM). OIDC: Issuer.
+type SsoProviderIdP struct {
+	EntityID    string          `json:"entity_id,omitempty"`
+	SsoURL      string          `json:"sso_url,omitempty"`
+	Issuer      string          `json:"issuer,omitempty"`
+	Certificate *SsoCertificate `json:"certificate,omitempty"`
+}
+
+// SsoCertificate summarises a SAML signing certificate: who it names, its SHA-256 fingerprint and
+// when it stops being valid (RFC 3339).
+type SsoCertificate struct {
+	Subject  string `json:"subject"`
+	Sha256   string `json:"sha256"`
+	NotAfter string `json:"not_after"`
+	Expired  bool   `json:"expired"`
+}
+
+// SsoProviderSpec is the payload for CreateSsoProvider. Type is "oidc" or "saml". OIDC takes Issuer,
+// ClientID and ClientSecret. SAML takes no issuer — Alethia sets its SP entity id — but the IdP's
+// EntryPoint, Cert and IdpEntityID, or its metadata as IdpMetadataURL or IdpMetadataXML, which fills
+// whichever of those three are empty. The mapping fields name the IdP claims for email and name;
+// empty keeps the defaults.
 type SsoProviderSpec struct {
-	Type         string `json:"type"`
-	ProviderID   string `json:"provider_id"`
-	Domain       string `json:"domain"`
-	Issuer       string `json:"issuer"`
-	ClientID     string `json:"client_id,omitempty"`
-	ClientSecret string `json:"client_secret,omitempty"`
-	EntryPoint   string `json:"entry_point,omitempty"`
-	Cert         string `json:"cert,omitempty"`
-	IdpEntityID  string `json:"idp_entity_id,omitempty"`
-	MappingEmail string `json:"mapping_email,omitempty"`
-	MappingName  string `json:"mapping_name,omitempty"`
+	Type           string `json:"type"`
+	ProviderID     string `json:"provider_id"`
+	Domain         string `json:"domain"`
+	Issuer         string `json:"issuer,omitempty"`
+	ClientID       string `json:"client_id,omitempty"`
+	ClientSecret   string `json:"client_secret,omitempty"`
+	EntryPoint     string `json:"entry_point,omitempty"`
+	Cert           string `json:"cert,omitempty"`
+	IdpEntityID    string `json:"idp_entity_id,omitempty"`
+	IdpMetadataURL string `json:"idp_metadata_url,omitempty"`
+	IdpMetadataXML string `json:"idp_metadata_xml,omitempty"`
+	MappingEmail   string `json:"mapping_email,omitempty"`
+	MappingName    string `json:"mapping_name,omitempty"`
 }
 
 // SsoProviderChange is the payload for UpdateSsoProvider. Every empty field is left out of the
@@ -1692,8 +1727,12 @@ type SsoProviderChange struct {
 	EntryPoint   string `json:"entry_point,omitempty"`
 	Cert         string `json:"cert,omitempty"`
 	IdpEntityID  string `json:"idp_entity_id,omitempty"`
-	MappingEmail string `json:"mapping_email,omitempty"`
-	MappingName  string `json:"mapping_name,omitempty"`
+	// IdpMetadataURL or IdpMetadataXML: the SAML IdP's metadata, which fills whichever of
+	// EntryPoint, Cert and IdpEntityID are empty — how a rotated certificate is picked up.
+	IdpMetadataURL string `json:"idp_metadata_url,omitempty"`
+	IdpMetadataXML string `json:"idp_metadata_xml,omitempty"`
+	MappingEmail   string `json:"mapping_email,omitempty"`
+	MappingName    string `json:"mapping_name,omitempty"`
 }
 
 // SsoDomainVerification is the DNS TXT record that proves control of a new provider's domain:
