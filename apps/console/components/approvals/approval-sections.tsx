@@ -34,8 +34,8 @@ const VERDICT: Record<VerifyStatus, { tier: StatusTier; label: string }> = {
 	not_evaluable: { tier: "idle", label: "Not checked" },
 };
 
-/** One fact row: a term and its value. */
-function Fact({ term, children }: { term: string; children: ReactNode }) {
+/** One fact row: a term and its value. Shared with the access change sheet (access-change-sheet.tsx). */
+export function Fact({ term, children }: { term: string; children: ReactNode }) {
 	return (
 		<div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[9rem_1fr] sm:gap-4">
 			<dt className="text-ui-sm text-text-secondary">{term}</dt>
