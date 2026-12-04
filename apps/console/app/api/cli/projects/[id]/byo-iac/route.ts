@@ -13,6 +13,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { readCliIacSource } from "@/lib/cli/project-reads";
 import { byoWriteError, resolveByoScope } from "@/lib/cli/byo-write";
+import { githubConnectorUrl, githubRepoRefusal, readGitHubRepoReach } from "@/lib/cli/github-app-refusal";
 import {
 	resolveCliEnvironment,
 	resolveDefaultEnvironmentId,
@@ -98,6 +99,14 @@ export async function POST(
 	try {
 		const scope = await resolveByoScope(actor, id, req, "edit");
 		if ("error" in scope) return scope.error;
+
+		// A github.com repository the org's Alethia GitHub App cannot read is refused here, naming the
+		// repository and the connector where access is granted (GIT-G3). A repository attached with its
+		// own git credential does not go through the App and is not asked about.
+		if (!b.git_credential_id) {
+			const reach = await readGitHubRepoReach(actor, b.repo_url);
+			if (!reach.ok) return githubRepoRefusal(reach, await githubConnectorUrl(actor));
+		}
 
 		const result = await runWithActor(actor, () =>
 			attachIacSource({
