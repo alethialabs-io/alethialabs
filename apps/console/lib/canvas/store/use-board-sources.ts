@@ -4,14 +4,15 @@
 
 // The cards the design does not own, read where they live: in TanStack Query (#6764).
 //
-// BYO charts, their described workloads, installed add-ons and a BYO-IaC module's external cards
-// are each a GET procedure the Architecture page prefetches. They used to be copied into the canvas
+// BYO charts, their described workloads, installed add-ons, a BYO-IaC module's external cards and a
+// design proposal's proposed changes (GIT-A3) are each a GET procedure the Architecture page prefetches. They used to be copied into the canvas
 // store by one effect each, which is how an undo could take an installed add-on off the board. Here
 // they are a `useMemo` over the query data, so there is no copy to fall out of step.
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { CanvasNode } from "@/components/design-project/canvas/graph/types";
+import { useProposalCardNodes } from "@/components/design-project/canvas/proposal/use-project-proposal";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { useAddonsQuery } from "@/lib/query/use-addons-query";
 import { environmentStatusInput } from "@/lib/query/use-environment-status-query";
@@ -26,6 +27,8 @@ export interface BoardSourcesInput {
 	byoHelmEnabled?: boolean;
 	/** Whether chart-workload describe is enabled (server flag). */
 	byoDescribeEnabled?: boolean;
+	/** Whether to draw the proposal open on the project as proposed cards (GIT-A3). */
+	proposals?: boolean;
 }
 
 /**
@@ -45,6 +48,7 @@ export function useOutOfBandNodes(input: BoardSourcesInput): CanvasNode[] {
 	}).data?.workloads;
 	const addonItems = useAddonsQuery(input.projectId, input.environmentId).data?.items;
 	const iacGroups = useEnvironmentStatus().iac?.groups;
+	const proposed = useProposalCardNodes(input.projectId, !!input.proposals);
 
 	const addons = useMemo<AddonCard[]>(
 		() =>
@@ -63,8 +67,8 @@ export function useOutOfBandNodes(input: BoardSourcesInput): CanvasNode[] {
 	);
 
 	return useMemo(
-		() => outOfBandNodes({ charts, workloads, addons, iacGroups }),
-		[charts, workloads, addons, iacGroups],
+		() => [...outOfBandNodes({ charts, workloads, addons, iacGroups }), ...proposed],
+		[charts, workloads, addons, iacGroups, proposed],
 	);
 }
 
