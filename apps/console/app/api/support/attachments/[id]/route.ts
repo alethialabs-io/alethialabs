@@ -60,7 +60,7 @@ export async function GET(
 		return NextResponse.json({ error: "Attachment not found" }, { status: 404 });
 	}
 	// The org's sign-in policy, for the request's session (lib/auth/step-up.ts), before any byte is read.
-	const policy = await requestSignInPolicyDecision(owner, caseRow.org_id);
+	const policy = await requestSignInPolicyDecision(req, owner, caseRow.org_id);
 	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, caseRow.org_id);
 
 	const data = await storage.get(SUPPORT_ATTACHMENTS_BUCKET, att.storage_key);

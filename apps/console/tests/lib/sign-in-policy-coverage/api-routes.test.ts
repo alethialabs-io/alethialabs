@@ -22,9 +22,9 @@ const h = vi.hoisted(() => ({
 	/** What getEnterprise() answers: null is the community build. */
 	enterprise: null as null | { signInPolicyGate?: (s: unknown, org: string) => Promise<unknown> },
 	gate: vi.fn(),
-	/** The request's session, as findOwnerScope reads it. */
+	/** The session the request's cookie names, as the auth instance reads it from the request. */
 	ownerScope: null as null | { userId: string; sessionId: string },
-	findOwnerScope: vi.fn(),
+	getSession: vi.fn(),
 	scopeOrg: "",
 	/** Rows answered per table, keyed by the table object (set once the schema is imported). */
 	rowsFor: (_table: unknown): unknown[] => [],
@@ -34,10 +34,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => h.enterprise }));
-vi.mock("@/lib/auth/owner", () => ({
-	getOwner: async () => USER,
-	findOwnerScope: h.findOwnerScope,
-}));
+vi.mock("@/lib/auth/owner", () => ({ getOwner: async () => USER }));
+vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: h.getSession } } }));
 vi.mock("@/lib/auth/scope", () => ({
 	getActiveScope: async (userId: string) => ({ userId, orgId: h.scopeOrg }),
 }));
@@ -89,7 +87,9 @@ beforeEach(() => {
 	h.enterprise = null;
 	h.gate.mockReset();
 	h.ownerScope = { userId: USER, sessionId: SESSION };
-	h.findOwnerScope.mockReset().mockImplementation(async () => h.ownerScope);
+	h.getSession.mockReset().mockImplementation(async () =>
+		h.ownerScope ? { user: { id: h.ownerScope.userId }, session: { id: h.ownerScope.sessionId } } : null,
+	);
 	h.scopeOrg = ORG;
 	rowOrg = ORG;
 	sessionReads = 0;
@@ -165,6 +165,21 @@ describe.each(ROUTES)("$name", ({ call, passed }) => {
 		expect(sessionReads).toBe(0);
 	});
 
+	it("reads the session from the request it was handed, not from the request scope", async () => {
+		gateAsksForSso();
+		await call();
+		const [arg] = h.getSession.mock.calls[0] ?? [];
+		expect(arg).toMatchObject({ headers: expect.any(Headers) });
+	});
+
+	it("refuses, without throwing, when the session lookup fails", async () => {
+		gateAsksForSso();
+		h.getSession.mockRejectedValue(new Error("`headers` was called outside a request scope"));
+		const res = await call();
+		expect(res.status).toBe(403);
+		expect(h.gate).toHaveBeenCalledWith(expect.objectContaining({ signInMethod: null, createdAt: new Date(0) }), ORG);
+	});
+
 	it("passes when the gate answers ok", async () => {
 		h.gate.mockResolvedValue({ kind: "ok" });
 		h.enterprise = { signInPolicyGate: h.gate };
@@ -181,14 +196,14 @@ describe.each(ROUTES)("$name", ({ call, passed }) => {
 		expect(res.status).not.toBe(403);
 		expect(passed()).toBe(true);
 		expect(h.gate).not.toHaveBeenCalled();
-		expect(h.findOwnerScope).not.toHaveBeenCalled();
+		expect(h.getSession).not.toHaveBeenCalled();
 	});
 
 	it("asks nothing, and reads no session, in a build with no gate", async () => {
 		const res = await call();
 		expect(res.status).not.toBe(403);
 		expect(passed()).toBe(true);
-		expect(h.findOwnerScope).not.toHaveBeenCalled();
+		expect(h.getSession).not.toHaveBeenCalled();
 		expect(sessionReads).toBe(0);
 	});
 });

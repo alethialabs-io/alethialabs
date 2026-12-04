@@ -45,7 +45,6 @@ import {
 	SIGN_IN_POLICY_REFUSAL_CODE,
 	signInPolicyRefusal,
 } from "@/lib/auth/cli-device-code";
-import { findOwnerScope } from "@/lib/auth/owner";
 import { safeNext } from "@/lib/auth/safe-next";
 import { getActiveScope } from "@/lib/auth/scope";
 import { ORG_PATH_HEADER } from "@/lib/authz/org-path";
@@ -54,6 +53,7 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { member, session } from "@/lib/db/schema";
 import { getEnterprise, type SignInPolicyGate, type SignInPolicySession } from "@/lib/enterprise";
+import { log } from "@/lib/observability/log";
 
 // ── Where a step-up is completed ──────────────────────────────────────────────────────────────
 
@@ -137,16 +137,20 @@ export function absentSignInSession(userId: string): SignInPolicySession {
 	};
 }
 
+/** A uuid in its canonical text form: the only shape a `session.id` has. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The facts the gate decides from for session `sessionId` of person `userId`: its row, or
- * {@link absentSignInSession} when there is no id, no such row (signed out, expired and swept), or a
- * row that belongs to someone else.
+ * {@link absentSignInSession} when there is no id, an id that is not a uuid (no session can have it,
+ * and the column's cast would throw), no such row (signed out, expired and swept), or a row that
+ * belongs to someone else.
  */
 export async function signInPolicySession(
 	userId: string,
 	sessionId: string | null | undefined,
 ): Promise<SignInPolicySession> {
-	if (!sessionId) return absentSignInSession(userId);
+	if (!sessionId || !UUID.test(sessionId)) return absentSignInSession(userId);
 	const [row] = await getServiceDb()
 		.select({
 			id: session.id,
@@ -317,20 +321,38 @@ export async function cliOrgSignInPolicyRefusal(
 export type SignInPolicyStepUpDecision = Exclude<SignInPolicyDecision, { kind: "ok" }>;
 
 /**
- * What the sign-in policy asks of the CURRENT REQUEST's session before `userId` acts in
- * `organizationId`, for a surface that resolved its scope from a user id (`getOwner()`) rather than
- * through `currentActor()`. `ok` without a read for the personal organization and for a build with
- * no gate; otherwise the request's session is read, and a request with none (or one that belongs to
- * someone other than `userId`) has no facts, so a policy that asks anything refuses it. A failed
- * session lookup throws: it is never read as a pass.
+ * The id of `userId`'s session carried by request `req` (its cookie), or null when it carries none,
+ * carries another person's, or the lookup fails. Read from the request the caller was handed, never
+ * from Next's request-scoped `headers()`, so it answers the same inside a request, in a script and in
+ * a test. A failed lookup is logged and read as NO session: the gate then has no facts, so a policy
+ * that asks anything refuses — it is never read as a pass.
+ */
+async function requestSessionId(req: Request, userId: string): Promise<string | null> {
+	try {
+		// Imported here, when a gate exists, so a surface with no gate never loads the auth instance.
+		const { auth } = await import("@/lib/auth");
+		const found = await auth.api.getSession({ headers: req.headers });
+		return found?.user.id === userId ? found.session.id : null;
+	} catch (err) {
+		log.warn("[sign-in policy] the request's session could not be read; asking with no session", { err });
+		return null;
+	}
+}
+
+/**
+ * What the sign-in policy asks of request `req`'s session before `userId` acts in `organizationId`,
+ * for a surface that resolved its scope from a user id (`getOwner()`) rather than through
+ * `currentActor()`. `ok` without a read for the personal organization and for a build with no gate.
+ * Otherwise the session comes from `req` itself ({@link requestSessionId}); a request with none, with
+ * another person's, or whose lookup failed has no facts, so a policy that asks anything refuses it.
  */
 export async function requestSignInPolicyDecision(
+	req: Request,
 	userId: string,
 	organizationId: string,
 ): Promise<SignInPolicyDecision> {
 	if (organizationId === userId || !signInPolicyGate()) return SIGN_IN_POLICY_OK;
-	const owner = await findOwnerScope();
-	const sessionId = owner && owner.userId === userId && owner.sessionId ? owner.sessionId : null;
+	const sessionId = await requestSessionId(req, userId);
 	return signInPolicyDecision({ userId, organizationId, sessionId });
 }
 

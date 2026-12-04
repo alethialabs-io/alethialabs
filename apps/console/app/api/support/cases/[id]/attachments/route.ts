@@ -54,7 +54,7 @@ export async function POST(
 		return NextResponse.json({ error: "Case not found" }, { status: 404 });
 	}
 	// The org's sign-in policy, for the request's session (lib/auth/step-up.ts), before anything is stored.
-	const policy = await requestSignInPolicyDecision(owner, caseRow.org_id);
+	const policy = await requestSignInPolicyDecision(req, owner, caseRow.org_id);
 	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, caseRow.org_id);
 
 	const form = await req.formData();

@@ -85,7 +85,7 @@ export async function GET(
 	// job belongs to, so a job of the caller's personal org (never gated) streams whatever the scope.
 	// In scope, the job's org is one of the two the predicate above compared it with.
 	const jobOrgId = job.org_id === actor.orgId ? actor.orgId : actor.userId;
-	const policy = await requestSignInPolicyDecision(owner, jobOrgId);
+	const policy = await requestSignInPolicyDecision(req, owner, jobOrgId);
 	if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, jobOrgId);
 	// Job visibility follows project visibility (lib/jobs/visibility.ts): a reader who may not view
 	// the job's project is answered exactly as for a job that does not exist, as every jobs read is.
