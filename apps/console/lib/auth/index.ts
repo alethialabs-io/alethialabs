@@ -39,6 +39,16 @@ import {
 	oauthResource,
 	organization,
 	rateLimit,
+	scimConnectionBinding,
+	scimGroup,
+	scimGroupMember,
+	scimIdentityTombstone,
+	scimManagedConnection,
+	scimManagedConnectionEvent,
+	scimManagedCredential,
+	scimProjectionGrant,
+	scimSubject,
+	scimUser,
 	session,
 	ssoProvider,
 	team,
@@ -322,6 +332,12 @@ export const auth = betterAuth({
 	database: withEncryptedOAuthTokens(
 		drizzleAdapter(getServiceDb(), {
 			provider: "pg",
+			// Real database transactions for the flows Better Auth runs in one (sign-up, accepting an
+			// invitation, removing a member, …). `@better-auth/scim` refuses to run without them
+			// (every SCIM route answers 501), because its writes must commit or roll back together.
+			// Database `after` hooks are queued until the transaction commits, so the hooks below
+			// still see committed rows.
+			transaction: true,
 			// organization/member/invitation + ssoProvider are mapped for the enterprise
 			// organization + SSO plugins (getAuthPlugins); inert in community (the plugins
 			// aren't loaded).
@@ -351,6 +367,18 @@ export const auth = betterAuth({
 				jwks,
 				// Built-in rate limiter's backing store (rateLimit: storage "database").
 				rateLimit,
+				// `@better-auth/scim` (EDN-E7, ee/src/scim/): every model its schema declares, the
+				// three managed-catalogue ones included. Inert in community (no scim plugin).
+				scimConnectionBinding,
+				scimGroup,
+				scimGroupMember,
+				scimIdentityTombstone,
+				scimManagedConnection,
+				scimManagedConnectionEvent,
+				scimManagedCredential,
+				scimProjectionGrant,
+				scimSubject,
+				scimUser,
 			},
 		}),
 	),
@@ -414,7 +442,7 @@ export const auth = betterAuth({
 				before: async (u, ctx) => {
 					await assertNewAccountAllowed(u.email, ctx);
 				},
-				after: async (u) => {
+				after: async (u, ctx) => {
 					await upsertProfile(u);
 					// Owner of the personal scope (org_id == user.id) — grant + FGA tuple.
 					// Best-effort: this mirrors into OpenFGA, so an unreachable PDP used to
@@ -433,12 +461,19 @@ export const auth = betterAuth({
 					// /onboarding repairs a missing org in place — but keep this loud, because a
 					// repeated failure here means the PDP or the DB is unhealthy, not that one
 					// signup was unlucky.
-					await provisionPrimaryOrg({
-						id: u.id,
-						email: u.email,
-						name: u.name ?? null,
-						username: readUsername(u),
-					}).catch((e) => log.error("[onboarding] org provision failed", { err: e }));
+					//
+					// NOT for an account an organization's identity provider creates through SCIM
+					// (EDN-E7): like an Enterprise Managed User, that account exists to be a member of
+					// the provisioning organization, which SCIM gives it right after; an organization of
+					// its own would be a second tenant nobody asked for.
+					if (!isScimProvisioning(ctx)) {
+						await provisionPrimaryOrg({
+							id: u.id,
+							email: u.email,
+							name: u.name ?? null,
+							username: readUsername(u),
+						}).catch((e) => log.error("[onboarding] org provision failed", { err: e }));
+					}
 					// Best-effort welcome (general stream); never block signup on email.
 					void sendWelcomeEmail(u.email).catch((e) =>
 						log.error("[email] welcome send failed", { err: e }),
@@ -502,6 +537,14 @@ async function upsertProfile(u: {
 			target: profiles.id,
 			set: { email: u.email, full_name: u.name ?? null, avatar_url: u.image ?? null },
 		});
+}
+
+/**
+ * Whether a database hook runs inside a SCIM request (`@better-auth/scim`'s routes, which the
+ * enterprise module mounts under `/scim/v2`): the account is being created by an identity provider.
+ */
+function isScimProvisioning(ctx: { path?: string } | null | undefined): boolean {
+	return ctx?.path?.startsWith("/scim/v2/") === true;
 }
 
 /** Reads the optional `username` additional field off the created user, if present. */
