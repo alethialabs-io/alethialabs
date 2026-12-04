@@ -391,7 +391,7 @@ func TestGroupMappingLinkTeam(t *testing.T) {
 				Preview api.TeamLinkPreview `json:"preview"`
 			} `json:"object"`
 		}
-		if err := json.Unmarshal([]byte(out.String()), &res); err != nil {
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 			t.Fatalf("decode %q: %v", out.String(), err)
 		}
 		if !res.DryRun || len(res.Object.Preview.WouldRemove) != 1 {
@@ -437,7 +437,7 @@ func TestGroupMappingSettingsCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got api.GroupMappingSettings
-	if err := json.Unmarshal([]byte(out.String()), &got); err != nil || got.GroupClaim != "groups" || len(got.Providers) != 1 {
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.GroupClaim != "groups" || len(got.Providers) != 1 {
 		t.Errorf("settings json = %q (%v)", out.String(), err)
 	}
 }
