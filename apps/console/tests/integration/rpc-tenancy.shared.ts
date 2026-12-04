@@ -178,6 +178,9 @@ export interface Seeded {
 	/** EDN-E7: one SCIM connection per org (W created it), with one event — the connection's public id. */
 	scimConnX: string;
 	scimConnY: string;
+	/** EDN-E5: the domain of one domain-VERIFIED provider per org (W registers it), which the enforcement read lists. */
+	verifiedDomainX: string;
+	verifiedDomainY: string;
 	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
 	dimensionX: string;
 	dimensionY: string;
@@ -1265,6 +1268,18 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: (s, org) => ({ connectionId: org === "x" ? s.scimConnX : s.scimConnY }),
 		reveals: (out) => Array.isArray(out) && out.length > 0,
 	},
+	// EDN-E5: enforced single sign-on. The read is `member:view` (U holds it) and lists the addressed
+	// org's verified domains; each org has one verified provider of its own (W's). Community resolves
+	// to U's personal scope, which has none.
+	"ssoEnforcement.state": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => {
+			const domains = field(out, "verifiedDomains");
+			const lists = (domain: string) => Array.isArray(domains) && domains.includes(domain);
+			return { x: lists(s.verifiedDomainX), y: lists(s.verifiedDomainY) };
+		},
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
@@ -1442,6 +1457,8 @@ export async function runRpcTenancySuite(opts: {
 		scimGroupY: "",
 		scimConnX: "",
 		scimConnY: "",
+		verifiedDomainX: "",
+		verifiedDomainY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1836,6 +1853,24 @@ export async function runRpcTenancySuite(opts: {
 			};
 			seeded.scimConnX = await seedScim(ORG_X, "x");
 			seeded.scimConnY = await seedScim(ORG_Y, "y");
+			// EDN-E5's markers: one provider per org whose domain is VERIFIED (the #6129 ones are not), so
+			// the enforcement read's `verifiedDomains` names exactly its org's. No policy row is written, so
+			// the sign-in policy gate asks nothing of any session here.
+			const seedVerifiedProvider = async (orgId: string, org: Org): Promise<string> => {
+				const domain = `it-edn-e5-${org}-${orgId.slice(0, 8)}.example.test`;
+				await db.insert(ssoProvider).values({
+					issuer: `https://it-edn-e5-${org}.example.test`,
+					domain,
+					providerId: `it-edn-e5-${org}-${orgId.slice(0, 8)}`,
+					oidcConfig: JSON.stringify({ clientId: `it-edn-e5-${org}` }),
+					userId: W,
+					organizationId: orgId,
+					domainVerified: true,
+				});
+				return domain;
+			};
+			seeded.verifiedDomainX = await seedVerifiedProvider(ORG_X, "x");
+			seeded.verifiedDomainY = await seedVerifiedProvider(ORG_Y, "y");
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
