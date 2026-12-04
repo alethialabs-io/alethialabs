@@ -93,7 +93,7 @@ func askScimCredential(command string, d scimCredentialDraft) (scimCredentialDra
 	if !d.DaysGiven {
 		f := mustOrgField(command, scimKeyExpiry)
 		fields = append(fields, huh.NewInput().Title(f.Title).Description(f.Description).Value(&days).
-			Validate(func(v string) error { _, err := scimParseDays(v); return err }))
+			Validate(scimValidateDays))
 	}
 	scopes := d.Scopes
 	if !d.ScopesSet {
@@ -105,12 +105,7 @@ func askScimCredential(command string, d scimCredentialDraft) (scimCredentialDra
 		}
 		fields = append(fields, huh.NewMultiSelect[string]().Title(f.Title).Description(f.Description).
 			Options(options...).Value(&scopes).
-			Validate(func(v []string) error {
-				if len(v) == 0 {
-					return fmt.Errorf("choose at least one scope")
-				}
-				return nil
-			}))
+			Validate(scimRequireScope))
 	}
 	if err := runHuhForm(huh.NewGroup(fields...)); err != nil {
 		return d, err
@@ -121,6 +116,20 @@ func askScimCredential(command string, d scimCredentialDraft) (scimCredentialDra
 	}
 	d.Days, d.Scopes, d.DaysGiven, d.ScopesSet = n, scopes, true, true
 	return d, nil
+}
+
+// scimValidateDays is the form's check of a typed lifetime.
+func scimValidateDays(v string) error {
+	_, err := scimParseDays(v)
+	return err
+}
+
+// scimRequireScope is the form's check that at least one scope is chosen.
+func scimRequireScope(v []string) error {
+	if len(v) == 0 {
+		return fmt.Errorf("choose at least one scope")
+	}
+	return nil
 }
 
 // scimParseDays reads a lifetime typed into the form.

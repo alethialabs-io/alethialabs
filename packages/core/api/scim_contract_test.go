@@ -4,6 +4,7 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -122,6 +123,31 @@ func TestScim_ClientCallsTheRoutes(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("call %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestScim_ClientWrapsEveryRefusal holds each method to returning the control plane's refusal, named
+// for what failed, and no record.
+func TestScim_ClientWrapsEveryRefusal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"refused","code":"sign_in_policy"}`))
+	}))
+	defer srv.Close()
+	c := &Client{baseURL: srv.URL + "/api", httpClient: srv.Client()}
+	errs := map[string]error{}
+	_, errs["status"] = c.GetScimStatus()
+	_, errs["list"] = c.ListScimConnections()
+	_, errs["events"] = c.ListScimConnectionEvents("c1")
+	_, errs["connect"] = c.CreateScimConnection(ScimCredentialRequest{})
+	_, errs["rotate"] = c.IssueScimCredential("c1", ScimCredentialRequest{})
+	errs["revoke"] = c.RevokeScimCredential("c1", "k1")
+	errs["disconnect"] = c.DecommissionScimConnection("c1")
+	for name, err := range errs {
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "sign_in_policy" {
+			t.Errorf("%s: err = %v, want the refusal with its code", name, err)
 		}
 	}
 }

@@ -316,3 +316,106 @@ func TestScimShow_NamesTheOAuthClientAndNeverAToken(t *testing.T) {
 		t.Errorf("an unknown connection was shown")
 	}
 }
+
+func TestScim_SmallHelpersAnswerEveryArm(t *testing.T) {
+	if scimError(nil) != nil {
+		t.Error("scimError(nil) is not nil")
+	}
+	if scimDate("not a date") != "not a date" || scimDate("2026-12-03T10:00:00Z") != "3 Dec 2026" {
+		t.Error("scimDate")
+	}
+	if scimDateOrEmpty("") != "" {
+		t.Error("scimDateOrEmpty")
+	}
+	if scimValidateDays("0") == nil || scimValidateDays("x") == nil || scimValidateDays(" 30 ") != nil {
+		t.Error("scimValidateDays")
+	}
+	if scimRequireScope(nil) == nil || scimRequireScope([]string{"scim.users.read"}) != nil {
+		t.Error("scimRequireScope")
+	}
+	expired := api.ScimCredential{Status: "active", Live: false, ExpiresAt: "2026-01-01T00:00:00Z"}
+	if !strings.HasPrefix(scimCredentialSummary(expired), "expired,") {
+		t.Errorf("an active credential past its expiry reads %q", scimCredentialSummary(expired))
+	}
+	rows := scimDetailRows(scimConnectionDetail{ScimConnection: api.ScimConnection{ConnectionID: "c"}}, "table")
+	if last := rows[len(rows)-1]; last[0] != "Credentials" {
+		t.Errorf("a connection with no credentials ends with %v", last)
+	}
+	req, err := scimCredentialRequest(scimCredentialDraft{Days: 5, Scopes: []string{" , ", "scim.groups.write"}})
+	if err != nil || len(req.Scopes) != 1 {
+		t.Errorf("blank scope parts are skipped: %+v %v", req, err)
+	}
+}
+
+func TestScim_EmptyAnswersAreErrorsNotPanics(t *testing.T) {
+	scimNoTTY(t)
+	c := scimClientFake()
+	c.scimStatus = nil
+	var out bytes.Buffer
+	if err := runScimStatus(c, &out, "table"); err == nil {
+		t.Error("a status with no record succeeded")
+	}
+	p, _, _ := newTestPrinter("json", Mode{})
+	empty := &emptyIssuer{fakeClient: scimClientFake()}
+	if err := runScimConnect(empty, p, scimCredentialDraft{Days: 30, DaysGiven: true}, false); err == nil {
+		t.Error("a connect that returned no credential succeeded")
+	}
+	if err := runScimRotate(empty, p, "ba_scim_connection_c1", scimCredentialDraft{Days: 30, DaysGiven: true}, false); err == nil {
+		t.Error("a rotate that returned no credential succeeded")
+	}
+}
+
+func TestScim_ListFailuresStopTheResolvers(t *testing.T) {
+	scimNoTTY(t)
+	c := scimClientFake()
+	c.err = errors.New("down")
+	if _, err := scimConnectionChoices(c)(); err == nil {
+		t.Error("connection choices hid a failure")
+	}
+	if _, err := resolveScimCredential(c, "ba_scim_credential_k2", ""); err == nil {
+		t.Error("credential lookup hid a failure")
+	}
+	c.err = nil
+	if _, err := resolveScimCredential(c, "ba_scim_credential_k2", "ba_scim_connection_other"); err != nil {
+		t.Errorf("a named pair needs no lookup: %v", err)
+	}
+	ok := scimClientFake()
+	ok.scimConns = append(ok.scimConns, api.ScimConnection{ConnectionID: "ba_scim_connection_c2",
+		Credentials: []api.ScimCredential{{CredentialID: "ba_scim_credential_z", Status: "active"}}})
+	projTTY(t)
+	prev := runHuhForm
+	t.Cleanup(func() { runHuhForm = prev })
+	runHuhForm = func(...*huh.Group) error { return nil }
+	ref, err := resolveScimCredential(ok, "", "ba_scim_connection_c2")
+	if err != nil || ref.ID != "ba_scim_credential_z" {
+		t.Errorf("--connection did not narrow the picker: %+v %v", ref, err)
+	}
+}
+
+func TestScim_PrintIssuedReportsAWriteFailure(t *testing.T) {
+	p := &Printer{Out: failingWriter{}, Err: &bytes.Buffer{}, Format: "json"}
+	if err := printScimIssued(p, scimFakeIssued("c", api.ScimCredentialRequest{}), ResultCreated, "s", ""); err == nil {
+		t.Error("a failed write of the token was swallowed")
+	}
+}
+
+func TestScim_FormAnswersAreChecked(t *testing.T) {
+	projTTY(t)
+	prev := runHuhForm
+	t.Cleanup(func() { runHuhForm = prev })
+	runHuhForm = func(...*huh.Group) error { return nil }
+	if _, err := askScimCredential(scimCmdConnect, scimCredentialDraft{Days: 0}); err == nil {
+		t.Error("a lifetime out of range was accepted from the form")
+	}
+}
+
+// emptyIssuer is a fake whose issuing calls answer no credential.
+type emptyIssuer struct{ *fakeClient }
+
+func (emptyIssuer) CreateScimConnection(api.ScimCredentialRequest) (*api.ScimIssuedCredential, error) {
+	return nil, nil
+}
+
+func (emptyIssuer) IssueScimCredential(string, api.ScimCredentialRequest) (*api.ScimIssuedCredential, error) {
+	return nil, nil
+}
