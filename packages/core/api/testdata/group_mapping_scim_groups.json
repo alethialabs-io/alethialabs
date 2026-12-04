@@ -1,0 +1,8 @@
+{
+	"scim_groups": [
+		{
+			"id": "string",
+			"display_name": "string"
+		}
+	]
+}

@@ -1,0 +1,16 @@
+{
+	"mappings": [
+		{
+			"id": "string",
+			"source_kind": "claim",
+			"source_id": "string",
+			"source_name": "string",
+			"claim_value": "string",
+			"target_kind": "team",
+			"team_id": "string",
+			"team_name": "string",
+			"role": "admin",
+			"created_at": "string"
+		}
+	]
+}

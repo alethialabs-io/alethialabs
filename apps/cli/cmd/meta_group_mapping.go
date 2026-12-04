@@ -5,13 +5,96 @@ package cmd
 
 import "github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
 
-// metaGroupMapping is the registry's entries for IdP group mappings: the claim groups, each group's mapping to a team or a member role, the group source and claim settings, and the link-team preview.
+// metaGroupMapping is the registry's entries for IdP group mappings: the claim groups, each group's
+// mapping to a team or a member role, the group source and claim settings, and the link-team
+// preview (#8658).
 //
-// Empty on purpose (EDN-P0, #8649): the seams unit joins this family in commandRegistry so that
-// EDN-P-group-mapping (#8658) adds its commands and their entries in its own files and never edits a shared list. The
-// family's commands hang under `alethia sso groups`, sit in the Organization help group, and register through
-// the init() of their own group_mapping*.go file, as sso.go does. Every runnable command gets an entry here
-// with its facts and literal examples, and every command that takes input gets an interactive form.
+// The family's commands hang under `alethia sso groups`, which sits in the Organization help group
+// through `alethia sso`, and register through the init() of their own group_mapping*.go files.
 //
 // Personal second-factor enrolment (TOTP, passkeys) is console-only and has no command here.
-var metaGroupMapping = []cmdmeta.Meta{}
+var metaGroupMapping = []cmdmeta.Meta{
+	{
+		Path: "alethia sso groups settings", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups settings", Note: "Where group membership comes from, and the claim it is read from"},
+			{Cmd: "alethia sso groups settings --output json"},
+		},
+	},
+	{
+		Path: "alethia sso groups set-source", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups set-source sso_claim --claim groups", Note: "Read groups from the sign-in's groups claim"},
+			{Cmd: "alethia sso groups set-source scim", Note: "Read groups pushed over SCIM instead"},
+			{Cmd: "alethia sso groups set-source", Note: "Pick the source on a form"},
+		},
+	},
+	{
+		Path: "alethia sso groups list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups list", Note: "The claim groups a mapping can read"},
+			{Cmd: "alethia sso groups list --output json"},
+		},
+	},
+	{
+		Path: "alethia sso groups create", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups create 5f1c0d2e-entra-group --provider okta --label Engineering", Note: "Add a group the okta provider sends"},
+			{Cmd: "alethia sso groups create", Note: "Answer each value on a form"},
+		},
+	},
+	{
+		Path: "alethia sso groups rename", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups rename --group Engineering --label Platform", Note: "Change a group's label; its value stays"},
+		},
+	},
+	{
+		Path: "alethia sso groups delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups delete --group Engineering", Note: "Delete a group and undo its mappings; you type its label to confirm"},
+			{Cmd: "alethia sso groups delete --group Engineering --yes", Note: "Delete it from a script"},
+		},
+	},
+	{
+		Path: "alethia sso groups scim-groups", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups scim-groups", Note: "The groups the identity provider pushed over SCIM"},
+		},
+	},
+	{
+		Path: "alethia sso groups reconcile", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups reconcile", Note: "Re-apply every mapping to every active member now"},
+		},
+	},
+	{
+		Path: "alethia sso groups mappings list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups mappings list", Note: "Each group's team or member role"},
+			{Cmd: "alethia sso groups mappings list --output json"},
+		},
+	},
+	{
+		Path: "alethia sso groups mappings add-role", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups mappings add-role --group Engineering --role admin", Note: "Make the group's members admins"},
+			{Cmd: "alethia sso groups mappings add-role --scim-group Contractors --role member"},
+			{Cmd: "alethia sso groups mappings add-role", Note: "Pick the group and the role on a form"},
+		},
+	},
+	{
+		Path: "alethia sso groups mappings link-team", Mutates: true, DryRun: cmdmeta.DryRunServer, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups mappings link-team --team platform --group Engineering --dry-run", Note: "Preview who would join and leave the team"},
+			{Cmd: "alethia sso groups mappings link-team --team platform --group Engineering", Note: "Link it; you confirm anyone it takes off the team"},
+			{Cmd: "alethia sso groups mappings link-team --team platform --group Engineering --yes", Note: "Link it from a script"},
+		},
+	},
+	{
+		Path: "alethia sso groups mappings delete", Mutates: true, Destructive: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups mappings delete", Note: "Pick a mapping to delete and undo"},
+		},
+	},
+}

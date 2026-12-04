@@ -56,8 +56,10 @@ describe("defineAccessChangeFamily", () => {
 });
 
 describe("the family registry", () => {
-	it("answers every feature, and none is registered while no console write path has merged", () => {
-		for (const feature of ACCESS_FEATURES) expect(registeredFamilies(feature)).toBeNull();
+	it("answers every feature with its own family, or null while its console write path has not merged", () => {
+		for (const feature of ACCESS_FEATURES) {
+			expect([null, feature]).toContain(registeredFamilies(feature)?.feature ?? null);
+		}
 	});
 
 	it("stores exactly the MCP contract's features", () => {
