@@ -15,6 +15,7 @@ import { renameCloudAccount } from "@/app/server/actions/identities";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
+import { GitHubAppSetup } from "@/components/connectors/github-app-setup";
 import {
 	GitHubAccountSection,
 	GitHubAppSection,
@@ -380,6 +381,10 @@ export function ConnectorDetailSheet({
 				<p className="text-sm leading-relaxed text-muted-foreground">
 					{integration.description}
 				</p>
+
+				{/* GIT-G8: on a self-hosted instance, creating its GitHub App (no App yet) or, for an
+				    instance admin, the App's own block above G3's section. Draws nothing on hosted. */}
+				{integration.github_app && <GitHubAppSetup appMissing={integration.github_app.kind === "not_configured"} />}
 
 				{githubApp && (
 					<>
