@@ -484,7 +484,7 @@ function stubCore(withTeamPermission = false): CoreContext {
     fga: { isEnabled: () => false },
     // The audit-stream worker's host (EDN-E8): a loop registry that runs the pass, a database with
     // no destinations, and an activity subscription that never fires.
-    loops: { register: vi.fn(), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
+    loops: { register: vi.fn(async () => undefined), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
     onActivityAppended: () => () => {},
   };
   // A test-only stub: `db` and most of `fga` are never reached with OpenFGA off (see above).

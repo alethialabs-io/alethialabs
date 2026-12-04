@@ -447,22 +447,8 @@ describe("startAuditStreamWorker", () => {
     let listener: ((orgId: string) => void) | null = null;
     const core: Pick<CoreContext, "loops" | "onActivityAppended"> = {
       loops: {
-        register: (id, opts) => {
+        register: async (id) => {
           registered.push(id);
-          return {
-            id,
-            intervalMs: opts.intervalMs,
-            degradedMultiplier: 3,
-            createdAt: "",
-            lastRunAt: null,
-            lastSuccessAt: null,
-            lastErrorAt: null,
-            lastError: null,
-            lastDurationMs: null,
-            runs: 0,
-            failures: 0,
-            lastResult: null,
-          };
         },
         supervise: async (id, fn) => {
           supervised.push(id);
