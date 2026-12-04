@@ -103,7 +103,8 @@ const environmentLine = z
 /** One environment's line on the sync check. */
 export type SyncEnvironmentLine = z.infer<typeof environmentLine>;
 
-const syncCheckInput = z.discriminatedUnion("outcome", [
+/** The allow-listed input of the sync check (strict); also what the sync records on its job. */
+export const syncCheckInput = z.discriminatedUnion("outcome", [
 	z.object({ outcome: z.literal("syncing") }).strict(),
 	z.object({ outcome: z.literal("file_removed") }).strict(),
 	z.object({ outcome: z.literal("no_change") }).strict(),
@@ -125,7 +126,7 @@ export interface SyncCheckOutput {
 }
 
 /** The fixed sentence of each {@link SyncFailure}. */
-const FAILURE_TEXT: Record<SyncFailure, string> = {
+export const FAILURE_TEXT: Record<SyncFailure, string> = {
 	design_failed: "The merged design file could not be read or planned.",
 	design_refused: "The merged design file has problems and cannot be applied as written.",
 	new_environment: "The merged file creates an environment. Create it in the console; the sync does not.",
@@ -146,7 +147,7 @@ const SWITCH_REFUSAL_TEXT: Record<SwitchRefusal, string> = {
 };
 
 /** The fixed words of each merge-approval blocker. */
-const BLOCKER_TEXT: Record<(typeof MERGE_APPROVAL_BLOCKERS)[number], string> = {
+export const BLOCKER_TEXT: Record<(typeof MERGE_APPROVAL_BLOCKERS)[number], string> = {
 	no_reviewed_plan: "no reviewed plan at the merged head",
 	check_not_passed: "the plan check did not pass",
 	no_digest: "the plan has no digest",
@@ -163,7 +164,7 @@ const BLOCKER_TEXT: Record<(typeof MERGE_APPROVAL_BLOCKERS)[number], string> = {
 };
 
 /** The fixed words of each route. */
-const ROUTE_TEXT: Record<SyncRoute, string> = {
+export const ROUTE_TEXT: Record<SyncRoute, string> = {
 	deploying: "deploying the reviewed plan (the merge was the approval)",
 	planning: "planning the synced design; an approval request follows",
 	awaiting_approval: "awaiting approval in the console",
