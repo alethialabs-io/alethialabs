@@ -29,6 +29,10 @@ export function envLifecycleBadge(status: string): { tier: StatusTier; label: st
 			return { tier: "idle", label: "Draft" };
 		case "DESTROYED":
 			return { tier: "disabled", label: "Destroyed" };
+		// Alethia stopped managing it and destroyed nothing (#6927): its resources still run in the
+		// customer's cloud, so it is idle, not disabled — and never the default arm's "Live".
+		case "RELEASED":
+			return { tier: "idle", label: "Released" };
 		default:
 			return { tier: "active", label: "Live" };
 	}

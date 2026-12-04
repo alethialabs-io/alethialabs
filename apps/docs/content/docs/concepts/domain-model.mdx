@@ -78,9 +78,13 @@ stateDiagram-v2
   ACTIVE --> DESTROYING: destroy
   DESTROYING --> DESTROYED
   DESTROYING --> FAILED
+  ACTIVE --> RELEASED: release
+  FAILED --> RELEASED: release
 `} />
 
-`DRAFT` means the design was never submitted. `FAILED` can be retried.
+`DRAFT` means the design was never submitted. `FAILED` can be retried. `RELEASED` means Alethia
+stopped managing the environment and destroyed nothing: its resources keep running in your cloud,
+and no plan, deploy or destroy can run on it again.
 
 ## Jobs
 
