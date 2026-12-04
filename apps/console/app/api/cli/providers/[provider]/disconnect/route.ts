@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as conn from "@/lib/cloud-providers/connections";
+import { DeleteBlockedError } from "@/lib/deletion/blockers";
 import {
 	enforceProviderPermission,
 	errorResponse,
@@ -11,7 +12,7 @@ import { NextResponse } from "next/server";
 
 type DisconnectBody = { identity_id?: string };
 
-/** Resets a provider identity to its pending state and orphans its projects. */
+/** Resets a provider identity to its pending state and orphans its projects; 409 while anything it hosts blocks that. */
 export async function POST(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
@@ -47,6 +48,14 @@ export async function POST(
 		);
 		return NextResponse.json(result);
 	} catch (err) {
+		// Something Alethia manages still lives in this account (#6927): a conflict, with the list a
+		// script can follow, never the 400 a malformed request gets.
+		if (err instanceof DeleteBlockedError) {
+			return NextResponse.json(
+				{ error: err.message, code: err.code, blockers: err.blockers },
+				{ status: 409 },
+			);
+		}
 		return errorResponse(err, 400);
 	}
 }

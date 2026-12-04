@@ -9,6 +9,7 @@
 // provider-mapping warnings are genuinely exercised, not re-implemented here. Each test asserts
 // the persisted .values()/.set() payloads, derived return shapes, and the branch outcomes.
 
+import { listDeleteBlockers } from "@/lib/deletion/list";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authz/guard", () => {
@@ -26,6 +27,8 @@ vi.mock("@/lib/authz/activity", () => ({
 // The org binding reads the projects table on the service role; its own behaviour is integration-
 // tested (tests/integration/console-project-bound.test.ts). Here it is a seam whose ORDER is asserted.
 vi.mock("@/lib/promotions/org-binding", () => ({ assertProjectInActorOrg: vi.fn() }));
+// The delete-blocker list (#6927) is its own unit (tests/lib/deletion/); a seam here.
+vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn(async () => []) }));
 vi.mock("@/lib/db", () => ({
 	withActorScope: vi.fn(),
 	withScope: vi.fn(),
@@ -2917,17 +2920,26 @@ describe("deleteProject", () => {
 
 	// #4644: this refusal used to be a `throw new Error(...)`, redacted to a digest in a production
 	// build. The Danger Zone then closed its dialog and said nothing the user could act on.
-	it("RETURNS the live-environment refusal instead of throwing, and deletes nothing", async () => {
-		const { deleteSpy } = setupDb({
-			select: new Map<unknown, RowsResolver>([
-				[projectEnvironments, [{ status: "ACTIVE" }]],
-			]),
-		});
+	it("RETURNS the blocked-delete refusal instead of throwing, and deletes nothing", async () => {
+		const { deleteSpy } = setupDb({});
+		vi.mocked(listDeleteBlockers).mockResolvedValueOnce([
+			{
+				kind: "environment",
+				ref: "shop/prod",
+				projectId: "p1",
+				projectName: "shop",
+				environmentId: "e1",
+				environmentName: "prod",
+				status: "ACTIVE",
+				resources: 47,
+				cloudIdentityId: null,
+				resolve: ["destroy", "release"],
+			},
+		]);
 		const r = await deleteProject("p1");
 		expect(r).toEqual({
 			ok: false,
-			error:
-				"This project has live or in-flight environments. Destroy them before deleting the project.",
+			error: "shop/prod blocks deleting this project. Destroy or release it first.",
 		});
 		expect(deleteSpy).not.toHaveBeenCalled();
 		// A refused delete is not a deletion, so nothing says one happened.
