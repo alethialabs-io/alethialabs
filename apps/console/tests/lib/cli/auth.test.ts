@@ -16,6 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The agent gate (lib/agents/cli-agent.ts) has its own tests; here it is a stand-in, so what is
 // checked is that every verified bearer is handed to it and its refusal is the answer.
 const agentGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<Response | null> => null) }));
+// The sign-in policy's per-use check (lib/auth/step-up.ts) has its own suite
+// (tests/lib/sign-in-policy-gate/cli-per-use.test.ts); here it lets every request through.
+vi.mock("@/lib/auth/step-up", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/auth/step-up")>()),
+	cliSignInPolicy: async () => ({ refusal: null }),
+}));
 vi.mock("@/lib/agents/cli-agent", () => ({ cliAgentRefusal: agentGate.refusal }));
 
 import { verifyCliToken } from "@/lib/cli/auth";
