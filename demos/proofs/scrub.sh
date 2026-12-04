@@ -99,7 +99,15 @@ scrub_stream() {
 		# (1) exact secret literals anywhere on the line.
 		for my $l (@lits) { s/\Q$l\E/[REDACTED-SECRET]/g; }
 		# (3) denylisted key -> redact its value (double-quoted or bare key; : or = sep).
-		s/^(\s*["]?[\w.\-]*$den[\w.\-]*["]?\s*[:=]\s*).+$/$1\[REDACTED\]/;
+		#     A value that is EXACTLY a JSON literal (`true`/`false`/`null`, optionally followed
+		#     by the `,` of a pretty-printed JSON member) is left alone (#6082): it carries no
+		#     secret, the tripwire check (3) already excludes exactly that shape, and redacting
+		#     it ate the comma too — `"no_password_material": true,` became `… [REDACTED]`, which
+		#     is not JSON, so jq could not read the keyless-db verdict and every bundle that
+		#     PASSED reported `keyless-db: n/a`. Anchored to end of line, so `token: null+Yg==`
+		#     or `password: trueSecret` is still redacted. Rule (4) below makes the same choice
+		#     mid-line.
+		s/^(\s*["]?[\w.\-]*$den[\w.\-]*["]?\s*[:=]\s*+)(?!(?:true|false|null),?\s*$).+$/$1\[REDACTED\]/;
 		# (4) JSON-embedded, mid-line. Wrapped form FIRST: `"key":{"value":"…"}` is what a tofu
 		#     plan JSON emits for a root variable, and the bare form would otherwise match its
 		#     inner `"value":"…"` only by luck of ordering.
@@ -468,6 +476,41 @@ EOF
 		echo "SELF-TEST FAIL: assert_grep_clean flagged a correctly-scrubbed bundle" >&2
 		echo "  If a NEW shape was added to the tripwire, scrub_stream has to be able to redact it," >&2
 		echo "  or the leg carrying that shape is red forever." >&2
+		return 1
+	fi
+
+	# ── #6082: a pretty-printed JSON summary must stay JSON. ──
+	# The T2 layers write their summaries with one member per line, and several carry a boolean
+	# under a denylisted NAME (`no_password_material`, `session_survived_token_ttl`). Rule (3)
+	# used to redact the whole rest of such a line, comma included, so the bundled summary was not
+	# JSON and capture-proof.sh read its verdict as absent. Pin both directions: the literals
+	# survive and the file parses, and a real value under a denylisted key on the same kind of
+	# line is still redacted.
+	local pretty="$work/pretty"
+	mkdir -p "$pretty"
+	cat >"$pretty/raw.json" <<'EOF'
+{
+  "feature": "keyless-db-auth",
+  "no_password_material": true,
+  "password_free_query": false,
+  "session_survived_token_ttl": null,
+  "verdict": "PASS"
+}
+EOF
+	scrub_stream <"$pretty/raw.json" >"$pretty/summary.json"
+	if ! jq -e '.verdict == "PASS" and .no_password_material == true and .password_free_query == false and .session_survived_token_ttl == null' "$pretty/summary.json" >/dev/null 2>&1; then
+		echo "SELF-TEST FAIL: scrub_stream broke a pretty-printed JSON summary's literal values (this is #6082)" >&2
+		return 1
+	fi
+	printf '%s\n' 'password: trueFAKE-PRETTY-should-be-redacted' 'db_token: null+FAKE-PRETTY-should-be-redacted' |
+		scrub_stream >"$pretty/bad.txt"
+	if grep -qF 'FAKE-PRETTY' "$pretty/bad.txt"; then
+		echo "SELF-TEST FAIL: the JSON-literal exemption let a value that merely STARTS with a literal through" >&2
+		return 1
+	fi
+	rm "$pretty/raw.json"
+	if ! assert_grep_clean "$pretty" >/dev/null 2>&1; then
+		echo "SELF-TEST FAIL: assert_grep_clean flagged a scrubbed summary's JSON literals" >&2
 		return 1
 	fi
 
