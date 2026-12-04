@@ -1,5 +1,17 @@
 # console
 
+## 0.2.14
+
+### Patch Changes
+
+- Updated dependencies [3eb76fd]
+- Updated dependencies [0165062]
+- Updated dependencies [8f9930d]
+  - @repo/legal@0.9.0
+  - @repo/ui@0.4.4
+  - @repo/brand@0.4.2
+  - @repo/nra@0.0.16
+
 ## 0.2.13
 
 ### Patch Changes
