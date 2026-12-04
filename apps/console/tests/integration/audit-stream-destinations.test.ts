@@ -22,7 +22,10 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
-	process.env.ALETHIA_CRED_ENCRYPTION_KEY ||= randomBytes(32).toString("base64");
+	// vi.hoisted runs before the imports bind, so the global Web Crypto, not node:crypto's export.
+	process.env.ALETHIA_CRED_ENCRYPTION_KEY ||= Buffer.from(
+		crypto.getRandomValues(new Uint8Array(32)),
+	).toString("base64");
 	process.env.ALETHIA_AUDIT_STREAM_ALLOW_PRIVATE_DESTINATIONS = "1";
 });
 
