@@ -143,7 +143,8 @@ describe("base options", () => {
 	});
 
 	it("does not serve the OAuth provider's client-management endpoints over HTTP", () => {
-		// MCP clients register only by Client ID Metadata Document (the cimd() plugin).
+		// MCP clients register themselves (Client ID Metadata Document or Dynamic Client
+		// Registration, #8777); the console manages no OAuth client through these.
 		expect(opts.disabledPaths).toEqual([
 			"/oauth2/update-consent",
 			"/oauth2/delete-consent",
@@ -178,8 +179,28 @@ describe("base options", () => {
 		// only ways past the consent screen are a client marked skip_consent and a covering consent
 		// record (tests/lib/auth/oauth-consent-policy.test.ts). Adding an option here is a decision.
 		const p = findPlugin("mcp");
-		expect(Object.keys(p).sort()).toEqual(["consentPage", "id", "loginPage", "resource", "scopes"]);
+		expect(Object.keys(p).sort()).toEqual([
+			"allowDynamicClientRegistration",
+			"allowUnauthenticatedClientRegistration",
+			"clientRegistrationDefaultApplicationType",
+			"consentPage",
+			"id",
+			"loginPage",
+			"resource",
+			"scopes",
+		]);
 		expect(p.consentPage).toBe("/auth/oauth/consent");
+	});
+
+	it("opens Dynamic Client Registration behind the registration policy (#8777)", () => {
+		const p = findPlugin("mcp");
+		expect(p.allowDynamicClientRegistration).toBe(true);
+		expect(p.allowUnauthenticatedClientRegistration).toBe(true);
+		expect(p.clientRegistrationDefaultApplicationType).toBe("infer");
+		// The policy plugin is what keeps an open endpoint to public clients with safe redirects;
+		// its behaviour is pinned in tests/lib/auth/oauth-dynamic-registration.test.ts.
+		expect(findPlugin("dynamic-registration-policy")).toBeDefined();
+		expect(findPlugin("cimd")).toBeDefined();
 	});
 
 	it("disables no endpoint of the authorization flow", () => {
