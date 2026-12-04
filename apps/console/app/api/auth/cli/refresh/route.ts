@@ -4,6 +4,7 @@
 import * as jose from "jose";
 import { env } from "next-runtime-env";
 import { NextResponse } from "next/server";
+import { approvingSessionClaims, approvingSessionIdOf } from "@/lib/auth/cli-device-code";
 
 export async function POST(req: Request) {
 	const { refresh_token } = await req.json();
@@ -49,6 +50,9 @@ export async function POST(req: Request) {
 			sub: payload.sub,
 			email: payload.email,
 			type: "access",
+			// Carried from the refresh token, so every access token names the session that approved
+			// the login, which the sign-in policy reads on every use (lib/auth/cli-device-code.ts).
+			...approvingSessionClaims(approvingSessionIdOf(payload)),
 		})
 			.setProtectedHeader({ alg })
 			.setIssuedAt()
