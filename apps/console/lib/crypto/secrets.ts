@@ -88,6 +88,7 @@ export const CONSOLE_INSTANCE_SECRETS = {
 	RELEASE_API_SECRET: "hex32",
 	PLATFORM_PROVISION_SECRET: "hex32",
 	BREAKGLASS_ACCESS_PROXY_SECRET: "hex32",
+	SCIM_CREDENTIAL_HASH_SECRET: "hex32",
 } as const satisfies Record<string, keyof typeof GENERATOR_HINTS>;
 
 /** A console instance-secret variable name. */

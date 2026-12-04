@@ -43,6 +43,12 @@ const NO_PLAN: Entitlements = {
 	byoRunners: false,
 	managedPools: false,
 	agentPolicy: false,
+	enforcedSso: false,
+	scim: false,
+	groupMapping: false,
+	auditStream: false,
+	sessionPolicy: false,
+	requireSecondFactor: false,
 	quotas: {
 		maxConcurrentJobs: 2,
 		priorityLevel: 0,
@@ -64,6 +70,12 @@ const ENTERPRISE_PLAN: Entitlements = {
 	byoRunners: true,
 	managedPools: true,
 	agentPolicy: true,
+	enforcedSso: true,
+	scim: true,
+	groupMapping: true,
+	auditStream: true,
+	sessionPolicy: true,
+	requireSecondFactor: true,
 };
 
 /** A paid plan that does not carry teams. */
