@@ -139,6 +139,7 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	DeployRunnerResponse: "deploy_runner.json",
 	LatestRelease: "latest_release.json",
 	WhoAmI: "whoami.json",
+	GitHubAppStatus: "github_app_status.json",
 	OrgsResponse: "orgs.json",
 	MembersResponse: "members.json",
 	TeamsResponse: "teams.json",

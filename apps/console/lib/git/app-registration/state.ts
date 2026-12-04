@@ -22,54 +22,23 @@
 // for two exchanges, even when the first exchange fails.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { isOrgSlug } from "@repo/org-slug";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
-import { z } from "zod";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
 import { type GitAppRegistrationState, gitAppRegistrationStates } from "@/lib/db/schema";
 import type { GitHubAppOwner } from "@/lib/git/github-app/manifest";
+import type { RegistrationStart } from "./wire";
 
 /** How long a started setup may take. GitHub's manifest flow allows one hour for all three steps. */
 export const REGISTRATION_STATE_TTL_MS = 60 * 60 * 1000;
 
-/** GitHub's limit on an App name ("Registering a GitHub App": at most 34 characters). */
-export const GITHUB_APP_NAME_MAX = 34;
-
-/** GitHub's limit on an account login. */
-export const GITHUB_LOGIN_MAX = 39;
-
-/**
- * An organization login as this flow accepts it: letters, digits, hyphens and underscores — the set
- * `gitHubAppRegistrationUrl` (manifest.ts) will put in a path. GitHub decides whether it exists.
- */
-export const GITHUB_OWNER_LOGIN = /^[A-Za-z0-9_-]+$/;
-
-/** What an admin chooses on step 1 (Owner and name). Shared by the start route and the sheet's form. */
-export const registrationStartSchema = z.object({
-	owner: z.discriminatedUnion("kind", [
-		z.object({ kind: z.literal("personal") }),
-		z.object({
-			kind: z.literal("organization"),
-			login: z
-				.string()
-				.trim()
-				.min(1, "Name the GitHub organization.")
-				.max(GITHUB_LOGIN_MAX, `A GitHub organization name has at most ${GITHUB_LOGIN_MAX} characters.`)
-				.regex(GITHUB_OWNER_LOGIN, "An organization name has only letters, numbers, - and _."),
-		}),
-	]),
-	name: z
-		.string()
-		.trim()
-		.min(1, "Name the App.")
-		.max(GITHUB_APP_NAME_MAX, `GitHub allows ${GITHUB_APP_NAME_MAX} characters.`),
-	/** The org slug the setup is started from: where the callback returns. */
-	orgSlug: z.string().refine((s) => isOrgSlug(s), "Not an organization."),
-});
-
-/** A validated start request. */
-export type RegistrationStart = z.infer<typeof registrationStartSchema>;
+export {
+	GITHUB_APP_NAME_MAX,
+	GITHUB_LOGIN_MAX,
+	GITHUB_OWNER_LOGIN,
+	type RegistrationStart,
+	registrationStartSchema,
+} from "./wire";
 
 /** The HMAC key's domain, so this tag can never be confused with another HMAC under the same secret. */
 const TAG_DOMAIN = "github-app-registration-state";
