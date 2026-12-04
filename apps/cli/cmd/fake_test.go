@@ -177,6 +177,14 @@ type fakeClient struct {
 	registration      *api.RunnerRegistration
 	appliedDesign     api.ApplyDesignParams
 	designResult      *api.DesignApplyResult
+
+	// The identity-governance families (EDN-P0, #8649): each family's fields live in its own
+	// <family>_fake_test.go, beside its fake methods.
+	fakeSsoPolicy
+	fakeGroupMapping
+	fakeScim
+	fakeAuditStream
+	fakeSignInPolicy
 }
 
 func (f *fakeClient) Whoami() (*api.WhoAmI, error)                   { return f.whoami, f.err }
