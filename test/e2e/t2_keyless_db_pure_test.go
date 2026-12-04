@@ -959,3 +959,44 @@ func TestKeylessClientErrorIsAFailureNotAValue(t *testing.T) {
 		}
 	}
 }
+
+// TestDeployedDBName: the probe connects to the database the environment CREATED, read from the
+// deploy's outputs under the per-cloud key manifests uses for the bootstrap Job. Run 47325543554
+// authenticated keylessly against Azure and was refused `database "keylessdb" does not exist`,
+// because the Azure template names its database <project>_<environment>, not the binding's name.
+func TestDeployedDBName(t *testing.T) {
+	meta := []byte(`{"outputs":{"azure_db_name":"alethia_nl_47325543554_1","rds_database_name":"keylessdb","cloud_sql_database":"gdb"}}`)
+	cases := []struct {
+		name, provider string
+		meta           []byte
+		want           string
+	}{
+		{"azure reads azure_db_name", "azure", meta, "alethia_nl_47325543554_1"},
+		{"aws reads rds_database_name", "aws", meta, "keylessdb"},
+		{"gcp reads cloud_sql_database", "gcp", meta, "gdb"},
+		{"a raw tofu-output entry is unwrapped", "azure", []byte(`{"outputs":{"azure_db_name":{"value":"x_y"}}}`), "x_y"},
+		{"absent output falls back to empty", "azure", []byte(`{"outputs":{}}`), ""},
+		{"no outputs object", "azure", []byte(`{"cluster_name":"c"}`), ""},
+		{"not JSON", "azure", []byte(`nope`), ""},
+		{"empty metadata", "azure", nil, ""},
+		{"a cloud with no database output", "hetzner", meta, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := deployedDBName(tc.provider, tc.meta); got != tc.want {
+				t.Fatalf("deployedDBName(%q) = %q, want %q", tc.provider, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestKeylessConnectName: the client opens the deployed database when one is known, and the
+// binding's target name only when it is not. The decision lookup keeps the target name (dbName).
+func TestKeylessConnectName(t *testing.T) {
+	if got := keylessConnectDB("keylessdb", "alethia_prod"); got != "alethia_prod" {
+		t.Fatalf("keylessConnectDB with a deployed name = %q, want alethia_prod", got)
+	}
+	if got := keylessConnectDB("keylessdb", ""); got != "keylessdb" {
+		t.Fatalf("keylessConnectDB without a deployed name = %q, want keylessdb", got)
+	}
+}

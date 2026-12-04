@@ -590,6 +590,43 @@ func keylessAppsRepoReset(ctx context.Context, repoURL, provider, token string) 
 	return keylessAppsRepoRefusal(check, repoURL)
 }
 
+// deployedDBName is the database the environment actually created, read from the deploy's own
+// execution_metadata (`outputs.<key>`, the key manifests.DatabaseNameOutputKey names per cloud). It is
+// what the bootstrap Job grants on and what the binding's app connects to. It is NOT always the name
+// the canvas asked for: the Azure template names its database <project>_<environment> whatever the
+// binding says, so a client pointed at the binding's name reached the right server, authenticated
+// keylessly, and was refused with `database "keylessdb" does not exist` (run 47325543554). "" when
+// the cloud has no such output or the metadata does not carry it; the caller then falls back.
+func deployedDBName(provider string, metaRaw []byte) string {
+	key := manifests.DatabaseNameOutputKey(provider)
+	if key == "" || len(metaRaw) == 0 {
+		return ""
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(metaRaw, &meta); err != nil {
+		return ""
+	}
+	outputs, _ := meta["outputs"].(map[string]any)
+	switch v := outputs[key].(type) {
+	case string:
+		return v
+	case map[string]any: // a raw `tofu output -json` entry, should the runner ever stop flattening
+		if s, ok := v["value"].(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// keylessConnectDB picks the database the probe client opens: the deployed one (deployedDBName) when
+// known, else the binding's target name. The decision-record lookup keeps the target name.
+func keylessConnectDB(target, deployed string) string {
+	if deployed != "" {
+		return deployed
+	}
+	return target
+}
+
 // snapshotDBName reports the database name the binding targets after applyToSnapshot — the overlaid
 // entry's own name, which on a max-config run is maxconfig's, not this scenario's default.
 func (c keylessDBConfig) snapshotDBName(snap map[string]any) string {
@@ -976,10 +1013,13 @@ func parseProbeValue(stdout string) (string, error) {
 // keylessSummary is the machine-readable record folded into the proof bundle. Names, verdicts and
 // durations only — never the canary, never a token.
 type keylessSummary struct {
-	Feature        string `json:"feature"`
-	Provider       string `json:"provider"`
-	Engine         string `json:"engine"`
-	Database       string `json:"database"`
+	Feature  string `json:"feature"`
+	Provider string `json:"provider"`
+	Engine   string `json:"engine"`
+	Database string `json:"database"`
+	// ConnectedDB is the database the probe opened — the environment's database-name output, which
+	// can differ from the binding's target name above (Azure: <project>_<environment>).
+	ConnectedDB    string `json:"connected_database,omitempty"`
 	Service        string `json:"service"`
 	Mechanism      string `json:"mechanism,omitempty"`
 	DecisionWired  bool   `json:"decision_wired"`
