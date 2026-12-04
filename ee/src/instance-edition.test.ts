@@ -84,10 +84,10 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: two built modules, five planned. */
+/** The registry as the build names it today: three built modules, four planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
-  { id: "enforced-sso", built: false },
+  { id: "enforced-sso", built: true },
   { id: "group-mapping", built: false },
   { id: "scim", built: false },
   { id: "audit-stream", built: false },
@@ -371,12 +371,12 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the five identity modules (EDN-S4) as not built, each exported from its own directory", () => {
+  it("holds the five identity modules (EDN-S4), each exported from its own directory, enforced SSO built (EDN-E5)", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
     expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
-      { id: "enforced-sso", built: false },
+      { id: "enforced-sso", built: true },
       { id: "group-mapping", built: false },
       { id: "scim", built: false },
       { id: "audit-stream", built: false },
@@ -385,19 +385,20 @@ describe("editionReport — what the build reports", () => {
   });
 });
 
-// EDN-S4: with no identity module built, the registry composes nothing a request could meet — no
-// sign-in gate, no identity group port, no just-in-time predicate — and its worker start is a no-op.
-describe("the identity registry while no identity module is built", () => {
-  it("registers no sign-in policy gate and no identity group port", () => {
+// EDN-S4, then EDN-E5: enforced SSO is the one identity module built, so the registry composes a
+// sign-in gate (its part) and nothing else a request could meet — no identity group port, no
+// just-in-time predicate — and its worker start is a no-op.
+describe("the identity registry while enforced SSO is the only identity module built", () => {
+  it("registers the sign-in policy gate and no identity group port", () => {
     const mod = register(stubCore());
-    expect(mod.signInPolicyGate).toBeUndefined();
+    expect(mod.signInPolicyGate).toBeTypeOf("function");
     expect(mod.identityGroups).toBeUndefined();
   });
 
-  it("composes no gate and no just-in-time predicate from the registry", () => {
+  it("composes the gate and no just-in-time predicate from the registry", () => {
     const core = stubCore();
     const ctx = stubFeatureContext(core);
-    expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
+    expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeTypeOf("function");
     expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
   });
 
