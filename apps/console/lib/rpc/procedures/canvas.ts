@@ -111,6 +111,7 @@ import { githubRepoName } from "@/lib/addons/gitops-bump/github";
 import { gitopsModeRefusal } from "@/lib/git/gitops-support";
 import type { ChangePullRequestState } from "@/lib/git/change-pr/change-pr";
 import type { ManagementState } from "@/lib/management-mode/switch";
+import type { SyncCheckInput, SyncFailure, SyncRoute } from "@/lib/git/sync/summary";
 import { readGitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import { structuralHash } from "@/lib/promotions/diff";
 import {
@@ -1462,6 +1463,33 @@ export interface GitBoardState {
 	management: ManagementState;
 	change: ChangePullRequestState | null;
 	open: GitOpenChange | null;
+	/** The last merge into the design branch and what its sync recorded; null before any merge. */
+	lastMerge: GitLastMerge | null;
+}
+
+/** One environment's road after a merge, in the sync check's own words. */
+export interface GitMergeEnvironment {
+	environment: string;
+	route: SyncRoute;
+	/** `ROUTE_TEXT` of the route. */
+	text: string;
+	/** Why the merge did not count as the approval, in `BLOCKER_TEXT`'s words. */
+	blockers: string[];
+}
+
+/**
+ * The last merge into the design branch, as its sync recorded it (lib/git/sync/recorded.ts): the
+ * outcome, the failure's reason in the check's words, each environment's road, the check run, and
+ * when the board synced it (ISO, null until it did).
+ */
+export interface GitLastMerge {
+	number: number;
+	mergeSha: string;
+	outcome: SyncCheckInput["outcome"] | null;
+	failure: { reason: SyncFailure; text: string } | null;
+	environments: GitMergeEnvironment[];
+	checkUrl: string | null;
+	syncedAt: string | null;
 }
 
 /**
@@ -1501,6 +1529,43 @@ async function readPlanLines(orgId: string, repoRowId: string, number: number): 
 }
 
 /**
+ * The last merge of `projectId`'s design target as the board shows it, worded server-side from the
+ * sync check's closed vocabularies. `repository` (`owner/name`) builds the check run's address.
+ */
+async function readLastMerge(projectId: string, orgId: string, repository: string | null): Promise<GitLastMerge | null> {
+	const [{ readDesignSource }, { readLastMergeReport }, { BLOCKER_TEXT, FAILURE_TEXT, ROUTE_TEXT }] = await Promise.all([
+		import("@/lib/git/sync/last-merge"),
+		import("@/lib/git/sync/recorded"),
+		import("@/lib/git/sync/summary"),
+	]);
+	const source = await readDesignSource(projectId, orgId);
+	if (!source?.repoRowId || !source.branch) return null;
+	const merge = await readLastMergeReport(projectId, source.repoRowId, source.branch);
+	if (!merge) return null;
+	const report = merge.report;
+	const input = report?.input ?? null;
+	const synced = input?.outcome === "synced" || input?.outcome === "no_change" || input?.outcome === "switched";
+	return {
+		number: merge.pullRequestNumber,
+		mergeSha: merge.mergeSha,
+		outcome: input?.outcome ?? null,
+		failure: input?.outcome === "failed" ? { reason: input.reason, text: FAILURE_TEXT[input.reason] } : null,
+		environments:
+			input?.outcome === "synced"
+				? input.environments.map((e) => ({
+						environment: e.name,
+						route: e.route,
+						text: ROUTE_TEXT[e.route],
+						blockers: (e.blockers ?? []).map((b) => BLOCKER_TEXT[b]),
+					}))
+				: [],
+		checkUrl:
+			report?.check_run_id && repository ? `https://github.com/${repository}/runs/${encodeURIComponent(report.check_run_id)}` : null,
+		syncedAt: synced && report && source.lastSyncedSha === merge.mergeSha ? report.reported_at : null,
+	};
+}
+
+/**
  * The board's git state for `projectId`. `view` on the project, then every read in the actor's org:
  * the management read and the open-change read bound their rows by it, the change read runs under RLS.
  */
@@ -1514,17 +1579,19 @@ export async function readGitBoard(projectId: string): Promise<GitBoardState> {
 		import("@/lib/git/change-pr/open-change"),
 	]);
 	const management = await readManagementState(actor, projectId);
-	if (management.mode !== "git") return { management, change: null, open: null };
-	const [change, history] = await Promise.all([
+	if (management.mode !== "git") return { management, change: null, open: null, lastMerge: null };
+	const [change, history, lastMerge] = await Promise.all([
 		readChangePullRequestState(actor, projectId),
 		readOpenChange(projectId, actor.orgId),
+		readLastMerge(projectId, actor.orgId, management.repository),
 	]);
 	const opened = history.open;
-	if (!opened) return { management, change, open: null };
+	if (!opened) return { management, change, open: null, lastMerge };
 	const { outcome } = opened;
 	return {
 		management,
 		change,
+		lastMerge,
 		open: {
 			number: outcome.number,
 			url: outcome.url,

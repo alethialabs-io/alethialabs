@@ -20,7 +20,8 @@
 
 import type { StatusTier } from "@repo/ui/status-badge";
 import type { ChangePullRequestRefusal } from "@/lib/git/change-pr/outcome";
-import type { GitBoardState, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitLastMerge, GitMergeEnvironment, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import { formatRelative } from "@repo/format";
 import { countOf, planCountsSentence } from "../review/changeset-status";
 
 /** Where a git-managed project's design lives, as the banner and the notices name it. */
@@ -108,27 +109,34 @@ function boardCommit(sha: string | null): string {
 	return sha ? shortSha(sha) : "the design it had";
 }
 
-/** What the banner says for `state` on `target`. */
-export function bannerView(state: BannerState, target: DesignTarget): BannerView {
+/** What the banner says for `state` on `target`, with what the last merge's sync recorded. */
+export function bannerView(state: BannerState, target: DesignTarget, lastMerge: GitLastMerge | null = null, now?: Date): BannerView {
 	switch (state.kind) {
-		case "synced":
+		case "synced": {
+			// "Synced 3f9c2e1 · 2 hours ago" once the sync recorded when; the commit alone before that.
+			const when = lastMerge?.syncedAt && lastMerge.mergeSha === state.sha ? ` · ${formatRelative(lastMerge.syncedAt, now)}` : "";
 			return {
 				tier: "active",
-				status: `Synced ${shortSha(state.sha)}`,
+				status: `Synced ${shortSha(state.sha)}${when}`,
 				detail: "Edits here, in your editor or from an agent become pull requests.",
 			};
+		}
 		case "syncing":
 			return {
 				tier: "pending",
 				status: `Syncing ${shortSha(state.mergeSha)}`,
 				detail: `from #${state.pullRequest}. The board shows ${boardCommit(state.boardSha)} until the sync finishes.`,
 			};
-		case "failed":
+		case "failed": {
+			// The check's own sentence for the reason, when the sync recorded one for this merge.
+			const reason =
+				lastMerge?.failure && lastMerge.mergeSha === state.mergeSha ? lastMerge.failure.text : "The merged file could not be synced.";
 			return {
 				tier: "failed",
 				status: `Sync failed at ${shortSha(state.mergeSha)}`,
-				detail: `The merged file could not be synced. The board still shows ${boardCommit(state.boardSha)}, so it and the file on ${target.branch} differ until a sync succeeds.`,
+				detail: `${reason} The board still shows ${boardCommit(state.boardSha)}, so it and the file on ${target.branch} differ until a sync succeeds.`,
 			};
+		}
 		case "never-synced":
 			return {
 				tier: "idle",
@@ -136,6 +144,63 @@ export function bannerView(state: BannerState, target: DesignTarget): BannerView
 				detail: "Pull requests from this board open after the first sync of the file.",
 			};
 	}
+}
+
+// ── after the merge ─────────────────────────────────────────────────────────────────────────
+
+/** A route's short word and dot, for the merged chip and its lines (canvas section 6). */
+const ROUTE_VIEW: Record<GitMergeEnvironment["route"], { label: string; tier: StatusTier }> = {
+	deploying: { label: "Deploying", tier: "pending" },
+	deploying_approved: { label: "Deploying", tier: "pending" },
+	planning: { label: "Planning", tier: "pending" },
+	awaiting_approval: { label: "Awaiting approval", tier: "idle" },
+	not_queued: { label: "Not queued", tier: "disabled" },
+	approved_not_queued: { label: "Not queued", tier: "disabled" },
+	plan_failed: { label: "Plan failed", tier: "failed" },
+	rejected: { label: "Rejected", tier: "failed" },
+	approval_lapsed: { label: "Approval lapsed", tier: "disabled" },
+	deployed: { label: "Deployed", tier: "active" },
+	deploy_failed: { label: "Deploy failed", tier: "failed" },
+};
+
+/** One environment's line after a merge: its word and dot, and the check's sentence. */
+export function mergeLineView(line: GitMergeEnvironment): { label: string; tier: StatusTier } {
+	return ROUTE_VIEW[line.route];
+}
+
+/** The merged chip: "#42 merged · Syncing", "… · Deploying production", "… · 1 deployed · 1 failed". */
+export interface MergeSummary {
+	label: string;
+	tier: StatusTier;
+	/** True when an environment waits for a person in the console. */
+	awaitingApproval: boolean;
+}
+
+/** The merged chip for the last merge, or null when there is nothing to say (failed: the banner says it). */
+export function mergeSummary(lastMerge: GitLastMerge | null, banner: BannerState): MergeSummary | null {
+	if (!lastMerge) return null;
+	const head = `#${lastMerge.number} merged`;
+	if (banner.kind === "syncing" && banner.pullRequest === lastMerge.number) {
+		return { label: `${head} · Syncing`, tier: "pending", awaitingApproval: false };
+	}
+	if (lastMerge.outcome === "no_change" || lastMerge.outcome === "switched") {
+		return { label: `${head} · No change to deploy`, tier: "active", awaitingApproval: false };
+	}
+	if (lastMerge.outcome !== "synced" || lastMerge.environments.length === 0) return null;
+	const routes = lastMerge.environments.map((e) => e.route);
+	const awaitingApproval = routes.includes("awaiting_approval");
+	if (awaitingApproval) return { label: `${head} · Awaiting approval`, tier: "idle", awaitingApproval };
+	const deploying = lastMerge.environments.filter((e) => e.route === "deploying" || e.route === "deploying_approved");
+	if (deploying.length > 0) {
+		return { label: `${head} · Deploying ${deploying.map((e) => e.environment).join(", ")}`, tier: "pending", awaitingApproval };
+	}
+	if (routes.includes("planning")) return { label: `${head} · Planning`, tier: "pending", awaitingApproval };
+	const deployed = routes.filter((r) => r === "deployed").length;
+	const failed = routes.filter((r) => ROUTE_VIEW[r].tier === "failed").length;
+	const parts = [...(deployed > 0 ? [`${deployed} deployed`] : []), ...(failed > 0 ? [`${failed} failed`] : [])];
+	const rest = routes.length - deployed - failed;
+	if (rest > 0) parts.push(`${rest} not deployed`);
+	return { label: `${head} · ${parts.join(" · ")}`, tier: failed > 0 ? "failed" : rest > 0 ? "disabled" : "active", awaitingApproval };
 }
 
 // ── the bar ─────────────────────────────────────────────────────────────────────────────────
