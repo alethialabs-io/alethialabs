@@ -42,14 +42,21 @@ import { countOf, summarizeChanges } from "../review/changeset-status";
 import { JobLink } from "../review/job-link";
 import { reviewIssues } from "../review/review-issues";
 import { SHORTCUT_CANVAS_REVIEW_PLAN } from "../toolbar/canvas-keys";
+import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
+import { configName } from "@/components/design-project/canvas/graph/node-config";
 import {
+	bannerState,
 	componentLabel,
 	type DesignTarget,
 	gitBarState,
+	mergeSummary,
+	parseComponentName,
 	type RefusalNotice,
 	refusalNotice,
 	renderRefusal,
 } from "./git-board-state";
+import { MergeChip } from "./merge-chip";
+import { PlanChip } from "./plan-chip";
 import { GitReviewView } from "./git-review-view";
 import { useSentRevision } from "./sent-revision";
 import { gitBoardKey } from "./use-git-board";
@@ -71,6 +78,8 @@ function RefusalNoticeCard({
 	onTryAgain,
 	onDiscard,
 	onDismiss,
+	locate,
+	onShow,
 }: {
 	notice: RefusalNotice;
 	jobId: string | null;
@@ -78,6 +87,10 @@ function RefusalNoticeCard({
 	onTryAgain: () => void;
 	onDiscard: () => void;
 	onDismiss: () => void;
+	/** The card on this board a named component is, or null when it is not drawn here. */
+	locate: (name: string) => string | null;
+	/** Opens a card on the board. */
+	onShow: (nodeId: string) => void;
 }) {
 	return (
 		<div
@@ -98,11 +111,25 @@ function RefusalNoticeCard({
 			</div>
 			{notice.names.length > 0 && (
 				<ul className="space-y-1 pl-6">
-					{notice.names.map((name) => (
-						<li key={name} className="font-mono text-ui-xs">
-							{componentLabel(name)}
-						</li>
-					))}
+					{notice.names.map((name) => {
+						const nodeId = locate(name);
+						return (
+							<li key={name} className="flex items-center gap-2">
+								<span className="min-w-0 flex-1 font-mono text-ui-xs">{componentLabel(name)}</span>
+								{nodeId && (
+									<Button
+										type="button"
+										variant="ghost"
+										size="xs"
+										aria-label={`Show ${componentLabel(name)} on the board`}
+										onClick={() => onShow(nodeId)}
+									>
+										Show on board
+									</Button>
+								)}
+							</li>
+						);
+					})}
 				</ul>
 			)}
 			{notice.footer && <p className="pl-6 text-muted-foreground">{notice.footer}</p>}
@@ -167,7 +194,7 @@ export function GitChangesBar({
 	const reviewButton = useRef<HTMLButtonElement>(null);
 	const [askingToDiscard, setAskingToDiscard] = useState(false);
 	const [startRefusal, setStartRefusal] = useState<StartRefusal | null>(null);
-	const [dismissedJob, setDismissedJob] = useState<string | null>(null);
+	const [dismissed, setDismissed] = useState<string | null>(null);
 	const sink = usePullRequestSink();
 	const { sent, record } = useSentRevision(projectId, environmentId);
 	// Staged add-on operations are listed in the review here too, so the rail draws no second control.
@@ -184,10 +211,13 @@ export function GitChangesBar({
 		staged: changes.length,
 		summary: summarizeChanges(changes, []),
 		change: state.change,
-		changeState: state.changeState,
+		open: state.open,
+		syncing: bannerState(state.management).kind === "syncing",
 		draftMoved: sent !== revision,
 	});
 	const reviewVisible = reviewOpen && subject === null;
+	// The last merge's result stays on the idle bar until the next edit (canvas section 6).
+	const merged = mergeSummary(state.lastMerge, bannerState(state.management));
 
 	const open = useActionMutation((input: PullRequestInput & { revision: string }) => sink.open(input), {
 		invalidates: [gitBoardKey()],
@@ -209,7 +239,7 @@ export function GitChangesBar({
 		// The button says why; a design that does not stage is never sent.
 		if (!parsed.success) return;
 		setStartRefusal(null);
-		setDismissedJob(null);
+		setDismissed(null);
 		submitOpen({ projectId, environmentId, design: parsed.data, revision: draftRevision(nodes) });
 	}, [board, projectId, environmentId, submitOpen]);
 
@@ -235,13 +265,43 @@ export function GitChangesBar({
 		setStartRefusal(null);
 	};
 
+	// What the notice above the bar is about, newest first: the open call's own refusal, the latest
+	// render's, or the open pull request's conflict (G9b). Each is dismissed by its own key, so a new one
+	// shows again.
 	const rendered = renderRefusal(state.change);
-	const refusal: (StartRefusal & { jobId: string | null }) | null = startRefusal
-		? { ...startRefusal, jobId: null }
-		: rendered && rendered.jobId !== dismissedJob
-			? rendered
+	const conflicted =
+		state.open && (state.open.conflict === "component_conflict" || state.open.conflict === "target_moved")
+			? state.open
 			: null;
+	const candidate: { key: string; reason: ChangePullRequestRefusal; names: string[]; jobId: string | null } | null =
+		startRefusal
+			? { key: "start", ...startRefusal, jobId: null }
+			: rendered
+				? { key: `job:${rendered.jobId}`, ...rendered }
+				: conflicted && conflicted.conflict !== "none" && conflicted.conflict !== "base_moved"
+					? { key: `pr:${conflicted.number}:${conflicted.conflict}`, reason: conflicted.conflict, names: conflicted.names, jobId: null }
+					: null;
+	const refusal = candidate && candidate.key !== dismissed ? candidate : null;
 	const notice = refusal ? refusalNotice(refusal.reason, target, refusal.names) : null;
+
+	/** The card on this board a conflict or refusal names, when it is in the environment on screen. */
+	const locate = useCallback(
+		(name: string) => {
+			const parsed = parseComponentName(name);
+			if (!parsed || parsed.environment !== environmentName) return null;
+			const node = designNodes.find((n) => {
+				const def = NODE_REGISTRY[n.data.kind];
+				if (def.schemaKey !== parsed.kind) return false;
+				return def.cardinality !== "array" || configName(n.data) === parsed.name;
+			});
+			return node?.id ?? null;
+		},
+		[designNodes, environmentName],
+	);
+	const showOnBoard = useCallback(
+		(nodeId: string) => board.view.getState().setSubject({ kind: "node", id: nodeId }, "configure"),
+		[board],
+	);
 	const busy = Boolean(discarding) || open.isPending;
 	const primaryReason =
 		bar.primary.disabledReason ?? (!stageable && bar.primary.action !== "view" ? FIX_ISSUES_FIRST : null);
@@ -259,8 +319,10 @@ export function GitChangesBar({
 							onDiscard={() => setAskingToDiscard(true)}
 							onDismiss={() => {
 								setStartRefusal(null);
-								if (rendered) setDismissedJob(rendered.jobId);
+								setDismissed(refusal.key);
 							}}
+							locate={locate}
+							onShow={showOnBoard}
 						/>
 					)}
 					<div
@@ -273,6 +335,15 @@ export function GitChangesBar({
 						<div role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-sm">
 							<StatusBadge status={bar.kind} tier={bar.tier} showLabel={false} aria-hidden className="shrink-0" />
 							<span className="whitespace-nowrap font-medium">{bar.label}</span>
+							{bar.kind === "idle" && merged && state.lastMerge && <MergeChip merge={state.lastMerge} summary={merged} />}
+							{bar.pullRequest && bar.plan && state.open && (
+								<PlanChip
+									number={bar.pullRequest.number}
+									url={bar.pullRequest.url}
+									check={bar.plan}
+									lines={state.open.plan}
+								/>
+							)}
 							{bar.detail && (
 								<span className="hidden truncate text-ui-sm text-muted-foreground sm:inline">
 									{bar.detail}

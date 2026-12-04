@@ -10,9 +10,11 @@
 //   a chart              its safety scan
 //   a chart's workload   the overlay, staged, and what the chart describes
 //   a module's resources the read-only list
+//   a proposed change    why it is proposed, what it costs, Accept or Reject (GIT-A3)
 //   a collection         its members; a row opens that member, with a crumb back
 //   the environment      Settings, Sources, Status and Activity
 //   several cards        what can be done to all of them
+//   the whole proposal   every change, undecided first, and Accept all (GIT-A3)
 //   nothing              the rail is closed
 //
 // Every one of them is drawn in `InspectorFrame`. There is no "which card is open" beside "what is
@@ -37,6 +39,8 @@ import { CollectionPanel } from "../inspector/collection-panel";
 import { ExternalPanel } from "../inspector/external-panel";
 import { EnvironmentSources } from "./environment-sources";
 import { InspectorEmbed, InspectorFrame } from "./inspector-frame";
+import { ProposalChangeSubject } from "../proposal/proposal-change-panel";
+import { ProposalReviewSubject } from "../proposal/proposal-review-panel";
 import { NodeSubject } from "./node-subject";
 import {
 	addonIdOf,
@@ -79,6 +83,9 @@ export function Inspector({ projectId, environmentId, destroyEnvironment }: Insp
 			return (
 				<NodeSubjectRouter id={subject.id} projectId={projectId} environmentId={environmentId} />
 			);
+		case "proposal":
+			// `inspectorOpen` declines the proposal without a project, so this is never reached without one.
+			return projectId ? <ProposalReviewSubject projectId={projectId} /> : null;
 	}
 }
 
@@ -103,6 +110,10 @@ function NodeSubjectRouter({ id, projectId, environmentId }: { id: string } & In
 	if (chartId !== null) return <ChartScanCard chartId={chartId} />;
 	if (node?.data.kind === "chart_workload") return <ChartWorkloadPanel nodeId={id} />;
 	if (node?.data.kind === "external") return <ExternalPanel nodeId={id} />;
+	// A design proposal's change (GIT-A3): why it is proposed, its cost, and Accept or Reject.
+	if (node?.data.kind === "proposal" && projectId) {
+		return <ProposalChangeSubject key={id} nodeId={id} projectId={projectId} />;
+	}
 	return <MissingSubject />;
 }
 

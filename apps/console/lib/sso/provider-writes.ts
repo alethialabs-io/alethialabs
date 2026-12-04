@@ -30,6 +30,7 @@ import type {
 	PortRefusal,
 	SsoAttributeMapping,
 	SsoPort,
+	SsoProtocolSettings,
 	SsoRegistered,
 	SsoStoredProvider,
 	SsoUpdateInput,
@@ -44,7 +45,11 @@ import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { ssoProvider } from "@/lib/db/schema";
 import { getSsoPort } from "@/lib/enterprise";
+import { getAuthConfig } from "@/lib/config/auth";
 import { discoverOidcProvider } from "@/lib/sso/oidc-discovery";
+import { type SamlCertificateSummary, preferredCertificate, summarizeSamlCertificate } from "@/lib/sso/certificate";
+import { fetchSamlMetadata } from "@/lib/sso/saml-metadata";
+import { samlSpEntityId } from "@/lib/sso/sp-urls";
 
 /** The refusal an organization without single sign-on is given, and the one with no port at all. */
 export const SSO_UPSELL = "Single Sign-On requires an Enterprise plan.";
@@ -54,6 +59,18 @@ export const SSO_ADMIN_REQUIRED = "Only an active organization owner or admin ca
 
 /** The refusal for a provider id that is not the caller's organization's. */
 export const SSO_PROVIDER_NOT_FOUND = "Provider not found";
+
+/** The refusal for an OIDC provider with no issuer URL. */
+export const SSO_OIDC_ISSUER_REQUIRED = "Enter the issuer URL of your OIDC provider.";
+
+/** The refusal for a SAML provider with no IdP entity id (#8363). */
+export const SSO_IDP_ENTITY_ID_REQUIRED =
+	"Enter your IdP's entity ID. Copy it from your IdP; it is not one of Alethia's values.";
+
+/** The origin the SP URLs are built on: the auth server's own base URL, as the SSO page shows them. */
+function spOrigin(): string {
+	return getAuthConfig().baseURL;
+}
 
 /**
  * Why a provider write was refused. `forbidden` is the caller's membership; `not-entitled` the plan
@@ -76,15 +93,22 @@ export type SsoDraftSettings =
 			type: "saml";
 			entryPoint: string;
 			cert: string;
-			/** The IdP's entity id. Left out, it is the issuer — the console's form asks for one value. */
+			/** The IdP's entity id. A client from before #8363 sends it as the draft's `issuer` instead. */
 			idpEntityId?: string;
 			mapping?: SsoAttributeMapping;
 	  };
 
-/** A new provider for the caller's organization. */
+/**
+ * A new provider for the caller's organization.
+ *
+ * `issuer` is the OIDC issuer URL. A SAML provider has no issuer to give (#8363): Alethia sets its
+ * SP entity id ({@link samlSpEntityId}), and the IdP's entity id is `settings.idpEntityId`. A
+ * client from before #8363 — a CLI that has not been updated, which sent the IdP's id as the
+ * "issuer" — is read the way it meant it: its `issuer` is the IdP entity id.
+ */
 export interface SsoProviderDraft {
 	providerId: string;
-	issuer: string;
+	issuer?: string;
 	domain: string;
 	settings: SsoDraftSettings;
 }
@@ -96,7 +120,17 @@ export interface SsoProviderDraft {
  */
 export interface SsoProviderEdit {
 	domain?: string;
+	/**
+	 * OIDC: the issuer URL. SAML: a client from before #8363 meant the IdP's entity id by it, and it
+	 * is read as `saml.idpEntityId` — the SP entity id is never typed (see `useStandardSpEntityId`).
+	 */
 	issuer?: string;
+	/**
+	 * SAML: move the provider's SP entity id to the one Alethia gives new providers. Only a provider
+	 * registered before #8363 holds anything else; the port refuses it while anyone signs in through
+	 * the provider, because their IdP sends assertions for the stored value.
+	 */
+	useStandardSpEntityId?: boolean;
 	mapping?: SsoAttributeMapping;
 	oidc?: { clientId?: string; clientSecret?: string; mapping?: SsoAttributeMapping };
 	saml?: { entryPoint?: string; cert?: string; idpEntityId?: string; mapping?: SsoAttributeMapping };
@@ -223,12 +257,20 @@ export async function registerSsoProviderAs(
 	const found = portOrRefusal();
 	if ("refusal" in found) return { ok: false, refusal: found.refusal };
 
-	const settings =
-		draft.settings.type === "oidc"
-			? draft.settings
-			: { ...draft.settings, idpEntityId: draft.settings.idpEntityId ?? draft.issuer };
+	let issuer: string;
+	let settings: SsoProtocolSettings;
+	if (draft.settings.type === "oidc") {
+		if (!draft.issuer) return { ok: false, refusal: { kind: "invalid", message: SSO_OIDC_ISSUER_REQUIRED } };
+		issuer = draft.issuer;
+		settings = draft.settings;
+	} else {
+		const idpEntityId = draft.settings.idpEntityId ?? draft.issuer;
+		if (!idpEntityId) return { ok: false, refusal: { kind: "invalid", message: SSO_IDP_ENTITY_ID_REQUIRED } };
+		issuer = samlSpEntityId(spOrigin(), draft.providerId);
+		settings = { ...draft.settings, idpEntityId };
+	}
 	const result = await found.port.register(
-		{ organizationId: actor.orgId, providerId: draft.providerId, issuer: draft.issuer, domain: draft.domain, settings },
+		{ organizationId: actor.orgId, providerId: draft.providerId, issuer, domain: draft.domain, settings },
 		await writeContext(actor),
 	);
 	if (!result.ok) return { ok: false, refusal: fromPort(result.refusal) };
@@ -256,10 +298,17 @@ export async function updateSsoProviderAs(
 	const row = await ownedProvider(actor, id);
 	if (!row) return { ok: false, refusal: { kind: "not-found", message: SSO_PROVIDER_NOT_FOUND } };
 
-	const { mapping, ...rest } = edit;
+	const { mapping, useStandardSpEntityId, issuer, ...rest } = edit;
 	const input: SsoUpdateInput = { providerId: row.providerId, organizationId: actor.orgId, ...rest };
-	if (mapping && row.type === "oidc") input.oidc = { ...input.oidc, mapping };
-	if (mapping && row.type === "saml") input.saml = { ...input.saml, mapping };
+	if (row.type === "oidc") {
+		if (issuer !== undefined) input.issuer = issuer;
+		if (mapping) input.oidc = { ...input.oidc, mapping };
+	} else {
+		// A SAML "issuer" from a client before #8363 named the IdP; the SP entity id is never typed.
+		if (issuer !== undefined && input.saml?.idpEntityId === undefined) input.saml = { ...input.saml, idpEntityId: issuer };
+		if (useStandardSpEntityId) input.issuer = samlSpEntityId(spOrigin(), row.providerId);
+		if (mapping) input.saml = { ...input.saml, mapping };
+	}
 	const result = await found.port.update(input, await writeContext(actor));
 	if (!result.ok) return { ok: false, refusal: fromPort(result.refusal) };
 	recordWrite(actor, "edit", row);
@@ -288,4 +337,68 @@ export async function deleteSsoProviderAs(
 	if (!result.ok) return { ok: false, refusal: fromPort(result.refusal) };
 	recordWrite(actor, "delete", row);
 	return { ok: true, value: { id: row.id, providerId: row.providerId, domain: row.domain } };
+}
+
+/** Where an IdP's metadata comes from: the URL the admin gave, or the document they uploaded. */
+export type SamlMetadataSource = { url: string } | { xml: string };
+
+/** One signing certificate an IdP's metadata lists: its PEM (to store) and its summary (to show). */
+export interface SamlMetadataCertificate extends SamlCertificateSummary {
+	pem: string;
+}
+
+/**
+ * What an IdP's metadata fills in (#8363): the three values a SAML provider is configured with, and
+ * every signing certificate it lists with the one to use first ({@link preferredCertificate}).
+ */
+export interface SamlIdpDetails {
+	entityId: string;
+	ssoUrl: string;
+	certificates: SamlMetadataCertificate[];
+	/** The PEM of the certificate to configure: the one valid longest. */
+	cert: string;
+}
+
+/**
+ * Reads a SAML identity provider's metadata for the actor's organization, after the caller's PDP
+ * check: the same caller and plan rules as a write, since it is the first step of one. A URL is
+ * fetched through the outbound guard (./saml-metadata.ts); the document is read by the enterprise
+ * port. Nothing is stored.
+ *
+ * @param actor the caller, already through the PDP
+ * @param source the metadata URL or document
+ */
+export async function readSamlIdpMetadataAs(
+	actor: Actor,
+	source: SamlMetadataSource,
+): Promise<SsoWriteOutcome<SamlIdpDetails>> {
+	const denied = await callerRefusal(actor);
+	if (denied) return { ok: false, refusal: denied };
+	const found = portOrRefusal();
+	if ("refusal" in found) return { ok: false, refusal: found.refusal };
+
+	let xml: string;
+	if ("url" in source) {
+		const fetched = await fetchSamlMetadata(source.url);
+		if (!fetched.ok) return { ok: false, refusal: { kind: "invalid", message: fetched.message } };
+		xml = fetched.xml;
+	} else {
+		xml = source.xml;
+	}
+	const read = await found.port.readSamlMetadata({ organizationId: actor.orgId, xml });
+	if (!read.ok) return { ok: false, refusal: fromPort(read.refusal) };
+
+	const certificates: SamlMetadataCertificate[] = [];
+	for (const pem of read.value.certificates) {
+		const summary = summarizeSamlCertificate(pem);
+		if (summary) certificates.push({ ...summary, pem });
+	}
+	const preferred = preferredCertificate(certificates);
+	if (!preferred) {
+		return { ok: false, refusal: { kind: "invalid", message: "That metadata names no signing certificate that can be read." } };
+	}
+	return {
+		ok: true,
+		value: { entityId: read.value.entityId, ssoUrl: read.value.ssoUrl, certificates, cert: preferred.pem },
+	};
 }

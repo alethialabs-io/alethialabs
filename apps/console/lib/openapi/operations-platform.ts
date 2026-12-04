@@ -344,17 +344,48 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "disconnectCloudIdentity",
 		tag: "Cloud accounts",
 		summary: "Disconnect a cloud account",
-		description: "Returns the identity to its pending state; the projects that used it are left without a cloud account.",
+		description:
+			"Returns the identity to its pending state; the projects that used it are left without a cloud account. Refused while an environment or a runner Alethia deployed still holds resources in the account.",
 		permission: { action: "manage_identities", resource: "cloud_identity" },
 		pathParameters: PROVIDER,
 		body: identityOnlyBody(),
 		bodyUnvalidated: true,
-		responses: [uncontracted("The disconnect result. Not part of the checked wire contract."), badRequest],
+		responses: [
+			uncontracted("The disconnect result. Not part of the checked wire contract."),
+			badRequest,
+			{
+				status: 409,
+				description:
+					"`delete_blocked`: something Alethia manages still lives in this account. The body lists each blocker and how to resolve it. Nothing is written.",
+			},
+		],
 	},
 
 	// ── Repositories ──────────────────────────────────────────────────────────────────────────────
+	{
+		method: "get",
+		path: "/api/cli/repositories/github",
+		operationId: "listGithubRepositories",
+		tag: "Repositories",
+		summary: "List GitHub repositories",
+		description:
+			"Lists the GitHub repositories the organization's Alethia GitHub App can see: the repositories of its active installations. When the App cannot list any — not installed, waiting for an organization owner, or suspended — answers 409 with a sentence saying which and a `hint` linking the GitHub connector. On a console with no GitHub App, lists the repositories the provider token in `X-Provider-Token` can see instead, by asking GitHub with it; that token is used for this request only. Needs `view` on the organization's connectors.",
+		permission: { action: "view", resource: "connector" },
+		headers: [
+			{
+				name: "X-Provider-Token",
+				description: "The caller's own GitHub token. Read only on a console with no GitHub App.",
+				required: false,
+			},
+		],
+		responses: [
+			ok(cliRepositoriesResponse, "The repositories."),
+			{ status: 400, description: "No GitHub App on this console, and `X-Provider-Token` is missing." },
+			{ status: 409, description: "The organization's GitHub App cannot list repositories; `error` says why and `hint` links the GitHub connector." },
+			serverError,
+		],
+	},
 	...[
-		{ slug: "github", name: "GitHub", id: "listGithubRepositories" },
 		{ slug: "gitlab", name: "GitLab", id: "listGitlabRepositories" },
 		{ slug: "bitbucket", name: "Bitbucket", id: "listBitbucketRepositories" },
 	].map(

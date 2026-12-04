@@ -3,10 +3,12 @@
 
 // Writing the "Alethia sync" check on a merge commit (spec git-app-pr-loop.md §4.3, §4.6, GIT-G6). One
 // writer for the sync itself (sync.ts) and for the later moves of its fallback (refresh.ts), so both
-// update the SAME check run rather than stacking a second one on the commit.
+// update the SAME check run rather than stacking a second one on the commit. Each report is also kept
+// on the sync's job for the board (recorded.ts, #6937).
 
 import { log } from "@/lib/observability/log";
 import type { SyncHost } from "./host";
+import { recordSyncReport } from "./recorded";
 import type { MergedPullRequest } from "./store";
 import { renderSyncCheck, SYNC_CHECK_NAME, type SyncCheckInput } from "./summary";
 
@@ -25,4 +27,10 @@ export async function reportSync(host: SyncHost, pr: MergedPullRequest, input: S
 		...(checkId ? { checkId } : {}),
 	});
 	if (!res.ok) log.warn("[git-sync] setting the sync check failed", { reason: res.reason, repository: pr.repo.repositoryId });
+	// The same input, kept for the board (recorded.ts): the reason, the check run, the time.
+	await recordSyncReport(
+		{ pullRequestId: pr.pullRequestId, mergeSha: pr.mergeSha, projectId: pr.project.projectId },
+		input,
+		res.ok ? res.value.checkId : (checkId ?? null),
+	);
 }

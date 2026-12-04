@@ -12,12 +12,13 @@ import (
 // method returns, and the *Err fields force the error path. Mutating calls record
 // their arguments so tests can assert what was sent.
 type fakeClient struct {
-	whoami   *api.WhoAmI
-	orgs     []api.OrgSummary
-	members  []api.Member
-	teams    []api.Team
-	runners  []api.Runner
-	clusters []api.ClusterSummary
+	whoami    *api.WhoAmI
+	githubApp *api.GitHubAppStatus
+	orgs      []api.OrgSummary
+	members   []api.Member
+	teams     []api.Team
+	runners   []api.Runner
+	clusters  []api.ClusterSummary
 	// Service-account tokens (non-interactive auth). The three recorded fields are what the
 	// assertions read back: a mint that dropped the name or the expiry would otherwise look fine.
 	serviceTokens      []api.ServiceToken
@@ -177,11 +178,30 @@ type fakeClient struct {
 	registration      *api.RunnerRegistration
 	appliedDesign     api.ApplyDesignParams
 	designResult      *api.DesignApplyResult
+
+	// The identity-governance families (EDN-P0, #8649): each family's fields live in its own
+	// <family>_fake_test.go, beside its fake methods.
+	fakeSsoPolicy
+	fakeGroupMapping
+	fakeScim
+	fakeAuditStream
+	fakeSignInPolicy
 }
 
-func (f *fakeClient) Whoami() (*api.WhoAmI, error)                   { return f.whoami, f.err }
-func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)            { return f.orgs, f.err }
-func (f *fakeClient) ListMembers(orgID string) ([]api.Member, error) { return f.members, f.err }
+// The family fakes are embedded before their units fill them, so nothing reads them yet; these
+// references keep the embedding (and the types) in use for the linter until something does.
+var (
+	_ = fakeClient{}.fakeSsoPolicy
+	_ = fakeClient{}.fakeGroupMapping
+	_ = fakeClient{}.fakeScim
+	_ = fakeClient{}.fakeAuditStream
+	_ = fakeClient{}.fakeSignInPolicy
+)
+
+func (f *fakeClient) Whoami() (*api.WhoAmI, error)                      { return f.whoami, f.err }
+func (f *fakeClient) GetGitHubAppStatus() (*api.GitHubAppStatus, error) { return f.githubApp, f.err }
+func (f *fakeClient) ListOrgs() ([]api.OrgSummary, error)               { return f.orgs, f.err }
+func (f *fakeClient) ListMembers(orgID string) ([]api.Member, error)    { return f.members, f.err }
 
 func (f *fakeClient) InviteMember(orgID, email, role string) (*api.Invitation, error) {
 	f.invitedEmail, f.invitedRole = email, role

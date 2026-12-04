@@ -19,6 +19,7 @@ import { getAuthPlugins } from "@/lib/auth/plugins";
 import { mcpResourceFromBaseUrl } from "@/lib/auth/mcp-resource";
 import { withEncryptedOAuthTokens } from "@/lib/auth/oauth-token-crypto";
 import { MCP_PROVIDER_SCOPES } from "@/lib/auth/mcp-scopes";
+import { dynamicRegistrationPolicy } from "@/lib/auth/dcr-policy";
 import { githubSignInProvider } from "@/lib/auth/github-provider";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
@@ -45,7 +46,8 @@ import {
 	user,
 	verification,
 } from "@/lib/db/schema";
-import { profiles } from "@/lib/db/schema";
+import { profiles, type SessionSignInMethod } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { sendSignInCodeEmail } from "@/lib/email/auth-email";
 import { sendWelcomeEmail } from "@/lib/email/notify-email";
 import { log } from "@/lib/observability/log";
@@ -222,12 +224,12 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
  *
  * Two groups. The consent update and delete endpoints, because an agent's consent changes only
  * through the console (see the comment on `disabledPaths`). And the OAuth provider's
- * session-authenticated client-management endpoints, because MCP clients register only by Client
- * ID Metadata Document (the cimd() plugin below): the console creates, reads, edits and rotates no
- * OAuth client through these, and nothing else in the repository calls them. Dynamic Client
- * Registration (`/oauth2/register`) is already refused by the provider itself, and the public client
- * lookups the consent flow can use (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay
- * served.
+ * session-authenticated client-management endpoints, because MCP clients register themselves — by
+ * Client ID Metadata Document (the cimd() plugin below) or by Dynamic Client Registration
+ * (`/oauth2/register`, under lib/auth/dcr-policy.ts) — and the console creates, reads, edits and
+ * rotates no OAuth client through these; nothing else in the repository calls them. The
+ * registration endpoint and the public client lookups the consent flow can use
+ * (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay served.
  */
 const DISABLED_AUTH_PATHS = [
 	"/oauth2/update-consent",
@@ -269,14 +271,27 @@ if (resource !== null) {
 			// An access token's `scope` claim is read into the caller's ceiling by
 			// lib/auth/mcp-scopes.ts; a token with no agent scope, or an undeclared one, is refused.
 			scopes: MCP_PROVIDER_SCOPES,
+			// Dynamic Client Registration (RFC 7591), open to callers who are not signed in (#8777).
+			// claude.ai's custom connectors, ChatGPT and other MCP clients register this way when
+			// they do not use a Client ID Metadata Document; without it they cannot connect at all.
+			// It advertises `registration_endpoint` in both authorization-server documents. What a
+			// client may register — public clients only, https or loopback redirects, the two grants
+			// a person-backed agent needs — is lib/auth/dcr-policy.ts, which runs before the
+			// provider's own checks. Rate-limited per IP by getAuthRateLimit().
+			allowDynamicClientRegistration: true,
+			allowUnauthenticatedClientRegistration: true,
+			// A client that omits `application_type` is treated as native when a redirect URI is
+			// on loopback, so a native client's `http://127.0.0.1` callback registers while web
+			// clients keep the https-only rule.
+			clientRegistrationDefaultApplicationType: "infer",
 		}),
-		// Client ID Metadata Documents. 1.7 stopped allowing unauthenticated Dynamic
-		// Client Registration, which is how the connectors used to register themselves —
-		// the replacement is CIMD, and discovery only advertises
-		// `client_id_metadata_document_supported` when this plugin is loaded. Dropping it
-		// without pre-registering clients would leave remote MCP clients no way to
-		// register at all, so this is not optional in practice for us.
+		// Client ID Metadata Documents: a client identifies itself by the https URL of a document
+		// it publishes, and discovery advertises `client_id_metadata_document_supported` only
+		// when this plugin is loaded. The MCP spec (2025-11-25) prefers this over Dynamic Client
+		// Registration, and clients that support it use it first; it is unaffected by the
+		// registration policy above.
 		cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+		dynamicRegistrationPolicy,
 	);
 }
 if (genericOAuthConfigs.length > 0) {
@@ -366,6 +381,16 @@ export const auth = betterAuth({
 			proTrialConsumedAt: { type: "date", required: false, input: false },
 		},
 	},
+	// How each session signed in (editions identity spec §3.2), stamped by the session create hook
+	// below. Declared so the adapter writes them: it keeps only the fields the auth schema names.
+	// Server-managed (input:false), so no request body can set them.
+	session: {
+		additionalFields: {
+			signInMethod: { type: "string", required: false, input: false },
+			signInProvider: { type: "string", required: false, input: false },
+			ssoProviderId: { type: "string", required: false, input: false },
+		},
+	},
 	account: {
 		accountLinking: {
 			enabled: true,
@@ -432,6 +457,17 @@ export const auth = betterAuth({
 		},
 		session: {
 			create: {
+				// Every sign-in records how it signed in, for the sign-in policy gate (lib/auth/step-up.ts).
+				// A path this does not recognise records nothing, and a NULL method complies with no
+				// policy, so an unrecognised path can only be stepped up, never let through. A failed
+				// lookup never fails the sign-in itself.
+				before: async (_s, ctx) => {
+					const record = await sessionSignInRecord(ctx).catch((err: unknown) => {
+						log.error("[auth] could not record how a session signed in", { err });
+						return null;
+					});
+					return record ? { data: { ...record } } : undefined;
+				},
 				// Every sign-in: apply the release-email default to accounts created before it existed
 				// (and to an address verified after sign-up). Fire and forget, memoised per process;
 				// it never throws and never blocks the sign-in.
@@ -472,4 +508,98 @@ async function upsertProfile(u: {
 function readUsername(u: object): string | null {
 	if ("username" in u && typeof u.username === "string") return u.username;
 	return null;
+}
+
+/** What a new session records about how it signed in (editions identity spec §3.2). */
+export interface SessionSignInRecord {
+	signInMethod: SessionSignInMethod;
+	/** The social provider id (`github`, `google`, `gitlab`, `bitbucket`) for `social`, else null. */
+	signInProvider: string | null;
+	/** The `sso_provider.id` row for `sso`, or null when it could not be named. */
+	ssoProviderId: string | null;
+}
+
+/** The parts of a Better Auth endpoint context the record is read from. */
+export interface SignInEndpoint {
+	/** The endpoint's route pattern, as Better Auth matches hooks against it (`/callback/:id`). */
+	path?: string;
+	params?: unknown;
+	body?: unknown;
+}
+
+/** How a sign-in endpoint signs in, read before any lookup: the method and the raw provider key. */
+interface SignInPath {
+	method: SessionSignInMethod;
+	/** `social`: the provider id. `sso`: the provider's public `provider_id`. Else null. */
+	provider: string | null;
+}
+
+/** A string member of an unknown record, or null. */
+function stringMember(value: unknown, key: string): string | null {
+	if (typeof value !== "object" || value === null) return null;
+	const member: unknown = Reflect.get(value, key);
+	return typeof member === "string" && member !== "" ? member : null;
+}
+
+/**
+ * How the endpoint at `endpoint.path` signs a person in, or null when it is not a sign-in path this
+ * instance serves. The paths are Better Auth 1.7's route patterns:
+ *
+ * - `/sign-in/email-otp`, and `/email-otp/verify-email` when it signs in after verifying: email code.
+ * - `/callback/:id`: every OAuth provider, the native ones and the generic OAuth ones (GitLab,
+ *   Bitbucket) alike, which 1.7 serves from the one core callback. `/sign-in/social` creates a
+ *   session only for an ID token posted to it, and names the provider in its body.
+ * - `/passkey/verify-authentication`: a passkey (the `@better-auth/passkey` plugin).
+ * - `/sso/callback/:providerId` (OIDC) and `/sso/saml2/sp/acs/:providerId` (SAML): single sign-on
+ *   through the named provider. The shared `/sso/callback` carries its provider in the OAuth state,
+ *   not the path; this instance does not configure it, so a session from it records `sso` with no
+ *   provider, which complies with no organization's enforcement.
+ */
+export function signInPathOf(endpoint: SignInEndpoint | null | undefined): SignInPath | null {
+	switch (endpoint?.path) {
+		case "/sign-in/email-otp":
+		case "/email-otp/verify-email":
+			return { method: "email_otp", provider: null };
+		case "/callback/:id":
+			return { method: "social", provider: stringMember(endpoint.params, "id") };
+		case "/sign-in/social":
+			return { method: "social", provider: stringMember(endpoint.body, "provider") };
+		case "/passkey/verify-authentication":
+			return { method: "passkey", provider: null };
+		case "/sso/callback/:providerId":
+		case "/sso/saml2/sp/acs/:providerId":
+			return { method: "sso", provider: stringMember(endpoint.params, "providerId") };
+		case "/sso/callback":
+			return { method: "sso", provider: null };
+		default:
+			return null;
+	}
+}
+
+/**
+ * The record a session created by `endpoint` carries, or null when the endpoint is not a sign-in
+ * path (see {@link signInPathOf}). For `sso` the provider's public id is resolved to its row id,
+ * which is what an organization's enforcement compares against; a provider with no row records null.
+ */
+export async function sessionSignInRecord(
+	endpoint: SignInEndpoint | null | undefined,
+): Promise<SessionSignInRecord | null> {
+	const signIn = signInPathOf(endpoint);
+	if (!signIn) return null;
+	if (signIn.method !== "sso") {
+		return {
+			signInMethod: signIn.method,
+			signInProvider: signIn.method === "social" ? signIn.provider : null,
+			ssoProviderId: null,
+		};
+	}
+	if (signIn.provider === null) {
+		return { signInMethod: "sso", signInProvider: null, ssoProviderId: null };
+	}
+	const [row] = await getServiceDb()
+		.select({ id: ssoProvider.id })
+		.from(ssoProvider)
+		.where(eq(ssoProvider.providerId, signIn.provider))
+		.limit(1);
+	return { signInMethod: "sso", signInProvider: null, ssoProviderId: row?.id ?? null };
 }

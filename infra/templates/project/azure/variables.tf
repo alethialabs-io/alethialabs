@@ -329,6 +329,12 @@ variable "azure_db_storage_mb" {
   description = "Maximum storage size in MB for the Azure Database flexible server"
 }
 
+variable "azure_db_availability_zone" {
+  type        = string
+  default     = null
+  description = "Availability zone for the Azure Database flexible server (\"1\", \"2\" or \"3\"). null (default) lets Azure choose a zone with capacity."
+}
+
 variable "azure_db_high_availability" {
   type        = bool
   default     = false

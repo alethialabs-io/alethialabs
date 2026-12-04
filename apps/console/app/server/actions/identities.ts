@@ -15,6 +15,7 @@ import * as conn from "@/lib/cloud-providers/connections";
 import { CONNECTABLE_CLOUDS } from "@/lib/cloud-providers/generated/catalog";
 import { GCP_PROJECT_ID_REGEX } from "@/lib/cloud-providers/gcp-wif";
 import { getServiceDb } from "@/lib/db";
+import { DeleteBlockedError } from "@/lib/deletion/blockers";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
@@ -25,6 +26,7 @@ import { resolveAccountId } from "@/lib/auth/accounts";
 import { getOwner } from "@/lib/auth/owner";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
+import { orgHasLiveInstallation } from "@/lib/git/github-app/connector-state";
 
 // Git provider tokens live in Better Auth's `account` table (Phase D full
 // consolidation). Better Auth captures them on link and refreshes them on
@@ -38,18 +40,31 @@ function isGitProvider(p: string): p is PublicGitProvider {
 }
 
 /**
- * Git providers the current user has linked (from Better Auth accounts). Resolves the session
- * first: listUserAccounts would refuse an anonymous caller too, but only by THROWING into the catch
- * below — a refusal that read as "nothing linked" and that no check could see (#5219).
+ * Git providers the repository picker offers: those the current user has linked (from Better Auth
+ * accounts), plus GitHub whenever the org has a live Alethia GitHub App installation (GIT-G3) — the
+ * same answer as `projects.linkedGitProviders`. Resolves the session first: listUserAccounts would
+ * refuse an anonymous caller too, but only by THROWING into the catch below — a refusal that read as
+ * "nothing linked" and that no check could see (#5219).
  */
 export async function getLinkedProviders(): Promise<PublicGitProvider[]> {
 	if (!(await getOwner())) return [];
 	try {
-		const accounts = await auth.api.listUserAccounts({ headers: await headers() });
+		const [accounts, installed] = await Promise.all([
+			auth.api.listUserAccounts({ headers: await headers() }),
+			// The App half is an addition: a failed read of it leaves the person's own links standing.
+			Promise.resolve()
+				.then(() => currentActor())
+				.then(orgHasLiveInstallation)
+				.catch((err: unknown) => {
+					log.error("Unexpected error reading the org's GitHub App installation", { err });
+					return false;
+				}),
+		]);
 		const set = new Set<PublicGitProvider>();
 		for (const a of accounts) {
 			if (isGitProvider(a.providerId)) set.add(a.providerId);
 		}
+		if (installed) set.add("github");
 		return Array.from(set);
 	} catch (error) {
 		log.error("Unexpected error fetching linked providers", { err: error });
@@ -434,6 +449,12 @@ export async function disconnectCloudAccount(
 /** The body of {@link disconnectCloudAccount}, on already-validated input. */
 async function runDisconnectCloudAccount(input: z.output<typeof disconnectCloudAccountInput>): Promise<{ identityId: string }> {
 	const { actor, identity } = await authorizeIdentity(input.identityId);
-	await conn.disconnectIdentity(actor, identity.id, identity.provider);
+	try {
+		await conn.disconnectIdentity(actor, identity.id, identity.provider);
+	} catch (err) {
+		// The blocker backstop (#6927): shown as it is, so the dialog can say what still runs there.
+		if (err instanceof DeleteBlockedError) throw new ActionRefusal("conflict", err.message, undefined, err.code);
+		throw err;
+	}
 	return { identityId: identity.id };
 }

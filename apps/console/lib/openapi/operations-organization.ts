@@ -39,6 +39,7 @@ import {
 	cliTeamResponse,
 	cliTeamsResponse,
 	cliUsageResponse,
+	githubAppStatusWire,
 	whoamiWire,
 } from "@/lib/validations/cli-contract";
 import {
@@ -90,6 +91,17 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 			"The caller's user, the active organization (null in the personal scope) and that organization's default runner (null when none). The active organization is the one `X-Alethia-Org` selects, or the credential's own.",
 		permission: { action: "view", resource: "org" },
 		responses: [ok(whoamiWire, "The caller's identity."), notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/github-app/status",
+		operationId: "getGitHubAppStatus",
+		tag: "Account",
+		summary: "Get this instance's GitHub App status",
+		description:
+			"Whether this instance has its GitHub App, its name, owner and app id, the webhook's state (instance admins only, null otherwise), and `manage_url`, the GitHub connector in the console. Read-only: an instance admin creates the App in the console, because GitHub needs a person to click Create.",
+		permission: { action: "view", resource: "connector" },
+		responses: [ok(githubAppStatusWire, "This instance's GitHub App."), serverError],
 	},
 	{
 		method: "get",
@@ -409,13 +421,14 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Register an SSO identity provider",
 		description:
-			"The same write the console's SSO settings make. The caller must be an active owner or admin, the organization must hold the Enterprise SSO entitlement (403 otherwise), and the configuration must pass the identity provider's own checks: an OIDC issuer's discovery document is read and validated, and a SAML provider needs a sign-on URL, a signing certificate and an IdP entity id (400 otherwise). A taken or reserved provider id, or an organization at its provider limit, is answered with 409. The provider starts unverified: publish the returned DNS TXT record and verify the domain in the console before anyone can sign in through it. The client secret and the certificate are never returned.",
+			"The same write the console's SSO settings make. The caller must be an active owner or admin, the organization must hold the Enterprise SSO entitlement (403 otherwise), and the configuration must pass the identity provider's own checks: an OIDC issuer's discovery document is read and validated, and a SAML provider needs its IdP's single sign-on URL, signing certificate and entity id — given directly, or read from its metadata (`idp_metadata_url` or `idp_metadata_xml`) — and an IdP entity id equal to Alethia's SP entity id is refused (400 otherwise). A SAML provider takes no issuer: Alethia sets its SP entity id, returned in `sp` with the ACS and SP metadata URLs. A taken or reserved provider id, or an organization at its provider limit, is answered with 409. The provider starts unverified: publish the returned DNS TXT record and verify the domain in the console before anyone can sign in through it. The client secret and the certificate are never returned.",
 		permission: { action: "manage_members", resource: "member" },
 		body: createSsoProviderBody,
 		responses: [
 			ok(cliSsoProviderCreatedResponse, "Registered; the domain is not verified yet.", 201),
 			badRequest,
 			forbidden,
+			notFound,
 			conflict,
 			serverError,
 		],

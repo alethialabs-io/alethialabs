@@ -26,6 +26,20 @@ import {
 } from "@/lib/db/schema/enums";
 import { CHANGE_CONFLICT_STATUSES } from "@/lib/git/change-pr/outcome";
 import type { NodeSize } from "@/types/jsonb.types";
+import { auditStreamCliContract, auditStreamCliFixtures } from "@/lib/validations/cli-audit-stream";
+import { groupMappingCliContract, groupMappingCliFixtures } from "@/lib/validations/cli-group-mapping";
+import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
+import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
+import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
+
+// The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
+// per parity unit, so no two units edit this file. Re-exported here because a route imports its
+// response schema from this module (the OpenAPI drift test reads that specifier).
+export * from "@/lib/validations/cli-audit-stream";
+export * from "@/lib/validations/cli-group-mapping";
+export * from "@/lib/validations/cli-scim";
+export * from "@/lib/validations/cli-sign-in-policy";
+export * from "@/lib/validations/cli-sso-policy";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -295,6 +309,28 @@ export const whoamiWire = z.object({
 	default_runner: z.object({ id: z.uuid(), name: z.string() }).nullable(),
 });
 
+/**
+ * This instance's GitHub App, read-only (GET /api/cli/github-app/status, GIT-G8). The App itself is
+ * created in the console by an instance admin — GitHub needs a person to click Create — so the CLI
+ * only reads where things stand and prints `manage_url`, the GitHub connector's sheet. `webhook` is
+ * given to instance admins only and is null for everyone else; `manage_url` is null when the
+ * instance has no public address set. Nothing here is a secret.
+ */
+export const githubAppStatusWire = z.object({
+	deployment: z.enum(["hosted", "self_hosted"]),
+	registered: z.boolean(),
+	name: z.string().nullable(),
+	owner: z.string().nullable(),
+	app_id: z.string().nullable(),
+	webhook: z
+		.object({
+			state: z.enum(["verified", "pending", "failed", "unknown"]),
+			checked_at: z.string().nullable(),
+		})
+		.nullable(),
+	manage_url: z.string().nullable(),
+});
+
 /** A member of an org (GET /api/cli/orgs/:id/members). `email`/`name` joined from user. */
 export const memberWire = z.object({
 	id: z.uuid(),
@@ -403,13 +439,37 @@ export const grantWire = z.object({
 
 /** An SSO identity provider (GET /api/cli/sso). Secrets / oidc+saml config JSON are
  * never on the wire; only the provider type (oidc|saml), the claimed domain, the
- * issuer, and whether it is enabled (its domain is verified). Mirrors `sso_provider`. */
+ * issuer, whether it is enabled (its domain is verified), and Alethia's and the IdP's
+ * details, read from the stored config (#8363). Mirrors `sso_provider`. */
 export const ssoProviderWire = z.object({
 	id: z.uuid(),
 	provider_type: z.string(),
 	domain: z.string(),
 	issuer: z.string(),
 	enabled: z.boolean(),
+	/**
+	 * Alethia's details for the IdP (#8363), each carrying the provider id. SAML: the SP entity id
+	 * (on a SAML provider, the same value as `issuer`), the ACS URL and the SP metadata URL. OIDC:
+	 * the redirect URI. A field that does not apply is absent.
+	 */
+	sp: z.object({
+		entity_id: z.string().optional(),
+		acs_url: z.string().optional(),
+		metadata_url: z.string().optional(),
+		redirect_uri: z.string().optional(),
+	}),
+	/**
+	 * The IdP's details as stored. SAML: its entity id, sign-on URL and signing certificate (subject,
+	 * SHA-256, expiry — never the PEM). OIDC: its issuer URL. A field that does not apply is absent.
+	 */
+	idp: z.object({
+		entity_id: z.string().optional(),
+		sso_url: z.string().optional(),
+		issuer: z.string().optional(),
+		certificate: z
+			.object({ subject: z.string(), sha256: z.string(), not_after: z.string(), expired: z.boolean() })
+			.optional(),
+	}),
 });
 
 /** The active org's billing state (GET /api/cli/billing). A minimal, client-safe view of
@@ -1423,6 +1483,7 @@ export const cliContract = {
 	DeployRunnerResponse: deployRunnerWire,
 	LatestRelease: cliLatestReleaseWire,
 	WhoAmI: whoamiWire,
+	GitHubAppStatus: githubAppStatusWire,
 	OrgsResponse: cliOrgsResponse,
 	MembersResponse: cliMembersResponse,
 	TeamsResponse: cliTeamsResponse,
@@ -1476,6 +1537,25 @@ export const cliContract = {
 	RunnerKubeconfigMintSpec: runnerKubeconfigMintSpec,
 	RunnerKubeconfigMintResult: runnerKubeconfigMintResult,
 	KubeconfigMintCredential: kubeconfigMintCredential,
+	// The identity-governance features (EDN-P0, #8649), each from its own module.
+	...ssoPolicyCliContract,
+	...groupMappingCliContract,
+	...scimCliContract,
+	...auditStreamCliContract,
+	...signInPolicyCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
+
+/**
+ * The fixture file of each identity-governance entry in {@link cliContract}, from the same modules.
+ * `scripts/gen-cli-fixtures.ts` spreads it into its own table, so a feature that adds an entry names
+ * its fixture beside it instead of in the generator.
+ */
+export const identityCliFixtures = {
+	...ssoPolicyCliFixtures,
+	...groupMappingCliFixtures,
+	...scimCliFixtures,
+	...auditStreamCliFixtures,
+	...signInPolicyCliFixtures,
+};

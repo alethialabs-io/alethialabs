@@ -265,9 +265,11 @@ pass.
 
 - **OIDC.** `--issuer` is the issuer URL. The control plane reads its discovery document and checks
   it before anything is saved. Pass `--client-id` and the client secret.
-- **SAML.** `--entry-point` is the identity provider's sign-on URL and `--cert-file` is a file with
-  its signing certificate (PEM). `--idp-entity-id` is the identity provider's entity ID; without
-  it, the issuer is used.
+- **SAML.** There is no `--issuer`: Alethia sets the provider's SP entity ID. Pass the identity
+  provider's metadata with `--idp-metadata-url` or `--idp-metadata-file`, and the control plane
+  reads its entity ID, single sign-on URL and signing certificate from it. Or pass them yourself:
+  `--idp-entity-id`, `--entry-point` and `--cert-file` (PEM). A value you pass wins over the
+  metadata's. The IdP entity ID is your identity provider's ID, never Alethia's SP entity ID.
 
 On a terminal, the form asks for the client secret and masks it. In a script, pipe it in with
 `--client-secret-stdin`. A value passed with `--client-secret` stays in your shell history and in
@@ -275,7 +277,8 @@ the process list. The CLI never prints the secret or the certificate back, in an
 
 ```bash
 alethia sso create okta --type oidc --domain example.com --issuer https://example.okta.com --client-id 0oa1example
-alethia sso create adfs --type saml --domain example.com --issuer https://example.com/sso/sp --entry-point https://adfs.example.com/adfs/ls --cert-file adfs-signing.pem --idp-entity-id http://adfs.example.com/adfs/services/trust
+alethia sso create okta-saml --type saml --domain example.com --idp-metadata-url https://example.okta.com/app/exk1example/sso/saml/metadata
+alethia sso create adfs --type saml --domain example.com --entry-point https://adfs.example.com/adfs/ls --cert-file adfs-signing.pem --idp-entity-id http://adfs.example.com/adfs/services/trust
 alethia sso create
 ```
 
@@ -286,17 +289,23 @@ alethia sso create
 | Provider id | A short lowercase slug for the provider, used in sign-in URLs and in the DNS record that verifies its domain | `[provider_id]` | — |
 | Protocol | Which standard the identity provider speaks: oidc or saml | `--type` | — |
 | Domain | The email domain the provider signs people in for | `--domain` | — |
-| Issuer | The issuer URL; for OIDC, where its discovery document is read | `--issuer` | — |
+| Issuer | OIDC only: the issuer URL, where its discovery document is read. SAML takes none; Alethia sets its SP entity ID | `--issuer` | — |
 | Client ID | OIDC: the client id of the application registered at the identity provider | `--client-id` | — |
 | Client secret | OIDC: the application's client secret; pipe it in with --client-secret-stdin | `--client-secret` | — |
-| Sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
+| IdP single sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
 | Signing certificate | SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file | `--cert-file` | — |
-| IdP entity ID | SAML: the identity provider's entity id; the issuer when left out | `--idp-entity-id` | — |
+| IdP entity ID | SAML: the identity provider's own entity ID, never Alethia's SP entity ID | `--idp-entity-id` | — |
+| IdP metadata URL | SAML: the identity provider's metadata URL, read once; it fills the sign-on URL, certificate and entity ID you leave out | `--idp-metadata-url` | — |
+| IdP metadata file | SAML: a file holding the identity provider's metadata XML; it fills what you leave out, as the URL does | `--idp-metadata-file` | — |
 
 On a terminal, anything you leave out is asked for: the protocol first, then the settings that
 protocol takes. With `--no-input`, the command exits and names the flags that are still missing.
 `--mapping-email` and `--mapping-name` name the claims that carry a person's email and name; without
 them, each protocol's defaults apply.
+
+For SAML, the command then prints **Alethia's details for your IdP**: the ACS URL, the SP entity ID
+and the SP metadata URL, each carrying the provider id. Paste them into the SAML app in your
+identity provider.
 
 A new provider starts **unverified**. The command prints a DNS TXT record: publish it, then verify
 the domain in the console's SSO settings. Nobody can sign in through the provider until then. A
@@ -311,6 +320,7 @@ value, including the client secret and the certificate.
 
 ```bash
 alethia sso update --domain example.com --cert-file adfs-signing-2027.pem
+alethia sso update --domain example.com --idp-metadata-url https://example.okta.com/app/exk1example/sso/saml/metadata
 alethia sso update --domain example.com --client-secret-stdin
 alethia sso update --domain example.com
 ```
@@ -321,19 +331,22 @@ alethia sso update --domain example.com
 | ----- | ---------- | ---------------- | ---------- |
 | Provider | Which configured provider to change; name it by its email domain | `[id]` | `--domain` |
 | Domain | The email domain the provider serves from now on; it must be verified again | `--new-domain` | — |
-| Issuer | The issuer URL; changing it is refused while anyone signs in through the provider | `--issuer` | — |
+| Issuer | OIDC only: the issuer URL; changing it is refused while anyone signs in through the provider | `--issuer` | — |
 | Client ID | OIDC: the client id of the application registered at the identity provider | `--client-id` | — |
 | Client secret | OIDC: the application's client secret; pipe it in with --client-secret-stdin | `--client-secret` | — |
-| Sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
+| IdP single sign-on URL | SAML: the identity provider's single sign-on URL | `--entry-point` | — |
 | Signing certificate | SAML: the identity provider's signing certificate (PEM); paste it, or pass the file with --cert-file | `--cert-file` | — |
-| IdP entity ID | SAML: the identity provider's entity id; the issuer when left out | `--idp-entity-id` | — |
+| IdP entity ID | SAML: the identity provider's own entity ID, never Alethia's SP entity ID | `--idp-entity-id` | — |
+| IdP metadata URL | SAML: the identity provider's metadata URL, read once; it fills the sign-on URL, certificate and entity ID you leave out | `--idp-metadata-url` | — |
+| IdP metadata file | SAML: a file holding the identity provider's metadata XML; it fills what you leave out, as the URL does | `--idp-metadata-file` | — |
 
-With nothing to change on a terminal, a form opens with the provider's current domain and issuer
-filled in. Secrets are never shown there; leave a secret blank to keep it. `--mapping-email` or
+With nothing to change on a terminal, a form opens with the provider's current domain filled in,
+and its issuer (OIDC) or its IdP entity ID (SAML). Secrets are never shown there; leave a secret blank to keep it. `--mapping-email` or
 `--mapping-name` replaces the stored claim mapping as a whole.
 
-A new domain must be verified again. Changing **who the provider's identities are** (the issuer,
-the OIDC client ID, the SAML entity ID or sign-on URL) is refused with `409` while any account
+A new domain must be verified again. Reading the metadata again is how a rotated signing
+certificate is picked up. Changing **who the provider's identities are** (the issuer, the OIDC
+client ID, the SAML IdP entity ID or sign-on URL) is refused with `409` while any account
 signs in through the provider. `--dry-run` shows the change and sends nothing.
 
 ## `alethia sso delete`

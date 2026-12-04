@@ -9,6 +9,8 @@
 //   3. alert_channels.secret                      (jsonb EncryptedSecret)
 //      audit_stream_destination.secret            (jsonb EncryptedSecret; NULL for keyless S3)
 //      user_second_factor.secret                  (jsonb EncryptedSecret: a TOTP seed)
+//      git_app_registrations.secrets              (jsonb EncryptedSecret: a self-hosted GitHub App's
+//                                                  private key, webhook secret and client secret)
 //   4. cloud inventory `sensitive` text columns   (JSON.stringify(EncryptedSecret), 15 tables)
 //   5. account.{access_token,refresh_token,id_token}  (Better Auth linked-account OAuth tokens,
 //      sealed by lib/auth/oauth-token-crypto.ts; the pass is scripts/encrypt-oauth-tokens.ts, which
@@ -229,20 +231,23 @@ async function passCloudIdentities(sql: Sql, batch: number): Promise<ReencryptCo
 }
 
 /**
- * The tables whose nullable jsonb `secret` column holds one sealed EncryptedSecret, and whether each
- * has an `updated_at` to stamp when its secret is re-sealed. `user_second_factor` has none: a
- * re-seal is not a change to the factor.
+ * The tables with a jsonb column holding one sealed EncryptedSecret, the column's name, and whether
+ * each has an `updated_at` to stamp when its secret is re-sealed. `user_second_factor` has none: a
+ * re-seal is not a change to the factor. `git_app_registrations.secrets` is one envelope over the
+ * self-hosted GitHub App's private key, webhook secret and client secret (lib/git/app-registration/
+ * store.ts); the table is service-role only, which is the role this script connects as.
  */
 const SECRET_COLUMN_TABLES = [
-	{ table: "alert_channels", stampsUpdatedAt: true },
-	{ table: "audit_stream_destination", stampsUpdatedAt: true },
-	{ table: "user_second_factor", stampsUpdatedAt: false },
-] as const satisfies readonly { table: string; stampsUpdatedAt: boolean }[];
+	{ table: "alert_channels", column: "secret", stampsUpdatedAt: true },
+	{ table: "audit_stream_destination", column: "secret", stampsUpdatedAt: true },
+	{ table: "user_second_factor", column: "secret", stampsUpdatedAt: false },
+	{ table: "git_app_registrations", column: "secrets", stampsUpdatedAt: true },
+] as const satisfies readonly { table: string; column: string; stampsUpdatedAt: boolean }[];
 
 /**
- * Re-encrypts the jsonb `secret` of every row of one {@link SECRET_COLUMN_TABLES} table that has
- * one, batched by id. Rows already at the active kid are skipped; undecryptable rows are counted and
- * left untouched.
+ * Re-encrypts the jsonb secret column of every row of one {@link SECRET_COLUMN_TABLES} table that
+ * holds one, batched by id. Rows already at the active kid are skipped; undecryptable rows are
+ * counted and left untouched.
  */
 async function passSecretColumn(
 	sql: Sql,
@@ -250,12 +255,12 @@ async function passSecretColumn(
 	batch: number,
 ): Promise<ReencryptCounts> {
 	const counts = emptyCounts();
-	const { table, stampsUpdatedAt } = target;
+	const { table, column, stampsUpdatedAt } = target;
 	let cursor = ZERO_UUID;
 	for (;;) {
 		const rows = await sql<{ id: string; secret: EncryptedSecret }[]>`
-			select id, secret from ${sql(table)}
-			 where id > ${cursor} and secret is not null
+			select id, ${sql(column)} as secret from ${sql(table)}
+			 where id > ${cursor} and ${sql(column)} is not null
 			 order by id limit ${batch}`;
 		if (rows.length === 0) break;
 		for (const row of rows) {
@@ -264,9 +269,9 @@ async function passSecretColumn(
 				const { value, changed } = reencryptEnvelope(row.secret);
 				if (changed && value != null) {
 					if (stampsUpdatedAt) {
-						await sql`update ${sql(table)} set secret = ${sql.json(jsonParam(value))}, updated_at = now() where id = ${row.id}`;
+						await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}, updated_at = now() where id = ${row.id}`;
 					} else {
-						await sql`update ${sql(table)} set secret = ${sql.json(jsonParam(value))} where id = ${row.id}`;
+						await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))} where id = ${row.id}`;
 					}
 					counts.changed++;
 				} else {

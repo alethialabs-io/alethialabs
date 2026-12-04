@@ -61,8 +61,9 @@ resource "azurerm_subnet" "public" {
   address_prefixes     = [local.public_subnet_cidr]
 }
 
-# Azure Database for PostgreSQL Flexible Server with VNet integration REQUIRES its own subnet,
-# DELEGATED to Microsoft.DBforPostgreSQL/flexibleServers. Pointing it at the shared private subnet
+# An Azure Database Flexible Server (PostgreSQL or MySQL) with VNet integration REQUIRES its own
+# subnet, DELEGATED to that engine's service (Microsoft.DBforPostgreSQL/flexibleServers or
+# Microsoft.DBforMySQL/flexibleServers). Pointing it at the shared private subnet
 # (which also hosts the AKS nodes) fails the create:
 #   "The subnet name as <x>-private is missing required delegations
 #    Microsoft.DBforPostgreSQL/flexibleServers"
@@ -74,13 +75,25 @@ resource "azurerm_subnet" "database" {
   virtual_network_name = azurerm_virtual_network.this.name
   address_prefixes     = [local.database_subnet_cidr]
 
+  # The delegation follows the engine (#1450). It was hard-coded to PostgreSQL, so a MySQL
+  # database failed its create with "VnetSubnetMissingDelegation … Microsoft.DBforMySQL/
+  # flexibleServers" (run 47323816694). Postgres keeps the exact block it always had, so an
+  # existing Postgres subnet plans no change.
   delegation {
-    name = "postgres-flexible-server"
+    name = local.database_delegation.name
     service_delegation {
-      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      name    = local.database_delegation.service
       actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
     }
   }
+}
+
+locals {
+  database_delegations = {
+    postgres = { name = "postgres-flexible-server", service = "Microsoft.DBforPostgreSQL/flexibleServers" }
+    mysql    = { name = "mysql-flexible-server", service = "Microsoft.DBforMySQL/flexibleServers" }
+  }
+  database_delegation = local.database_delegations[var.database_engine]
 }
 
 # An Application Gateway v2 also needs a subnet of its own: Azure places the gateway's instances

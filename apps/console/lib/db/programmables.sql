@@ -2273,6 +2273,23 @@ BEGIN
   END LOOP;
 END $$;
 
+-- access_change_requests (EDN-P1, #8737): ORG-BOUNDED, the apply_approvals shape above. An access
+-- change an agent asked for is decided by any person in the org the PDP lets manage members (the
+-- access settings' bar, lib/approvals/access-change/decide.ts), not only by its requester, so the row
+-- is visible in the org it belongs to. The request is recorded, read and decided under the app role in
+-- the caller's scope (withActorScope); nothing reads it on the service role except the display-name
+-- lookups, which take ids from rows the scoped read already returned. NULL GUCs deny.
+DO $$
+BEGIN
+  ALTER TABLE public.access_change_requests ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS owner_all ON public.access_change_requests;
+  CREATE POLICY owner_all ON public.access_change_requests FOR ALL
+    USING (org_id = current_setting('app.current_org', true)::uuid
+           OR org_id = current_setting('app.current_owner', true)::uuid)
+    WITH CHECK (org_id = current_setting('app.current_org', true)::uuid
+           OR org_id = current_setting('app.current_owner', true)::uuid);
+END $$;
+
 -- agent_oauth_grants: USER **AND** ORG, the kubeconfig_mint_requests shape. A grant is one person's
 -- consent to one client; a teammate has no reason to read it and, through the app role, could
 -- otherwise widen or delete it. Resolving a token's grant on the MCP request path is expected to
@@ -2483,9 +2500,13 @@ END $$;
 -- below it.
 ALTER TABLE public.git_webhook_deliveries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.git_app_registrations ENABLE ROW LEVEL SECURITY;
+-- git_app_registration_states (GIT-G8): a started self-hosted App setup. It holds no secret, but it
+-- is instance-wide (not any one org's) and only the setup routes read it, on the service role.
+ALTER TABLE public.git_app_registration_states ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.git_app_registrations FROM alethia_app';
+    EXECUTE 'REVOKE ALL ON public.git_app_registration_states FROM alethia_app';
   END IF;
 END $$;
 

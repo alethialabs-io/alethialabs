@@ -72,7 +72,8 @@ function gitState(overrides: Partial<GitBoardState> = {}): GitBoardState {
 			last_sync: { status: "synced", merge_sha: SYNCED, pull_request_number: 41 },
 		},
 		change: { phase: "none" },
-		changeState: null,
+		open: null,
+		lastMerge: null,
 		...overrides,
 	};
 }
@@ -142,29 +143,57 @@ describe("the bar of a git-managed board", () => {
 		expect(screen.queryByRole("group", { name: "Changes and pull request" })).toBeNull();
 	});
 
-	it("a pull request that is open: shows its number and links to it", async () => {
+	it("a pull request that is open: shows its number, its plan check per environment, and links to it", async () => {
 		h.handlers["canvas.gitBoard"] = async () =>
 			gitState({
-				change: {
-					phase: "done",
-					jobId: "job-1",
-					status: "opened",
+				open: {
 					number: 42,
 					url: "https://github.com/acme/shop-infra/pull/42",
-					branch: "alethia/change",
-					head_sha: "abc",
-					created: true,
 					conflict: "none",
+					names: [],
+					plan: [
+						{ environment: "production", status: "succeeded", counts: { create: 1, update: 0, delete: 0, replace: 0 }, verdict: "pass" },
+						{ environment: "staging", status: "running", counts: null, verdict: null },
+					],
 				},
-				changeState: "open",
 			});
 		render(tree(<PendingChangesBar projectId={PROJECT} />));
 		const bar = await gitBar();
-		expect(within(bar).getByText("#42 open")).toBeInTheDocument();
+		expect(within(bar).getByText("#42")).toBeInTheDocument();
 		expect(within(bar).getByRole("link", { name: "View on GitHub" })).toHaveAttribute(
 			"href",
 			"https://github.com/acme/shop-infra/pull/42",
 		);
+		const chip = within(bar).getByTestId("git-plan-chip");
+		expect(chip).toHaveAttribute("data-check", "planning");
+		await userEvent.setup().click(chip);
+		const lines = await screen.findByRole("list", { name: "Plan by environment" });
+		expect(lines).toHaveTextContent("production");
+		expect(lines).toHaveTextContent("1 to add · 0 to change · 0 to destroy · verified");
+		expect(lines).toHaveTextContent("staging");
+	});
+
+	it("a component conflict: names each component, and Show on board is offered only for a drawn one", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				open: {
+					number: 42,
+					url: "https://github.com/acme/shop-infra/pull/42",
+					conflict: "component_conflict",
+					names: ["production/databases/orders", "staging/cluster"],
+					plan: [],
+				},
+			});
+		render(tree(<PendingChangesBar projectId={PROJECT} />));
+		const bar = await gitBar();
+		expect(bar).toHaveAttribute("data-state", "conflict");
+		expect(within(bar).getByText("#42 · 2 conflicts")).toBeInTheDocument();
+		const notice = await screen.findByTestId("git-refusal-notice");
+		expect(notice).toHaveAttribute("data-reason", "component_conflict");
+		expect(notice).toHaveTextContent("production / databases / orders");
+		expect(notice).toHaveTextContent("staging / cluster");
+		// Nothing named here is drawn on this (empty) board, so nothing offers to show it.
+		expect(within(notice).queryByRole("button", { name: /on the board/ })).toBeNull();
 	});
 
 	it("the file being written: the button is pending with its own verb, and the job is linked", async () => {
@@ -184,6 +213,37 @@ describe("the bar of a git-managed board", () => {
 		expect(notice).toHaveTextContent("GitHub didn't accept the commit or couldn't be reached. Nothing was pushed.");
 		await userEvent.setup().click(within(notice).getByRole("button", { name: "Dismiss" }));
 		expect(screen.queryByTestId("git-refusal-notice")).toBeNull();
+	});
+});
+
+describe("after the merge", () => {
+	it("the idle bar keeps the last merge's result, and its popover says each environment's road", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				lastMerge: {
+					number: 42,
+					mergeSha: SYNCED,
+					outcome: "synced",
+					failure: null,
+					environments: [
+						{
+							environment: "production",
+							route: "awaiting_approval",
+							text: "awaiting approval in the console",
+							blockers: ["the merger has no linked Alethia account"],
+						},
+					],
+					checkUrl: null,
+					syncedAt: "2026-12-04T10:00:00.000Z",
+				},
+			});
+		render(tree(<PendingChangesBar projectId={PROJECT} />));
+		const chip = await screen.findByTestId("git-merge-chip");
+		expect(chip).toHaveTextContent("#42 merged · Awaiting approval");
+		await userEvent.setup().click(chip);
+		const lines = await screen.findByRole("list", { name: "After the merge, by environment" });
+		expect(lines).toHaveTextContent("awaiting approval in the console (the merger has no linked Alethia account)");
+		expect(screen.getByRole("link", { name: "Review and approve" })).toHaveAttribute("href", "/acme/~/approvals");
 	});
 });
 
@@ -239,6 +299,25 @@ describe("the banner", () => {
 		expect(await screen.findByText("Sync failed at 8d41b07")).toBeInTheDocument();
 		await userEvent.setup().click(screen.getByRole("button", { name: "Retry sync" }));
 		expect(h.retrySync).toHaveBeenCalledWith({ projectId: PROJECT });
+	});
+
+	it("a failed sync says why in the check's words, and links the check it recorded", async () => {
+		h.handlers["canvas.gitBoard"] = async () =>
+			gitState({
+				management: { ...gitState().management, last_sync: { status: "failed", merge_sha: "8d41b07ff0", pull_request_number: 42 } },
+				lastMerge: {
+					number: 42,
+					mergeSha: "8d41b07ff0",
+					outcome: "failed",
+					failure: { reason: "write_refused", text: "A component in the merged file could not be written as declared." },
+					environments: [],
+					checkUrl: "https://github.com/acme/shop-infra/runs/991",
+					syncedAt: null,
+				},
+			});
+		render(tree(<GitBanner projectId={PROJECT} />));
+		expect(await screen.findByText(/A component in the merged file could not be written as declared\./)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "View check" })).toHaveAttribute("href", "https://github.com/acme/shop-infra/runs/991");
 	});
 
 	it("draws nothing for a UI-managed project", async () => {

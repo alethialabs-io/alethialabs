@@ -34,6 +34,11 @@ func cliEnv(t *testing.T) func(args ...string) error {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
+		case p == "/api/cli/github-app/status":
+			json.NewEncoder(w).Encode(map[string]any{
+				"deployment": "self_hosted", "registered": false, "name": nil, "owner": nil, "app_id": nil,
+				"webhook": nil, "manage_url": "https://alethia.acme.com/acme/~/connectors?connect=github",
+			})
 		case p == "/api/cli/whoami":
 			json.NewEncoder(w).Encode(map[string]any{
 				"user":           map[string]any{"id": "u1", "email": "ada@x.com", "name": "Ada"},
@@ -118,6 +123,7 @@ func TestCLI_ReadCommands(t *testing.T) {
 	run := cliEnv(t)
 	cases := [][]string{
 		{"whoami"},
+		{"github", "app", "status"},
 		{"org", "list"},
 		{"org", "switch", "beta"},
 		{"members", "list"},

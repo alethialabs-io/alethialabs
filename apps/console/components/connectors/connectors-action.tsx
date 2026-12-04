@@ -13,6 +13,7 @@ import {
 	type ConnectorState,
 	offersGitHubAppInstall,
 } from "@/components/connectors/connectors-query";
+import { GitHubAppSetupAction } from "@/components/connectors/github-app-setup";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -85,11 +86,11 @@ export function ConnectorAction({
 	if (state.health === "unavailable") {
 		// A managed cloud missing platform credentials, or a git provider with no registered OAuth
 		// app: a connect can only fail, so the tile says so (self-hosters: see the docs to enable).
-		return (
+		const unavailable = (
 			<span
 				title={
 					integration.github_app?.kind === "not_configured"
-						? "This instance has no GitHub app yet. An instance admin creates one in Instance setup."
+						? "This instance has no GitHub app yet. An instance admin creates one from this card."
 						: isGit
 						? "This git provider has no OAuth app configured on this instance. See the docs to enable it."
 						: "This cloud needs Alethia platform credentials, which aren't configured on this instance. See the docs to enable managed cloud connections."
@@ -99,6 +100,11 @@ export function ConnectorAction({
 				Unavailable
 			</span>
 		);
+		// GitHub with no App on a self-hosted instance: the setup lives in its sheet (GIT-G8).
+		if (integration.github_app?.kind === "not_configured") {
+			return <GitHubAppSetupAction name={integration.name} onManage={onManage} fallback={unavailable} />;
+		}
+		return unavailable;
 	}
 
 	// GitHub's one action while the org has no installation and no request waiting: install the

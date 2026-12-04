@@ -3,29 +3,23 @@ title: MCP tool reference
 description: Every tool the Alethia MCP server offers — 20 tools that read, change designs, scan, plan, apply, destroy and follow jobs, their arguments, and what each returns.
 ---
 
-{/* Source of truth: the declared tools in apps/console/lib/ai/mcp/surface.ts (EXTERNAL_TOOLS) and their
-    handlers in apps/console/lib/ai/mcp/{reads,design,handlers}.ts (HANDLED_TOOL_NAMES). Change this page
-    when either changes. */}
+{/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
+    (lib/ai/mcp/handlers.ts). The access group's rule: lib/ai/mcp/identity/contract.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 20 tools below. Twelve change nothing in your
-account, and a client connected with `?readonly` sees only those: the eleven reads and
-`send_feedback`.
+The MCP server at `<console origin>/api/mcp` offers the 20 tools below. Twelve change nothing, and a
+client connected with `?readonly` sees only those: the eleven reads and `send_feedback`.
 
 Every tool:
 
-- **acts as you.** Each call checks your role in the organization, the same check the console makes.
-  A tool refuses what you cannot see.
-- **stays inside what you granted.** The scopes you approved when you connected the client decide
-  which tools it is offered. A tool that needs a scope you did not grant is not listed, and refuses a
-  call.
+- **acts as you**, with the role checks the console makes. A tool refuses what you cannot see.
+- **stays inside the scopes you granted.** A tool that needs another scope is not listed, and
+  refuses a call.
 - **takes `snake_case` arguments and returns structured content**, with the same JSON as text. A
-  refusal or a failure comes back as a tool error with a message.
+  refusal or failure is a tool error with a message.
 - **carries all four MCP annotations**, which tell a client which tools change something.
 - **leaves secrets out.** No result carries a password, a token or a cloud credential.
 
 ## Reads
-
-The reads are the ones the console's assistant uses.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
@@ -84,11 +78,21 @@ No tool approves. An apply or a destroy runs only after you approve it in the co
 An approval covers one plan, for the client that asked for it, once. It expires after the time your
 organization set (60 minutes by default). A newer plan, or a change to the environment, voids it.
 
+## Access governance
+
+The `access` group (`?features=access`) manages who can enter your organization:
+[SSO enforcement](/reference/cli/identity/sso-policy),
+[group mappings](/reference/cli/identity/group-mapping), [SCIM](/reference/cli/identity/scim),
+[audit-log streaming](/reference/cli/identity/audit-stream) and the
+[sign-in policy](/reference/cli/identity/sign-in-policy). Reads need `read`. A change needs `apply`
+and only requests your approval.
+
 ## Not on the server
 
 These need a person in the console, or the CLI:
 
 - Approving an apply or a destroy.
+- Approving an access change, and enrolling your own second factor.
 - An audit of existing infrastructure.
 - Connecting a cloud, and anything that opens part of the console.
 

@@ -936,6 +936,43 @@ export const NODE_REGISTRY: NodeRegistry = {
 			members: [],
 		}),
 	},
+	// One proposed change of a design proposal (GIT-A3): a suggestion beside the design, never in it.
+	// Out-of-band and never addable — it comes from a repository scan, and accepting it is what puts
+	// the change in the draft. Rendered by its own card (proposal/proposal-node.tsx), which reads
+	// through the kind the change is for; these facts keep the registry exhaustive.
+	proposal: {
+		kind: "proposal",
+		schemaKey: "charts",
+		cardinality: "array",
+		// Not in the design until accepted: drawn with a dotted outline, the proposal's own mark.
+		classification: "external",
+		cloudScoped: false,
+		eyebrow: "Proposed",
+		label: "Proposed change",
+		icon: Boxes,
+		card: {
+			facts: ({ config }) => [
+				{ label: "Change", value: config.change.op.toLowerCase() },
+				{ label: "Reasons", value: String(config.change.why.length) },
+			],
+		},
+		defaultData: () => ({
+			proposalId: "",
+			revision: 0,
+			origin: "scan" as const,
+			mappedKind: null,
+			change: {
+				key: "proposal",
+				op: "CREATE" as const,
+				component_type: "proposal",
+				payload: {},
+				why: [],
+				confidence: 0,
+				cost: null,
+				decision: "pending" as const,
+			},
+		}),
+	},
 };
 
 /** Kinds offered in the palette (everything except the fixed project root). */

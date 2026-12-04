@@ -66,6 +66,7 @@ import { ensureMemberGrant } from "@/lib/authz/grants";
 import { seedAuthz } from "@/lib/authz/seed";
 import { getServiceDb } from "@/lib/db";
 import {
+	accessChangeRequests,
 	agentOauthGrants,
 	alertChannels,
 	alertDeliveries,
@@ -77,7 +78,10 @@ import {
 	classificationValue,
 	cloudIdentities,
 	cloudRegions,
+	designProposals,
 	grants,
+	idpClaimGroup,
+	idpGroupMapping,
 	invoice,
 	jobs,
 	member,
@@ -92,6 +96,7 @@ import {
 	projects,
 	runners,
 	role,
+	scimGroup,
 	ssoProvider,
 	supportCases,
 	team,
@@ -150,6 +155,9 @@ export interface Seeded {
 	/** One ANALYZE_REPO job per org, with no digest yet (#6131's scan reads address a SCAN job). */
 	scanJobX: string;
 	scanJobY: string;
+	/** One design proposal open on each org's project, still scanning (#6874's board read). */
+	proposalX: string;
+	proposalY: string;
 	/** People & access markers (#6129): one team and one custom role per org, and a grant to each team. */
 	teamX: string;
 	teamY: string;
@@ -158,6 +166,13 @@ export interface Seeded {
 	/** #6129 part 2: one SSO provider per org (W registers it). */
 	ssoX: string;
 	ssoY: string;
+	/** EDN-E6: one claim group on each org's SSO provider, a role mapping from it, and one SCIM group. */
+	claimGroupX: string;
+	claimGroupY: string;
+	groupMappingX: string;
+	groupMappingY: string;
+	scimGroupX: string;
+	scimGroupY: string;
 	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
 	dimensionX: string;
 	dimensionY: string;
@@ -172,6 +187,9 @@ export interface Seeded {
 	/** AGT-L2: one connected agent of the CALLER U per org — a grant is only ever its own person's. */
 	grantX: string;
 	grantY: string;
+	/** EDN-P1: one waiting access change per org, W-requested (an agent of W asked for it). */
+	accessChangeX: string;
+	accessChangeY: string;
 }
 
 /** One of the two seeded orgs. */
@@ -222,6 +240,8 @@ export type Fixture =
 			input(seeded: Seeded, org: Org): unknown;
 			/** Whether the output IS that row's answer — a refusal or an empty answer reveals nothing. */
 			reveals(out: unknown, seeded: Seeded, org: Org): boolean;
+			/** See the `gated` variant's {@link ownerOfBoth}. */
+			ownerOfBoth?: true;
 	  }
 	| {
 			kind: "gated";
@@ -238,6 +258,13 @@ export type Fixture =
 			 * viewer (#6209 review).
 			 */
 			billingAdminInX?: true;
+			/**
+			 * Run this read with U an OWNER of both X and Y — for THIS read's calls only, put back to viewer
+			 * after. For a read only an org's administrators may see at all (EDN-P1's access changes,
+			 * `member:manage_members`): as a viewer U would read nothing at either address, which proves
+			 * nothing about which org answered.
+			 */
+			ownerOfBoth?: true;
 	  };
 
 /** The seeded support case of `org` (opened by the caller U). */
@@ -295,6 +322,13 @@ function outcomeOf(outcome: Outcome): unknown {
 }
 
 
+/**
+ * The ids the link-team preview fixture names. Fixed for the suite so every call carries the same
+ * input; U is refused before either is looked up (enterprise), so neither needs to exist.
+ */
+const LINK_PREVIEW_TEAM = randomUUID();
+const LINK_PREVIEW_GROUP = randomUUID();
+
 /** A project of X the usage project reads address (seeded in `beforeAll`, authored by W). */
 const USAGE_PROJECT_X = randomUUID();
 
@@ -316,6 +350,13 @@ function codeOf(outcome: Outcome): string {
 	if (outcome.ok) return "ok";
 	if (outcome.error instanceof ORPCError) return outcome.error.code;
 	return isNotFound(outcome.error) ? "NOT_FOUND" : String(outcome.error);
+}
+
+/** Whether an access change sheet read (`{ request: { id } }`) is the request with this id. */
+function isAccessChangeSheet(out: unknown, id: string): boolean {
+	if (typeof out !== "object" || out === null || !("request" in out)) return false;
+	const row: unknown = out.request;
+	return typeof row === "object" && row !== null && "id" in row && row.id === id;
 }
 
 /** Whether a decision-sheet read (`{ approval: { id } }`) is the approval with this id. */
@@ -500,6 +541,23 @@ export const FIXTURES: Record<string, Fixture> = {
 		reveals: (out, s, org) => isApprovalSheet(out, org === "x" ? s.approvalX : s.approvalY),
 	},
 	// The org's agent policy: X keeps requests open 15 minutes, Y 240.
+	// EDN-P1. The access changes agents asked for: only an org's administrators (`member:manage_members`)
+	// see them, so U reads them as an owner of both orgs (`ownerOfBoth`) — at an address on Y it reads
+	// Y's waiting request and not X's, and the sheet's by-id read reveals only the addressed org's.
+	"approvals.accessChanges.pending": {
+		kind: "gated",
+		reason: "member:manage_members, which U holds here only as an owner of both orgs (ownerOfBoth)",
+		input: undefined,
+		ownerOfBoth: true,
+		enterprise: { x: "ok", y: "ok" },
+		markers: (out, s) => ({ x: listHas(out, s.accessChangeX), y: listHas(out, s.accessChangeY) }),
+	},
+	"approvals.accessChanges.get": {
+		kind: "by-id",
+		input: (s, org) => ({ id: org === "x" ? s.accessChangeX : s.accessChangeY }),
+		reveals: (out, s, org) => isAccessChangeSheet(out, org === "x" ? s.accessChangeX : s.accessChangeY),
+		ownerOfBoth: true,
+	},
 	"agents.policy": {
 		kind: "org-scoped",
 		input: undefined,
@@ -669,6 +727,13 @@ export const FIXTURES: Record<string, Fixture> = {
 		kind: "by-id",
 		input: (s, org) => ({ projectId: projectOf(s, org) }),
 		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
+	},
+	// The board's proposal read (#6874) is addressed by the project: the addressed org's project answers
+	// the proposal open on it; another org's project is invisible under RLS and answers none.
+	"proposals.forProject": {
+		kind: "by-id",
+		input: (s, org) => ({ projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(field(out, "proposal"), "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
 	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
@@ -1141,6 +1206,35 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		markers: (out, s) => ({ x: hasElement(out, "id", s.ssoX), y: hasElement(out, "id", s.ssoY) }),
 	},
+	// EDN-E6: identity-provider group mapping. The bootstrap lists the org's SSO providers; the three
+	// lists are the org's claim groups, mappings and SCIM groups (W's, seeded per org). The link-team
+	// preview asks `member:manage_members`, which U does not hold.
+	"ssoGroupMapping.bootstrap": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: hasItem(out, "providers", s.ssoX), y: hasItem(out, "providers", s.ssoY) }),
+	},
+	"ssoGroupMapping.claimGroups": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.claimGroupX), y: listHas(out, s.claimGroupY) }),
+	},
+	"ssoGroupMapping.mappings": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.groupMappingX), y: listHas(out, s.groupMappingY) }),
+	},
+	"ssoGroupMapping.scimGroups": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: listHas(out, s.scimGroupX), y: listHas(out, s.scimGroupY) }),
+	},
+	"ssoGroupMapping.linkTeamPreview": {
+		kind: "gated",
+		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+		input: { teamId: LINK_PREVIEW_TEAM, source: { kind: "claim", claimGroupId: LINK_PREVIEW_GROUP } },
+		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
@@ -1298,6 +1392,8 @@ export async function runRpcTenancySuite(opts: {
 		projectJobY: "",
 		scanJobX: "",
 		scanJobY: "",
+		proposalX: "",
+		proposalY: "",
 		clusterX: "",
 		clusterY: "",
 		runnerX: "",
@@ -1308,6 +1404,12 @@ export async function runRpcTenancySuite(opts: {
 		roleY: "",
 		ssoX: "",
 		ssoY: "",
+		claimGroupX: "",
+		claimGroupY: "",
+		groupMappingX: "",
+		groupMappingY: "",
+		scimGroupX: "",
+		scimGroupY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1318,6 +1420,8 @@ export async function runRpcTenancySuite(opts: {
 		approvalY: "",
 		grantX: "",
 		grantY: "",
+		accessChangeX: "",
+		accessChangeY: "",
 	};
 
 	/** One call through the ROUTE HANDLER, as the browser makes it, under the given request. */
@@ -1554,6 +1658,17 @@ export async function runRpcTenancySuite(opts: {
 			// #6131: a repository scan per org, as `/~/new` queues one — project-less, no digest yet.
 			seeded.scanJobX = await seedJob(W, ORG_X, { job_type: "ANALYZE_REPO" });
 			seeded.scanJobY = await seedJob(W, ORG_Y, { job_type: "ANALYZE_REPO" });
+			// #6874: a proposal open on each org's project, W's, still scanning — the board's proposal
+			// read addresses it by the project. It goes with the project (ON DELETE CASCADE).
+			const seedProposal = async (orgId: string, projectId: string): Promise<string> => {
+				const [p] = await db
+					.insert(designProposals)
+					.values({ org_id: orgId, project_id: projectId, origin: "scan", status: "scanning", created_by: W })
+					.returning({ id: designProposals.id });
+				return p.id;
+			};
+			seeded.proposalX = await seedProposal(ORG_X, seeded.projectX);
+			seeded.proposalY = await seedProposal(ORG_Y, seeded.projectY);
 			// #6129's markers: a team and a custom role in each org, and an org-wide viewer grant to
 			// each team — so the teams, roles, grants and grant-option reads each carry a row that
 			// names its org. A team grant counts toward no role's member count.
@@ -1620,6 +1735,46 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ sso: seeded.ssoX, dimension: seeded.dimensionX, value: seeded.valueX } = await seedSettings(ORG_X, "x"));
 			({ sso: seeded.ssoY, dimension: seeded.dimensionY, value: seeded.valueY } = await seedSettings(ORG_Y, "y"));
+			// EDN-E6's markers: a claim group on the org's SSO provider, a role mapping from it, and a SCIM
+			// group in the org's provisioning domain — each W's, in each org.
+			const seedGroupMapping = async (
+				orgId: string,
+				org: Org,
+				providerId: string,
+			): Promise<{ claimGroup: string; mapping: string; scim: string }> => {
+				const [g] = await db
+					.insert(idpClaimGroup)
+					.values({ org_id: orgId, sso_provider_id: providerId, claim_value: `it-edn-e6-${org}`, label: `It EDN-E6 ${org}`, created_by: W })
+					.returning({ id: idpClaimGroup.id });
+				const [m] = await db
+					.insert(idpGroupMapping)
+					.values({ org_id: orgId, claim_group_id: g.id, member_role: "member", created_by: W })
+					.returning({ id: idpGroupMapping.id });
+				const now = new Date();
+				const [sg] = await db
+					.insert(scimGroup)
+					.values({
+						connectionId: `it-edn-e6-${org}-${orgId}`,
+						provisioningDomainId: orgId,
+						displayName: `it-edn-e6-scim-${org}`,
+						displayNameKey: `it-edn-e6-${orgId}`,
+						orderKey: `it-edn-e6-${orgId}`,
+						createdAt: now,
+						updatedAt: now,
+					})
+					.returning({ id: scimGroup.id });
+				return { claimGroup: g.id, mapping: m.id, scim: sg.id };
+			};
+			({
+				claimGroup: seeded.claimGroupX,
+				mapping: seeded.groupMappingX,
+				scim: seeded.scimGroupX,
+			} = await seedGroupMapping(ORG_X, "x", seeded.ssoX));
+			({
+				claimGroup: seeded.claimGroupY,
+				mapping: seeded.groupMappingY,
+				scim: seeded.scimGroupY,
+			} = await seedGroupMapping(ORG_Y, "y", seeded.ssoY));
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
@@ -1664,6 +1819,27 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ approval: seeded.approvalX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
 			({ approval: seeded.approvalY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
+			// EDN-P1: one waiting access change per org, asked for by an agent of W.
+			const seedAccessChange = async (orgId: string, org: Org): Promise<string> => {
+				const [r] = await db
+					.insert(accessChangeRequests)
+					.values({
+						org_id: orgId,
+						feature: "sso_policy",
+						tool: "request_sso_policy_change",
+						summary: `Turn enforced single sign-on on (${org}).`,
+						change: { enforced: true },
+						change_sha256: (org === "x" ? "a" : "b").repeat(64),
+						idempotency_key: `mcp:access:it-edn-p1-${org}`,
+						requester_user_id: W,
+						requester_credential: "agent_oauth",
+						expires_at: new Date(Date.now() + 7 * 86_400_000),
+					})
+					.returning({ id: accessChangeRequests.id });
+				return r.id;
+			};
+			seeded.accessChangeX = await seedAccessChange(ORG_X, "x");
+			seeded.accessChangeY = await seedAccessChange(ORG_Y, "y");
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
 			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.
@@ -1729,6 +1905,10 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(invoice).where(inArray(invoice.organizationId, [ORG_X, ORG_Y]));
 			await purgeAuthzActivityLog(inArray(authzActivityLog.org_id, [ORG_X, ORG_Y, ...USERS]));
 			await db.delete(grants).where(inArray(grants.org_id, [ORG_X, ORG_Y, ...USERS]));
+			// A mapping restricts its claim group's (and team's) deletion, so it goes first; claim groups
+			// cascade with their SSO provider. A SCIM group names its org only by text.
+			await db.delete(idpGroupMapping).where(inArray(idpGroupMapping.org_id, [ORG_X, ORG_Y]));
+			await db.delete(scimGroup).where(inArray(scimGroup.provisioningDomainId, [ORG_X, ORG_Y]));
 			await db.delete(team).where(inArray(team.organizationId, [ORG_X, ORG_Y]));
 			// Values and assignments cascade with their dimension.
 			await db.delete(classificationDimension).where(inArray(classificationDimension.org_id, [ORG_X, ORG_Y]));
@@ -1736,6 +1916,7 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
+			await db.delete(accessChangeRequests).where(inArray(accessChangeRequests.org_id, [ORG_X, ORG_Y]));
 			await db.delete(oauthConsent).where(eq(oauthConsent.userId, U));
 			await db.delete(oauthClient).where(like(oauthClient.clientId, "https://it-agt-l2-%"));
 			await db.delete(member).where(inArray(member.organizationId, [ORG_X, ORG_Y]));
@@ -1775,8 +1956,10 @@ export async function runRpcTenancySuite(opts: {
 			const revealed: Record<Org, boolean> = { x: false, y: false };
 			for (const org of [address, other]) {
 				const input = fixture.input(seeded, org);
-				const mismatched = await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: elsewhere }, input);
-				const matched = await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: here }, input);
+				const [mismatched, matched] = await asFixtureCaller(fixture, async (): Promise<[Outcome, Outcome]> => [
+					await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: elsewhere }, input),
+					await call(path, { path: rpcPath(slug, path), user: U, sessionOrg: here }, input),
+				]);
 				expect(summary(mismatched), `${path} for ${org}'s row: the session changed the outcome`).toEqual(summary(matched));
 				revealed[org] = mismatched.ok && fixture.reveals(mismatched.value, seeded, org);
 			}
@@ -1791,12 +1974,18 @@ export async function runRpcTenancySuite(opts: {
 		 * into any other fixture's answer (#6209 review).
 		 */
 		async function asFixtureCaller<T>(fixture: Fixture, fn: () => Promise<T>): Promise<T> {
-			if (fixture.kind !== "gated" || !fixture.billingAdminInX) return fn();
-			await ensureMemberGrant(ORG_X, U, "owner");
+			const orgs =
+				(fixture.kind === "gated" || fixture.kind === "by-id") && fixture.ownerOfBoth
+					? [ORG_X, ORG_Y]
+					: fixture.kind === "gated" && fixture.billingAdminInX
+						? [ORG_X]
+						: [];
+			if (orgs.length === 0) return fn();
+			for (const org of orgs) await ensureMemberGrant(org, U, "owner");
 			try {
 				return await fn();
 			} finally {
-				await ensureMemberGrant(ORG_X, U, "viewer");
+				for (const org of orgs) await ensureMemberGrant(org, U, "viewer");
 			}
 		}
 

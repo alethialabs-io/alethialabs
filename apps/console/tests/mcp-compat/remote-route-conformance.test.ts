@@ -37,6 +37,8 @@ vi.mock("@better-auth/mcp", () => ({
 vi.mock("@/lib/auth", () => ({ auth: {}, mcpResourceUrl: "https://alethialabs.io/api/mcp" }));
 vi.mock("@/lib/ai/mcp/actor", () => ({ resolveMcpActor: vi.fn() }));
 vi.mock("@/lib/billing/ai-guard", () => ({ isAiSurfaceEnabled: vi.fn(async () => true) }));
+// No sign-in policy gate (the community build): the route asks it about the token's approving session.
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
 
 // The server is the real one; only its handlers and its call record are stood in.
 vi.mock("@/lib/ai/mcp/server", async () => {
@@ -70,9 +72,23 @@ import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
 import { resolveMcpActor } from "@/lib/ai/mcp/actor";
 import { GEMINI_FUNCTION_NAME, strictClientViolations } from "@/lib/ai/mcp/portable-schema";
 import { MCP_SERVER_INSTRUCTIONS } from "@/lib/ai/mcp/server";
-import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
+import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
+import { EXTERNAL_TOOLS, listExternalTools } from "@/lib/ai/mcp/surface";
 import type { Actor } from "@/lib/authz/types";
 import { STAND_IN_ANSWERS } from "./stand-in-handlers";
+
+/** The access group's tools (EDN-P0, #8649), which the parity units add. The counts in this file are
+ *  of the 20 core tools, so adding an access tool changes none of them. */
+const ACCESS_TOOLS: ReadonlySet<string> = new Set(
+	listExternalTools()
+		.filter((tool) => tool.group === ACCESS_GROUP)
+		.map((tool) => tool.name),
+);
+
+/** True when `name` is one of the 20 core tools. */
+function isCoreTool(name: string): boolean {
+	return !ACCESS_TOOLS.has(name);
+}
 
 /** The one modern revision, the revision of the per-request `_meta` envelope. */
 const MODERN = "2026-07-28";
@@ -247,7 +263,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 		expect(list.status).toBe(200);
 		const names = toolsListResult.parse(list.rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
-		expect(names).toHaveLength(20);
+		expect(names.filter(isCoreTool)).toHaveLength(20);
 
 		const read = await legacyExchange(version, {
 			jsonrpc: "2.0",
@@ -278,7 +294,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 		resolveTo(FULL_ACTOR);
 		const { rpc } = await legacyExchange("2025-06-18", { jsonrpc: "2.0", id: 6, method: "tools/list" }, `${MCP_URL}?readonly`);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
-		expect(names).toHaveLength(12);
+		expect(names.filter(isCoreTool)).toHaveLength(12);
 		expect(names).not.toContain("request_apply");
 	});
 
@@ -331,14 +347,14 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 		expect(status).toBe(200);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
-		expect(names).toHaveLength(20);
+		expect(names.filter(isCoreTool)).toHaveLength(20);
 	});
 
 	it("tools/list under ?readonly lists the 12 tools that survive it", async () => {
 		resolveTo(FULL_ACTOR);
 		const { rpc } = await modernExchange(3, "tools/list", {}, `${MCP_URL}?readonly`);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
-		expect(names).toHaveLength(12);
+		expect(names.filter(isCoreTool)).toHaveLength(12);
 		expect(names).not.toContain("request_apply");
 	});
 
@@ -415,7 +431,7 @@ describe("remote route — every listed schema is portable to a strict client (G
 	it.each([MODERN, "2025-11-25"])("at %s: no input or output schema has a $ref loop of required fields", async (version) => {
 		resolveTo(FULL_ACTOR);
 		const tools = await listedTools(version);
-		expect(tools).toHaveLength(20);
+		expect(tools.filter((tool) => isCoreTool(tool.name))).toHaveLength(20);
 		const found = tools.flatMap((tool) => [
 			...strictClientViolations(tool.inputSchema, "input").map((v) => `${tool.name} inputSchema ${v.at}: ${v.message}`),
 			...(tool.outputSchema ? strictClientViolations(tool.outputSchema, "output") : []).map(

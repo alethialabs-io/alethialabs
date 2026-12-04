@@ -5,6 +5,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { ChartWorkloadKind } from "@/lib/db/schema";
 import type { IacMember } from "@/lib/canvas/iac-inventory";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import type { ProposalChange, ProposalOrigin } from "@/lib/proposals/contract";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
 import type {
 	ChartValuePathMap,
@@ -38,7 +39,8 @@ export type NodeKind =
 	| "chart"
 	| "chart_workload"
 	| "addon"
-	| "external";
+	| "external"
+	| "proposal";
 
 /**
  * A bring-your-own Helm chart node's config. Unlike every other kind, this is NOT a
@@ -123,6 +125,26 @@ export type ExternalNodeConfig = {
 };
 
 /**
+ * One proposed change of a design proposal (GIT-A3), drawn beside the design and never in it.
+ * Out-of-band like `external`: read from the proposal on the server (`proposals.forProject`), never
+ * written by `graphToForm`, never in the Deploy diff and never undone — accepting it is what puts a
+ * change in the draft. It reads through the kind its change is for (`mappedKind`), the way an
+ * external card reads through the kind its resources map to.
+ */
+export type ProposalNodeConfig = {
+	/** The proposal the change belongs to. */
+	proposalId: string;
+	/** The changeset revision the card was drawn from: what a decision on it is checked against. */
+	revision: number;
+	/** What produced the proposal. An agent's change carries no scan evidence and no confidence word. */
+	origin: ProposalOrigin;
+	/** The board kind the change is for; null for a change with no card of its own (a source repo). */
+	mappedKind: NodeKind | null;
+	/** The proposed change itself, as the server holds it. */
+	change: ProposalChange;
+};
+
+/**
  * The typed `config` shape carried by each node kind — every one is exactly its
  * matching ProjectFormData fragment (derived, so it can never drift from the zod
  * schema). The `project` root diverges: it carries the scanned `source_repos`
@@ -162,6 +184,8 @@ export type NodeConfigMap = {
 	addon: AddonNodeConfig;
 	// Out-of-band (project_iac_sources + the last plan) — see ExternalNodeConfig.
 	external: ExternalNodeConfig;
+	// Out-of-band (design_proposals) — one proposed change; see ProposalNodeConfig.
+	proposal: ProposalNodeConfig;
 };
 
 /**

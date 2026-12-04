@@ -15,6 +15,10 @@ communicate with the Alethia [Console](/reference/glossary) API — they never r
 
 Every command also accepts the [global flags](/reference/cli/identity#output-formats) `-o, --output <table|json|csv>` and `--no-input`.
 
+The commands that manage who can enter an organization (SSO enforcement, IdP group mappings, SCIM,
+audit-log streaming and the sign-in policy) are listed under
+[Access governance](/reference/cli/identity#access-governance).
+
 ## Command Tree
 
 ```
@@ -159,7 +163,7 @@ alethia
 ├── sso
 │   ├── list
 │   ├── get [id] [--domain <d>]
-│   ├── create [provider_id] [--type oidc|saml] [--domain <d>] [--issuer <url>] [--client-id <id>] [--client-secret-stdin] [--entry-point <url>] [--cert-file <f>] [--idp-entity-id <id>]
+│   ├── create [provider_id] [--type oidc|saml] [--domain <d>] [--issuer <url>] [--client-id <id>] [--client-secret-stdin] [--idp-metadata-url <url>] [--idp-metadata-file <f>] [--entry-point <url>] [--cert-file <f>] [--idp-entity-id <id>]
 │   ├── update [id] [--domain <d>] [--new-domain <d>] [--issuer <url>] [--client-secret-stdin] [--cert-file <f>] …
 │   └── delete [id] [--domain <d>] [-y/--yes]
 ├── billing                           # active org plan, status, seats, period
@@ -378,6 +382,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia config clear-context` | Clear the active organization context | Changes |
 | `alethia config get` | Get a config value | Reads only |
 | `alethia config set` | Set a config value | Changes |
+| `alethia github app status` | Show whether this instance has its GitHub App, and where to manage it | Reads only |
 | `alethia help` | Help about any command | Reads only |
 | `alethia logout` | Sign out and delete the stored credential and cached kubeconfig credentials | Changes |
 | `alethia mcp` | Serve this CLI's commands to a coding agent as a local MCP server over stdio | Reads only |
