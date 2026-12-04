@@ -125,6 +125,14 @@ export interface Actor {
 	 * `getActiveScope` alone.
 	 */
 	readOnly?: "plan_lapsed";
+	/**
+	 * The session the sign-in policy gate asks about when this actor acts in another organization:
+	 * for a CLI device login, the web session that approved it (null for a login from before that
+	 * was recorded, which complies with no enforced organization). Set by `authorizeCli` when the
+	 * build has a gate, and read by `authorizeCliOrg` (lib/authz/guard.ts, lib/auth/step-up.ts).
+	 * Absent on every other actor.
+	 */
+	signInSessionId?: string | null;
 }
 
 /**
