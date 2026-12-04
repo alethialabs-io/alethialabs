@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { formatMonthlyRate } from "@repo/format";
 import { FormProvider } from "react-hook-form";
 
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { type CreateProjectResult, tryCreateProject } from "@/app/server/actions/projects";
+import { attachScanProposalAction } from "@/app/server/actions/proposals";
 import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -18,22 +20,23 @@ import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
 import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handoff";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
-import { hrefWithParamPatch } from "@/lib/query/view-url-params";
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { slugify } from "@/lib/utils/slugify";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { Input } from "@repo/ui/input";
+import { Skeleton } from "@repo/ui/skeleton";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
 
-import { buildCreate, type CreatePlan, refusalFields } from "./build-create";
+import { buildCreate, type CreatePlan, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
 import {
 	type CreateProjectOutput,
 	type CreateProjectValues,
 	type CreateSource,
-	IMPORT_NEEDS_ACCOUNT,
+	IMPORT_NEEDS_REPOSITORY,
+	type ImportedRepo,
 	SCAN_PARAM,
 	createProjectWizard,
 	sourceNeedsCloud,
@@ -50,14 +53,23 @@ import {
 	pickAccount,
 } from "./deduce";
 import { RegionSelect } from "./region-select";
-import { RepoImportPanel } from "./repo-import-panel";
-import { ScanStatus } from "./scan-status";
+import { RepoList, rowLabel } from "./repo-list";
 import { SourceField } from "./source-field";
 import { sourceOptions } from "./source-options";
-import { type ScanResult, useNameAvailability, useScanResult } from "./use-create-project-reads";
+import {
+	type AccountPrice,
+	type RepoScan,
+	useAccountPrices,
+	useNameAvailability,
+	useRepoScans,
+	useScansProposal,
+} from "./use-create-project-reads";
 
-/** The project a successful create returns. */
-type CreatedProject = Extract<CreateProjectResult, { ok: true }>["project"];
+/** The project a successful create returns, and the seed its canvas opens with. */
+interface Created {
+	readonly project: Extract<CreateProjectResult, { ok: true }>["project"];
+	readonly seed: CanvasSeed;
+}
 
 /** What the create mutation is handed. */
 interface CreateVariables {
@@ -129,21 +141,47 @@ function withConnected(
 	];
 }
 
-/** Why Create cannot be pressed for an import, or `null` when it can. */
-function importBlocker(scanJobId: string | null, scan: ScanResult | null): string | null {
-	if (scanJobId === null || scan === null) return "Pick a repository and scan it first.";
-	switch (scan.status) {
-		case "PENDING":
-			return "The scan is still running. Create is available when it finishes.";
-		case "NEEDS_SETUP":
-			return IMPORT_NEEDS_ACCOUNT;
-		case "FAILED":
-		case "NOT_FOUND":
-		case "ERROR":
-			return "The scan did not finish. Scan again, or create without the scan.";
-		case "READY":
-			return null;
+/**
+ * Why Create cannot be pressed for an import, or `null` when it can (GIT-A2). Scans still running do
+ * NOT block it (ruling M-5): the project is created with the proposal attached, scanning. A failed
+ * scan does, until it is scanned again or removed — a proposal is ready or failed as a whole, so a set
+ * with one failed scan has no honest state to hand on.
+ */
+export function importBlocker(repos: readonly ImportedRepo[], scans: ReadonlyMap<string, RepoScan>): string | null {
+	if (repos.length === 0) return IMPORT_NEEDS_REPOSITORY;
+	const broken = repos.find((r) => {
+		const status = scans.get(r.scanJobId)?.status;
+		return status === "FAILED" || status === "NOT_FOUND";
+	});
+	if (broken) return `Scan ${rowLabel(broken)} again or remove it.`;
+	return null;
+}
+
+/** The footer's sentence about the scans: how many still run, or that all are done. */
+export function scansSentence(repos: readonly ImportedRepo[], scans: ReadonlyMap<string, RepoScan>): string | null {
+	if (repos.length === 0) return null;
+	const broken = repos.find((r) => {
+		const status = scans.get(r.scanJobId)?.status;
+		return status === "FAILED" || status === "NOT_FOUND";
+	});
+	if (broken) return `${rowLabel(broken)} did not scan, so the design cannot include it yet.`;
+	const running = repos.filter((r) => scans.get(r.scanJobId)?.status !== "SCANNED").length;
+	if (running === 1) {
+		return repos.length === 1
+			? "The scan is still running. You can create now: the proposal appears on Architecture when it finishes."
+			: "1 scan is still running. You can create now: the proposal appears on Architecture when it finishes.";
 	}
+	if (running > 1) {
+		return `${running} scans are still running. You can create now: the proposal appears on Architecture when they finish.`;
+	}
+	return repos.length === 1
+		? "Scanned. Review each proposed component on Architecture before you deploy."
+		: `All ${repos.length} scans finished. Review each proposed component on Architecture before you deploy.`;
+}
+
+/** The scans a `?scan=` link hands the screen, as rows whose repository is not known yet. */
+function reposFromLink(jobIds: readonly string[]): ImportedRepo[] {
+	return [...new Set(jobIds)].map((scanJobId) => ({ repoUrl: "", ref: "", scanJobId }));
 }
 
 export interface CreateProjectScreenProps {
@@ -192,12 +230,9 @@ export function CreateProjectScreen({
 	initialSource,
 }: CreateProjectScreenProps) {
 	const router = useRouter();
-	const pathname = usePathname();
 	const searchParams = useSearchParams();
 	const queryClient = useQueryClient();
-	const scanJobId = searchParams.get(SCAN_PARAM);
-	const { result: scan, retry: retryScan, reread: rereadScan } = useScanResult(scanJobId);
-	const proposal = scan?.status === "READY" ? scan.proposal : null;
+	const linkScans = searchParams.getAll(SCAN_PARAM);
 	const projectsRead = useQuery(orpc.workspace.projects.queryOptions());
 	const existing: ExistingProject[] = (projectsRead.data ?? []).map((p) => ({
 		project_name: p.project_name,
@@ -212,30 +247,15 @@ export function CreateProjectScreen({
 
 	// The defaults, worked out once for the form's first values; a restored draft replaces them.
 	const [defaults] = useState((): CreateProjectValues => {
-		const { provider } = deduceProvider({
-			offered,
-			scanProvider: proposal?.provider ?? null,
-			accounts,
-			projects: existing,
-		});
-		const { region } = deduceRegion({
-			provider,
-			scanRegion: proposal?.proposedProject.project.region ?? null,
-			projects: existing,
-			timeZone,
-		});
+		const { provider } = deduceProvider({ offered, scanProvider: null, accounts, projects: existing });
+		const { region } = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone });
 		return {
-			source: scanJobId !== null ? "import" : (initialSource ?? "standard"),
-			name: deduceName({
-				scanName: proposal?.proposedProject.project.project_name ?? null,
-				repoUrl: proposal?.proposedProject.source_repos?.[0]?.repo_url ?? null,
-				existingNames,
-			}),
+			source: linkScans.length > 0 ? "import" : (initialSource ?? "standard"),
+			name: deduceName({ scanName: null, repoUrl: null, existingNames }),
 			provider,
-			identityId: proposal?.identityId ?? pickAccount(provider, accounts),
+			identityId: pickAccount(provider, accounts),
 			region,
-			repoUrl: "",
-			ref: "",
+			repos: reposFromLink(linkScans),
 		};
 	});
 
@@ -250,11 +270,50 @@ export function CreateProjectScreen({
 	const values = form.getValues();
 	const { errors } = form.formState;
 
+	// The import's repositories, each following its own scan; the ONE proposal for all of them once
+	// every scan has finished; and what it would cost on each account of the chosen cloud.
+	const repos = values.source === "import" ? values.repos : [];
+	const jobIds = repos.map((r) => r.scanJobId);
+	const { scans, retry: retryScanRead } = useRepoScans(jobIds);
+	const allScanned = jobIds.length > 0 && jobIds.every((id) => scans.get(id)?.status === "SCANNED");
+	const proposal = useScansProposal(jobIds, allScanned);
+	const pricedAccounts = accounts.filter((a) => a.provider === values.provider && a.usable);
+	const prices = useAccountPrices(
+		proposal?.state === "ready" ? proposal.proposal_id : null,
+		pricedAccounts.map((a) => ({ identityId: a.identityId, region: values.region })),
+	);
+	const chosenAccount = pricedAccounts.find((a) => a.identityId === values.identityId);
+	const estimatePlacement = chosenAccount
+		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
+		: null;
+
+	/**
+	 * Attaches an import's proposal to the project just created, and answers the seed the canvas opens
+	 * with: the proposal's once it is attached. An attach that fails does not undo the project — the
+	 * canvas opens on `fallback`, and the scans can be added from the board.
+	 */
+	const attachProposal = async (projectId: string, attach: ProposalAttach, fallback: CanvasSeed): Promise<CanvasSeed> => {
+		try {
+			const res = await attachScanProposalAction({
+				project_id: projectId,
+				scan_job_ids: [...attach.scanJobIds],
+				identity_id: attach.identityId,
+				region: attach.region,
+			});
+			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : fallback;
+		} catch {
+			return fallback;
+		}
+	};
+
 	/** The create, with a refusal placed on the field it is about (`refusalFields`). */
-	const createAction = async ({ plan, name }: CreateVariables): Promise<ActionResult<CreatedProject>> => {
+	const createAction = async ({ plan, name }: CreateVariables): Promise<ActionResult<Created>> => {
 		try {
 			const res = await tryCreateProject(plan.input);
-			if (res.ok) return { ok: true, data: res.project };
+			if (res.ok) {
+				const seed = plan.attach ? await attachProposal(res.project.id, plan.attach, plan.seed) : plan.seed;
+				return { ok: true, data: { project: res.project, seed } };
+			}
 			const fields = await refusalFields({
 				message: res.error,
 				name,
@@ -277,9 +336,9 @@ export function CreateProjectScreen({
 	const create = useActionMutation(createAction, {
 		invalidates: projectsChangedKeys(),
 		form: { target: wizard },
-		onSuccess: (project, { plan }) => {
+		onSuccess: ({ project, seed }) => {
 			wizard.complete();
-			router.push(handoffHref(orgSlug, project.slug ?? "", plan.seed, offered));
+			router.push(handoffHref(orgSlug, project.slug ?? "", seed, offered));
 		},
 	});
 	// A successful create stays busy until the canvas replaces this screen: no second press.
@@ -288,10 +347,7 @@ export function CreateProjectScreen({
 	useEffect(() => {
 		onValid.current = (parsed) => {
 			if (pending) return;
-			create.mutate({
-				plan: buildCreate(parsed, { jobId: scanJobId, design: proposal?.proposedProject ?? null }),
-				name: parsed.name,
-			});
+			create.mutate({ plan: buildCreate(parsed), name: parsed.name });
 		};
 	});
 
@@ -311,8 +367,6 @@ export function CreateProjectScreen({
 			}
 			form.setValue("identityId", account.identityId, { shouldDirty: true });
 			form.clearErrors("identityId");
-			// A scan that could not be placed without an account can be now.
-			if (scan?.status === "NEEDS_SETUP") rereadScan();
 		},
 	});
 
@@ -333,49 +387,12 @@ export function CreateProjectScreen({
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the cloud and the account list
 	}, [wizard.ready, values.provider, accountsKey]);
 
-	// A scan that finishes while the screen is open fills in what the person has not touched — once
-	// per scan. A scan already ready on arrival filled the defaults instead.
-	const appliedScan = useRef<string | null>(proposal !== null ? scanJobId : null);
-	useEffect(() => {
-		if (!wizard.ready || proposal === null || scanJobId === null || appliedScan.current === scanJobId) return;
-		appliedScan.current = scanJobId;
-		if (!form.getFieldState("name").isDirty) {
-			form.setValue(
-				"name",
-				deduceName({
-					scanName: proposal.proposedProject.project.project_name ?? null,
-					repoUrl: proposal.proposedProject.source_repos?.[0]?.repo_url ?? null,
-					existingNames,
-				}),
-			);
-		}
-		if (!form.getFieldState("provider").isDirty && offered.includes(proposal.provider)) {
-			form.setValue("provider", proposal.provider);
-			form.setValue("identityId", proposal.identityId);
-			form.setValue(
-				"region",
-				deduceRegion({
-					provider: proposal.provider,
-					scanRegion: proposal.proposedProject.project.region ?? null,
-					projects: existing,
-					timeZone,
-				}).region,
-			);
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- once per scan, when it is ready
-	}, [wizard.ready, proposal, scanJobId]);
-
 	// The defaults were worked out before the browser's time zone was known (the server renders this
 	// form, and it cannot know it). Once the wizard has booted, a region nobody chose — no restored
 	// draft, untouched — moves to the one nearest the browser, when that is where deduction now lands.
 	useEffect(() => {
 		if (!wizard.ready || wizard.restored || timeZone === "" || form.getFieldState("region").isDirty) return;
-		const deduced = deduceRegion({
-			provider: form.getValues("provider"),
-			scanRegion: proposal?.proposedProject.project.region ?? null,
-			projects: existing,
-			timeZone,
-		});
+		const deduced = deduceRegion({ provider: form.getValues("provider"), scanRegion: null, projects: existing, timeZone });
 		if (deduced.reason === "location" && deduced.region !== form.getValues("region")) {
 			form.setValue("region", deduced.region);
 		}
@@ -395,12 +412,7 @@ export function CreateProjectScreen({
 	const needsCloud = sourceNeedsCloud(source);
 	const provider = values.provider;
 	const cloudName = PROVIDERS[provider].shortName;
-	const regionDeduced = deduceRegion({
-		provider,
-		scanRegion: proposal?.proposedProject.project.region ?? null,
-		projects: existing,
-		timeZone,
-	});
+	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone });
 	const slug = availability?.slug ?? slugify(values.name, "project");
 	const taken =
 		errors.name === undefined && availability?.available === false
@@ -410,13 +422,9 @@ export function CreateProjectScreen({
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
 	const blocker =
-		(source === "import" ? importBlocker(scanJobId, scan) : null) ??
+		(source === "import" ? importBlocker(repos, scans) : null) ??
 		(taken === null ? null : "Choose another project name.");
-
-	/** Moves the URL's scan param: a new scan, or none (`null`). */
-	const setScan = (jobId: string | null) => {
-		router.push(hrefWithParamPatch(pathname, searchParams.toString(), { [SCAN_PARAM]: jobId }), { scroll: false });
-	};
+	const scansLine = source === "import" ? scansSentence(repos, scans) : null;
 
 	/** The person picked a cloud: its first usable account, and its region. */
 	const onProvider = (next: CloudProviderSlug) => {
@@ -426,13 +434,33 @@ export function CreateProjectScreen({
 		form.clearErrors(["identityId", "region"]);
 	};
 
-	/** A repository was picked: remember it, and name the project after it unless the name was typed. */
-	const onRepository = (repoUrl: string, ref: string) => {
-		form.setValue("repoUrl", repoUrl);
-		form.setValue("ref", ref);
-		if (repoUrl && !form.getFieldState("name").isDirty) {
-			form.setValue("name", deduceName({ scanName: null, repoUrl, existingNames }));
+	/** A repository was added: a row, and the project named after the first one unless the name was typed. */
+	const onAddRepository = (repo: ImportedRepo) => {
+		const next = [...form.getValues("repos"), repo];
+		form.setValue("repos", next, { shouldDirty: true });
+		form.clearErrors("repos");
+		const first = next.find((r) => r.repoUrl !== "");
+		if (first && !form.getFieldState("name").isDirty) {
+			form.setValue("name", deduceName({ scanName: null, repoUrl: first.repoUrl, existingNames }));
 		}
+	};
+
+	/** Drops a row; its scan keeps running on the runner, this project just stops reading it. */
+	const onRemoveRepository = (scanJobId: string) => {
+		form.setValue(
+			"repos",
+			form.getValues("repos").filter((r) => r.scanJobId !== scanJobId),
+			{ shouldDirty: true },
+		);
+	};
+
+	/** A failed row was scanned again: the row now follows the new scan. */
+	const onRescanned = (previousJobId: string, nextJobId: string) => {
+		form.setValue(
+			"repos",
+			form.getValues("repos").map((r) => (r.scanJobId === previousJobId ? { ...r, scanJobId: nextJobId } : r)),
+			{ shouldDirty: true },
+		);
 	};
 
 	/** Creates an empty project from a scan that did not finish. Asked for explicitly. */
@@ -445,13 +473,7 @@ export function CreateProjectScreen({
 			return;
 		}
 		const current = form.getValues();
-		create.mutate({
-			plan: buildCreate(
-				{ ...current, source: "blank", name: parsed.data },
-				{ jobId: null, design: null },
-			),
-			name: parsed.data,
-		});
+		create.mutate({ plan: buildCreate({ ...current, source: "blank", name: parsed.data }), name: parsed.data });
 	};
 
 	/** The connect sheet for a cloud, when the cloud has a connector to open. */
@@ -478,24 +500,18 @@ export function CreateProjectScreen({
 					<div className="space-y-3">
 						<SourceField options={sourceOptions({ byoHelmEnabled, byoIacEnabled })} />
 						{source === "import" ? (
-							scanJobId !== null && scan !== null ? (
-								<ScanStatus
-									scan={scan}
-									repoUrl={values.repoUrl}
-									onRetry={retryScan}
-									onChangeRepository={() => setScan(null)}
-									onCreateWithoutScan={onCreateWithoutScan}
-									pending={pending}
-								/>
-							) : (
-								<RepoImportPanel
-									repoUrl={values.repoUrl}
-									gitRef={values.ref}
-									onRepository={onRepository}
-									onScanned={(jobId) => setScan(jobId)}
-									providerAvailability={providerAvailability}
-								/>
-							)
+							<RepoList
+								repos={repos}
+								scans={scans}
+								merged={proposal?.state === "ready" ? proposal.changeset : null}
+								onAdd={onAddRepository}
+								onRemove={onRemoveRepository}
+								onRescanned={onRescanned}
+								onRetryRead={retryScanRead}
+								onCreateWithoutScan={onCreateWithoutScan}
+								providerAvailability={providerAvailability}
+								pending={pending}
+							/>
 						) : null}
 					</div>
 				</FieldRow>
@@ -512,8 +528,8 @@ export function CreateProjectScreen({
 							onAccount={(id) => form.setValue("identityId", id, { shouldDirty: true })}
 							connectFor={connectFor}
 							canManage={canManage}
-							accountRequired={source === "import"}
 							error={errors.identityId?.message ?? null}
+							prices={source === "import" ? prices : undefined}
 						/>
 					</FieldRow>
 				) : null}
@@ -537,6 +553,17 @@ export function CreateProjectScreen({
 								{errors.region.message}
 							</p>
 						) : null}
+					</FieldRow>
+				) : null}
+
+				{source === "import" && needsCloud ? (
+					<FieldRow label="Estimate">
+						<EstimateLine
+							proposalReady={proposal?.state === "ready"}
+							scansRunning={!allScanned}
+							price={values.identityId ? prices.get(values.identityId) : undefined}
+							placement={estimatePlacement}
+						/>
 					</FieldRow>
 				) : null}
 
@@ -573,9 +600,16 @@ export function CreateProjectScreen({
 				<WizardFormError message={wizard.formError} />
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
-					<span className="text-ui-xs text-muted-foreground">
-						Creates a draft. Nothing is provisioned until you deploy from Architecture.
-					</span>
+					<div className="min-w-0 flex-1 space-y-0.5">
+						{scansLine ? (
+							<p role="status" className="text-ui-sm text-foreground">
+								{scansLine}
+							</p>
+						) : null}
+						<p className="text-ui-xs text-muted-foreground">
+							Creates a draft. Nothing is provisioned until you deploy from Architecture.
+						</p>
+					</div>
 					<WizardFooter
 						back={null}
 						primary={{ kind: "submit", label: "Create project", onPress: () => void wizard.submit() }}
@@ -586,6 +620,55 @@ export function CreateProjectScreen({
 			</form>
 			{cloudConnect.sheets}
 		</FormProvider>
+	);
+}
+
+/**
+ * The Estimate row of an import (GIT-A2): what the merged proposal would cost where it is placed, in
+ * the words the board uses — "live prices" or "built-in prices". Not priced while scans run, and not
+ * priced without an account: the proposal is then attached unpriced and the board asks for one.
+ */
+function EstimateLine({
+	proposalReady,
+	scansRunning,
+	price,
+	placement,
+}: {
+	proposalReady: boolean;
+	scansRunning: boolean;
+	price: AccountPrice | undefined;
+	placement: string | null;
+}) {
+	const line = (text: string) => <p className="pt-2 text-ui-sm text-muted-foreground">{text}</p>;
+	if (placement === null) {
+		return line("Not priced: prices need a cloud account. The proposal is still drawn, each component marked unpriced.");
+	}
+	if (scansRunning || !proposalReady) return line("Priced when the scans finish.");
+	if (price === undefined || price.status === "PRICING") {
+		return (
+			<div className="space-y-1 pt-2" role="status" aria-label={`Pricing on ${placement}`}>
+				<Skeleton className="h-5 w-24" />
+				<p className="text-ui-xs text-muted-foreground">Create is available while the price loads; it uses the account and region shown.</p>
+			</div>
+		);
+	}
+	if (price.status === "REFUSED" || price.status === "ERROR" || price.monthly === null) {
+		return line("Not priced on this account. The proposal is still drawn, each component marked unpriced.");
+	}
+	const fallback = price.basis === "fallback";
+	return (
+		<div className="space-y-1 pt-2">
+			<p className="text-ui-sm text-muted-foreground">
+				<span className="font-mono text-ui-md text-foreground">{formatMonthlyRate(price.monthly)}</span> on {placement},{" "}
+				{fallback ? "built-in prices" : "live prices"}
+			</p>
+			{fallback ? (
+				<p className="text-ui-xs text-muted-foreground">
+					Live prices are read for AWS only today; other clouds use Alethia&apos;s price table, which can trail the
+					provider&apos;s list.
+				</p>
+			) : null}
+		</div>
 	);
 }
 

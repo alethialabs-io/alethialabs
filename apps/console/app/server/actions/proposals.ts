@@ -21,12 +21,14 @@
 import type { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import {
+	attachScanProposalSchema,
 	decideProposalChangeSchema,
 	decideProposalChangesSchema,
 	placeProposalSchema,
 	setProposalAsideSchema,
 } from "@/lib/proposals/contract";
 import {
+	attachScanProposal,
 	decideProposalChange,
 	decideProposalChanges,
 	placeProposal,
@@ -62,5 +64,16 @@ export async function setProposalAsideAction(raw: z.input<typeof setProposalAsid
 	return defineAction({
 		input: setProposalAsideSchema,
 		run: ({ input }) => setProposalAside(input),
+	})(raw);
+}
+
+/**
+ * Attaches the proposal for the create screen's scans to the project it just created (GIT-A2): in
+ * whatever state the scans are in, placed where the person chose once it is ready.
+ */
+export async function attachScanProposalAction(raw: z.input<typeof attachScanProposalSchema>) {
+	return defineAction({
+		input: attachScanProposalSchema,
+		run: ({ input }) => attachScanProposal(input),
 	})(raw);
 }

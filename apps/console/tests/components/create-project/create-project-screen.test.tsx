@@ -9,13 +9,22 @@
 //   - a refusal carries a field: the name when the name is at fault, the cloud account when it is;
 //   - a reload keeps the starting point, the name and the cloud;
 //   - Create lands on the canvas through `canvasHandoffHref`, with the seed, and cannot be pressed twice.
+// #6873 (GIT-A2) — an import is a list of repositories, and Create attaches their proposal:
+//   - Create is ENABLED while scans run, and attaches the proposal to the new project;
+//   - a failed scan blocks Create, named, until it is scanned again or removed;
+//   - picking a repository adds it and scans it; the same one twice is refused here, a server refusal
+//     is said in place and adds nothing;
+//   - no cloud account does not block an import; the proposal is attached unpriced;
+//   - each account carries the proposal's price, and the Estimate says it;
+//   - a reload keeps the list.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import type { ScanResult } from "@/components/create-project/use-create-project-reads";
+import type { AccountPrice, RepoScan } from "@/components/create-project/use-create-project-reads";
+import type { ProposalView } from "@/lib/proposals/contract";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { orpc } from "@/lib/rpc/client";
 
@@ -24,17 +33,21 @@ vi.mock("@/lib/wizard/location", async () => {
 	return { useWizardEnvironment: harness.useTestWizardEnvironment };
 });
 
-const { push, page, tryCreateProject, toastError, connect, reads } = vi.hoisted(() => ({
+const { push, page, tryCreateProject, attachScanProposal, startRepoScan, toastError, connect, reads } = vi.hoisted(() => ({
 	push: vi.fn(),
 	page: { search: "" },
 	tryCreateProject: vi.fn(),
+	attachScanProposal: vi.fn(),
+	startRepoScan: vi.fn(),
 	toastError: vi.fn(),
 	connect: {
 		onConnected: null as ((account: ConnectedAccount) => void) | null,
 		openConnect: vi.fn(async () => undefined),
 	},
 	reads: {
-		scan: null as ScanResult | null,
+		scans: new Map<string, RepoScan>(),
+		proposal: undefined as ProposalView | null | undefined,
+		prices: new Map<string, AccountPrice>(),
 		availability: undefined as { available: boolean; slug: string } | undefined,
 	},
 }));
@@ -47,6 +60,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/server/actions/projects", () => ({
 	tryCreateProject: (...args: unknown[]) => tryCreateProject(...args),
 }));
+vi.mock("@/app/server/actions/proposals", () => ({
+	attachScanProposalAction: (...args: unknown[]) => attachScanProposal(...args),
+}));
+vi.mock("@/app/server/actions/scanner", () => ({
+	startRepoScan: (...args: unknown[]) => startRepoScan(...args),
+}));
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() } }));
 vi.mock("@/components/cloud-connect/use-cloud-connect", () => ({
 	useCloudConnect: (args: { onConnected?: (account: ConnectedAccount) => void }) => {
@@ -55,11 +74,14 @@ vi.mock("@/components/cloud-connect/use-cloud-connect", () => ({
 	},
 }));
 vi.mock("@/components/create-project/use-create-project-reads", () => ({
-	useScanResult: (jobId: string | null) => ({
-		result: jobId === null ? null : reads.scan,
+	useRepoScans: (jobIds: readonly string[]) => ({
+		scans: new Map<string, RepoScan>(
+			jobIds.map((id): [string, RepoScan] => [id, reads.scans.get(id) ?? { status: "SCANNING", jobStatus: null }]),
+		),
 		retry: vi.fn(),
-		reread: vi.fn(),
 	}),
+	useScansProposal: (_jobIds: readonly string[], enabled: boolean) => (enabled ? reads.proposal : undefined),
+	useAccountPrices: (proposalId: string | null) => (proposalId === null ? new Map() : reads.prices),
 	useNameAvailability: (_name: string, enabled: boolean) => ({
 		availability: enabled ? reads.availability : undefined,
 		checking: false,
@@ -67,8 +89,18 @@ vi.mock("@/components/create-project/use-create-project-reads", () => ({
 	}),
 	useLinkedGitProviders: () => ({ data: [] }),
 }));
-vi.mock("@/components/create-project/repo-import-panel", () => ({
-	RepoImportPanel: () => <p>repository picker</p>,
+// The picker, as a button per repository: what the real selector hands back when one is picked.
+vi.mock("@/components/repository-selector", () => ({
+	RepositorySelector: ({ onRepositorySelect }: { onRepositorySelect: (repo: { url: string; default_branch: string }) => void }) => (
+		<div>
+			<button type="button" onClick={() => onRepositorySelect({ url: "https://github.com/acme/shop-api", default_branch: "main" })}>
+				Pick shop-api
+			</button>
+			<button type="button" onClick={() => onRepositorySelect({ url: "https://github.com/acme/shop-web", default_branch: "main" })}>
+				Pick shop-web
+			</button>
+		</div>
+	),
 }));
 
 const { CreateProjectScreen } = await import("@/components/create-project/create-project-screen");
@@ -77,6 +109,9 @@ const { resetTestPage } = await import("@/tests/components/support/submit-wizard
 const HZ = "11111111-1111-4111-8111-111111111111";
 const NEW_AWS = "22222222-2222-4222-8222-222222222222";
 const JOB = "00000000-0000-4000-8000-0000000000aa";
+const JOB_WEB = "00000000-0000-4000-8000-0000000000bb";
+const JOB_AGAIN = "00000000-0000-4000-8000-0000000000cc";
+const PROPOSAL = "00000000-0000-4000-8000-0000000000dd";
 
 /** A cloud connector; `accounts` empty means not connected. */
 function cloud(slug: string, name: string, accounts: ConnectorWithConnection["accounts"] = []) {
@@ -150,7 +185,9 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	resetTestPage();
 	page.search = "";
-	reads.scan = null;
+	reads.scans = new Map();
+	reads.proposal = undefined;
+	reads.prices = new Map();
 	reads.availability = undefined;
 	connect.onConnected = null;
 });
@@ -197,14 +234,160 @@ describe("CreateProjectScreen — connecting in place", () => {
 });
 
 describe("CreateProjectScreen — an import", () => {
-	it("keeps Create disabled, with the reason, while the scan runs", async () => {
-		page.search = `scan=${JOB}`;
-		reads.scan = { status: "PENDING", jobStatus: "RUNNING" };
+	/** The Create button as it is now (the footer re-renders it as its reason changes). */
+	const createNow = () => screen.getByRole("button", { name: "Create project" });
+
+	/** Opens the screen on "Import a repository" and adds shop-api (its scan answers `job`). */
+	async function importShopApi(user: ReturnType<typeof userEvent.setup>, job = JOB) {
+		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: job } });
+		await user.click(screen.getByRole("radio", { name: /Import a repository/ }));
+		await user.click(screen.getByRole("button", { name: "Pick shop-api" }));
+		await waitFor(() => expect(screen.getByRole("list", { name: "Repositories" })).toBeInTheDocument());
+	}
+
+	it("keeps Create ENABLED while the scan runs, and attaches the proposal to the new project", async () => {
+		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "shop-api" } });
+		attachScanProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: PROPOSAL } });
+		const user = userEvent.setup();
 		renderScreen();
-		const create = await createButton();
-		expect(create).toBeDisabled();
-		expect(create).toHaveAccessibleDescription(/still running/);
+		await createButton();
+		await importShopApi(user);
+		expect(startRepoScan).toHaveBeenCalledWith({ repoUrl: "https://github.com/acme/shop-api", ref: "main" });
+		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
+		expect(screen.getByText(/still running\. You can create now/)).toBeInTheDocument();
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("shop-api");
+		expect(createNow()).toBeEnabled();
+
+		await user.click(createNow());
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		const [input] = tryCreateProject.mock.calls[0] ?? [];
+		// Nothing the scan found is inlined: an empty project on the chosen account.
+		expect(input.project.cloud_identity_id).toBe(HZ);
+		expect(input.cluster.instance_types).toEqual([]);
+		expect(attachScanProposal).toHaveBeenCalledWith({
+			project_id: "p1",
+			scan_job_ids: [JOB],
+			identity_id: HZ,
+			region: input.project.region,
+		});
+		expect(push).toHaveBeenCalledWith(`/acme/shop-api/architecture?seed=v1.proposal.${PROPOSAL}`);
+	});
+
+	it("still lands on the new project's canvas when the attach fails, without a proposal seed", async () => {
+		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "shop-api" } });
+		attachScanProposal.mockResolvedValue({ ok: true, data: { ok: false, reason: "not_found" } });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await importShopApi(user);
+		await user.click(screen.getByRole("button", { name: "Create project" }));
+		await waitFor(() => expect(push).toHaveBeenCalledWith("/acme/shop-api/architecture?seed=v1.blank"));
+	});
+
+	it("blocks Create on a failed scan, naming it, until it is scanned again", async () => {
+		reads.scans.set(JOB, { status: "FAILED", jobStatus: "FAILED" });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await importShopApi(user);
+		expect(screen.getByText("The scan did not finish (failed).")).toBeInTheDocument();
+		expect(createNow()).toBeDisabled();
+		expect(createNow()).toHaveAccessibleDescription("Scan acme/shop-api again or remove it.");
+		expect(screen.getByText("acme/shop-api did not scan, so the design cannot include it yet.")).toBeInTheDocument();
+
+		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: JOB_AGAIN } });
+		await user.click(screen.getByRole("button", { name: "Scan again" }));
+		await waitFor(() => expect(createNow()).toBeEnabled());
+		expect(startRepoScan).toHaveBeenLastCalledWith({ repoUrl: "https://github.com/acme/shop-api", ref: "main" });
+	});
+
+	it("drops a removed row, and with none left asks for a repository", async () => {
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await importShopApi(user);
+		await user.click(screen.getByRole("button", { name: "Remove acme/shop-api" }));
+		expect(screen.queryByRole("list", { name: "Repositories" })).toBeNull();
+		expect(createNow()).toBeDisabled();
+		expect(createNow()).toHaveAccessibleDescription("Add a repository, or pick another starting point.");
+	});
+
+	it("refuses the same repository twice here, and says a server refusal in place, adding nothing", async () => {
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await importShopApi(user);
+		await user.click(screen.getByRole("button", { name: "Pick shop-api" }));
+		expect(screen.getByRole("alert")).toHaveTextContent("Already added. acme/shop-api on main is in this project.");
+		expect(startRepoScan).toHaveBeenCalledTimes(1);
+
+		const limit = "The Hobby plan allows 5 repository scans per day.";
+		startRepoScan.mockResolvedValueOnce({ ok: false, error: { kind: "entitlement", message: limit, feature: "jobs" } });
+		await user.click(screen.getByRole("button", { name: "Pick shop-web" }));
+		await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(limit));
+		expect(screen.getAllByRole("listitem").filter((item) => item.hasAttribute("data-list-item"))).toHaveLength(1);
+		expect(toastError).not.toHaveBeenCalled();
+	});
+
+	it("creates an import with no cloud account, unpriced: the proposal is attached without a placement", async () => {
+		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "shop-api" } });
+		attachScanProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: PROPOSAL } });
+		const user = userEvent.setup();
+		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner") });
+		await createButton();
+		await importShopApi(user);
+		expect(screen.getByText(/Not priced: prices need a cloud account/)).toBeInTheDocument();
+		expect(createNow()).toBeEnabled();
+		await user.click(createNow());
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		expect(tryCreateProject.mock.calls[0]?.[0].project.cloud_identity_id).toBeNull();
+		expect(attachScanProposal.mock.calls[0]?.[0]).toMatchObject({ identity_id: null });
+	});
+
+	it("prices the proposal on the account once every scan has finished, and says the estimate", async () => {
+		reads.scans.set(JOB, { status: "SCANNED" });
+		reads.proposal = {
+			state: "ready",
+			proposal_id: PROPOSAL,
+			origin: "scan",
+			changeset: { proposal_id: PROPOSAL, revision: 1, base_design_revision: null, placement: null, changes: [] },
+		};
+		reads.prices = new Map<string, AccountPrice>([[HZ, { status: "PRICED", monthly: 64, basis: "fallback" }]]);
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await importShopApi(user);
+		expect(screen.getAllByText(/\$64/)).toHaveLength(2);
+		expect(screen.getByText(/built-in prices/)).toBeInTheDocument();
+		expect(screen.getByText("Scanned. Review each proposed component on Architecture before you deploy.")).toBeInTheDocument();
+	});
+
+	it("follows a scan a link hands it, and says when that scan was not found", async () => {
+		page.search = `scan=${JOB}`;
+		reads.scans.set(JOB, { status: "NOT_FOUND" });
+		renderScreen();
+		await createButton();
 		expect(screen.getByRole("radio", { name: /Import a repository/ })).toBeChecked();
+		expect(screen.getByText(/scan was not found/)).toBeInTheDocument();
+		expect(createNow()).toBeDisabled();
+	});
+
+	it("keeps the repositories across a reload, each with its own scan", async () => {
+		const user = userEvent.setup();
+		const first = renderScreen();
+		await createButton();
+		await importShopApi(user);
+		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: JOB_WEB } });
+		await user.click(screen.getByRole("button", { name: "Pick shop-web" }));
+		await waitFor(() => expect(screen.getByText("acme/shop-web")).toBeInTheDocument());
+		first.unmount();
+
+		renderScreen();
+		await createButton();
+		expect(screen.getByText(/Restored your draft/)).toBeInTheDocument();
+		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
+		expect(screen.getByText("acme/shop-web")).toBeInTheDocument();
+		expect(startRepoScan).toHaveBeenCalledTimes(2);
 	});
 });
 

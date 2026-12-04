@@ -4,7 +4,8 @@
 // What the create screen sends, and where it goes after: the `CreateProjectInput` for the chosen
 // starting point, and the canvas seed (`lib/projects/canvas-handoff.ts`) the canvas starts from.
 //
-// Pure: the screen hands in the parsed form values and the scan, and gets both back.
+// Pure: the screen hands in the parsed form values and gets both back. An import also says which
+// scans' proposal to attach once the project exists (GIT-A2); the seed then names that proposal.
 
 import type { CreateProjectInput } from "@/app/server/actions/projects";
 import { DEFAULT_ENVIRONMENT_MATRIX } from "@/components/design-project/placement-selector";
@@ -22,10 +23,24 @@ import { buildCreateInput, buildEmptyCreateInput } from "./templates";
  */
 export const PRODUCTION_ONLY: EnvironmentSpec[] = DEFAULT_ENVIRONMENT_MATRIX.filter((env) => env.is_default);
 
-/** What the create sends, and the seed the canvas opens with. */
+/**
+ * The proposal to attach to an import's project once it exists: the scans it is made from, in
+ * whatever state they are in, and where the person chose to place it (no account: unpriced).
+ */
+export interface ProposalAttach {
+	readonly scanJobIds: readonly string[];
+	readonly identityId: string | null;
+	readonly region: string;
+}
+
+/**
+ * What the create sends, and the seed the canvas opens with. For an import `seed` is what the canvas
+ * opens with if the attach fails; a proposal seed replaces it once the proposal is attached.
+ */
 export interface CreatePlan {
 	readonly input: CreateProjectInput;
 	readonly seed: CanvasSeed;
+	readonly attach: ProposalAttach | null;
 }
 
 /** The project's first environment, in the region the person chose. */
@@ -43,46 +58,34 @@ function emptyInput(values: CreateProjectOutput): CreateProjectInput {
 }
 
 /**
- * The create for `values`. `scan.design` is a ready scan's proposed project.
+ * The create for `values`.
  *
- *   - import: the scan's proposal with the name, region and account from the screen; the seed names
- *     the scan, the design the server keeps for it. Without a ready proposal (a scan that did not
- *     finish, created without it) the project is empty and the canvas starts blank.
+ *   - import: an EMPTY project in the chosen region, on the chosen account when there is one, with
+ *     the scans' proposal to attach (GIT-A2). Nothing a scan found is inlined into the project: the
+ *     proposal is drawn on the board as changes to accept, so a scan still running can never yield
+ *     an empty project that looks finished.
  *   - a template: the cluster preset on the chosen cloud when an account was chosen, an empty project
  *     when not; the template seed sizes the cluster on the canvas either way, and a missing account
  *     is the canvas review's to report.
  *   - blank: an empty project; the canvas starts blank.
  *   - your chart or module: an empty project; the canvas opens the attach flow.
  */
-export function buildCreate(
-	values: CreateProjectOutput,
-	scan: { readonly jobId: string | null; readonly design: CreateProjectInput | null },
-): CreatePlan {
+export function buildCreate(values: CreateProjectOutput): CreatePlan {
 	switch (values.source) {
 		case "import": {
-			if (scan.design === null || scan.jobId === null) {
-				return { input: emptyInput(values), seed: { kind: "blank" } };
-			}
-			const base = scan.design;
+			const empty = emptyInput(values);
+			const identityId = values.identityId || null;
 			return {
-				input: {
-					...base,
-					project: {
-						...base.project,
-						project_name: values.name,
-						region: values.region,
-						cloud_identity_id: values.identityId,
-						environments: PRODUCTION_ONLY,
-					},
-				},
-				seed: { kind: "proposal", proposalId: scan.jobId },
+				input: { ...empty, project: { ...empty.project, cloud_identity_id: identityId } },
+				seed: { kind: "blank" },
+				attach: { scanJobIds: values.repos.map((r) => r.scanJobId), identityId, region: values.region },
 			};
 		}
 		case "standard":
 		case "ai":
 		case "custom": {
 			const seed: CanvasSeed = { kind: "template", templateId: values.source, provider: values.provider };
-			if (!values.identityId) return { input: emptyInput(values), seed };
+			if (!values.identityId) return { input: emptyInput(values), seed, attach: null };
 			return {
 				input: buildCreateInput({
 					projectName: values.name,
@@ -93,14 +96,15 @@ export function buildCreate(
 					environments: PRODUCTION_ONLY,
 				}),
 				seed,
+				attach: null,
 			};
 		}
 		case "blank":
-			return { input: emptyInput(values), seed: { kind: "blank" } };
+			return { input: emptyInput(values), seed: { kind: "blank" }, attach: null };
 		case "byo-helm":
-			return { input: emptyInput(values), seed: { kind: "byo", attach: "chart" } };
+			return { input: emptyInput(values), seed: { kind: "byo", attach: "chart" }, attach: null };
 		case "byo-iac":
-			return { input: emptyInput(values), seed: { kind: "byo", attach: "iac" } };
+			return { input: emptyInput(values), seed: { kind: "byo", attach: "iac" }, attach: null };
 	}
 }
 

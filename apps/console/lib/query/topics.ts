@@ -150,6 +150,10 @@ export const TOPIC_KEYS = {
 		// The create flow's scan (#6131): whether an ANALYZE_REPO job has written its digest. NOT
 		// `projects.scanProposal`, which runs a model inference on every read (see its JSDoc).
 		orpc.projects.scanStatus.key(),
+		// The proposal open on a project (GIT-A2): one created while its scans ran says "scanning" until
+		// a read after the last scan ends finishes it, so a scan ending must re-ask it. Once ready it is a
+		// single row read. NOT `proposals.fromScans`, whose first ready read runs the inference.
+		orpc.proposals.forProject.key(),
 		// Evidence (#6126): a PLAN/DEPLOY's verdict and signed receipt, and a recorded waiver, are
 		// jobs columns (execution_metadata, verify_override).
 		orpc.evidence.key(),

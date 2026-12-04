@@ -3,16 +3,16 @@
 
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { orpc } from "@/lib/rpc/client";
-import type { ScanProposal } from "@/lib/scanner/schema";
+import type { ProposalView } from "@/lib/proposals/contract";
 import { isScanJobId } from "./scan-job-id";
 
 // THE CREATE FLOW'S READS (#6131), over the read router's `projects.*` procedures
-// (lib/rpc/procedures/projects.ts). The `/~/new` route prefetches the first-paint ones on the server
-// (`linkedGitProviders`, and for an import the scan's status — plus its proposal once scanned), so
-// these hooks find their data in the hydrated cache and fetch nothing on mount.
+// (lib/rpc/procedures/projects.ts), and the proposal domain's `proposals.*` (GIT-A2). The `/~/new`
+// route prefetches the first-paint ones on the server (`linkedGitProviders`, and for a `?scan=` link
+// that scan's status), so these hooks find their data in the hydrated cache and fetch nothing on mount.
 
 /** The caller's linked git providers — the import panel's first paint (F034). */
 export function useLinkedGitProviders() {
@@ -20,82 +20,126 @@ export function useLinkedGitProviders() {
 }
 
 /**
- * Where an import's scan is, as the Configure screen renders it. `PENDING` with `jobStatus: null`
- * means the status has not been read yet; `FAILED` is a scan job that ended without a digest, which
- * used to read as "scanning…" forever; `ERROR` is a read that failed — distinct from a scan that is
- * missing (`NOT_FOUND`) and from one still running (RUBRIC B4).
+ * Where one added repository's scan is (GIT-A2): still running (`jobStatus` null until the status has
+ * been read), scanned, failed (a scan job that ended without a digest — never "scanning" forever),
+ * gone (`NOT_FOUND`: a job that does not exist, is not a scan, or is not the reader's), or a read that
+ * failed (`ERROR`, distinct from all of those — RUBRIC B4).
  */
-export type ScanResult =
-	| { status: "NOT_FOUND" }
-	| { status: "PENDING"; jobStatus: string | null }
+export type RepoScan =
+	| { status: "SCANNING"; jobStatus: string | null }
+	| { status: "SCANNED" }
 	| { status: "FAILED"; jobStatus: string }
-	| { status: "NEEDS_SETUP"; needsIdentity: boolean }
-	| { status: "READY"; proposal: ScanProposal }
+	| { status: "NOT_FOUND" }
 	| { status: "ERROR" };
 
 /** Job states a scan does not come back from. */
 const TERMINAL_WITHOUT_DIGEST = new Set(["FAILED", "CANCELLED"]);
 
+/** One status answer as a {@link RepoScan}. */
+function repoScanOf(answer: { status: "NOT_FOUND" } | { status: "PENDING"; jobStatus: string } | { status: "SCANNED" }): RepoScan {
+	if (answer.status === "NOT_FOUND") return { status: "NOT_FOUND" };
+	if (answer.status === "SCANNED") return { status: "SCANNED" };
+	return TERMINAL_WITHOUT_DIGEST.has(answer.jobStatus)
+		? { status: "FAILED", jobStatus: answer.jobStatus }
+		: { status: "SCANNING", jobStatus: answer.jobStatus };
+}
+
 /**
- * The import's scan, live: the cheap STATUS read rides the `jobs` topic (lib/query/topics.ts), so
- * the screen learns the scan finished within a second of the runner writing it — the 2.5 s
- * `setInterval` poll this replaces is gone. The PROPOSAL is read once the status says the digest is
- * there, and never again for this scan: it costs a model inference.
- *
- * "Never again" is enforced by the observer, not by `staleTime`. The realtime resync after a
- * reconnect (`lib/realtime/client/coalescer.ts` `flushAll`) invalidates EVERY query and refetches
- * every ACTIVE one whatever its staleTime — so once the proposal is in the cache its observer is
- * disabled, and a disabled query is not active: no hint, resync, focus or remount refetches it. The
- * server keeps one inference per scan as well (`inferredStacks` in lib/rpc/procedures/projects.ts).
- *
- * `jobId` null (a scratch on-ramp) reads nothing and answers null.
+ * Every added repository's scan, live: one cheap STATUS read per scan, each riding the `jobs` topic
+ * (lib/query/topics.ts), so a row learns its scan finished within a second of the runner writing it —
+ * no poll. What a scan FOUND is not read here: that is the one proposal for all of them
+ * ({@link useScansProposal}). A value that cannot be a job id is `NOT_FOUND` without a read.
  */
-export function useScanResult(jobId: string | null): {
-	result: ScanResult | null;
-	retry: () => void;
-	reread: () => void;
+export function useRepoScans(jobIds: readonly string[]): {
+	scans: ReadonlyMap<string, RepoScan>;
+	retry: (jobId: string) => void;
 } {
-	const valid = jobId !== null && isScanJobId(jobId);
-	const input = { jobId: jobId ?? "" };
-	const status = useQuery({ ...orpc.projects.scanStatus.queryOptions({ input }), enabled: valid });
-	const scanned = status.data?.status === "SCANNED";
+	const reads = useQueries({
+		queries: jobIds.map((jobId) => ({
+			...orpc.projects.scanStatus.queryOptions({ input: { jobId } }),
+			enabled: isScanJobId(jobId),
+		})),
+	});
+	const scans = new Map<string, RepoScan>();
+	jobIds.forEach((jobId, i) => {
+		const read = reads[i];
+		if (!isScanJobId(jobId)) scans.set(jobId, { status: "NOT_FOUND" });
+		else if (read?.isError) scans.set(jobId, { status: "ERROR" });
+		else if (read?.data) scans.set(jobId, repoScanOf(read.data));
+		else scans.set(jobId, { status: "SCANNING", jobStatus: null });
+	});
+	const retry = (jobId: string) => {
+		const read = reads[jobIds.indexOf(jobId)];
+		if (read?.isError) void read.refetch();
+	};
+	return { scans, retry };
+}
+
+/**
+ * The ONE proposal for every added repository (`proposals.fromScans`): asked only once every scan has
+ * finished (`enabled`), because its first read then runs a model inference per repository (and meters
+ * it) and stores the answer. Never asked again for that set: once a ready or failed answer is cached
+ * its observer is disabled, and a disabled query is not active, so the realtime resync after a
+ * reconnect (which refetches every ACTIVE query whatever its staleTime) does not re-read the scans'
+ * digests. `undefined` while it is being read or not asked; null when a scan is not the reader's.
+ */
+export function useScansProposal(jobIds: readonly string[], enabled: boolean): ProposalView | null | undefined {
+	const options = orpc.proposals.fromScans.queryOptions({ input: { jobIds: [...jobIds].sort() } });
 	const queryClient = useQueryClient();
-	const proposalOptions = orpc.projects.scanProposal.queryOptions({ input });
-	// Answered once → inactive for good (see above): only a read with nothing cached may run.
-	const answered = queryClient.getQueryData(proposalOptions.queryKey) !== undefined;
-	const proposal = useQuery({
-		...proposalOptions,
-		enabled: valid && scanned && !answered,
+	const cached = queryClient.getQueryData(options.queryKey);
+	const settled = cached !== undefined && cached?.state !== "scanning";
+	const query = useQuery({
+		...options,
+		enabled: enabled && jobIds.length > 0 && !settled,
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchOnWindowFocus: false,
 	});
-	const retry = () => {
-		if (status.isError) void status.refetch();
-		if (proposal.isError) void proposal.refetch();
-	};
-	// The proposal again, once: after a cloud account is connected, a scan that answered NEEDS_SETUP
-	// can now be placed. Resetting drops the answer, so the observer above is enabled again.
-	const reread = () => {
-		void queryClient.resetQueries({ queryKey: proposalOptions.queryKey });
-	};
+	if (!enabled || jobIds.length === 0) return undefined;
+	return query.data ?? (settled ? cached : undefined);
+}
 
-	if (jobId === null) return { result: null, retry, reread };
-	if (!valid) return { result: { status: "NOT_FOUND" }, retry, reread };
-	if (status.isError || proposal.isError) return { result: { status: "ERROR" }, retry, reread };
-	const s = status.data;
-	if (!s) return { result: { status: "PENDING", jobStatus: null }, retry, reread };
-	if (s.status === "NOT_FOUND") return { result: { status: "NOT_FOUND" }, retry, reread };
-	if (s.status === "PENDING") {
-		return {
-			result: TERMINAL_WITHOUT_DIGEST.has(s.jobStatus)
-				? { status: "FAILED", jobStatus: s.jobStatus }
-				: { status: "PENDING", jobStatus: s.jobStatus },
-			retry,
-			reread,
-		};
-	}
-	// Scanned: the proposal is being inferred until it lands.
-	return { result: proposal.data ?? { status: "PENDING", jobStatus: "SUCCESS" }, retry, reread };
+/** One account's price for the proposal, as the Cloud row and the Estimate show it. */
+export type AccountPrice =
+	| { status: "PRICING" }
+	| { status: "PRICED"; monthly: number | null; basis: "live" | "fallback" | null }
+	| { status: "REFUSED"; reason: "not_found" | "not_ready" | "unusable_identity" }
+	| { status: "ERROR" };
+
+/** Where one account would place the proposal: the account, and the region it is priced in. */
+export interface PricedPlacement {
+	readonly identityId: string;
+	readonly region: string;
+}
+
+/**
+ * What the proposal would cost on each account (`proposals.price`), keyed by account id: a read per
+ * account that prices again and never scans again, and never places the proposal there — only the
+ * account the person keeps is placed, on Create. Nothing is read without a proposal id.
+ */
+export function useAccountPrices(
+	proposalId: string | null,
+	placements: readonly PricedPlacement[],
+): ReadonlyMap<string, AccountPrice> {
+	const reads = useQueries({
+		queries: placements.map((p) => ({
+			...orpc.proposals.price.queryOptions({
+				input: { proposal_id: proposalId ?? "", identity_id: p.identityId, region: p.region },
+			}),
+			enabled: proposalId !== null,
+			staleTime: Number.POSITIVE_INFINITY,
+		})),
+	});
+	const prices = new Map<string, AccountPrice>();
+	if (proposalId === null) return prices;
+	placements.forEach((p, i) => {
+		const read = reads[i];
+		const answer = read?.data;
+		if (read?.isError) prices.set(p.identityId, { status: "ERROR" });
+		else if (!answer) prices.set(p.identityId, { status: "PRICING" });
+		else if (answer.ok) prices.set(p.identityId, { status: "PRICED", monthly: answer.monthly, basis: answer.basis });
+		else prices.set(p.identityId, { status: "REFUSED", reason: answer.reason });
+	});
+	return prices;
 }
 
 /**
