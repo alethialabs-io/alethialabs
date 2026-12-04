@@ -22,7 +22,7 @@ export const metadata: Metadata = {
  */
 export default function TermsPage() {
 	return (
-		<LegalShell title="Terms of Service" lastUpdated="December 3, 2026">
+		<LegalShell title="Terms of Service" lastUpdated="December 7, 2026">
 			<p>
 				These Terms govern the hosted Alethia control plane, websites, support,
 				and related services (the “Service”) provided by{" "}
@@ -48,8 +48,11 @@ export default function TermsPage() {
 				authorize. You control those accounts and are responsible for
 				permissions, approvals, workloads, lawful use, backups, and all charges
 				billed by cloud or other providers. Estimates and generated plans are
-				informational; review a plan before applying it. Alethia uses
-				short-lived federation and does not store static cloud access keys.
+				informational; review a plan before applying it. On AWS, Google
+				Cloud, Azure, and Alibaba Cloud, Alethia uses short-lived, federated
+				credentials and stores no cloud access key. A cloud without federation,
+				such as Hetzner, uses a scoped API token you give us, which we store
+				encrypted, or do not store at all if you run your own runner.
 			</p>
 
 			<h2>3. Your content</h2>
@@ -191,6 +194,49 @@ export default function TermsPage() {
 				term, and refund terms.
 			</p>
 
+			<h3>Paid plans without payment: grants, gifts, and guest passes</h3>
+			<p>
+				We may give an organization a paid plan for a set time without payment:
+				an Early Access grant, a gift from us, or a guest pass that another
+				customer sends you. Each of these is a grant, not a purchase.
+			</p>
+			<ul>
+				<li>
+					A grant is free. We never charge for it, and you do not need a card to
+					redeem it.
+				</li>
+				<li>
+					It lasts for the time shown when you redeem it. A guest pass gives Pro
+					for 14 days.
+				</li>
+				<li>
+					A gift or guest-pass link can be used once, and it expires if it is
+					not used in time. The link says when.
+				</li>
+				<li>
+					A guest pass is only for someone whose organizations have never paid
+					for a plan, and each person can redeem one guest pass, ever.
+				</li>
+				<li>A grant cannot be sold, or exchanged for money or credit.</li>
+				<li>
+					Before a grant ends, we email the organization’s owners and billing
+					admins. When it ends, the organization moves to the free Hobby plan,
+					unless someone has chosen to pay to keep the plan. We never charge a
+					card that was not added for that purpose. Nothing is deleted when a
+					grant ends: the owner keeps using what Hobby includes, and everything
+					else, including other members’ access, becomes read-only until the
+					plan is paid for again.
+				</li>
+				<li>
+					We may end a grant early if it was obtained by abuse or by mistake, or
+					if you breach these Terms. Otherwise it runs to its end date.
+				</li>
+			</ul>
+			<p>
+				Because a grant is free, the paid terms above (prices, payment,
+				invoices, renewal, and refunds) do not apply to it.
+			</p>
+
 			<h2>6. Open-source and enterprise software</h2>
 			<p>
 				The community core is licensed under <strong>GNU AGPL v3.0 only</strong>
@@ -208,13 +254,56 @@ export default function TermsPage() {
 				applies and is incorporated into these Terms.
 			</p>
 
-			<h2>8. Service changes and availability</h2>
+			<h2>8. Service changes, availability, and the beta</h2>
 			<p>
 				We may improve or change the Service and may discontinue a material
-				feature on reasonable notice when practicable. No service-level
-				commitment applies unless stated in a signed order. We may perform
+				feature on reasonable notice when practicable. We may perform
 				maintenance and may suspend the Service for security, legal,
 				non-payment, or operational reasons.
+			</p>
+
+			<h3>The public beta</h3>
+			<p>
+				Alethia is in public beta until we announce that it is generally
+				available. During the beta:
+			</p>
+			<ul>
+				<li>
+					features may be unfinished or have bugs, and they may change or be
+					removed. We give notice when we can, but a fix for security or
+					stability may not wait;
+				</li>
+				<li>
+					a feature we mark as preview or experimental may be withdrawn at any
+					time, and we may never release it in full;
+				</li>
+				<li>
+					a bug could make the Service act in a way you did not expect in your
+					cloud accounts, including an unexpected change or cost. Review each
+					plan before you apply it, keep backups of what matters, and use your
+					cloud provider’s budget alerts;
+				</li>
+				<li>
+					paid plans are full contracts. Sections 5 and 13 (price, renewal,
+					refunds, and the right to withdraw) apply in full. If a change during
+					the beta takes away something material that you have paid for, you
+					may end the plan and we refund the unused part of the period you paid
+					for.
+				</li>
+			</ul>
+			<p>
+				If you send us feedback or suggestions, we may use them freely, without
+				paying you and without any duty to you. You keep the rights in your own
+				content (section 3).
+			</p>
+
+			<h3>No service level</h3>
+			<p>
+				We do not promise any uptime, response time, or support time on any
+				plan bought through the Service, including Pro, and we do not give
+				service credits. We work to keep the Service running and to fix
+				problems quickly. A service level applies only if a signed order states
+				one.
 			</p>
 
 			<h2>9. Confidentiality</h2>
@@ -234,7 +323,9 @@ export default function TermsPage() {
 				is provided “as is” and “as available.” We disclaim implied warranties
 				of merchantability, fitness for a particular purpose, non-infringement,
 				and uninterrupted or error-free operation to the maximum extent
-				permitted by law.
+				permitted by law. Calling the Service, or a feature, beta or preview does
+				not reduce that care and skill, or any right the law gives you as a
+				consumer.
 			</p>
 
 			<h2>11. Liability</h2>
@@ -300,7 +391,8 @@ export default function TermsPage() {
 				Contact <a href="mailto:legal@alethialabs.io">legal@alethialabs.io</a>.
 				We may update these Terms. Material changes apply prospectively after
 				reasonable notice; continued use after the effective date constitutes
-				acceptance where permitted by law.
+				acceptance where permitted by law. For a material change, we also ask
+				you to accept the new version the next time you sign in to the console.
 			</p>
 			<section id="bg" lang="bg">
 				<h2>Общи условия (на български език)</h2>
@@ -331,9 +423,12 @@ export default function TermsPage() {
 					разрешенията, одобренията, работните натоварвания, законосъобразното
 					използване, резервните копия и всички такси, начислени от облачни или
 					други доставчици. Прогнозите и генерираните планове имат информационен
-					характер; прегледайте плана, преди да го приложите. Alethia използва
-					краткотрайна федерация и не съхранява статични ключове за достъп до
-					облака.
+					характер; прегледайте плана, преди да го приложите. При AWS, Google
+					Cloud, Azure и Alibaba Cloud Alethia използва краткотрайни федеративни
+					идентификационни данни и не съхранява ключ за достъп до облака. Облак
+					без федерация, например Hetzner, използва ограничен API токен, който
+					ни предоставяте и който съхраняваме криптиран, или изобщо не
+					съхраняваме, ако използвате собствен runner.
 				</p>
 
 				<h3>3. Вашето съдържание</h3>
@@ -486,6 +581,57 @@ export default function TermsPage() {
 					възстановяване.
 				</p>
 
+				<h4>Платени планове без плащане: безвъзмездни периоди, подаръци и гост-пропуски</h4>
+				<p>
+					Можем да предоставим на организация платен план за определен срок без
+					плащане: безвъзмезден период по програмата Early Access, подарък от
+					нас или гост-пропуск, който Ви изпраща друг клиент. Всяко от тях е
+					безвъзмездно предоставяне, а не покупка.
+				</p>
+				<ul>
+					<li>
+						Безвъзмездното предоставяне е безплатно. Никога не го таксуваме и не
+						Ви е нужна карта, за да го активирате.
+					</li>
+					<li>
+						То продължава за срока, показан при активирането. Гост-пропускът дава
+						Pro за 14 дни.
+					</li>
+					<li>
+						Връзката за подарък или гост-пропуск може да се използва веднъж и
+						изтича, ако не бъде използвана навреме. Във връзката е посочено кога.
+					</li>
+					<li>
+						Гост-пропуск може да използва само лице, чиито организации никога не
+						са плащали за план, и всяко лице може да използва само един
+						гост-пропуск.
+					</li>
+					<li>
+						Безвъзмездното предоставяне не може да се продава, нито да се заменя
+						за пари или кредит.
+					</li>
+					<li>
+						Преди края му изпращаме имейл до собствениците и администраторите по
+						плащанията на организацията. Когато приключи, организацията преминава
+						към безплатния план Hobby, освен ако някой е избрал да плати, за да
+						запази плана. Никога не таксуваме карта, която не е добавена за тази
+						цел. При края нищо не се изтрива: собственикът продължава да използва
+						включеното в Hobby, а всичко останало, включително достъпът на
+						другите членове, става само за четене, докато планът не бъде платен
+						отново.
+					</li>
+					<li>
+						Можем да прекратим безвъзмездното предоставяне предсрочно, ако е
+						получено чрез злоупотреба или по грешка или ако нарушите тези Общи
+						условия. В останалите случаи то продължава до крайната си дата.
+					</li>
+				</ul>
+				<p>
+					Тъй като безвъзмездното предоставяне е безплатно, платените условия
+					по-горе (цени, плащане, фактури, подновяване и възстановяване на суми)
+					не се прилагат за него.
+				</p>
+
 				<h3>6. Софтуер с отворен код и корпоративен софтуер</h3>
 				<p>
 					Общностното ядро се лицензира при условията на{" "}
@@ -505,14 +651,60 @@ export default function TermsPage() {
 					което е част от тези Общи условия.
 				</p>
 
-				<h3>8. Промени и достъпност на Услугата</h3>
+				<h3>8. Промени и достъпност на Услугата; бета версия</h3>
 				<p>
 					Можем да подобряваме или променяме Услугата и можем да прекратим
 					съществена функционалност с разумно предизвестие, когато това е
-					възможно. Не се прилага ангажимент за ниво на обслужване, освен ако е
-					посочен в подписана поръчка. Можем да извършваме поддръжка и да спираме
-					Услугата по съображения, свързани със сигурността, правни съображения,
-					неплащане или оперативни съображения.
+					възможно. Можем да извършваме поддръжка и да спираме Услугата по
+					съображения, свързани със сигурността, правни съображения, неплащане
+					или оперативни съображения.
+				</p>
+
+				<h4>Публичната бета версия</h4>
+				<p>
+					Alethia е в публична бета версия, докато не обявим, че е общодостъпна.
+					По време на бета версията:
+				</p>
+				<ul>
+					<li>
+						функциите може да са незавършени или да имат грешки и може да бъдат
+						променяни или премахвани. Уведомяваме предварително, когато можем, но
+						поправка, свързана със сигурността или стабилността, може да не
+						търпи отлагане;
+					</li>
+					<li>
+						функция, която обозначаваме като предварителна (preview) или
+						експериментална, може да бъде оттеглена по всяко време и е възможно
+						никога да не бъде пусната изцяло;
+					</li>
+					<li>
+						грешка може да накара Услугата да действа по неочакван за Вас начин
+						в облачните Ви акаунти, включително да предизвика неочаквана промяна
+						или разход. Преглеждайте всеки план, преди да го приложите, пазете
+						резервни копия на важното и използвайте известията за бюджет на
+						облачния си доставчик;
+					</li>
+					<li>
+						платените планове са пълноценни договори. Раздели 5 и 13 (цена,
+						подновяване, възстановяване на суми и правото на отказ) се прилагат
+						изцяло. Ако промяна по време на бета версията отнеме нещо
+						съществено, за което сте платили, можете да прекратите плана и ние
+						Ви възстановяваме сумата за неизползваната част от платения период.
+					</li>
+				</ul>
+				<p>
+					Ако ни изпратите отзиви или предложения, можем да ги използваме
+					свободно, без да Ви плащаме и без задължения към Вас. Запазвате
+					правата върху собственото си съдържание (раздел 3).
+				</p>
+
+				<h4>Без ниво на обслужване</h4>
+				<p>
+					Не обещаваме определено време на работа, време за отговор или време
+					за поддръжка за нито един план, закупен чрез Услугата, включително Pro,
+					и не предоставяме компенсации под формата на кредити. Полагаме усилия
+					Услугата да работи и да отстраняваме проблемите бързо. Ниво на
+					обслужване се прилага само ако е посочено в подписана поръчка.
 				</p>
 
 				<h3>9. Поверителност</h3>
@@ -533,7 +725,9 @@ export default function TermsPage() {
 					Услугата се предоставя „във вида, в който е“ и „според наличността“.
 					Доколкото законът позволява, отказваме подразбиращите се гаранции за
 					търговска годност, годност за определена цел, ненарушаване на права и
-					непрекъсната или безгрешна работа.
+					непрекъсната или безгрешна работа. Това, че наричаме Услугата или
+					някоя функция бета или предварителна версия, не намалява тази грижа и
+					умение, нито някое право, което законът Ви дава като потребител.
 				</p>
 
 				<h3>11. Отговорност</h3>
@@ -611,7 +805,8 @@ export default function TermsPage() {
 					да изменяме тези Общи условия. Съществените промени се прилагат занапред
 					след разумно предизвестие; продължаването на използването след датата,
 					от която промяната е в сила, представлява приемане, когато законът
-					позволява това.
+					позволява това. При съществена промяна Ви молим и да приемете новата
+					версия при следващото си влизане в конзолата.
 				</p>
 			</section>
 		</LegalShell>
