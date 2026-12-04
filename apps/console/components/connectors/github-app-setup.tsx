@@ -84,6 +84,15 @@ class SetupRequestError extends Error {
 	}
 }
 
+/**
+ * The sentence to show for a failed setup call: the route's own sentence (written by
+ * lib/git/app-registration/start.ts `refusalResponse` or the route), or one of ours when the request
+ * never got an answer — never a raw error's text such as "Failed to fetch".
+ */
+function setupErrorSentence(err: unknown): string {
+	return err instanceof SetupRequestError ? err.message : "Couldn't reach the console. Check your connection and try again.";
+}
+
 /** Calls one setup route and returns its JSON parsed by `schema`, or throws its sentence. */
 async function callSetup<T>(path: string, schema: z.ZodType<T>, init?: { body?: object }): Promise<T> {
 	const res = await fetch(`${API}/${path}`, {
@@ -580,7 +589,7 @@ export function GitHubAppSetup({ appMissing }: { appMissing: boolean }) {
 	const reopen = useMutation({
 		mutationFn: () => callSetup("resume", registrationLaunchSchema, { body: {} }),
 		onSuccess: continueOnGitHub,
-		onError: (err) => toast.error(err.message),
+		onError: (err) => toast.error(setupErrorSentence(err)),
 	});
 	const cancel = useMutation({
 		mutationFn: () => callSetup("cancel", cancelSchema, { body: {} }),
@@ -588,7 +597,7 @@ export function GitHubAppSetup({ appMissing }: { appMissing: boolean }) {
 			setStep("owner");
 			void refresh();
 		},
-		onError: (err) => toast.error(err.message),
+		onError: (err) => toast.error(setupErrorSentence(err)),
 	});
 	const check = useMutation({
 		mutationFn: () => callSetup("webhook-check", webhookCheckSchema, { body: {} }),
@@ -596,7 +605,7 @@ export function GitHubAppSetup({ appMissing }: { appMissing: boolean }) {
 			setWebhook(r.webhook);
 			void refresh();
 		},
-		onError: (err) => toast.error(err.message),
+		onError: (err) => toast.error(setupErrorSentence(err)),
 	});
 
 	// A created App is checked once, on arrival: GitHub's first ping usually came before the secret was stored.
@@ -672,7 +681,7 @@ export function GitHubAppSetup({ appMissing }: { appMissing: boolean }) {
 				values={values}
 				address={data.address}
 				pending={start.isPending}
-				error={start.error?.message ?? null}
+				error={start.error ? setupErrorSentence(start.error) : null}
 				onBack={() => setStep("owner")}
 				onContinue={() => start.mutate(values)}
 			/>
