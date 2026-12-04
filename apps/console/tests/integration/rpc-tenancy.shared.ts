@@ -77,6 +77,7 @@ import {
 	classificationValue,
 	cloudIdentities,
 	cloudRegions,
+	designProposals,
 	grants,
 	invoice,
 	jobs,
@@ -150,6 +151,9 @@ export interface Seeded {
 	/** One ANALYZE_REPO job per org, with no digest yet (#6131's scan reads address a SCAN job). */
 	scanJobX: string;
 	scanJobY: string;
+	/** One design proposal open on each org's project, still scanning (#6874's board read). */
+	proposalX: string;
+	proposalY: string;
 	/** People & access markers (#6129): one team and one custom role per org, and a grant to each team. */
 	teamX: string;
 	teamY: string;
@@ -669,6 +673,13 @@ export const FIXTURES: Record<string, Fixture> = {
 		kind: "by-id",
 		input: (s, org) => ({ projectId: projectOf(s, org) }),
 		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
+	},
+	// The board's proposal read (#6874) is addressed by the project: the addressed org's project answers
+	// the proposal open on it; another org's project is invisible under RLS and answers none.
+	"proposals.forProject": {
+		kind: "by-id",
+		input: (s, org) => ({ projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(field(out, "proposal"), "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
 	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
@@ -1305,6 +1316,8 @@ export async function runRpcTenancySuite(opts: {
 		projectJobY: "",
 		scanJobX: "",
 		scanJobY: "",
+		proposalX: "",
+		proposalY: "",
 		clusterX: "",
 		clusterY: "",
 		runnerX: "",
@@ -1561,6 +1574,17 @@ export async function runRpcTenancySuite(opts: {
 			// #6131: a repository scan per org, as `/~/new` queues one — project-less, no digest yet.
 			seeded.scanJobX = await seedJob(W, ORG_X, { job_type: "ANALYZE_REPO" });
 			seeded.scanJobY = await seedJob(W, ORG_Y, { job_type: "ANALYZE_REPO" });
+			// #6874: a proposal open on each org's project, W's, still scanning — the board's proposal
+			// read addresses it by the project. It goes with the project (ON DELETE CASCADE).
+			const seedProposal = async (orgId: string, projectId: string): Promise<string> => {
+				const [p] = await db
+					.insert(designProposals)
+					.values({ org_id: orgId, project_id: projectId, origin: "scan", status: "scanning", created_by: W })
+					.returning({ id: designProposals.id });
+				return p.id;
+			};
+			seeded.proposalX = await seedProposal(ORG_X, seeded.projectX);
+			seeded.proposalY = await seedProposal(ORG_Y, seeded.projectY);
 			// #6129's markers: a team and a custom role in each org, and an org-wide viewer grant to
 			// each team — so the teams, roles, grants and grant-option reads each carry a row that
 			// names its org. A team grant counts toward no role's member count.

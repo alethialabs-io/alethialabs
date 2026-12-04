@@ -33,6 +33,13 @@ import {
 const SINGLETON_TYPES: ReadonlySet<string> = new Set(["network", "cluster", "dns", "repositories"]);
 
 /**
+ * The payload field that names a component, for the types that are not named by `name`. A source
+ * repository is identified by its URL: keyed by `name` it had none, so two repositories shared the key
+ * `source_repo` and a decision on one landed on both.
+ */
+const NAME_FIELD: Readonly<Record<string, string>> = { source_repo: "repo_url" };
+
+/**
  * The identity a changeset is shaped with while it has no placement. The form requires one, the
  * changeset never shows it (`placement` is null), and a real placement re-materialises over it.
  */
@@ -182,7 +189,9 @@ export function materialiseChangeset(input: MaterialiseInput): ProposalChangeset
 	const previous = new Map((input.previous ?? []).map((c) => [c.key, c]));
 
 	const changes = diffConfig(null, form).map((row): ProposalChange => {
-		const name = SINGLETON_TYPES.has(row.component_type) ? undefined : stringField(row.payload, "name");
+		const name = SINGLETON_TYPES.has(row.component_type)
+			? undefined
+			: stringField(row.payload, NAME_FIELD[row.component_type] ?? "name");
 		const key = proposalChangeKey(row.component_type, name);
 		const need = origins.get(key);
 		const repoUrl = need ? repoOfNeed.get(need) : undefined;
