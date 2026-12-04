@@ -24,11 +24,17 @@ import { approvalsPath, approvePath } from "@/lib/approvals/http";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
-/** Calls the route for `id` and answers the redirect's status and target path. */
+/**
+ * Calls the route for `id` on the address the standalone server sees behind the Cloudflare Tunnel —
+ * its bind address — and answers the redirect's status and Location. The Location must be a path
+ * on this console, never a URL on the request's host (#8785).
+ */
 async function follow(id: string): Promise<{ status: number; to: string }> {
-	const res = await GET(new Request(`https://console.example/approvals/${id}`), { params: Promise.resolve({ id }) });
-	const location = new URL(res.headers.get("location") ?? "", "https://console.example");
-	return { status: res.status, to: `${location.pathname}${location.search}` };
+	const res = await GET(new Request(`http://0.0.0.0:3000/approvals/${id}`), { params: Promise.resolve({ id }) });
+	const to = res.headers.get("location") ?? "";
+	expect(to).not.toContain("0.0.0.0");
+	expect(to.startsWith("/")).toBe(true);
+	return { status: res.status, to };
 }
 
 beforeEach(() => {

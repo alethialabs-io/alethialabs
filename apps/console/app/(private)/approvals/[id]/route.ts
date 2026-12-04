@@ -11,20 +11,24 @@
 // an approval, goes to the console root, exactly as an unknown id would. A visitor with no session is
 // sent to sign in and comes back here. Removable one CLI release after the CLI prints the new link
 // (spec O8).
+//
+// Both redirects are relative: behind the Cloudflare Tunnel `req.url` is the server's bind address
+// (`http://0.0.0.0:3000`), so a redirect built on it sent the person nowhere (#8785).
 
-import { NextResponse } from "next/server";
+import type { NextResponse } from "next/server";
 import { z } from "zod";
 import { legacyApprovalTarget } from "@/lib/approvals/http";
 import { getOwner } from "@/lib/auth/owner";
 import { signInHref } from "@/lib/auth/sign-in-href";
+import { redirectToPath } from "@/lib/http/redirect";
 
 /** Redirects a legacy approval link to the approval's sheet in its org, or to the console root. */
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
 	const { id } = await params;
 	const userId = await getOwner();
 	if (!userId) {
-		return NextResponse.redirect(new URL(signInHref(`/approvals/${encodeURIComponent(id)}`), req.url), 307);
+		return redirectToPath(signInHref(`/approvals/${encodeURIComponent(id)}`), 307);
 	}
 	const target = z.uuid().safeParse(id).success ? await legacyApprovalTarget(id, userId) : null;
-	return NextResponse.redirect(new URL(target ?? "/", req.url), 307);
+	return redirectToPath(target ?? "/", 307);
 }
