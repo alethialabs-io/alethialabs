@@ -40,6 +40,11 @@ vi.mock("@/lib/rpc/client", () => ({
 		approvals: {
 			key: () => ["approvals"],
 			list: {},
+			// The waiting access changes above the list (EDN-P1): none, so the list renders as before.
+			accessChanges: {
+				pending: { queryOptions: () => ({ queryKey: ["approvals", "accessChanges", "pending"], queryFn: async () => [] }) },
+				get: { queryOptions: () => ({ queryKey: ["approvals", "accessChanges", "get"], queryFn: () => new Promise(() => undefined) }) },
+			},
 			get: {
 				queryOptions: ({ input }: { input: { id: string } }) => ({
 					queryKey: ["approvals", "get", input.id],
@@ -58,6 +63,7 @@ vi.mock("@/lib/rpc/client", () => ({
 	},
 }));
 vi.mock("@/app/server/actions/approvals", () => ({ decideApplyApproval: vi.fn() }));
+vi.mock("@/lib/approvals/access-change/actions", () => ({ decideAccessChangeRequest: vi.fn() }));
 vi.mock("@/components/providers/viewer-provider", () => ({ useViewer: () => ({ viewer: { id: "me" }, isPending: false }) }));
 
 import { ApprovalsList } from "@/components/approvals/approvals-list";
