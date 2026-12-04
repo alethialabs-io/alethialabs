@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { and, eq } from "drizzle-orm";
+import { assertNothingBlocks } from "@/lib/deletion/list";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { captureServerException } from "@/lib/analytics/server";
 import { log } from "@/lib/observability/log";
@@ -788,6 +789,9 @@ export async function reverifyConnection(
  * org-scoped reset UPDATE matching a row. An id that belongs to another org, or to no identity at all,
  * throws "Cloud identity not found" before any project write, purge or alert, and the caller surfaces
  * that like any other thrown error (the connectors toast; a 400 from the CLI route).
+ *
+ * Refused with `DeleteBlockedError` (lib/deletion/blockers.ts) while an environment or a deployed
+ * runner in this account still holds resources (#6927), before anything is written.
  */
 export async function disconnectIdentity(
 	scope: ConnScope,
@@ -815,6 +819,13 @@ export async function disconnectIdentity(
 			`Provider mismatch: cloud identity ${identityId} is ${identity.provider}, not ${provider}.`,
 		);
 	}
+
+	// Refused while anything Alethia manages still lives in this account (#6927). Disconnecting removes
+	// the access every destroy needs, so an ACTIVE environment — or a runner Alethia deployed here —
+	// would be left running with nothing that could tear it down. It used to unbind the org's
+	// projects below with no such check. Keyed on this org and this identity alone, on the service
+	// client, because the environments may sit in another member's projects.
+	await assertNothingBlocks(db, { kind: "cloud_account", orgId: scope.orgId, cloudIdentityId: identityId });
 
 	// All managed clouds are keyless — disconnect clears credentials entirely (no ExternalId to preserve).
 	const credentials: CloudCredentials = {};
