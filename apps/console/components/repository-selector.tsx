@@ -147,9 +147,9 @@ function sayGitHubAppReturn(): void {
     id: GITHUB_APP_RETURN_TOAST,
     ...(notice.retry ? { action: { label: "Try again", onClick: startGitHubAppInstall } } : {}),
   };
-  if (notice.tone === "success") toast.success(notice.message, options);
-  else if (notice.tone === "info") toast.info(notice.message, options);
-  else toast.error(notice.message, options);
+  if (notice.tone === "success") toast.success(notice.sentence, options);
+  else if (notice.tone === "info") toast.info(notice.sentence, options);
+  else toast.error(notice.sentence, options);
 }
 
 /**
