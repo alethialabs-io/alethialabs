@@ -15,10 +15,13 @@ needs one to name itself in tokens.
 
 ## An error during sign-in that names the client
 
-**Cause:** the client cannot identify itself with a Client ID Metadata Document. The server does not
-accept anonymous dynamic client registration.
+**Cause:** the client could not register itself. The server accepts a Client ID Metadata Document or
+dynamic client registration. A dynamically registered client must be a public client with no client
+secret, and each redirect address must use HTTPS or be on your own computer (`localhost`,
+`127.0.0.1` or `[::1]`). The server also limits how often one address can register a client.
 
-**Fix:** update the client to a version that supports Client ID Metadata Documents.
+**Fix:** if the client asks for a client ID or a client secret, leave both empty and connect again. If
+the error says too many requests, wait a minute and connect again. Otherwise, update the client.
 
 ## 403 after sign-in
 

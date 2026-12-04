@@ -85,6 +85,11 @@ export function getAuthRateLimit(): NonNullable<BetterAuthOptions["rateLimit"]> 
 			"/email-otp/send-verification-otp": { window: 60, max: 5 },
 			// Email-confirmation OTP verify.
 			"/email-otp/verify-email": { window: 60, max: 5 },
+			// Open Dynamic Client Registration for MCP clients (#8777): each call writes a client row
+			// without a session, so it is capped per IP. Not tighter, because hosted clients register
+			// from a shared egress range: every claude.ai user who adds the connector registers from
+			// Anthropic's addresses.
+			"/oauth2/register": { window: 60, max: 10 },
 		},
 	};
 }
