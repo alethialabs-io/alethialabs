@@ -163,7 +163,8 @@ function refusalResponse(reason: McpActorRefusal, resource: string): Response {
  * session, which is cleared when that session is deleted. Null when the claim is absent: a token
  * with no approving session has no sign-in facts, so a policy that asks anything refuses it.
  */
-function approvingSessionIdOfClaims(claims: { sid?: unknown }): string | null {
+function approvingSessionIdOfClaims(claims: object): string | null {
+	if (!("sid" in claims)) return null;
 	return typeof claims.sid === "string" && claims.sid.length > 0 ? claims.sid : null;
 }
 
