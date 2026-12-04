@@ -4,7 +4,7 @@
 
 // THE ARCHITECTURE BOARD'S DESIGN AND JOB WRITES, ON THE MUTATION CONTRACT (ADR 0005 §D4, #6119).
 //
-// Save, Deploy, Discard, Destroy and the Run menu's Plan and Detect drift all run functions that
+// Save, Stage, Deploy, Discard, Destroy and the Run menu's Plan and Detect drift all run functions that
 // live with the project domain (`projects.ts`, `staged-changes.ts`) and that the CLI, the jobs API
 // and the assistant call too, in their own shapes. These actions are the
 // board's door to them: each parses its input, resolves the environment inside the actor's org
@@ -19,7 +19,9 @@
 import { z } from "zod";
 import { tryDestroyProject, tryPlanProject, tryProvisionProject, tryQueueDriftDetection } from "@/app/server/actions/projects";
 import { resolveActiveEnvironmentId } from "@/app/server/actions/resolve";
-import { applyStagedChanges, discardStagedChanges } from "@/app/server/actions/staged-changes";
+import { openChangePullRequest } from "@/app/server/actions/git/change-pr";
+import { retrySync } from "@/app/server/actions/git/management-mode";
+import { applyStagedChanges, discardStagedChanges, stageChanges } from "@/app/server/actions/staged-changes";
 import { readDestroyTree } from "@/lib/rpc/procedures/canvas";
 import { defineAction } from "@/lib/actions/define-action";
 import { refusingCanvasWrite, returnedRefusalAsConflict } from "@/lib/canvas/write-refusals";
@@ -44,9 +46,10 @@ const saveDesignInput = environmentInput.extend({ design: designSaveSchema });
 
 /**
  * Saves the board's design to the environment WITHOUT provisioning it: it writes the live design
- * tables and then DELETES the environment's staged rows (`applyStagedChanges`). The board never
- * stages a change itself — `stageChanges` is called only by the CLI's design route — so the rows
- * this clears are ones staged from there. Answers the environment it resolved.
+ * tables and then DELETES the environment's staged rows (`applyStagedChanges`). A UI-managed
+ * board never stages a change itself — only a git-managed one does, through {@link stageDesignAction},
+ * and there this save is refused — so the rows this clears are ones the CLI's design route staged.
+ * Answers the environment it resolved.
  *
  * In a git-managed project the write is refused as a `conflict` with the `git_managed` code
  * (lib/management-mode/refusal.ts, decision M18) before anything is written, and the staged rows stay.
@@ -84,6 +87,52 @@ export async function deployDesignAction(raw: z.input<typeof designInput>) {
 			return { environmentId, jobId };
 		},
 	})(raw);
+}
+
+/**
+ * STAGES the board's design for the environment (#6937): replaces its staged rows with the diff of the
+ * design against what the environment holds, and writes no component. This is how a git-managed
+ * project's board hands its draft to the change pull request, whose file is rendered from the staged
+ * rows (lib/git/change-pr/change-pr.ts). Allowed in either mode — staging touches only
+ * `project_changes` — and it runs the same credential and identity checks a save does
+ * (`stageChanges`). Answers the environment it resolved and how many rows are staged.
+ */
+export async function stageDesignAction(raw: z.input<typeof saveDesignInput>) {
+	return defineAction({
+		input: saveDesignInput,
+		run: async ({ input }) =>
+			refusingCanvasWrite(async () => {
+				const environmentId = await resolveActiveEnvironmentId(input.projectId, input.environmentId);
+				const { count } = await stageChanges(input.projectId, environmentId, input.design);
+				return { environmentId, staged: count };
+			}),
+	})(raw);
+}
+
+/** A project, for the project-wide writes: a change pull request holds every environment. */
+const projectInput = z.object({ projectId: uuid });
+
+/**
+ * Opens, or brings up to date, the change pull request of a git-managed project from everything
+ * staged in it (#6937) — the board's door to `openChangePullRequest`, which authorizes `edit` on the
+ * project and does the work. Its own refusals (`not_synced`, `unsupported_component`, a conflict, …)
+ * are its ANSWER, `{ ok: false, reason }`, which the board words; only a failure of the call itself
+ * (authorization, no answer) is a refusal of this action.
+ */
+export async function openChangePullRequestAction(raw: z.input<typeof projectInput>) {
+	return defineAction({
+		input: projectInput,
+		run: async ({ input }) => openChangePullRequest(input.projectId),
+	})(raw);
+}
+
+/**
+ * Re-runs the last failed sync of a git-managed project — the board banner's "Retry sync" (#6937). The
+ * board's door to `retrySync` (app/server/actions/git/management-mode.ts), which authorizes `edit` on
+ * the project, refuses when nothing failed, and answers on the action contract itself.
+ */
+export async function retrySyncAction(raw: z.input<typeof projectInput>) {
+	return retrySync(raw);
 }
 
 /** Clears the environment's staged changes (the pending-changes bar's Discard). */

@@ -38,7 +38,7 @@ import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { useBoard } from "@/lib/canvas/store/canvas-store-provider";
 import {
 	changesetEdits,
-	useChangesetSink,
+	useApplySink,
 	type ChangesetInput,
 	type CommitInput,
 } from "@/lib/canvas/store/changeset-sink";
@@ -154,7 +154,7 @@ function useCommit(
 	onRefused: (message: string) => void,
 	onQueued: () => void,
 ) {
-	const sink = useChangesetSink(scope.projectId);
+	const sink = useApplySink();
 	return useActionMutation((input: CommitInput) => sink.commit(input), {
 		invalidates: reviewKeys(),
 		onRefusal: (error) => onRefused(error.message),
@@ -166,7 +166,7 @@ function useCommit(
 /** The review view's state and actions for one environment. */
 export function useReview(scope: ReviewScope): ReviewController {
 	const board = useBoard();
-	const sink = useChangesetSink(scope.projectId);
+	const sink = useApplySink();
 	const env = useEnvironmentStatus();
 	const designNodes = useDesignNodes();
 	const changes = usePendingChanges();

@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The changeset sink (#6764): the seam between the review view and what a project does with a
-// reviewed changeset. The contract names two kinds; the `apply` sink is the one built here, and it
-// is pinned to the server actions it runs and the order it runs them in.
+// The changeset sink (#6764, #6937): where a changeset goes. The contract names two kinds; each is
+// pinned to the server actions it runs and the order it runs them in.
 
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -11,18 +10,24 @@ import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 const actions = vi.hoisted(() => ({
 	saveDesignAction: vi.fn(),
 	planEnvironmentAction: vi.fn(),
+	stageDesignAction: vi.fn(),
+	openChangePullRequest: vi.fn(),
 	applyPlan: vi.fn(),
 }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({
 	saveDesignAction: actions.saveDesignAction,
 	planEnvironmentAction: actions.planEnvironmentAction,
+	stageDesignAction: actions.stageDesignAction,
+	openChangePullRequestAction: actions.openChangePullRequest,
 }));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: actions.applyPlan }));
 
 import {
 	changesetEdits,
 	createApplySink,
-	useChangesetSink,
+	createPullRequestSink,
+	useApplySink,
+	usePullRequestSink,
 	type ChangesetInput,
 	type ChangesetSink,
 	type ChangesetSinkKind,
@@ -71,11 +76,20 @@ describe("the contract", () => {
 		expect(kinds).toHaveLength(2);
 	});
 
-	it("useChangesetSink answers the apply sink, the same one across renders", () => {
-		const { result, rerender } = renderHook(() => useChangesetSink(PROJECT));
+	it("useApplySink answers the apply sink, the same one across renders", () => {
+		const { result, rerender } = renderHook(() => useApplySink());
 		const first = result.current;
 		expect(first.kind).toBe("apply");
 		expect(first.primaryLabel).toBe("Deploy");
+		rerender();
+		expect(result.current).toBe(first);
+	});
+
+	it("usePullRequestSink answers the pull-request sink, the same one across renders", () => {
+		const { result, rerender } = renderHook(() => usePullRequestSink());
+		const first = result.current;
+		expect(first.kind).toBe("pull-request");
+		expect(first.primaryLabel).toBe("Open pull request");
 		rerender();
 		expect(result.current).toBe(first);
 	});
@@ -138,6 +152,52 @@ describe("the apply sink", () => {
 		expect(
 			await createApplySink().commit({ projectId: PROJECT, environmentId: null, planJobId: "plan-1" }),
 		).toEqual(refusal);
+	});
+});
+
+describe("the pull-request sink (#6937)", () => {
+	const input = () => ({ projectId: PROJECT, environmentId: null, design: buildDefaultFormValues() });
+
+	it("open stages the draft, then starts the change pull request from everything staged", async () => {
+		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 2 } });
+		const started = { ok: true, jobId: "render-1", branch: "alethia/change-x", created: true };
+		actions.openChangePullRequest.mockResolvedValue({ ok: true, data: started });
+		const sent = input();
+
+		expect(await createPullRequestSink().open(sent)).toEqual({ ok: true, data: started });
+		expect(actions.stageDesignAction).toHaveBeenCalledWith(sent);
+		expect(actions.openChangePullRequest).toHaveBeenCalledWith({ projectId: PROJECT });
+		expect(actions.stageDesignAction.mock.invocationCallOrder[0]).toBeLessThan(
+			actions.openChangePullRequest.mock.invocationCallOrder[0],
+		);
+		// Nothing is saved, planned or deployed: the plan runs on the pull request.
+		expect(actions.saveDesignAction).not.toHaveBeenCalled();
+		expect(actions.planEnvironmentAction).not.toHaveBeenCalled();
+		expect(actions.applyPlan).not.toHaveBeenCalled();
+	});
+
+	it("a refused start call is answered as it is", async () => {
+		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
+		actions.openChangePullRequest.mockResolvedValue(refusal);
+		expect(await createPullRequestSink().open(input())).toEqual(refusal);
+	});
+
+	it("a refused stage is answered as it is, and no pull request is started", async () => {
+		actions.stageDesignAction.mockResolvedValue(refusal);
+		expect(await createPullRequestSink().open(input())).toEqual(refusal);
+		expect(actions.openChangePullRequest).not.toHaveBeenCalled();
+	});
+
+	it("a refused start is the pull request's state, answered as data", async () => {
+		actions.stageDesignAction.mockResolvedValue({ ok: true, data: { environmentId: ENVIRONMENT, staged: 1 } });
+		actions.openChangePullRequest.mockResolvedValue({
+			ok: true,
+			data: { ok: false, reason: "unsupported_component", kinds: ["prod/observability"] },
+		});
+		expect(await createPullRequestSink().open(input())).toEqual({
+			ok: true,
+			data: { ok: false, reason: "unsupported_component", kinds: ["prod/observability"] },
+		});
 	});
 });
 
