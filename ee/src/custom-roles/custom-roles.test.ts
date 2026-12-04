@@ -52,6 +52,12 @@ const NO_PLAN: Entitlements = {
   byoRunners: false,
   managedPools: false,
   agentPolicy: false,
+  enforcedSso: false,
+  scim: false,
+  groupMapping: false,
+  auditStream: false,
+  sessionPolicy: false,
+  requireSecondFactor: false,
   quotas: {
     maxConcurrentJobs: 2,
     priorityLevel: 0,

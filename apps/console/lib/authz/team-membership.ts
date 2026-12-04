@@ -32,6 +32,15 @@
 // two concurrent adds collapse to one row), and `team.member_count` is re-counted in the same
 // transaction. Adding someone already on the team is not an error; it answers `added: false`.
 //
+// A team linked to an identity-provider group is MANAGED by the identity provider (editions identity
+// spec §5, Q13): its roster is exactly the group's members, so a person's hand edit of it is refused
+// with "managed by your identity provider" — through the console and the CLI alike, because both come
+// here. The question is the enterprise module's identity group port (`isTeamManaged`), asked after
+// the team is known to be the org's; with no port (community, or no group-mapping module built) no
+// team is managed. The identity provider's own changes do not come through `addTeamMembership` /
+// `removeTeamMembership`: they come through `addTeamMemberAsSystem` / `removeTeamMemberAsSystem`
+// (lib/authz/member-lifecycle.ts), which make the same checks except the caller's role and this one.
+//
 // The tuple is written AFTER the transaction commits, through `getTupleSync()` — ee's FgaTupleSync
 // when the enterprise module is loaded, a no-op in the community build (which runs the Postgres PDP
 // and resolves `team_member` at query time). As at every other mirror site, Postgres is the source of
@@ -85,6 +94,28 @@ const ROLE_REFUSAL: { readonly [C in TeamRosterChange]: string } = {
 };
 
 const TEAM_NOT_FOUND: TeamRosterRefusal = { kind: "not-found", message: "Team not found." };
+
+/** The refusal of a hand edit to a team whose roster the identity provider manages. */
+export const TEAM_MANAGED_BY_IDP: TeamRosterRefusal = {
+	kind: "forbidden",
+	message:
+		"This team's members are managed by your identity provider. Change the group in your identity provider instead.",
+};
+
+/** Answers whether team `teamId` of org `orgId` has its roster managed by the identity provider. */
+export type TeamManagedReader = (orgId: string, teamId: string) => Promise<boolean>;
+
+/**
+ * The enterprise module's answer through its identity group port; false when no module provides
+ * the port. The loader is imported when first asked, not at module load, so this file's importers
+ * (the roster routes and their tests) do not pull the enterprise loader in at import time.
+ */
+export async function teamManagedByIdp(orgId: string, teamId: string): Promise<boolean> {
+	const { getIdentityGroupsPort } = await import("@/lib/enterprise");
+	const port = getIdentityGroupsPort();
+	if (!port) return false;
+	return port.isTeamManaged({ organizationId: orgId, teamId });
+}
 
 /**
  * The stored role of `userId`'s ACTIVE membership in `orgId`, or null when there is none. A
@@ -170,17 +201,53 @@ export async function listTeamMembership(
 
 /**
  * Puts `userId` on team `teamId`, after the checks in the file header (caller's role, the person's
- * active membership, the team's org). Idempotent: someone already on the team answers
- * `added: false` and nothing is written. The team tuple is mirrored after the commit, either way —
- * a repeat add is also how a tuple lost to a failed mirror is put back.
+ * active membership, the team's org, and that the identity provider does not manage the team).
+ * Idempotent: someone already on the team answers `added: false` and nothing is written. The team
+ * tuple is mirrored after the commit, either way — a repeat add is also how a tuple lost to a failed
+ * mirror is put back.
  */
 export async function addTeamMembership(
 	req: TeamRosterRequest,
 	sync: TeamRosterSync = getTupleSync(),
+	managed: TeamManagedReader = teamManagedByIdp,
 ): Promise<TeamRosterOutcome<{ member: TeamRosterEntry; added: boolean }>> {
 	const refused = await callerRefusal(req.actorUserId, req.orgId, "add");
 	if (refused) return { ok: false, refusal: refused };
-	if ((await activeMembershipRole(req.userId, req.orgId)) === null) {
+	const put = await putOnTeam(req.orgId, req.teamId, req.userId, sync, managed);
+	if (!put.ok) return put;
+
+	const entry = await rosterEntry(req.userId);
+	if (!entry) return { ok: false, refusal: { kind: "invalid", message: "User not found." } };
+	return { ok: true, value: { member: entry, added: put.value.added } };
+}
+
+/**
+ * Puts `userId` on team `teamId` for the identity provider (lib/authz/member-lifecycle.ts): the
+ * person's active membership and the team's org are checked as for a person's add; the caller's role
+ * is not, because there is no calling person, and the managed-team refusal is not, because the
+ * identity provider is what manages the team.
+ */
+export async function addTeamMemberAsSystem(
+	orgId: string,
+	teamId: string,
+	userId: string,
+	sync: TeamRosterSync = getTupleSync(),
+): Promise<TeamRosterOutcome<{ added: boolean }>> {
+	return putOnTeam(orgId, teamId, userId, sync, null);
+}
+
+/**
+ * The checks and the write behind both adds: the person's active membership, the team's org, the
+ * managed-team refusal when `managed` is given, then the row and its mirror.
+ */
+async function putOnTeam(
+	orgId: string,
+	teamId: string,
+	userId: string,
+	sync: TeamRosterSync,
+	managed: TeamManagedReader | null,
+): Promise<TeamRosterOutcome<{ added: boolean }>> {
+	if ((await activeMembershipRole(userId, orgId)) === null) {
 		return {
 			ok: false,
 			refusal: {
@@ -189,7 +256,8 @@ export async function addTeamMembership(
 			},
 		};
 	}
-	if (!(await teamInOrg(req.teamId, req.orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
+	if (!(await teamInOrg(teamId, orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
+	if (managed && (await managed(orgId, teamId))) return { ok: false, refusal: TEAM_MANAGED_BY_IDP };
 
 	const added = await getServiceDb().transaction(async (tx) => {
 		// A row the plugin wrote before membership keys existed carries no key, so the pair is the
@@ -197,57 +265,84 @@ export async function addTeamMembership(
 		const [existing] = await tx
 			.select({ id: teamMember.id })
 			.from(teamMember)
-			.where(and(eq(teamMember.teamId, req.teamId), eq(teamMember.userId, req.userId)))
+			.where(and(eq(teamMember.teamId, teamId), eq(teamMember.userId, userId)))
 			.limit(1);
 		if (existing) return false;
 		const inserted = await tx
 			.insert(teamMember)
 			.values({
-				teamId: req.teamId,
-				userId: req.userId,
-				membershipKey: teamMembershipKey(req.teamId, req.userId),
+				teamId,
+				userId,
+				membershipKey: teamMembershipKey(teamId, userId),
 			})
 			.onConflictDoNothing({ target: teamMember.membershipKey })
 			.returning({ id: teamMember.id });
-		await recountMembers(tx, req.teamId);
+		await recountMembers(tx, teamId);
 		return inserted.length > 0;
 	});
 
 	try {
-		await sync.syncTeamMember(req.teamId, req.userId);
+		await sync.syncTeamMember(teamId, userId);
 	} catch (err) {
 		log.error("[authz] team member tuple sync failed", {
 			err,
-			team_id: req.teamId,
-			user_id: req.userId,
+			team_id: teamId,
+			user_id: userId,
 		});
 	}
-
-	const entry = await rosterEntry(req.userId);
-	if (!entry) return { ok: false, refusal: { kind: "invalid", message: "User not found." } };
-	return { ok: true, value: { member: entry, added } };
+	return { ok: true, value: { added } };
 }
 
 /**
  * Takes `userId` off team `teamId`, after the checks in the file header (caller's role, the team's
- * org, the person being on the team). The person's organization membership and role are untouched;
- * what they lose is every grant that reached them through this team. The team tuple is removed after
- * the commit.
+ * org, that the identity provider does not manage the team, the person being on the team). The
+ * person's organization membership and role are untouched; what they lose is every grant that
+ * reached them through this team. The team tuple is removed after the commit.
  */
 export async function removeTeamMembership(
 	req: TeamRosterRequest,
 	sync: TeamRosterSync = getTupleSync(),
+	managed: TeamManagedReader = teamManagedByIdp,
 ): Promise<TeamRosterOutcome<{ removed: true }>> {
 	const refused = await callerRefusal(req.actorUserId, req.orgId, "remove");
 	if (refused) return { ok: false, refusal: refused };
-	if (!(await teamInOrg(req.teamId, req.orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
+	return takeOffTeam(req.orgId, req.teamId, req.userId, sync, managed);
+}
+
+/**
+ * Takes `userId` off team `teamId` for the identity provider (lib/authz/member-lifecycle.ts): the
+ * team's org and the person being on the team are checked as for a person's removal; the caller's
+ * role and the managed-team refusal are not (see {@link addTeamMemberAsSystem}).
+ */
+export async function removeTeamMemberAsSystem(
+	orgId: string,
+	teamId: string,
+	userId: string,
+	sync: TeamRosterSync = getTupleSync(),
+): Promise<TeamRosterOutcome<{ removed: true }>> {
+	return takeOffTeam(orgId, teamId, userId, sync, null);
+}
+
+/**
+ * The checks and the write behind both removals: the team's org, the managed-team refusal when
+ * `managed` is given, the person being on the team, then the delete and its mirror.
+ */
+async function takeOffTeam(
+	orgId: string,
+	teamId: string,
+	userId: string,
+	sync: TeamRosterSync,
+	managed: TeamManagedReader | null,
+): Promise<TeamRosterOutcome<{ removed: true }>> {
+	if (!(await teamInOrg(teamId, orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
+	if (managed && (await managed(orgId, teamId))) return { ok: false, refusal: TEAM_MANAGED_BY_IDP };
 
 	const removed = await getServiceDb().transaction(async (tx) => {
 		const rows = await tx
 			.delete(teamMember)
-			.where(and(eq(teamMember.teamId, req.teamId), eq(teamMember.userId, req.userId)))
+			.where(and(eq(teamMember.teamId, teamId), eq(teamMember.userId, userId)))
 			.returning({ id: teamMember.id });
-		if (rows.length > 0) await recountMembers(tx, req.teamId);
+		if (rows.length > 0) await recountMembers(tx, teamId);
 		return rows.length > 0;
 	});
 	if (!removed) {
@@ -258,12 +353,12 @@ export async function removeTeamMembership(
 	}
 
 	try {
-		await sync.removeTeamMember(req.teamId, req.userId);
+		await sync.removeTeamMember(teamId, userId);
 	} catch (err) {
 		log.error("[authz] team member tuple removal failed", {
 			err,
-			team_id: req.teamId,
-			user_id: req.userId,
+			team_id: teamId,
+			user_id: userId,
 		});
 	}
 	return { ok: true, value: { removed: true } };

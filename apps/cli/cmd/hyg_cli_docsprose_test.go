@@ -91,7 +91,7 @@ var docsProseRoots = []string{"reference/cli/", "get-started/"}
 var docsProseGeneralPages = map[string]bool{
 	"reference/cli/authentication.mdx": true,
 	"reference/cli/configuration.mdx":  true,
-	"reference/cli/identity.mdx":       true,
+	"reference/cli/identity/index.mdx": true,
 }
 
 // docsProseCommandPage reports whether page is a per-command reference page, and its basename.

@@ -53,6 +53,12 @@ const ENTITLEMENTS: Entitlements = {
 	byoRunners: true,
 	managedPools: true,
 	agentPolicy: true,
+	enforcedSso: true,
+	scim: true,
+	groupMapping: true,
+	auditStream: true,
+	sessionPolicy: true,
+	requireSecondFactor: true,
 	quotas: {
 		maxConcurrentJobs: null,
 		priorityLevel: 30,

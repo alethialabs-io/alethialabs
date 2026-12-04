@@ -32,8 +32,8 @@ import (
 // assumed a noun group, and these three are verbs hanging off the root.
 var docsLeafPages = map[string]string{
 	// command → docs page, relative to the repository root
-	"open":    "apps/docs/content/docs/reference/cli/identity.mdx",
-	"version": "apps/docs/content/docs/reference/cli/identity.mdx",
+	"open":    "apps/docs/content/docs/reference/cli/identity/index.mdx",
+	"version": "apps/docs/content/docs/reference/cli/identity/index.mdx",
 	"update":  "apps/docs/content/docs/get-started/install-the-cli.mdx",
 	// The local MCP server (#6866) is a verb on the root too, and has a page of its own.
 	"mcp": "apps/docs/content/docs/reference/cli/mcp.mdx",

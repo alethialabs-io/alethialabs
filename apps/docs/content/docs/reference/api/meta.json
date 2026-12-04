@@ -4,6 +4,7 @@
 		"index",
 		"cli-apis",
 		"auth-apis",
-		"oidc-apis"
+		"oidc-apis",
+		"identity"
 	]
 }

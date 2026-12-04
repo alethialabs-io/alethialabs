@@ -18,6 +18,9 @@ import {
   type EnterpriseEntrypoint,
   type EnterprisePackage,
   type CustomRolesPort,
+  type IdentityGroupsPort,
+  type IdentityGroupsPortProvider,
+  type SignInPolicyDecision,
   type SsoPort,
   type SsoPortProvider,
   type AdvancedAlertingPort,
@@ -47,14 +50,21 @@ import {
   revokeMemberGrant,
 } from "@/lib/authz/grants";
 import { INSTANCE_TYPES } from "@/lib/authz/fga-hierarchy";
+import { type MemberLifecycle, memberLifecycle } from "@/lib/authz/member-lifecycle";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
 import type { TupleSync } from "@/lib/authz/tuple-sync";
 import type { Entitlements, Pdp, ResolvedScope } from "@/lib/authz/types";
 import { COMMUNITY_ENTITLEMENTS, planQuotas } from "@/lib/billing/plan";
 import { getOrgPlanStanding } from "@/lib/billing/queries";
 import { getOpenFgaConfig, isOpenFgaEnabled } from "@/lib/config/openfga";
+import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
+import type { session } from "@/lib/db/schema";
+import type { AlertEventContext } from "@/types/jsonb.types";
 import { sendInviteEmail } from "@/lib/email/notify-email";
+import { assertSafeUrl, safeDeliver } from "@/lib/net/ssrf-guard";
+import { log } from "@/lib/observability/log";
+import { issuerUrl, mintWorkloadToken, oidcIssuerConfigured } from "@/lib/oidc/issuer";
 import { isMember } from "@/lib/platform/provision";
 import { reservedOrgSlugRefusal } from "@/lib/routing";
 import { orgSlugShapeRefusal } from "@repo/org-slug";
@@ -172,6 +182,49 @@ export interface CoreContext {
    */
   recordActivity: typeof recordActivity;
   /**
+   * The member lifecycle as the identity provider drives it (lib/authz/member-lifecycle.ts):
+   * provisioning a member, suspending or reactivating one, removing one, putting one on or taking
+   * one off a team, and setting a member role. Each is the path a person's change takes, with that
+   * path's refusals; owners are immune and nobody is made an owner. OpenFGA is mirrored through
+   * `TupleSync` inside core, so ee/ never writes a tuple.
+   */
+  members: MemberLifecycle;
+  /** Seals secret fields under the instance keyring (lib/crypto/secrets.ts); re-sealed on rotation. */
+  sealSecret: typeof encryptSecret;
+  /** Opens an envelope {@link sealSecret} made, under whichever keyring key its kid names. */
+  openSecret: typeof decryptSecret;
+  /**
+   * Checks a customer-supplied URL for outbound use (https, public addresses only) and resolves it
+   * (lib/net/ssrf-guard.ts). Called when a destination is saved.
+   */
+  assertSafeUrl: typeof assertSafeUrl;
+  /**
+   * Sends one request to a customer-supplied URL through the same guard, every redirect re-checked,
+   * and discards the body. Called when an event is delivered.
+   */
+  safeDeliver: typeof safeDeliver;
+  /**
+   * Alethia's own OIDC issuer (lib/oidc/issuer.ts): the keyless path the cloud connectors use, and
+   * the one an audit stream to S3 assumes its role through. No long-lived key is stored.
+   */
+  oidcIssuer: {
+    configured: typeof oidcIssuerConfigured;
+    url: typeof issuerUrl;
+    mintToken: typeof mintWorkloadToken;
+  };
+  /**
+   * Emails every active owner of an organization a notice (an audit-stream state change, a SCIM
+   * credential nearing its expiry), through the product email stream. Answers how many owners it
+   * wrote to. A send that fails is logged and not counted, and the next owner is still written to.
+   */
+  emailOrgOwners: (organizationId: string, notice: OwnerNotice) => Promise<number>;
+  /**
+   * Hears every insert into the activity log, as the organization it belongs to (the
+   * `authz_activity_log_notify_change_ins` trigger on the `alethia_change` channel). The audit-stream
+   * worker's wake-up: a hint to look, never the event itself. Answers the removal.
+   */
+  onActivityAppended: (listener: (organizationId: string) => void) => () => void;
+  /**
    * What the ee/ plan ladder (ee/src/entitlements/) decides from. Core states the facts and the
    * baseline; which capability switches a plan turns on is decided in ee/, never here.
    */
@@ -230,7 +283,8 @@ export interface CoreContext {
 export interface EnterpriseModule
   extends EnterpriseEditionReporter,
     SsoPortProvider,
-    ActivityExportPortProvider {
+    ActivityExportPortProvider,
+    IdentityGroupsPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
   /**
@@ -270,7 +324,57 @@ export interface EnterpriseModule
    * custom or built in, in every edition.
    */
   customRoles?: CustomRolesPort;
+  /**
+   * The sign-in policy gate (editions identity spec §6): what a session must do before it acts in
+   * an organization — enforced SSO, a second factor, or signing in again. Evaluated when a request
+   * enters an org and on every use of a CLI credential, by the session that approved it. Present
+   * only when a module provides a part of it; absent (community, or no identity module built) =
+   * every session may act, which is today's behaviour. The personal org is never gated.
+   */
+  signInPolicyGate?: SignInPolicyGate;
+  /**
+   * Starts every module's background loop (the audit-stream delivery worker) and answers how to stop
+   * them. Called once per process by {@link startEnterpriseWorkers}.
+   */
+  startWorkers?: () => EnterpriseWorkersStop;
 }
+
+/** A notice emailed to an organization's owners: its title, and the sentences under it. */
+export interface OwnerNotice {
+  title: string;
+  summary: string;
+  /** A console link the owner can follow, if there is one. */
+  link?: string;
+}
+
+/**
+ * The facts about one session the sign-in policy gate decides from: how it signed in, what it
+ * proved and when it was last active (the `session` columns of the editions migration). A column
+ * that is NULL — a session from before the migration — is non-compliant for every policy that
+ * reads it.
+ */
+export type SignInPolicySession = Pick<
+  typeof session.$inferSelect,
+  | "id"
+  | "userId"
+  | "createdAt"
+  | "signInMethod"
+  | "signInProvider"
+  | "ssoProviderId"
+  | "idpMfaAsserted"
+  | "secondFactorVerifiedAt"
+  | "secondFactorKind"
+  | "lastActiveAt"
+>;
+
+/** The gate: what `session` must do before it acts in organization `organizationId`. */
+export type SignInPolicyGate = (
+  session: SignInPolicySession,
+  organizationId: string,
+) => Promise<SignInPolicyDecision>;
+
+/** Stops every background loop {@link EnterpriseModule.startWorkers} started. */
+export type EnterpriseWorkersStop = () => Promise<void>;
 
 /** `@alethia/ee`'s entry point: receives core capabilities, returns its module. */
 export type EnterpriseRegister = EnterpriseEntrypoint<
@@ -373,6 +477,18 @@ function loadEnterprise(): void {
       syncOrgSeats,
       emitAlertEvent: emitAlertEventSafe,
       recordActivity,
+      members: memberLifecycle,
+      sealSecret: encryptSecret,
+      openSecret: decryptSecret,
+      assertSafeUrl,
+      safeDeliver,
+      oidcIssuer: {
+        configured: oidcIssuerConfigured,
+        url: issuerUrl,
+        mintToken: mintWorkloadToken,
+      },
+      emailOrgOwners,
+      onActivityAppended,
       plans: {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
@@ -477,4 +593,96 @@ export function getSsoPort(): SsoPort | null {
  */
 export function getActivityExportPort(): ActivityExportPort | null {
   return getEnterprise()?.activityExport ?? null;
+}
+
+/**
+ * The identity group port, or null when no enterprise module provides it (the community edition,
+ * or no group-mapping module built). Core answers null as "no team is managed by an identity
+ * provider", so every roster stays editable by hand.
+ */
+export function getIdentityGroupsPort(): IdentityGroupsPort | null {
+  return getEnterprise()?.identityGroups ?? null;
+}
+
+/**
+ * The sign-in policy gate, or null when no enterprise module provides one. Core answers null by
+ * letting every session act, which is what an organization with no policy gets.
+ */
+export function getSignInPolicyGate(): SignInPolicyGate | null {
+  return getEnterprise()?.signInPolicyGate ?? null;
+}
+
+let workersStop: EnterpriseWorkersStop | null = null;
+
+/**
+ * Starts the enterprise module's background loops, once per process (instrumentation.ts calls it at
+ * boot), and answers how to stop them. The community edition has none, and neither has an
+ * enterprise module whose modules start none. A second call answers the first call's stop.
+ */
+export function startEnterpriseWorkers(): EnterpriseWorkersStop {
+  if (workersStop) return workersStop;
+  const start = getEnterprise()?.startWorkers;
+  workersStop = start ? start() : async () => {};
+  return workersStop;
+}
+
+/** The `alethia_change` topic the activity log's insert trigger notifies on. */
+const ACTIVITY_TOPIC = "activity";
+
+/**
+ * Hears every insert into the activity log, as its organization (see `CoreContext.onActivityAppended`).
+ * The transport is imported when first subscribed to, so loading this file opens no connection.
+ */
+function onActivityAppended(listener: (organizationId: string) => void): () => void {
+  let stopped = false;
+  let untap: (() => void) | null = null;
+  void import("@/lib/realtime").then(({ getChangeTransport }) => {
+    if (stopped) return;
+    untap = getChangeTransport().tap((value) => {
+      if (value.kind === "change" && value.t === ACTIVITY_TOPIC && value.o !== null) listener(value.o);
+    });
+  });
+  return () => {
+    stopped = true;
+    untap?.();
+  };
+}
+
+/**
+ * Emails every active owner of `organizationId` the notice (see `CoreContext.emailOrgOwners`), with
+ * the alert email template. The email modules are imported when first used.
+ */
+async function emailOrgOwners(organizationId: string, notice: OwnerNotice): Promise<number> {
+  const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }] = await Promise.all([
+    import("@/lib/authz/member-lifecycle"),
+    import("@repo/email/config"),
+    import("@/lib/email/guard"),
+    import("@/emails/alert"),
+  ]);
+  const { from, configSet } = getEmailConfig();
+  const context: AlertEventContext = {
+    title: notice.title,
+    summary: notice.summary,
+    severity: "warning",
+    link: notice.link,
+  };
+  let sent = 0;
+  for (const to of await activeOwnerEmails(organizationId)) {
+    try {
+      await sendGuardedEmail({
+        from: from.general,
+        configurationSetName: configSet.general,
+        to,
+        subject: `[Alethia] ${notice.title}`,
+        react: AlertEmail({ context, eventLabel: notice.title }),
+      });
+      sent++;
+    } catch (err) {
+      log.error("[enterprise] could not email an owner of an organization", {
+        err,
+        org_id: organizationId,
+      });
+    }
+  }
+  return sent;
 }

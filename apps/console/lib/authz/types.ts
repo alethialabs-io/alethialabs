@@ -214,6 +214,23 @@ export interface Entitlements {
 	 * does not grant it (every reader tests for the boolean `true`).
 	 */
 	agentPolicy: boolean;
+	// ── Identity governance (editions identity spec §9.3 Q35): one switch per feature, so a plan or
+	// a licence grants them one by one (`IDENTITY_CAPABILITIES` in @alethia/enterprise-api). The
+	// columns live in core (`org_sign_in_policy`, `session`, the IdP and SCIM tables) and are acted
+	// on only by the enterprise module that owns each feature. A licence whose entitlements claim
+	// does not name a switch does not grant it (every reader tests for the boolean `true`).
+	/** Enforced single sign-on: members must sign in through the org's identity provider. Enterprise. */
+	enforcedSso: boolean;
+	/** SCIM provisioning and deprovisioning of the org's members. Enterprise. */
+	scim: boolean;
+	/** Identity-provider groups decide team membership and the member role. Enterprise. */
+	groupMapping: boolean;
+	/** Streaming the org's activity log to a destination it owns. Enterprise. */
+	auditStream: boolean;
+	/** The session policy: an absolute lifetime and an idle timeout per org. Enterprise. */
+	sessionPolicy: boolean;
+	/** Requiring a second factor of the org's members. Pro and up. */
+	requireSecondFactor: boolean;
 	/**
 	 * Runner-scheduling quotas (ADR 20). Mirrors the authoritative SQL mapping in
 	 * programmables.sql (plan_max_concurrency / plan_priority) for UI + insert-time

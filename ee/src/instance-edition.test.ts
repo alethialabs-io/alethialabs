@@ -47,7 +47,16 @@ vi.mock("@/lib/billing/queries", () => ({
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: () => false }));
 
 import { canOrgCreateTeams } from "@/lib/billing/collaboration";
-import { ENTERPRISE_FEATURES, editionReport, licensedEntitlements, register } from "./index";
+import type { EnterpriseFeatureContext } from "./feature";
+import { providesAnything } from "./feature";
+import {
+  ENTERPRISE_FEATURES,
+  editionReport,
+  jitPredicate,
+  licensedEntitlements,
+  register,
+  signInPolicyGate,
+} from "./index";
 import { __resetLicenseCache, type InstanceLicense } from "./license";
 import { generateLicenseKeypair, issueLicense } from "./license-issue";
 
@@ -55,16 +64,22 @@ import { generateLicenseKeypair, issueLicense } from "./license-issue";
 const NOW = new Date("2026-12-01T00:00:00.000Z");
 const NOW_SECONDS = 1_796_083_200;
 
-/** The ten capability names, written out. */
+/** The sixteen capability names, written out, sorted. */
 const ALL_CAPABILITIES = [
   "activityExport",
   "advancedAlerting",
   "agentPolicy",
   "alerting",
+  "auditStream",
   "byoRunners",
   "customRoles",
+  "enforcedSso",
+  "groupMapping",
   "managedPools",
   "organizations",
+  "requireSecondFactor",
+  "scim",
+  "sessionPolicy",
   "sso",
   "teams",
 ];
@@ -92,6 +107,12 @@ const NO_PLAN: Entitlements = {
   byoRunners: false,
   managedPools: false,
   agentPolicy: false,
+  enforcedSso: false,
+  scim: false,
+  groupMapping: false,
+  auditStream: false,
+  sessionPolicy: false,
+  requireSecondFactor: false,
   quotas: {
     maxConcurrentJobs: 2,
     priorityLevel: 0,
@@ -129,6 +150,12 @@ const ENTERPRISE_PLAN: Entitlements = {
   byoRunners: true,
   managedPools: true,
   agentPolicy: true,
+  enforcedSso: true,
+  scim: true,
+  groupMapping: true,
+  auditStream: true,
+  sessionPolicy: true,
+  requireSecondFactor: true,
 };
 
 const keys = generateLicenseKeypair();
@@ -245,7 +272,7 @@ describe("editionReport — what the build reports", () => {
     expect(report.capabilities).toEqual([]);
   });
 
-  it("reports `active`, the licence's claims and all ten capabilities for a licence with no end", () => {
+  it("reports `active`, the licence's claims and all sixteen capabilities for a licence with no end", () => {
     const report = editionReport(verified(null), ENTERPRISE_FEATURES, NOW, true, PLANS);
     expect(report.license).toEqual({
       state: "active",
@@ -337,11 +364,48 @@ describe("editionReport — what the build reports", () => {
   it("names every registry entry once, and marks a module built only when it mounts something", () => {
     const report = editionReport({ verified: false }, ENTERPRISE_FEATURES, NOW, false, PLANS);
     expect(report.features.map((feature) => feature.id)).toEqual(FEATURES.map((f) => f.id));
+    const core = stubCore();
     const mismatched = ENTERPRISE_FEATURES.filter(
-      (feature) =>
-        feature.built !== (feature.authPlugins(stubCore()).length > 0 || feature.agentPolicy !== undefined),
+      (feature) => feature.built !== providesAnything(feature, core, stubFeatureContext(core)),
     ).map((feature) => feature.id);
     expect(mismatched).toEqual([]);
+  });
+
+  it("holds the five identity modules (EDN-S4) as not built, each exported from its own directory", () => {
+    const identity = ENTERPRISE_FEATURES.filter((feature) =>
+      ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
+    );
+    expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
+      { id: "enforced-sso", built: false },
+      { id: "group-mapping", built: false },
+      { id: "scim", built: false },
+      { id: "audit-stream", built: false },
+      { id: "session-policy", built: false },
+    ]);
+  });
+});
+
+// EDN-S4: with no identity module built, the registry composes nothing a request could meet — no
+// sign-in gate, no identity group port, no just-in-time predicate — and its worker start is a no-op.
+describe("the identity registry while no identity module is built", () => {
+  it("registers no sign-in policy gate and no identity group port", () => {
+    const mod = register(stubCore());
+    expect(mod.signInPolicyGate).toBeUndefined();
+    expect(mod.identityGroups).toBeUndefined();
+  });
+
+  it("composes no gate and no just-in-time predicate from the registry", () => {
+    const core = stubCore();
+    const ctx = stubFeatureContext(core);
+    expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
+    expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
+  });
+
+  it("starts no worker, and its stop resolves", async () => {
+    const mod = register(stubCore());
+    const stop = mod.startWorkers?.();
+    expect(stop).toBeDefined();
+    await expect(stop?.()).resolves.toBeUndefined();
   });
 });
 
@@ -371,6 +435,18 @@ const teamRoles = {
  * core's org roles for the ones above. OpenFGA is reported off, so `register` builds no FGA client
  * and never touches `db`.
  */
+/** A feature context over `core` whose identity group port answers as no module provides one. */
+function stubFeatureContext(core: CoreContext): EnterpriseFeatureContext {
+  return {
+    core,
+    resolveEntitlements: async () => COMMUNITY_ENTITLEMENTS,
+    identityGroups: {
+      reconcileGroups: async () => ({ ok: true, value: { teamsAdded: [], teamsRemoved: [], roleSet: null } }),
+      isTeamManaged: async () => false,
+    },
+  };
+}
+
 function stubCore(withTeamPermission = false): CoreContext {
   const stub = {
     db: {},
@@ -415,7 +491,7 @@ describe("register(core) — the report and the resolver of the registered modul
     expect(billing.standing).toHaveBeenCalledWith("org_1");
   });
 
-  it("reports `active` with ten capabilities and resolves without a billing record under a signed licence", async () => {
+  it("reports `active` with sixteen capabilities and resolves without a billing record under a signed licence", async () => {
     await installLicense({ expiresInDays: 365 });
     const mod = register(stubCore());
     const report = await mod.instanceEdition?.();

@@ -13,10 +13,18 @@
 import { sso } from "@better-auth/sso";
 import type { SQL } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
+import * as jose from "jose";
+import type { ObservedSsoSignIn } from "./feature";
 import {
+  claimValues,
   ensureSsoMemberAccess,
+  fanOutSsoSignIn,
   isSsoSignInPath,
+  observeSsoSignIn,
   provisionSsoSignIn,
+  SSO_CAPTURE_TTL_MS,
+  SsoSignInCapture,
+  withdrawJitMembership,
   SSO_GRANT_REASON,
   SSO_PROVISIONED_ROLE,
   SSO_PROVISIONING_PLUGIN_ID,
@@ -404,5 +412,162 @@ describe("ssoProvisioningPlugin", () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(h.ensureMemberGrant).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+});
+
+// ── EDN-S4: the sign-in fan-out and the just-in-time predicate ───────────────────────────────
+
+/** An unsigned JWT carrying `claims`: the capture decodes a token the plugin has already verified. */
+function idToken(claims: jose.JWTPayload): string {
+  return new jose.UnsecuredJWT(claims).encode();
+}
+
+describe("SsoSignInCapture", () => {
+  it("captures an OIDC sign-in's ID token claims and hands them over once", () => {
+    const capture = new SsoSignInCapture(() => 1_000);
+    capture.record({
+      user: { id: USER },
+      userInfo: { email: "a@example.test" },
+      token: { idToken: idToken({ sub: "s", groups: ["g-1", "g-2"], amr: ["pwd", "mfa"] }) },
+      provider: { providerId: "okta" },
+    });
+    const taken = capture.take(USER);
+    expect(taken?.providerId).toBe("okta");
+    expect(taken?.protocol).toBe("oidc");
+    expect(taken?.claims.groups).toEqual(["g-1", "g-2"]);
+    expect(taken?.claims.amr).toEqual(["pwd", "mfa"]);
+    expect(capture.take(USER)).toBeNull();
+  });
+
+  it("captures a SAML sign-in's mapped user info, and an OIDC one without an ID token as no claims", () => {
+    const capture = new SsoSignInCapture(() => 1_000);
+    capture.record({
+      user: { id: USER },
+      userInfo: { email: "a@example.test", memberOf: ["eng"] },
+      provider: { providerId: "entra", samlConfig: {} },
+    });
+    expect(capture.take(USER)?.claims).toEqual({ email: "a@example.test", memberOf: ["eng"] });
+    capture.record({ user: { id: USER }, userInfo: { email: "x" }, provider: { providerId: "okta" } });
+    expect(capture.take(USER)?.claims).toEqual({});
+  });
+
+  it("drops a capture its after-hook never took once the TTL has passed", () => {
+    let now = 0;
+    const capture = new SsoSignInCapture(() => now);
+    capture.record({ user: { id: USER }, userInfo: {}, provider: { providerId: "okta" } });
+    now = SSO_CAPTURE_TTL_MS + 1;
+    expect(capture.take(USER)).toBeNull();
+  });
+});
+
+describe("claimValues", () => {
+  it("reads one string, the strings of an array, and nothing else", () => {
+    expect(claimValues("g")).toEqual(["g"]);
+    expect(claimValues(["a", 1, "b"])).toEqual(["a", "b"]);
+    expect(claimValues(undefined)).toBeNull();
+    expect(claimValues({ a: 1 })).toBeNull();
+  });
+});
+
+describe("observeSsoSignIn", () => {
+  const db = (rows: unknown[]) => ({ execute: async (): Promise<unknown[]> => rows });
+  const captured = (protocol: "oidc" | "saml", claims: Record<string, unknown>) => ({
+    providerId: "okta",
+    protocol,
+    claims,
+    capturedAt: 0,
+  });
+
+  it("joins the claims to the session, the provider row and the org's group claim", async () => {
+    const observed = await observeSsoSignIn(
+      db([{ id: "p-row", organization_id: ORG, group_claim: "roles" }]),
+      { userId: USER, sessionId: "sess-1", captured: captured("oidc", { roles: ["r1"], amr: "mfa" }) },
+    );
+    expect(observed).toEqual({
+      userId: USER,
+      sessionId: "sess-1",
+      organizationId: ORG,
+      providerId: "okta",
+      ssoProviderRowId: "p-row",
+      protocol: "oidc",
+      groupClaim: "roles",
+      groups: ["r1"],
+      amr: ["mfa"],
+      authnContextClassRef: null,
+    });
+  });
+
+  it("reads no amr for SAML, and observes nothing for a provider with no organization", async () => {
+    const saml = await observeSsoSignIn(
+      db([{ id: "p-row", organization_id: ORG, group_claim: "groups" }]),
+      { userId: USER, sessionId: "s", captured: captured("saml", { groups: "eng", amr: ["mfa"] }) },
+    );
+    expect(saml?.groups).toEqual(["eng"]);
+    expect(saml?.amr).toBeNull();
+    const orphan = await observeSsoSignIn(db([{ id: "p-row", organization_id: null, group_claim: "groups" }]), {
+      userId: USER,
+      sessionId: "s",
+      captured: captured("oidc", {}),
+    });
+    expect(orphan).toBeNull();
+  });
+});
+
+describe("fanOutSsoSignIn", () => {
+  it("hands the sign-in to every listener, and a listener that throws does not stop the next", async () => {
+    const signIn: ObservedSsoSignIn = {
+      userId: USER,
+      sessionId: "s",
+      organizationId: ORG,
+      providerId: "okta",
+      ssoProviderRowId: "p",
+      protocol: "oidc",
+      groupClaim: "groups",
+      groups: null,
+      amr: null,
+      authnContextClassRef: null,
+    };
+    const heard: string[] = [];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await fanOutSsoSignIn(
+      [
+        async () => {
+          throw new Error("boom");
+        },
+        async (s) => {
+          heard.push(s.sessionId);
+        },
+      ],
+      signIn,
+    );
+    expect(heard).toEqual(["s"]);
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+  });
+});
+
+describe("the just-in-time predicate", () => {
+  it("withdraws the membership the sign-in wrote, and grants nothing, where it answers false", async () => {
+    const h = harness({ members: { [ORG]: {} }, organizations: [ORG] });
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const results = await provisionSsoSignIn(h.core, { id: USER }, async () => false);
+    expect(results).toEqual([{ organizationId: ORG, outcome: "jit-withdrawn" }]);
+    expect(h.ensureMemberGrant).not.toHaveBeenCalled();
+    expect(h.queries.some((q) => q.includes("delete from member"))).toBe(true);
+    info.mockRestore();
+  });
+
+  it("leaves a provisioned member (one with a grant) alone", async () => {
+    const h = harness({ members: { [ORG]: { user_grants: 1 } }, organizations: [ORG] });
+    expect(await withdrawJitMembership(h.core, { userId: USER, organizationId: ORG })).toBe(
+      "already-granted",
+    );
+    expect(h.queries.some((q) => q.includes("delete from member"))).toBe(false);
+  });
+
+  it("grants as before where it answers true", async () => {
+    const h = harness({ members: { [ORG]: {} }, organizations: [ORG] });
+    const results = await provisionSsoSignIn(h.core, { id: USER }, async () => true);
+    expect(results).toEqual([{ organizationId: ORG, outcome: "granted" }]);
   });
 });
