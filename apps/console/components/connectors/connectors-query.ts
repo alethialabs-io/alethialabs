@@ -165,6 +165,11 @@ export function connectorState(
 	if (integration.status === "coming_soon" && !isConnected) {
 		return { health: "coming_soon", label: HEALTH_LABEL.coming_soon, destructive: false };
 	}
+	// The GitHub connector carries the org's App state as well as the viewer's own link, and reads
+	// from both (GIT-G3). `github_app` is absent on every other connector, and on a read that predates
+	// it, which then takes the ladder below exactly as before.
+	const github = githubConnectorState(integration);
+	if (github) return github;
 	const isCloud = integration.category === "cloud";
 	const isGit = integration.category === "git";
 	// An account that is already on the card outranks "this instance cannot connect one". A cloud
@@ -201,6 +206,73 @@ export function connectorState(
 		return { health: "attention", label: "Verifying…", destructive: false };
 	}
 	return { health: "disconnected", label: HEALTH_LABEL.disconnected, destructive: false };
+}
+
+/** The status words the GitHub connector uses for its App states (GIT-G3 canvas, card states 1–6). */
+export const GITHUB_APP_LABEL = {
+	notInstalled: "Not connected",
+	linkedNotInstalled: "Account linked · App not installed",
+	pendingOwner: "Waiting for a GitHub owner",
+	suspended: "Suspended on GitHub",
+	notConfigured: "Not enabled on this instance",
+} as const;
+
+/**
+ * The GitHub connector's state, read from the org's App installation and the viewer's own link; null
+ * for any other connector, or a GitHub row without `github_app`.
+ *
+ * The order is the canvas's: an instance with no App and no installation is `unavailable` unless the
+ * viewer still holds a link from before the App (that link keeps working as a read fallback, so it is
+ * still shown as connected and can be disconnected). A live installation decides the rest: active is
+ * connected — unless the viewer's own link expired, which reads as "Needs reconnection" exactly as on
+ * every git provider — and suspended needs a human. With no installation, a pending owner request,
+ * then a link without the App, both need a human; nothing at all is "Not connected".
+ */
+export function githubConnectorState(integration: ConnectorWithConnection): ConnectorState | null {
+	const app = integration.github_app;
+	if (integration.slug !== "github" || app === undefined) return null;
+	const linkNeedsReconnection =
+		integration.token_health === "expired" || integration.token_health === "refresh_failed";
+	switch (app.kind) {
+		case "not_configured":
+			if (!integration.connected) {
+				return { health: "unavailable", label: GITHUB_APP_LABEL.notConfigured, destructive: false };
+			}
+			return linkNeedsReconnection
+				? { health: "attention", label: "Needs reconnection", destructive: false }
+				: { health: "connected", label: HEALTH_LABEL.connected, destructive: false };
+		case "installed": {
+			const primary = app.installations[0];
+			if (primary?.status === "suspended") {
+				return { health: "attention", label: GITHUB_APP_LABEL.suspended, destructive: false };
+			}
+			return linkNeedsReconnection
+				? { health: "attention", label: "Needs reconnection", destructive: false }
+				: { health: "connected", label: HEALTH_LABEL.connected, destructive: false };
+		}
+		case "pending_owner":
+			return { health: "attention", label: GITHUB_APP_LABEL.pendingOwner, destructive: false };
+		case "not_installed":
+			return integration.connected
+				? { health: "attention", label: GITHUB_APP_LABEL.linkedNotInstalled, destructive: false }
+				: { health: "disconnected", label: GITHUB_APP_LABEL.notInstalled, destructive: false };
+	}
+}
+
+/**
+ * Whether the GitHub connector's one action is "Install app": the App is there to install and the org
+ * has neither an installation nor a request waiting for an owner.
+ */
+export function offersGitHubAppInstall(integration: Pick<ConnectorWithConnection, "slug" | "github_app">): boolean {
+	return integration.slug === "github" && integration.github_app?.kind === "not_installed";
+}
+
+/**
+ * The console route that starts the App install for the org (`GET /api/git/github/install`), returning
+ * to `returnTo` — the Connectors board or the create flow; the route keeps only those two shapes.
+ */
+export function githubAppInstallHref(returnTo: string): string {
+	return `/api/git/github/install?return_to=${encodeURIComponent(returnTo)}`;
 }
 
 /**

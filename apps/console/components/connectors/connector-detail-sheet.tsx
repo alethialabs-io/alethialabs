@@ -15,6 +15,11 @@ import { renameCloudAccount } from "@/app/server/actions/identities";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
+import {
+	GitHubAccountSection,
+	GitHubAppSection,
+	GitHubAppSheetFooter,
+} from "@/components/connectors/github-app-sheet";
 import { ConnectorIcon, isThirdPartyMark } from "@/components/connectors/connector-icon";
 import { connectorKeys } from "@/components/connectors/connectors-board";
 import {
@@ -264,8 +269,17 @@ export function ConnectorDetailSheet({
 	// The pinned action. A cloud with accounts adds another (per-account disconnect lives on the
 	// row) — unless the cloud takes no new connection, when there is no pinned action at all;
 	// everything else connects or disconnects wholesale.
+	// GitHub's two parts (GIT-G3): the org's App installation and the person's own link. Its footer is
+	// the App's one action; the link's Disconnect sits in its own section. With no App on this
+	// instance the sheet is today's git sheet.
+	const githubApp =
+		integration.github_app && integration.github_app.kind !== "not_configured" ? integration.github_app : null;
 	let footer: React.ReactNode = null;
-	if (!isComingSoon) {
+	if (githubApp) {
+		footer = (
+			<GitHubAppSheetFooter app={githubApp} denied={denied} isConnecting={isConnecting} onInstall={onConnect} />
+		);
+	} else if (!isComingSoon) {
 		if (isCloud && accounts.length > 0) {
 			footer = offered ? (
 				<DisabledReason reason={denied} className="flex w-full">
@@ -351,7 +365,10 @@ export function ConnectorDetailSheet({
 					</p>
 				)}
 
-				{isConnected && integration.scope === "org" && (
+				{((isConnected && integration.scope === "org") ||
+					(githubApp?.kind === "installed" &&
+						githubApp.installations[0]?.status === "active" &&
+						githubApp.installations[0]?.accountType === "organization")) && (
 					<Badge
 						variant="outline"
 						className="border-border/50 text-ui-2xs text-muted-foreground"
@@ -363,6 +380,17 @@ export function ConnectorDetailSheet({
 				<p className="text-sm leading-relaxed text-muted-foreground">
 					{integration.description}
 				</p>
+
+				{githubApp && (
+					<>
+						<GitHubAppSection app={githubApp} />
+						<GitHubAccountSection
+							integration={integration}
+							denied={denied}
+							onDisconnect={onDisconnectConnector}
+						/>
+					</>
+				)}
 
 				{/* Cloud accounts (multi-account). Gated on the account list, NOT on `isConnected`: an
 				    account whose verification failed is still listed here — it is the only place it can
