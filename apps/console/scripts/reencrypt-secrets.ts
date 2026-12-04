@@ -268,12 +268,18 @@ async function passSecretColumn(
 			try {
 				const { value, changed } = reencryptEnvelope(row.secret);
 				if (changed && value != null) {
+					let updated: { count: number };
 					if (stampsUpdatedAt) {
-						await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}, updated_at = now() where id = ${row.id}`;
+						updated = await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}, updated_at = now()
+							 where id = ${row.id} and ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb`;
 					} else {
-						await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))} where id = ${row.id}`;
+						updated = await sql`update ${sql(table)} set ${sql(column)} = ${sql.json(jsonParam(value))}
+							 where id = ${row.id} and ${sql(column)} = ${sql.json(jsonParam(row.secret))}::jsonb`;
 					}
-					counts.changed++;
+					// Compare-and-set: an owner who replaced the secret since it was read keeps theirs (it is
+					// already sealed under the active key), instead of having it overwritten with the old one.
+					if (updated.count > 0) counts.changed++;
+					else counts.skipped++;
 				} else {
 					counts.skipped++;
 				}
