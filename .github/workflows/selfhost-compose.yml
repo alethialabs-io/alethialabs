@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Self-host install CI, leg L2: compose, live (EDN-H4, #6941; editions spec section 7).
+#
+# Installs the stack with THIS change's deploy/install.sh on a fresh GitHub-hosted runner, exactly
+# as an operator's `curl | sh` would on a VM, and asserts what the operator was promised. Free: the
+# images are public on GHCR, nothing is built and no cloud or secret is used. The instance is
+# throwaway and dies with the runner.
+#
+#   1. install (scripts/ci/selfhost-install.sh local) at the version this tree pins: the version in
+#      deploy/releases.json, or `latest` while that is 0.0.0 (no platform release cut from this tree)
+#   2. assert (selfhost-assert.sh): /api/health 200 through Caddy, the bundled runner ONLINE within
+#      120 s, the MCP OAuth discovery chain, no container restarted, no one-shot failed
+#   3. re-run the installer (selfhost-rerun-check.sh): no container recreated or restarted, .env
+#      byte-identical
+#   4. backup and restore (selfhost-backup-restore.sh): deploy/selfhost/backup.sh, checksum
+#      verification, the refusals (damaged or tampered archive, a non-empty target without --force),
+#      then the VM lost, a fresh clone, restore.sh, and the data back exactly as backed up; restore
+#      again with --force; a second backup
+#
+# Nightly: the spec runs L2 nightly as well. It is not scheduled here yet, because a `schedule:`
+# must be declared in scripts/check-scheduled-measurements.mjs (outside this lane's files); until
+# then `workflow_dispatch` runs it on demand.
+#
+# The four legs: L1 selfhost-static.yml · L2 this file · L3 selfhost-release.yml · L4
+# selfhost-helm.yml. NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
+name: Self-host install (L2 compose)
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - ".env.example"
+      - "docker-compose.yml"
+      - "scripts/check-mcp-discovery.sh"
+      - "scripts/ci/selfhost-*"
+      - ".github/workflows/selfhost-compose.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "deploy/**"
+      - ".env.example"
+      - "docker-compose.yml"
+      - "scripts/check-mcp-discovery.sh"
+      - "scripts/ci/selfhost-*"
+      - ".github/workflows/selfhost-compose.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image tag to install (ALETHIA_VERSION). Empty: the version this tree pins."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Cancellation is for superseded PR runs only; a push or a dispatch keys its group on its commit.
+concurrency:
+  group: selfhost-compose-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compose:
+    name: Self-host compose install, re-run, backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ALETHIA_DIR: /opt/alethia
+      RESTORE_DIR: /opt/alethia-restored
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner image alone is over 15 GB; reclaim the preinstalled toolchains nothing here uses.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: The version to install
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            case "$INPUT_VERSION" in *[!A-Za-z0-9._-]*) echo "::error::not an image tag: $INPUT_VERSION"; exit 1 ;; esac
+            echo "version=$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/ci/selfhost-release-versions.sh tree >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install (this change's installer)
+        env:
+          ALETHIA_VERSION: ${{ steps.v.outputs.version }}
+        run: bash scripts/ci/selfhost-install.sh local
+
+      - name: Assert health, runner online, MCP discovery, no restarts
+        run: bash scripts/ci/selfhost-assert.sh
+
+      - name: Re-run the installer; nothing changes
+        env:
+          ALETHIA_VERSION: ${{ steps.v.outputs.version }}
+        run: bash scripts/ci/selfhost-rerun-check.sh local
+
+      - name: Backup and restore round trip
+        run: bash scripts/ci/selfhost-backup-restore.sh "file://$GITHUB_WORKSPACE" selfhost-ci
