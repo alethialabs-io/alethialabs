@@ -1,0 +1,41 @@
+---
+title: Git and pull requests
+description: Choose how a project's alethia.yaml is reviewed in pull requests, on GitHub through the Alethia app, or on GitLab and Bitbucket through your own CI.
+---
+
+Choose how changes to a project's `alethia.yaml` are reviewed before they reach your clouds. What
+you can set up depends on where the repository is hosted.
+
+## Before you begin
+
+- The project's design is in `alethia.yaml`, or you can write one with `alethia export`. See
+  [Start from an existing project](/reference/cli/plan-and-apply#start-from-an-existing-project).
+
+## Choose a setup
+
+| Where the repository is | What Alethia does on a pull request | Guide |
+| --- | --- | --- |
+| GitHub (github.com) | The Alethia GitHub app plans the file, reports an **Alethia plan** check and comments with the plan. A merge syncs the design into the project. | [Install the GitHub app](/guides/git/install-the-github-app), then [Manage a project from git](/guides/git/manage-a-project-from-git) |
+| GitLab | Nothing on its own. Your pipeline runs `alethia plan --detailed-exitcode` and fails the merge request when the file cannot be applied. | [Plan in GitLab CI/CD](/guides/git/gitlab-ci) |
+| Bitbucket | Nothing on its own. Your pipeline runs `alethia plan --detailed-exitcode` and fails the pull request when the file cannot be applied. | [Plan in Bitbucket Pipelines](/guides/git/bitbucket-pipelines) |
+
+A project managed from git keeps its design in one file in one GitHub repository. Only GitHub
+repositories can hold it, because the sync after a merge runs through the GitHub app. GitLab and
+Bitbucket repositories still connect over OAuth for repository lists and GitOps. See
+[Connect a Git provider](/guides/connectors/git-providers).
+
+A self-hosted console needs its own GitHub app before any of the GitHub rows apply. See
+[Set up the GitHub app on a self-hosted console](/guides/git/self-hosted-github-app). GitHub
+Enterprise Server is not supported: the app works with github.com only.
+
+## Check that it worked
+
+- On GitHub, a pull request that changes `alethia.yaml` shows the **Alethia plan** check.
+- On GitLab or Bitbucket, the pipeline of a merge request or pull request that changes
+  `alethia.yaml` runs the plan job.
+
+## Related
+
+- [Plan & Apply](/reference/cli/plan-and-apply): the `alethia.yaml` format and the exit codes of
+  `plan` and `apply`.
+- [GitOps with ArgoCD](/concepts/gitops-argocd): how ArgoCD deploys from your repositories.
