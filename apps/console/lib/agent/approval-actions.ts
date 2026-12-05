@@ -19,6 +19,7 @@ import { z } from "zod";
 import { tryDestroyProject, tryProvisionProject } from "@/app/server/actions/projects";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
+import { environmentBindingOf } from "@/lib/approvals/binding";
 import { type ApprovalView, readApproval } from "@/lib/approvals/read";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import { runWithActor } from "@/lib/authz/actor-context";
@@ -162,22 +163,19 @@ async function start(input: z.output<typeof approvalInput>): Promise<{ jobId: st
 		);
 	}
 
-	// A release (#6927) runs no job: it is carried out by the release path, never started from here.
-	if (approval.operation === "release") {
-		throw new ActionRefusal("conflict", "An approved release is carried out by the release itself, not started as a job.");
+	// A release (#6927) and a project delete (#8877) run no job: each is carried out by its own path,
+	// never started from here.
+	if (approval.operation === "release" || approval.operation === "delete_project") {
+		throw new ActionRefusal("conflict", "An approved release or project delete is carried out by the request itself, not started as a job.");
 	}
+	const bound = environmentBindingOf(approval);
+	const projectId = approval.project_id;
+	if (!bound || !projectId) throw new ActionRefusal("not-found", "That approval was not found in this organization.");
 	const agent = inAppAgentActor(actor, approval.requester_credential_ref);
 	const queued = await runWithActor(agent, () =>
 		approval.operation === "deploy"
-			? tryProvisionProject(
-					approval.project_id,
-					approval.plan_job_id,
-					undefined,
-					approval.environment_id,
-					undefined,
-					approval.id,
-				)
-			: tryDestroyProject(approval.project_id, approval.environment_id, undefined, { approvalId: approval.id }),
+			? tryProvisionProject(projectId, bound.planJobId, undefined, bound.environmentId, undefined, approval.id)
+			: tryDestroyProject(projectId, bound.environmentId, undefined, { approvalId: approval.id }),
 	);
 	if (!queued.ok) throw new ActionRefusal("conflict", queued.error);
 	return { jobId: queued.jobId };

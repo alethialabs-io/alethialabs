@@ -25,8 +25,8 @@ export function isInAppApprovalToolName(name: string): name is InAppApprovalTool
 /** The approval states, as lib/approvals/types.ts lists them (held equal by the type check below). */
 const APPROVAL_STATUS_VALUES = ["pending", "approved", "rejected", "expired", "superseded", "consumed"] as const;
 
-/** The approval operations, as lib/approvals/types.ts lists them (a release, #6927, included). */
-const OPERATION_VALUES = ["deploy", "destroy", "release"] as const;
+/** The approval operations, as lib/approvals/types.ts lists them (a release, #6927, and a project delete, #8877, included). */
+const OPERATION_VALUES = ["deploy", "destroy", "release", "delete_project"] as const;
 
 /** Compile-time: the local lists name exactly the engine's values, in both directions. */
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;

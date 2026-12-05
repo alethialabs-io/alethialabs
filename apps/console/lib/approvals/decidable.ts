@@ -21,7 +21,7 @@ import type { CredentialKind } from "@/lib/authz/types";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import type { Executor } from "./binding";
-import { type AgentPolicy, readAgentPolicy, readEnvironment } from "./context";
+import { type AgentPolicy, readAgentPolicy, readApprovalTarget } from "./context";
 import { type EnterpriseAgentPolicy, enterpriseAgentPolicy } from "./enterprise-policy";
 import { applyRequirement, type PolicyRefusal, policyRefusalMessage } from "./policy";
 import type { ApprovalOperation } from "./types";
@@ -108,14 +108,14 @@ export async function resolveApproveBlock(
  */
 export async function readApproveBlock(
 	db: Executor,
-	approval: ApprovalForBlock & Pick<ApplyApproval, "project_id" | "environment_id">,
+	approval: ApprovalForBlock & Pick<ApplyApproval, "project_id" | "environment_id" | "plan_job_id">,
 	deciderUserId: string,
 ): Promise<ApproveBlock | null> {
 	const policy = await readAgentPolicy(db, approval.org_id);
-	const environment = await readEnvironment(db, approval.project_id, approval.environment_id);
+	const target = await readApprovalTarget(db, approval);
 	return resolveApproveBlock(
 		approval,
-		{ policy, stage: environment?.stage ?? "production", deciderUserId },
+		{ policy, stage: target?.stage ?? "production", deciderUserId },
 		await enterpriseAgentPolicy(),
 	);
 }

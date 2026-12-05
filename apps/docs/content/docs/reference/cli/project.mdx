@@ -669,6 +669,50 @@ While a retry of that merge is running, a second one returns the same job, with 
 `--wait` follows the sync job to its end. The job plans the merged file. Whether the sync then
 changed the project is on the "Alethia sync" check of the merge commit.
 
+## `alethia project delete`
+
+Delete a project: its record, its environments and their settings. Nothing in your cloud is
+destroyed, and a delete cannot be undone.
+
+```bash
+# See what blocks it, or type acme/boutique to confirm and delete
+alethia project delete boutique
+
+# The same, in a script
+alethia project delete boutique --yes
+
+# As a service token: print the approval page and exit 9
+alethia project delete boutique --yes --no-wait --reason moved-to-another-org
+```
+
+| Argument / Flag | Required | Description |
+|------|----------|-------------|
+| `[name]` | No | Project name or id (positional). Omit it on a terminal to pick from a list. |
+| `--project` | No | The same project, as a flag. Pass the argument or the flag, not both. |
+| `--reason` | No | Why. Shown to the person who approves a request that needs approval. |
+| `--yes` / `-y` | No | Skip typing `org/project`. Required with `--no-input`. |
+| `--no-wait` | No | When a person's approval is needed, print where to give it and exit 9. |
+| `--timeout` | No | How long to wait for that approval. |
+
+Because nothing is destroyed, a project is deleted only when nothing in it still runs. An
+environment that is live, in flight, or failed with resources left in its state blocks it, and so
+does a runner it deployed. The command then exits 7 with the code `delete_blocked` and lists each
+blocker with what resolves it, as the console's delete dialog does: `alethia project destroy`
+removes an environment's resources, and `alethia project env release` hands them over and leaves
+them running. With `--output json` the error's `blockers` carry the same rows.
+
+When nothing blocks it, you type the project's reference, `org/project`, to confirm. In a workspace
+with no organization slug it is the project's name alone. Deleting needs the Destroy permission
+(`project:destroy`) on the project, the one the console's delete asks for.
+
+**Who waits for a person.** The rules are the ones of `env release`. Your own login deletes at
+once. A service token, or an agent working through `alethia mcp`, needs a person's approval: the
+command prints the console page where a person approves it, with the first 8 characters of the
+request's digest that page shows, and waits for the decision, then deletes. With `--no-wait`, or in
+agent mode, it exits 9 instead; run the same command again once it is approved. The approval is
+bound to the project as it was when you asked. If it is renamed, or something in it starts running,
+the approval is superseded and you ask again.
+
 ## `alethia project env`
 
 A project owns N independently-provisionable environments. The project is named with `--project`

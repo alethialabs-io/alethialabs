@@ -291,6 +291,40 @@ const releaseRequestOutput = z.object({
 		.describe("The managed resources handed over, left running in the cloud. Null until released."),
 });
 
+/**
+ * What `request_project_delete` takes (#8877): the project, the typed `org/project` and why. A delete
+ * that something blocks is refused with `delete_blocked`; `list_delete_blockers` names what blocks it.
+ */
+const projectDeleteRequestInput = z.object({
+	project_id: z.string().min(1).describe("The project to delete."),
+	confirm: z
+		.string()
+		.min(1)
+		.describe("The project's reference, typed out: org/project (the project's name alone in a workspace with no org)."),
+	reason: z
+		.string()
+		.min(1)
+		.max(500)
+		.describe("Why it is deleted. Shown to the approver as untrusted text."),
+});
+
+/**
+ * What `request_project_delete` returns. It deletes only when the caller's own approval of exactly this
+ * project, as it stood when requested, was approved by a person; it then comes back `consumed` with
+ * `deleted` true.
+ */
+const projectDeleteRequestOutput = z.object({
+	approval_id: nullableString,
+	status: approvalStatus,
+	approve_url: nullableString.describe("Give this link to the user. Only a person can approve."),
+	digest_prefix: z
+		.string()
+		.length(8)
+		.describe("First 8 characters of the request's digest. The approval page shows the same value."),
+	expires_at: nullableString.describe("ISO 8601. An expired request counts as rejected."),
+	deleted: z.boolean().describe("True once the project is deleted. It cannot be undone."),
+});
+
 // ── list_resources: one item shape per kind ───────────────────────────────────────────────────────
 
 /** The kinds `list_resources` lists. */
@@ -511,12 +545,12 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 25 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 26 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 25 core tools, fourteen survive `?readonly` (the thirteen reads and `send_feedback`); eleven are
+ * Of the 26 core tools, fourteen survive `?readonly` (the thirteen reads and `send_feedback`); twelve are
  * writes. The `access` group follows them, declared by its feature modules.
  */
 export const EXTERNAL_TOOLS = {
@@ -939,6 +973,19 @@ export const EXTERNAL_TOOLS = {
 		annotations: CONSEQUENTIAL,
 		inputSchema: releaseRequestInput,
 		outputSchema: releaseRequestOutput,
+		replaces: [],
+	},
+
+	request_project_delete: {
+		title: "Request approval to delete a project",
+		description:
+			"Delete a project record, its environments and their settings. It destroys nothing in the cloud and cannot be undone, so it is refused (delete_blocked) while anything in the project still runs; list_delete_blockers says what, and request_destroy or request_release resolves each. Use it only when the user asked for it. It needs a person's approval. The first call deletes nothing: it returns status pending, a link the user must open and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_project_delete again with the same project: that call deletes it and returns status consumed with deleted true. No tool approves.",
+		kind: "write",
+		scope: "destroy",
+		group: "operations",
+		annotations: CONSEQUENTIAL,
+		inputSchema: projectDeleteRequestInput,
+		outputSchema: projectDeleteRequestOutput,
 		replaces: [],
 	},
 

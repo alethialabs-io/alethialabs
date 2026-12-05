@@ -9,13 +9,19 @@ import { ApprovalCountdown } from "./approval-countdown";
 import { ApprovalStatusBadge, OperationTag, ProductionPill, RequesterMark } from "./approval-marks";
 import { requestedThrough } from "./approval-vocabulary";
 
-/** The row's "what": the operation tag, project / environment, and the Production pill. */
+/** The row's "what": the operation tag, project / environment (the project alone for a project delete), and the Production pill. */
 export function RequestCell({ row }: { row: ApprovalListItem }) {
 	return (
 		<span className="flex min-w-0 flex-wrap items-center gap-2">
 			<OperationTag operation={row.operation} />
 			<span className="min-w-0 truncate text-text-primary">
-				{row.project_name} / <span className="font-mono">{row.environment_name}</span>
+				{row.project_name}
+				{row.environment_name !== null ? (
+					<>
+						{" "}
+						/ <span className="font-mono">{row.environment_name}</span>
+					</>
+				) : null}
 			</span>
 			{row.environment_stage === "production" ? <ProductionPill /> : null}
 		</span>

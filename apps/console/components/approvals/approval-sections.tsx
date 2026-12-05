@@ -55,15 +55,17 @@ export function RequestSection({ approval }: { approval: ApprovalDetail }) {
 					<OperationTag operation={approval.operation} />
 				</Fact>
 				<Fact term="Project">{approval.project_name}</Fact>
-				<Fact term="Environment">
-					<span className="flex flex-wrap items-center gap-2">
-						<span className="font-mono">{approval.environment_name}</span>
-						{approval.environment_stage === "production" ? <ProductionPill /> : null}
-					</span>
-					{approval.environment_stage === "production" ? (
-						<span className="mt-1 block text-ui-sm text-text-secondary">This environment serves your customers.</span>
-					) : null}
-				</Fact>
+				{approval.environment_name !== null ? (
+					<Fact term="Environment">
+						<span className="flex flex-wrap items-center gap-2">
+							<span className="font-mono">{approval.environment_name}</span>
+							{approval.environment_stage === "production" ? <ProductionPill /> : null}
+						</span>
+						{approval.environment_stage === "production" ? (
+							<span className="mt-1 block text-ui-sm text-text-secondary">This environment serves your customers.</span>
+						) : null}
+					</Fact>
+				) : null}
 				<Fact term="Requested for">{approval.requester_name ?? "Unknown person"}</Fact>
 				<Fact term="Requested through">
 					<span className="flex items-center gap-1.5">
@@ -195,8 +197,29 @@ function Count({ n, word, strong = false }: { n: number; word: string; strong?: 
  * requester was shown the same eight characters.
  */
 export function PlanSection({ approval, orgSlug }: { approval: ApprovalDetail; orgSlug: string }) {
+	if (approval.operation === "delete_project") return <ProjectDeleteSection approval={approval} />;
 	if (approval.operation === "release") return <ReleaseSection approval={approval} />;
-	return <ReviewedPlanSection approval={approval} orgSlug={orgSlug} />;
+	// A deploy or a destroy always names its plan job; a row without one has no plan to read.
+	if (approval.plan_job_id === null) return null;
+	return <ReviewedPlanSection approval={approval} planJobId={approval.plan_job_id} orgSlug={orgSlug} />;
+}
+
+/**
+ * What a project delete removes (#8877): it runs no plan. The approval binds the project's identity
+ * and its (empty) blocker list, and the delete refuses to run if either has changed since — so the
+ * digest is the check a person can do by eye.
+ */
+function ProjectDeleteSection({ approval }: { approval: ApprovalDetail }) {
+	return (
+		<section aria-label="What gets deleted">
+			<SectionHeading level={3} title="What gets deleted" description="The project's record. Nothing in your cloud is destroyed." />
+			<p className="text-ui-md text-text-primary">
+				{approval.project_name}, its environments and their settings are deleted. Nothing in it is running: a project is deleted
+				only while nothing blocks it. A delete cannot be undone.
+			</p>
+			<p className="font-mono text-ui-sm text-muted-foreground">Request digest {approval.digest_prefix}…</p>
+		</section>
+	);
 }
 
 /**
@@ -218,14 +241,22 @@ function ReleaseSection({ approval }: { approval: ApprovalDetail }) {
 }
 
 /** The Reviewed plan section — or, for a destroy, What gets destroyed. */
-function ReviewedPlanSection({ approval, orgSlug }: { approval: ApprovalDetail; orgSlug: string }) {
+function ReviewedPlanSection({
+	approval,
+	planJobId,
+	orgSlug,
+}: {
+	approval: ApprovalDetail;
+	planJobId: string;
+	orgSlug: string;
+}) {
 	const isDestroy = approval.operation === "destroy";
 	const plan = useQuery({
-		...orpc.jobs.planResult.queryOptions({ input: { id: approval.plan_job_id } }),
+		...orpc.jobs.planResult.queryOptions({ input: { id: planJobId } }),
 		retry: retryUnlessRefused,
 	});
 	const facts = plan.data ? planFactsOf(plan.data.execution_metadata) : null;
-	const planHref = `/${orgSlug}/~/jobs/${approval.plan_job_id}`;
+	const planHref = `/${orgSlug}/~/jobs/${planJobId}`;
 	const via = requesterName(approval);
 
 	return (
@@ -306,7 +337,7 @@ function ReviewedPlanSection({ approval, orgSlug }: { approval: ApprovalDetail; 
 				</Fact>
 				<Fact term="Plan job">
 					<Link className="font-mono underline underline-offset-2" href={planHref}>
-						{approval.plan_job_id.slice(0, 8)}
+						{planJobId.slice(0, 8)}
 					</Link>
 				</Fact>
 			</dl>

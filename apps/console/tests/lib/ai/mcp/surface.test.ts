@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 25 tools, 14
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 26 tools, 14
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -14,7 +14,7 @@
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
 //   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
-//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 25 CORE
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 26 CORE
 //      tools, so a unit that adds an access tool changes none of them; every access tool is held to
 //      `accessContractViolations` (reads need `read`; a write only requests a change a person
 //      approves; no secret either way), and the change-request plumbing is exercised here directly.
@@ -84,7 +84,7 @@ import { isExternalTool } from "@/lib/ai/tools/registry";
 import { createAccessChangeStore } from "@/lib/approvals/access-change/store";
 import type { Actor } from "@/lib/authz/types";
 
-/** The eleven tools `?readonly` removes, in listing order. */
+/** The twelve tools `?readonly` removes, in listing order. */
 const WRITE_TOOLS: ExternalToolName[] = [
 	"apply_design_patch",
 	"create_project",
@@ -96,6 +96,7 @@ const WRITE_TOOLS: ExternalToolName[] = [
 	"request_apply",
 	"request_destroy",
 	"request_release",
+	"request_project_delete",
 	"cancel_job",
 ];
 
@@ -121,12 +122,12 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
-/** True when a tool is one of the 25 core tools, i.e. not in the `access` group. */
+/** True when a tool is one of the 26 core tools, i.e. not in the `access` group. */
 function isCore(tool: { group: string }): boolean {
 	return tool.group !== ACCESS_GROUP;
 }
 
-/** The 25 core tools, in listing order. */
+/** The 26 core tools, in listing order. */
 function coreTools(): NamedExternalTool[] {
 	return listExternalTools().filter(isCore);
 }
@@ -148,7 +149,7 @@ const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
-		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(25);
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(26);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -172,10 +173,10 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 25 core tools: 13 reads, 11 writes and feedback", () => {
+	it("declares 26 core tools: 13 reads, 12 writes and feedback", () => {
 		const tools = coreTools();
-		expect(tools).toHaveLength(25);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 25));
+		expect(tools).toHaveLength(26);
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 26));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
 		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(13);
@@ -215,6 +216,7 @@ describe("external tool contract — the declared tools", () => {
 			request_apply: "apply",
 			request_destroy: "destroy",
 			request_release: "destroy",
+			request_project_delete: "destroy",
 			send_feedback: null,
 		});
 	});
@@ -223,6 +225,7 @@ describe("external tool contract — the declared tools", () => {
 		expect(EXTERNAL_TOOLS.request_apply.annotations.destructiveHint).toBe(true);
 		expect(EXTERNAL_TOOLS.request_destroy.annotations.destructiveHint).toBe(true);
 		expect(EXTERNAL_TOOLS.request_release.annotations.destructiveHint).toBe(true);
+		expect(EXTERNAL_TOOLS.request_project_delete.annotations.destructiveHint).toBe(true);
 		const reads = listExternalTools().filter((tool) => tool.kind === "read");
 		expect(reads.map((tool) => ({ name: tool.name, ...tool.annotations }))).toEqual(
 			reads.map((tool) => ({
@@ -414,7 +417,7 @@ describe("external tool contract — schemas", () => {
 	});
 
 	it("tells the calling model, in each approval tool, that a person approves and no tool does", () => {
-		for (const name of ["request_apply", "request_destroy", "request_release"] as const) {
+		for (const name of ["request_apply", "request_destroy", "request_release", "request_project_delete"] as const) {
 			const { description } = EXTERNAL_TOOLS[name];
 			expect(description).toContain("No tool approves");
 			expect(description).toContain("wait_for_job");
@@ -629,8 +632,8 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 25 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(25);
+	it("lists all 26 core tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(26);
 	});
 
 	it("lists 14 core tools under readonly, none of them a write", () => {
@@ -658,6 +661,7 @@ describe("external tool contract — URL scoping", () => {
 		expect(planOnly).not.toContain("request_apply");
 		expect(planOnly).not.toContain("request_destroy");
 		expect(planOnly).not.toContain("request_release");
+		expect(planOnly).not.toContain("request_project_delete");
 		expect(planOnly).not.toContain("create_project");
 
 		const noScopes = names(selectExternalTools({ query: UNSCOPED, scopes: [] }));

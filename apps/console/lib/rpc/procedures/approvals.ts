@@ -15,6 +15,7 @@ import "server-only";
 import { z } from "zod";
 import { accessChangesRouter } from "@/lib/approvals/access-change/rpc";
 import { readApproveBlock, type ApproveBlock } from "@/lib/approvals/decidable";
+import { approvalVerb } from "@/lib/approvals/policy";
 import { getPdp } from "@/lib/authz";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
@@ -58,9 +59,8 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 	const projectIds = await viewableProjectIds(actor);
 	const approval = await withActorScope(actor, (tx) => readApprovalDetail(tx, actor.orgId, projectIds, id));
 	if (!approval) return null;
-	// The operation IS the verb a decider needs: deploy, destroy, or release (#6927).
-	const verb = approval.operation;
-	const allowed = await getPdp().can(actor, verb, { type: "project", id: approval.project_id });
+	// The verb a decider needs: the operation itself, or `destroy` for a project delete (#8877).
+	const allowed = await getPdp().can(actor, approvalVerb(approval.operation), { type: "project", id: approval.project_id });
 	const canDecide = allowed.allowed && actor.credential === "session" && !actor.ceiling;
 	const approveBlock =
 		approval.status === "pending"
@@ -71,6 +71,7 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 							org_id: actor.orgId,
 							project_id: approval.project_id,
 							environment_id: approval.environment_id,
+							plan_job_id: approval.plan_job_id,
 							operation: approval.operation,
 							requester_credential: approval.requester_credential,
 							requester_credential_ref: approval.requester_credential_ref,
