@@ -98,6 +98,7 @@ describe("get_sso_policy", () => {
 			ownerEmailCodeBypass: true,
 			verifiedProviders: 1,
 			verifiedDomains: ["acme.test"],
+			wouldLockOut: null,
 		});
 		const handlers = createSsoPolicyHandlers(recordingDeps().deps);
 		await expect(handlers.get_sso_policy.call({}, CTX)).resolves.toEqual({
@@ -108,8 +109,40 @@ describe("get_sso_policy", () => {
 			owner_email_code_bypass: true,
 			verified_providers: 1,
 			verified_domains: ["acme.test"],
+			would_lock_out: null,
 		});
 		expect(h.injected).toEqual([ACTOR]);
+	});
+
+	it("counts and names who it would lock out, without their emails or ids (#8835)", async () => {
+		h.readSsoEnforcement.mockResolvedValue({
+			entitled: true,
+			enforced: false,
+			readOnly: false,
+			canManage: true,
+			ownerEmailCodeBypass: true,
+			verifiedProviders: 1,
+			verifiedDomains: ["acme.test"],
+			wouldLockOut: {
+				count: 51,
+				members: [
+					{ userId: "u-1", name: "Ana", email: "ana@gmail.test", reason: "outside_verified_domains" },
+					{ userId: "u-2", name: null, email: "bo@acme.test", reason: "no_sso_identity" },
+				],
+			},
+		});
+		const handlers = createSsoPolicyHandlers(recordingDeps().deps);
+		const answer = await handlers.get_sso_policy.call({}, CTX);
+		expect(answer).toMatchObject({
+			would_lock_out: {
+				count: 51,
+				members: [
+					{ name: "Ana", reason: "outside_verified_domains" },
+					{ name: null, reason: "no_sso_identity" },
+				],
+			},
+		});
+		expect(JSON.stringify(answer)).not.toMatch(/gmail\.test|bo@acme|u-1|u-2/);
 	});
 
 	it("passes the read's own refusal through", async () => {
