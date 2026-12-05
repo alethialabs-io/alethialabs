@@ -81,6 +81,7 @@ function deps(over: Partial<HandlerDeps> = {}): HandlerDeps {
 		jobLogPage: unexpected("jobLogPage"),
 		cancelJob: unexpected("cancelJob"),
 		queueScan: unexpected("queueScan"),
+		requestRelease: unexpected("requestRelease"),
 		sendFeedback: unexpected("sendFeedback"),
 		sleep: vi.fn(async () => {}),
 		now: () => 0,
@@ -476,5 +477,76 @@ describe("send_feedback", () => {
 			received: false,
 		});
 		expect(sendFeedback).toHaveBeenCalledWith(ACTOR, { text: "hello", missingCapability: null });
+	});
+});
+
+describe("request_release (#6927)", () => {
+	const INPUT = { project_id: "proj-1", environment_id: "env-1", confirm: "shop/prod", reason: "moving to our own pipeline" };
+	const DIGEST = "9f3c1a7e".padEnd(64, "0");
+
+	it("asks the shared release path with the caller and NO bundle digest, and answers the pending approval", async () => {
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>(async () => ({
+			status: "approval_required" as const,
+			approval: approval("pending", { operation: "release" }),
+			bundleSha256: DIGEST,
+		}));
+		const result = await createHandlers(deps({ requestRelease })).request_release.call(INPUT, CTX);
+
+		expect(requestRelease).toHaveBeenCalledWith(ACTOR, {
+			projectId: "proj-1",
+			environmentId: "env-1",
+			confirmRef: "shop/prod",
+			reason: "moving to our own pipeline",
+			bundleSha256: null,
+		});
+		expect(result).toEqual({
+			approval_id: "apr-1",
+			status: "pending",
+			approve_url: "https://console.example/acme/~/approvals?selected=apr-1",
+			digest_prefix: "9f3c1a7e",
+			expires_at: "2026-11-24T12:00:00.000Z",
+			released: false,
+			resources: null,
+		});
+	});
+
+	it("reports the release once the approved request was consumed", async () => {
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>(async () => ({
+			status: "released" as const,
+			resources: 14,
+			bundleSha256: DIGEST,
+			approvalId: "apr-1",
+		}));
+		const result = await createHandlers(deps({ requestRelease })).request_release.call(INPUT, CTX);
+
+		expect(result).toMatchObject({ approval_id: "apr-1", status: "consumed", released: true, resources: 14, digest_prefix: "9f3c1a7e" });
+	});
+
+	it("answers a caller without project:release with a forbidden refusal, not a release", async () => {
+		const { ForbiddenError } = await import("@/lib/authz/types");
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>(async () => {
+			throw new ForbiddenError("release", { type: "project", id: "proj-1" }, "project:release");
+		});
+		await expect(createHandlers(deps({ requestRelease })).request_release.call(INPUT, CTX)).rejects.toMatchObject({
+			name: "McpToolRefusal",
+			code: "forbidden",
+		});
+	});
+
+	it("passes any other refusal through as it is", async () => {
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>(async () => {
+			throw new ApprovalError("plan_not_approvable", "never deployed");
+		});
+		await expect(createHandlers(deps({ requestRelease })).request_release.call(INPUT, CTX)).rejects.toMatchObject({
+			code: "plan_not_approvable",
+		});
+	});
+
+	it("refuses input with no reason or no typed reference before asking anything", async () => {
+		const requestRelease = vi.fn<HandlerDeps["requestRelease"]>();
+		const tool = createHandlers(deps({ requestRelease })).request_release;
+		await expect(tool.call({ ...INPUT, reason: "" }, CTX)).rejects.toThrow();
+		await expect(tool.call({ ...INPUT, confirm: "" }, CTX)).rejects.toThrow();
+		expect(requestRelease).not.toHaveBeenCalled();
 	});
 });

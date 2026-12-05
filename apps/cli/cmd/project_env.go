@@ -18,9 +18,10 @@ import (
 
 var projectEnvCmd = &cobra.Command{
 	Use:   "env",
-	Short: "List and add a project's environments",
+	Short: "List, add and release a project's environments",
 	Long: `A project owns any number of environments (development, staging, production, …), each
-deployed and destroyed on its own. Use this group to list a project's environments or add one.
+deployed and destroyed on its own. Use this group to list a project's environments, add one, or
+release one (Alethia stops managing it and destroys nothing).
 The project is named with --project (its name or id); omit it on a terminal and you are asked.`,
 }
 

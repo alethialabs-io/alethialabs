@@ -142,6 +142,30 @@ func TestContract_DestroyTree(t *testing.T) {
 	}
 }
 
+// TestContract_Release decodes both answers of POST /api/cli/projects/:id/release (#6927): the
+// generated fixture is the approval_required variant, and the released variant is written here
+// because one contract key carries one fixture.
+func TestContract_Release(t *testing.T) {
+	var pending ReleaseResponse
+	strictDecode(t, "release.json", &pending)
+	assertNoExtraStructKeys(t, "release.json", pending)
+	if pending.Status != ReleaseStatusApprovalRequired || pending.Approval == nil ||
+		pending.Approval.Operation != ApprovalOperationRelease || pending.ApprovePath == "" {
+		t.Fatalf("unexpected approval_required answer: %+v", pending)
+	}
+
+	released := []byte(`{"status":"released","resources":47,"bundle_sha256":"` + strings.Repeat("a", 64) + `","approval_id":null}`)
+	dec := json.NewDecoder(bytes.NewReader(released))
+	dec.DisallowUnknownFields()
+	var done ReleaseResponse
+	if err := dec.Decode(&done); err != nil {
+		t.Fatalf("the released answer does not decode: %v", err)
+	}
+	if done.Status != ReleaseStatusReleased || done.Resources == nil || *done.Resources != 47 || done.ApprovalID != nil {
+		t.Fatalf("unexpected released answer: %+v", done)
+	}
+}
+
 func TestContract_InitIdentity(t *testing.T) {
 	var resp InitIdentityResponse
 	strictDecode(t, "init_identity.json", &resp)

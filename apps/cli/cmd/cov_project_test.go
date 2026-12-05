@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -453,6 +455,17 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			_ = enc.Encode(map[string]any{"components": comps})
 		}
+	case strings.HasSuffix(p, "/release") && r.Method == http.MethodGet:
+		// The handover bundle (#6927): bytes, with the digest the client checks them against.
+		sum := sha256.Sum256([]byte("bundle"))
+		w.Header().Set("X-Alethia-Bundle-Sha256", hex.EncodeToString(sum[:]))
+		w.Header().Set("X-Alethia-Bundle-Resources", "3")
+		w.Header().Set("X-Alethia-Release-Ref", "web/staging")
+		w.Header().Set("Content-Disposition", `attachment; filename="web-staging-handover.tar.gz"`)
+		_, _ = w.Write([]byte("bundle"))
+	case strings.HasSuffix(p, "/release") && r.Method == http.MethodPost:
+		_ = enc.Encode(map[string]any{"status": "released", "resources": 3,
+			"bundle_sha256": strings.Repeat("a", 64), "approval_id": nil})
 	case strings.HasSuffix(p, "/destroy-tree"):
 		s.mu.Lock()
 		tree := s.destroyTree
@@ -572,6 +585,8 @@ func projResetFlags() {
 	projectDestroyCascade = false
 	projectDestroyPlanJobID, projectDestroyLatestPlan, projectDestroyNoWait = "", false, false
 	projectPlanDestroy = false
+	envReleaseReason, envReleaseOut, envReleaseDownloadOnly = "", "", false
+	envReleaseYes, envReleaseNoWait, envReleaseTimeout = false, false, 0
 	channelType, channelURL, channelSigningSecret, channelRoutingKey = "", "", "", ""
 	channelRecipients = nil
 	_ = projectComponentCmd.PersistentFlags().Set("project", "")
@@ -2470,6 +2485,12 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 			"--region", "eu-west-1", "--fabric", "shared", "--lifecycle", "persistent"},
 		asks: true,
 	}},
+	"alethia project env release": {{
+		interactive: []string{"project", "env", "release", "staging", "--project", "web", "--out", projBundleOutSentinel},
+		scripted: []string{"project", "env", "release", "staging", "--project", "web",
+			"--reason", "moving-to-our-own-pipeline", "--yes", "--out", projBundleOutSentinel},
+		asks: true,
+	}},
 	"alethia project component kinds": {{
 		scripted: []string{"project", "component", "kinds"},
 		why:      "renders the cached kind registry; it takes no input at all",
@@ -2503,11 +2524,19 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 // t.TempDir() path baked into it would make it unreadable.
 const projDesignDocSentinel = "@design-document"
 
+// projBundleOutSentinel stands for a fresh path in the test's temp dir, where `project env release`
+// writes its handover bundle — never the package directory the test runs in.
+const projBundleOutSentinel = "@bundle-out"
+
 // projRunArgs materialises the sentinel into a temp file holding an empty design document.
 func projRunArgs(t *testing.T, args []string) []string {
 	t.Helper()
 	out := append([]string{}, args...)
 	for i, a := range out {
+		if a == projBundleOutSentinel {
+			out[i] = filepath.Join(t.TempDir(), "bundle.tar.gz")
+			continue
+		}
 		if a != projDesignDocSentinel {
 			continue
 		}
