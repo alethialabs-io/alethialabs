@@ -18,11 +18,13 @@
 
 import "server-only";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
 import { DEFAULT_REGION } from "@/lib/cloud-providers";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
+import { assertDesignIdentitiesUsable, CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { type Tx, withActorScope } from "@/lib/db";
 import type { DesignProposal } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -82,6 +84,7 @@ import {
 	type StagedProposalDecision,
 	stagedComponentOf,
 	stagedDecisions,
+	stagedDesignOf,
 	stagingPlan,
 } from "./stage";
 
@@ -617,6 +620,19 @@ async function decideOnRow(raw: DecideProposalChangesInput, stage: StageRequest 
 			if (plan.put.length > 0 && loaded.changeset.placement === null) return { ok: false, reason: "not_placed" };
 			const environmentId = await stagingEnvironment(tx, projectId, stage.environmentId);
 			if (environmentId === null) return { ok: false, reason: "unknown_environment" };
+			// The board's own staging check (`stageChanges`, #8827): a staged change may name only a cloud
+			// account the decider may use here, or one the project already stores. The same function, so
+			// the CLI, an agent and the board refuse the same accounts at the same point.
+			try {
+				await assertDesignIdentitiesUsable(tx, stagedDesignOf(plan.put), {
+					orgId: actor.orgId,
+					personalAuthorId: personalIdentityAuthor(actor),
+					existing: { projectId, environmentId },
+				});
+			} catch (e) {
+				if (e instanceof CloudIdentityRefusedError) return { ok: false, reason: "unusable_identity" };
+				throw e;
+			}
 			for (const change of plan.put) {
 				await stageProposedChange(tx, {
 					projectId,
