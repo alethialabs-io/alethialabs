@@ -102,8 +102,13 @@ returns only that organization's rows. Role and permission decisions are made ab
 ### Git tokens
 
 OAuth tokens for GitHub, GitLab and Bitbucket are kept on your sign-in account. Alethia checks a
-token's expiry before use and refreshes it through the provider. A job gets the token when it needs
+token's expiry before use and refreshes it through the provider. A job gets a token when it needs
 it, never in its snapshot.
+
+A GitHub token is never used to read a repository. A job that reads a GitHub repository gets a
+short-lived token from the [GitHub app](/guides/git/install-the-github-app), for that one
+repository, read access only. A repository the app cannot see gets no token. A job that reads a
+GitLab or Bitbucket repository gets your OAuth token for that provider.
 
 ## What it does not do
 
