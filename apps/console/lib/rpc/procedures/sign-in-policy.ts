@@ -22,18 +22,30 @@ import "server-only";
 // no input names an organization, and its answer names the organization it is for
 // (tests/integration/rpc-tenancy.shared.ts holds it to that). `readSecondFactorStatus` is the
 // signed-in person's own and belongs to no organization.
+//
+// WHO A SECOND-FACTOR REQUIREMENT WOULD STEP UP (EDN-E9b, #8848) is answered only to a caller the PDP
+// allows `member:manage_members` — the people who see the members page with its emails. Anyone else
+// reads `wouldStepUp: null`: not an empty list, which would claim nobody is affected. It is computed
+// against the CURRENT policy as if a second factor were required (whether or not it is yet), so the
+// same list answers "who is stepped up now" and "who would requiring it step up". It reads factor
+// ROWS only — whether a confirmed `user_second_factor` and any `passkey` exist for a member — never a
+// secret, a recovery code hash or a credential id. Active members only (a suspended member has no
+// session to step up), and owners INCLUDED: an owner without a factor is why requiring one is refused
+// (`OWNER_NEEDS_SECOND_FACTOR`).
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { ActionRefusal } from "@/lib/actions/result";
 import { auth } from "@/lib/auth";
 import { UnauthorizedError } from "@/lib/auth/errors";
+import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
-import { member, orgSignInPolicy } from "@/lib/db/schema";
+import { member, orgSignInPolicy, passkey, user, userSecondFactor } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
+import { SIGN_IN_STEP_UP_LIST_CAP, type SignInStepUpReason } from "@/lib/validations/sign-in-policy";
 
 // ── The transport ─────────────────────────────────────────────────────────────────────────────
 
@@ -124,6 +136,36 @@ export interface SignInPolicyBootstrap {
 	entitlements: { requireSecondFactor: boolean; sessionPolicy: boolean };
 	/** Only an active owner of a real organization changes the policy. */
 	canEdit: boolean;
+	/** Who requiring a second factor would step up; null unless the caller may manage members. */
+	wouldStepUp: SignInStepUp | null;
+}
+
+/** One member a second-factor requirement would step up. */
+export interface SignInStepUpMember {
+	userId: string;
+	/** The member's display name; null when they never set one. */
+	name: string | null;
+	email: string;
+	reason: SignInStepUpReason;
+}
+
+/** The members a second-factor requirement would step up: all of them counted, the first few named. */
+export interface SignInStepUp {
+	/** How many active members (owners included) would be stepped up. */
+	count: number;
+	/** The first {@link SIGN_IN_STEP_UP_LIST_CAP} of them, ordered by name then email then id. */
+	members: SignInStepUpMember[];
+}
+
+/** An active member as the step-up read sees one: who they are, and which factors they hold. */
+export interface StepUpCandidate {
+	userId: string;
+	name: string | null;
+	email: string;
+	/** A confirmed authenticator app. */
+	totp: boolean;
+	/** At least one passkey or security key. */
+	passkey: boolean;
 }
 
 /** The policy of an organization with no row: every column's default. */
@@ -135,14 +177,75 @@ const DEFAULT_POLICY: SignInPolicyView = {
 	sessionIdleMinutes: null,
 };
 
+/** Orders members by display name, then email, then id, so a capped list is stable. */
+function byNameThenEmail(a: SignInStepUpMember, b: SignInStepUpMember): number {
+	const fold = (v: string | null) => (v ?? "").toLowerCase();
+	return (
+		fold(a.name).localeCompare(fold(b.name), "en") ||
+		fold(a.email).localeCompare(fold(b.email), "en") ||
+		a.userId.localeCompare(b.userId, "en")
+	);
+}
+
+/**
+ * Who requiring a second factor would step up, from the active members and the factors each holds.
+ * A member with neither factor is `no_second_factor`; under `phishingResistantOnly`, one with an
+ * authenticator app and no passkey is `not_phishing_resistant`. A member with a passkey is never
+ * listed. Owners are listed like anyone else. Every one is counted; at most `cap` are named.
+ */
+export function stepUpOf(
+	members: readonly StepUpCandidate[],
+	phishingResistantOnly: boolean,
+	cap: number = SIGN_IN_STEP_UP_LIST_CAP,
+): SignInStepUp {
+	const out: SignInStepUpMember[] = [];
+	for (const m of members) {
+		const { userId, name, email } = m;
+		if (!m.totp && !m.passkey) out.push({ userId, name, email, reason: "no_second_factor" });
+		else if (phishingResistantOnly && !m.passkey) out.push({ userId, name, email, reason: "not_phishing_resistant" });
+	}
+	out.sort(byNameThenEmail);
+	return { count: out.length, members: out.slice(0, cap) };
+}
+
+/**
+ * Organization `orgId`'s ACTIVE members with the factors each holds: whether a confirmed
+ * authenticator app row and any passkey row exist. Reads the user ids of those rows and nothing else.
+ */
+async function stepUpCandidates(orgId: string): Promise<StepUpCandidate[]> {
+	const db = getServiceDb();
+	const active = and(eq(member.organizationId, orgId), eq(member.status, "active"));
+	const [members, totpRows, passkeyRows] = await Promise.all([
+		db
+			.select({ userId: member.userId, name: user.name, email: user.email })
+			.from(member)
+			.innerJoin(user, eq(user.id, member.userId))
+			.where(active),
+		db
+			.select({ userId: userSecondFactor.user_id })
+			.from(userSecondFactor)
+			.innerJoin(member, eq(member.userId, userSecondFactor.user_id))
+			.where(and(active, isNotNull(userSecondFactor.verified_at))),
+		db
+			.select({ userId: passkey.userId })
+			.from(passkey)
+			.innerJoin(member, eq(member.userId, passkey.userId))
+			.where(active),
+	]);
+	const totp = new Set(totpRows.map((r) => r.userId));
+	const keys = new Set(passkeyRows.map((r) => r.userId));
+	return members.map((m) => ({ ...m, totp: totp.has(m.userId), passkey: keys.has(m.userId) }));
+}
+
 /**
  * The addressed organization's policy, its plan switches and whether the viewer is an owner who may
- * change it. `member:view`. Read whatever the plan, because a lapsed plan keeps its policy enforced.
+ * change it. `member:view`; who requiring a second factor would step up only with
+ * `member:manage_members`. Read whatever the plan, because a lapsed plan keeps its policy enforced.
  */
 export async function readSignInPolicy(): Promise<SignInPolicyBootstrap> {
 	const actor = await authorizeQuiet("view", { type: "member" });
 	const db = getServiceDb();
-	const [[row], [owner]] = await Promise.all([
+	const [[row], [owner], manages] = await Promise.all([
 		db
 			.select({
 				requireSecondFactor: orgSignInPolicy.require_second_factor,
@@ -165,13 +268,20 @@ export async function readSignInPolicy(): Promise<SignInPolicyBootstrap> {
 				),
 			)
 			.limit(1),
+		getPdp()
+			.can(actor, "manage_members", { type: "member" })
+			.then((d) => d.allowed),
 	]);
 	const entitlements = getEntitlements(actor);
+	const policy = row ?? DEFAULT_POLICY;
 	return {
 		organizationId: actor.orgId,
-		policy: row ?? DEFAULT_POLICY,
+		policy,
 		entitlements: { requireSecondFactor: entitlements.requireSecondFactor, sessionPolicy: entitlements.sessionPolicy },
 		canEdit: actor.orgId !== actor.userId && (owner?.role.split(",").includes("owner") ?? false),
+		wouldStepUp: manages
+			? stepUpOf(await stepUpCandidates(actor.orgId), policy.secondFactorPhishingResistantOnly)
+			: null,
 	};
 }
 

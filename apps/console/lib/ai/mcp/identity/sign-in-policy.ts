@@ -23,14 +23,24 @@
 //   - no field of either is named for a secret, and every output names its fields.
 //
 // The read's output is the CLI's wire shape (lib/validations/cli-sign-in-policy.ts), so an agent and
-// the CLI read the same thing. Import nothing from surface.ts except types: it imports this module.
+// the CLI read the same thing — with one narrowing. `would_step_up` (#8848) carries the count and each
+// member's display name and reason, but NOT their email or user id: no MCP tool hands an agent a
+// member's email address, and the count plus names is enough for it to warn its person before it asks
+// for the change (#8835 made the same choice for `get_sso_policy`). The person sees the emails in the
+// console or the CLI. Import nothing from surface.ts except types: it imports this module.
 
 import { z } from "zod";
 import type { ExternalToolContract } from "@/lib/ai/mcp/surface";
 import { type HandledTool, served } from "@/lib/ai/mcp/served";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { signInPolicyUpdateOf, signInPolicyWire, signInPolicyWireOf } from "@/lib/validations/cli-sign-in-policy";
-import { SESSION_IDLE_MINUTES, SESSION_MAX_AGE_MINUTES, type SignInPolicyUpdate, signInPolicyUpdateSchema } from "@/lib/validations/sign-in-policy";
+import {
+	SESSION_IDLE_MINUTES,
+	SESSION_MAX_AGE_MINUTES,
+	type SignInPolicyUpdate,
+	signInPolicyUpdateSchema,
+	signInStepUpReason,
+} from "@/lib/validations/sign-in-policy";
 import {
 	ACCESS_CHANGE_REQUEST,
 	ACCESS_CHANGE_SCOPE,
@@ -74,24 +84,47 @@ const signInPolicyChangeInput = z
 	})
 	.describe("The settings to change. Only the settings named change; name at least one.");
 
+/** Who requiring a second factor would step up, as an agent reads it: names and reasons, no emails. */
+const mcpStepUp = z
+	.object({
+		count: z.number().int().nonnegative(),
+		members: z.array(z.object({ name: z.string().nullable(), reason: signInStepUpReason })),
+	})
+	.nullable();
+
+/** `get_sign_in_policy`'s output: the CLI's wire shape, with the step-up list's emails and ids left out. */
+const signInPolicyMcpOutput = signInPolicyWire.extend({ would_step_up: mcpStepUp });
+
+/** The console's read as `get_sign_in_policy` answers it. */
+function signInPolicyMcpOf(b: Parameters<typeof signInPolicyWireOf>[0]): z.input<typeof signInPolicyMcpOutput> {
+	const wire = signInPolicyWireOf(b);
+	const stepUp = wire.would_step_up;
+	return {
+		...wire,
+		would_step_up: stepUp
+			? { count: stepUp.count, members: stepUp.members.map((m) => ({ name: m.name, reason: m.reason })) }
+			: null,
+	};
+}
+
 /** The declared tools of this feature, in listing order. */
 export const SIGN_IN_POLICY_TOOLS = {
 	get_sign_in_policy: {
 		title: "Get the sign-in policy",
 		description:
-			"Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner).",
+			"Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner). To a caller who may manage members, would_step_up counts the active members (owners included) that requiring a second factor under the current policy would step up — no second factor at all, or only an authenticator app when only passkeys count — and names the first 50 with that reason; it is null for anyone else.",
 		kind: "read",
 		scope: ACCESS_READ_SCOPE,
 		group: ACCESS_GROUP,
 		annotations: ACCESS_READ,
 		inputSchema: z.object({}),
-		outputSchema: signInPolicyWire,
+		outputSchema: signInPolicyMcpOutput,
 		replaces: [],
 	},
 	request_sign_in_policy_change: {
 		title: "Request a sign-in policy change",
 		description:
-			"Ask a person to approve a change to the sign-in policy: the second-factor requirement, phishing-resistant factors only, identity-provider MFA, or the session lifetimes. Nothing changes until an owner approves it in the console; give them approve_url. Tightening the policy steps up every member whose session does not comply at their next request, and an owner can only require a factor they hold themselves. A person's own second factor cannot be set up here: that is done in the console.",
+			"Ask a person to approve a change to the sign-in policy: the second-factor requirement, phishing-resistant factors only, identity-provider MFA, or the session lifetimes. Nothing changes until an owner approves it in the console; give them approve_url. Tightening the policy steps up every member whose session does not comply at their next request (get_sign_in_policy's would_step_up names who lacks a compliant factor), and an owner can only require a factor they hold themselves. A person's own second factor cannot be set up here: that is done in the console.",
 		kind: "write",
 		scope: ACCESS_CHANGE_SCOPE,
 		group: ACCESS_GROUP,
@@ -174,7 +207,7 @@ export function createSignInPolicyHandlers(deps: AccessHandlerDeps): Record<Sign
 	const tools = SIGN_IN_POLICY_TOOLS;
 	return {
 		get_sign_in_policy: served(tools.get_sign_in_policy, async (_input, ctx) =>
-			signInPolicyWireOf(await runWithActor(ctx.actor, async () => (await reads()).readSignInPolicy())),
+			signInPolicyMcpOf(await runWithActor(ctx.actor, async () => (await reads()).readSignInPolicy())),
 		),
 		request_sign_in_policy_change: servedAccessChange(
 			"sign_in_policy",

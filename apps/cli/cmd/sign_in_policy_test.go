@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -268,6 +269,22 @@ func TestSignInPolicySet(t *testing.T) {
 			t.Errorf("result = %+v", r)
 		}
 	})
+	t.Run("the warning names who it would step up before it asks (#8848)", func(t *testing.T) {
+		asked := sipConfirm(t, false)
+		c := sipClient(api.SignInPolicy{})
+		c.sipPolicy.WouldStepUp = &api.SignInStepUp{Count: 2, Members: []api.SignInStepUpMember{
+			{UserID: "u1", Name: "Ana", Email: "ana@acme.test", Reason: "no_second_factor"},
+			{UserID: "u2", Email: "bo@acme.test", Reason: "no_second_factor"},
+		}}
+		p, _, errOut := newTestPrinter("json", Mode{})
+		if err := runSignInPolicySet(c, p, sipInput{SecondFactor: "on"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		want := "2 members would be stepped up: Ana <ana@acme.test> (no second factor), bo@acme.test (no second factor)."
+		if *asked != 1 || !strings.Contains(errOut.String(), want) {
+			t.Errorf("asked %d, warning = %q", *asked, errOut.String())
+		}
+	})
 	t.Run("a no sends nothing", func(t *testing.T) {
 		sipConfirm(t, false)
 		c := sipClient(api.SignInPolicy{})
@@ -432,4 +449,74 @@ type sipNilUpdateClient struct{ *fakeClient }
 
 func (n *sipNilUpdateClient) UpdateSignInPolicy(api.SignInPolicyChange) (*api.SignInPolicyUpdated, error) {
 	return nil, nil
+}
+
+func TestSignInPolicyStepUpList(t *testing.T) {
+	member := func(i int, reason string) api.SignInStepUpMember {
+		return api.SignInStepUpMember{UserID: fmt.Sprint(i), Email: fmt.Sprintf("m%d@acme.test", i), Reason: reason}
+	}
+	on := api.SignInPolicyChange{RequireSecondFactor: sipBool(true)}
+	list := func(count int, ms ...api.SignInStepUpMember) *api.SignInPolicy {
+		return &api.SignInPolicy{WouldStepUp: &api.SignInStepUp{Count: count, Members: ms}}
+	}
+	t.Run("no list for a caller who may not manage members", func(t *testing.T) {
+		if got := signInPolicyStepUpList(on, &api.SignInPolicy{}); got != "" {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("nobody named when the change requires no factor", func(t *testing.T) {
+		lifetime := api.SignInPolicyChange{SessionIdle: &api.Lifetime{Minutes: 30}}
+		if got := signInPolicyStepUpList(lifetime, list(1, member(1, "no_second_factor"))); got != "" {
+			t.Errorf("list = %q", got)
+		}
+		required := list(1, member(1, "no_second_factor"))
+		required.RequireSecondFactor = true
+		if got := signInPolicyStepUpList(lifetime, required); got != "" {
+			t.Errorf("an unchanged requirement named %q", got)
+		}
+		passkeysOnly := api.SignInPolicyChange{PhishingResistantOnly: sipBool(true)}
+		if got := signInPolicyStepUpList(passkeysOnly, list(1, member(1, "no_second_factor"))); got != "" {
+			t.Errorf("passkeys-only without the requirement named %q", got)
+		}
+	})
+	t.Run("nobody stepped up says so", func(t *testing.T) {
+		if got := signInPolicyStepUpList(on, list(0)); got != " No current member lacks a compliant second factor." {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("one member is singular", func(t *testing.T) {
+		got := signInPolicyStepUpList(on, list(1, member(1, "no_second_factor")))
+		if got != " 1 member would be stepped up: m1@acme.test (no second factor)." {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("names ten and counts the rest, past what the read named", func(t *testing.T) {
+		current := list(73)
+		for i := 0; i < 50; i++ {
+			current.WouldStepUp.Members = append(current.WouldStepUp.Members, member(i, "no_second_factor"))
+		}
+		got := signInPolicyStepUpList(on, current)
+		if !strings.HasPrefix(got, " 73 members would be stepped up: m0@acme.test") ||
+			!strings.Contains(got, "m9@acme.test") || strings.Contains(got, "m10@acme.test") ||
+			!strings.HasSuffix(got, ", and 63 more.") {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("passkeys-only on a required policy names who holds only an authenticator app", func(t *testing.T) {
+		current := list(1, api.SignInStepUpMember{UserID: "u", Name: "Ana", Email: "a@acme.test", Reason: "not_phishing_resistant"})
+		current.RequireSecondFactor = true
+		got := signInPolicyStepUpList(api.SignInPolicyChange{PhishingResistantOnly: sipBool(true)}, current)
+		if !strings.HasPrefix(got, " 1 member would be stepped up: Ana <a@acme.test> (only an authenticator app, no passkey).") ||
+			!strings.Contains(got, "Counted against the current policy, which also accepts an authenticator app") {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("turning passkeys-only off says the list was the current policy's", func(t *testing.T) {
+		current := list(1, member(1, "not_phishing_resistant"))
+		current.PhishingResistantOnly = true
+		got := signInPolicyStepUpList(api.SignInPolicyChange{RequireSecondFactor: sipBool(true), PhishingResistantOnly: sipBool(false)}, current)
+		if !strings.Contains(got, "which counts only a passkey or security key") {
+			t.Errorf("list = %q", got)
+		}
+	})
 }
