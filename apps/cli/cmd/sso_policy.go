@@ -142,7 +142,8 @@ verified identity providers.
 
 This can lock members out. From their next request, members who did not sign in through the
 identity provider are stepped up to it, and their CLI logins are refused until they sign in through
-it and run alethia login again. Owners keep their email-code entry.
+it and run alethia login again. Owners keep their email-code entry. If you can manage members, the
+warning counts the members it would lock out and names up to 10 of them.
 
 You confirm first; with nobody to ask, pass --yes. --dry-run says what would change and sends
 nothing. Turning it on needs a provider with a verified domain.`,
@@ -181,7 +182,12 @@ type ssoPolicyChange struct {
 	OwnerEmailCodeBypass bool `json:"owner_email_code_bypass"`
 }
 
-// ssoPolicyLockoutWarning is what turning enforcement on does to members, said before it is done.
+// spLockoutNamed is how many of the members it would lock out the `on` warning names; the rest are
+// counted.
+const spLockoutNamed = 10
+
+// ssoPolicyLockoutWarning is what turning enforcement on does to members, said before it is done:
+// and, when the caller may manage members, who it would lock out.
 func ssoPolicyLockoutWarning(current *api.SsoPolicy) string {
 	where := "the organization's identity provider"
 	if len(current.VerifiedDomains) > 0 {
@@ -189,7 +195,47 @@ func ssoPolicyLockoutWarning(current *api.SsoPolicy) string {
 	}
 	return "Enforcing single sign-on can lock members out. Every member must sign in through " + where +
 		". A member who has not is stepped up at their next request, and their CLI logins are refused " +
-		"until they sign in through it and run `alethia login` again. Owners keep their email-code entry."
+		"until they sign in through it and run `alethia login` again. Owners keep their email-code entry." +
+		ssoPolicyLockoutList(current.WouldLockOut)
+}
+
+// ssoPolicyLockoutList names who enforcing would lock out: the count, and the first spLockoutNamed of
+// them. Empty when the read carried no list (the caller may not manage members).
+func ssoPolicyLockoutList(l *api.SsoLockout) string {
+	if l == nil {
+		return ""
+	}
+	if l.Count == 0 {
+		return " No current member would be locked out."
+	}
+	parts := make([]string, 0, spLockoutNamed+1)
+	for _, m := range l.Members {
+		if len(parts) == spLockoutNamed {
+			break
+		}
+		parts = append(parts, ssoPolicyLockoutName(m))
+	}
+	if more := l.Count - len(parts); more > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more", more))
+	}
+	noun := "members"
+	if l.Count == 1 {
+		noun = "member"
+	}
+	return fmt.Sprintf(" %d %s would be locked out: %s.", l.Count, noun, strings.Join(parts, ", "))
+}
+
+// ssoPolicyLockoutName is one member the switch would lock out, with why.
+func ssoPolicyLockoutName(m api.SsoLockoutMember) string {
+	who := m.Email
+	if m.Name != "" {
+		who = m.Name + " <" + m.Email + ">"
+	}
+	why := "never signed in through the identity provider"
+	if m.Reason == "outside_verified_domains" {
+		why = "email outside the verified domains"
+	}
+	return who + " (" + why + ")"
 }
 
 // runSsoPolicySwitch turns enforcement on or off (or reports that it would). Turning it on reads the

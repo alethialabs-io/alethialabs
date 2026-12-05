@@ -32,7 +32,7 @@ export const SSO_POLICY_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Get the enforced SSO policy",
 		description:
-			"Whether members must sign in through one of the organization's verified identity providers, whether its plan includes enforced single sign-on (`read_only` without it), whether the caller may change it (an owner, on an entitled organization), and the verified providers and domains. Owners always keep their email-code entry.",
+			"Whether members must sign in through one of the organization's verified identity providers, whether its plan includes enforced single sign-on (`read_only` without it), whether the caller may change it (an owner, on an entitled organization), and the verified providers and domains. Owners always keep their email-code entry. To a caller who may manage members (`member:manage_members`), `would_lock_out` counts the active members who are not owners and whom switching it on would lock out — outside the verified domains, or never signed in through a verified provider — and names the first 50; for anyone else it is `null`.",
 		permission: { action: "view", resource: "member" },
 		responses: [ok(cliSsoPolicyResponse, "The policy."), forbidden, serverError],
 	},
