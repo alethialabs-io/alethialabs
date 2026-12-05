@@ -21,6 +21,8 @@ import {
 	proposalNodeId,
 	proposedCards,
 	reasonCount,
+	stagedCards,
+	stagedDecisionSentence,
 	undecidedMonthly,
 } from "@/components/design-project/canvas/proposal/proposal-model";
 import { proposalCardNodes } from "@/components/design-project/canvas/proposal/use-project-proposal";
@@ -131,6 +133,27 @@ describe("which changes are drawn", () => {
 	it("draws the undecided changes that have a card and that the draft does not hold", () => {
 		const accepted = { ...CACHE, decision: "accepted" as const };
 		expect(proposedCards(changeset([DB, accepted, REPO]), nodes()).map((c) => c.key)).toEqual(["database:orders"]);
+	});
+
+	it("draws a change the CLI or an agent accepted and staged as a decided card, until the draft holds it (#8826)", () => {
+		const accepted = { ...DB, decision: "accepted" as const };
+		const decision = { key: DB.key, environment_ids: ["env-a"], decider: { name: "Ana Ivanova", you: false, agent: false } };
+		// Decided elsewhere and staged: drawn, as decided. Decided on the board (not staged): not drawn.
+		expect(stagedCards(changeset([accepted, { ...CACHE, decision: "accepted" }]), [decision], nodes()).map((c) => c.change.key)).toEqual([
+			"database:orders",
+		]);
+		const cards = proposalCardNodes({ state: "ready", proposal_id: PROPOSAL, origin: "scan", changeset: changeset([accepted]) }, nodes(), [decision]);
+		expect(cards).toHaveLength(1);
+		expect(cards[0]?.data.kind === "proposal" && cards[0].data.config.staged).toEqual(decision);
+		board.document.getState().addNodeWithConfig("database", { name: "orders" }, null, undefined, null);
+		expect(stagedCards(changeset([accepted]), [decision], nodes())).toEqual([]);
+	});
+
+	it("says who decided a staged change, and through what", () => {
+		expect(stagedDecisionSentence("accepted", { name: "Ana Ivanova", you: false, agent: false })).toBe("Accepted by Ana Ivanova from the CLI");
+		expect(stagedDecisionSentence("edited", { name: null, you: true, agent: true })).toBe("Accepted with changes by you through an agent");
+		expect(stagedDecisionSentence("accepted", { name: null, you: false, agent: false })).toBe("Accepted by a teammate from the CLI");
+		expect(stagedDecisionSentence("accepted", null)).toBe("Accepted outside the board");
 	});
 
 	it("stops drawing a new component once the draft holds one of that kind and name", () => {

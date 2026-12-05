@@ -82,6 +82,88 @@ export function stagedComponentOf(change: Pick<ProposalChange, "key" | "componen
 	};
 }
 
+/** A staged row as the merge below reads it: its component type and the payload that names it. */
+export interface StagedRowShape {
+	component_type: string;
+	payload: Record<string, unknown> | null;
+}
+
+/** Whether a staged row is the one staged for `component`. */
+export function rowIsComponent(row: StagedRowShape, component: StagedComponent): boolean {
+	if (row.component_type !== component.componentType) return false;
+	return component.name === null || row.payload?.[component.nameField] === component.name;
+}
+
+/**
+ * THE BOARD'S STAGING MERGES; IT NEVER REPLACES A DECISION (#8826).
+ *
+ * The board's own writes — a git-managed board's Stage, a save, a deploy and Discard — used to delete
+ * every row staged in the environment and write the board's diff in their place. A change the CLI or
+ * an agent accepted while the board was open is staged on the server and is in nobody's draft, so it
+ * was deleted by the next save: the proposal still said "accepted", and nothing anywhere held it.
+ *
+ * So a board write clears only the rows that are not a proposal decision's. A staged row is KEPT when
+ * the open proposal holds an accepted or edited change for its component AND the board's own diff has
+ * no row for that component. When the board does have one — the person brought the change into the
+ * draft, or edited that component by hand — the board's row is the newer word on it, and the decided
+ * row is replaced by it, as the board replaces any row.
+ *
+ * Why merge rather than refuse a save over a newer staging revision: a refusal only defers the loss.
+ * The board's draft has no row for a change decided elsewhere, so after a reload the same save would
+ * delete it all the same. Merging keeps the decision staged until a decision takes it back (rejected,
+ * or back to pending, unstages it in the same call) or the board's draft takes it over.
+ *
+ * Returns the rows of `staged` a board write may delete; `boardRows` is the board's diff (empty for
+ * Discard, which writes none).
+ */
+export function boardClearableRows<T extends StagedRowShape>(
+	staged: readonly T[],
+	changes: readonly ProposalChange[],
+	boardRows: readonly StagedRowShape[],
+): T[] {
+	const kept = changes
+		.filter((c) => isStagedDecision(c.decision))
+		.map(stagedComponentOf)
+		.filter((component) => !boardRows.some((row) => rowIsComponent(row, component)));
+	return staged.filter((row) => !kept.some((component) => rowIsComponent(row, component)));
+}
+
+/**
+ * The accepted or edited changes of `changes` that a staged row in `staged` holds — the decisions
+ * waiting in the staged changes rather than in anyone's draft — each with the rows it was found in.
+ */
+export function stagedDecisions<T extends StagedRowShape>(
+	changes: readonly ProposalChange[],
+	staged: readonly T[],
+): { change: ProposalChange; rows: T[] }[] {
+	return changes.flatMap((change) => {
+		if (!isStagedDecision(change.decision)) return [];
+		const component = stagedComponentOf(change);
+		const rows = staged.filter((row) => rowIsComponent(row, component));
+		return rows.length > 0 ? [{ change, rows }] : [];
+	});
+}
+
+/** Who took a staged decision, as the board says it. */
+export interface StagedDecider {
+	/** Their name, or their email; null when it cannot be read. */
+	name: string | null;
+	/** Whether it was the person reading. */
+	you: boolean;
+	/** Whether it was taken through an agent. */
+	agent: boolean;
+}
+
+/** A decision taken by the CLI or an agent and waiting in the staged changes, as the board shows it. */
+export interface StagedProposalDecision {
+	/** The change's key in the open proposal. */
+	key: string;
+	/** The environments it is staged in. */
+	environment_ids: string[];
+	/** Who decided it; null for a decision recorded before deciders were. */
+	decider: StagedDecider | null;
+}
+
 /** Why decisions were not staged, beyond the contract's own refusals. */
 export const PROPOSAL_STAGING_REFUSALS = ["unknown_environment", "not_placed"] as const;
 

@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, eq } from "drizzle-orm";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorize } from "@/lib/authz/guard";
 import { asRecord } from "@/lib/records";
@@ -12,6 +11,7 @@ import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { withActorScope } from "@/lib/db";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { projectChanges } from "@/lib/db/schema";
+import { clearBoardStaging } from "@/lib/proposals/board-staging";
 import type { StagedChangePayload } from "@/types/jsonb.types";
 // The differ is a PURE function, so it cannot be exported from this module: `"use server"` requires
 // every export to be async. See lib/config-diff.ts.
@@ -22,18 +22,22 @@ import {
 	updateProjectDesign,
 } from "./projects";
 
-/** Scopes the staging rows to one (project, environment) — the canvas always edits the env in
- * `?environment_id=`, so each environment owns its own pending diff. */
-function changeScope(projectId: string, environmentId: string) {
-	return and(
-		eq(projectChanges.project_id, projectId),
-		eq(projectChanges.environment_id, environmentId),
-	);
+/**
+ * The diff of a desired canvas config against an environment's live config: the rows the board
+ * stages, and the components a board write speaks for.
+ */
+async function boardDiff(projectId: string, environmentId: string, data: CreateProjectInput) {
+	const live = await getProjectAsFormData(projectId, environmentId)
+		.then((r) => r.formData)
+		.catch(() => null);
+	return diffConfig(live, data);
 }
 
 /**
  * Replace an environment's staged changes with the diff of the desired canvas config against
  * that environment's live config — so the Pending Changes bar is durable + shared across sessions.
+ * A change a proposal decision staged (the CLI, an agent) that the diff does not cover is KEPT, not
+ * replaced (#8826, `clearBoardStaging`).
  */
 export async function stageChanges(
 	projectId: string,
@@ -42,10 +46,7 @@ export async function stageChanges(
 ) {
 	const actor = await authorize("edit", { type: "project", id: projectId });
 	const owner = actor.userId;
-	const live = await getProjectAsFormData(projectId, environmentId)
-		.then((r) => r.formData)
-		.catch(() => null);
-	const rows = diffConfig(live, data);
+	const rows = await boardDiff(projectId, environmentId, data);
 	return withActorScope(actor, async (tx) => {
 		// The staged diff is persisted too (project_changes), so a credential in provider_config would
 		// be stored in plaintext here before it ever reached a component row. Same guard as the
@@ -58,7 +59,7 @@ export async function stageChanges(
 			personalAuthorId: personalIdentityAuthor(actor),
 			existing: { projectId, environmentId },
 		});
-		await tx.delete(projectChanges).where(changeScope(projectId, environmentId));
+		await clearBoardStaging(tx, { projectId, environmentId }, rows);
 		if (rows.length)
 			await tx.insert(projectChanges).values(
 				rows.map((r) => ({
@@ -76,21 +77,26 @@ export async function stageChanges(
 	});
 }
 
-/** Clear an environment's staged changes (the Discard action). */
+/**
+ * Clear an environment's staged changes (the Discard action). A proposal decision staged by the CLI
+ * or an agent is kept (#8826): Discard drops the draft's changes, and that decision was never in the
+ * draft. It leaves the staged changes when a decision takes it back.
+ */
 export async function discardStagedChanges(
 	projectId: string,
 	environmentId: string,
 ) {
 	const actor = await authorize("edit", { type: "project", id: projectId });
 	return withActorScope(actor, async (tx) => {
-		await tx.delete(projectChanges).where(changeScope(projectId, environmentId));
+		await clearBoardStaging(tx, { projectId, environmentId }, []);
 		return { success: true };
 	});
 }
 
 /**
  * Apply the desired config to the environment's live component tables (updateProjectDesign) and
- * clear its staged rows. The canvas is the source of truth, so the full desired config is passed
+ * clear its staged rows — except a proposal decision the CLI or an agent staged that the applied
+ * design does not cover, which stays staged for the board to show and take into its draft (#8826). The canvas is the source of truth, so the full desired config is passed
  * in; the staged rows are the durable record of *what* changed for the bar.
  *
  * Refused in a git-managed project (`GitManagedWriteRefusedError`, decision M18): there the file is
@@ -105,9 +111,11 @@ export async function applyStagedChanges(
 ) {
 	const actor = await authorize("edit", { type: "project", id: projectId });
 	await guardComponentWrite(actor, projectId, "edit");
+	// Read before the write: the diff against what was live is what this save speaks for.
+	const rows = await boardDiff(projectId, environmentId, data);
 	await updateProjectDesign(projectId, environmentId, data);
 	await withActorScope(actor, async (tx) => {
-		await tx.delete(projectChanges).where(changeScope(projectId, environmentId));
+		await clearBoardStaging(tx, { projectId, environmentId }, rows);
 	});
 	return { success: true };
 }

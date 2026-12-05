@@ -24,15 +24,25 @@ import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { useBoard, useIdentities } from "@/lib/canvas/store/canvas-store-provider";
 import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
 import type { ProposalChange, ProposalChangeset } from "@/lib/proposals/contract";
+import type { StagedProposalDecision } from "@/lib/proposals/stage";
 import { useAnyNode, useDesignNodes } from "@/lib/canvas/store/use-board";
 import { NODE_REGISTRY, SINGLETON_KINDS } from "../graph/node-registry";
 import { isGitManaged, useGitBoard } from "../git-mode/use-git-board";
 import { InspectorFrame } from "../inspector-shell/inspector-frame";
 import { useCloseInspector } from "../inspector-shell/subject";
-import { changeName, confidenceWord, kindOfChange, priceLabel, proposalNodeId, undecided, undecidedMonthly } from "./proposal-model";
+import {
+	changeName,
+	confidenceWord,
+	kindOfChange,
+	priceLabel,
+	proposalNodeId,
+	stagedDecisionSentence,
+	undecided,
+	undecidedMonthly,
+} from "./proposal-model";
 import { proposedFlag } from "./proposal-node";
 import { useQueryClient } from "@tanstack/react-query";
-import { projectProposalQuery, useProjectProposal, writeChangeset } from "./use-project-proposal";
+import { projectProposalQuery, useProjectProposal, useStagedDecisions, writeChangeset } from "./use-project-proposal";
 import { type BoardDecisionEntry, refusalSentence, useProposalDecisions } from "./use-proposal-decisions";
 
 /** The order rows are listed in: what is left to decide first, what was rejected last. */
@@ -52,6 +62,13 @@ function rowName(change: ProposalChange): string {
 	const label = kind ? NODE_REGISTRY[kind].eyebrow : "Source repository";
 	const name = change.component_type === "source_repo" ? String(change.payload.repo_url ?? "") : changeName(change);
 	return name ? `${label} ${name}` : label;
+}
+
+/** Who decided `change`, when it is one the CLI or an agent decided and staged; null otherwise. */
+function stagedBy(change: ProposalChange, staged: readonly StagedProposalDecision[]): string | null {
+	if (change.decision !== "accepted" && change.decision !== "edited") return null;
+	const decision = staged.find((d) => d.key === change.key);
+	return decision ? stagedDecisionSentence(change.decision, decision.decider) : null;
 }
 
 /** Whether taking an accepted change back can also take it out of the draft: a new, named component. */
@@ -127,11 +144,14 @@ function Placement({ projectId, changeset }: { projectId: string; changeset: Pro
 /** One change's row. */
 function ChangeRow({
 	change,
+	decidedBy,
 	busy,
 	onDecide,
 	onOpen,
 }: {
 	change: ProposalChange;
+	/** Who decided it, when the CLI or an agent did and it is staged (#8826); null otherwise. */
+	decidedBy: string | null;
 	busy: boolean;
 	onDecide: (entry: BoardDecisionEntry) => void;
 	onOpen: () => void;
@@ -157,6 +177,12 @@ function ChangeRow({
 				<span className="font-mono text-foreground">{priceLabel(change)}</span>
 				<span aria-hidden="true">·</span>
 				<span>{confidenceWord(change.confidence)} confidence</span>
+				{decidedBy && (
+					<>
+						<span aria-hidden="true">·</span>
+						<span data-testid="proposal-row-decided-by">{decidedBy}, staged</span>
+					</>
+				)}
 				<span className="ml-auto flex gap-1.5">
 					{change.decision === "pending" && (
 						<>
@@ -194,6 +220,7 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 		closes: () => board.view.getState().setSubject(null),
 	});
 	const git = isGitManaged(useGitBoard(projectId));
+	const staged = useStagedDecisions(projectId);
 	const rows = [...changeset.changes].sort((a, b) => ORDER[a.decision] - ORDER[b.decision]);
 	const left = undecided(changeset);
 	const acceptable = left.filter((c) => c.op !== "DELETE");
@@ -241,6 +268,7 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 							<ChangeRow
 								key={change.key}
 								change={change}
+								decidedBy={stagedBy(change, staged)}
 								busy={pending}
 								onDecide={(entry) => void decide(changeset, entry.change, entry.decision)}
 								onOpen={() => board.view.getState().setSubject({ kind: "node", id: proposalNodeId(change.key) })}

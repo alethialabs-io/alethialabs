@@ -9,6 +9,10 @@
 // the decision is taken there (`proposal-change-panel.tsx`).
 //
 // It has no connection nubs: a proposed card is not a component yet, so nothing can be bound to it.
+//
+// A change the CLI or an agent accepted (#8826) is drawn by the same card, flagged "Accepted" with
+// the glyph "✓" in place of "? Proposed", and says who decided it: the decision is taken and staged,
+// and the card stays beside the design until the draft takes it in.
 
 import type { NodeProps } from "@xyflow/react";
 import { cn } from "@repo/ui/utils";
@@ -19,7 +23,13 @@ import { NODE_REGISTRY, type NodeFact } from "../graph/node-registry";
 import { type CanvasNode, type NodeKind, nodeOfKind } from "../graph/types";
 import { CardDescription, PENDING_MARK, PROPOSED_OUTLINE_CLASS } from "../nodes/card-marks";
 import { cardIdentity } from "../nodes/node-name";
-import { confidenceWord, priceLabel, reasonCount, reasonsLabel } from "./proposal-model";
+import { confidenceWord, priceLabel, reasonCount, reasonsLabel, stagedDecisionSentence } from "./proposal-model";
+
+/** The flag a card decided elsewhere wears (#8826): the decision is taken, the draft has not taken it in. */
+export const STAGED_FLAG = "Accepted";
+
+/** The glyph beside {@link STAGED_FLAG}. */
+const STAGED_GLYPH = "✓";
 
 /** The flag a proposed card wears: what kind of change it would be. */
 export function proposedFlag(op: ProposalChange["op"]): string {
@@ -64,13 +74,16 @@ export function ProposalNode({ id, selected }: NodeProps<CanvasNode<"proposal">>
 	const agent = node.data.config.origin === "agent";
 	const sure = agent ? "agent" : confidenceWord(change.confidence);
 	const spec = proposedSpec(mappedKind, change, node.data.provider);
-	const flag = proposedFlag(change.op);
+	const decided = node.data.config.staged;
+	const flag = decided ? STAGED_FLAG : proposedFlag(change.op);
+	const decidedBy = decided ? stagedDecisionSentence(change.decision, decided.decider) : null;
 	const reasonsText = reasons.unverifiedOnly ? "unverified" : reasonsLabel(reasons);
 
 	return (
 		<div
 			data-testid="proposal-card"
 			data-op={change.op}
+			data-decision={decided ? change.decision : undefined}
 			className={cn(
 				"relative w-[212px] cursor-pointer rounded-none border bg-card text-card-foreground transition-colors",
 				PROPOSED_OUTLINE_CLASS,
@@ -81,7 +94,7 @@ export function ProposalNode({ id, selected }: NodeProps<CanvasNode<"proposal">>
 				nodeId={id}
 				facts={{
 					status: flag,
-					pending: PENDING_MARK.proposed.spoken,
+					pending: decidedBy ? `${decidedBy}. Staged, not in this draft yet` : PENDING_MARK.proposed.spoken,
 					notes: [
 						price === "unpriced" ? "Unpriced" : `About ${price}`,
 						agent ? "Proposed by the agent" : `${sure} confidence`,
@@ -92,16 +105,21 @@ export function ProposalNode({ id, selected }: NodeProps<CanvasNode<"proposal">>
 			<span
 				data-testid="pending-mark"
 				data-op="proposed"
-				title={PENDING_MARK.proposed.spoken}
+				title={decidedBy ?? PENDING_MARK.proposed.spoken}
 				className="absolute -top-2.5 left-2 flex items-center gap-1 border border-dotted border-foreground bg-background px-1 font-mono text-ui-3xs uppercase leading-4 tracking-wide text-foreground"
 			>
-				<span aria-hidden="true">{PENDING_MARK.proposed.glyph}</span>
+				<span aria-hidden="true">{decided ? STAGED_GLYPH : PENDING_MARK.proposed.glyph}</span>
 				<span>{flag}</span>
 			</span>
 			<div className="flex flex-col gap-1.5 px-3 pb-2.5 pt-3">
 				<span className="vx-eyebrow truncate">{eyebrow}</span>
 				<span className="truncate text-ui-md font-medium">{title}</span>
 				{spec && <span className="truncate font-mono text-ui-xs text-muted-foreground">{spec}</span>}
+				{decidedBy && (
+					<span data-testid="proposal-decided-by" className="truncate text-ui-xs text-muted-foreground">
+						{decidedBy}
+					</span>
+				)}
 				<span className="flex flex-wrap items-center gap-1.5 text-ui-xs text-muted-foreground">
 					<span className="font-mono text-ui-sm text-foreground">{price}</span>
 					<span aria-hidden="true">·</span>

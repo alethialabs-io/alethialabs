@@ -6,6 +6,7 @@ import type { ChartWorkloadKind } from "@/lib/db/schema";
 import type { IacMember } from "@/lib/canvas/iac-inventory";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import type { ProposalChange, ProposalOrigin } from "@/lib/proposals/contract";
+import type { StagedProposalDecision } from "@/lib/proposals/stage";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
 import type {
 	ChartValuePathMap,
@@ -142,6 +143,11 @@ export type ProposalNodeConfig = {
 	mappedKind: NodeKind | null;
 	/** The proposed change itself, as the server holds it. */
 	change: ProposalChange;
+	/**
+	 * Set when the change was decided elsewhere — the CLI or an agent accepted it and it is staged, not
+	 * in this draft (#8826) — with who decided it. Absent for an undecided change.
+	 */
+	staged?: StagedProposalDecision;
 };
 
 /**

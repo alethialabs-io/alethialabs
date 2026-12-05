@@ -67,14 +67,23 @@ import {
 	insertProposal,
 	loadProjectPlacement,
 	loadScanJobs,
+	loadStagedRows,
 	lockProposalKey,
+	memberNames,
 	type ScanJobRow,
 	stageProposedChange,
 	stagingEnvironment,
 	unstageComponent,
 	updateProposal,
 } from "./repository";
-import { type ProposalStagedResult, type ProposalStaging, stagedComponentOf, stagingPlan } from "./stage";
+import {
+	type ProposalStagedResult,
+	type ProposalStaging,
+	type StagedProposalDecision,
+	stagedComponentOf,
+	stagedDecisions,
+	stagingPlan,
+} from "./stage";
 
 /** The sentence a proposal carries when one of its scans ended without a digest. */
 const SCAN_FAILED =
@@ -691,5 +700,40 @@ export async function setProposalAside(raw: SetProposalAsideInput): Promise<SetP
 		}
 		await updateProposal(tx, row.id, { status: "closed" });
 		return { ok: true };
+	});
+}
+
+/**
+ * The open proposal's decisions that are staged rather than in a draft (#8826): each accepted or
+ * edited change a staged row of the project holds. Only the CLI and agents stage a decision (the
+ * board applies its own to its draft), so these are the changes decided elsewhere, and the board draws
+ * them as decided, naming who decided. Empty for a reader who may not see the proposal.
+ */
+export async function readStagedProposalDecisions(projectId: string): Promise<StagedProposalDecision[]> {
+	const actor = await currentActor();
+	const found = await withActorScope(actor, async (tx) => {
+		const row = await findOpenProjectProposal(tx, projectId);
+		if (!row?.changeset) return null;
+		return { row, staged: await loadStagedRows(tx, projectId, null) };
+	});
+	if (!found?.row.changeset || !(await mayRead(found.row, actor.userId))) return [];
+	const decided = stagedDecisions(found.row.changeset.changes, found.staged);
+	const names = await memberNames(
+		actor.orgId,
+		decided.flatMap(({ change }) => (change.decided_by ? [change.decided_by.user_id] : [])),
+	);
+	return decided.map(({ change, rows }) => {
+		const by = change.decided_by;
+		return {
+			key: change.key,
+			environment_ids: [...new Set(rows.flatMap((r) => (r.environment_id ? [r.environment_id] : [])))],
+			decider: by
+				? {
+						name: names.get(by.user_id) ?? null,
+						you: by.user_id === actor.userId,
+						agent: by.credential === "agent_oauth" || by.on_behalf_of_agent,
+					}
+				: null,
+		};
 	});
 }
