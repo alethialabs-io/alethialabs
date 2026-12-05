@@ -52,7 +52,7 @@ account.
 ## Check that it worked
 
 - The GitHub card reads **Connected**, and its details list the account the app is installed on
-  and the repositories it can see.
+  and, under **Repositories the app can see**, the repositories it can see.
 - The repository picker in a new project lists the repositories under that account, headed
   **through the Alethia app**.
 - From the terminal, this lists the same repositories:
@@ -66,6 +66,21 @@ account.
 The app sees only the repositories you granted on GitHub. To add or remove one, open the GitHub
 details in **Connectors** and select **Manage on GitHub**. The repository picker also shows
 **Grant access on GitHub** when a repository is missing.
+
+## See which projects use a repository
+
+Open the GitHub details in **Connectors**. **Repositories the app can see** lists each repository
+in alphabetical order. Under each repository, a line names each project that uses it, and how:
+
+| Line | Meaning |
+| --- | --- |
+| **Design file of** | The project is managed from git, and its design file is in this repository. |
+| **Source of** | The project scans this repository to find its services. |
+| **IaC module of** | The project runs its own OpenTofu module from this repository. |
+| **Chart of** | The project deploys its own Helm chart from this repository. |
+
+A repository with no project reads **Not used by a project yet**. Scroll to the end of the list to
+load more repositories.
 
 `alethia iac attach --repo` and `alethia chart attach --repo` refuse a github.com repository that
 the app cannot see, and name the repository to grant.
