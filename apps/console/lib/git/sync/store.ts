@@ -439,7 +439,8 @@ export async function syncEnvironmentStates(input: {
 		)
 		.orderBy(desc(applyApprovals.created_at));
 	for (const row of approvalRows) {
-		const environmentId = approvalPlan.get(row.planJobId);
+		// Every row matched `plan_job_id IN (…)`, so it names a plan; the check narrows the type.
+		const environmentId = row.planJobId ? approvalPlan.get(row.planJobId) : undefined;
 		const state = environmentId ? states.get(environmentId) : undefined;
 		// Newest first: the first row of each plan is its current request.
 		if (!state || state.approval) continue;
