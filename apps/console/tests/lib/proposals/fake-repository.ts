@@ -12,6 +12,8 @@ import type { ProposalPatch, ScanJobRow, StagedTarget } from "@/lib/proposals/re
 
 /** One staged row as the fake holds it: where it is staged, by whom, and the change. */
 export interface FakeStagedRow {
+	/** The row's id; given on first read when a test seeds a row without one. */
+	id?: string;
 	projectId: string;
 	environmentId: string;
 	userId: string;
@@ -33,6 +35,8 @@ export interface FakeProposalDb {
 	environments?: { id: string; projectId: string; isDefault: boolean }[];
 	/** The staged changes (`project_changes`); absent when a test stages nothing. */
 	staged?: FakeStagedRow[];
+	/** Member names by user id, for `memberNames`. */
+	names?: Record<string, string>;
 }
 
 /** Empties `db` in place, so a hoisted reference keeps pointing at the same object. */
@@ -136,6 +140,18 @@ export function createFakeRepository(db: FakeProposalDb) {
 				payload: target.change.payload,
 			});
 		},
+		loadStagedRows: async (_tx: unknown, projectId: string, environmentId: string | null) =>
+			(db.staged ?? [])
+				.filter((row) => row.projectId === projectId && (environmentId === null || row.environmentId === environmentId))
+				.map((row) => {
+					row.id ??= randomUUID();
+					return { id: row.id, environment_id: row.environmentId, component_type: row.componentType, payload: row.payload };
+				}),
+		deleteStagedRows: async (_tx: unknown, projectId: string, ids: readonly string[]) => {
+			db.staged = (db.staged ?? []).filter((row) => row.projectId !== projectId || row.id === undefined || !ids.includes(row.id));
+		},
+		memberNames: async (_orgId: string, userIds: readonly string[]) =>
+			new Map(userIds.flatMap((id) => (db.names?.[id] ? [[id, db.names[id]] as const] : []))),
 		updateProposal: async (_tx: unknown, id: string, patch: ProposalPatch) => {
 			const at = db.proposals.findIndex((p) => p.id === id);
 			const current = db.proposals[at];

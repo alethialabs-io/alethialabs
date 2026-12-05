@@ -10,10 +10,11 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { ProposalChangeset, ProposalView } from "@/lib/proposals/contract";
+import type { StagedProposalDecision } from "@/lib/proposals/stage";
 import { useDesignNodes } from "@/lib/canvas/store/use-board";
 import { orpc } from "@/lib/rpc/client";
 import type { CanvasNode } from "../graph/types";
-import { kindOfChange, proposalNodeId, proposedCards } from "./proposal-model";
+import { kindOfChange, proposalNodeId, proposedCards, stagedCards } from "./proposal-model";
 
 /** The query options of a project's open proposal. */
 export function projectProposalQuery(projectId: string) {
@@ -28,6 +29,19 @@ export function useProjectProposal(projectId: string, enabled = true): ProposalV
 	// A read that failed is said as "no proposal" here; the notice has its own failure sentence for
 	// a scan, and a transport failure is the query layer's to retry, not the board's to show.
 	return query.error ? null : undefined;
+}
+
+/** No staged decisions: the answer while the proposal is read, and for none. */
+const NONE_STAGED: readonly StagedProposalDecision[] = [];
+
+/**
+ * The decisions the CLI or an agent staged on the project's open proposal (#8826): changes decided
+ * elsewhere, which the board draws as decided and names who decided them. Read with the proposal, in
+ * the same query, so the two cannot disagree.
+ */
+export function useStagedDecisions(projectId: string, enabled = true): readonly StagedProposalDecision[] {
+	const query = useQuery({ ...projectProposalQuery(projectId), enabled });
+	return (enabled && query.data?.staged) || NONE_STAGED;
 }
 
 /** Writes a changeset a decision answered with into the cached proposal, so every reader sees it at once. */
@@ -46,13 +60,22 @@ function defaultPosition(index: number) {
 
 /**
  * The proposed cards, as board nodes: one per undecided change that has a card and that the draft
- * does not already hold. Never written into the draft; a refetch refreshes them and never moves one
+ * does not already hold, and one per change the CLI or an agent accepted and staged that the draft does
+ * not hold yet (#8826), drawn as decided. Never written into the draft; a refetch refreshes them and never moves one
  * a person dragged (positions live in the document, as for every out-of-band card).
  */
-export function proposalCardNodes(view: ProposalView | null | undefined, designNodes: readonly CanvasNode[]): CanvasNode[] {
+export function proposalCardNodes(
+	view: ProposalView | null | undefined,
+	designNodes: readonly CanvasNode[],
+	staged: readonly StagedProposalDecision[] = NONE_STAGED,
+): CanvasNode[] {
 	if (view?.state !== "ready") return [];
 	const { changeset } = view;
-	return proposedCards(changeset, designNodes).map((change, i) => ({
+	const cards = [
+		...proposedCards(changeset, designNodes).map((change) => ({ change, staged: undefined })),
+		...stagedCards(changeset, staged, designNodes),
+	];
+	return cards.map(({ change, staged: decision }, i) => ({
 		id: proposalNodeId(change.key),
 		type: "proposal",
 		deletable: false,
@@ -65,6 +88,7 @@ export function proposalCardNodes(view: ProposalView | null | undefined, designN
 				origin: view.origin,
 				mappedKind: kindOfChange(change),
 				change,
+				...(decision ? { staged: decision } : {}),
 			},
 			cloud_identity_id: changeset.placement?.identity_id ?? null,
 			provider: changeset.placement?.provider ?? null,
@@ -75,6 +99,7 @@ export function proposalCardNodes(view: ProposalView | null | undefined, designN
 /** The board's proposed cards for a project; none when `enabled` is false. */
 export function useProposalCardNodes(projectId: string, enabled: boolean): CanvasNode[] {
 	const view = useProjectProposal(projectId, enabled);
+	const staged = useStagedDecisions(projectId, enabled);
 	const designNodes = useDesignNodes();
-	return useMemo(() => proposalCardNodes(view, designNodes), [view, designNodes]);
+	return useMemo(() => proposalCardNodes(view, designNodes, staged), [view, designNodes, staged]);
 }

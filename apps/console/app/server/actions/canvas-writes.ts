@@ -47,7 +47,8 @@ const saveDesignInput = environmentInput.extend({ design: designSaveSchema });
  * tables and then DELETES the environment's staged rows (`applyStagedChanges`). A UI-managed
  * board never stages a change itself — only a git-managed one does, through {@link stageDesignAction},
  * and there this save is refused — so the rows this clears are ones the CLI's design route staged.
- * Answers the environment it resolved.
+ * A proposal decision the CLI or an agent staged is kept unless this design speaks for its component
+ * (#8826, lib/proposals/board-staging.ts). Answers the environment it resolved.
  *
  * In a git-managed project the write is refused as a `conflict` with the `git_managed` code
  * (lib/management-mode/refusal.ts, decision M18) before anything is written, and the staged rows stay.
