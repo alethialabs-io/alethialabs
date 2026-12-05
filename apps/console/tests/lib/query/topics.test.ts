@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { orpc } from "@/lib/rpc/client";
-import { JOBS_NOT_ON_TOPIC, TOPIC_KEYS } from "@/lib/query/topics";
+import { GIT_REPOSITORIES_WAKE_KEY, JOBS_NOT_ON_TOPIC, TOPIC_KEYS } from "@/lib/query/topics";
+import { watchInvalidation } from "@/lib/query/invalidation-watch";
 import { procedurePaths } from "@/lib/rpc/procedure-paths";
 import { router } from "@/lib/rpc/router";
 import { qk } from "@/lib/query/keys";
@@ -97,6 +98,34 @@ describe("TOPIC_KEYS", () => {
 		for (const key of [providers, bootstrap]) client.setQueryData(key, null);
 		for (const queryKey of TOPIC_KEYS.access()) await client.invalidateQueries({ queryKey });
 		for (const key of [providers, bootstrap]) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+	});
+
+	it("#8688: connectors reaches the GitHub card and sheet, the create flow's providers, the design source and the repository picker", async () => {
+		const client = new QueryClient();
+		const board: unknown[] = [...orpc.connectors.board.queryKey({ input: {} })];
+		const providers: unknown[] = [...orpc.projects.linkedGitProviders.queryKey()];
+		const designSource: unknown[] = [
+			...orpc.settings.designSource.queryKey({ input: { projectId: "5f0c1f3a-2b1e-4c6d-9a8b-7c6d5e4f3a2b" } }),
+		];
+		const members: unknown[] = [...orpc.members.list.queryKey()];
+		for (const key of [board, providers, designSource, members]) client.setQueryData(key, null);
+		for (const queryKey of TOPIC_KEYS.connectors()) await client.invalidateQueries({ queryKey });
+		for (const key of [board, providers, designSource]) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+		expect(client.getQueryState(members)?.isInvalidated).toBe(false);
+	});
+
+	it("#8688: every connectors hint wakes the repository picker's watch — once per hint, not only the first", async () => {
+		const client = new QueryClient();
+		const wake = vi.fn();
+		const stop = watchInvalidation(client, GIT_REPOSITORIES_WAKE_KEY, wake);
+		for (const queryKey of TOPIC_KEYS.connectors()) await client.invalidateQueries({ queryKey });
+		expect(wake).toHaveBeenCalledTimes(1);
+		for (const queryKey of TOPIC_KEYS.connectors()) await client.invalidateQueries({ queryKey });
+		expect(wake).toHaveBeenCalledTimes(2);
+		// A topic that is not the installation's leaves the picker alone.
+		for (const queryKey of TOPIC_KEYS.members()) await client.invalidateQueries({ queryKey });
+		expect(wake).toHaveBeenCalledTimes(2);
+		stop();
 	});
 
 	it("lists exactly the topics the wire can carry (lib/realtime/topics.ts), empty until a lane moves its reads", () => {
