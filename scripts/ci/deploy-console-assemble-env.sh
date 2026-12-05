@@ -418,6 +418,11 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit CONTACT_SALES_TURNSTILE_SECRET_KEY
   emit CONTACT_SALES_TURNSTILE_SITE_KEY
   emit STRIPE_ENTERPRISE_PRODUCT_ID
+  # The published egress addresses of audit-stream delivery (EDN-E8; apps/console/lib/validations/
+  # audit-stream.ts `readEgressIps`), served at /api/meta/egress-ips. OPTIONAL, deliberately not in
+  # required-vault-keys.txt: emitted empty until a set is published, and empty means the endpoint
+  # answers `published: false`.
+  emit ALETHIA_EGRESS_IPS
   # Release emails (one email per official release, through SES). The list is the SES contact list
   # (list `alethia`, topic `releases`); sends go through its own configuration set. Both names are
   # defaulted above. The console's account-dialog switch and the marketing site's double-opt-in box
