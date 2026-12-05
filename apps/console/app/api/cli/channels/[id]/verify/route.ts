@@ -11,6 +11,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
 import { cliChannelResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Maps a channel row to its client-safe CLI wire shape (never the secret envelope). */
 function toChannelWire(row: typeof alertChannels.$inferSelect) {
@@ -29,7 +30,7 @@ function toChannelWire(row: typeof alertChannels.$inferSelect) {
 
 /** Sends a synthetic test event through the channel and records the result,
  * returning the (now verified) channel. Mirrors the console verifyChannel action. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -74,3 +75,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

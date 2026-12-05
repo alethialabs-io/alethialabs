@@ -11,6 +11,7 @@ import { registerSsoProviderAs } from "@/lib/sso/provider-writes";
 import { cliSsoProviderCreatedResponse, cliSsoProvidersResponse } from "@/lib/validations/cli-contract";
 import { createSsoProviderBody } from "@/lib/validations/cli-request-bodies";
 import { draftOf, providerRow, ssoRefusalResponse, ssoWireOf } from "./sso-write";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Lists the active org's configured SSO identity providers (OIDC + SAML). Scoped by org_id, gated
@@ -45,7 +46,7 @@ export async function GET(req: Request) {
  * verify its domain. A SAML body's IdP metadata (URL or document) is read first and fills the values
  * it did not pass. The client secret and the certificate are never returned.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -74,3 +75,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

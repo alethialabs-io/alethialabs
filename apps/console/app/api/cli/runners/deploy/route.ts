@@ -24,6 +24,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { deployRunnerWire } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * The console origin a deployed runner connects back to: this instance's own public URL
@@ -50,7 +51,7 @@ function runnerConsoleUrl(): string | null {
  * Pre-#3874 caller-owned runners retain a narrow claim-time compatibility path for
  * lifecycle jobs; the job itself never leaves the active tenant.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "deploy", { type: "runner" });
 	if ("error" in auth) return auth.error;
 	const { actor, credential } = auth;
@@ -226,3 +227,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

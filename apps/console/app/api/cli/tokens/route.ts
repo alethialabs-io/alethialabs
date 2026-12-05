@@ -10,6 +10,7 @@ import { getServiceDb } from "@/lib/db";
 import { cliServiceTokens } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { createTokenSchema } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Service-account tokens for the active organization.
@@ -57,7 +58,7 @@ export async function GET(req: Request) {
 }
 
 /** Mints a service token for the active org and returns its plaintext, once. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_tokens", { type: "org" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -102,3 +103,7 @@ export async function POST(req: Request) {
 		{ status: 201 },
 	);
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

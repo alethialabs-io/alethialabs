@@ -31,6 +31,7 @@ import { ReleaseRefusedError, releaseRef } from "@/lib/deletion/release";
 import { downloadHandoverFor, requestRelease } from "@/lib/deletion/release-request";
 import { cliReleaseResponse } from "@/lib/validations/cli-contract";
 import { releaseEnvironmentBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** The header the bundle's sha256 rides in. */
 const BUNDLE_SHA256_HEADER = "X-Alethia-Bundle-Sha256";
@@ -138,7 +139,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 /** Releases the environment the body names, or records the approval it waits for. */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "view", { type: "project" });
 	if ("error" in auth) return auth.error;
 	// A device login is a `cli_session`, a service token itself, and a request `alethia mcp` made for
@@ -193,3 +194,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		throw err;
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

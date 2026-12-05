@@ -19,6 +19,7 @@ import { cliEnvironmentError, cliJson } from "@/lib/cli/respond";
 import { cliGitopsBumpResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
 import { bumpBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Maps a failure to a status. An authorization refusal is 403. Anything else is ours (500), and its
@@ -63,7 +64,7 @@ function toWire(r: GitopsBumpResult): z.infer<typeof cliGitopsBumpResponse> {
 }
 
 /** Opens or finds the bump pull request for one GitOps add-on. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -98,3 +99,7 @@ export async function POST(
 		return bumpError(err);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

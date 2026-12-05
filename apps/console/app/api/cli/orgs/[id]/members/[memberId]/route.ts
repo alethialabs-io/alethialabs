@@ -11,6 +11,7 @@ import { member } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Removes a member from organization `id`, revoking their PDP grants. Their `team_member` rows in
@@ -21,7 +22,7 @@ import { cliOkResponse } from "@/lib/validations/cli-contract";
  * `owner,admin` is one (#5472): the old `role === "owner"` let such a member be removed, and with
  * them the org's last owner.
  */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; memberId: string }> },
 ) {
@@ -65,3 +66,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

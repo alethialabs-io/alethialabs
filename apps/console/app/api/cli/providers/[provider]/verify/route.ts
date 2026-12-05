@@ -8,11 +8,12 @@ import {
 	resolveCliProvider,
 } from "@/lib/cli/providers";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 type VerifyBody = { identity_id?: string };
 
 /** Re-verifies a saved cloud identity server-side (auth + provisioning-capability probe). */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
 ) {
@@ -56,3 +57,7 @@ export async function POST(
 		return errorResponse(err, 400);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

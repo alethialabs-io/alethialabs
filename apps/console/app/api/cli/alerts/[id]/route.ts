@@ -9,9 +9,10 @@ import { alertRules } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Deletes an alert rule (its channel bindings cascade). Scoped to the caller's org. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -35,3 +36,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

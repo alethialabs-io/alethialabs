@@ -29,6 +29,7 @@ import {
 	cliOkResponse,
 } from "@/lib/validations/cli-contract";
 import { attachChartBody, detachChartBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 export async function GET(
 	req: Request,
@@ -91,7 +92,7 @@ export async function GET(
 }
 
 /** Attaches (or updates) a BYO Helm chart in an environment. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -142,7 +143,7 @@ export async function POST(
 }
 
 /** Detaches a BYO Helm chart from an environment. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -175,3 +176,8 @@ export async function DELETE(
 		return byoWriteError(err);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);
+export const DELETE = withCliIdempotency(handleDelete);

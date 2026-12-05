@@ -13,6 +13,7 @@ import {
 } from "@/lib/validations/cli-contract";
 import { teamPlanRefusal, teamRoleRefusal } from "./team-access";
 import { createTeamBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Lists organization `id`'s teams, each with its team_member count. */
 export async function GET(
@@ -52,7 +53,7 @@ export async function GET(
  * (owners and admins), then the organization must hold the teams entitlement, read through the
  * licence-aware resolver.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -92,3 +93,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

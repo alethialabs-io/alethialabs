@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { actorWithCredential } from "@/lib/authz/actor-credential";
+import { type CliIdempotencyIdentity, claimCliIdempotency } from "@/lib/cli/idempotency";
 import { isEnumMember } from "@/lib/coerce";
 import { type CliTokenPayload, verifyCliToken } from "@/lib/cli/auth";
 import { getActiveScope } from "@/lib/auth/scope";
@@ -280,12 +281,16 @@ export async function resolveCliProvider(
 			if (!limited) {
 				return { userId: null, scope: null, provider: null, errorResponse: forbidden() };
 			}
-			return {
-				userId,
-				scope: limited,
-				provider,
-				errorResponse: null,
-			};
+			const resolved: Resolved = { userId, scope: limited, provider, errorResponse: null };
+			// WHICH token, for its idempotency keys: a token is its own caller, not its minter. The
+			// verifier always sets it beside the pin (lib/cli/auth.ts); without one there is no caller
+			// to hold a key for, and the request is served as one without a key.
+			const serviceTokenId = payload?.service_token_id;
+			if (typeof serviceTokenId !== "string" || !serviceTokenId) return resolved;
+			return withIdempotencyClaim(
+				resolved,
+				{ orgId: limited.orgId, userId, credential: "service_token", serviceTokenId },
+			);
 		}
 		case "session": {
 			// An interactive session picks its org with `X-Alethia-Org` — the CLI's `--org` flag. It is safe
@@ -308,7 +313,10 @@ export async function resolveCliProvider(
 			// second copy of the membership predicate in the tree while #3863 is correcting the first.
 			const defaultScope = actorWithCredential(await getActiveScope(userId), "session");
 			if (!headerOrg) {
-				return { userId, scope: defaultScope, provider, errorResponse: null };
+				return withIdempotencyClaim(
+					{ userId, scope: defaultScope, provider, errorResponse: null },
+					{ orgId: defaultScope.orgId, userId, credential: "session" },
+				);
 			}
 			// A human, so the session arm — `actor.orgId === orgId`, else an ACTIVE membership plus the
 			// named permission in that org (#5479). What #4298 changed is where the kind comes from. It is
@@ -329,14 +337,25 @@ export async function resolveCliProvider(
 			if (headerScope.orgId !== headerOrg) {
 				return { userId: null, scope: null, provider: null, errorResponse: forbidden() };
 			}
-			return {
-				userId,
-				scope: actorWithCredential(headerScope, "session"),
-				provider,
-				errorResponse: null,
-			};
+			return withIdempotencyClaim(
+				{ userId, scope: actorWithCredential(headerScope, "session"), provider, errorResponse: null },
+				{ orgId: headerScope.orgId, userId, credential: "session" },
+			);
 		}
 	}
+}
+
+/**
+ * Takes the request's idempotency claim for a resolved caller (lib/cli/idempotency.ts). These routes
+ * resolve their own caller instead of going through `authorizeCli`, which takes it there, so it is
+ * taken here, before the route acts. A key already held becomes the route's answer.
+ */
+async function withIdempotencyClaim(
+	resolved: Resolved,
+	identity: CliIdempotencyIdentity,
+): Promise<Resolved> {
+	const held = await claimCliIdempotency(identity);
+	return held ? { userId: null, scope: null, provider: null, errorResponse: held } : resolved;
 }
 
 /**

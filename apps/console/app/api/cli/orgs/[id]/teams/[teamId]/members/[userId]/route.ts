@@ -7,6 +7,7 @@ import { removeTeamMembership } from "@/lib/authz/team-membership";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
 import { rosterRefusalResponse } from "../../../team-access";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Takes user `userId` off team `teamId`, through the write path the console's manage-team dialog
@@ -15,7 +16,7 @@ import { rosterRefusalResponse } from "../../../team-access";
  * the team must be the org's (404 otherwise), and the person must be on it (400 otherwise). Their
  * organization membership is untouched.
  */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; teamId: string; userId: string }> },
 ) {
@@ -43,3 +44,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

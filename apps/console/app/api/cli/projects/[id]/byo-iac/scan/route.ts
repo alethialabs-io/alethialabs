@@ -14,8 +14,9 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { byoWriteError, resolveByoScope } from "@/lib/cli/byo-write";
 import { cliJson } from "@/lib/cli/respond";
 import { cliByoScanResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -44,3 +45,7 @@ export async function POST(
 		return byoWriteError(err);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

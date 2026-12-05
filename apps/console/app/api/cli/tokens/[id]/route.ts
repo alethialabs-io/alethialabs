@@ -4,6 +4,7 @@
 import { authorizeCli } from "@/lib/authz/guard";
 import { revokeServiceToken } from "@/lib/cli/service-token";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Revoke one service-account token.
@@ -15,7 +16,7 @@ import { NextResponse } from "next/server";
  *
  * The row is kept, never deleted: see the GET handler on the collection route.
  */
-export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function handleDelete(req: Request, ctx: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "manage_tokens", { type: "org" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -34,3 +35,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
 	}
 	return NextResponse.json({ revoked: true, id });
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

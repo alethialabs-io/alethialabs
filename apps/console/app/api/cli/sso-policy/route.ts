@@ -13,6 +13,7 @@ import {
 	ssoPolicyWireOf,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, thrownResponse } from "./sso-policy-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso policy get`: whether the organization enforces single sign-on, whether its plan
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
  * switch on, and the owners' email-code route kept. Answers the policy as it now stands and whether
  * this call changed it.
  */
-export async function PUT(req: Request) {
+async function handlePut(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = ssoPolicyBody.safeParse(await req.json().catch(() => null));
@@ -55,3 +56,7 @@ export async function PUT(req: Request) {
 		return thrownResponse(err, "set");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);

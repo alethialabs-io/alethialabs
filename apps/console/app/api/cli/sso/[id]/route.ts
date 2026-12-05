@@ -11,6 +11,7 @@ import { deleteSsoProviderAs, updateSsoProviderAs } from "@/lib/sso/provider-wri
 import { cliOkResponse, cliSsoProviderResponse } from "@/lib/validations/cli-contract";
 import { updateSsoProviderBody } from "@/lib/validations/cli-request-bodies";
 import { editOf, providerRow, ssoRefusalResponse, ssoWireOf } from "../sso-write";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Reads a single SSO identity provider by id, scoped to the active org. Gated on
  * `view` of `org`. 404 when the provider doesn't exist in the org. */
@@ -49,7 +50,7 @@ export async function GET(
  * provider's identities are is refused (409) while any account signs in through it. A provider of
  * another org is 404.
  */
-export async function PATCH(
+async function handlePatch(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -84,7 +85,7 @@ export async function PATCH(
  * through the write path the console uses (`deleteSsoProviderAs`). People who signed in through it
  * can no longer do so. A provider of another org is 404.
  */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -102,3 +103,8 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PATCH = withCliIdempotency(handlePatch);
+export const DELETE = withCliIdempotency(handleDelete);

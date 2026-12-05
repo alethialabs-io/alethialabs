@@ -46,6 +46,10 @@
 			"count": 1,
 			"reason": "server sweeper: payment-hold expiry (a background job, not a page read)"
 		},
+		"lib/cli/idempotency-sweep.ts :: setInterval": {
+			"count": 1,
+			"reason": "server sweeper: deletes CLI idempotency keys past their one-day lifetime (a background job, not a page read)"
+		},
 		"lib/cloud-providers/capabilities/sweep.ts :: setInterval": {
 			"count": 1,
 			"reason": "server sweeper: cloud capability refresh (a background job, not a page read)"

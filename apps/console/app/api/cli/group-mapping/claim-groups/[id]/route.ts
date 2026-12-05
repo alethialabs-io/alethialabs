@@ -14,13 +14,14 @@ import {
 	renameClaimGroupBody,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, thrownResponse } from "../../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups rename`: a claim group's label, through the console's own write
  * (`renameClaimGroup`). Its value never changes: the mappings and the sign-ins match on it. A group of
  * another organization is answered exactly as an unknown one (404).
  */
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePatch(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -43,7 +44,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
  * `alethia sso groups delete`: a claim group, after deleting and undoing every mapping that reads it,
  * through the console's own write (`deleteClaimGroup`).
  */
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDelete(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -57,3 +58,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 		return thrownResponse(err, "claim-groups");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PATCH = withCliIdempotency(handlePatch);
+export const DELETE = withCliIdempotency(handleDelete);

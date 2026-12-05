@@ -34,6 +34,7 @@ import {
 import { projectEnvironmentRefs } from "@/lib/git/pr-loop/plan-environments-store";
 import { cliProjectSwitchesResponse } from "@/lib/validations/cli-contract";
 import { updateProjectSettingsBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** The columns the settings are read from and answered with. */
 const SETTINGS_COLUMNS = {
@@ -88,7 +89,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 /** Changes the project's settings and answers them as stored. */
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePatch(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -139,3 +140,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PATCH = withCliIdempotency(handlePatch);

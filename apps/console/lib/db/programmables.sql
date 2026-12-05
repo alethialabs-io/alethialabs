@@ -2510,6 +2510,18 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- SERVICE ROLE ONLY. cli_idempotency_keys (CLI-L11b, #6932) holds the stored answers of the CLI's
+-- keyed mutating requests, which can carry a secret shown once (sealed, but still nobody else's). Only
+-- the CLI routes read and write it, and they run on the service role; every row is scoped to the org
+-- and caller that claimed it by its unique key, not by a policy. RLS with no app policy denies the
+-- app role every row, and the grant is revoked as well, as for the git App registrations above.
+ALTER TABLE public.cli_idempotency_keys ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.cli_idempotency_keys FROM alethia_app';
+  END IF;
+END $$;
+
 -- Credential tables (scope-aware): a `personal` row is visible only to its author
 -- (user_id = current_owner); an `org` row is visible to the whole org
 -- (org_id = current_org). This is the coarse blast wall — the fine-grained role

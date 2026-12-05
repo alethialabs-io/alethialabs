@@ -8,12 +8,13 @@ import {
 	resolveCliProvider,
 } from "@/lib/cli/providers";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Gets or creates the CLI user's identity for a provider (AWS also returns external_id). A cloud
  * this deployment does not offer is refused by `initIdentity`, answered with a 400.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
 ) {
@@ -36,3 +37,7 @@ export async function POST(
 		return errorResponse(err, 500);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -28,6 +28,7 @@ import { cliEnvironmentError, cliJson } from "@/lib/cli/respond";
 import { cliAddonsResponse, cliOkResponse } from "@/lib/validations/cli-contract";
 import { loadStoredAddon, reconfigureInput } from "./reconfigure";
 import { disableAddonBody, enableAddonBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 export async function GET(
 	req: Request,
@@ -100,7 +101,7 @@ export async function GET(
  * keep-what-you-did-not-send rule (`reconfigure.ts`), which the console does not need: its form
  * always sends the whole stored state back.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -157,7 +158,7 @@ export async function POST(
 }
 
 /** Disables a catalog add-on in an environment. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -222,3 +223,8 @@ function addonWriteError(err: unknown): NextResponse {
 	}
 	return NextResponse.json({ error: message }, { status: 500 });
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);
+export const DELETE = withCliIdempotency(handleDelete);
