@@ -65,13 +65,26 @@ export function watchInvalidation(queryClient: QueryClient, key: QueryKey, onInv
  * module constant (a new array each render would re-subscribe every render).
  */
 export function useInvalidationWatch(key: QueryKey, onInvalidate: () => void, enabled: boolean): void {
-	// Null outside the App Router (a component rendered on its own, as in a unit test); read as the
-	// root path, so the watch takes the client `tenantSegment` names for a path with no segment
-	// rather than throwing during render.
-	const tenant = tenantSegment(usePathname() ?? "");
+	const tenant = tenantSegment(usePathname());
 	const wake = useEffectEvent(onInvalidate);
 	useEffect(() => {
 		if (!enabled) return;
 		return watchInvalidation(getQueryClient(tenant), key, () => wake());
 	}, [enabled, tenant, key]);
+}
+
+/**
+ * {@link useInvalidationWatch} for a widely shared component that does not otherwise read the router
+ * (the repository picker, #8688): the org segment is read from `window.location` when the watch
+ * starts rather than from `usePathname()`, so the component keeps rendering where no App Router
+ * context exists. A component that stays mounted across a move to another org keeps watching the org
+ * it started in until `enabled` changes; one that must follow such a move uses
+ * {@link useInvalidationWatch}.
+ */
+export function useInvalidationWatchAtLocation(key: QueryKey, onInvalidate: () => void, enabled: boolean): void {
+	const wake = useEffectEvent(onInvalidate);
+	useEffect(() => {
+		if (!enabled) return;
+		return watchInvalidation(getQueryClient(tenantSegment(window.location.pathname)), key, () => wake());
+	}, [enabled, key]);
 }

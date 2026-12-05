@@ -48,7 +48,7 @@ import {
 } from "@/components/connectors/github-app-notice";
 import { getLinkedProviders } from "@/app/server/actions/identities";
 import { useRepositoryContext } from "@/components/design-project/repository-context";
-import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { useInvalidationWatchAtLocation } from "@/lib/query/invalidation-watch";
 import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
 import { resolveGitProvider } from "@/lib/git/provider-host";
 import { AlertCircle, ExternalLink, PencilLine, Plus, RefreshCw } from "lucide-react";
@@ -469,7 +469,7 @@ export function RepositorySelector({
       });
   };
   // A shared context watches for itself (repository-context.tsx), and this instance then reads it.
-  useInvalidationWatch(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !sharedCtx && !loading);
+  useInvalidationWatchAtLocation(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !sharedCtx && !loading);
 
   // The GitHub App install's return, when it started from this selector on the create flow.
   useEffect(() => {

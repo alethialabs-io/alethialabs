@@ -7,7 +7,7 @@ import { getLinkedProviders } from "@/app/server/actions/identities";
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
 import type { Repository } from "@/app/server/actions/git/types";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
-import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { useInvalidationWatchAtLocation } from "@/lib/query/invalidation-watch";
 import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
 import {
 	createContext,
@@ -102,7 +102,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
 				// Silent — the lists on screen stay, as on a failed first read.
 			});
 	};
-	useInvalidationWatch(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !loadingProviders);
+	useInvalidationWatchAtLocation(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !loadingProviders);
 
 	const fetchRepos = useCallback(
 		async (provider: PublicGitProvider) => {
