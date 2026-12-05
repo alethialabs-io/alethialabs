@@ -14,6 +14,7 @@
 import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import type { ProposalChange, ProposalChangeset } from "@/lib/proposals/contract";
 import { parseProposalChangeKey } from "@/lib/proposals/contract";
+import type { StagedDecider, StagedProposalDecision } from "@/lib/proposals/stage";
 import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
 import { SINGLETON_KINDS } from "../graph/node-registry";
 import type { CanvasNode, NodeKind } from "../graph/types";
@@ -144,6 +145,36 @@ export function proposedCards(changeset: ProposalChangeset, designNodes: readonl
 	return changeset.changes.filter(
 		(c) => c.decision === "pending" && kindOfChange(c) !== null && !draftHolds(c, designNodes),
 	);
+}
+
+/**
+ * The changes decided elsewhere, drawn as decided cards (#8826): accepted or edited by the CLI or an
+ * agent, staged on the server (`staged`), with a card of their own, and not in the draft yet. A change
+ * the board accepted is applied to its draft and never staged by the decision, so it is not here.
+ */
+export function stagedCards(
+	changeset: ProposalChangeset,
+	staged: readonly StagedProposalDecision[],
+	designNodes: readonly CanvasNode[],
+): { change: ProposalChange; staged: StagedProposalDecision }[] {
+	return changeset.changes.flatMap((change) => {
+		if (change.decision !== "accepted" && change.decision !== "edited") return [];
+		const decision = staged.find((d) => d.key === change.key);
+		if (!decision || kindOfChange(change) === null || draftHolds(change, designNodes)) return [];
+		return [{ change, staged: decision }];
+	});
+}
+
+/**
+ * Who decided a staged change, as one sentence: "Accepted by Ana Ivanova from the CLI", "Accepted
+ * with changes by you through an agent". Only the CLI and agents stage a decision, so a decision not
+ * taken through an agent was taken from the CLI.
+ */
+export function stagedDecisionSentence(decision: ProposalChange["decision"], decider: StagedDecider | null): string {
+	const verb = decision === "edited" ? "Accepted with changes" : "Accepted";
+	if (decider === null) return `${verb} outside the board`;
+	const who = decider.you ? "you" : (decider.name ?? "a teammate");
+	return `${verb} by ${who} ${decider.agent ? "through an agent" : "from the CLI"}`;
 }
 
 /** The changes still to decide, cards or not. */

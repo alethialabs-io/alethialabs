@@ -130,6 +130,10 @@ allow:
     surface: apps/console/lib/git/pr-loop/leave-git.ts
     reason: not a control a person clicks. When someone holding `project:leave_git_mode` (the built-in owner role by default, #8500) switches a project from git back to the console (a confirmed switch, `switchToUi`), the still-QUEUED read-only plan jobs of its open pull requests are cancelled as that person, through the same PDP check the job page's Cancel takes, so they do not run against a project no longer managed in git (#8501)
 
+  - mutation: deleteStagedRows
+    surface: apps/console/lib/proposals/board-staging.ts
+    reason: not a control of its own. It is the clearing step of the board's existing staging writes (Stage, save, deploy and the Discard that `canvas.discard-staged` confirms), now narrowed so a proposal decision the CLI or an agent staged is kept (#8826). It deletes only staged rows, never a component, and fewer of them than the write it replaced
+
   - mutation: revokeOpenRegistrationStates
     surface: apps/console/lib/git/app-registration/start.ts
     reason: not a control of its own, and nothing is lost. It marks the CALLER's own unfinished GitHub App setups (GIT-G8, #6882) as used — the single-use `state` an instance admin started and GitHub has not answered — when that admin starts again or presses "Start over" in the GitHub sheet. No App, key or registration is touched; a callback that still arrives for it is answered `state_used` and exchanges nothing, and the admin starts a new setup in the same sheet

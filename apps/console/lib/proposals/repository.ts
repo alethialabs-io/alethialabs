@@ -8,16 +8,18 @@
 
 import "server-only";
 import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
-import type { Tx } from "@/lib/db";
+import { getServiceDb, type Tx } from "@/lib/db";
 import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
 import {
 	type DesignProposal,
 	designProposals,
 	jobs,
+	member,
 	type NewDesignProposal,
 	projectChanges,
 	projectEnvironments,
 	projects,
+	user,
 } from "@/lib/db/schema";
 import type { ProposalChange } from "./contract";
 import type { StagedComponent } from "./stage";
@@ -211,4 +213,50 @@ export async function stageProposedChange(
 		op: change.op,
 		payload: withoutCredentials(change.component_type, change.payload),
 	});
+}
+
+/** One staged row as the board's merge reads it (#8826). */
+export interface StagedRow {
+	id: string;
+	environment_id: string | null;
+	component_type: string;
+	payload: Record<string, unknown> | null;
+}
+
+/** The rows staged in one environment of a project, or in all of its environments when `environmentId` is null. */
+export async function loadStagedRows(tx: Tx, projectId: string, environmentId: string | null): Promise<StagedRow[]> {
+	return tx
+		.select({
+			id: projectChanges.id,
+			environment_id: projectChanges.environment_id,
+			component_type: projectChanges.component_type,
+			payload: projectChanges.payload,
+		})
+		.from(projectChanges)
+		.where(
+			and(
+				eq(projectChanges.project_id, projectId),
+				environmentId === null ? undefined : eq(projectChanges.environment_id, environmentId),
+			),
+		);
+}
+
+/** Deletes the staged rows `ids` of one project. */
+export async function deleteStagedRows(tx: Tx, projectId: string, ids: readonly string[]): Promise<void> {
+	if (ids.length === 0) return;
+	await tx.delete(projectChanges).where(and(eq(projectChanges.project_id, projectId), inArray(projectChanges.id, [...ids])));
+}
+
+/**
+ * The names of the people `userIds` who are members of `orgId`, by id: their name, else their email.
+ * Read with the service role, joined to the membership so nobody outside the organization is named.
+ */
+export async function memberNames(orgId: string, userIds: readonly string[]): Promise<Map<string, string>> {
+	if (userIds.length === 0) return new Map();
+	const rows = await getServiceDb()
+		.select({ id: user.id, name: user.name, email: user.email })
+		.from(user)
+		.innerJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, orgId)))
+		.where(inArray(user.id, [...new Set(userIds)]));
+	return new Map(rows.map((r) => [r.id, r.name || r.email]));
 }
