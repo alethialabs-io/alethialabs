@@ -49,14 +49,7 @@ export interface GitHubAppInstallationView {
 /** The org's App state; see the file header for what each kind means. */
 export type GitHubAppState =
 	| { kind: "not_configured" }
-	| {
-			kind: "not_installed";
-			/**
-			 * Whether a GitHub repository no installation covers is still read with a person's OAuth link
-			 * (`githubOAuthRepoFallbackEnabled`, removed by #8231). The sheet says so only while it is.
-			 */
-			oauthRepoFallback: boolean;
-	  }
+	| { kind: "not_installed" }
 	| {
 			kind: "pending_owner";
 			request: GitHubInstallRequestView;
@@ -105,7 +98,6 @@ export function deriveGitHubAppState(input: {
 	installations: readonly InstallationRow[];
 	pendingRequest: GitHubInstallRequestView | null;
 	viewerUserId: string;
-	oauthRepoFallback: boolean;
 }): GitHubAppState {
 	const live: GitHubAppInstallationView[] = [];
 	for (const status of ["active", "suspended"] as const) {
@@ -131,9 +123,7 @@ export function deriveGitHubAppState(input: {
 			requestedByViewer: input.pendingRequest.requestedBy === input.viewerUserId,
 		};
 	}
-	return input.appConfigured
-		? { kind: "not_installed", oauthRepoFallback: input.oauthRepoFallback }
-		: { kind: "not_configured" };
+	return input.appConfigured ? { kind: "not_installed" } : { kind: "not_configured" };
 }
 
 /**
@@ -205,12 +195,13 @@ export async function readActiveInstallationRepos(actor: { userId: string; orgId
  * Whether the org's Alethia GitHub App can read one repository, for a command that names it by URL
  * (`alethia iac attach --repo`, `alethia chart attach --repo`; GIT-G3 canvas, "CLI and agents").
  *
- *   - `ok`            — not a github.com repository, no App on this console, or an active
- *                       installation lists it. Also `ok` with no installation while the OAuth fallback
- *                       is on (#8231): a job still reads such a repository through its owner's link, so
- *                       refusing it here would be stricter than the run.
+ *   - `ok`            — not a github.com repository, an active installation lists it, or this
+ *                       console has no App (nothing to install, so nothing to point a refusal at; a
+ *                       job clones the repository without a token, which reaches a public one).
  *   - `not_covered`   — the org has an active installation and it does not list this repository.
- *   - `not_installed` / `pending_owner` / `suspended` — no active installation, and no fallback.
+ *   - `not_installed` / `pending_owner` / `suspended` — no active installation. A person's OAuth link
+ *                       is never an alternative: the App is the only way a GitHub repository is read
+ *                       (#8231), so a job would clone such a repository without a token.
  *
  * `fullName` is `owner/name` as the URL spelled it, for the sentence that names it.
  */
@@ -222,7 +213,6 @@ export type GitHubRepoReach =
 export interface GitHubRepoReachInput {
 	repoUrl: string;
 	appConfigured: boolean;
-	oauthRepoFallback: boolean;
 	installations: readonly InstallationRow[];
 	pendingRequest: GitHubInstallRequestView | null;
 	/** The lower-case `owner/name`s the active installations list, among the one asked about. */
@@ -248,7 +238,6 @@ export function decideGitHubRepoReach(input: GitHubRepoReachInput): GitHubRepoRe
 			? { ok: true }
 			: { ok: false, reason: "not_covered", fullName, accountLogin: active[0]?.account_login ?? null };
 	}
-	if (input.oauthRepoFallback) return { ok: true };
 	const suspended = input.installations.find((i) => i.status === "suspended");
 	if (suspended) return { ok: false, reason: "suspended", fullName, accountLogin: suspended.account_login };
 	if (input.pendingRequest) {

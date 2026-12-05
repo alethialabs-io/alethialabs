@@ -1679,9 +1679,24 @@ uniform:
   # AWS and Azure need no counterpart variable: both scope the grant to the individual database —
   # AWS via an IRSA role trusting the cluster OIDC provider with rds-db:connect on the DB resource
   # ARN, Azure via an Entra administrator on the flexible server — so each creates its identity
-  # per environment during the apply. There is nothing for the operator to supply.
+  # per environment during the apply. There is nothing for the operator to supply for the APP
+  # identity. (Azure MySQL does need one for the SERVER's directory lookup — see
+  # mysql_server_identity_id below — which is a different identity with a different reason.)
   - variable: cloud_sql_app_service_account_email
-    reason: GCP-only by provider ceiling. Cloud SQL instances carry no IAM policy, so cloudsql.client/instanceUser are project-scoped only and the provisioner (which holds no resourcemanager.projects.setIamPolicy) cannot write them — the account is granted once in the customer's connector bootstrap and adopted. AWS scopes the equivalent to the DB resource ARN via IRSA and Azure via an Entra admin, so neither needs an operator-supplied identity.
+    reason: GCP-only by provider ceiling. Cloud SQL instances carry no IAM policy, so cloudsql.client/instanceUser are project-scoped only and the provisioner (which holds no resourcemanager.projects.setIamPolicy) cannot write them — the account is granted once in the customer's connector bootstrap and adopted. AWS scopes the equivalent to the DB resource ARN via IRSA and Azure via an Entra admin, so neither needs an operator-supplied app identity.
+
+  # ── Keyless MySQL on Azure: the SERVER's directory-lookup identity (#8799) ─────────────────────
+  # ⚠️ CEILING. A MySQL Flexible Server resolves the principal in `CREATE AADUSER` through the
+  # user-assigned identity attached to the server, and Azure requires that identity to hold the Entra
+  # Directory Readers role or Microsoft Graph User.Read.All + GroupMember.Read.All +
+  # Application.Read.All. Both are tenant-wide grants; making one at deploy time would need
+  # RoleManagement.ReadWrite.Directory or AppRoleAssignment.ReadWrite.All on the runner, which it must
+  # not hold. So a tenant admin grants it once to a standing identity, and this variable attaches it.
+  # No other cloud's database looks the app principal up in a directory: AWS maps the login by IAM
+  # policy user name, GCP creates the IAM user through the Cloud SQL Admin API, and Azure PostgreSQL
+  # creates it with pgaadauth against the administrator — so none has a counterpart input.
+  - variable: mysql_server_identity_id
+    reason: Azure-only by provider ceiling. An Azure MySQL Flexible Server resolves CREATE AADUSER through its own user-assigned identity, which needs the tenant-wide Entra Directory Readers role (or Graph read app roles); the runner cannot grant that, so a tenant admin grants it once to a standing identity that this variable attaches. AWS, GCP and Azure PostgreSQL create the database login without a directory lookup by the server, so they need no such identity.
 
   # ── Cluster-admin grants: one capability, per-cloud spellings (#2005) ──────────────────────────
   # Same shape as the Secrets-envelope-encryption group above: each cloud that CAN grant

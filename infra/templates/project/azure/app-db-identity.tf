@@ -77,6 +77,13 @@ locals {
   # federates it. Federation needs the AKS OIDC issuer, so the MySQL branch also requires provision_aks
   # (enable_mysql_entra alone omits it). The app UAMI is never the admin — least-privilege holds for both.
   enable_app_db_identity = local.enable_app_db_aad || (local.enable_mysql_entra && var.provision_aks)
+
+  # The identity a MySQL server uses to look principals up in Entra (#8799). CREATE AADUSER needs it
+  # to hold Directory Readers, a tenant-wide grant this template cannot make, so an operator can supply
+  # a STANDING identity a tenant admin has already granted (var.mysql_server_identity_id). Unset, the
+  # per-deploy db_admin identity doubles as it, as before. Either way db_admin stays the administrator:
+  # the standing identity is never federated to a workload and never logs in.
+  mysql_server_identity_id = var.mysql_server_identity_id != "" ? var.mysql_server_identity_id : one(azurerm_user_assigned_identity.db_admin[*].id)
 }
 
 ########################################################################
@@ -150,15 +157,17 @@ resource "azurerm_postgresql_flexible_server_active_directory_administrator" "db
 }
 
 # MySQL's Entra administrator is a SEPARATE resource keyed on the server ID, and it requires the
-# server to already carry a user-assigned identity (passed in as `aad_identity_id` — the same
-# db_admin identity, so no third principal exists). PostgreSQL's equivalent keys on the server NAME
-# and needs no server identity at all; assuming they were the same shape is exactly the class of
-# mistake #1382 was.
+# server to already carry a user-assigned identity (passed in as `aad_identity_id`). `identity_id`
+# names that SERVER identity, which MySQL uses to read the directory; `login`/`object_id` name the
+# ADMINISTRATOR. They are the same db_admin identity unless mysql_server_identity_id supplies a
+# standing, Directory-Readers identity for the lookup (#8799). PostgreSQL's equivalent keys on the
+# server NAME and needs no server identity at all; assuming they were the same shape is exactly the
+# class of mistake #1382 was.
 resource "azurerm_mysql_flexible_server_active_directory_administrator" "db_admin" {
   count = local.enable_mysql_entra ? 1 : 0
 
   server_id   = try(module.azure_db[0].server_id, null) != null ? module.azure_db[0].server_id : ""
-  identity_id = one(azurerm_user_assigned_identity.db_admin[*].id)
+  identity_id = local.mysql_server_identity_id
   login       = one(azurerm_user_assigned_identity.db_admin[*].name)
   object_id   = one(azurerm_user_assigned_identity.db_admin[*].principal_id)
   tenant_id   = data.azurerm_client_config.current.tenant_id

@@ -455,6 +455,11 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			_ = enc.Encode(map[string]any{"components": comps})
 		}
+	case strings.HasSuffix(p, "/delete") && r.Method == http.MethodGet:
+		// #8877: what `project delete` confirms against.
+		_ = enc.Encode(map[string]any{"project_id": "p1", "project_name": "web", "ref": "acme/web"})
+	case strings.HasSuffix(p, "/delete") && r.Method == http.MethodPost:
+		_ = enc.Encode(map[string]any{"status": "deleted", "project_id": "p1", "project_name": "web", "approval_id": nil})
 	case strings.HasSuffix(p, "/release") && r.Method == http.MethodGet:
 		// The handover bundle (#6927): bytes, with the digest the client checks them against.
 		sum := sha256.Sum256([]byte("bundle"))
@@ -2471,6 +2476,11 @@ var projectLeafSpecs = map[string][]projectLeafSpec{
 	"alethia project destroy": {{
 		interactive: []string{"project", "destroy"},
 		scripted:    []string{"project", "destroy", "--project", "web", "--runner-id", "r1", "--env", "production", "--yes"},
+		asks:        true,
+	}},
+	"alethia project delete": {{
+		interactive: []string{"project", "delete"},
+		scripted:    []string{"project", "delete", "web", "--yes"},
 		asks:        true,
 	}},
 	"alethia project env list": {{

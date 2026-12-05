@@ -22,7 +22,7 @@ function env(over: Record<string, string | undefined> = {}): Record<string, stri
 		PADDLE_API_KEY: SANDBOX_KEY,
 		PADDLE_WEBHOOK_SECRET: "whsec-paddle-test",
 		NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "test_abc123",
-		PADDLE_PRICE_TEAM: "pri_01team",
+		PADDLE_PRICE_PRO: "pri_01team",
 		NEXT_PUBLIC_APP_URL: "https://console.test",
 		...over,
 	};
@@ -80,8 +80,8 @@ describe("parsePaddleConfig", () => {
 		["unset environment", { PADDLE_ENVIRONMENT: undefined }],
 		["unknown environment", { PADDLE_ENVIRONMENT: "production" }],
 		["missing webhook secret", { PADDLE_WEBHOOK_SECRET: "" }],
-		["missing pro price", { PADDLE_PRICE_TEAM: undefined }],
-		["a pro price that is not a price id", { PADDLE_PRICE_TEAM: "price_123" }],
+		["missing pro price", { PADDLE_PRICE_PRO: undefined }],
+		["a pro price that is not a price id", { PADDLE_PRICE_PRO: "price_123" }],
 		["a runner-minutes product that is not a product id", { PADDLE_PRODUCT_RUNNER_MINUTES: "pri_x" }],
 	])("throws on %s", (_label, over) => {
 		expect(() => parsePaddleConfig(env(over))).toThrow(/Invalid Paddle config/);

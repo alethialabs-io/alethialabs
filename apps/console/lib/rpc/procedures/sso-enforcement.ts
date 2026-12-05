@@ -48,7 +48,24 @@ export interface SsoEnforcementState {
 	verifiedDomains: string[];
 	/** Who enforcing would lock out; null unless the caller may manage members. */
 	wouldLockOut: SsoLockout | null;
+	/**
+	 * When the policy row was last written, or null when the organization has none. The settings say
+	 * "Turned on by … on …" from this and {@link updatedBy} while it is enforced (#8650 Q1).
+	 */
+	updatedAt: Date | null;
+	/** Who last wrote the policy row; null with no row, or once that person's account is gone. */
+	updatedBy: SsoPolicyAuthor | null;
 }
+
+/** The person who last changed the policy, as the settings name them. */
+export interface SsoPolicyAuthor {
+	/** Their display name; null when they never set one. */
+	name: string | null;
+	email: string;
+}
+
+/** How many of the locked-out members fall under each reason; the two add up to `count`. */
+export type SsoLockoutByReason = Record<SsoLockoutReason, number>;
 
 /** One member enforcing single sign-on would lock out. */
 export interface SsoLockoutMember {
@@ -63,6 +80,8 @@ export interface SsoLockoutMember {
 export interface SsoLockout {
 	/** How many active, non-owner members would be locked out. */
 	count: number;
+	/** That count split by reason, over every one of them, not only the named (#8650 Q3). */
+	byReason: SsoLockoutByReason;
 	/** The first {@link SSO_LOCKOUT_LIST_CAP} of them, ordered by name then email. */
 	members: SsoLockoutMember[];
 }
@@ -73,16 +92,6 @@ export interface LockoutCandidate {
 	name: string | null;
 	email: string;
 	role: string;
-}
-
-/** Whether organization `orgId` enforces single sign-on (a missing policy row does not). */
-export async function orgEnforcesSso(orgId: string): Promise<boolean> {
-	const [row] = await getServiceDb()
-		.select({ enforced: orgSignInPolicy.sso_enforced })
-		.from(orgSignInPolicy)
-		.where(eq(orgSignInPolicy.org_id, orgId))
-		.limit(1);
-	return row?.enforced ?? false;
 }
 
 /** Whether `userId` is an ACTIVE owner of organization `orgId`, reading the role as the PDP does. */
@@ -141,6 +150,7 @@ export function lockoutOf(
 ): SsoLockout {
 	const verified = new Set(domains.map((d) => d.toLowerCase()));
 	const out: SsoLockoutMember[] = [];
+	const byReason: SsoLockoutByReason = { outside_verified_domains: 0, no_sso_identity: 0 };
 	for (const m of members) {
 		if (toPdpRole(m.role) === "owner") continue;
 		const { userId, name, email } = m;
@@ -148,7 +158,38 @@ export function lockoutOf(
 		else if (!linked.has(userId)) out.push({ userId, name, email, reason: "no_sso_identity" });
 	}
 	out.sort(byNameThenEmail);
-	return { count: out.length, members: out.slice(0, cap) };
+	for (const m of out) byReason[m.reason] += 1;
+	return { count: out.length, byReason, members: out.slice(0, cap) };
+}
+
+/** The policy row of organization `orgId`: whether it enforces, and who last changed it and when. */
+async function readPolicyRow(
+	orgId: string,
+): Promise<{ enforced: boolean; updatedAt: Date | null; updatedBy: SsoPolicyAuthor | null }> {
+	const db = getServiceDb();
+	const [row] = await db
+		.select({
+			enforced: orgSignInPolicy.sso_enforced,
+			updatedAt: orgSignInPolicy.updated_at,
+			updatedById: orgSignInPolicy.updated_by,
+		})
+		.from(orgSignInPolicy)
+		.where(eq(orgSignInPolicy.org_id, orgId))
+		.limit(1);
+	if (!row) return { enforced: false, updatedAt: null, updatedBy: null };
+	// No foreign key: the person may be gone (enterprise-identity.ts), and is then named by nobody.
+	const [author] = row.updatedById
+		? await db
+				.select({ name: user.name, email: user.email })
+				.from(user)
+				.where(eq(user.id, row.updatedById))
+				.limit(1)
+		: [];
+	return {
+		enforced: row.enforced,
+		updatedAt: row.updatedAt,
+		updatedBy: author ? { name: author.name?.trim() ? author.name : null, email: author.email } : null,
+	};
 }
 
 /** Organization `orgId`'s ACTIVE members, with the name and email they would be listed under. */
@@ -183,8 +224,8 @@ async function readLockout(orgId: string, domains: readonly string[]): Promise<S
 export async function readSsoEnforcement(): Promise<SsoEnforcementState> {
 	const actor = await authorizeQuiet("view", { type: "member" });
 	const entitled = getEntitlements(actor).enforcedSso;
-	const [enforced, owner, verified, manages] = await Promise.all([
-		orgEnforcesSso(actor.orgId),
+	const [policy, owner, verified, manages] = await Promise.all([
+		readPolicyRow(actor.orgId),
 		isActiveOrgOwner(actor.userId, actor.orgId),
 		orgVerifiedDomains(actor.orgId),
 		getPdp()
@@ -193,13 +234,15 @@ export async function readSsoEnforcement(): Promise<SsoEnforcementState> {
 	]);
 	return {
 		entitled,
-		enforced,
+		enforced: policy.enforced,
 		readOnly: !entitled,
 		canManage: entitled && owner,
 		ownerEmailCodeBypass: true,
 		verifiedProviders: verified.providers,
 		verifiedDomains: verified.domains,
 		wouldLockOut: manages ? await readLockout(actor.orgId, verified.domains) : null,
+		updatedAt: policy.updatedAt,
+		updatedBy: policy.updatedBy,
 	};
 }
 

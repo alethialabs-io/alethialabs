@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 57 controls — 57 confirmed
+#   census: 59 controls — 59 confirmed
 
 version: 1
 
@@ -126,6 +126,9 @@ allow:
   - mutation: cancelPaddleSubscriptionNow
     surface: apps/console/lib/enterprise-plan/pro-handover.ts
     reason: not a control a person clicks. It ends an org's Pro subscription only when that org's signed Enterprise contract starts (ruling of 2026-11-30, #8227) — the admin contact confirmed the countersigned order form and activated it — and the unused Pro time is credited on the first Enterprise invoice. Retries come from the sweep, or from a platform admin in the staff app
+  - mutation: deleteProjectIn
+    surface: apps/console/lib/deletion/project-delete-request.ts
+    reason: the project delete the CLI (`alethia project delete`) and the MCP `request_project_delete` tool share, not a control a person clicks. It is the console's own delete (the Danger Zone's `project.delete` entry), reached after `project:destroy`, the typed org/project and an empty blocker list; an agent's or a service token's request runs only once a person approved it in the console (#8877)
   - mutation: cancelJob
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `cancel_job` tool, not a control a person clicks. It runs as the person under the token's plan scope, and cancelJob applies the same authorization the job page's Cancel does
@@ -721,6 +724,34 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: an identity provider on production is real sign-in configuration
+
+  - id: sso.enforcement.on
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    mutation: setSsoEnforcement
+    control: { role: button, name: "Turn on…" }
+    confirm: alert-dialog
+    confirm_action: "Require single sign-on"
+    dialog_title: "Require single sign-on for <name>?"
+    fixture: sso-provider
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: switching it on would step up every member of a real organization on production, and their CLI logins with them
+
+  - id: sso.enforcement.off
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    mutation: setSsoEnforcement
+    control: { role: button, name: "Turn off…" }
+    confirm: alert-dialog
+    confirm_action: "Stop requiring it"
+    dialog_title: "Stop requiring single sign-on for <name>?"
+    fixture: sso-enforced
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: it renders only while a real organization enforces single sign-on, and turning that off on production removes a protection its owners chose
 
   - id: settings.connected-agent.disconnect
     route: /[org]/~/settings/connected

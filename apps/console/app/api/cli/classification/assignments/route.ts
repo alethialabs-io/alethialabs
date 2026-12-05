@@ -28,6 +28,7 @@ import type { ResourceKind } from "@/lib/db/schema/enums";
 import { resourceKindSchema } from "@/lib/validations/classification";
 import { cliClassificationAssignmentsResponse } from "@/lib/validations/cli-contract";
 import { assignBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 type Db = ReturnType<typeof getServiceDb>;
 
@@ -111,7 +112,7 @@ export async function GET(req: Request) {
 	}
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "edit", { type: "org" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -199,7 +200,7 @@ export async function POST(req: Request) {
 	}
 }
 
-export async function DELETE(req: Request) {
+async function handleDelete(req: Request) {
 	const auth = await authorizeCli(req, "edit", { type: "org" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -260,3 +261,8 @@ export async function DELETE(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);
+export const DELETE = withCliIdempotency(handleDelete);

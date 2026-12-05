@@ -72,13 +72,11 @@ const schema = z.object({
 });
 
 /**
- * The env var holding each paid plan's Stripe price id. The Pro plan's id is `pro` (#7989), but its
- * env var keeps its deployed name `STRIPE_PRICE_TEAM` until the secret stores are renamed in step
- * (#8323) — so the message that names the var to set must read it from here, not derive it
- * from the plan id.
+ * The env var holding each paid plan's Stripe price id. The message that names the var to set reads
+ * it from here rather than deriving it from the plan id, so the two can never disagree.
  */
 const STRIPE_PRICE_ENV: { readonly [P in PaidPlan]: string } = {
-	pro: "STRIPE_PRICE_TEAM",
+	pro: "STRIPE_PRICE_PRO",
 	enterprise: "STRIPE_PRICE_ENTERPRISE",
 };
 
@@ -138,7 +136,7 @@ export function getStripeConfig(): StripeConfig {
 			enterprise: process.env[STRIPE_PRICE_ENV.enterprise],
 		},
 		meterPrices: {
-			pro: process.env.STRIPE_PRICE_METER_TEAM,
+			pro: process.env.STRIPE_PRICE_METER_PRO,
 			enterprise: process.env.STRIPE_PRICE_METER_ENTERPRISE,
 		},
 		aiPrices: {

@@ -8,6 +8,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse, cliRoleResponse } from "@/lib/validations/cli-contract";
 import { updateRoleBody } from "@/lib/validations/cli-request-bodies";
 import { authoringRefusalResponse } from "../authoring-refusal";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Rewrites a custom role's name, description and whole permission-key set, through the same
  * authoring path as the updateRole action (lib/authz/custom-role-authoring.ts): the customRoles
@@ -15,7 +16,7 @@ import { authoringRefusalResponse } from "../authoring-refusal";
  * role or another org's), the tuple resync of every grant on the role, then the alert and Activity
  * records. Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
-export async function PUT(
+async function handlePut(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -58,7 +59,7 @@ export async function PUT(
  * this org's roles that are not built in, so any other id is a no-op. Grants on the role
  * cascade-delete (FK). Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -77,3 +78,8 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);
+export const DELETE = withCliIdempotency(handleDelete);

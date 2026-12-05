@@ -29,6 +29,7 @@ import {
 	cliOkResponse,
 } from "@/lib/validations/cli-contract";
 import { addComponentBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Adds (or, for singletons, upserts) a component of `kind` to a project.
  *
@@ -37,7 +38,7 @@ import { addComponentBody } from "@/lib/validations/cli-request-bodies";
  * environment, or a promotion into it, holds the environment, and `If-Match: <revision>` makes the write
  * conditional on the row still being at the revision the caller read. `If-Match` is read for
  * singletons only — a named component is created here, and has no revision to match yet. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; kind: string }> },
 ) {
@@ -124,7 +125,7 @@ export async function POST(
 
 /** Deletes a SINGLETON component (network/cluster/dns/observability/repositories). Multi
  * kinds are removed by name via .../components/:kind/:name. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; kind: string }> },
 ) {
@@ -194,3 +195,8 @@ function errorResponse(err: unknown, label: string): NextResponse {
 	const message = err instanceof Error ? err.message : "Internal Server Error";
 	return NextResponse.json({ error: message }, { status: 500 });
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);
+export const DELETE = withCliIdempotency(handleDelete);

@@ -12,6 +12,7 @@
 import "server-only";
 
 import { eq } from "drizzle-orm";
+import type { z } from "zod";
 import { NextResponse } from "next/server";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
@@ -29,10 +30,8 @@ import {
 } from "@/lib/git/github-app/connector-state";
 import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
-import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import { globalHref } from "@/lib/routing";
-import { cliJson } from "@/lib/cli/respond";
-import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
+import type { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
 
 /** The personal scope's org segment in a console address. */
 const PERSONAL_ORG_SEGMENT = "~";
@@ -94,7 +93,6 @@ export async function readGitHubRepoReach(
 	return decideGitHubRepoReach({
 		repoUrl,
 		appConfigured,
-		oauthRepoFallback: githubOAuthRepoFallbackEnabled(),
 		installations,
 		pendingRequest,
 		covered: new Set<string>(covered ? [fullName.toLowerCase()] : []),
@@ -132,13 +130,22 @@ export function githubRepoRefusalText(
 	}
 }
 
+/** One repository of `repo list --provider github`, in the CLI contract's shape. */
+export type CliGitHubRepository = z.infer<typeof cliRepositoriesResponse>["repositories"][number];
+
+/** What `repo list --provider github` answers: the repositories, or the refusal's two lines. */
+export type CliGitHubRepositories =
+	| { ok: true; repositories: CliGitHubRepository[] }
+	| { ok: false; refusal: { error: string; hint: string } };
+
 /**
  * `alethia repo list --provider github` through the org's App (D7): the active installations'
- * repositories, or a refusal that says why there are none and links the GitHub connector. Null on a
- * console with no App and no installation, where the route lists through the person's OAuth token as
- * before.
+ * repositories, or a refusal that says why there are none and links the GitHub connector. The App is
+ * the only way GitHub repositories are listed (#8231, ruling G3): a console with no App refuses too,
+ * and nothing is ever listed through a person's OAuth token. The route writes the answer, so the
+ * statuses it declares are the ones it writes.
  */
-export async function cliGitHubRepositories(actor: { userId: string; orgId: string }): Promise<NextResponse | null> {
+export async function cliGitHubRepositories(actor: { userId: string; orgId: string }): Promise<CliGitHubRepositories> {
 	const [appConfigured, installations, pendingRequest] = await Promise.all([
 		loadAppCredentials().then(
 			(app) => app !== null,
@@ -152,12 +159,11 @@ export async function cliGitHubRepositories(actor: { userId: string; orgId: stri
 		installations,
 		pendingRequest,
 		viewerUserId: actor.userId,
-		oauthRepoFallback: false,
 	});
-	if (state.kind === "not_configured") return null;
 	if (state.kind === "installed" && state.installations.some((i) => i.status === "active")) {
 		const rows = await readActiveInstallationRepos(actor);
-		return cliJson(cliRepositoriesResponse, {
+		return {
+			ok: true,
 			repositories: rows.map((r) => ({
 				id: r.provider_repo_id,
 				name: r.full_name.slice(r.full_name.indexOf("/") + 1),
@@ -167,18 +173,23 @@ export async function cliGitHubRepositories(actor: { userId: string; orgId: stri
 				default_branch: r.default_branch,
 				provider: "github",
 			})),
-		});
+		};
 	}
 	const target = await githubConnectorTarget(actor);
-	return NextResponse.json(githubListRefusalText(state, target), { status: 409 });
+	return { ok: false, refusal: githubListRefusalText(state, target) };
 }
 
 /** Why `repo list --provider github` has nothing to list, in the canvas's words. Pure. */
 export function githubListRefusalText(
-	state: Exclude<GitHubAppState, { kind: "not_configured" }>,
+	state: GitHubAppState,
 	target: GitHubConnectorTarget,
 ): { error: string; hint: string } {
 	switch (state.kind) {
+		case "not_configured":
+			return {
+				error: "No GitHub repositories: this instance has no Alethia app on GitHub yet.",
+				hint: `An instance admin creates it from the GitHub connector: ${target.url}`,
+			};
 		case "not_installed":
 			return {
 				error: `No GitHub repositories: the Alethia app isn't installed for ${target.orgLabel}.`,

@@ -66,10 +66,11 @@ export interface ApprovalListItem {
 	operation: ApprovalOperation;
 	project_id: string;
 	project_name: string;
-	environment_id: string;
-	environment_name: string;
-	environment_stage: EnvironmentStage;
-	plan_job_id: string;
+	/** Null for a project delete (#8877), which names no environment and no job; so are the next three. */
+	environment_id: string | null;
+	environment_name: string | null;
+	environment_stage: EnvironmentStage | null;
+	plan_job_id: string | null;
 	digest_prefix: string;
 	requester_user_id: string;
 	requester_name: string | null;
@@ -201,7 +202,8 @@ async function listApprovals(
 		})
 		.from(applyApprovals)
 		.innerJoin(projects, eq(projects.id, applyApprovals.project_id))
-		.innerJoin(projectEnvironments, eq(projectEnvironments.id, applyApprovals.environment_id))
+		// LEFT: a project delete (#8877) names no environment, and is listed all the same.
+		.leftJoin(projectEnvironments, eq(projectEnvironments.id, applyApprovals.environment_id))
 		.where(and(...scopeConditions(orgId, projectIds), ...filterConditions(filter), afterCursor, only))
 		.orderBy(...keysetOrderBy(sortAt, applyApprovals.id))
 		.limit(keysetFetchLimit(page.limit));
@@ -211,6 +213,8 @@ async function listApprovals(
 	const items: ApprovalListItem[] = [];
 	for (const row of rows) {
 		const a = row.approval;
+		// The scope predicate admits only rows whose project is one of `projectIds`, so this never skips.
+		if (!a.project_id) continue;
 		const view = await viewOf(tx, a, now);
 		const ref = a.requester_credential_ref;
 		const credentialName =
@@ -229,8 +233,8 @@ async function listApprovals(
 			project_id: a.project_id,
 			project_name: row.project_name,
 			environment_id: a.environment_id,
-			environment_name: row.environment_name,
-			environment_stage: row.environment_stage,
+			environment_name: row.environment_name ?? null,
+			environment_stage: row.environment_stage ?? null,
 			plan_job_id: a.plan_job_id,
 			digest_prefix: view.digest_prefix,
 			requester_user_id: a.requester_user_id,
@@ -293,7 +297,8 @@ async function approvalFacets(tx: Tx, orgId: string, projectIds: readonly string
 			.filter((c) => credentials.has(c))
 			.map((c) => ({ value: c, label: null, count: credentials.get(c) ?? 0 })),
 		environment: envs
-			.map((e) => ({ value: e.id, label: `${e.project} / ${e.name}`, count: Number(e.n) }))
+			// `isNotNull` above already drops a project delete's row; this narrows the type to match.
+			.flatMap((e) => (e.id ? [{ value: e.id, label: `${e.project} / ${e.name}`, count: Number(e.n) }] : []))
 			.sort((a, b) => a.label.localeCompare(b.label)),
 	};
 }

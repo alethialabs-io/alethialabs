@@ -162,12 +162,14 @@ describe("component-table write paths", () => {
 			"app/server/actions/addons.ts#enableAddon",
 		].filter((unit) => !writers.has(unit));
 		expect(unseen).toEqual([]);
+		// A mutating CLI route's body is its `handle<Method>` function: the exported method is
+		// `withCliIdempotency(handle<Method>)` (lib/cli/idempotency.ts), which references it.
 		const ungated = [
-			"app/api/cli/projects/[id]/design/route.ts#POST",
-			"app/api/cli/projects/[id]/components/[kind]/route.ts#POST",
-			"app/api/cli/projects/[id]/components/[kind]/route.ts#DELETE",
-			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#PATCH",
-			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#DELETE",
+			"app/api/cli/projects/[id]/design/route.ts#handlePost",
+			"app/api/cli/projects/[id]/components/[kind]/route.ts#handlePost",
+			"app/api/cli/projects/[id]/components/[kind]/route.ts#handleDelete",
+			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#handlePatch",
+			"app/api/cli/projects/[id]/components/[kind]/[name]/route.ts#handleDelete",
 			"app/server/actions/staged-changes.ts#applyStagedChanges",
 			"app/server/actions/projects.ts#duplicateEnvironment",
 			"lib/git/pr-loop/candidate-writes.ts#applyCandidateWrites",

@@ -1,0 +1,118 @@
+---
+title: Plan in Bitbucket Pipelines
+description: Run alethia plan --detailed-exitcode on every Bitbucket pull request that changes alethia.yaml, and apply the file after the merge.
+---
+
+Run `alethia plan` on every Bitbucket pull request that changes `alethia.yaml`, so that a file that
+`apply` would refuse cannot be merged unseen. Alethia does not plan Bitbucket pull requests by
+itself: this pipeline is the review loop for a Bitbucket repository.
+
+## Before you begin
+
+- The repository holds `alethia.yaml` at its root. If the file names add-on values files, they are
+  under `values/` in this example.
+- The repository's default branch is `main`. If it is not, change `main` in the pipeline.
+- You can mint a service-account token with the CLI on your own machine.
+- You are a repository admin, so you can add repository variables.
+
+## Steps
+
+1. Mint a token for the pipeline, and copy what it prints:
+
+   ```bash
+   alethia token create --name bitbucket-pipelines --expires-in-days 90
+   ```
+
+   This token can do everything you can do in the organization. To give it less, mint it through
+   the API with scopes. See [Authentication](/reference/cli/authentication#what-a-service-token-can-do).
+
+2. In Bitbucket, open **Repository settings** › **Repository variables**. Add a variable named
+   `ALETHIA_TOKEN` with the token as its value, and select **Secured**.
+
+3. On a self-hosted console, add a second variable, `ALETHIA_WEB_ORIGIN`, with the console's
+   address, for example `https://alethia.example.com`.
+
+4. Add this to `bitbucket-pipelines.yml`:
+
+   ```yaml
+   image: alpine:3.20
+
+   pipelines:
+     pull-requests:
+       "**":
+         - step:
+             name: alethia plan
+             condition:
+               changesets:
+                 includePaths:
+                   - "alethia.yaml"
+                   - "values/**"
+             script:
+               - apk add --no-cache curl
+               - curl -fsSL https://get.alethialabs.io | sh
+               - export PATH="$HOME/.local/bin:$PATH"
+               - code=0; alethia plan --no-input --detailed-exitcode || code=$?
+               - |
+                 case "$code" in
+                   0) echo "alethia.yaml matches the project" ;;
+                   2) echo "alethia.yaml has changes that apply accepts" ;;
+                   *) exit "$code" ;;
+                 esac
+     branches:
+       main:
+         - step:
+             name: alethia apply
+             condition:
+               changesets:
+                 includePaths:
+                   - "alethia.yaml"
+                   - "values/**"
+             script:
+               - apk add --no-cache curl
+               - curl -fsSL https://get.alethialabs.io | sh
+               - export PATH="$HOME/.local/bin:$PATH"
+               - alethia apply --yes --no-input --timeout 50m
+   ```
+
+5. To block a merge when the plan fails, open **Repository settings** › **Branch restrictions**,
+   edit the restriction for `main`, and add the merge check for successful builds.
+
+## What the plan step's result means
+
+`--detailed-exitcode` gives each result its own exit code. The `case` line passes the step on `0`
+and `2`, and fails it with the plan's own code on anything else.
+
+| Exit code | Meaning | Step |
+| --- | --- | --- |
+| `0` | No changes and no problems: the file matches the project. | Passes |
+| `1` | Error: the file does not exist or is not valid. | Fails |
+| `2` | Changes, no problems: `apply` accepts the file. | Passes |
+| `3` | Problems: `apply` would refuse the file. The log names each one. | Fails |
+
+Any other code is one of the CLI's general exit codes, for example `4` when the token is missing
+or not valid, and `11` when the control plane cannot be reached. The step fails. See
+[Exit codes](/agents/cli#exit-codes).
+
+`0` means the file matches the project. It does not mean that `apply` does nothing: `apply`
+deploys every environment again, even when nothing differs.
+
+## What the apply step does
+
+After the merge, `alethia apply` creates or updates what the file declares and deploys each
+environment. A deploy from the CLI needs a person's approval of its plan. The step log prints the
+console page where a person approves it, and the step waits. `--timeout 50m` limits that wait.
+When it passes, the deploy keeps running and the step exits `12`.
+
+Leave out the `branches` section if you want people to deploy from the console instead.
+
+## Check that it worked
+
+- Open a pull request that changes `alethia.yaml`. Its pipeline runs **alethia plan**, and the log
+  shows the plan.
+- A pull request whose file has problems shows a failed build, and its log names each problem.
+
+## Related
+
+- [Plan & Apply](/reference/cli/plan-and-apply): the file format, and the exit codes of `apply`.
+- [Plan in GitLab CI/CD](/guides/git/gitlab-ci): the same loop on GitLab.
+- [Install the CLI](/get-started/install-the-cli): other ways to install the CLI.

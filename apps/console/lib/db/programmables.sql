@@ -2313,13 +2313,30 @@ END $$;
 -- trigger is not RLS: it fires on the service role too. It runs with the caller's rights, so under
 -- the app role the lookups are themselves bounded by the projects/jobs policies — a row the caller
 -- cannot see is refused, which is the right answer.
+--
+-- A project delete (#8877) names no environment and no job, so it is bound to its project alone. Its
+-- row outlives the project: the project link is SET NULL, and that referential UPDATE (the only way
+-- project_id becomes null) is let through, since there is no project left to bind. An INSERT must
+-- name a project. The same SET NULL reaches an environment-bound row in the instant before the
+-- environment's own cascade deletes it, so that UPDATE is let through too.
 CREATE OR REPLACE FUNCTION public.apply_approvals_bind_target()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
+  IF NEW.project_id IS NULL THEN
+    IF TG_OP = 'UPDATE' AND OLD.project_id IS NOT NULL THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'apply_approvals: an approval must name its project'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.projects p
                  WHERE p.id = NEW.project_id AND p.org_id = NEW.org_id) THEN
     RAISE EXCEPTION 'apply_approvals: project % is not in org %', NEW.project_id, NEW.org_id
       USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.operation::text = 'delete_project' THEN
+    -- apply_approvals_target_shape holds environment_id and plan_job_id null here; nothing to bind.
+    RETURN NEW;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.project_environments e
                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
@@ -2344,7 +2361,7 @@ $$;
 
 DROP TRIGGER IF EXISTS apply_approvals_bind_target ON public.apply_approvals;
 CREATE TRIGGER apply_approvals_bind_target
-  BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id, plan_job_id, consumed_job_id ON public.apply_approvals
+  BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id, plan_job_id, consumed_job_id, operation ON public.apply_approvals
   FOR EACH ROW EXECUTE FUNCTION public.apply_approvals_bind_target();
 
 -- ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ────────────────────────────────────
@@ -2507,6 +2524,18 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.git_app_registrations FROM alethia_app';
     EXECUTE 'REVOKE ALL ON public.git_app_registration_states FROM alethia_app';
+  END IF;
+END $$;
+
+-- SERVICE ROLE ONLY. cli_idempotency_keys (CLI-L11b, #6932) holds the stored answers of the CLI's
+-- keyed mutating requests, which can carry a secret shown once (sealed, but still nobody else's). Only
+-- the CLI routes read and write it, and they run on the service role; every row is scoped to the org
+-- and caller that claimed it by its unique key, not by a policy. RLS with no app policy denies the
+-- app role every row, and the grant is revoked as well, as for the git App registrations above.
+ALTER TABLE public.cli_idempotency_keys ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.cli_idempotency_keys FROM alethia_app';
   END IF;
 END $$;
 
@@ -5020,3 +5049,93 @@ DROP TRIGGER IF EXISTS connector_credentials_notify_change_insdel ON public.conn
 CREATE TRIGGER connector_credentials_notify_change_insdel
   AFTER INSERT OR DELETE ON public.connector_credentials
   FOR EACH ROW EXECUTE FUNCTION public.notify_credential_change('connectors');
+
+-- ── connectors: the GitHub App installation (GIT-G3 follow-up, #8688) ────────────────────────────
+-- The GitHub connector's card and sheet (lib/git/github-app/connector-state.ts), the repository
+-- picker and Settings › General "Where the design lives" all read the org's installations, the
+-- repositories they can see and a pending install request. GitHub changes them, through the webhook
+-- (lib/git/webhooks/installation-events.ts) or the install callback (lib/git/github-app/binding.ts),
+-- with no console page involved — so the change reaches an open page as a `connectors` hint, like a
+-- cloud account's. Every one of these tables is ORG-bounded (`owner_all` above: the row's org or the
+-- caller's personal org), so a notice carries `o` and never `u`, and the routing
+-- (lib/realtime/routing.ts `connectors`) sends it to the org key: every member of the org reads the
+-- org's installation.
+--
+-- The installation's own row: what the card shows (its status — installed, suspended, unsuspended,
+-- removed — the account, the repository selection and the granted permissions). Not updated_at.
+CREATE OR REPLACE FUNCTION public.notify_git_installation_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.emit_change('connectors', OLD.id, OLD.org_id, NULL, NULL);
+  ELSE
+    PERFORM public.emit_change('connectors', NEW.id, NEW.org_id, NULL, NULL);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS git_installations_notify_change_upd ON public.git_installations;
+CREATE TRIGGER git_installations_notify_change_upd
+  AFTER UPDATE ON public.git_installations
+  FOR EACH ROW WHEN (
+    (OLD.status, OLD.account_login, OLD.account_type, OLD.repository_selection, OLD.permissions)
+    IS DISTINCT FROM
+    (NEW.status, NEW.account_login, NEW.account_type, NEW.repository_selection, NEW.permissions)
+  )
+  EXECUTE FUNCTION public.notify_git_installation_change();
+
+DROP TRIGGER IF EXISTS git_installations_notify_change_insdel ON public.git_installations;
+CREATE TRIGGER git_installations_notify_change_insdel
+  AFTER INSERT OR DELETE ON public.git_installations
+  FOR EACH ROW EXECUTE FUNCTION public.notify_git_installation_change();
+
+-- A repository the installation gained, lost (`removed_at`), or that was renamed, re-defaulted or
+-- made private. The notice names the INSTALLATION, not the repository: a sync of a thousand
+-- repositories is one statement in one transaction, and Postgres folds identical NOTIFY payloads
+-- within a transaction into one, so a whole sync is ONE hint. A re-sync that finds every repository
+-- as it was changes no listed column and emits nothing (updated_at is not listed).
+CREATE OR REPLACE FUNCTION public.notify_git_installation_repo_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.emit_change('connectors', OLD.git_installation_id, OLD.org_id, NULL, NULL);
+  ELSE
+    PERFORM public.emit_change('connectors', NEW.git_installation_id, NEW.org_id, NULL, NULL);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS git_installation_repos_notify_change_upd ON public.git_installation_repos;
+CREATE TRIGGER git_installation_repos_notify_change_upd
+  AFTER UPDATE ON public.git_installation_repos
+  FOR EACH ROW WHEN (
+    (OLD.removed_at IS NULL, OLD.full_name, OLD.default_branch, OLD.private)
+    IS DISTINCT FROM
+    (NEW.removed_at IS NULL, NEW.full_name, NEW.default_branch, NEW.private)
+  )
+  EXECUTE FUNCTION public.notify_git_installation_repo_change();
+
+DROP TRIGGER IF EXISTS git_installation_repos_notify_change_insdel ON public.git_installation_repos;
+CREATE TRIGGER git_installation_repos_notify_change_insdel
+  AFTER INSERT OR DELETE ON public.git_installation_repos
+  FOR EACH ROW EXECUTE FUNCTION public.notify_git_installation_repo_change();
+
+-- An install request waiting for an owner of the GitHub organization ("Waiting for an owner" on the
+-- card): recorded, or resolved. NOT checked_at or updated_at — the board's own read compares the
+-- request with GitHub's list and stamps checked_at (lib/git/github-app/install-requests.ts), so a
+-- notice on it would make every board read announce a change, and the board would re-read itself
+-- forever. Resolving it `withdrawn` on a read emits once, and the re-read finds nothing left to write.
+DROP TRIGGER IF EXISTS git_install_requests_notify_change_upd ON public.git_install_requests;
+CREATE TRIGGER git_install_requests_notify_change_upd
+  AFTER UPDATE ON public.git_install_requests
+  FOR EACH ROW WHEN (
+    (OLD.resolved_at IS NULL, OLD.resolution, OLD.account_login, OLD.requester_login, OLD.expires_at)
+    IS DISTINCT FROM
+    (NEW.resolved_at IS NULL, NEW.resolution, NEW.account_login, NEW.requester_login, NEW.expires_at)
+  )
+  EXECUTE FUNCTION public.notify_git_installation_change();
+
+DROP TRIGGER IF EXISTS git_install_requests_notify_change_insdel ON public.git_install_requests;
+CREATE TRIGGER git_install_requests_notify_change_insdel
+  AFTER INSERT OR DELETE ON public.git_install_requests
+  FOR EACH ROW EXECUTE FUNCTION public.notify_git_installation_change();

@@ -88,7 +88,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `cloud_dns_domain` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_dns_enabled` | 🚫 | ✅ | 🚫 | ✅ | ✅ | baseline |  (#2004) |
 | `cloud_dns_zone_name` | 🚫 | ✅ | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
-| `cloud_sql_app_service_account_email` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP-only by provider ceiling. Cloud SQL instances carry no IAM policy, so cloudsql.client/instanceUser are project-scoped only and the provisioner (which holds no resourcemanager.projects.setIamPolicy) cannot write them — the account is granted once in the customer's connector bootstrap and adopted. AWS scopes the equivalent to the DB resource ARN via IRSA and Azure via an Entra admin, so neither needs an operator-supplied identity. |
+| `cloud_sql_app_service_account_email` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP-only by provider ceiling. Cloud SQL instances carry no IAM policy, so cloudsql.client/instanceUser are project-scoped only and the provisioner (which holds no resourcemanager.projects.setIamPolicy) cannot write them — the account is granted once in the customer's connector bootstrap and adopted. AWS scopes the equivalent to the DB resource ARN via IRSA and Azure via an Entra admin, so neither needs an operator-supplied app identity. |
 | `cloud_sql_authorized_networks` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_backup_enabled` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_backup_retention_days` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
@@ -240,6 +240,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `memorystore_valkey_shard_count` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `mns_queues` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `mns_topics` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `mysql_server_identity_id` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | uniform | Azure-only by provider ceiling. An Azure MySQL Flexible Server resolves CREATE AADUSER through its own user-assigned identity, which needs the tenant-wide Entra Directory Readers role (or Graph read app roles); the runner cannot grant that, so a tenant admin grants it once to a standing identity that this variable attaches. AWS, GCP and Azure PostgreSQL create the database login without a directory lookup by the server, so they need no such identity. |
 | `network_allowed_cidr_blocks` | ✅ | 🚫 | 🚫 | ✅ | ✅ | baseline |  (#2004) |
 | `network_cidr` | ✅ | 🚫 | 🚫 | ✅ | ✅ | baseline |  (#2004) |
 | `network_id` | ✅ | 🚫 | 🚫 | ✅ | ✅ | baseline |  (#2004) |

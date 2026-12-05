@@ -10,12 +10,13 @@ import {
 	reconcileWireOf,
 } from "@/lib/validations/cli-contract";
 import { refusalResponse, thrownResponse } from "../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups reconcile`: re-applies the organization's mappings to every active member now, as
  * the daily sweep does, through the console's own write (`reconcileGroupMappingsNow`).
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	try {
@@ -28,3 +29,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "reconcile");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -112,8 +112,11 @@ services:
 
   caddy:
     environment:
-      # Empty ALETHIA_DOMAIN serves plain HTTP on :80 (an IP-only first look).
-      ALETHIA_DOMAIN: "${ALETHIA_DOMAIN:-}"
+      # Empty ALETHIA_DOMAIN serves plain HTTP on :80 (an IP-only first look). The default is
+      # applied HERE, not by the Caddyfile's `{$ALETHIA_DOMAIN::80}`: Caddy uses that default only
+      # when the variable is unset, and compose always sets it, so an empty value reached Caddy as a
+      # site block with no address and it refused the file. Compose's `:-` covers empty and unset.
+      ALETHIA_DOMAIN: "${ALETHIA_DOMAIN:-:80}"
       ALETHIA_ACME_EMAIL: "${ALETHIA_ACME_EMAIL:-}"
     volumes: !override
       # The self-host ingress; the hosted service keeps its own Caddyfile in deploy/prod/.

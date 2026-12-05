@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 25 tools an outside agent
-  is offered over the remote MCP server. All 25 have a handler and are served under their own
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 26 tools an outside agent
+  is offered over the remote MCP server. All 26 have a handler and are served under their own
   names; each read answers through the in-app tools it stands for.
 
 ## What the MCP route serves today
@@ -43,7 +43,7 @@ schema, answering structured content and the same JSON as text. Their handlers l
   the board's writer (`lib/git/change-pr/request.ts`), marked as opened over MCP; it needs no key,
   because the writer keys its render on the staged state.
 - **Operations** (`lib/ai/mcp/handlers.ts`): `scan_repo`, `plan`, `request_apply`,
-  `request_destroy`, `request_release`, `wait_for_job`, `get_job_logs`, `cancel_job`, `send_feedback`. A repeated
+  `request_destroy`, `request_release`, `request_project_delete`, `wait_for_job`, `get_job_logs`, `cancel_job`, `send_feedback`. A repeated
   `scan_repo` key returns the first scan's job. `send_feedback` emails the team inbox on the hosted
   service and answers `received: false` on a self-managed deployment.
 
@@ -63,6 +63,15 @@ with no arguments.
 records a pending `release` approval bound to the environment's last state-writing job and the
 handover bundle's digest; the person downloads the bundle and approves in the console; the next call
 consumes the approval and releases. Nothing is destroyed.
+
+**How a project delete runs (#8877).** `request_project_delete` takes the project, the typed
+`org/project` and a reason, and goes through the same project-delete path as the CLI
+(`lib/deletion/project-delete-request.ts`), which ends in the console's own delete. A delete that
+something blocks is refused `delete_blocked`, for every caller. Otherwise an agent's delete always
+waits for a person, by the release's rules: the first call records a pending `delete_project`
+approval that names no environment and no job, bound to the digest of the project's identity and
+its empty blocker list; the person approves in the console; the next call consumes the approval and
+deletes. Nothing in the cloud is destroyed.
 
 ## In-app tools
 
@@ -97,7 +106,7 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
-The table holds the 25 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+The table holds the 26 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
 out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
 its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
 a read needs `read`; a write needs `apply` and only records a change request a person approves; no
@@ -127,6 +136,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `request_destroy` | destroy | write | operations | F/T/T/T | — |
 | `list_delete_blockers` | read | read | operations | T/F/T/F | — |
 | `request_release` | destroy | write | operations | F/T/T/T | — |
+| `request_project_delete` | destroy | write | operations | F/T/T/T | — |
 | `wait_for_job` | read | read | jobs | T/F/T/F | — |
 | `get_job_logs` | read | read | jobs | T/F/T/F | — |
 | `cancel_job` | plan | write | jobs | F/T/T/T | — |

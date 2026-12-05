@@ -6,9 +6,10 @@ import { getServiceDb } from "@/lib/db";
 import { runners } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Deletes a runner record owned by the CLI user (no cloud teardown). */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -47,3 +48,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

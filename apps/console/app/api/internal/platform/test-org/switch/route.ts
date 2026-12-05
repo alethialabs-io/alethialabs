@@ -11,7 +11,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AI_TIER_IDS } from "@/lib/test-org/options";
 import { switchTestOrg } from "@/lib/test-org/operations";
-import { acceptLegacyProId } from "@/lib/billing/legacy-plan-id";
 import { billingPlan } from "@/lib/db/schema/enums";
 import { TEST_ORG_USAGE_PRESETS } from "@/lib/db/schema/test-org";
 import { actingOperator, namesOneOrg, ONE_ORG, operationRefusal, orgRefFields, resolveOrg } from "../shared";
@@ -19,8 +18,7 @@ import { actingOperator, namesOneOrg, ONE_ORG, operationRefusal, orgRefFields, r
 const body = z
 	.object({
 		...orgRefFields,
-		// The pre-#7989 `team` reads as `pro` for one release (lib/billing/legacy-plan-id.ts).
-		plan: z.preprocess(acceptLegacyProId, z.enum(billingPlan.enumValues)),
+		plan: z.enum(billingPlan.enumValues),
 		aiTier: z.enum(AI_TIER_IDS),
 		usage: z.enum(TEST_ORG_USAGE_PRESETS),
 	})

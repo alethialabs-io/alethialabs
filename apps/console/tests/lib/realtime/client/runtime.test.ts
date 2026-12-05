@@ -80,6 +80,8 @@ vi.mock("@/lib/rpc/client", () => {
 				scanStatus: proc("projects.scanStatus"),
 				nameAvailability: proc("projects.nameAvailability"),
 				duplicateTargets: proc("projects.duplicateTargets"),
+				// Whether the create flow offers GitHub rides the connectors topic (#8688).
+				linkedGitProviders: proc("projects.linkedGitProviders"),
 			},
 			// The board's open proposal rides the jobs topic: a scan ending finishes it (GIT-A2, #6873).
 			proposals: { forProject: proc("proposals.forProject") },
@@ -106,6 +108,8 @@ vi.mock("@/lib/rpc/client", () => {
 			// #6129 part 2: the SSO reads ride the access topic; classification and the Activity feed
 			// have topics of their own.
 			sso: proc("sso"),
+			// The SSO page's Enforcement read, which the access topic also invalidates (#8650).
+			ssoEnforcement: proc("ssoEnforcement"),
 			classification: proc("classification"),
 			activity: { page: proc("activity.page") },
 		},

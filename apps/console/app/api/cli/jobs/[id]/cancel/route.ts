@@ -9,6 +9,7 @@ import { getServiceDb } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Cancels a job the CLI caller can see, through the same cancel the console uses
@@ -22,7 +23,7 @@ import { jobVisibleTo } from "@/lib/jobs/visibility";
  * Beside it, job visibility follows project visibility (lib/jobs/visibility.ts), as in the console.
  * The console's cancel (app/server/actions/jobs.ts) is narrower: it binds to the addressed org alone.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -62,3 +63,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

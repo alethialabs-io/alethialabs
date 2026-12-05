@@ -54,6 +54,10 @@ const STATIC_RESERVED_SLUGS = [
 	"gift",
 	"pass",
 	"redeem",
+	// The sign-in policy's step-up screens (`/step-up/sso`, EDN-E5-UI #8650; the other three are
+	// EDN-E9-UI's, lib/auth/step-up.ts `STEP_UP_PATHS`). An org slugged `step-up` would shadow them,
+	// and the gate would send its own members to that org's page instead of the screen.
+	"step-up",
 	// Where a card payment returns after a full-page 3-D Secure redirect (`/checkout/return`,
 	// lib/billing/checkout-return.ts).
 	"checkout",

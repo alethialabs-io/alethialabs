@@ -164,6 +164,8 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	EnvironmentResponse: "environment.json",
 	DestroyTreeResponse: "destroy_tree.json",
 	ReleaseResponse: "release.json",
+	ProjectDeletePreviewResponse: "project_delete_preview.json",
+	ProjectDeleteResponse: "project_delete.json",
 	ComponentsResponse: "components.json",
 	ComponentResponse: "component.json",
 	ComponentConflictResponse: "component_conflict.json",
@@ -228,6 +230,25 @@ const OVERRIDES: Partial<Record<keyof typeof cliContract, unknown>> = {
 			project_id: SAMPLE_UUID,
 			environment_id: SAMPLE_UUID,
 			plan_job_id: SAMPLE_UUID,
+			digest_prefix: "aaaaaaaa",
+			expires_at: SAMPLE_TS,
+			decided_at: null,
+			consumed_job_id: null,
+		},
+		approve_path: "/acme/~/approvals?selected=00000000-0000-4000-8000-000000000000",
+	},
+	// #8877: a project delete answers one of two shapes too. The richer variant is written out:
+	// `approval_required`, whose approval names no environment and no job (both null). The `deleted`
+	// variant is decoded from an inline value in packages/core/api/contract_test.go.
+	ProjectDeleteResponse: {
+		status: "approval_required",
+		approval: {
+			id: SAMPLE_UUID,
+			status: "pending",
+			operation: "delete_project",
+			project_id: SAMPLE_UUID,
+			environment_id: null,
+			plan_job_id: null,
 			digest_prefix: "aaaaaaaa",
 			expires_at: SAMPLE_TS,
 			decided_at: null,

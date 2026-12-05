@@ -26,6 +26,15 @@ export const OPERATION_LABEL: Record<ApprovalOperation, string> = {
 	deploy: "Deploy",
 	destroy: "Destroy",
 	release: "Release",
+	delete_project: "Delete project",
+};
+
+/** The operation as the verb in a sentence ("…can't delete it"). */
+export const OPERATION_VERB: Record<ApprovalOperation, string> = {
+	deploy: "deploy",
+	destroy: "destroy",
+	release: "release",
+	delete_project: "delete",
 };
 
 /** The credential kind as the "Requested through" facet names it. */
@@ -69,7 +78,15 @@ export function requestedThrough(a: RequesterCredential): { name: string; kind: 
 	return { name, kind: name === kind ? null : kind };
 }
 
+/**
+ * What an approval acts on, as one name: `project / environment`, or the project alone for a project
+ * delete (#8877), which names no environment.
+ */
+export function approvalSubject(a: { project_name: string; environment_name: string | null }): string {
+	return a.environment_name === null ? a.project_name : `${a.project_name} / ${a.environment_name}`;
+}
+
 /** The sheet's title and the dialog's accessible name: "Deploy · payments-api / staging". */
-export function approvalTitle(a: { operation: ApprovalOperation; project_name: string; environment_name: string }): string {
-	return `${OPERATION_LABEL[a.operation]} · ${a.project_name} / ${a.environment_name}`;
+export function approvalTitle(a: { operation: ApprovalOperation; project_name: string; environment_name: string | null }): string {
+	return `${OPERATION_LABEL[a.operation]} · ${approvalSubject(a)}`;
 }

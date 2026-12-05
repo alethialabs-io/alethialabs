@@ -14,6 +14,7 @@ import {
 	cliAlertRulesResponse,
 } from "@/lib/validations/cli-contract";
 import { createAlertBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Shape of an alert rule on the CLI wire (the rule row + its channel bindings). */
 function toAlertRuleWire(
@@ -73,7 +74,7 @@ export async function GET(req: Request) {
 }
 
 /** Creates an alert rule and binds its channels (all must belong to the org). */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_alerts", { type: "alert" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -138,3 +139,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

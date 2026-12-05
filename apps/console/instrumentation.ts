@@ -121,6 +121,10 @@ export async function register() {
 	// counts only. The rule and its safety are lib/agents/oauth-client-reaper.ts.
 	const { startOAuthClientReaper } = await import("@/lib/agents/oauth-client-reaper");
 	startOAuthClientReaper();
+	// In-app sweep of expired CLI idempotency keys (CLI-L11b #6932): hourly, counts only. A key is held
+	// a day; an expired row already answers nothing, so the sweep only bounds the table.
+	const { startCliIdempotencySweeper } = await import("@/lib/cli/idempotency-sweep");
+	startCliIdempotencySweeper();
 	// In-app capability refresh: keeps the per-tenant capabilities catalog (launchable regions +
 	// instance-types) fresh via a hash-gated change-detector, and backfills never-synced connections
 	// (self-hostable; the /api/internal/capabilities/sweep route stays for hosted).

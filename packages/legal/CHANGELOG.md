@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [604e4ab]
+  - @repo/plan-catalog@2.0.0
+
 ## 0.9.0
 
 ### Minor Changes

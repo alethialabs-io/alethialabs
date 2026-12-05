@@ -42,3 +42,19 @@ output "spend_reporter_client_id" {
   description = "Set as the repo Actions VARIABLE SPEND_AZURE_CLIENT_ID (the Cost Management Reader application spend-report.yml federates into). Tenant + subscription reuse E2E_AZURE_TENANT_ID / E2E_AZURE_SUBSCRIPTION_ID."
   value       = azuread_application.spend_reporter.client_id
 }
+
+# ── Keyless MySQL server identity (#8799) ─────────────────────────────────────
+output "mysql_server_identity_id" {
+  description = "Resource id of the standing MySQL server identity. Set it as the repo Actions VARIABLE E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY; a keyless azure·mysql run attaches it to the server through the template's mysql_server_identity_id. Useful only after a tenant admin grants it Directory Readers."
+  value       = azurerm_user_assigned_identity.mysql_server.id
+}
+
+output "mysql_server_identity_principal_id" {
+  description = "Object (principal) id of the standing MySQL server identity — the principal a tenant admin grants the Entra Directory Readers role to, once."
+  value       = azurerm_user_assigned_identity.mysql_server.principal_id
+}
+
+output "mysql_server_identity_client_id" {
+  description = "Client id of the standing MySQL server identity."
+  value       = azurerm_user_assigned_identity.mysql_server.client_id
+}

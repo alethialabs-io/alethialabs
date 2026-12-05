@@ -17,6 +17,69 @@ database password sits in the cluster. How it works on each cloud is in
 - Your runner runs a published image. It schedules its own image as a sidecar and as a setup Job.
   Set `ALETHIA_RUNNER_IMAGE` only to use a private mirror. A runner built from source has no
   published image, so keyless deploys fail there.
+- For MySQL on Azure, a tenant administrator has done the one-time step in
+  [Azure MySQL: give the server a directory reader](#azure-mysql-give-the-server-a-directory-reader).
+  PostgreSQL on Azure, and both engines on AWS and GCP, do not need it.
+
+## Azure MySQL: give the server a directory reader
+
+An Azure MySQL server looks up the app's identity in Microsoft Entra ID when the setup Job creates
+the app's login. The server does this with its own managed identity, and that identity needs the
+Entra **Directory Readers** role. Without the role, the setup Job fails with
+`ERROR 9127 … please check if the managed identity assigned to server has sufficient privileges`.
+
+Granting a directory role affects the whole tenant, so Alethia does not do it. You do it once, for
+one identity, and every MySQL server in the tenant can use that identity.
+
+1. Create a user-assigned managed identity in any resource group of the tenant:
+
+   ```bash
+   az identity create --resource-group shared-identities --name mysql-directory-reader
+   ```
+
+2. Ask a tenant administrator (Privileged Role Administrator or Global Administrator) to give it the
+   **Directory Readers** role. In the Azure portal: **Microsoft Entra ID** > **Roles and
+   administrators** > **Directory Readers** > **Add assignments**, then select the identity. Or with
+   the CLI, signed in as that administrator:
+
+   ```bash
+   PRINCIPAL_ID=$(az identity show --resource-group shared-identities \
+     --name mysql-directory-reader --query principalId --output tsv)
+   az rest --method POST \
+     --uri https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments \
+     --body "{\"principalId\":\"$PRINCIPAL_ID\",\"roleDefinitionId\":\"88d8e3e3-8f55-4a1e-953a-9b9898b8876b\",\"directoryScopeId\":\"/\"}"
+   ```
+
+   `88d8e3e3-8f55-4a1e-953a-9b9898b8876b` is the built-in ID of the Directory Readers role.
+
+3. Read the identity's resource ID:
+
+   ```bash
+   az identity show --resource-group shared-identities \
+     --name mysql-directory-reader --query id --output tsv
+   ```
+
+4. Give that resource ID to each MySQL database as `mysql_server_identity_id`. On the canvas, select
+   the database card and set it under **Advanced**. In `alethia.yaml`, set it in the database's
+   `provider_config`:
+
+   ```yaml
+   databases:
+     - name: orders
+       engine: mysql
+       provider_config:
+         mysql_server_identity_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/shared-identities/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mysql-directory-reader
+   ```
+
+The identity that deploys your project must be allowed to attach this identity to a server.
+Contributor on the identity's resource group, or **Managed Identity Operator** on the identity, is
+enough.
+
+Alethia attaches this identity to the MySQL server only so that the server can read the directory.
+No workload can get a token for it, and it is not the database administrator: the setup Job still
+signs in as a separate administrator identity that Alethia creates for each environment. If you do
+not set `mysql_server_identity_id`, the server uses that administrator identity for the lookup
+instead, and you must give the Directory Readers role to it after each new environment.
 
 ## Steps
 

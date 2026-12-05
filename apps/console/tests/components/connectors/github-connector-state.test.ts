@@ -52,7 +52,7 @@ const installation = (over: Partial<GitHubAppInstallationView> = {}): GitHubAppI
 	...over,
 });
 
-const notInstalled: GitHubAppState = { kind: "not_installed", oauthRepoFallback: true };
+const notInstalled: GitHubAppState = { kind: "not_installed" };
 const pending: GitHubAppState = {
 	kind: "pending_owner",
 	requestedByViewer: true,

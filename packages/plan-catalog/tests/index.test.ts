@@ -18,7 +18,6 @@ import {
 	planIncludedCreditCents,
 	planMeta,
 	planUnitAmountCents,
-	resolvePlanId,
 	RUNNER_MINUTE_OVERAGE_PER_1000,
 	runnerOverageAmountMinor,
 } from "../src/index";
@@ -30,13 +29,10 @@ describe("planMeta", () => {
 		expect(planMeta("enterprise").name).toBe("Enterprise");
 	});
 
-	it("reads the pre-#7989 id `team` as Pro for one release, and no entry carries it (#8323)", () => {
-		expect(resolvePlanId("team")).toBe("pro");
-		expect(resolvePlanId("pro")).toBe("pro");
-		expect(resolvePlanId("community")).toBe("community");
-		expect(planMeta("team")).toBe(planMeta("pro"));
-		expect(planUnitAmountCents("team")).toBe(planUnitAmountCents("pro"));
+	it("carries exactly the catalog ids; the pre-#7989 `team` is no plan id (#8323)", () => {
 		expect(PLAN_CATALOG.map((p) => p.id)).toEqual(["community", "pro", "enterprise"]);
+		// @ts-expect-error — `team` is not a PlanId any more
+		expect(planMeta("team").id).toBe("community");
 	});
 
 	it("falls back to community for an unknown id", () => {

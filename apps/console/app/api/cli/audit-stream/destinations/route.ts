@@ -13,6 +13,7 @@ import {
 	cliAuditStreamDestinationsResponse,
 } from "@/lib/validations/cli-contract";
 import { destinationWrite, invalidBody, thrownResponse } from "../audit-stream-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia audit-stream list`: the organization's destinations, oldest first, with their delivery
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
  * three-destination limit and the address check. Its secret is sealed and never answered. 201 with
  * the destination.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = auditStreamCreateBody.safeParse(await req.json().catch(() => ({})));
@@ -50,3 +51,7 @@ export async function POST(req: Request) {
 		(d) => cliJson(cliAuditStreamDestinationResponse, { destination: auditStreamDestinationWireOf(d) }, { status: 201 }),
 	);
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

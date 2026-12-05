@@ -17,17 +17,26 @@ three providers connect over OAuth, and Alethia refreshes the token for you.
 
 1. Open **Connectors** and find the provider under **Source**.
 2. Select **Connect**.
-3. On the provider's page, approve access. GitHub asks for the `repo` scope.
+3. On the provider's page, approve access. GitHub asks for the `read:user` and `user:email` scopes
+   only.
 
 The provider sends you back to **Connectors**.
+
+<Callout type="info">
+The GitHub connection does not ask for access to your repositories. To let Alethia read and write
+GitHub repositories, [install the GitHub app](/guides/git/install-the-github-app).
+</Callout>
 
 ## What the token is used for
 
 | Use | Detail |
 | --- | --- |
-| Repository lists | The project form and the canvas list repositories from the provider. |
-| GitOps | ArgoCD reads your repositories with the token and syncs changes. |
-| Templates | Alethia can read infrastructure templates from your repositories. |
+| Repository lists | The project form and the canvas list GitLab and Bitbucket repositories from the provider. GitHub repositories come from the [GitHub app](/guides/git/install-the-github-app). |
+| GitOps | ArgoCD reads your GitLab and Bitbucket repositories with the token and syncs changes. |
+| Templates | Alethia can read infrastructure templates from your GitLab and Bitbucket repositories. |
+
+Alethia never reads a GitHub repository with your GitHub token. It reads GitHub repositories only
+through the [GitHub app](/guides/git/install-the-github-app).
 
 When the access token expires, Alethia uses the stored refresh token to get a new one the next time
 it needs the provider. If that fails, the card reads **Needs reconnection**: select **Reconnect**.
@@ -41,8 +50,9 @@ The card reads **Connected**, and the repository picker in a project lists your 
 Select **Manage** on the card, then **Disconnect**. Alethia deletes the stored tokens.
 
 <Callout type="warn">
-Every project that deploys from this provider loses repository access. ArgoCD shows its sync as
-failed until you connect the provider again.
+Every project that deploys from a GitLab or Bitbucket repository loses repository access. ArgoCD
+shows its sync as failed until you connect the provider again. Disconnecting GitHub does not change
+repository access, which comes from the GitHub app.
 </Callout>
 
 ## Related

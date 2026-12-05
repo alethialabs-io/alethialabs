@@ -34,6 +34,8 @@ import {
 	cliCostResponse,
 	cliDesignApplyResponse,
 	cliDestroyTreeResponse,
+	cliProjectDeletePreviewResponse,
+	cliProjectDeleteResponse,
 	cliReleaseResponse,
 	cliDriftResponse,
 	cliEnvironmentResponse,
@@ -66,6 +68,7 @@ import {
 	detachChartBody,
 	disableAddonBody,
 	enableAddonBody,
+	deleteProjectBody,
 	releaseEnvironmentBody,
 	requestApprovalBody,
 	scanChartBody,
@@ -639,6 +642,54 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 				status: 409,
 				description:
 					"A job holds the environment (`code` `delete_blocked`, with `blockers`), the environment cannot be released now for another reason (`code` `conflict`), its state changed since the bundle was downloaded (`code` `stale_bundle`), or it never ran a deploy or a destroy for an approval to name (`code` `plan_not_approvable`).",
+			},
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/projects/{id}/delete",
+		operationId: "previewProjectDelete",
+		tag: "Projects",
+		summary: "Check a project can be deleted",
+		description:
+			"What `alethia project delete` reads before it asks for the confirmation: the project and the `org/project` a person types to delete it. While anything blocks the delete (a live, in-flight or failed environment with resources, a deployed runner), it answers 409 `delete_blocked` with the blockers instead. Needs `project:destroy` on the project.",
+		permission: { action: "view", resource: "project" },
+		responses: [
+			ok(cliProjectDeletePreviewResponse, "The project and the `org/project` to type."),
+			{ status: 403, description: "The caller lacks `project:destroy` on the project." },
+			notFound,
+			{
+				status: 409,
+				description:
+					"Something blocks the delete (`code` `delete_blocked`, with `blockers`: the same list the console's delete dialog shows).",
+			},
+			serverError,
+		],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/delete",
+		operationId: "deleteProject",
+		tag: "Projects",
+		summary: "Delete a project",
+		description:
+			"Deletes the project record, its environments and their settings. It destroys no cloud infrastructure, so it is refused while anything blocks it. Needs `project:destroy` on the project and the typed `org/project`. A person's own CLI login deletes directly. An agent's request and a service token's answer `approval_required` with a pending approval, decided by a person at `approve_path` in the console; the same call made again once it is approved deletes. A delete cannot be undone.",
+		permission: { action: "view", resource: "project" },
+		body: deleteProjectBody,
+		responses: [
+			ok(cliProjectDeleteResponse, "`deleted`, or `approval_required` with the approval to decide."),
+			{ status: 400, description: "The body is malformed, or the typed `org/project` does not match (`code` `confirmation_mismatch`)." },
+			{
+				status: 403,
+				description:
+					"The caller lacks `project:destroy` on the project, or the organization's agent policy refuses this delete (`code` `not_permitted`).",
+			},
+			notFound,
+			{
+				status: 409,
+				description:
+					"Something blocks the delete (`code` `delete_blocked`, with `blockers`), or the approval expired or was already used (`code` `not_pending`).",
 			},
 			serverError,
 		],

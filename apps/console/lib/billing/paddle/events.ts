@@ -36,7 +36,6 @@ import { money } from "@repo/format";
 import { z } from "zod";
 import type { PaidAiTier, PaidPlan } from "@/lib/billing/config";
 import type { PaddleConfig } from "@/lib/billing/paddle/config";
-import { normalizeProviderPlanValue } from "@/lib/billing/legacy-plan-id";
 import type {
 	AdjustmentEvent,
 	NormalizedBillingEvent,
@@ -141,8 +140,7 @@ const adjustmentSchema = z.looseObject({
 const customDataSchema = z.object({
 	organizationId: z.uuid(),
 	kind: z.enum(["plan", "ai_tier", "credit_pack", "usage_charge"]),
-	// The pre-#7989 Pro id `team` reads as `pro` (lib/billing/legacy-plan-id.ts).
-	plan: z.string().transform(normalizeProviderPlanValue).optional(),
+	plan: z.string().optional(),
 	commerceOrderId: z.uuid().optional(),
 	userId: z.uuid().optional(),
 	credits: z.number().int().positive().optional(),

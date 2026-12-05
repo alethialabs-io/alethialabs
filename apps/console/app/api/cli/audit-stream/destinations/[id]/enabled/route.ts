@@ -10,6 +10,7 @@ import {
 	cliAuditStreamDestinationResponse,
 } from "@/lib/validations/cli-contract";
 import { type DestinationRouteContext, destinationWrite, invalidBody } from "../../../audit-stream-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia audit-stream pause` and `resume`: switches a destination off or on, through the console's
@@ -17,7 +18,7 @@ import { type DestinationRouteContext, destinationWrite, invalidBody } from "../
  * `auditStream` entitlement, pausing never does. Resuming continues from where the destination
  * stopped, for as long as the activity log keeps the events.
  */
-export async function PUT(req: Request, { params }: DestinationRouteContext) {
+async function handlePut(req: Request, { params }: DestinationRouteContext) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -31,3 +32,7 @@ export async function PUT(req: Request, { params }: DestinationRouteContext) {
 		(d) => cliJson(cliAuditStreamDestinationResponse, { destination: auditStreamDestinationWireOf(d) }),
 	);
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);

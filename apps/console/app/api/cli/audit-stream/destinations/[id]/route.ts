@@ -12,6 +12,7 @@ import {
 	cliAuditStreamDestinationResponse,
 } from "@/lib/validations/cli-contract";
 import { type DestinationRouteContext, destinationWrite, invalidBody, refusalResponse, thrownResponse } from "../../audit-stream-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia audit-stream update`: changes a destination's name, settings or secret, through the
@@ -19,7 +20,7 @@ import { type DestinationRouteContext, destinationWrite, invalidBody, refusalRes
  * `auditStream` entitlement. A field left out is kept, and so is the secret unless a new one is
  * sent. The edit re-validates the destination, so a failing or invalid one becomes active.
  */
-export async function PATCH(req: Request, { params }: DestinationRouteContext) {
+async function handlePatch(req: Request, { params }: DestinationRouteContext) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -45,7 +46,7 @@ export async function PATCH(req: Request, { params }: DestinationRouteContext) {
  * own write (`deleteAuditStreamDestination`): `member:manage_members`, and NOT the entitlement, so an
  * organization whose plan lapsed can still stop a stream.
  */
-export async function DELETE(req: Request, { params }: DestinationRouteContext) {
+async function handleDelete(req: Request, { params }: DestinationRouteContext) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -59,3 +60,8 @@ export async function DELETE(req: Request, { params }: DestinationRouteContext) 
 		return thrownResponse(err, "delete");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PATCH = withCliIdempotency(handlePatch);
+export const DELETE = withCliIdempotency(handleDelete);

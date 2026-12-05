@@ -14,6 +14,7 @@ import {
 	createClaimGroupBody,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, thrownResponse } from "../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups list`: the organization's claim groups, by provider then label, each with how
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
  * `alethia sso groups create`: a claim group — a value one of the organization's SSO providers sends
  * in its group claim — through the console's own write (`createClaimGroup`). 201 with the group.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = createClaimGroupBody.safeParse(await req.json().catch(() => null));
@@ -56,3 +57,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "claim-groups");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

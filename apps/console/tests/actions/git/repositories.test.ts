@@ -20,7 +20,8 @@ vi.mock("@/app/server/actions/identities", () => ({
 	getValidProviderToken: vi.fn(),
 }));
 // The org's GitHub App (GIT-G3). By default this console has no App and the org no installation, so
-// GitHub is listed through the person's OAuth link exactly as before; the App tests below set both.
+// GitHub lists nothing: the App is the only way GitHub repositories are listed (#8231), and the
+// person's OAuth link is never asked for them. The App tests below set both.
 vi.mock("@/lib/authz/guard", () => ({
 	currentActor: vi.fn(async () => ({ userId: "user-1", orgId: "org-1", credential: "session" })),
 }));
@@ -122,33 +123,16 @@ describe("fetchAllRepositories", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("maps GitHub repos and sends the Bearer token to the GitHub API", async () => {
+	it("lists no GitHub repository on a console with no App, and never asks GitHub with the person's token (#8231)", async () => {
 		vi.mocked(getLinkedProviders).mockResolvedValue(["github"] as never);
 		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
 		fetchMock.mockResolvedValue(res([ghRepo]));
 
 		const r = await fetchAllRepositories();
 
-		expect(r.error).toBeUndefined();
-		expect(r.repositories).toEqual([
-			{
-				id: "12345",
-				name: "infra",
-				full_name: "acme/infra",
-				url: "https://github.com/acme/infra",
-				private: true,
-				default_branch: "main",
-				provider: "github",
-			},
-		]);
-		const [url, init] = fetchMock.mock.calls[0];
-		expect(url).toBe(
-			"https://api.github.com/user/repos?per_page=100&sort=updated",
-		);
-		expect((init as RequestInit).headers).toMatchObject({
-			Authorization: "Bearer gh-token",
-			Accept: "application/vnd.github.v3+json",
-		});
+		expect(r).toEqual({ repositories: [] });
+		expect(getValidProviderToken).not.toHaveBeenCalled();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("maps GitLab projects (visibility->private, default_branch fallback) via the configured base URL", async () => {
@@ -194,25 +178,25 @@ describe("fetchAllRepositories", () => {
 
 	it("aggregates repos across multiple linked providers", async () => {
 		vi.mocked(getLinkedProviders).mockResolvedValue([
-			"github",
+			"bitbucket",
 			"gitlab",
 		] as never);
 		vi.mocked(getValidProviderToken).mockResolvedValue("tok");
 		fetchMock.mockImplementation((u: string) =>
 			Promise.resolve(
-				u.includes("github") ? res([ghRepo]) : res([glRepo]),
+				u.includes("bitbucket") ? res({ values: [bbRepo] }) : res([glRepo]),
 			),
 		);
 
 		const r = await fetchAllRepositories();
 		expect(r.repositories.map((x) => x.provider).sort()).toEqual([
-			"github",
+			"bitbucket",
 			"gitlab",
 		]);
 	});
 
 	it("skips a provider whose token is null without fetching it", async () => {
-		vi.mocked(getLinkedProviders).mockResolvedValue(["github"] as never);
+		vi.mocked(getLinkedProviders).mockResolvedValue(["gitlab"] as never);
 		vi.mocked(getValidProviderToken).mockResolvedValue(null);
 
 		const r = await fetchAllRepositories();
@@ -221,8 +205,8 @@ describe("fetchAllRepositories", () => {
 	});
 
 	it("contributes nothing for a provider whose API responds non-ok", async () => {
-		vi.mocked(getLinkedProviders).mockResolvedValue(["github"] as never);
-		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
+		vi.mocked(getLinkedProviders).mockResolvedValue(["gitlab"] as never);
+		vi.mocked(getValidProviderToken).mockResolvedValue("gl-token");
 		fetchMock.mockResolvedValue(res("nope", { ok: false, status: 500 }));
 
 		const r = await fetchAllRepositories();
@@ -231,12 +215,12 @@ describe("fetchAllRepositories", () => {
 
 	it("isolates a per-provider throw so other providers still resolve", async () => {
 		vi.mocked(getLinkedProviders).mockResolvedValue([
-			"github",
+			"bitbucket",
 			"gitlab",
 		] as never);
 		vi.mocked(getValidProviderToken).mockResolvedValue("tok");
 		fetchMock.mockImplementation((u: string) =>
-			u.includes("github")
+			u.includes("bitbucket")
 				? Promise.reject(new Error("boom"))
 				: Promise.resolve(res([glRepo])),
 		);
@@ -472,41 +456,26 @@ describe("createRepository", () => {
 describe("fetchRepositoriesByProvider", () => {
 	it("returns a missing_token result without fetching when no token", async () => {
 		vi.mocked(getValidProviderToken).mockResolvedValue(null);
-		const r = await fetchRepositoriesByProvider("github");
+		const r = await fetchRepositoriesByProvider("gitlab");
 		expect(r).toEqual({
 			repositories: [],
-			error: "No token found for github",
+			error: "No token found for gitlab",
 			authErrorCode: "missing_token",
-			authProvider: "github",
+			authProvider: "gitlab",
 		});
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("maps a successful GitHub fetch", async () => {
+	it("on a console with no GitHub App, says so and never lists GitHub through the person's token (#8231)", async () => {
 		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
 		fetchMock.mockResolvedValue(res([ghRepo]));
 		const r = await fetchRepositoriesByProvider("github");
-		expect(r.error).toBeUndefined();
-		expect(r.repositories).toHaveLength(1);
-		expect(r.repositories[0].id).toBe("12345");
-	});
-
-	it("flags a GitHub 401 as unauthorized with the provider attached", async () => {
-		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
-		fetchMock.mockResolvedValue(res("bad creds", { ok: false, status: 401 }));
-		const r = await fetchRepositoriesByProvider("github");
-		expect(r.repositories).toEqual([]);
-		expect(r.authErrorCode).toBe("unauthorized");
-		expect(r.authProvider).toBe("github");
-		expect(r.error).toContain("Failed to fetch GitHub repos: bad creds");
-	});
-
-	it("does NOT set an auth-error code for a non-401 GitHub failure", async () => {
-		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
-		fetchMock.mockResolvedValue(res("oops", { ok: false, status: 500 }));
-		const r = await fetchRepositoriesByProvider("github");
-		expect(r.authErrorCode).toBeUndefined();
-		expect(r.authProvider).toBeUndefined();
+		expect(r).toEqual({
+			repositories: [],
+			error: "This instance has no GitHub app yet, so it cannot list GitHub repositories. An instance admin creates it from the GitHub connector.",
+		});
+		expect(getValidProviderToken).not.toHaveBeenCalled();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("maps a successful GitLab fetch via the configured base URL", async () => {
@@ -537,9 +506,9 @@ describe("fetchRepositoriesByProvider", () => {
 	});
 
 	it("maps a thrown fetch to the error message and an empty list", async () => {
-		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
+		vi.mocked(getValidProviderToken).mockResolvedValue("gl-token");
 		fetchMock.mockRejectedValue(new Error("DNS failure"));
-		const r = await fetchRepositoriesByProvider("github");
+		const r = await fetchRepositoriesByProvider("gitlab");
 		expect(r).toEqual({ repositories: [], error: "DNS failure" });
 	});
 });
@@ -618,6 +587,7 @@ describe("fetchRepositoriesByProvider — GitHub through the org's App (GIT-G3, 
 		vi.mocked(getValidProviderToken).mockResolvedValue("gh-token");
 		const r = await fetchRepositoriesByProvider("github");
 		expect(r).toEqual({ repositories: [], githubApp: { kind: "not_installed", accountLogin: null, manageUrl: null } });
+		expect(getValidProviderToken).not.toHaveBeenCalled();
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 

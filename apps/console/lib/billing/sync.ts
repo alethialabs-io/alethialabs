@@ -21,7 +21,7 @@ import {
 	writeSubscriptionToBilling,
 } from "@/lib/billing/queries";
 import { sendPlanWelcomeEmail } from "@/lib/email/billing-email";
-import { providerPlanId } from "@/lib/billing/legacy-plan-id";
+import { billingPlan } from "@/lib/db/schema/enums";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
 
@@ -29,8 +29,7 @@ import { log } from "@/lib/observability/log";
  * Resolves the org plan a subscription grants. The platform stamps `metadata.plan` when it
  * creates the subscription; we trust it for the same reason we already trust
  * `metadata.organization_id` — the platform is its sole writer — but validate it against the
- * billing_plan enum (through `providerPlanId`, which also maps the pre-#7989 Pro id `team` to
- * `pro` for subscriptions created before the rename) so a malformed value can never widen entitlements. This is what lets an
+ * billing_plan enum so a malformed value can never widen entitlements. This is what lets an
  * Enterprise subscription work: Enterprise is sold on a CUSTOM negotiated price, so its price id
  * is not one of the STRIPE_PRICE_* env prices and `planForPriceId` returns null (which would
  * otherwise silently write the org back to community). Falls back to the price-id map for
@@ -40,7 +39,8 @@ export function planFromSubscription(
 	sub: Stripe.Subscription,
 	priceId: string | undefined,
 ): BillingPlan | null {
-	const validated = providerPlanId(sub.metadata?.plan);
+	const named = sub.metadata?.plan;
+	const validated = billingPlan.enumValues.find((p) => p === named) ?? null;
 	if (validated) return validated;
 	return priceId ? planForPriceId(priceId) : null;
 }
@@ -68,7 +68,7 @@ export function mapStatus(s: Stripe.Subscription.Status): BillingStatus {
  * add-on. Returns `undefined` when the subscription carries no licensed item at all.
  *
  * NOT `items.data[0]`, and the difference is a paying org's entitlement. A Pro subscription is
- * created with TWO items the moment `STRIPE_PRICE_METER_TEAM` is set — the flat per-seat plan
+ * created with TWO items the moment `STRIPE_PRICE_METER_PRO` is set — the flat per-seat plan
  * price plus the graduated METERED price (`planCreateItems`, app/server/actions/billing.ts). The
  * Stripe API does not promise `items.data` in creation order, so position 0 is whichever line the
  * API happened to list first; when that is the meter, `planForPriceId` returns null and the write

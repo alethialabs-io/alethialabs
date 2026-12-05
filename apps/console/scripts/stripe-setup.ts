@@ -192,7 +192,7 @@ export const DESIRED_PRICES: DesiredPrice[] = [
 	{
 		kind: "flat",
 		lookupKey: "alethia_pro_monthly",
-		envVar: "STRIPE_PRICE_TEAM",
+		envVar: "STRIPE_PRICE_PRO",
 		productTag: "pro",
 		usd: planUnitAmountCents("pro"),
 		eur: planUnitAmountCents("pro", "eur"),
@@ -201,7 +201,7 @@ export const DESIRED_PRICES: DesiredPrice[] = [
 	{
 		kind: "meter",
 		lookupKey: "alethia_runner_minutes_pro",
-		envVar: "STRIPE_PRICE_METER_TEAM",
+		envVar: "STRIPE_PRICE_METER_PRO",
 		productTag: "runner_minutes",
 		included: RUNNER_INCLUDED_PRO,
 		overageUsd: RUNNER_OVERAGE_USD,

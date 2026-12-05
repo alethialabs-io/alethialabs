@@ -28,7 +28,7 @@ Four social providers are registered, in two ways:
 
 | Provider | Registration | Scopes requested |
 |---|---|---|
-| GitHub | native `socialProviders.github` | `repo` (+ Better Auth's `read:user`/`user:email` defaults) |
+| GitHub | native `socialProviders.github` | Better Auth's `read:user`/`user:email` defaults only (no `repo`) |
 | Google | native `socialProviders.google` | provider defaults |
 | GitLab | `genericOAuth` plugin (self-hosted base URL) | `read_api read_user read_repository read_registry openid profile email` |
 | Bitbucket | `genericOAuth` plugin | `account repository` |
@@ -40,9 +40,11 @@ Native GitHub/Google use Better Auth's built-in provider configs. GitLab and Bit
 back to email OTP.
 
 <Callout type="info">
-  The requested scopes are deliberately broad because the login account **is** the git-integration
-  account: the same OAuth token that authenticates the user also drives repository access for
-  provisioning (`mapProfileToUser` seeds the org slug from the provider login). Account linking is
+  The GitLab and Bitbucket scopes are deliberately broad because the login account **is** the
+  git-integration account: the same OAuth token that authenticates the user also drives repository
+  access for provisioning (`mapProfileToUser` seeds the org slug from the provider login). GitHub asks
+  for identity only: repository access comes from the
+  [GitHub app installation](/guides/git/install-the-github-app). Account linking is
   enabled for all four (`accountLinking.trustedProviders`), so one person can attach GitHub, Google,
   GitLab, and Bitbucket to a single Alethia identity.
 </Callout>

@@ -48,6 +48,13 @@
 // fails the suite by name: lanes #6114–#6131 add procedures to the router, and each one must prove
 // its tenancy here before it lands. An entry with no procedure behind it fails too.
 //
+// ONE FILE PER FEATURE (#8859). The fixtures are written in `rpc-tenancy/fixtures/<feature>.ts`, one
+// router namespace each, and `rpc-tenancy/registry.ts` merges them into `FIXTURES` — so two lanes
+// adding reads to different features never edit the same lines, which this file's one map made every
+// pair of identity PRs do. A feature whose marker rows nobody else reads seeds them in its own `seed`
+// hook (run after the shared world below, in registry order) and removes them in its `cleanup`. The
+// shared world — `Seeded`, the vocabulary and the helpers — is `rpc-tenancy/kit.ts`.
+//
 // MARKER ROWS ARE AUTHORED BY W, NOT U. The `jobs` RLS policy has an owner arm (`user_id = owner`),
 // so a row U authored would be visible on every one of U's pages and would mask the org arm this
 // suite is about. W is a member of both orgs and never the caller.
@@ -55,7 +62,6 @@
 import { randomUUID } from "node:crypto";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { ORPCError } from "@orpc/server";
 import { eq, inArray, like } from "drizzle-orm";
 import { headers } from "next/headers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -66,7 +72,6 @@ import { ensureMemberGrant } from "@/lib/authz/grants";
 import { seedAuthz } from "@/lib/authz/seed";
 import { getServiceDb } from "@/lib/db";
 import {
-	accessChangeRequests,
 	agentOauthGrants,
 	alertChannels,
 	alertDeliveries,
@@ -80,8 +85,6 @@ import {
 	cloudRegions,
 	designProposals,
 	grants,
-	idpClaimGroup,
-	idpGroupMapping,
 	invoice,
 	jobs,
 	member,
@@ -96,9 +99,6 @@ import {
 	projects,
 	runners,
 	role,
-	scimGroup,
-	scimManagedConnection,
-	scimManagedConnectionEvent,
 	ssoProvider,
 	supportCases,
 	team,
@@ -106,1342 +106,34 @@ import {
 } from "@/lib/db/schema";
 import { BUILTIN_ROLE_IDS } from "@/lib/authz/registry";
 import { editionState } from "@/lib/enterprise";
-import { errorDigest } from "@/lib/errors";
 import { procedurePaths } from "@/lib/rpc/procedure-paths";
 import { router } from "@/lib/rpc/router";
 import { serverOrpc } from "@/lib/rpc/server";
 import { describeIfDb, purgeAuthzActivityLog, seedJob } from "./db";
-
-/** The request the mocks describe: the address, the signed-in user, and the session's org. */
-export interface RpcTenancyRequest {
-	path: string;
-	user: string;
-	sessionOrg: string | undefined;
-}
-
-/** The seeded world a fixture's markers are read against. */
-export interface Seeded {
-	orgX: string;
-	orgY: string;
-	jobX: string;
-	jobY: string;
-	/** One project per org, both under the SAME slug (`PROJECT_SLUG`) — slugs are unique per org. */
-	projectX: string;
-	projectY: string;
-	/** One support case per org, opened by the CALLER U (see `caseX` in the seeding below). */
-	caseX: string;
-	caseY: string;
-	/** One alert delivery in each org's ledger (#6118). */
-	deliveryX: string;
-	deliveryY: string;
-	/** One alert policy and one alert channel per org, W-authored (#6125). */
-	ruleX: string;
-	ruleY: string;
-	channelX: string;
-	channelY: string;
-	/** Each project's default environment (#6119's board reads name the environment they answer for). */
-	envX: string;
-	envY: string;
-	/** One ORG-scoped cloud identity per org, W-authored, each with one inventory region (#6119). */
-	identityX: string;
-	identityY: string;
-	/** A job on each org's project (the addressed `jobs.project` read). */
-	projectJobX: string;
-	projectJobY: string;
-	/** One cluster under management in each org — on its project's default environment (#6122). */
-	clusterX: string;
-	clusterY: string;
-	/** One self runner in each org, registered by W (#6123). */
-	runnerX: string;
-	runnerY: string;
-	/** One ANALYZE_REPO job per org, with no digest yet (#6131's scan reads address a SCAN job). */
-	scanJobX: string;
-	scanJobY: string;
-	/** One design proposal open on each org's project, still scanning (#6874's board read). */
-	proposalX: string;
-	proposalY: string;
-	/** People & access markers (#6129): one team and one custom role per org, and a grant to each team. */
-	teamX: string;
-	teamY: string;
-	roleX: string;
-	roleY: string;
-	/** #6129 part 2: one SSO provider per org (W registers it). */
-	ssoX: string;
-	ssoY: string;
-	/** EDN-E6: one claim group on each org's SSO provider, a role mapping from it, and one SCIM group. */
-	claimGroupX: string;
-	claimGroupY: string;
-	groupMappingX: string;
-	groupMappingY: string;
-	scimGroupX: string;
-	scimGroupY: string;
-	/** EDN-E7: one SCIM connection per org (W created it), with one event — the connection's public id. */
-	scimConnX: string;
-	scimConnY: string;
-	/** EDN-E5: the domain of one domain-VERIFIED provider per org (W registers it), which the enforcement read lists. */
-	verifiedDomainX: string;
-	verifiedDomainY: string;
-	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
-	dimensionX: string;
-	dimensionY: string;
-	valueX: string;
-	valueY: string;
-	/** The resource id of one recorded Activity-log entry per org (W's), which marks whose log answered. */
-	activityX: string;
-	activityY: string;
-	/** AGT-L2: one approval per org, on its project's default environment (W requested, W denied). */
-	approvalX: string;
-	approvalY: string;
-	/** AGT-L2: one connected agent of the CALLER U per org — a grant is only ever its own person's. */
-	grantX: string;
-	grantY: string;
-	/** EDN-P1: one waiting access change per org, W-requested (an agent of W asked for it). */
-	accessChangeX: string;
-	accessChangeY: string;
-}
-
-/** One of the two seeded orgs. */
-export type Org = "x" | "y";
-
-/** The inventory region seeded on `org`'s cloud identity — unique per org, so it marks which one answered. */
-function regionOf(org: Org): string {
-	return `it-6119-region-${org}`;
-}
-
-/** The project slug seeded in BOTH orgs, so one fixture input can address either org's project. */
-const PROJECT_SLUG = "it-6114-shared-slug";
-
-/**
- * One procedure's tenancy fixture. Two kinds, because not every read is org-scoped, and a read that
- * is not cannot honestly report X/Y markers — a lane forced to write some would write ones that do
- * not inspect the output.
- *
- * - `org-scoped`: an input that reaches the reader, and how to find each org's marker row in its
- *   output. Enterprise must answer `{ x: false, y: true }` for an address on Y.
- * - `not-org-scoped` (the caller's own profile, the list of the caller's orgs, …): `reason` says
- *   why the answer does not depend on the org. Its assertion is that it does NOT: the output for an
- *   address on X deep-equals the output for an address on Y, in both editions. A non-member is
- *   STILL a 404 at Y — the handler refuses the address before any procedure runs, so a read's kind
- *   cannot change that, and asserting otherwise would assert a property the code does not have.
- * - `by-id` (#6119's board reads, each addressed by a project or an identity id; #6130's support
- *   case; #6121's job reads, addressed by a job or a project id): its input names a row, so there is
- *   no org-wide output to look for markers in. Its claim is about the row: at an address on Y, Y's
- *   row is revealed and X's is not (enterprise), neither is revealed (community), and the session
- *   never changes the outcome — a refusal included, by its code.
- */
-export type Fixture =
-	| {
-			kind: "org-scoped";
-			input: unknown;
-			markers(out: unknown, seeded: Seeded): { x: boolean; y: boolean };
-			/**
-			 * Drops the fields a read stamps from the CLOCK (when it was read, a synthesized "active
-			 * now"), which two reads a few milliseconds apart answer differently whatever the org — so
-			 * the address-beats-session equality compares everything else. Optional; most reads have none.
-			 */
-			withoutClock?(out: unknown): unknown;
-	  }
-	| { kind: "not-org-scoped"; reason: string; input: unknown }
-	| {
-			kind: "by-id";
-			/** The input that addresses `org`'s seeded row (a project, an environment, an identity, a job). */
-			input(seeded: Seeded, org: Org): unknown;
-			/** Whether the output IS that row's answer — a refusal or an empty answer reveals nothing. */
-			reveals(out: unknown, seeded: Seeded, org: Org): boolean;
-			/** See the `gated` variant's {@link ownerOfBoth}. */
-			ownerOfBoth?: true;
-	  }
-	| {
-			kind: "gated";
-			/** Why the caller's answer may be a REFUSAL rather than rows (a permission, a plan, an edition). */
-			reason: string;
-			input: unknown;
-			/** When the read answers with data, how to find each org's marker in it (enterprise only). */
-			markers?(out: unknown, seeded: Seeded): { x: boolean; y: boolean };
-			/** The outcome at each address in the enterprise edition: "ok", or the refusal's code. */
-			enterprise?: { x: string; y: string };
-			/**
-			 * Run this read with U holding `manage_billing` in X (owner there) — granted for THIS read's
-			 * calls only and put back to viewer after, so no other fixture sees U as anything but a
-			 * viewer (#6209 review).
-			 */
-			billingAdminInX?: true;
-			/**
-			 * Run this read with U an OWNER of both X and Y — for THIS read's calls only, put back to viewer
-			 * after. For a read only an org's administrators may see at all (EDN-P1's access changes,
-			 * `member:manage_members`): as a viewer U would read nothing at either address, which proves
-			 * nothing about which org answered.
-			 */
-			ownerOfBoth?: true;
-	  };
-
-/** The seeded support case of `org` (opened by the caller U). */
-const caseOf = (s: Seeded, org: Org) => (org === "x" ? s.caseX : s.caseY);
-
-/** Whether a case read's output is the case with this id (`{ case: { id } }`). */
-function isCase(out: unknown, id: string): boolean {
-	if (typeof out !== "object" || out === null || !("case" in out)) return false;
-	const row: unknown = out.case;
-	return typeof row === "object" && row !== null && "id" in row && row.id === id;
-}
-
-/** Whether an output is the one job with this id (`{ id }`, a detail read). */
-function isJob(out: unknown, id: string): boolean {
-	return typeof out === "object" && out !== null && "id" in out && out.id === id;
-}
-
-/** Whether a list output (`[{ id }]`) carries a row with this id. */
-function listHas(out: unknown, id: string): boolean {
-	return (
-		Array.isArray(out) &&
-		out.some((row: unknown) => typeof row === "object" && row !== null && "id" in row && row.id === id)
-	);
-}
-
-/** Whether a log-head output (`{ lines }`) answered at all — the seeded jobs have no lines. */
-function isLogHead(out: unknown): boolean {
-	return typeof out === "object" && out !== null && "lines" in out && Array.isArray(out.lines);
-}
-
-/** Whether a status-shaped output (`{ status }`) answered at all. */
-function hasStatus(out: unknown): boolean {
-	return typeof out === "object" && out !== null && "status" in out && typeof out.status === "string";
-}
-
-/** The seeded job of `org`. */
-const jobOf = (s: Seeded, org: Org) => (org === "x" ? s.jobX : s.jobY);
-/**
- * The `gated` kind (#6127). Some reads refuse THIS caller — U is a viewer, and the billing-admin
- * reads need `manage_billing`; the usage reads refuse the personal scope (community's answer for
- * every org address); the hosted-only reads refuse a deployment with no Stripe. A refusal is still
- * an answer the ADDRESS decides, so the claim is the same one the other kinds make, about the whole
- * outcome: the session never changes it — the value, or the refusal's code. Where the read does
- * answer with data, `markers` names whose data it is.
- */
-function outcomeOf(outcome: Outcome): unknown {
-	if (outcome.ok) return { ok: true, value: outcome.value };
-	const code =
-		outcome.error instanceof ORPCError
-			? outcome.error.code
-			: isNotFound(outcome.error)
-				? "NOT_FOUND"
-				: String(outcome.error);
-	return { ok: false, code, status: outcome.status };
-}
-
-
-/**
- * The ids the link-team preview fixture names. Fixed for the suite so every call carries the same
- * input; U is refused before either is looked up (enterprise), so neither needs to exist.
- */
-const LINK_PREVIEW_TEAM = randomUUID();
-const LINK_PREVIEW_GROUP = randomUUID();
-
-/** A project of X the usage project reads address (seeded in `beforeAll`, authored by W). */
-const USAGE_PROJECT_X = randomUUID();
-
-/**
- * Each org's seeded PAID period: distinct, both STARTED in the past and both still RUNNING — a paid
- * period that has ended lapses the plan's entitlements (lib/billing/plan.ts), which would switch
- * off #6118's alerting marker. The starts are what the usage reads must answer with.
- */
-const X_PERIOD = { start: new Date("2020-01-15T00:00:00.000Z"), end: new Date("2099-01-15T00:00:00.000Z") };
-const Y_PERIOD = { start: new Date("2020-06-07T00:00:00.000Z"), end: new Date("2099-06-07T00:00:00.000Z") };
-
-/** A hosted-only read's outcome where U may make it: answered with Stripe wired, else plan-gated. */
-function hostedOr(code: string): string {
-	return process.env.STRIPE_SECRET_KEY ? "ok" : code;
-}
-
-/** "ok", or the refusal code an outcome carries (as {@link outcomeOf} reports it). */
-function codeOf(outcome: Outcome): string {
-	if (outcome.ok) return "ok";
-	if (outcome.error instanceof ORPCError) return outcome.error.code;
-	return isNotFound(outcome.error) ? "NOT_FOUND" : String(outcome.error);
-}
-
-/** Whether an access change sheet read (`{ request: { id } }`) is the request with this id. */
-function isAccessChangeSheet(out: unknown, id: string): boolean {
-	if (typeof out !== "object" || out === null || !("request" in out)) return false;
-	const row: unknown = out.request;
-	return typeof row === "object" && row !== null && "id" in row && row.id === id;
-}
-
-/** Whether a decision-sheet read (`{ approval: { id } }`) is the approval with this id. */
-function isApprovalSheet(out: unknown, id: string): boolean {
-	if (typeof out !== "object" || out === null || !("approval" in out)) return false;
-	const approval: unknown = out.approval;
-	return typeof approval === "object" && approval !== null && "id" in approval && approval.id === id;
-}
-
-/** The request TTL in an agent-policy read (`{ settings: { approvalTtlMinutes } }`), or null. */
-function policyTtl(out: unknown): number | null {
-	if (typeof out !== "object" || out === null || !("settings" in out)) return null;
-	const settings: unknown = out.settings;
-	if (typeof settings !== "object" || settings === null || !("approvalTtlMinutes" in settings)) return null;
-	return typeof settings.approvalTtlMinutes === "number" ? settings.approvalTtlMinutes : null;
-}
-
-/** Whether a connected-agents read (`{ connected: [{ grantId }] }`) carries this grant. */
-function connectedHas(out: unknown, grantId: string): boolean {
-	if (typeof out !== "object" || out === null || !("connected" in out)) return false;
-	const connected: unknown = out.connected;
-	return (
-		Array.isArray(connected) &&
-		connected.some((row: unknown) => typeof row === "object" && row !== null && "grantId" in row && row.grantId === grantId)
-	);
-}
-
-/** Whether a page-shaped output (`{ rows: [{ id }] }`) carries a row with this id. */
-function hasRow(out: unknown, id: string): boolean {
-	if (typeof out !== "object" || out === null || !("rows" in out)) return false;
-	const rows: unknown = out.rows;
-	if (!Array.isArray(rows)) return false;
-	return rows.some(
-		(row: unknown) => typeof row === "object" && row !== null && "id" in row && row.id === id,
-	);
-}
-
-/** Whether an array output carries an element whose `field` equals `value`. */
-function hasElement(out: unknown, field: string, value: string): boolean {
-	if (!Array.isArray(out)) return false;
-	return out.some(
-		(el: unknown) => typeof el === "object" && el !== null && field in el && Reflect.get(el, field) === value,
-	);
-}
-
-/** A numeric field of an object output, or undefined. */
-function numberField(out: unknown, field: string): number | undefined {
-	if (typeof out !== "object" || out === null || !(field in out)) return undefined;
-	const value: unknown = Reflect.get(out, field);
-	return typeof value === "number" ? value : undefined;
-}
-
-/** Whether an object output's `field` array carries an item with this id. */
-function hasItem(out: unknown, field: string, id: string): boolean {
-	if (typeof out !== "object" || out === null || !(field in out)) return false;
-	return hasElement(Reflect.get(out, field), "id", id);
-}
-
-/** Whether a clusters-list output carries the cluster whose row id is `id` (#6122). */
-function hasCluster(out: unknown, id: string): boolean {
-	if (!Array.isArray(out)) return false;
-	return out.some((el: unknown) => {
-		if (typeof el !== "object" || el === null || !("project_cluster" in el)) return false;
-		const cluster: unknown = el.project_cluster;
-		return typeof cluster === "object" && cluster !== null && "id" in cluster && cluster.id === id;
-	});
-}
-
-/** A string field of an object output, or undefined. */
-function stringField(out: unknown, field: string): string | undefined {
-	if (typeof out !== "object" || out === null || !(field in out)) return undefined;
-	const value: unknown = Reflect.get(out, field);
-	return typeof value === "string" ? value : undefined;
-}
-
-/** Whether an evidence page (`{ rows: [{ rows: [{ environmentId }] }] }` — project groups) lists this environment. */
-function listsEnvironment(out: unknown, environmentId: string): boolean {
-	const groups = field(out, "rows");
-	if (!Array.isArray(groups)) return false;
-	return groups.some((g: unknown) => hasElement(field(g, "rows"), "environmentId", environmentId));
-}
-
-/** The seeded project of `org`. */
-const projectOf = (s: Seeded, org: Org) => (org === "x" ? s.projectX : s.projectY);
-/** The seeded classification dimension of `org`. */
-const dimensionOf = (s: Seeded, org: Org) => (org === "x" ? s.dimensionX : s.dimensionY);
-/** The seeded classification value of `org` (pinned to `org`'s project). */
-const valueOf = (s: Seeded, org: Org) => (org === "x" ? s.valueX : s.valueY);
-
-/** Whether an Activity page (`{ rows: [{ resourceId }] }`) carries the entry recorded on `resourceId`. */
-function logsResource(out: unknown, resourceId: string): boolean {
-	return hasElement(field(out, "rows"), "resourceId", resourceId);
-}
-
-/** Whether a non-empty array output answered (a chip list or a breakdown with at least one entry). */
-function nonEmpty(out: unknown): boolean {
-	return Array.isArray(out) && out.length > 0;
-}
-/** The seeded default environment of `org`'s project. */
-const envOf = (s: Seeded, org: Org) => (org === "x" ? s.envX : s.envY);
-/** The seeded cloud identity of `org`. */
-const identityOf = (s: Seeded, org: Org) => (org === "x" ? s.identityX : s.identityY);
-/** The board's environment-scoped input for `org`'s project, on its default environment. */
-const boardInput = (s: Seeded, org: Org) => ({ projectId: projectOf(s, org), environmentId: null });
-
-/**
- * The display name the suite seeds on `org`'s project (`seedProject` in `beforeAll`). Unlike the slug
- * it differs per org, so a name-addressed read (#6131's `projects.nameAvailability`) can address
- * exactly one org's project.
- */
-const projectNameOf = (s: Seeded, org: Org) => `it-6114-${(org === "x" ? s.orgX : s.orgY).slice(0, 8)}`;
-
-/** A string field of an object output (`out.<field>`), or undefined. */
-function field(out: unknown, name: string): unknown {
-	return typeof out === "object" && out !== null && name in out ? Reflect.get(out, name) : undefined;
-}
-
-/**
- * EVERY procedure in `router`, keyed by its dotted path. A new read procedure must add its entry
- * here — an input that reaches its reader, and a marker test that names X's and Y's seeded rows —
- * or this suite fails naming it.
- */
-export const FIXTURES: Record<string, Fixture> = {
-	"jobs.page": {
-		kind: "org-scoped",
-		input: { range: { preset: "12mo" } },
-		markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
-	},
-	// The app shell's reads (#6114).
-	"workspace.context": {
-		// The org list is the CALLER's (the same at X and Y); `activeOrgId` and the entitlements are
-		// the addressed org's — so the marker is which org the context says the request is on.
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({
-			x: stringField(out, "activeOrgId") === s.orgX,
-			y: stringField(out, "activeOrgId") === s.orgY,
-		}),
-	},
-	"workspace.projects": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "id", s.projectX), y: hasElement(out, "id", s.projectY) }),
-	},
-	"workspace.jobs": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "id", s.jobX), y: hasElement(out, "id", s.jobY) }),
-	},
-	"workspace.recentJobs": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "id", s.jobX), y: hasElement(out, "id", s.jobY) }),
-	},
-	"workspace.supportCases": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "id", s.caseX), y: hasElement(out, "id", s.caseY) }),
-	},
-	// The support pages' reads (#6130). The list is the caller's cases IN the addressed org; the case
-	// read is addressed by id, and only the addressed org's case is revealed.
-	"support.cases": {
-		kind: "org-scoped",
-		input: { bucket: "all" },
-		markers: (out, s) => ({ x: hasRow(out, s.caseX), y: hasRow(out, s.caseY) }),
-	},
-	"support.case": {
-		kind: "by-id",
-		input: (s, org) => ({ id: caseOf(s, org) }),
-		reveals: (out, s, org) => isCase(out, caseOf(s, org)),
-	},
-	// AGT-L2. The approvals list is the addressed org's approvals on projects the caller may view; the
-	// decision sheet's read is addressed by id, and only the addressed org's approval is revealed.
-	"approvals.list": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
-	},
-	"approvals.get": {
-		kind: "by-id",
-		input: (s, org) => ({ id: org === "x" ? s.approvalX : s.approvalY }),
-		reveals: (out, s, org) => isApprovalSheet(out, org === "x" ? s.approvalX : s.approvalY),
-	},
-	// The org's agent policy: X keeps requests open 15 minutes, Y 240.
-	// EDN-P1. The access changes agents asked for: only an org's administrators (`member:manage_members`)
-	// see them, so U reads them as an owner of both orgs (`ownerOfBoth`) — at an address on Y it reads
-	// Y's waiting request and not X's, and the sheet's by-id read reveals only the addressed org's.
-	"approvals.accessChanges.pending": {
-		kind: "gated",
-		reason: "member:manage_members, which U holds here only as an owner of both orgs (ownerOfBoth)",
-		input: undefined,
-		ownerOfBoth: true,
-		enterprise: { x: "ok", y: "ok" },
-		markers: (out, s) => ({ x: listHas(out, s.accessChangeX), y: listHas(out, s.accessChangeY) }),
-	},
-	"approvals.accessChanges.get": {
-		kind: "by-id",
-		input: (s, org) => ({ id: org === "x" ? s.accessChangeX : s.accessChangeY }),
-		reveals: (out, s, org) => isAccessChangeSheet(out, org === "x" ? s.accessChangeX : s.accessChangeY),
-		ownerOfBoth: true,
-	},
-	"agents.policy": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({ x: policyTtl(out) === 15, y: policyTtl(out) === 240 }),
-	},
-	"agents.serviceTokens": {
-		kind: "gated",
-		reason: "org:manage_tokens, which U (a viewer in both orgs) does not hold",
-		input: {},
-		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
-	},
-	"agents.tokenEnvironments": {
-		kind: "gated",
-		reason: "org:manage_tokens, which U (a viewer in both orgs) does not hold",
-		input: {},
-		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
-	},
-	// EDN-E8: audit-log streaming. The bootstrap names no org and no row — the entitlement, U's manage
-	// decision and the instance's delivery settings, identical at both addresses for a viewer on the
-	// same plan; the destination list asks `member:manage_members`, which U does not hold.
-	"auditStream.bootstrap": {
-		kind: "not-org-scoped",
-		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
-		input: undefined,
-	},
-	"auditStream.destinations": {
-		kind: "gated",
-		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
-		input: undefined,
-		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
-	},
-	// The caller's own connected agents in the addressed org: U holds one grant in each.
-	"agents.connected": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: connectedHas(out, s.grantX), y: connectedHas(out, s.grantY) }),
-	},
-	"workspace.setupGuide": {
-		// Its counts are the addressed org's: X has three members (U, V, W), Y has two (U, W).
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({ x: numberField(out, "memberCount") === 3, y: numberField(out, "memberCount") === 2 }),
-	},
-	"workspace.environments": {
-		// The same slug names a project in each org; the answer must be the ADDRESSED org's project's.
-		kind: "org-scoped",
-		input: { project: PROJECT_SLUG },
-		markers: (out, s) => ({
-			x: hasElement(out, "project_id", s.projectX),
-			y: hasElement(out, "project_id", s.projectY),
-		}),
-	},
-	// #6118. The seat count IS the org's marker: X has three members (U, V, W), Y has two (U, W).
-	// The personal scope (community) has none, so it answers 0 — neither marker.
-	"overview.usage": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({ x: numberField(out, "memberCount") === 3, y: numberField(out, "memberCount") === 2 }),
-	},
-	"overview.alerts": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasItem(out, "deliveries", s.deliveryX), y: hasItem(out, "deliveries", s.deliveryY) }),
-	},
-	// #6817, LST-4 #7486. The project grid's first keyset page holds the ADDRESSED org's projects,
-	// for the pristine address.
-	"overview.projects.page": {
-		kind: "org-scoped",
-		input: { q: "", clouds: [], repos: [], sort: "activity" },
-		markers: (out, s) => ({ x: hasRow(out, s.projectX), y: hasRow(out, s.projectY) }),
-	},
-	// Its summary carries no seeded row to mark — each org holds one project on the same cloud and U
-	// has the same role in both — so the claim is the gated one: neither address refuses it.
-	"overview.projects.summary": {
-		kind: "gated",
-		reason: "the addressed org's project count, connected clouds and U's create decision; both orgs seed the same shape",
-		input: undefined,
-		enterprise: { x: "ok", y: "ok" },
-	},
-	// The Alerts hub's reads (#6125). Each list's PRISTINE page is the org's whole list, so the marker
-	// is that org's seeded row; the settings read's condition options list the ADDRESSED org's projects.
-	"alerts.settings": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => {
-			const projects = field(field(out, "conditionOptions"), "projects");
-			return { x: hasElement(projects, "value", s.projectX), y: hasElement(projects, "value", s.projectY) };
-		},
-	},
-	"alerts.policies": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.ruleX), y: hasRow(out, s.ruleY) }),
-	},
-	"alerts.channels": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.channelX), y: hasRow(out, s.channelY) }),
-	},
-	"alerts.deliveries": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.deliveryX), y: hasRow(out, s.deliveryY) }),
-	},
-	// The Architecture board's reads (#6119). Each answers for ONE environment and names it, so the
-	// reveal is "the answer names that org's environment" — an empty status or a refusal names none.
-	"canvas.environmentStatus": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(field(out, "environment"), "id") === envOf(s, org),
-	},
-	"canvas.addons": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"canvas.byoCharts": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"canvas.chartWorkloads": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"canvas.iacSource": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	// The board's Destroy reads its tree first; the tree names the environment it was read for.
-	"canvas.destroyTree": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	// The review plan (#6831) names the environment it answers for; another org's is refused.
-	"canvas.reviewPlan": {
-		kind: "by-id",
-		input: boardInput,
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"canvas.environmentJobs": {
-		// The seeded environments have no jobs, so the reveal is that the read ANSWERED (a page) —
-		// another org's environment is refused before any row is read.
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org), environmentId: envOf(s, org) }),
-		reveals: (out) => Array.isArray(field(out, "rows")),
-	},
-	// #6124: the connectors board lists the cloud accounts homed in the address's org — the ones it
-	// shares, and the caller's own personal ones created there (never one homed in another org).
-	// Each org's seeded identity is the marker.
-	"connectors.board": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: boardListsIdentity(out, s.identityX), y: boardListsIdentity(out, s.identityY) }),
-	},
-	"canvas.capabilities": {
-		kind: "by-id",
-		input: (s, org) => ({ identityId: identityOf(s, org), region: null }),
-		reveals: (out, s, org) => field(out, "identityId") === identityOf(s, org),
-	},
-	// The Evidence page's read (#6126): every environment of the ADDRESSED org's projects.
-	"evidence.page": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: listsEnvironment(out, s.envX), y: listsEnvironment(out, s.envY) }),
-	},
-	// The Evidence page's recorded-waivers list (#7488): the ADDRESSED org's waivers, keyset-paged.
-	// Each org's seeded job carries an org-level override (no project, no environment), so it is a
-	// waiver every member of that org may see — and the marker of whose log answered.
-	"evidence.waivers": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
-	},
-	// The board's git state (#6937) is project-scoped: it names the project it answered for, and another
-	// org's project is refused before any row is read.
-	"canvas.gitBoard": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org) }),
-		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
-	},
-	// The board's proposal read (#6874) is addressed by the project: the addressed org's project answers
-	// the proposal open on it; another org's project is invisible under RLS and answers none.
-	"proposals.forProject": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org) }),
-		reveals: (out, s, org) => field(field(out, "proposal"), "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
-	},
-	// Settings › General "Where the design lives" (#6937): names the project it answered for.
-	"settings.designSource": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org) }),
-		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
-	},
-	// The create screen's proposal (GIT-A2) is addressed by its scans: the addressed org's pending scan
-	// answers a scanning proposal; another org's scan is not the reader's and answers none.
-	"proposals.fromScans": {
-		kind: "by-id",
-		input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
-		reveals: (out) => field(out, "state") === "scanning",
-	},
-	// Pricing a proposal on an account (GIT-A2) is addressed by the proposal: the addressed org's one is
-	// found (still scanning, so not ready to price); another org's is invisible under RLS, `not_found`.
-	"proposals.price": {
-		kind: "by-id",
-		input: (s, org) => ({
-			proposal_id: org === "x" ? s.proposalX : s.proposalY,
-			identity_id: identityOf(s, org),
-			region: regionOf(org),
-		}),
-		reveals: (out) => field(out, "reason") === "not_ready",
-	},
-	"canvas.cloudInventory": {
-		kind: "by-id",
-		input: (s, org) => ({ identityId: identityOf(s, org) }),
-		reveals: (out, _s, org) => {
-			const regions = field(out, "regions");
-			return Array.isArray(regions) && regions.includes(regionOf(org));
-		},
-	},
-	// The Environments page's reads (#6120). `overview` addresses the project by its SLUG — the same
-	// slug names a project in each org — so the answer must be the ADDRESSED org's project; in the
-	// personal scope (community's answer for every org address) the slug names no project at all.
-	// The dialog and drawer reads are addressed by ids: another org's project is a NOT_FOUND, never its rows.
-	"environments.overview": {
-		kind: "gated",
-		reason: "addresses a project by slug: the addressed org's project, NOT_FOUND in the personal scope",
-		input: { project: PROJECT_SLUG },
-		enterprise: { x: "ok", y: "ok" },
-		markers: (out, s) => ({
-			x: field(out, "projectId") === s.projectX,
-			y: field(out, "projectId") === s.projectY,
-		}),
-	},
-	// LST-3 (#7485): the Environments TABLE and the promotions history, each a keyset page, each
-	// addressing the project by slug exactly as `overview` does. The table's rows name the ADDRESSED
-	// org's seeded environment; no promotion is seeded, so the history answers an empty page.
-	"environments.page": {
-		kind: "gated",
-		reason: "addresses a project by slug: the addressed org's project, NOT_FOUND in the personal scope",
-		input: { project: PROJECT_SLUG },
-		enterprise: { x: "ok", y: "ok" },
-		markers: (out, s) => {
-			const rows = field(out, "rows");
-			const has = (id: string) => Array.isArray(rows) && rows.some((row: unknown) => field(row, "id") === id);
-			return { x: has(s.envX), y: has(s.envY) };
-		},
-	},
-	"environments.promotions": {
-		kind: "gated",
-		reason: "addresses a project by slug: the addressed org's project, NOT_FOUND in the personal scope",
-		input: { project: PROJECT_SLUG },
-		enterprise: { x: "ok", y: "ok" },
-	},
-	"deletion.blockers": {
-		// What blocks deleting a project (#6927): bound to the addressed org before the PDP, so a foreign
-		// project is refused; the answer names the project it is about.
-		kind: "by-id",
-		input: (s, org) => ({ kind: "project", projectId: projectOf(s, org) }),
-		reveals: (out, s, org) => field(out, "subjectId") === projectOf(s, org),
-	},
-	"environments.byoAdmissionReport": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org), environmentId: envOf(s, org) }),
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"environments.protectionRules": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org), environmentId: envOf(s, org) }),
-		reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
-	},
-	"environments.promotionPreview": {
-		kind: "by-id",
-		input: (s, org) => ({
-			projectId: projectOf(s, org),
-			sourceId: envOf(s, org),
-			targetId: envOf(s, org),
-			includeRemovals: false,
-		}),
-		reveals: (out, s, org) => field(out, "sourceId") === envOf(s, org),
-	},
-	"jobs.detail": {
-		kind: "by-id",
-		input: (s, org) => ({ id: jobOf(s, org) }),
-		reveals: (out, s, org) => isJob(out, jobOf(s, org)),
-	},
-	"jobs.status": {
-		kind: "by-id",
-		input: (s, org) => ({ id: jobOf(s, org) }),
-		reveals: (out) => hasStatus(out),
-	},
-	"jobs.planResult": {
-		kind: "by-id",
-		input: (s, org) => ({ id: jobOf(s, org) }),
-		reveals: (out) => hasStatus(out),
-	},
-	"jobs.logsHead": {
-		kind: "by-id",
-		input: (s, org) => ({ id: jobOf(s, org) }),
-		reveals: (out) => isLogHead(out),
-	},
-	"jobs.project": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: org === "x" ? s.projectX : s.projectY }),
-		reveals: (out, s, org) => listHas(out, org === "x" ? s.projectJobX : s.projectJobY),
-	},
-	// ── #6131: the create flow and the duplicate dialog. ─────────────────────────────────────────
-	// The account dialog's release-email switch: whether the CALLER's own address is opted in
-	// to the `releases` topic of the SES contact list. A property of the person, so the same at every org address. The suite sets no
-	// SES contact list, so the reader answers `{ available: false }` at both — the claim is only that the
-	// address does not change it.
-	"account.releaseEmails": {
-		kind: "not-org-scoped",
-		reason: "the caller's own release-email subscription, which belongs to the person, not to an org",
-		input: undefined,
-	},
-	"projects.linkedGitProviders": {
-		// The git accounts linked to the CALLER's login (Better Auth's account rows): a property of
-		// the person, so the same at every org address. With no session cookie here the reader sees
-		// no signed-in person and answers [] at both — the claim is only that the address does not
-		// change it.
-		kind: "not-org-scoped",
-		reason: "the caller's own linked git accounts, which belong to the person, not to an org",
-		input: undefined,
-	},
-	// The scan reads are addressed by a SCAN job's id (an ANALYZE_REPO job; any other kind answers
-	// NOT_FOUND) and read it under RLS and the jobs visibility rule. The seeded scans carry no repo
-	// digest, so the addressed org's answers PENDING (and never reaches the model inference) and the
-	// other org's answers NOT_FOUND — the reveal is "this scan was found".
-	"projects.scanStatus": {
-		kind: "by-id",
-		input: (s, org) => ({ jobId: org === "x" ? s.scanJobX : s.scanJobY }),
-		reveals: (out) => field(out, "status") === "PENDING",
-	},
-	"projects.scanProposal": {
-		kind: "by-id",
-		input: (s, org) => ({ jobId: org === "x" ? s.scanJobX : s.scanJobY }),
-		reveals: (out) => field(out, "status") === "PENDING",
-	},
-	// Addressed by a NAME: each org's project carries a distinct one, so "taken" reveals that the
-	// addressed org holds a project of that name — and only the addressed org's name may read taken.
-	"projects.nameAvailability": {
-		kind: "by-id",
-		input: (s, org) => ({ name: projectNameOf(s, org) }),
-		reveals: (out) => field(out, "available") === false,
-	},
-	"projects.duplicateTargets": {
-		kind: "by-id",
-		input: (s, org) => ({ projectId: projectOf(s, org) }),
-		reveals: (out, s, org) => field(out, "projectName") === projectNameOf(s, org),
-	},
-	// ── #6127: billing and usage. The seeded world (see `beforeAll`):
-	//   · both orgs are on Team (#6118's seed); X has AI cap 1111 credits and a paid period from
-	//     2020-01-15, Y cap 2222 and one from 2020-06-07 — DISTINCT starts, both still running, so a
-	//     period read from the wrong org (or from the clock) shows in the output;
-	//   · for the billing-admin reads ONLY, U holds `manage_billing` in X (owner there, for those
-	//     calls; viewer in Y), so they ANSWER at X and refuse at Y — not refused in every cell;
-	//   · one invoice per org (IT-6127-X / IT-6127-Y); X has two projects (#6114's and #6127's), Y one.
-	// `enterprise` pins each gated read's outcome per address in the enterprise edition (the
-	// multi-tenant one), so a gated fixture cannot pass by refusing everywhere. The hosted-only reads
-	// answer ENTITLEMENT_REQUIRED where Stripe is not configured (CI) — past the permission check,
-	// which is the point — and FORBIDDEN at Y. ─────────────────────────────────────────────────────
-	"billing.summary": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({ x: field(out, "memberCount") === 3, y: field(out, "memberCount") === 2 }),
-	},
-	"billing.paymentMethods": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"billing.invoices": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only)",
-		input: {},
-		enterprise: { x: "ok", y: "FORBIDDEN" },
-		// A keyset page since #7493: the seeded invoices are among its `rows`.
-		markers: (out) => ({
-			x: hasElement(field(out, "rows"), "number", "IT-6127-X"),
-			y: hasElement(field(out, "rows"), "number", "IT-6127-Y"),
-		}),
-	},
-	"billing.transactions": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"billing.planHistory": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"billing.liveAiPrices": {
-		kind: "not-org-scoped",
-		reason: "the AI tiers' price list is the same for every org",
-		input: undefined,
-	},
-	"billing.salesOpen": {
-		kind: "not-org-scoped",
-		reason: "whether Pro is on sale anywhere is a property of the product, the same for every org",
-		input: undefined,
-	},
-	"billing.enterprise": {
-		kind: "org-scoped",
-		input: undefined,
-		// The organization the contact-sales form is for: the address's, by name (the seeded name is its slug).
-		markers: (out, s) => ({
-			x: field(out, "orgName") === `it-6113-${s.orgX.slice(0, 8)}`,
-			y: field(out, "orgName") === `it-6113-${s.orgY.slice(0, 8)}`,
-		}),
-	},
-	"gifts.credits": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"gifts.passAllowance": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"gifts.passes": {
-		kind: "gated",
-		billingAdminInX: true,
-		reason: "manage_billing (U holds it in X only), and hosted billing",
-		input: undefined,
-		enterprise: { x: hostedOr("ENTITLEMENT_REQUIRED"), y: "FORBIDDEN" },
-	},
-	"usage.org": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({
-			x: field(out, "periodStart") === X_PERIOD.start.toISOString(),
-			y: field(out, "periodStart") === Y_PERIOD.start.toISOString(),
-		}),
-	},
-	"usage.resources": {
-		kind: "gated",
-		reason: "refuses the personal scope, which is community's answer for every org address",
-		input: undefined,
-		enterprise: { x: "ok", y: "ok" },
-		markers: (out) => ({ x: field(out, "projects") === 2, y: field(out, "projects") === 1 }),
-	},
-	"usage.overTime": {
-		kind: "gated",
-		reason: "refuses the personal scope, which is community's answer for every org address",
-		input: { range: { preset: "12mo" } },
-		enterprise: { x: "ok", y: "ok" },
-	},
-	"usage.ai": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => ({
-			x: field(out, "orgWeeklyCapCredits") === 1111,
-			y: field(out, "orgWeeklyCapCredits") === 2222,
-		}),
-	},
-	"usage.project": {
-		kind: "gated",
-		reason: "addresses X's project: answered at X, NOT_FOUND at Y and in the personal scope",
-		input: { projectId: USAGE_PROJECT_X },
-		enterprise: { x: "ok", y: "NOT_FOUND" },
-		// Answered at X with X's PAID period — the project meter's window is its org's.
-		markers: (out) => ({ x: field(out, "periodStart") === X_PERIOD.start.toISOString(), y: false }),
-	},
-	"usage.projectResources": {
-		kind: "gated",
-		reason: "addresses X's project: answered at X, NOT_FOUND at Y and in the personal scope",
-		input: { projectId: USAGE_PROJECT_X },
-		enterprise: { x: "ok", y: "NOT_FOUND" },
-	},
-	"usage.projectAi": {
-		kind: "gated",
-		reason: "addresses X's project: answered at X, NOT_FOUND at Y and in the personal scope",
-		input: { projectId: USAGE_PROJECT_X },
-		enterprise: { x: "ok", y: "NOT_FOUND" },
-		markers: (out) => ({ x: field(out, "periodStart") === X_PERIOD.start.toISOString(), y: false }),
-	},
-	"usage.projectOverTime": {
-		kind: "gated",
-		reason: "addresses X's project: answered at X, NOT_FOUND at Y and in the personal scope",
-		input: { projectId: USAGE_PROJECT_X, range: { preset: "12mo" } },
-		enterprise: { x: "ok", y: "NOT_FOUND" },
-	},
-	// #6122. Each org's cluster is under management (its environment has deployed), so a list that
-	// served the wrong org — or both — names the other org's cluster by its row id.
-	"clusters.list": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasCluster(out, s.clusterX), y: hasCluster(out, s.clusterY) }),
-	},
-	// #6819: the filtered page over the same universe — its rows are the list's rows.
-	"clusters.page": {
-		kind: "org-scoped",
-		input: {},
-		// A keyset page (LST-3 #7485): each row wraps its cluster as `{ id, cluster }`.
-		markers: (out, s) => {
-			const rows = field(out, "rows");
-			const clusters = Array.isArray(rows) ? rows.map((row: unknown) => field(row, "cluster")) : undefined;
-			return { x: hasCluster(clusters, s.clusterX), y: hasCluster(clusters, s.clusterY) };
-		},
-	},
-	// LST-3 (#7485): one cluster by its own id, for a `?selected=` link whose row is not loaded. The
-	// same composed read as the page, narrowed: another org's cluster id answers null, never its row.
-	"clusters.detail": {
-		kind: "by-id",
-		input: (s, org) => ({ clusterId: org === "x" ? s.clusterX : s.clusterY }),
-		reveals: (out, s, org) => hasCluster([out], org === "x" ? s.clusterX : s.clusterY),
-	},
-	// General settings (#6128).
-	"settings.org": {
-		// The org's own row: its slug is the marker (seeded as `it-6113-<first 8 of its id>`). The
-		// personal scope — community's answer for every org address — is `{ scope: "personal" }`.
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => {
-			const settings: unknown =
-				typeof out === "object" && out !== null && "settings" in out ? out.settings : undefined;
-			const slug = stringField(settings, "slug");
-			return { x: slug === `it-6113-${s.orgX.slice(0, 8)}`, y: slug === `it-6113-${s.orgY.slice(0, 8)}` };
-		},
-	},
-	"settings.preview": {
-		// Same slug in each org; the answer names the ADDRESSED org's project. `null` in community.
-		kind: "org-scoped",
-		input: { project: PROJECT_SLUG },
-		markers: (out, s) => ({
-			x: stringField(out, "projectId") === s.projectX,
-			y: stringField(out, "projectId") === s.projectY,
-		}),
-	},
-	"settings.project": {
-		// The same slug names a project in each org; the answer must be the ADDRESSED org's project.
-		// `null` (no such project here) is community's answer: the personal scope holds neither.
-		kind: "org-scoped",
-		input: { project: PROJECT_SLUG },
-		markers: (out, s) => ({
-			x: stringField(out, "id") === s.projectX,
-			y: stringField(out, "id") === s.projectY,
-		}),
-	},
-	// #6123. Runner reads take no runner id — each is the actor's whole visible set — so the markers
-	// are each org's seeded runner in that set: another org's runner is not there to be asked for.
-	"runners.list": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasItem(out, "runners", s.runnerX), y: hasItem(out, "runners", s.runnerY) }),
-	},
-	"runners.page": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.runnerX), y: hasRow(out, s.runnerY) }),
-	},
-	"runners.fleet": {
-		kind: "not-org-scoped",
-		reason: "warm pools are platform rows with no org (self-managed only); the answer is the deployment's fleet",
-		input: undefined,
-	},
-	"runners.fleetEconomics": {
-		// The pools' month-to-date cost: pools and their usage sessions are platform rows with no org,
-		// so a manager on any org of a self-managed deployment reads the same figures, and everyone else
-		// (and every caller on hosted) reads null. With the clock frozen, both answers are deterministic.
-		kind: "not-org-scoped",
-		reason: "warm-pool economics are computed over platform rows with no org; the answer is the deployment's, or null for a non-manager",
-		input: undefined,
-	},
-	"runners.releaseNotes": {
-		kind: "not-org-scoped",
-		reason: "runner releases are global; every org reads the same changelog",
-		input: { version: "0.0.0-it-6123-none" },
-	},
-	// #7110: the Add-runner sheet's cloud accounts — the ADDRESSED org's verified AWS accounts. Each
-	// org's seeded (verified, org-scoped, W-authored) identity is the marker.
-	"runners.deployableAccounts": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "id", s.identityX), y: hasElement(out, "id", s.identityY) }),
-	},
-	// The people & access reads (#6129). Members, teams and the invite context answer any member;
-	// roles and grants answer `member:view`, which the caller U (a viewer) holds. X has three members
-	// (U, V, W), Y two (U, W); the community personal scope has the caller alone.
-	"members.page": {
-		kind: "org-scoped",
-		input: {},
-		// A keyset page since #7490: every row carries the read's own `asOf`, and the personal scope's
-		// synthesized owner is "active now".
-		withoutClock: (out) => {
-			const rows = field(out, "rows");
-			return {
-				...Object(out),
-				rows: Array.isArray(rows) ? rows.map((r: unknown) => ({ ...Object(withoutSynthesizedClock(r)), asOf: null })) : rows,
-			};
-		},
-		markers: (out) => {
-			const rows = field(out, "rows");
-			const n = Array.isArray(rows) ? rows.filter((r: unknown) => field(r, "kind") === "member").length : -1;
-			return { x: n === 3, y: n === 2 };
-		},
-	},
-	"members.list": {
-		kind: "org-scoped",
-		input: undefined,
-		// The personal scope's synthesized owner is "active now".
-		withoutClock: (out) => (Array.isArray(out) ? out.map(withoutSynthesizedClock) : out),
-		markers: (out) => ({ x: Array.isArray(out) && out.length === 3, y: Array.isArray(out) && out.length === 2 }),
-	},
-	"members.gate": {
-		// Both seeded orgs are on the same live Team plan (#6118), so the gate's answer is the SAME at
-		// X and Y by construction; what is asserted is that the address — never the session — decides
-		// it, and that a non-member of Y is refused. It is not a claim that the gate ignores the org.
-		kind: "not-org-scoped",
-		reason: "both seeded orgs are on the same live plan, so their gates are identical",
-		input: undefined,
-	},
-	"members.inviteContext": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => {
-			const emails = field(out, "existingEmails");
-			const n = Array.isArray(emails) ? emails.length : -1;
-			return { x: n === 3, y: n === 2 };
-		},
-	},
-	"members.teams": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasRow(out, s.teamX), y: hasRow(out, s.teamY) }),
-	},
-	"members.roles": {
-		kind: "org-scoped",
-		input: {},
-		// A keyset page since #7490: the seeded custom roles are among its `rows`.
-		markers: (out, s) => ({ x: hasRow(out, s.roleX), y: hasRow(out, s.roleY) }),
-	},
-	"members.roleCatalog": {
-		// The built-in viewer's distinct-user grant count IS the org's marker: U and V in X, U in Y.
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out) => {
-			const builtin = field(out, "builtin");
-			const viewer = Array.isArray(builtin) ? builtin.find((r: unknown) => field(r, "name") === "viewer") : undefined;
-			const n = numberField(viewer, "grantCount");
-			return { x: n === 2, y: n === 1 };
-		},
-	},
-	"members.grants": {
-		kind: "org-scoped",
-		input: {},
-		// Each row's `asOf` is the read's own instant — what "Granted … ago" is computed against.
-		withoutClock: (out) => {
-			const rows = field(out, "rows");
-			return { ...Object(out), rows: Array.isArray(rows) ? rows.map((r: unknown) => ({ ...Object(r), asOf: null })) : rows };
-		},
-		markers: (out, s) => {
-			const rows = field(out, "rows");
-			const names = (id: string) => Array.isArray(rows) && rows.some((r: unknown) => field(r, "principalId") === id);
-			return { x: names(s.teamX), y: names(s.teamY) };
-		},
-	},
-	"members.grantOptions": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasItem(out, "principals", s.teamX), y: hasItem(out, "principals", s.teamY) }),
-	},
-	// #6129 part 2: SSO, classification and the Activity log. U (a viewer) holds `member:view`,
-	// `org:view` and `activity:view_activity` in both orgs, and neither `member:manage_members` nor
-	// `org:edit` nor `activity:export_activity`.
-	"sso.bootstrap": {
-		// The bootstrap names the org it answers for: registration targets THAT org, never the session's.
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: field(out, "orgId") === s.orgX, y: field(out, "orgId") === s.orgY }),
-	},
-	"sso.providers": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasElement(out, "id", s.ssoX), y: hasElement(out, "id", s.ssoY) }),
-	},
-	// EDN-E6: identity-provider group mapping. The bootstrap lists the org's SSO providers; the three
-	// lists are the org's claim groups, mappings and SCIM groups (W's, seeded per org). The link-team
-	// preview asks `member:manage_members`, which U does not hold.
-	"ssoGroupMapping.bootstrap": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasItem(out, "providers", s.ssoX), y: hasItem(out, "providers", s.ssoY) }),
-	},
-	"ssoGroupMapping.claimGroups": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: listHas(out, s.claimGroupX), y: listHas(out, s.claimGroupY) }),
-	},
-	"ssoGroupMapping.mappings": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: listHas(out, s.groupMappingX), y: listHas(out, s.groupMappingY) }),
-	},
-	"ssoGroupMapping.scimGroups": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: listHas(out, s.scimGroupX), y: listHas(out, s.scimGroupY) }),
-	},
-	"ssoGroupMapping.linkTeamPreview": {
-		kind: "gated",
-		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
-		input: { teamId: LINK_PREVIEW_TEAM, source: { kind: "claim", claimGroupId: LINK_PREVIEW_GROUP } },
-		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
-	},
-	// EDN-E7: SCIM. The bootstrap names no org and no row — the entitlement, U's manage decision, the
-	// instance's SCIM availability and its URLs, identical at both addresses for a viewer on the same
-	// plan. The connection list is the addressed org's (`member:view`, which U holds); an event read
-	// addresses one connection by id, and another org's id answers as an unknown one: empty.
-	"scim.bootstrap": {
-		kind: "not-org-scoped",
-		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
-		input: undefined,
-	},
-	"scim.connections": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: hasElement(out, "connectionId", s.scimConnX), y: hasElement(out, "connectionId", s.scimConnY) }),
-	},
-	"scim.events": {
-		kind: "by-id",
-		input: (s, org) => ({ connectionId: org === "x" ? s.scimConnX : s.scimConnY }),
-		reveals: (out) => Array.isArray(out) && out.length > 0,
-	},
-	// EDN-E5: enforced single sign-on. The read is `member:view` (U holds it) and lists the addressed
-	// org's verified domains; each org has one verified provider of its own (W's). Community resolves
-	// to U's personal scope, which has none.
-	"ssoEnforcement.state": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => {
-			const domains = field(out, "verifiedDomains");
-			const lists = (domain: string) => Array.isArray(domains) && domains.includes(domain);
-			return { x: lists(s.verifiedDomainX), y: lists(s.verifiedDomainY) };
-		},
-	},
-	// EDN-E9: the second-factor and session policy names the org it answers for, as the SSO bootstrap
-	// does; a change the page makes targets THAT org.
-	"signInPolicy.policy": {
-		kind: "org-scoped",
-		input: undefined,
-		markers: (out, s) => ({ x: field(out, "organizationId") === s.orgX, y: field(out, "organizationId") === s.orgY }),
-	},
-	"activity.page": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: logsResource(out, s.activityX), y: logsResource(out, s.activityY) }),
-	},
-	"activity.permissions": {
-		kind: "not-org-scoped",
-		reason: "U is a viewer in both orgs and both are on the same live plan, so the decisions and the export entitlement are identical",
-		input: undefined,
-	},
-	"classification.dimensions": {
-		kind: "org-scoped",
-		input: {},
-		markers: (out, s) => ({ x: hasElement(out, "id", s.dimensionX), y: hasElement(out, "id", s.dimensionY) }),
-	},
-	"classification.canEdit": {
-		kind: "not-org-scoped",
-		reason: "U is a viewer in both orgs, so `org:edit` is refused at either address",
-		input: undefined,
-	},
-	"classification.assignments": {
-		// Addressed by a resource: the chips on each org's project. The #6281 project check still runs.
-		kind: "by-id",
-		input: (s, org) => ({ kind: "project", resourceId: projectOf(s, org) }),
-		reveals: (out, s, org) => hasElement(out, "value_id", valueOf(s, org)),
-	},
-	"classification.assignmentsForKind": {
-		kind: "by-id",
-		input: (s, org) => ({ kind: "project", resourceIds: [projectOf(s, org)] }),
-		reveals: (out, s, org) => nonEmpty(field(out, projectOf(s, org))),
-	},
-	"classification.valueBreakdown": {
-		kind: "by-id",
-		input: (s, org) => ({ valueId: valueOf(s, org) }),
-		reveals: (out) => nonEmpty(out),
-	},
-	"classification.dimensionBreakdown": {
-		kind: "by-id",
-		input: (s, org) => ({ dimensionId: dimensionOf(s, org) }),
-		reveals: (out) => nonEmpty(out),
-	},
-};
-
-/**
- * A member row with its `lastActiveAt` dropped ONLY when it is the personal scope's SYNTHESIZED
- * owner (its row id is the user's own id, and its "last active" is the read's own instant). A real
- * member's last-active comes from their sessions and stays compared.
- */
-function withoutSynthesizedClock(row: unknown): unknown {
-	const synthesized = field(row, "id") !== undefined && field(row, "id") === field(row, "userId");
-	return synthesized ? { ...Object(row), lastActiveAt: null } : row;
-}
-
-/** A read's output with its clock fields dropped, for fixtures that declare them. */
-function comparable(fixture: Fixture, out: unknown): unknown {
-	return fixture.kind === "org-scoped" && fixture.withoutClock ? fixture.withoutClock(out) : out;
-}
-
-/** Whether a connectors board output lists the cloud account `identityId` on any connector. */
-function boardListsIdentity(out: unknown, identityId: string): boolean {
-	const integrations = field(out, "integrations");
-	if (!Array.isArray(integrations)) return false;
-	return integrations.some((i: unknown) => {
-		const accounts = field(i, "accounts");
-		return Array.isArray(accounts) && accounts.some((a: unknown) => field(a, "identityId") === identityId);
-	});
-}
-
-/** The input a fixture sends when it addresses `org` (an org-wide read sends the same either way). */
-function inputFor(fixture: Fixture | undefined, seeded: Seeded, org: Org): unknown {
-	if (!fixture) return undefined;
-	return fixture.kind === "by-id" ? fixture.input(seeded, org) : fixture.input;
-}
-
-/** An outcome reduced to what a caller can tell apart: the value, or the refusal's code. */
-function summary(outcome: Outcome): unknown {
-	if (outcome.ok) return { ok: true, value: outcome.value };
-	const code =
-		outcome.error instanceof ORPCError ? outcome.error.code : isNotFound(outcome.error) ? "NOT_FOUND" : String(outcome.error);
-	return { ok: false, code };
-}
-
-/** Walks a proxy-shaped client (oRPC's) down a dotted path, without a cast. */
-function walk(root: unknown, path: string): unknown {
-	let node = root;
-	for (const segment of path.split(".")) {
-		if ((typeof node !== "object" && typeof node !== "function") || node === null) return undefined;
-		node = Reflect.get(node, segment);
-	}
-	return node;
-}
-
-/** Calls a function reached by `walk`, failing loudly if the path did not lead to one. */
-async function invoke(fn: unknown, input: unknown, label: string): Promise<unknown> {
-	if (typeof fn !== "function") throw new Error(`${label} is not callable`);
-	return fn(input);
-}
-
-/** The outcome of one call: what it returned, or what it threw, plus the HTTP status if it crossed one. */
-type Outcome = { ok: true; value: unknown; status?: number } | { ok: false; error: unknown; status?: number };
-
-/** Settles a call into an {@link Outcome}. */
-async function settle(call: () => Promise<unknown>, status: () => number | undefined): Promise<Outcome> {
-	try {
-		const value = await call();
-		return { ok: true, value, status: status() };
-	} catch (error) {
-		return { ok: false, error, status: status() };
-	}
-}
-
-/** Whether a thrown value is the server caller's not-found: Next's 404 signal, or oRPC's NOT_FOUND. */
-function isNotFound(error: unknown): boolean {
-	if ((errorDigest(error) ?? "").startsWith("NEXT_HTTP_ERROR_FALLBACK;404")) return true;
-	return error instanceof ORPCError && error.code === "NOT_FOUND";
-}
+import {
+	type Fixture,
+	type Org,
+	type Outcome,
+	type RpcTenancyRequest,
+	type Seeded,
+	type SeedWorld,
+	comparable,
+	codeOf,
+	inputFor,
+	invoke,
+	isCase,
+	isNotFound,
+	outcomeOf,
+	PROJECT_SLUG,
+	regionOf,
+	settle,
+	summary,
+	USAGE_PROJECT_X,
+	walk,
+	X_PERIOD,
+	Y_PERIOD,
+} from "./rpc-tenancy/kit";
+import { cleanupFeatures, FIXTURES, registryProblems, seedFeatures } from "./rpc-tenancy/registry";
 
 /**
  * Registers the tenancy suite for one edition. `h` is the hoisted request state the calling file's
@@ -1495,16 +187,6 @@ export async function runRpcTenancySuite(opts: {
 		roleY: "",
 		ssoX: "",
 		ssoY: "",
-		claimGroupX: "",
-		claimGroupY: "",
-		groupMappingX: "",
-		groupMappingY: "",
-		scimGroupX: "",
-		scimGroupY: "",
-		scimConnX: "",
-		scimConnY: "",
-		verifiedDomainX: "",
-		verifiedDomainY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1515,9 +197,15 @@ export async function runRpcTenancySuite(opts: {
 		approvalY: "",
 		grantX: "",
 		grantY: "",
-		accessChangeX: "",
-		accessChangeY: "",
 	};
+
+	/** What the features' seed and cleanup hooks are handed (./rpc-tenancy/registry.ts). */
+	const world = (): SeedWorld => ({
+		db: getServiceDb(),
+		seeded,
+		orgs: { x: ORG_X, y: ORG_Y },
+		users: { u: U, v: V, w: W },
+	});
 
 	/** One call through the ROUTE HANDLER, as the browser makes it, under the given request. */
 	async function viaRoute(path: string, req: RpcTenancyRequest, input: unknown): Promise<Outcome> {
@@ -1830,93 +518,6 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ sso: seeded.ssoX, dimension: seeded.dimensionX, value: seeded.valueX } = await seedSettings(ORG_X, "x"));
 			({ sso: seeded.ssoY, dimension: seeded.dimensionY, value: seeded.valueY } = await seedSettings(ORG_Y, "y"));
-			// EDN-E6's markers: a claim group on the org's SSO provider, a role mapping from it, and a SCIM
-			// group in the org's provisioning domain — each W's, in each org.
-			const seedGroupMapping = async (
-				orgId: string,
-				org: Org,
-				providerId: string,
-			): Promise<{ claimGroup: string; mapping: string; scim: string }> => {
-				const [g] = await db
-					.insert(idpClaimGroup)
-					.values({ org_id: orgId, sso_provider_id: providerId, claim_value: `it-edn-e6-${org}`, label: `It EDN-E6 ${org}`, created_by: W })
-					.returning({ id: idpClaimGroup.id });
-				const [m] = await db
-					.insert(idpGroupMapping)
-					.values({ org_id: orgId, claim_group_id: g.id, member_role: "member", created_by: W })
-					.returning({ id: idpGroupMapping.id });
-				const now = new Date();
-				const [sg] = await db
-					.insert(scimGroup)
-					.values({
-						connectionId: `it-edn-e6-${org}-${orgId}`,
-						provisioningDomainId: orgId,
-						displayName: `it-edn-e6-scim-${org}`,
-						displayNameKey: `it-edn-e6-${orgId}`,
-						orderKey: `it-edn-e6-${orgId}`,
-						createdAt: now,
-						updatedAt: now,
-					})
-					.returning({ id: scimGroup.id });
-				return { claimGroup: g.id, mapping: m.id, scim: sg.id };
-			};
-			({
-				claimGroup: seeded.claimGroupX,
-				mapping: seeded.groupMappingX,
-				scim: seeded.scimGroupX,
-			} = await seedGroupMapping(ORG_X, "x", seeded.ssoX));
-			({
-				claimGroup: seeded.claimGroupY,
-				mapping: seeded.groupMappingY,
-				scim: seeded.scimGroupY,
-			} = await seedGroupMapping(ORG_Y, "y", seeded.ssoY));
-			// EDN-E7's markers: a SCIM connection per org, its provisioning domain the org's id, and one
-			// event on it. Inserted as the plugin's rows are shaped; the plugin itself is not needed here.
-			const seedScim = async (orgId: string, org: Org): Promise<string> => {
-				const connectionId = `ba_scim_connection_it6896${org}${orgId.slice(0, 8)}`;
-				const now = new Date();
-				const [c] = await db
-					.insert(scimManagedConnection)
-					.values({
-						creationRequestId: `it-6896-${org}-${orgId}`,
-						connectionId,
-						provisioningDomainId: orgId,
-						status: "active",
-						revision: 1,
-						createdAt: now,
-						createdBy: W,
-					})
-					.returning({ id: scimManagedConnection.id });
-				await db.insert(scimManagedConnectionEvent).values({
-					connectionRecordId: c.id,
-					eventKey: `it-6896-${org}-${orgId}:1`,
-					sequence: 1,
-					type: "connection.created",
-					actorId: W,
-					createdAt: now,
-				});
-				return connectionId;
-			};
-			seeded.scimConnX = await seedScim(ORG_X, "x");
-			seeded.scimConnY = await seedScim(ORG_Y, "y");
-			// EDN-E5's markers: one provider per org whose domain is VERIFIED (the #6129 ones are not), so
-			// the enforcement read's `verifiedDomains` names exactly its org's. No policy row is written, so
-			// the sign-in policy gate asks nothing of any session here.
-			const seedVerifiedProvider = async (orgId: string, org: Org): Promise<string> => {
-				const domain = `it-edn-e5-${org}-${orgId.slice(0, 8)}.example.test`;
-				await db.insert(ssoProvider).values({
-					issuer: `https://it-edn-e5-${org}.example.test`,
-					domain,
-					providerId: `it-edn-e5-${org}-${orgId.slice(0, 8)}`,
-					oidcConfig: JSON.stringify({ clientId: `it-edn-e5-${org}` }),
-					userId: W,
-					organizationId: orgId,
-					domainVerified: true,
-				});
-				return domain;
-			};
-			seeded.verifiedDomainX = await seedVerifiedProvider(ORG_X, "x");
-			seeded.verifiedDomainY = await seedVerifiedProvider(ORG_Y, "y");
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
@@ -1961,27 +562,6 @@ export async function runRpcTenancySuite(opts: {
 			};
 			({ approval: seeded.approvalX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
 			({ approval: seeded.approvalY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
-			// EDN-P1: one waiting access change per org, asked for by an agent of W.
-			const seedAccessChange = async (orgId: string, org: Org): Promise<string> => {
-				const [r] = await db
-					.insert(accessChangeRequests)
-					.values({
-						org_id: orgId,
-						feature: "sso_policy",
-						tool: "request_sso_policy_change",
-						summary: `Turn enforced single sign-on on (${org}).`,
-						change: { enforced: true },
-						change_sha256: (org === "x" ? "a" : "b").repeat(64),
-						idempotency_key: `mcp:access:it-edn-p1-${org}`,
-						requester_user_id: W,
-						requester_credential: "agent_oauth",
-						expires_at: new Date(Date.now() + 7 * 86_400_000),
-					})
-					.returning({ id: accessChangeRequests.id });
-				return r.id;
-			};
-			seeded.accessChangeX = await seedAccessChange(ORG_X, "x");
-			seeded.accessChangeY = await seedAccessChange(ORG_Y, "y");
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
 			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.
@@ -2005,6 +585,10 @@ export async function runRpcTenancySuite(opts: {
 				region: "eu-west-1",
 				iac_version: "1.0.0",
 			});
+			// Each feature's own markers (./rpc-tenancy/fixtures/<feature>.ts `seed`), in registry order,
+			// over the shared world seeded above.
+			await seedFeatures(world());
+
 			// The stamp is the premise of the markers; read it back rather than trust the insert.
 			const stamped = await db
 				.select({ id: jobs.id, org: jobs.org_id })
@@ -2027,6 +611,9 @@ export async function runRpcTenancySuite(opts: {
 
 		afterAll(async () => {
 			vi.useRealTimers();
+			// Each feature's own rows first (reverse registry order): a feature's row may hold a
+			// reference the shared rows below would otherwise be refused deletion over.
+			await cleanupFeatures(world());
 			const db = getServiceDb();
 			await db.delete(jobs).where(inArray(jobs.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertDeliveries).where(inArray(alertDeliveries.org_id, [ORG_X, ORG_Y]));
@@ -2047,20 +634,14 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(invoice).where(inArray(invoice.organizationId, [ORG_X, ORG_Y]));
 			await purgeAuthzActivityLog(inArray(authzActivityLog.org_id, [ORG_X, ORG_Y, ...USERS]));
 			await db.delete(grants).where(inArray(grants.org_id, [ORG_X, ORG_Y, ...USERS]));
-			// A mapping restricts its claim group's (and team's) deletion, so it goes first; claim groups
-			// cascade with their SSO provider. A SCIM group names its org only by text.
-			await db.delete(idpGroupMapping).where(inArray(idpGroupMapping.org_id, [ORG_X, ORG_Y]));
-			await db.delete(scimGroup).where(inArray(scimGroup.provisioningDomainId, [ORG_X, ORG_Y]));
+			// Claim groups (ssoGroupMapping's) cascade with their SSO provider, below.
 			await db.delete(team).where(inArray(team.organizationId, [ORG_X, ORG_Y]));
 			// Values and assignments cascade with their dimension.
 			await db.delete(classificationDimension).where(inArray(classificationDimension.org_id, [ORG_X, ORG_Y]));
 			await db.delete(ssoProvider).where(inArray(ssoProvider.organizationId, [ORG_X, ORG_Y]));
-			// Events cascade with their connection.
-			await db.delete(scimManagedConnection).where(inArray(scimManagedConnection.provisioningDomainId, [ORG_X, ORG_Y]));
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
-			await db.delete(accessChangeRequests).where(inArray(accessChangeRequests.org_id, [ORG_X, ORG_Y]));
 			await db.delete(oauthConsent).where(eq(oauthConsent.userId, U));
 			await db.delete(oauthClient).where(like(oauthClient.clientId, "https://it-agt-l2-%"));
 			await db.delete(member).where(inArray(member.organizationId, [ORG_X, ORG_Y]));
@@ -2072,13 +653,17 @@ export async function runRpcTenancySuite(opts: {
 		describe("the fixture map covers the router exactly", () => {
 			it("every procedure in the router has a tenancy fixture", () => {
 				const missing = PATHS.filter((path) => !(path in FIXTURES))
-					.map((path) => `${path}: a new read procedure must prove its tenancy here (FIXTURES in rpc-tenancy.shared.ts)`);
+					.map((path) => `${path}: a new read procedure must prove its tenancy here (a fixture in tests/integration/rpc-tenancy/fixtures/<feature>.ts)`);
 				expect(missing).toEqual([]);
 			});
 
 			it("every fixture names a procedure that is in the router", () => {
 				const paths = new Set(PATHS);
 				expect(Object.keys(FIXTURES).filter((path) => !paths.has(path))).toEqual([]);
+			});
+
+			it("every feature file under rpc-tenancy/fixtures is in the registry, under its namespace", () => {
+				expect(registryProblems()).toEqual([]);
 			});
 		});
 

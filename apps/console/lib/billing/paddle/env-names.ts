@@ -5,11 +5,8 @@
 // definition, read by the console (lib/billing/paddle/config.ts) and printed by the catalog tool
 // (scripts/paddle-setup.ts, scripts/paddle-check.ts). The tool names a price or product by its SLOT
 // here, never by a name of its own, so the name it prints is the name the console reads by
-// construction. Before this file the tool printed PADDLE_PRICE_PRO while the console read
-// PADDLE_PRICE_TEAM, and printed credit-pack price names nothing read.
-//
-// The Pro plan's slot is `pro` (#7989), but its env var keeps the deployed name PADDLE_PRICE_TEAM until
-// the secret stores are renamed in step (#8323).
+// construction. Before this file the tool printed a Pro price name the console did not read, and
+// printed credit-pack price names nothing read.
 //
 // No imports and no secrets: safe for a script, a test or a client bundle to import.
 
@@ -21,7 +18,7 @@ export type PaddleProductSlot = "runnerMinutes" | "aiCredits";
 
 /** The env var holding each catalog price id (`pri_…`). */
 export const PADDLE_PRICE_ENV: { readonly [S in PaddlePriceSlot]: string } = {
-	pro: "PADDLE_PRICE_TEAM",
+	pro: "PADDLE_PRICE_PRO",
 	enterprise: "PADDLE_PRICE_ENTERPRISE",
 	aiPlus: "PADDLE_PRICE_AI_PLUS",
 	aiMax: "PADDLE_PRICE_AI_MAX",

@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Self-host install CI, leg L1: static (EDN-H4, #6941; editions spec section 7).
+#
+# Everything about the self-host install that can be checked without starting it, on every change
+# to the files it is made of. Free: one GitHub-hosted runner, no cloud, no secrets.
+#
+#   - scripts/validate-selfhost.sh (static mode): the secrets manifest against the installer and
+#     the templates, every generator, the overlay rendering, preflight, the Caddy TLS wiring, and
+#     shellcheck of the install scripts.
+#   - shellcheck of backup.sh, restore.sh and the install-CI scripts.
+#   - restore.sh's refusals, hermetically (scripts/ci/selfhost-restore-refusals-test.sh): a damaged
+#     or tampered archive, and a non-empty target without --force, are refused before anything
+#     changes.
+#   - helm lint and helm template of deploy/helm/alethia (the chart is experimental at beta;
+#     leg L4, selfhost-helm.yml, installs it).
+#
+# The four legs: L1 this file · L2 selfhost-compose.yml · L3 selfhost-release.yml · L4
+# selfhost-helm.yml. NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
+name: Self-host install (L1 static)
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - ".env.example"
+      - "docker-compose.yml"
+      - "scripts/validate-selfhost.sh"
+      - "scripts/check-mcp-discovery.sh"
+      - "scripts/ci/selfhost-*"
+      - ".github/workflows/selfhost-*.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "deploy/**"
+      - ".env.example"
+      - "docker-compose.yml"
+      - "scripts/validate-selfhost.sh"
+      - "scripts/check-mcp-discovery.sh"
+      - "scripts/ci/selfhost-*"
+      - ".github/workflows/selfhost-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancellation is for superseded PR runs only; a push or a dispatch keys its group on its commit.
+concurrency:
+  group: selfhost-static-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: Self-host static checks (manifest, overlay, scripts, chart)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.3
+      - name: Self-host layout (scripts/validate-selfhost.sh, static)
+        run: bash scripts/validate-selfhost.sh
+      - name: shellcheck backup, restore and the install-CI scripts
+        run: shellcheck -x deploy/selfhost/backup.sh deploy/selfhost/restore.sh scripts/ci/selfhost-*.sh
+      - name: restore.sh refuses before it changes anything (hermetic)
+        run: bash scripts/ci/selfhost-restore-refusals-test.sh
+      - name: helm lint and helm template
+        # The chart requires these two values; placeholders are enough to render it. Nothing installs.
+        run: |
+          set -euo pipefail
+          helm lint --strict deploy/helm/alethia --set url=https://alethia.example.com --set secrets.existingSecret=alethia-instance
+          helm template ci deploy/helm/alethia --set url=https://alethia.example.com --set secrets.existingSecret=alethia-instance >/dev/null
