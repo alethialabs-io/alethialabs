@@ -125,6 +125,7 @@ describe("get_sso_policy", () => {
 			verifiedDomains: ["acme.test"],
 			wouldLockOut: {
 				count: 51,
+				byReason: { outside_verified_domains: 30, no_sso_identity: 21 },
 				members: [
 					{ userId: "u-1", name: "Ana", email: "ana@gmail.test", reason: "outside_verified_domains" },
 					{ userId: "u-2", name: null, email: "bo@acme.test", reason: "no_sso_identity" },
@@ -136,6 +137,7 @@ describe("get_sso_policy", () => {
 		expect(answer).toMatchObject({
 			would_lock_out: {
 				count: 51,
+				by_reason: { outside_verified_domains: 30, no_sso_identity: 21 },
 				members: [
 					{ name: "Ana", reason: "outside_verified_domains" },
 					{ name: null, reason: "no_sso_identity" },

@@ -11,6 +11,10 @@
 		],
 		"would_lock_out": {
 			"count": 0,
+			"by_reason": {
+				"outside_verified_domains": 0,
+				"no_sso_identity": 0
+			},
 			"members": [
 				{
 					"user_id": "string",

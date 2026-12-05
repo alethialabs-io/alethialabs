@@ -31,11 +31,22 @@ export const ssoLockoutMemberWire = z.object({
 	reason: ssoLockoutReason,
 });
 
+/** How many of the locked-out members fall under each reason; the two add up to `count`. */
+export const ssoLockoutByReasonWire = z.object({
+	/** Members whose email is outside every verified domain. */
+	outside_verified_domains: count,
+	/** Members in a verified domain who never signed in through one of the organization's providers. */
+	no_sso_identity: count,
+});
+
 /**
  * Who enforcing single sign-on would lock out: active members who are not owners. `count` is all of
- * them; `members` names the first 50, by name. Null unless the caller may manage members.
+ * them, `by_reason` splits that count by reason, and `members` names the first 50, by name. Null
+ * unless the caller may manage members.
  */
-export const ssoLockoutWire = z.object({ count, members: z.array(ssoLockoutMemberWire) }).nullable();
+export const ssoLockoutWire = z
+	.object({ count, by_reason: ssoLockoutByReasonWire, members: z.array(ssoLockoutMemberWire) })
+	.nullable();
 
 /** Enforced single sign-on as the organization holds it, and what the caller may do with it. */
 export const ssoPolicyWire = z.object({
@@ -91,6 +102,7 @@ function lockoutWireOf(l: SsoLockout | null): z.input<typeof ssoLockoutWire> {
 	if (!l) return null;
 	return {
 		count: l.count,
+		by_reason: { outside_verified_domains: l.byReason.outside_verified_domains, no_sso_identity: l.byReason.no_sso_identity },
 		members: l.members.map((m) => ({ user_id: m.userId, name: m.name, email: m.email, reason: m.reason })),
 	};
 }

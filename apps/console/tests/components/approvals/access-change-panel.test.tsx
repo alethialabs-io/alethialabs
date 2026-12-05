@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
-const reads = vi.hoisted(() => ({ pending: vi.fn(), get: vi.fn() }));
+const reads = vi.hoisted(() => ({ pending: vi.fn(), get: vi.fn(), sso: vi.fn(), providers: vi.fn() }));
 const decide = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
@@ -23,6 +23,15 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/rpc/client", () => ({
 	orpc: {
+		// The lock-out list a request to turn enforced SSO on shows (#8650 Q7).
+		ssoEnforcement: {
+			key: () => ["ssoEnforcement"],
+			state: { queryOptions: () => ({ queryKey: ["ssoEnforcement", "state"], queryFn: () => reads.sso() }) },
+		},
+		sso: {
+			key: () => ["sso"],
+			providers: { queryOptions: () => ({ queryKey: ["sso", "providers"], queryFn: () => reads.providers() }) },
+		},
 		approvals: {
 			key: () => ["approvals"],
 			accessChanges: {
@@ -73,6 +82,24 @@ function item(over: Partial<AccessChangeItem> = {}): AccessChangeItem {
 	};
 }
 
+/** Enforced SSO, off, with one member it would lock out, as an owner who manages members reads it. */
+const SSO_STATE = {
+	entitled: true,
+	enforced: false,
+	readOnly: false,
+	canManage: true,
+	ownerEmailCodeBypass: true,
+	verifiedProviders: 1,
+	verifiedDomains: ["acme.io"],
+	updatedAt: null,
+	updatedBy: null,
+	wouldLockOut: {
+		count: 1,
+		byReason: { outside_verified_domains: 1, no_sso_identity: 0 },
+		members: [{ userId: "u-9", name: "Cara Diaz", email: "cara@gmail.test", reason: "outside_verified_domains" }],
+	},
+};
+
 /** Renders the panel in a fresh query client. */
 function renderPanel(): ReturnType<typeof render> {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
@@ -85,6 +112,10 @@ beforeEach(() => {
 	nav.replace.mockReset();
 	reads.pending.mockReset();
 	reads.get.mockReset();
+	reads.sso.mockReset();
+	reads.providers.mockReset();
+	reads.sso.mockResolvedValue(SSO_STATE);
+	reads.providers.mockResolvedValue([{ id: "p1", providerId: "okta", domainVerified: true }]);
 	decide.mockReset();
 });
 
@@ -148,5 +179,29 @@ describe("the access change sheet", () => {
 		expect(within(sheet).getByText("Not applied")).toBeTruthy();
 		expect(within(sheet).getByText("Why it was not applied")).toBeTruthy();
 		expect(sheet.querySelector("[data-slot='access-change-decision']")).toBeNull();
+	});
+
+	it("shows who turning enforced SSO on would lock out, as the console's confirmation does (#8650 Q7)", async () => {
+		nav.search = `change=${ID}`;
+		reads.pending.mockResolvedValue([]);
+		reads.get.mockResolvedValue({ request: item(), canDecide: true });
+		renderPanel();
+		const sheet = await screen.findByTestId("access-change-sheet");
+		const list = await within(sheet).findByRole("region", { name: "Who would be locked out" });
+		await within(list).findByText("Cara Diaz");
+		expect(within(list).getByText("cara@gmail.test")).toBeTruthy();
+		expect(within(list).getByText("Email outside the verified domains")).toBeTruthy();
+		expect(within(list).getByText("1 member would be locked out")).toBeTruthy();
+	});
+
+	it("shows no lock-out list for a request to turn it off", async () => {
+		nav.search = `change=${ID}`;
+		reads.pending.mockResolvedValue([]);
+		reads.get.mockResolvedValue({ request: item({ change: { enforced: false } }), canDecide: true });
+		renderPanel();
+		const sheet = await screen.findByTestId("access-change-sheet");
+		await within(sheet).findByText("enforced");
+		expect(within(sheet).queryByRole("region", { name: "Who would be locked out" })).toBeNull();
+		expect(reads.sso).not.toHaveBeenCalled();
 	});
 });

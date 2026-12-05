@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { PageToolbar } from "@repo/ui/page-toolbar";
+import { SectionHeading } from "@repo/ui/section-heading";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { settledReadOf } from "@/components/settings/members/people-reads";
+import { EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
+import { ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
 import { SsoNoAccess } from "@/components/settings/sso/sso-no-access";
 import { SsoReadFailed } from "@/components/settings/sso/sso-read-failed";
@@ -12,6 +16,7 @@ import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
+import { PERSONAL_ORG_SLUG } from "@/lib/routing";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
 export const metadata = pageMetadata({
@@ -32,8 +37,15 @@ export const metadata = pageMetadata({
  *
  * With the entitlement, the pristine provider list (the facet counts' universe) and the list for
  * the link's filters are prefetched, so the browser fetches nothing on mount (B1).
+ *
+ * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
+ * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
+ * provider list). Group mapping, Provisioning and Sign-in requirements join it as their units ship
+ * (E6-UI, E7-UI, E9-UI); none is rendered before then (#8650 Q10). A personal workspace has no
+ * sign-in policy, so it gets no Enforcement section.
  */
 export default async function SsoPage({
+	params,
 	searchParams,
 }: {
 	params: Promise<{ org: string }>;
@@ -52,15 +64,31 @@ export default async function SsoPage({
 
 	if (!bootstrap.sso) return <FeatureUpsell feature="sso" />;
 
+	const personal = (await params).org === PERSONAL_ORG_SLUG;
 	const filtered = ssoQueryFromUrl(paramReader(await searchParams));
 	await Promise.all([
 		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: {}, retry: retryUnlessRefused })),
 		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: filtered, retry: retryUnlessRefused })),
+		personal
+			? Promise.resolve()
+			: queryClient.prefetchQuery(rpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused })),
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso") })}>
-			<SsoManager bootstrap={bootstrap} />
+		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement") })}>
+			<div className="space-y-8">
+				<PageToolbar description="Let your team sign in through your identity provider, and decide whether they must." />
+				<section aria-label="Identity providers" className="space-y-3">
+					<SectionHeading title="Identity providers" />
+					<SsoManager bootstrap={bootstrap} />
+				</section>
+				{personal ? null : (
+					<section id={ENFORCEMENT_ANCHOR} aria-label="Enforcement" className="scroll-mt-4 space-y-3">
+						<SectionHeading title="Enforcement" />
+						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+					</section>
+				)}
+			</div>
 		</HydrationBoundary>
 	);
 }

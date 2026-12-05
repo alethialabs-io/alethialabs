@@ -60,8 +60,11 @@ const STATE = {
 	ownerEmailCodeBypass: true,
 	verifiedProviders: 1,
 	verifiedDomains: ["acme.test"],
+	updatedAt: null,
+	updatedBy: null,
 	wouldLockOut: {
 		count: 1,
+		byReason: { outside_verified_domains: 1, no_sso_identity: 0 },
 		members: [{ userId: "u-1", name: null, email: "bo@gmail.test", reason: "outside_verified_domains" }],
 	},
 };
@@ -75,6 +78,7 @@ const WIRE = {
 	verified_domains: ["acme.test"],
 	would_lock_out: {
 		count: 1,
+		by_reason: { outside_verified_domains: 1, no_sso_identity: 0 },
 		members: [{ user_id: "u-1", name: null, email: "bo@gmail.test", reason: "outside_verified_domains" }],
 	},
 };

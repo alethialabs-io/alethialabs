@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
 	refuse: false,
 	fail: false,
 	listed: [] as unknown[],
+	enforcementReads: 0,
 }));
 
 vi.mock("@/lib/rpc/server", async () => {
@@ -40,6 +41,13 @@ vi.mock("@/lib/rpc/server", async () => {
 				return [];
 			}),
 		},
+		// The Enforcement section's read (EDN-E5-UI, #8650), prefetched with the provider list.
+		ssoEnforcement: {
+			state: base.handler(async () => {
+				h.enforcementReads += 1;
+				return { enforced: false };
+			}),
+		},
 	};
 	const utils = createTanstackQueryUtils(createRouterClient(router));
 	return { serverOrpc: () => utils };
@@ -48,6 +56,7 @@ vi.mock("@/lib/authz/guard", () => ({ currentActor: async () => ({ userId: "u1",
 vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ sso: h.sso }) }));
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => new QueryClient() }));
 vi.mock("@/components/settings/sso/sso-manager", () => ({ SsoManager: () => null }));
+vi.mock("@/components/settings/sso-policy/enforcement-section", () => ({ EnforcementSection: () => null }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
 	FeatureUpsell: ({ feature }: { feature: string }) => <div data-upsell={feature}>upsell</div>,
 }));
@@ -64,9 +73,9 @@ import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 
-/** Renders the route for org `acme` and a link's query. */
-function route(searchParams: Record<string, string> = {}): Promise<ReactNode> {
-	return SsoPage({ params: Promise.resolve({ org: "acme" }), searchParams: Promise.resolve(searchParams) });
+/** Renders the route for org `org` (default `acme`) and a link's query. */
+function route(searchParams: Record<string, string> = {}, org = "acme"): Promise<ReactNode> {
+	return SsoPage({ params: Promise.resolve({ org }), searchParams: Promise.resolve(searchParams) });
 }
 
 /** Every dehydrated query key the route handed the browser, JSON-encoded. */
@@ -84,6 +93,7 @@ function providersKey(input: unknown): string {
 
 beforeEach(() => {
 	h.listed = [];
+	h.enforcementReads = 0;
 	h.refuse = false;
 	h.fail = false;
 });
@@ -104,6 +114,14 @@ describe("the SSO route's plan gate (F021)", () => {
 		expect(h.listed).toEqual([{}]);
 		expect(dehydratedKeys(node)).toContain(providersKey({}));
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["sso", "bootstrap"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
+	});
+
+	it("reads no sign-in policy for the personal workspace, which has none (#8650)", async () => {
+		h.sso = true;
+		const node = await route({}, "~");
+		expect(h.enforcementReads).toBe(0);
+		expect(dehydratedKeys(node)).not.toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
 	});
 
 	it("prefetches a pasted filtered link's list under the key the list will ask for, beside the pristine one", async () => {
@@ -140,6 +158,8 @@ describe("the SSO route's plan gate (F021)", () => {
 		const root = container.querySelector('[data-slot="skeleton-root"]');
 		expect(root?.querySelector(".lg\\:grid-cols-\\[280px_1fr\\]")).not.toBeNull();
 		expect(root?.querySelector("[data-slot=\"sso-scim-skeleton\"]")).not.toBeNull();
+		// The Enforcement section's block under its heading (#8650).
+		expect(root?.querySelector("[data-slot=\"sso-enforcement-skeleton\"]")).not.toBeNull();
 	});
 
 	// The loading state is SYNCHRONOUS (CON-M4): it keys on the workspace store's plan, and while that

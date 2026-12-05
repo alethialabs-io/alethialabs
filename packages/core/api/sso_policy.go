@@ -32,12 +32,23 @@ type SsoPolicy struct {
 }
 
 // SsoLockout is the members enforcing single sign-on would lock out: active members who are not
-// owners. Count is all of them; Members names the first 50, by name.
+// owners. Count is all of them, ByReason splits it by reason, and Members names the first 50, by
+// name.
 type SsoLockout struct {
 	// Count is how many members would be locked out.
 	Count int `json:"count"`
+	// ByReason is Count split by reason; the two add up to Count.
+	ByReason SsoLockoutByReason `json:"by_reason"`
 	// Members are the first of them, ordered by name then email.
 	Members []SsoLockoutMember `json:"members"`
+}
+
+// SsoLockoutByReason counts the locked-out members under each reason.
+type SsoLockoutByReason struct {
+	// OutsideVerifiedDomains is how many have an email outside every verified domain.
+	OutsideVerifiedDomains int `json:"outside_verified_domains"`
+	// NoSsoIdentity is how many are in a verified domain but never signed in through a provider.
+	NoSsoIdentity int `json:"no_sso_identity"`
 }
 
 // SsoLockoutMember is one member enforcing single sign-on would lock out, and why.

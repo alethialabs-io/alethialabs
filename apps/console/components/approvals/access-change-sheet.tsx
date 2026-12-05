@@ -10,7 +10,8 @@
 //
 // WHAT THE APPROVER SEES: the setting, the change as the setting's write will receive it (every field,
 // flattened), the digest prefix the agent was given, who asked and through what, and the note as
-// untrusted text. Never a secret: the request path refuses a change that names one.
+// untrusted text. Never a secret: the request path refuses a change that names one. A request to turn
+// enforced SSO on also shows who it would lock out, as the console's own confirmation does (#8650).
 //
 // THE SERVER DECIDES. Approve runs the setting's own console write as the person who clicked, with
 // their permissions and entitlement; the answer is the request as it then stands — Applied, or Not
@@ -31,6 +32,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { decideAccessChangeRequest } from "@/lib/approvals/access-change/actions";
 import type { AccessChangeItem } from "@/lib/approvals/access-change/read";
 import type { AccessChangeSheet as AccessChangeSheetData } from "@/lib/approvals/access-change/rpc";
+import { ApprovalLockout, asksToEnforceSso } from "@/components/settings/sso-policy/approval-lockout";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { ACCESS_CHANGE_STATUS, changeLines } from "./access-change-vocabulary";
@@ -193,6 +195,9 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 						</Fact>
 					</dl>
 				</section>
+				{/* Turning enforced SSO on: the same lock-out list the console's own confirmation shows
+				    (#8650 Q7), because approving runs that same switch as you. */}
+				{request.status === "pending" && asksToEnforceSso(request.feature, request.change) ? <ApprovalLockout /> : null}
 				<section aria-label="Request">
 					<SectionHeading level={3} title="Request" />
 					<dl className="mt-2 divide-y divide-border">

@@ -53,6 +53,8 @@ import {
 	SSO_TYPE_OPTIONS,
 	ssoFacetCounts,
 } from "./sso-filters";
+import { DOMAIN_VERIFICATION_ANCHOR, ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
+import { LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE } from "@/lib/validations/sso-enforcement";
 import { ProviderSheet } from "./provider-sheet";
 import { CopyRow, OidcSpRows, SamlSpRows } from "./sp-details";
 import { SsoNoAccess } from "./sso-no-access";
@@ -125,6 +127,19 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 
 	const rows = providers ?? [];
 	const selected = rows.find((p) => p.id === selectedId) ?? rows[0] ?? null;
+
+	// Whether removing the provider being confirmed would remove the LAST verified one while single
+	// sign-on is enforced (#8650): known before Confirm from the Enforcement section's read, so the
+	// dialog blocks it with the enterprise module's own sentence. The server's provider guard still
+	// refuses under the provider lock; a stale page gets that refusal as the error toast.
+	const enforcement = useQuery(
+		orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }),
+	);
+	const lastVerified =
+		deleting !== null &&
+		deleting.domainVerified &&
+		enforcement.data?.enforced === true &&
+		enforcement.data.verifiedProviders <= 1;
 
 	const removal = useActionMutation(deleteSsoProvider, {
 		invalidates: ssoReadKeys(),
@@ -328,6 +343,27 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				confirmLabel="Remove provider"
 				pendingLabel="Removing…"
 				severity={{ level: "confirm" }}
+				gate={
+					lastVerified ? (
+						<div className="space-y-2 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-last-verified">
+							<p className="text-ui-md font-medium text-text-primary">Can&apos;t remove it yet</p>
+							<p className="text-ui-sm text-text-secondary">{LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE}</p>
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => {
+									setDeleting(null);
+									document
+										.getElementById(ENFORCEMENT_ANCHOR)
+										?.scrollIntoView({ behavior: "smooth", block: "start" });
+								}}
+							>
+								Go to Enforcement
+							</Button>
+						</div>
+					) : undefined
+				}
+				blocked={lastVerified}
 				mutation={removal}
 				variables={deleting ? { id: deleting.id } : null}
 			/>
@@ -480,9 +516,10 @@ function ProviderDetail({
 				)}
 			</div>
 
-			{/* Domain verification — the thing that actually gates sign-in. */}
+			{/* Domain verification — the thing that actually gates sign-in. The Enforcement section's
+			    "Verify the domain" selects this provider and scrolls here (#8650). */}
 			{!p.domainVerified && (
-				<div className="rounded-lg border border-border bg-surface shadow-sm">
+				<div id={DOMAIN_VERIFICATION_ANCHOR} className="scroll-mt-4 rounded-lg border border-border bg-surface shadow-sm">
 					<div className="px-5 py-4">
 						<p className="text-ui-md font-medium text-text-primary">
 							Verify {p.domain}

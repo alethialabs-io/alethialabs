@@ -6,7 +6,7 @@
 // selection is URL state; and the remove confirmation names the provider it removes.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
+import { LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE } from "@/lib/validations/sso-enforcement";
 
 /** One SAML provider. */
 function provider(id: string, providerId: string): SsoProviderRow {
@@ -82,9 +83,15 @@ function renderPage(canManage: boolean) {
 	return render(<SsoManager bootstrap={bootstrap(canManage)} />, { wrapper });
 }
 
+/** The Enforcement section's read, as the removal dialog asks it (#8650). */
+function enforcement(enforced: boolean, verifiedProviders: number) {
+	return async () => ({ enforced, verifiedProviders, verifiedDomains: ["okta.example"], wouldLockOut: null });
+}
+
 beforeEach(() => {
 	window.history.replaceState(null, "", "/acme/~/settings/sso");
 	providers.rows = [provider("p1", "okta"), provider("p2", "entra")];
+	rpc.handlers["ssoEnforcement.state"] = enforcement(false, 2);
 });
 
 describe("SsoManager (CON-PB2)", () => {
@@ -113,5 +120,28 @@ describe("SsoManager (CON-PB2)", () => {
 		await userEvent.setup().click(screen.getByRole("button", { name: "Remove provider" }));
 		const dialog = await screen.findByRole("alertdialog");
 		expect(within(dialog).getByText("Remove identity provider “okta”?")).toBeInTheDocument();
+	});
+
+	it("blocks removing the last verified provider while single sign-on is enforced, and points at Enforcement (#8650)", async () => {
+		rpc.handlers["ssoEnforcement.state"] = enforcement(true, 1);
+		renderPage(true);
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Remove provider" }));
+		const dialog = await screen.findByRole("alertdialog");
+		const gate = await within(dialog).findByText("Can't remove it yet");
+		expect(gate).toBeInTheDocument();
+		expect(within(dialog).getByText(LAST_VERIFIED_PROVIDER_REMOVAL_MESSAGE)).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "Remove provider" })).toBeDisabled();
+		await user.click(within(dialog).getByRole("button", { name: "Go to Enforcement" }));
+		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	});
+
+	it("does not block removal while another verified provider remains", async () => {
+		rpc.handlers["ssoEnforcement.state"] = enforcement(true, 2);
+		renderPage(true);
+		await userEvent.setup().click(screen.getByRole("button", { name: "Remove provider" }));
+		const dialog = await screen.findByRole("alertdialog");
+		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Remove provider" })).toBeEnabled());
+		expect(within(dialog).queryByText("Can't remove it yet")).toBeNull();
 	});
 });
