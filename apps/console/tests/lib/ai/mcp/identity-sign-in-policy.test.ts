@@ -114,6 +114,7 @@ describe("get_sign_in_policy", () => {
 			},
 			entitlements: { requireSecondFactor: true, sessionPolicy: false },
 			canEdit: false,
+			wouldStepUp: null,
 		});
 		const handlers = createSignInPolicyHandlers(recordingDeps().deps);
 		await expect(handlers.get_sign_in_policy.call({}, CTX)).resolves.toEqual({
@@ -125,8 +126,43 @@ describe("get_sign_in_policy", () => {
 			second_factor_entitled: true,
 			session_policy_entitled: false,
 			can_edit: false,
+			would_step_up: null,
 		});
 		expect(h.injected).toEqual([ACTOR]);
+	});
+
+	it("counts and names who it would step up, without their emails or ids (#8848)", async () => {
+		h.readSignInPolicy.mockResolvedValue({
+			organizationId: ACTOR.orgId,
+			policy: {
+				requireSecondFactor: false,
+				secondFactorPhishingResistantOnly: true,
+				requireIdpMfaClaim: false,
+				sessionMaxAgeMinutes: null,
+				sessionIdleMinutes: null,
+			},
+			entitlements: { requireSecondFactor: true, sessionPolicy: false },
+			canEdit: true,
+			wouldStepUp: {
+				count: 51,
+				members: [
+					{ userId: "u-1", name: "Ana", email: "ana@acme.test", reason: "not_phishing_resistant" },
+					{ userId: "u-2", name: null, email: "bo@acme.test", reason: "no_second_factor" },
+				],
+			},
+		});
+		const handlers = createSignInPolicyHandlers(recordingDeps().deps);
+		const answer = await handlers.get_sign_in_policy.call({}, CTX);
+		expect(answer).toMatchObject({
+			would_step_up: {
+				count: 51,
+				members: [
+					{ name: "Ana", reason: "not_phishing_resistant" },
+					{ name: null, reason: "no_second_factor" },
+				],
+			},
+		});
+		expect(JSON.stringify(answer)).not.toMatch(/acme\.test|u-1|u-2/);
 	});
 
 	it("passes the read's own refusal through", async () => {

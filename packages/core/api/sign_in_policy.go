@@ -29,6 +29,31 @@ type SignInPolicy struct {
 	SessionPolicyEntitled bool `json:"session_policy_entitled"`
 	// CanEdit reports whether the caller may change the policy: an active owner.
 	CanEdit bool `json:"can_edit"`
+	// WouldStepUp is who requiring a second factor would step up, against the current policy; nil
+	// unless the caller may manage members.
+	WouldStepUp *SignInStepUp `json:"would_step_up"`
+}
+
+// SignInStepUp is the members requiring a second factor would step up: active members, owners
+// included. Count is all of them; Members names the first 50, by name.
+type SignInStepUp struct {
+	// Count is how many members would be stepped up.
+	Count int `json:"count"`
+	// Members are the first of them, ordered by name then email.
+	Members []SignInStepUpMember `json:"members"`
+}
+
+// SignInStepUpMember is one member requiring a second factor would step up, and why.
+type SignInStepUpMember struct {
+	// UserID is the member's user id.
+	UserID string `json:"user_id"`
+	// Name is the member's display name; empty when they never set one.
+	Name string `json:"name"`
+	// Email is the member's email address.
+	Email string `json:"email"`
+	// Reason is no_second_factor, or not_phishing_resistant (only an authenticator app, while only a
+	// passkey or security key counts).
+	Reason string `json:"reason"`
 }
 
 // SignInPolicyUpdated is a change's answer: the policy as it now stands, and whether the call

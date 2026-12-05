@@ -7,6 +7,17 @@
 		"session_idle_minutes": 0,
 		"second_factor_entitled": false,
 		"session_policy_entitled": false,
-		"can_edit": false
+		"can_edit": false,
+		"would_step_up": {
+			"count": 0,
+			"members": [
+				{
+					"user_id": "string",
+					"name": "string",
+					"email": "string",
+					"reason": "no_second_factor"
+				}
+			]
+		}
 	}
 }
