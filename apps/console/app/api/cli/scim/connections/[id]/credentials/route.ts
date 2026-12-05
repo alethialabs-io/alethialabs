@@ -7,6 +7,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { cliJson } from "@/lib/cli/respond";
 import { cliScimCredentialIssuedResponse, scimCredentialBody, scimIssuedWireOf } from "@/lib/validations/cli-contract";
 import { credentialInputOf, invalidBody, NO_STORE, refusalResponse, thrownResponse } from "../../../scim-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia scim rotate`: issues another credential for a connection, through the console's own write
@@ -14,7 +15,7 @@ import { credentialInputOf, invalidBody, NO_STORE, refusalResponse, thrownRespon
  * holding two live credentials is refused with 409. 201 with the credential and its token, which this
  * answer carries once and nothing stores.
  */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -30,3 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		return thrownResponse(err, "rotate");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

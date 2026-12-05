@@ -34,6 +34,7 @@ import {
 import { type Actor, type CredentialKind, ForbiddenError } from "@/lib/authz/types";
 import { readCliAgentMark } from "@/lib/agents/cli-agent";
 import { type CliTokenPayload, verifyCliToken } from "@/lib/cli/auth";
+import { claimCliIdempotency, withCliIdempotency } from "@/lib/cli/idempotency";
 import {
 	type CursorScope,
 	cursorKey,
@@ -213,7 +214,7 @@ function parseJobType(v: unknown): CreatableJobType | null {
  * PLAN/DEPLOY/DESTROY are unaffected: they insert through the server actions under
  * `withActorScope`, where the GUC is set and the job derives its org from its project.
  */
-export async function POST(req: Request) {
+async function queueJob(req: Request) {
 	const { payload, error: authError } = await verifyCliToken(req);
 	if (authError) return authError;
 
@@ -416,6 +417,25 @@ export async function POST(req: Request) {
 		if (scopedOrg !== undefined && actor.orgId !== scopedOrg) {
 			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 		}
+
+		// THE IDEMPOTENCY CLAIM (lib/cli/idempotency.ts), taken here because this route resolves its own
+		// caller instead of going through `authorizeCli`, which takes it there. The caller is known and
+		// let into this org; nothing has been queued yet. A key already held becomes the answer, so a
+		// retried PLAN, DEPLOY or DESTROY is queued once. A token is its own caller; a pinned payload
+		// without its id (never one this code issues) is served as a request without a key.
+		const serviceTokenId = payload?.service_token_id;
+		const held =
+			caller.credential === "service_token"
+				? typeof serviceTokenId === "string" && serviceTokenId
+					? await claimCliIdempotency({
+							orgId: actor.orgId,
+							userId,
+							credential: "service_token",
+							serviceTokenId,
+						})
+					: null
+				: await claimCliIdempotency({ orgId: actor.orgId, userId, credential: "session" });
+		if (held) return held;
 
 		if (jobType === "DESTROY_RUNNER") {
 			// The permission the console's `destroyRunner` action enforces, asked of the actor in the
@@ -719,6 +739,9 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+/** Queues a job (see {@link queueJob}), with `Idempotency-Key` honoured (lib/cli/idempotency.ts). */
+export const POST = withCliIdempotency(queueJob);
 
 /** The collection name a `/api/jobs` cursor is bound to. See {@link CursorScope}. */
 const JOBS_LIST = "jobs";

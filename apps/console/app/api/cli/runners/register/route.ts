@@ -11,6 +11,7 @@ import { cliRunnerRegistrationResponse } from "@/lib/validations/cli-contract";
 import { createHash, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { registerRunnerBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Registers a SELF-OPERATED, user-brought runner and returns its bearer token once.
@@ -29,7 +30,7 @@ import { registerRunnerBody } from "@/lib/validations/cli-request-bodies";
  *    UUID.
  *  - the response goes through `cliJson`, so it cannot drift from the Go client's contract.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "create", { type: "runner" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -109,3 +110,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -16,6 +16,7 @@ import {
 	cliMembersResponse,
 } from "@/lib/validations/cli-contract";
 import { inviteBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Pending-invitation lifetime — 7 days from creation. */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -74,7 +75,7 @@ export async function GET(
 }
 
 /** Invites a user (by email) to organization `id`, returning the pending invitation. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -140,3 +141,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

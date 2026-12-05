@@ -25,6 +25,7 @@ import {
 } from "@/lib/management-mode/switch";
 import { cliProjectManagementResponse } from "@/lib/validations/cli-contract";
 import { updateProjectManagementBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** The route's own failure: a 500 with the error's message. */
 function failure(err: unknown): NextResponse {
@@ -50,7 +51,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 /** Switches the project ui ↔ git, or cancels a waiting switch, and answers the state after it. */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -99,3 +100,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		return failure(err);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

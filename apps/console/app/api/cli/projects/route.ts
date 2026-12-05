@@ -20,6 +20,7 @@ import {
 	cliProjectResponse,
 } from "@/lib/validations/cli-contract";
 import { createProjectBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** The node shape a parsed body asked for, or `null` when it named none — the only case in which
  * this route writes no cluster row. */
@@ -37,7 +38,7 @@ function requestedShape(body: z.infer<typeof createProjectBody>): CreateClusterS
  * components are added afterwards via `project component add` (this route skips the
  * form-driven component seeding the createProject server action does).
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "create", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -161,3 +162,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

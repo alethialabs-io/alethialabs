@@ -14,6 +14,7 @@ import {
 	settingsWireOf,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, thrownResponse } from "./group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups settings`: the organization's group source and claim, whether its plan includes
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
  * and the claim's own rules. For a SAML provider the claim is written into its attribute mapping;
  * every active member is then reconciled.
  */
-export async function PUT(req: Request) {
+async function handlePut(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = groupMappingSettingsBody.safeParse(await req.json().catch(() => null));
@@ -60,3 +61,7 @@ export async function PUT(req: Request) {
 		return thrownResponse(err, "settings");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);

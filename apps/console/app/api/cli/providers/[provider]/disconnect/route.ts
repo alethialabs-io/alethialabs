@@ -10,11 +10,12 @@ import {
 	resolveCliProvider,
 } from "@/lib/cli/providers";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 type DisconnectBody = { identity_id?: string };
 
 /** Resets a provider identity to its pending state and orphans its projects; 409 while anything it hosts blocks that. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
 ) {
@@ -57,3 +58,7 @@ export async function POST(
 		return errorResponse(err, 400);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -14,10 +14,11 @@ import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Revokes an access grant (mirrors the revokeGrant action) and removes its PDP
  * tuples. Gated on `manage_members` of `member` + customRoles. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -79,3 +80,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

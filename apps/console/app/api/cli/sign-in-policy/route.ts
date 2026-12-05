@@ -14,6 +14,7 @@ import {
 	signInPolicyWireOf,
 } from "@/lib/validations/cli-contract";
 import { changeOf, invalidBody, thrownResponse } from "./sign-in-policy-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sign-in-policy get`: the organization's second-factor and session-lifetime policy, what
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
  * (`updateSignInPolicyAs`), as the token's actor, after `member:manage_members` and the console's own
  * input schema. Answers the policy as it now stands and whether this call changed it.
  */
-export async function PUT(req: Request) {
+async function handlePut(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const body = signInPolicyBody.safeParse(await req.json().catch(() => null));
@@ -54,3 +55,7 @@ export async function PUT(req: Request) {
 		return thrownResponse(err, "set");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);

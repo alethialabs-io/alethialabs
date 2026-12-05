@@ -40,8 +40,9 @@ import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError, gitManagedRefusalBody } from "@/lib/management-mode/refusal";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 import { cliDesignApplyResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -143,3 +144,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

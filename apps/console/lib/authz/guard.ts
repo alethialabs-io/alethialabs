@@ -21,6 +21,7 @@ import {
 	type ResourceRef,
 } from "@/lib/authz/types";
 import { type CliTokenPayload, verifyCliToken } from "@/lib/cli/auth";
+import { claimCliIdempotency } from "@/lib/cli/idempotency";
 import { getServiceDb } from "@/lib/db";
 import { member } from "@/lib/db/schema";
 
@@ -690,8 +691,35 @@ const quietDecision: CliDecision = async (actor, action, ref) =>
  * The body {@link authorizeCli} and {@link authorizeCliQuiet} share: verify the token, resolve and
  * scope the actor, then ask `decide`. Everything but that last step is common, so a change to who
  * is let in (a new refusal, a pin rule) reaches both variants at once.
+ *
+ * An authorized request then takes its idempotency claim (lib/cli/idempotency.ts): here, because this
+ * is where the caller and the org are known, and before the route acts. A request whose key is already
+ * held is answered with the stored answer or a refusal, returned as `error` so the route returns it.
+ * Without a keyed request in flight the claim is a no-op.
  */
 async function authorizeCliWith(
+	req: Request,
+	action: Action,
+	resource: { type: Resource; id?: string },
+	decide: CliDecision,
+): Promise<CliAuthorization | { error: Response }> {
+	const auth = await resolveCliAuthorization(req, action, resource, decide);
+	if ("error" in auth) return auth;
+	const held = await claimCliIdempotency(
+		auth.credential === "service_token"
+			? {
+					orgId: auth.actor.orgId,
+					userId: auth.actor.userId,
+					credential: "service_token",
+					serviceTokenId: auth.serviceTokenId,
+				}
+			: { orgId: auth.actor.orgId, userId: auth.actor.userId, credential: "session" },
+	);
+	return held ? { error: held } : auth;
+}
+
+/** {@link authorizeCliWith} before the idempotency claim: who is asking, and may they. */
+async function resolveCliAuthorization(
 	req: Request,
 	action: Action,
 	resource: { type: Resource; id?: string },

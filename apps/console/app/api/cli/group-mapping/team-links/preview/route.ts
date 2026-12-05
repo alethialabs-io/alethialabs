@@ -11,6 +11,7 @@ import {
 	teamLinkPreviewBody,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, sourceOf, thrownResponse } from "../../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups mappings link-team --dry-run`, and the first half of every link: what linking a
@@ -18,7 +19,7 @@ import { invalidBody, sourceOf, thrownResponse } from "../../group-mapping-wire"
  * page's own read (`readLinkTeamPreview`): `member:manage_members` and the `groupMapping` entitlement,
  * because it names who would lose a team. It changes nothing; a POST only because it takes a body.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = teamLinkPreviewBody.safeParse(await req.json().catch(() => null));
@@ -30,3 +31,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "team-links/preview");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -26,6 +26,7 @@ import {
 	cliKubeconfigMintRequest,
 	cliKubeconfigMintResponse,
 } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** The largest request body read. A valid one is under 200 bytes; this is read before authentication. */
 const MAX_BODY_BYTES = 4096;
@@ -81,7 +82,7 @@ function refusalResponse(refusal: MintRequestRefusal): Response {
  * is `Cache-Control: no-store`. The body carries only the client's PUBLIC key; nothing secret is
  * read, logged or returned here.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
@@ -130,3 +131,7 @@ export async function POST(
 		return mintError(500, "Internal Server Error");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

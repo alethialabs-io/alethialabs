@@ -18,6 +18,7 @@ import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { cliJson } from "@/lib/cli/respond";
 import { type ChangePullRequestRequest, requestChangePullRequest } from "@/lib/git/change-pr/request";
 import { cliChangePullRequestResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** A started change pull request in the CLI's wire shape. */
 function toWire(projectId: string, started: Extract<ChangePullRequestRequest, { ok: true }>) {
@@ -32,7 +33,7 @@ function toWire(projectId: string, started: Extract<ChangePullRequestRequest, { 
 }
 
 /** Opens, or brings up to date, the project's change pull request from its staged rows. */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -58,3 +59,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

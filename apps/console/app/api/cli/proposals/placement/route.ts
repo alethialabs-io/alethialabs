@@ -23,9 +23,10 @@ import { placeProposal, readProjectProposal } from "@/lib/proposals/server";
 import { proposalRefusalText } from "@/lib/proposals/stage";
 import { proposalSummary } from "@/lib/proposals/wire";
 import { cliProposalPlacementRequest, cliProposalResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Places the proposal open on a project on another cloud account and region. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const actor = readCliAgentMark(req.headers) ? { ...auth.actor, onBehalfOfAgent: true } : auth.actor;
@@ -80,3 +81,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

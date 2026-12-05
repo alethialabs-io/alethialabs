@@ -8,6 +8,7 @@ import {
 	resolveCliProvider,
 } from "@/lib/cli/providers";
 import { NextResponse } from "next/server";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 type ConnectBody = {
 	identity_id?: string;
@@ -41,7 +42,7 @@ type ConnectBody = {
  * Every cloud in the catalog has a case here. A cloud this deployment does not offer is refused by
  * the `save*` function it reaches, and that refusal is answered with a 400 and its sentence.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
 ) {
@@ -171,3 +172,7 @@ export async function POST(
 		return errorResponse(err, 400);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

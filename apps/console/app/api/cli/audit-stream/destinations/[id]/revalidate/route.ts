@@ -6,6 +6,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { cliJson } from "@/lib/cli/respond";
 import { auditStreamDestinationWireOf, cliAuditStreamDestinationResponse } from "@/lib/validations/cli-contract";
 import { type DestinationRouteContext, destinationWrite } from "../../../audit-stream-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia audit-stream revalidate`: checks a destination's settings again and tries it at once,
@@ -13,7 +14,7 @@ import { type DestinationRouteContext, destinationWrite } from "../../../audit-s
  * write (`revalidateAuditStreamDestination`): `member:manage_members` and the `auditStream`
  * entitlement. The destination becomes active, from where it stopped.
  */
-export async function POST(req: Request, { params }: DestinationRouteContext) {
+async function handlePost(req: Request, { params }: DestinationRouteContext) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -24,3 +25,7 @@ export async function POST(req: Request, { params }: DestinationRouteContext) {
 		(d) => cliJson(cliAuditStreamDestinationResponse, { destination: auditStreamDestinationWireOf(d) }),
 	);
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -14,6 +14,7 @@ import {
 	scimIssuedWireOf,
 } from "@/lib/validations/cli-contract";
 import { credentialInputOf, invalidBody, NO_STORE, refusalResponse, thrownResponse } from "../scim-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia scim list`: the organization's SCIM connections that are not decommissioned, each with its
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
  * write (`createScimConnection`): `member:manage_members` and the `scim` entitlement. 201 with the
  * credential and its token, which this answer carries once and nothing stores.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = scimCredentialBody.safeParse(await req.json().catch(() => ({})));
@@ -51,3 +52,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "connect");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

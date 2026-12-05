@@ -16,6 +16,7 @@ import {
 	cliChannelsResponse,
 } from "@/lib/validations/cli-contract";
 import { createChannelBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 type CreateChannelBody = z.infer<typeof createChannelBody>;
 
@@ -72,7 +73,7 @@ export async function GET(req: Request) {
 
 /** Creates a notification channel after verifying its endpoint (a channel never
  * exists unverified). Mirrors the console addChannel server action. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_alerts", { type: "alert" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -155,3 +156,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

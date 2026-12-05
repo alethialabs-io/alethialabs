@@ -31,9 +31,10 @@ import { decideAndStageProposalChanges, readProjectProposal } from "@/lib/propos
 import { proposalRefusalText } from "@/lib/proposals/stage";
 import { changeSummary } from "@/lib/proposals/wire";
 import { cliProposalDecisionRequest, cliProposalDecisionResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Decides changes of the proposal open on a project, and stages the accepted ones. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	// The agent mark only narrows: it adds the agent refusals and is recorded on the decision.
@@ -107,3 +108,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

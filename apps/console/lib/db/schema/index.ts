@@ -72,3 +72,4 @@ export * from "./widgets";
 export * from "./cost";
 export * from "./design-proposals";
 export * from "./git-app";
+export * from "./cli-idempotency";
