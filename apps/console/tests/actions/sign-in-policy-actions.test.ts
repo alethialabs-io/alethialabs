@@ -64,6 +64,7 @@ import {
 } from "@/app/server/actions/second-factor";
 import { updateSignInPolicy } from "@/app/server/actions/sign-in-policy";
 import { ForbiddenError } from "@/lib/authz/types";
+import { authorizeAndUpdateSignInPolicy } from "@/lib/sign-in-policy/write";
 import { readSecondFactorStatus } from "@/lib/rpc/procedures/sign-in-policy";
 
 const ORG = "a1e5c7d9-2b4f-4e6a-8c0d-3f5b7d9e1a2c";
@@ -209,6 +210,21 @@ describe("updateSignInPolicy", () => {
 		port.update.mockRejectedValueOnce(new Error("boom"));
 		const failed = await updateSignInPolicy({ requireSecondFactor: true });
 		expect(failed.ok ? "ok" : failed.error.kind).toBe("unexpected");
+	});
+});
+
+describe("authorizeAndUpdateSignInPolicy (the approval's door)", () => {
+	it("asks the PDP for the actor in context, then writes as the actor it answers", async () => {
+		port.update.mockResolvedValueOnce({ ok: true, value: { policy: POLICY, changed: true } });
+		await expect(authorizeAndUpdateSignInPolicy({ requireSecondFactor: true })).resolves.toEqual({ policy: POLICY, changed: true });
+		expect(h.authorizeQuiet).toHaveBeenCalledWith("manage_members", { type: "member" });
+		expect(port.update).toHaveBeenCalledWith({ organizationId: ORG, userId: "user-1", patch: { requireSecondFactor: true } });
+	});
+
+	it("never writes for a caller the PDP refuses", async () => {
+		h.authorizeQuiet.mockRejectedValueOnce(new ForbiddenError("manage_members", { type: "member" }));
+		await expect(authorizeAndUpdateSignInPolicy({ requireSecondFactor: true })).rejects.toBeInstanceOf(ForbiddenError);
+		expect(port.update).not.toHaveBeenCalled();
 	});
 });
 

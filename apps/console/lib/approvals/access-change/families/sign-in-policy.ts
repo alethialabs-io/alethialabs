@@ -15,24 +15,19 @@
 
 import "server-only";
 import { runWithActor } from "@/lib/authz/actor-context";
-import { authorizeQuiet } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { type SignInPolicyUpdate, signInPolicyUpdateSchema } from "@/lib/validations/sign-in-policy";
 import { type AccessChangeFamily, defineAccessChangeFamily } from "../family";
 
 /**
  * Runs the change through the console's write as `actor`, behind the PDP check the console's
- * settings form makes, and throws what either refused. The write is loaded here, when a change is
- * applied, so the registry (which the MCP surface loads) does not load the whole write path. The PDP
- * check is a static import: a dynamic `import()` of lib/authz/guard reads as an org-entry resolver to
- * the sign-in policy census (tests/lib/sign-in-policy-coverage), and this resolves no scope.
+ * settings form makes, and throws what either refused. The write path (and the PDP check with it) is
+ * loaded here, when a change is applied, so the registry (which the MCP surface loads) does not load
+ * it.
  */
 async function applySignInPolicyChangeAs(actor: Actor, input: SignInPolicyUpdate): Promise<void> {
-	const { updateSignInPolicyAs } = await import("@/lib/sign-in-policy/write");
-	await runWithActor(actor, async () => {
-		const approver = await authorizeQuiet("manage_members", { type: "member" });
-		await updateSignInPolicyAs(approver, input);
-	});
+	const { authorizeAndUpdateSignInPolicy } = await import("@/lib/sign-in-policy/write");
+	await runWithActor(actor, () => authorizeAndUpdateSignInPolicy(input));
 }
 
 /** The registered family: approving a request runs the console's sign-in policy write as the approver. */

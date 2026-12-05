@@ -25,7 +25,14 @@ const h = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/rpc/procedures/sign-in-policy", () => ({ readSignInPolicy: h.readSignInPolicy }));
-vi.mock("@/lib/sign-in-policy/write", () => ({ updateSignInPolicyAs: h.updateSignInPolicyAs }));
+vi.mock("@/lib/sign-in-policy/write", () => ({
+	updateSignInPolicyAs: h.updateSignInPolicyAs,
+	// The real door's shape: the PDP check for the actor in context, then the write as its answer.
+	authorizeAndUpdateSignInPolicy: async (input: unknown) => {
+		const actor = await h.authorizeQuiet("manage_members", { type: "member" });
+		return h.updateSignInPolicyAs(actor, input);
+	},
+}));
 vi.mock("@/lib/authz/guard", () => ({ authorizeQuiet: h.authorizeQuiet }));
 vi.mock("@/lib/authz/actor-context", () => ({
 	runWithActor: async (actor: unknown, fn: () => Promise<unknown>) => {

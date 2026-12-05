@@ -25,6 +25,7 @@ import "server-only";
 import type { SignInPolicyRefusal } from "@alethia/enterprise-api";
 import { ActionRefusal } from "@/lib/actions/result";
 import { recordActivity } from "@/lib/authz/activity";
+import { authorizeQuiet } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getSignInPolicyPort } from "@/lib/enterprise";
 import { SESSION_POLICY_UNAVAILABLE, type SignInPolicyView } from "@/lib/rpc/procedures/sign-in-policy";
@@ -69,4 +70,17 @@ export async function updateSignInPolicyAs(actor: Actor, input: SignInPolicyUpda
 		recordActivity(actor, "edit", { type: "sign_in_policy", id: actor.orgId }, { reason: describeChange(input) });
 	}
 	return result.value;
+}
+
+/**
+ * The approval's door to the write: asks the PDP what the console's settings form asks
+ * (`member:manage_members`) for the actor in context, then writes as the actor it answers. The
+ * access-change family runs it inside `runWithActor(approver, …)`.
+ *
+ * @throws ForbiddenError what the PDP refused
+ * @throws ActionRefusal what the module refused
+ */
+export async function authorizeAndUpdateSignInPolicy(input: SignInPolicyUpdate): Promise<SignInPolicyWritten> {
+	const actor = await authorizeQuiet("manage_members", { type: "member" });
+	return updateSignInPolicyAs(actor, input);
 }
