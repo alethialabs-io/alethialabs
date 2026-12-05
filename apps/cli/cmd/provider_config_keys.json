@@ -118,7 +118,8 @@
         "azure_db_high_availability",
         "azure_db_log_exports",
         "azure_db_log_workspace_id",
-        "azure_db_storage_mb"
+        "azure_db_storage_mb",
+        "mysql_server_identity_id"
       ],
       "dns": [
         "azure_application_gateway_capacity",

@@ -75,6 +75,17 @@ const (
 // convention — the same choice envGCPExternalDNSServiceAccount makes, for the same reason.
 const envKeylessDBGCPAppSA = "ALETHIA_E2E_KEYLESS_DB_GCP_APP_SA"
 
+// envKeylessDBAzureMySQLServerIdentity names the STANDING user-assigned identity the azure·mysql cell
+// attaches to its MySQL server (#8799). MySQL resolves an Entra principal for `CREATE AADUSER` through
+// the identity on the SERVER, and that identity must hold the Entra Directory Readers role — a
+// tenant-wide grant neither the template nor the runner can make. Without it the bootstrap Job fails
+// with ERROR 9127 after the server is bought (run 47393296608). So a tenant admin grants it once to
+// infra/azure-e2e's `mysql_server_identity_id`, and every run adopts that identity through
+// keylessAzureMySQLServerIdentityKey. Unset on azure·mysql is refused in decide(), before any spend.
+//
+// Azure × MySQL only by construction, so it is written flat, like envKeylessDBGCPAppSA.
+const envKeylessDBAzureMySQLServerIdentity = "ALETHIA_E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY"
+
 // The keyless scenario's OWN apps-destination repo, one per cloud: "<prefix>-<provider>".
 //
 // It cannot share the A0.6 apps repo. The product renders the keyless workload, its proxy sidecar,
@@ -103,6 +114,16 @@ func keylessAppsRepoFor(provider string) string {
 // login. TestKeylessGCPAppSAKeyIsATemplateVariable pins that the template declares it and validates it
 // with the same pattern gcpSAEmail checks here.
 const keylessGCPAppSAKey = "cloud_sql_app_service_account_email"
+
+// keylessAzureMySQLServerIdentityKey is the azure project template variable the standing MySQL server
+// identity reaches tofu through — the database's provider_config passthrough (mergeProviderConfig in
+// packages/core/cloud/azure_provider.go), like keylessGCPAppSAKey.
+// TestKeylessAzureMySQLServerIdentityKeyIsATemplateVariable pins that the template declares it.
+const keylessAzureMySQLServerIdentityKey = "mysql_server_identity_id"
+
+// azureUserAssignedIdentityID is the shape of a user-assigned identity resource id. The template
+// validates the same shape at plan; this catches a bare name before spend.
+var azureUserAssignedIdentityID = regexp.MustCompile(`^/subscriptions/[0-9a-fA-F-]{36}/resource[gG]roups/[^/]+/providers/Microsoft\.ManagedIdentity/userAssignedIdentities/[^/]+$`)
 
 // Engine families, matching types.ProjectDatabaseConfig.EngineFamily. Literals rather than an import:
 // manifests keeps its own copies unexported. They are not free-floating — every one is fed to
@@ -161,6 +182,9 @@ type keylessDBConfig struct {
 	summaryPath   string
 	// gcpAppSA is the standing app→Cloud SQL account the gcp cell adopts (envKeylessDBGCPAppSA).
 	gcpAppSA string
+	// azureMySQLServerIdentity is the standing MySQL server identity the azure·mysql cell attaches
+	// (envKeylessDBAzureMySQLServerIdentity).
+	azureMySQLServerIdentity string
 	// appsRepo is this cloud's dedicated, harness-reset apps-destination repo (keylessAppsRepoFor).
 	appsRepo string
 	dwell    time.Duration
@@ -200,20 +224,21 @@ func keylessLane(provider, engine string) (ok bool, blocked string) {
 func keylessDBFromEnv(provider string) keylessDBConfig {
 	engine := strings.ToLower(t2ArgoEnvForProvider(envKeylessDBEngine, provider, keylessEnginePostgres))
 	c := keylessDBConfig{
-		provider:      provider,
-		engine:        engine,
-		enabled:       keylessDBEnabled(),
-		engineVersion: t2ArgoEnvForProvider(envKeylessDBVersion, provider, ""),
-		instanceClass: t2ArgoEnvForProvider(envKeylessDBClass, provider, ""),
-		dbName:        t2Env(envKeylessDBName, "keylessdb"),
-		serviceName:   t2Env(envKeylessDBService, "keyless-probe"),
-		probeImage:    t2ArgoEnvForProvider(envKeylessDBImage, provider, keylessDefaultProbeImage),
-		clientImage:   t2ArgoEnvForProvider(envKeylessDBClient, provider, defaultClientImage(engine)),
-		namespace:     t2Env(envKeylessDBNamespace, keylessWorkloadNamespace),
-		summaryPath:   t2Env(envKeylessDBSummary, ""),
-		gcpAppSA:      t2Env(envKeylessDBGCPAppSA, ""),
-		appsRepo:      keylessAppsRepoFor(provider),
-		dwell:         keylessDefaultDwell,
+		provider:                 provider,
+		engine:                   engine,
+		enabled:                  keylessDBEnabled(),
+		engineVersion:            t2ArgoEnvForProvider(envKeylessDBVersion, provider, ""),
+		instanceClass:            t2ArgoEnvForProvider(envKeylessDBClass, provider, ""),
+		dbName:                   t2Env(envKeylessDBName, "keylessdb"),
+		serviceName:              t2Env(envKeylessDBService, "keyless-probe"),
+		probeImage:               t2ArgoEnvForProvider(envKeylessDBImage, provider, keylessDefaultProbeImage),
+		clientImage:              t2ArgoEnvForProvider(envKeylessDBClient, provider, defaultClientImage(engine)),
+		namespace:                t2Env(envKeylessDBNamespace, keylessWorkloadNamespace),
+		summaryPath:              t2Env(envKeylessDBSummary, ""),
+		gcpAppSA:                 t2Env(envKeylessDBGCPAppSA, ""),
+		azureMySQLServerIdentity: t2Env(envKeylessDBAzureMySQLServerIdentity, ""),
+		appsRepo:                 keylessAppsRepoFor(provider),
+		dwell:                    keylessDefaultDwell,
 	}
 	// POSTGRES ONLY: an unset version or class takes the per-cloud default rather than refusing. This
 	// is what lets a dispatch (`keyless_db: postgres`) run with no variable wired at all — the rider
@@ -294,6 +319,12 @@ func keylessEnginePort(engine string) int {
 	return keylessPortPostgres
 }
 
+// azureMySQL reports whether this is the azure × mysql cell, the one that needs a standing server
+// identity (envKeylessDBAzureMySQLServerIdentity).
+func (c keylessDBConfig) azureMySQL() bool {
+	return c.provider == "azure" && c.engine == keylessEngineMySQL
+}
+
 // keylessProxyContainer names the proxy container the product co-schedules on this cloud. The
 // assertion needs the name, and the two mechanisms use different ones.
 func (c keylessDBConfig) keylessProxyContainer() string {
@@ -342,6 +373,10 @@ func (c keylessDBConfig) decide() (bool, string, error) {
 	if c.provider == "gcp" {
 		need(envKeylessDBGCPAppSA, c.gcpAppSA)
 	}
+	// Azure × MySQL only: the standing server identity. See envKeylessDBAzureMySQLServerIdentity.
+	if c.azureMySQL() {
+		need(envKeylessDBAzureMySQLServerIdentity, c.azureMySQLServerIdentity)
+	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
 		return false, "", fmt.Errorf("%s is enabled for %s × %s but these are unset: %s",
@@ -355,6 +390,10 @@ func (c keylessDBConfig) decide() (bool, string, error) {
 	if c.provider == "gcp" && !gcpSAEmail.MatchString(c.gcpAppSA) {
 		return false, "", fmt.Errorf("%s must be a full service-account email (name@project.iam.gserviceaccount.com), got %q",
 			envKeylessDBGCPAppSA, c.gcpAppSA)
+	}
+	if c.azureMySQL() && !azureUserAssignedIdentityID.MatchString(c.azureMySQLServerIdentity) {
+		return false, "", fmt.Errorf("%s must be a user-assigned identity resource id (/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>), got %q",
+			envKeylessDBAzureMySQLServerIdentity, c.azureMySQLServerIdentity)
 	}
 	if c.namespace != keylessWorkloadNamespace {
 		return false, "", fmt.Errorf("%s must be %q — the per-cloud templates pin the workload-identity subject to that namespace, so a pod elsewhere cannot federate an identity (got %q)",
@@ -411,6 +450,18 @@ func (c keylessDBConfig) applyToSnapshot(snap map[string]any) error {
 			return fmt.Errorf("databases[0].provider_config.%s is already %q; the keyless layer would set %q", keylessGCPAppSAKey, prev, c.gcpAppSA)
 		}
 		pc[keylessGCPAppSAKey] = c.gcpAppSA
+		db["provider_config"] = pc
+	}
+	// Azure × MySQL: attach the standing server identity the same way, with the same merge-and-refuse.
+	if c.azureMySQL() && c.azureMySQLServerIdentity != "" {
+		pc, _ := db["provider_config"].(map[string]any)
+		if pc == nil {
+			pc = map[string]any{}
+		}
+		if prev, ok := pc[keylessAzureMySQLServerIdentityKey].(string); ok && prev != "" && prev != c.azureMySQLServerIdentity {
+			return fmt.Errorf("databases[0].provider_config.%s is already %q; the keyless layer would set %q", keylessAzureMySQLServerIdentityKey, prev, c.azureMySQLServerIdentity)
+		}
+		pc[keylessAzureMySQLServerIdentityKey] = c.azureMySQLServerIdentity
 		db["provider_config"] = pc
 	}
 	if len(dbs) == 0 {

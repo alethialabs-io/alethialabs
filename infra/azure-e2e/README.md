@@ -17,6 +17,7 @@ ephemeral **AKS estate** from `infra/templates/project/azure`. The Azure analogu
 | `azurerm_role_assignment` ×3 (`roles.tf`) | Contributor + User Access Administrator + AKS Cluster User — **subscription-scoped only** |
 | `azuread_group` + `azuread_group_member` (`admin-group.tf`) | The **AKS admin group** (SP is a member) whose object id authorizes the runner's AAD token as cluster-admin |
 | `azurerm_consumption_budget_subscription` + `azurerm_monitor_action_group` (`budget.tf`) | Monthly cost kill-signal (50/80/100 % actual + 100 % forecast) |
+| `azurerm_user_assigned_identity` (`mysql-server-identity.tf`) | The standing MySQL **server** identity keyless azure·mysql runs attach (#8799). Holds Entra Directory Readers, granted once by a tenant admin; no federation, no RBAC role |
 
 ## Security model — the subscription is the boundary
 
@@ -133,6 +134,11 @@ gh variable set ALETHIA_E2E_AZURE_ADMIN_GROUP_OBJECT_ID -b "$(tofu output -raw a
 #    (Alternative: fold the object id straight into ALETHIA_E2E_CLUSTER_JSON as
 #     {"cluster_admins":[{"username":"e2e","groups":["<object-id>"]}]} or
 #     {"provider_config":{"aks_admin_group_object_ids":["<object-id>"]}} — both flow through.)
+
+# 3b. Keyless azure·mysql (#8799): publish the standing MySQL server identity. A tenant admin must
+#     ALSO grant it the Entra Directory Readers role once (principal: mysql_server_identity_principal_id);
+#     this stack's applying identity cannot grant a directory role.
+gh variable set E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY -b "$(tofu output -raw mysql_server_identity_id)"
 
 # 4. Kick a run + watch.
 gh workflow run e2e-nightly.yml -f provider=azure
