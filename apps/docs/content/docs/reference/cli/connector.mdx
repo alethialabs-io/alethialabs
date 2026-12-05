@@ -508,6 +508,11 @@ the error lists their ids: pass the id of the one you mean. `alethia connector l
 shows each connection's id. Without `--yes` and without a terminal the command exits `9` and
 disconnects nothing.
 
+While an environment or a runner Alethia deployed still holds resources in the account, the
+disconnect is refused with exit `7` and the code `delete_blocked`. The error lists each one, with
+what it holds and how to resolve it, as the console's disconnect dialog does. Destroy or
+[release](/reference/cli/project#releasing-an-environment) each, then disconnect.
+
 <Callout type="warn">
 Disconnecting resets the identity to a pending state and **orphans any projects** that referenced it
 (their `cloud_identity_id` is cleared). It does not destroy already-provisioned cloud resources —
