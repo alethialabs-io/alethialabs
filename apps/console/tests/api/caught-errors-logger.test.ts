@@ -27,13 +27,13 @@ vi.mock("@/lib/runners/auth", () => ({
 	verifyRunnerToken: async () => ({ runnerId: "runner-1", tokenHash: "h" }),
 }));
 vi.mock("@/lib/cli/auth", () => ({ verifyCliToken: async () => ({}) }));
-// The GitHub listing asks the org's App first (GIT-G3); with no App it lists through the token, which
-// is the path whose caught error this file follows.
+// The GitHub listing reads only the org's App (GIT-G3, #8231); its caught error is the App read's.
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
 	authorizeCli: async () => ({ actor: { userId: "u", orgId: "o" }, credential: "session", orgScope: ["o"] }),
 }));
-vi.mock("@/lib/cli/github-app-refusal", () => ({ cliGitHubRepositories: async () => null }));
+const cliGitHubRepositories = vi.fn();
+vi.mock("@/lib/cli/github-app-refusal", () => ({ cliGitHubRepositories: () => cliGitHubRepositories() }));
 
 const execute = vi.fn();
 vi.mock("@/lib/db", () => ({ getServiceDb: () => ({ execute }) }));
@@ -83,15 +83,22 @@ describe("a caught error reaches the logger under `err`", () => {
 		expect(logError).toHaveBeenCalledWith("Heartbeat error", { err: failure });
 	});
 
+	it("from the CLI GitHub repository listing, which reads the org's App", async () => {
+		const failure = new Error("installations read failed");
+		cliGitHubRepositories.mockRejectedValue(failure);
+		const { GET } = await import("@/app/api/cli/repositories/github/route");
+		const res = await GET(new Request("https://console.local/api/cli/repositories/github"));
+		expect(res.status).toBe(500);
+		expect(logError).toHaveBeenCalledWith("[CLI] Error reading the GitHub App installation", { err: failure });
+	});
+
 	it.each([
-		["github", "GitHub"],
 		["gitlab", "GitLab"],
 		["bitbucket", "Bitbucket"],
 	] as const)("from the CLI %s repository listing", async (provider, name) => {
 		const failure = new TypeError("fetch failed");
 		vi.stubGlobal("fetch", () => Promise.reject(failure));
 		const routes = {
-			github: () => import("@/app/api/cli/repositories/github/route"),
 			gitlab: () => import("@/app/api/cli/repositories/gitlab/route"),
 			bitbucket: () => import("@/app/api/cli/repositories/bitbucket/route"),
 		};

@@ -8,9 +8,8 @@
 // Auth adds its own `read:user` and `user:email` defaults; nothing is added here.
 //
 // An account that granted `repo` before keeps signing in: the provider id, the client and the profile
-// mapping are unchanged, and asking for fewer scopes does not revoke what GitHub already granted. The
-// token that grant left on the account is what the OAuth fallback
-// (lib/git/github-app/oauth-fallback.ts) still reads for repositories no installation covers.
+// mapping are unchanged, and asking for fewer scopes does not revoke what GitHub already granted.
+// Nothing reads a repository with that token any more (#8231): the App installation is the only way.
 
 import type { GithubOptions } from "better-auth/social-providers";
 
