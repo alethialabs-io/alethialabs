@@ -40,7 +40,7 @@ import {
 	InputOTPGroup,
 	InputOTPSlot,
 } from "@repo/ui/input-otp";
-import { ArrowRight, KeyRound, Lock } from "lucide-react";
+import { ArrowRight, Fingerprint, KeyRound, Lock } from "lucide-react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -51,6 +51,12 @@ import { env } from "next-runtime-env";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { isOrgSlug } from "@repo/org-slug";
 import { hardNavigate } from "@/components/shell/hard-navigate";
+import {
+	conditionalMediationAvailable,
+	PASSKEY_AUTOCOMPLETE,
+	PASSKEY_SIGN_IN_FAILED,
+	shouldReportPasskeyFailure,
+} from "@/components/auth/passkey/passkey-sign-in";
 import { clearSentCode, readSentCode, resendCooldownLeft, writeSentCode } from "@/components/auth/sent-code";
 import {
 	codeSchema,
@@ -456,7 +462,7 @@ function LeadMethodButton({
 	loadingProvider: string | null;
 	onSelect: (method: AuthMethod) => void;
 }) {
-	const name = method === "email" ? "email" : lookup(PROVIDER_LABELS, method);
+	const name = method === "email" ? "email" : method === "passkey" ? "a passkey" : lookup(PROVIDER_LABELS, method);
 	const spinning = loadingProvider === method;
 	return (
 		<Button
@@ -465,21 +471,30 @@ function LeadMethodButton({
 			disabled={isLoading}
 			pending={spinning}
 			variant="outline"
-			aria-label={`Continue with ${name} (last used)`}
+			aria-label={method === "passkey" ? "Sign in with a passkey (last used)" : `Continue with ${name} (last used)`}
 			className="relative h-[46px] w-full min-w-0 gap-[9px] border-ring bg-surface-muted text-ui-md hover:bg-surface-muted"
 		>
 			{method === "email" ? (
 				<KeyRound className="size-4 opacity-80" />
+			) : method === "passkey" ? (
+				<Fingerprint className="size-4 opacity-80" />
 			) : (
 				<ProviderIcon provider={method} size={17} decorative mono={false} />
 			)}
 			<span className="min-w-0 truncate">
 				{/* "Continue with Bitbucket" does not fit a 320px viewport's card; the
-				    provider's name alone does. Email keeps the phrase — it fits. */}
-				<span className={method === "email" ? undefined : "max-[399px]:hidden"}>
-					Continue with{" "}
-				</span>
-				{name}
+				    provider's name alone does. Email keeps the phrase — it fits. A passkey
+				    says what it does: "Sign in with a passkey". */}
+				{method === "passkey" ? (
+					"Sign in with a passkey"
+				) : (
+					<>
+						<span className={method === "email" ? undefined : "max-[399px]:hidden"}>
+							Continue with{" "}
+						</span>
+						{name}
+					</>
+				)}
 			</span>
 			<span
 				aria-hidden="true"
@@ -493,6 +508,11 @@ function LeadMethodButton({
 
 interface AuthFormProps {
 	mode: AuthMode;
+	/**
+	 * Whether this instance offers passkey sign-in (the passkey plugin is mounted: an enterprise
+	 * build, EDN-E9-UI #8656). The login page asks the auth server; sign-up never offers it.
+	 */
+	passkeys?: boolean;
 }
 
 /**
@@ -502,7 +522,9 @@ interface AuthFormProps {
  * run on the wizard engine (`sign-in.wizard.ts`). On success a new account lands in
  * the `/onboarding` flow; an existing sign-in resumes `next` / `/dashboard`.
  */
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormProps) {
+	// Passkey sign-in signs an existing account in; it never creates one.
+	const passkeys = passkeysOffered && mode === "login";
 	const copy = COPY[mode];
 	const searchParams = useSearchParams();
 	const router = useRouter();
@@ -753,6 +775,66 @@ export function AuthForm({ mode }: AuthFormProps) {
 		setIsLoading(false);
 		setLoadingProvider(null);
 	};
+
+	/**
+	 * Signs in with a passkey (EDN-E9-UI #8656): the browser's prompt, or — with `autoFill` — the
+	 * passkeys the browser offers in the email field's autofill. A success lands where any sign-in
+	 * does and marks "passkey" as the method last used; a failure is the banner, except an autofill
+	 * ceremony the browser ended because the person typed instead.
+	 */
+	const handlePasskeyLogin = async (autoFill = false) => {
+		if (!passkeys) return;
+		if (resumeExpired()) {
+			setError(CONNECTION_EXPIRED_MESSAGE);
+			return;
+		}
+		if (!autoFill) {
+			setIsLoading(true);
+			setLoadingProvider("passkey");
+			setError(null);
+		}
+		let data: unknown = null;
+		let error: { code?: string; status?: number } | null = null;
+		try {
+			({ data, error } = await authClient.signIn.passkey({ autoFill }));
+		} catch {
+			error = { code: "AUTH_CANCELLED" };
+		}
+		if (error) {
+			if (shouldReportPasskeyFailure(autoFill, error)) setError(PASSKEY_SIGN_IN_FAILED);
+			setIsLoading(false);
+			setLoadingProvider(null);
+			return;
+		}
+		track("login_succeeded", { method: "passkey" });
+		remember("passkey");
+		if (isOAuthResume) {
+			const resume = oauthResumeUrl(data);
+			if (resume !== null) {
+				hardNavigate(resume);
+				return;
+			}
+			setError(OAUTH_RESUME_FAILED_MESSAGE);
+			setIsLoading(false);
+			setLoadingProvider(null);
+			return;
+		}
+		router.push(successDestination);
+	};
+
+	// The email step offers saved passkeys in the field's autofill where the browser can (conditional
+	// mediation). Started once per visit to the step; the browser ends it when the person types.
+	useEffect(() => {
+		if (!passkeys || step !== SIGN_IN_STEPS.email) return;
+		let cancelled = false;
+		void conditionalMediationAvailable().then((available) => {
+			if (available && !cancelled) void handlePasskeyLogin(true);
+		});
+		return () => {
+			cancelled = true;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [passkeys, step]);
 
 	/** A provider tile's click: marks the form as signing in with it, then hands off. */
 	const handleOAuthLogin = async (provider: AuthProvider) => {
@@ -1211,7 +1293,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 								id="email"
 								type="email"
 								placeholder="name@company.com"
-								autoComplete="email"
+								autoComplete={passkeys ? PASSKEY_AUTOCOMPLETE : "email"}
 								{...form.register("email")}
 								required
 								// Read-only rather than disabled while sending: a disabled field
@@ -1257,7 +1339,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 	}
 
 	// Step 1 — provider list, arranged around the remembered method (sign-in-methods.ts).
-	const layout = arrangeSignInMethods(lastMethod);
+	const layout = arrangeSignInMethods(lastMethod, passkeys);
 	/** Opens the email step from either email button. */
 	const openEmailStep = () => {
 		setError(null);
@@ -1297,6 +1379,7 @@ export function AuthForm({ mode }: AuthFormProps) {
 						loadingProvider={loadingProvider}
 						onSelect={(method) => {
 							if (method === "email") openEmailStep();
+							else if (method === "passkey") void handlePasskeyLogin();
 							else void handleOAuthLogin(method);
 						}}
 					/>
@@ -1346,6 +1429,20 @@ export function AuthForm({ mode }: AuthFormProps) {
 							Continue with email
 						</Button>
 					</>
+				) : null}
+
+				{layout.passkeyBelow ? (
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => void handlePasskeyLogin()}
+						disabled={isLoading}
+						pending={loadingProvider === "passkey"}
+						className="h-[46px] w-full gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
+					>
+						<Fingerprint className="size-4 opacity-80" />
+						Sign in with a passkey
+					</Button>
 				) : null}
 
 				{/* SSO (A-13). It was a disabled "Soon" tile while SP-initiated sign-in already

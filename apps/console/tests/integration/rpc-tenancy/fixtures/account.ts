@@ -21,5 +21,13 @@ export const feature: TenancyFeature = {
 			reason: "the caller's own release-email subscription, which belongs to the person, not to an org",
 			input: undefined,
 		},
+		// EDN-E9-UI (#8656 Q9): the account dialog's notices — which organizations the CALLER is an
+		// active member of require a second factor. Read from the caller's own memberships, so the same
+		// at every org address; the seeded orgs set no policy, so it answers none at both.
+		"account.secondFactorRequirements": {
+			kind: "not-org-scoped",
+			reason: "the organizations the caller belongs to that require a second factor, read from the caller's own memberships",
+			input: undefined,
+		},
 	},
 };

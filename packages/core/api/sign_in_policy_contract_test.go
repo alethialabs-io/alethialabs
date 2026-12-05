@@ -68,7 +68,7 @@ func TestSignInPolicy_ClientCallsTheRoute(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = append(got, call{r.Method, r.URL.Path, string(b)})
+		got = append(got, call{r.Method, r.URL.RequestURI(), string(b)})
 		name, ok := fixture[r.Method+" "+r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
@@ -87,17 +87,24 @@ func TestSignInPolicy_ClientCallsTheRoute(t *testing.T) {
 	if err != nil || policy == nil {
 		t.Fatalf("GetSignInPolicy = %+v, %v", policy, err)
 	}
+	proposed, err := c.GetSignInPolicyStepUp(true)
+	if err != nil || proposed == nil {
+		t.Fatalf("GetSignInPolicyStepUp = %+v, %v", proposed, err)
+	}
 	on := true
 	updated, err := c.UpdateSignInPolicy(SignInPolicyChange{RequireSecondFactor: &on})
 	if err != nil || updated == nil {
 		t.Fatalf("UpdateSignInPolicy = %+v, %v", updated, err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("made %d calls, want 2: %v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("made %d calls, want 3: %v", len(got), got)
+	}
+	if got[1].method != "GET" || got[1].path != "/api/cli/sign-in-policy?proposed_phishing_resistant_only=true" {
+		t.Errorf("the step-up read called %s %s", got[1].method, got[1].path)
 	}
 	var body map[string]any
-	if err := json.Unmarshal([]byte(got[1].body), &body); err != nil {
-		t.Fatalf("the change sent a body that is not an object: %s", got[1].body)
+	if err := json.Unmarshal([]byte(got[2].body), &body); err != nil {
+		t.Fatalf("the change sent a body that is not an object: %s", got[2].body)
 	}
 	if body["require_second_factor"] != true || len(body) != 1 {
 		t.Errorf("change body = %v, want only require_second_factor", body)
@@ -114,8 +121,9 @@ func TestSignInPolicy_ClientReportsARefusal(t *testing.T) {
 	defer srv.Close()
 	c := &Client{baseURL: srv.URL + "/api", httpClient: srv.Client()}
 	calls := map[string]func() error{
-		"get": func() error { _, err := c.GetSignInPolicy(); return err },
-		"set": func() error { _, err := c.UpdateSignInPolicy(SignInPolicyChange{}); return err },
+		"get":     func() error { _, err := c.GetSignInPolicy(); return err },
+		"step-up": func() error { _, err := c.GetSignInPolicyStepUp(false); return err },
+		"set":     func() error { _, err := c.UpdateSignInPolicy(SignInPolicyChange{}); return err },
 	}
 	for name, call := range calls {
 		var apiErr *APIError

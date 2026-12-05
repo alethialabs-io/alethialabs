@@ -1,0 +1,105 @@
+---
+title: Set the sign-in policy
+description: Require a second factor, accept only passkeys, require MFA from your identity provider, and limit how long a session lives. See who each change asks to step up before you save it.
+---
+
+Decide what every member of the organization must do to sign in: prove a second factor, use only a
+passkey or security key, have done MFA at your identity provider (IdP), and sign in again after a
+set time. A change applies at each member's next request in the organization. Nobody is signed out
+when you save it.
+
+## Before you begin
+
+- You are an owner of the organization. Other members see the policy, but only an owner can change
+  it.
+- To require a second factor, the organization is on the Pro plan or above. To limit session
+  lifetimes, it is on the Enterprise plan.
+- To require a second factor, you have one on your own account. To accept only passkeys, you have a
+  passkey or a security key. See [Set up a second factor](/guides/account/two-factor).
+
+## Steps
+
+<Steps>
+
+### Open the setting
+Open **Settings → Single Sign-On**. The **Sign-in requirements** section is at the top of the page,
+on every plan.
+
+### Require a second factor
+In the **Require a second factor** row, select **Turn on…**. The confirmation lists the members who
+don't have a second factor yet, and why:
+
+| Reason | What it means |
+| --- | --- |
+| No second factor | The member has no passkey, security key or authenticator app. |
+| App only, needs a passkey | Only passkeys count, and the member has only an authenticator app. |
+
+The list names the first 50 members by name and counts the rest. Owners are listed too. Select
+**Save and apply**.
+
+### Accept only passkeys and security keys
+With a second factor required, select **Turn on…** in the **Accept only passkeys and security keys**
+row. Codes from an authenticator app and recovery codes stop counting, because a person can type a
+code into a fake site. The confirmation lists who has only an authenticator app, counted as if this
+setting were already on.
+
+### Require MFA from your identity provider
+With a second factor required, select **Turn on…** in the **Require MFA from your identity provider**
+row. A single sign-on then counts as the second factor only when the IdP says that the member used
+MFA there (the OIDC `amr` claim). SAML providers don't say this, so their members confirm a factor in
+Alethia once per session.
+
+### Limit how long a session lives
+Choose a **Session lifetime** and an **Idle timeout**, then select **Save changes**. Each one offers
+presets, or **Custom…** for a number of minutes:
+
+| Setting | What it limits | Range |
+| --- | --- | --- |
+| Session lifetime | How long a session lasts, however active. **Instance default** shows this instance's own lifetime. | 1 hour to 30 days |
+| Idle timeout | How long a session can go without a request in the organization. | 15 minutes to 7 days |
+
+If a lifetime gets shorter, a confirmation says which sessions end, including yours.
+
+</Steps>
+
+## What happens when it is on
+
+- A member whose session doesn't meet the policy is sent to a step-up screen on their next request:
+  **Confirm it is you** to prove a factor they have, **Set up a second factor** if they have none
+  that counts, or **Sign in again** when their session is past a lifetime limit. Each screen has a
+  link to their personal organization, which no policy applies to.
+- A member who signed in with a passkey meets every second-factor setting.
+- A member's CLI login stops working in the organization until they meet the policy in the browser
+  and run `alethia login` again.
+- Members set up their own second factor in **Account settings → Sign-in security**. An owner can't
+  see, reset or remove another member's factors.
+
+## If the change is refused
+
+- **Add a passkey or security key to your own account before you require one.** Select **Add a
+  passkey** in the message. It opens your account settings at **Sign-in security**.
+- **Set up a second factor for your own account before you require one.** Select **Set up a second
+  factor** in the message.
+- **Your plan does not include this setting.** Select **Upgrade** to open billing.
+
+If the plan ends, what you set stays on. You can still turn each setting off, or set the lifetimes
+back to their defaults, but you can't turn them on again without the plan.
+
+## Turn it off
+
+Select **Turn off…** in a row, then **Turn off**. Turning a setting off never asks anyone to step
+up.
+
+## Use the CLI or an agent
+
+Run `alethia sign-in-policy get` to see the policy, and `alethia sign-in-policy set` to change it.
+Before a change that tightens the policy, the command names who it would step up, counted under the
+new setting. An agent can read the policy, and can ask an owner to approve a change. See
+[Sign-in policy CLI and MCP](/reference/cli/identity/sign-in-policy).
+
+## Related
+
+- [Set up a second factor](/guides/account/two-factor)
+- [Require single sign-on](/guides/access/enforced-sso)
+- [Sign-in policy CLI and MCP](/reference/cli/identity/sign-in-policy)
+- [Identity APIs: sign-in policy](/reference/api/identity/cli-sign-in-policy)
