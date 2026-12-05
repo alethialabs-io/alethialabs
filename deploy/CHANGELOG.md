@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0-alpha.5](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.4...v1.0.0-alpha.5) (2026-12-05)
+
+
+### Features
+
+* **billing:** remove the legacy plan id team; rename *_TEAM price env vars to *_PRO ([#8323](https://github.com/alethialabs-io/alethialabs/issues/8323)) ([#8880](https://github.com/alethialabs-io/alethialabs/issues/8880)) ([604e4ab](https://github.com/alethialabs-io/alethialabs/commit/604e4abfc079fb6e5d8995d742ec0c74fd1f4268))
+* **selfhost:** install CI legs L1–L4, backup and restore scripts (EDN-H4) ([#8879](https://github.com/alethialabs-io/alethialabs/issues/8879)) ([716f99c](https://github.com/alethialabs-io/alethialabs/commit/716f99c6bac9e8bb64b46eb0e5b632f21bc8209c))
+* **selfhost:** the Helm chart minimum — manifest secrets by reference, a registering runner, a pinned release (EDN-H8) ([#8862](https://github.com/alethialabs-io/alethialabs/issues/8862)) ([b0c5858](https://github.com/alethialabs-io/alethialabs/commit/b0c5858e064842c0a00fea968bb664605a084e22))
+
+
+### Bug Fixes
+
+* **brand:** drop the Services link from the site header and footer ([#8727](https://github.com/alethialabs-io/alethialabs/issues/8727)) ([b0cbb67](https://github.com/alethialabs-io/alethialabs/commit/b0cbb67ceb5294aaf2b0a6427968fda45e746685))
+* **selfhost:** Caddy boots without an ACME email; L4 shows why a pod died ([#6941](https://github.com/alethialabs-io/alethialabs/issues/6941)) ([#8890](https://github.com/alethialabs-io/alethialabs/issues/8890)) ([8799148](https://github.com/alethialabs-io/alethialabs/commit/8799148e7759937b4a3b70c3a0607da44e3c6885))
+
 ## 1.0.0-alpha.4 (2026-12-04)
 
 
