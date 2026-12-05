@@ -2313,13 +2313,30 @@ END $$;
 -- trigger is not RLS: it fires on the service role too. It runs with the caller's rights, so under
 -- the app role the lookups are themselves bounded by the projects/jobs policies — a row the caller
 -- cannot see is refused, which is the right answer.
+--
+-- A project delete (#8877) names no environment and no job, so it is bound to its project alone. Its
+-- row outlives the project: the project link is SET NULL, and that referential UPDATE (the only way
+-- project_id becomes null) is let through, since there is no project left to bind. An INSERT must
+-- name a project. The same SET NULL reaches an environment-bound row in the instant before the
+-- environment's own cascade deletes it, so that UPDATE is let through too.
 CREATE OR REPLACE FUNCTION public.apply_approvals_bind_target()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
+  IF NEW.project_id IS NULL THEN
+    IF TG_OP = 'UPDATE' AND OLD.project_id IS NOT NULL THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'apply_approvals: an approval must name its project'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.projects p
                  WHERE p.id = NEW.project_id AND p.org_id = NEW.org_id) THEN
     RAISE EXCEPTION 'apply_approvals: project % is not in org %', NEW.project_id, NEW.org_id
       USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.operation::text = 'delete_project' THEN
+    -- apply_approvals_target_shape holds environment_id and plan_job_id null here; nothing to bind.
+    RETURN NEW;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.project_environments e
                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
@@ -2344,7 +2361,7 @@ $$;
 
 DROP TRIGGER IF EXISTS apply_approvals_bind_target ON public.apply_approvals;
 CREATE TRIGGER apply_approvals_bind_target
-  BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id, plan_job_id, consumed_job_id ON public.apply_approvals
+  BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id, plan_job_id, consumed_job_id, operation ON public.apply_approvals
   FOR EACH ROW EXECUTE FUNCTION public.apply_approvals_bind_target();
 
 -- ── The git wave (spec git-app-pr-loop.md §4.8, seam GIT-S1) ────────────────────────────────────

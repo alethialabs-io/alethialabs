@@ -35,6 +35,7 @@ import type { ApprovalView } from "@/lib/approvals/read";
 import type { ApplyOperation } from "@/lib/approvals/types";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { isEnumMember } from "@/lib/coerce";
+import type { ProjectDeleteCall, ProjectDeleteRequestOutcome } from "@/lib/deletion/project-delete-request";
 import type { ReleaseCall, ReleaseOutcome } from "@/lib/deletion/release-request";
 import { readJobStatus } from "@/lib/rpc/procedures/jobs";
 import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval } from "./approval-store";
@@ -78,6 +79,11 @@ export interface HandlerDeps {
 	 * release path every caller outside the console shares (lib/deletion/release-request.ts).
 	 */
 	requestRelease(actor: Actor, call: ReleaseCall): Promise<ReleaseOutcome>;
+	/**
+	 * Deletes a project, or records (or returns) the caller's pending project-delete approval: the one
+	 * project-delete path every caller outside the console shares (lib/deletion/project-delete-request.ts).
+	 */
+	requestProjectDelete(actor: Actor, call: ProjectDeleteCall): Promise<ProjectDeleteRequestOutcome>;
 	/** Queues a repository scan; a repeated `key` returns the first scan's job. */
 	queueScan(input: { repo: string; key: string }): Promise<{ jobId: string }>;
 	/** Hands feedback to the vendor inbox; false when this deployment has none. */
@@ -127,6 +133,8 @@ export const defaultHandlerDeps: HandlerDeps = {
 	// Loaded when first called: the release path reaches the state store and the module templates,
 	// which no other tool here needs at import time.
 	requestRelease: async (actor, call) => (await import("@/lib/deletion/release-request")).requestRelease(actor, call),
+	requestProjectDelete: async (actor, call) =>
+		(await import("@/lib/deletion/project-delete-request")).requestProjectDelete(actor, call),
 	queueScan: ({ repo, key }) => scanRepo(repo, { idempotencyKey: key }),
 	sendFeedback: sendAgentFeedback,
 	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -156,6 +164,17 @@ async function approvalResult(
 		expires_at: view.expires_at,
 		job_id: jobId,
 	};
+}
+
+/**
+ * The environment, project and plan a deploy or destroy approval names, read from the record. A view
+ * missing any of them (a project delete's, which names neither environment nor plan) queues nothing.
+ */
+function environmentTarget(view: ApprovalView): { projectId: string; environmentId: string; planJobId: string } {
+	if (!view.project_id || !view.environment_id || !view.plan_job_id) {
+		throw new McpToolRefusal("not_found", "That approval names no environment to deploy or destroy.");
+	}
+	return { projectId: view.project_id, environmentId: view.environment_id, planJobId: view.plan_job_id };
 }
 
 /**
@@ -191,6 +210,7 @@ const OPERATION_TOOL_NAMES = [
 	"request_apply",
 	"request_destroy",
 	"request_release",
+	"request_project_delete",
 	"wait_for_job",
 	"get_job_logs",
 	"cancel_job",
@@ -256,24 +276,16 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 
 		request_apply: served(EXTERNAL_TOOLS.request_apply, (input, ctx) =>
 			requestOrComplete(deps, ctx, "deploy", input.plan_job_id, input.reason, (approval) =>
-				deps.queueDeploy({
-					projectId: approval.project_id,
-					environmentId: approval.environment_id,
-					planJobId: approval.plan_job_id,
-					approvalId: approval.id,
-				}),
+				deps.queueDeploy({ ...environmentTarget(approval), approvalId: approval.id }),
 			),
 		),
 
 		request_destroy: served(EXTERNAL_TOOLS.request_destroy, async (input, ctx) => {
 			const planJobId = await deps.destroyPlanFor(ctx.actor, input.project_id, input.environment_id);
-			return requestOrComplete(deps, ctx, "destroy", planJobId, input.reason, (approval) =>
-				deps.queueDestroy({
-					projectId: approval.project_id,
-					environmentId: approval.environment_id,
-					approvalId: approval.id,
-				}),
-			);
+			return requestOrComplete(deps, ctx, "destroy", planJobId, input.reason, (approval) => {
+				const { projectId, environmentId } = environmentTarget(approval);
+				return deps.queueDestroy({ projectId, environmentId, approvalId: approval.id });
+			});
 		}),
 
 		request_release: served(EXTERNAL_TOOLS.request_release, async (input, ctx) => {
@@ -317,6 +329,44 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 				expires_at: null,
 				released: true,
 				resources: outcome.resources,
+			};
+		}),
+
+		request_project_delete: served(EXTERNAL_TOOLS.request_project_delete, async (input, ctx) => {
+			let outcome: ProjectDeleteRequestOutcome;
+			try {
+				outcome = await deps.requestProjectDelete(ctx.actor, {
+					projectId: input.project_id,
+					confirmRef: input.confirm,
+					reason: input.reason,
+				});
+			} catch (err) {
+				if (err instanceof ForbiddenError) {
+					throw new McpToolRefusal(
+						"forbidden",
+						"Deleting a project needs the Destroy permission (project:destroy) on it. Owners, admins and operators hold it by default.",
+					);
+				}
+				throw err;
+			}
+			if (outcome.status === "approval_required") {
+				const path = await deps.approvePath(ctx.actor.orgId, outcome.approval.id);
+				return {
+					approval_id: outcome.approval.id,
+					status: outcome.approval.status,
+					approve_url: new URL(path, ctx.appOrigin).toString(),
+					digest_prefix: outcome.approval.digest_prefix,
+					expires_at: outcome.approval.expires_at,
+					deleted: false,
+				};
+			}
+			return {
+				approval_id: outcome.approvalId,
+				status: "consumed" as const,
+				approve_url: null,
+				digest_prefix: outcome.digestPrefix,
+				expires_at: null,
+				deleted: true,
 			};
 		}),
 

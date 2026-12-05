@@ -28,11 +28,11 @@ export type ApplyOperation = (typeof APPLY_OPERATIONS)[number];
 
 /**
  * Everything an approval can authorize: the two job operations, plus an agent's environment `release`
- * (#6927), which runs no job. Kept apart from {@link APPLY_OPERATIONS} because a release is never
- * requested through the plan flow (`request_apply` / `request_destroy`, the `/api/approvals` body):
- * those accept only the two job operations.
+ * (#6927) and an agent's `delete_project` (#8877), neither of which runs a job. Kept apart from
+ * {@link APPLY_OPERATIONS} because neither is ever requested through the plan flow (`request_apply` /
+ * `request_destroy`, the `/api/approvals` body): those accept only the two job operations.
  */
-export const APPROVAL_OPERATIONS = [...APPLY_OPERATIONS, "release"] as const;
+export const APPROVAL_OPERATIONS = [...APPLY_OPERATIONS, "release", "delete_project"] as const;
 
 /** One of {@link APPROVAL_OPERATIONS}. */
 export type ApprovalOperation = (typeof APPROVAL_OPERATIONS)[number];

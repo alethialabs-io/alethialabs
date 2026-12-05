@@ -19,9 +19,11 @@ export interface ApprovalView {
 	id: string;
 	status: ApprovalStatus;
 	operation: ApprovalOperation;
-	project_id: string;
-	environment_id: string;
-	plan_job_id: string;
+	/** Null once a `delete_project` approval's project is deleted (#8877). */
+	project_id: string | null;
+	/** Null for a `delete_project`, which names no environment and no job. */
+	environment_id: string | null;
+	plan_job_id: string | null;
 	/** The first 8 characters of the approved plan digest, as both sides are shown it. */
 	digest_prefix: string;
 	expires_at: string;
@@ -65,6 +67,8 @@ export async function readApproval(db: Executor, actor: Actor, approvalId: strin
 	if (!approval || approval.org_id !== actor.orgId) {
 		throw new ApprovalError("not_found", "That approval was not found in this organization.");
 	}
+	// A project-delete approval whose project is gone has no project left to be allowed to view.
+	if (!approval.project_id) throw new ApprovalError("not_found", "That approval was not found in this organization.");
 	const allowed = await getPdp().can(actor, "view", { type: "project", id: approval.project_id });
 	if (!allowed.allowed) throw new ApprovalError("not_found", "That approval was not found in this organization.");
 	return viewOf(db, approval);

@@ -24,6 +24,8 @@ import {
   cliDesignApplyResponse,
   cliDestroyTreeResponse,
   cliReleaseResponse,
+  cliProjectDeletePreviewResponse,
+  cliProjectDeleteResponse,
   cliRunnersResponse,
   cliSigningKeysResponse,
   cliUsageResponse,
@@ -86,6 +88,9 @@ const cases: ReadonlyArray<[string, z.ZodType]> = [
   ["destroy_tree.json", cliDestroyTreeResponse],
   // #6927: what `alethia project env release` reads back — here the approval_required variant.
   ["release.json", cliReleaseResponse],
+  // #8877: what `alethia project delete` reads before it confirms, and its approval_required answer.
+  ["project_delete_preview.json", cliProjectDeletePreviewResponse],
+  ["project_delete.json", cliProjectDeleteResponse],
   ["init_identity.json", initIdentityWire],
   ["connect_identity.json", connectIdentityWire],
   ["usage.json", cliUsageResponse],

@@ -126,6 +126,7 @@ describe("readApproveBlock", () => {
 		org_id: ORG,
 		project_id: "project",
 		environment_id: "env",
+		plan_job_id: "plan",
 		operation: "deploy" as const,
 		requester_credential: "agent_oauth" as const,
 		requester_credential_ref: null,

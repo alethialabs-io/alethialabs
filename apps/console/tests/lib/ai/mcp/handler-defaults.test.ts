@@ -20,6 +20,7 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 vi.mock("@/lib/deletion/release-request", () => ({ requestRelease: vi.fn() }));
+vi.mock("@/lib/deletion/project-delete-request", () => ({ requestProjectDelete: vi.fn() }));
 
 import { cancelJob } from "@/app/server/actions/jobs";
 import { destroyProject, planProject, provisionProject } from "@/app/server/actions/projects";
@@ -28,9 +29,18 @@ import { sendAgentFeedback } from "@/lib/ai/mcp/feedback";
 import { defaultHandlerDeps } from "@/lib/ai/mcp/handlers";
 import { approvePathForOrg } from "@/lib/approvals/http";
 import type { Actor } from "@/lib/authz/types";
+import { requestProjectDelete } from "@/lib/deletion/project-delete-request";
 import { requestRelease } from "@/lib/deletion/release-request";
 
 describe("defaultHandlerDeps", () => {
+	it("deletes a project through the one project-delete path every caller outside the console shares (#8877)", async () => {
+		const actor: Actor = { userId: "u1", orgId: "o1", credential: "agent_oauth" };
+		const call = { projectId: "p1", confirmRef: "acme/shop", reason: "why" };
+		vi.mocked(requestProjectDelete).mockResolvedValue({ status: "deleted", projectName: "shop", approvalId: "apr-1", digestPrefix: "bbbbbbbb" });
+		await defaultHandlerDeps.requestProjectDelete(actor, call);
+		expect(requestProjectDelete).toHaveBeenCalledWith(actor, call);
+	});
+
 	it("releases through the one release path every caller outside the console shares (#6927)", async () => {
 		const actor: Actor = { userId: "u1", orgId: "o1", credential: "agent_oauth" };
 		const call = { projectId: "p1", environmentId: "e1", confirmRef: "shop/prod", reason: "why", bundleSha256: null };

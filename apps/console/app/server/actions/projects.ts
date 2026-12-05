@@ -27,6 +27,7 @@ import {
 import { signedJob } from "@/lib/db/signed-job";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
+import { deleteProjectIn } from "@/lib/deletion/project-delete";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordAllowed } from "@/lib/authz/activity";
@@ -3294,18 +3295,10 @@ export async function deleteProject(
 	// anything could look the name up, and `authorize()` also recorded a deletion the live-env check
 	// below then refused.
 	const actor = await authorizeDeferred("destroy", { type: "project", id: projectId });
-	const outcome = await withActorScope(actor, async (tx): Promise<{ ok: true; name: string | undefined } | ProjectRefusal> => {
-		// Refuse while anything blocks it — deleting would orphan cloud resources (#6927).
-		const blockers = await listDeleteBlockers(tx, { kind: "project", projectId });
-		if (blockers.length > 0) return { ok: false, error: deleteBlockedMessage("project", blockers) };
-		// CASCADE handles all component tables. `returning` is the name as it was at the delete.
-		const [gone] = await tx
-			.delete(projects)
-			.where(eq(projects.id, projectId))
-			.returning({ name: projects.project_name });
-		return { ok: true, name: gone?.name };
-	});
-	if (!outcome.ok) return outcome;
+	// The one project delete (lib/deletion/project-delete.ts, #8877): the CLI and MCP run it too. It
+	// refuses while anything blocks it — deleting would orphan cloud resources (#6927).
+	const outcome = await withActorScope(actor, (tx) => deleteProjectIn(tx, projectId));
+	if (!outcome.ok) return { ok: false, error: deleteBlockedMessage("project", outcome.blockers) };
 	recordAllowed(actor, "destroy", { type: "project", id: projectId }, { resourceName: outcome.name ?? null });
 	return { ok: true };
 }

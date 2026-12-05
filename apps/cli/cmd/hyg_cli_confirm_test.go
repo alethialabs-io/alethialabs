@@ -467,6 +467,12 @@ func hygCliConfirmEnv(t *testing.T) (*hygCliConfirmServer, func(args ...string) 
 			_ = enc.Encode(map[string]interface{}{"teams": []map[string]interface{}{
 				{"id": "t1", "name": "platform", "member_count": 1},
 			}})
+		// `project delete` reads the org/project it confirms against before it deletes (#8877); the
+		// default `{"ok": true}` names none, which the command refuses as untrustworthy.
+		case strings.HasSuffix(p, "/delete") && r.Method == http.MethodGet:
+			_ = enc.Encode(map[string]interface{}{"project_id": "p1", "project_name": "web", "ref": "acme/web"})
+		case strings.HasSuffix(p, "/delete") && r.Method == http.MethodPost:
+			_ = enc.Encode(map[string]interface{}{"status": "deleted", "project_id": "p1", "project_name": "web", "approval_id": nil})
 		case p == "/api/jobs" && r.Method == http.MethodPost:
 			_ = enc.Encode(map[string]interface{}{"job": map[string]interface{}{
 				"id": "j1", "job_type": "DESTROY", "status": "PENDING",
@@ -524,6 +530,7 @@ var hygCliConfirmDestructive = []struct {
 	{"members_remove", []string{"members", "remove", "m1"}},
 	{"project_component_remove", []string{"project", "component", "remove", "--project", "p1", "--kind", "cluster"}},
 	{"project_destroy", []string{"project", "destroy", "--project-id", "p1"}},
+	{"project_delete", []string{"project", "delete", "p1"}},
 	{"roles_delete", []string{"roles", "delete", "ro1"}},
 	{"runner_destroy", []string{"runner", "destroy", "--runner-id", "r1"}},
 	{"runner_remove", []string{"runner", "remove", "r1"}},

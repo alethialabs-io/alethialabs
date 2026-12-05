@@ -82,6 +82,15 @@ var metaProject = []cmdmeta.Meta{
 			{Cmd: "alethia project destroy --project boutique --env dev-1 --yes --wait --timeout 45m", Note: "From a script: confirm with --yes and wait for the job"},
 		},
 	},
+	// Removes the project record, once; a second run finds no project. Refused while anything blocks it.
+	{
+		Path: "alethia project delete", Mutates: true, Destructive: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia project delete boutique", Note: "See what blocks it, or type acme/boutique to confirm and delete"},
+			{Cmd: "alethia project delete boutique --yes", Note: "The same, in a script"},
+			{Cmd: "alethia project delete boutique --yes --no-wait --reason moved-to-another-org", Note: "As a service token: print the approval page and exit 9"},
+		},
+	},
 	// Sets a switch to the value given, so a second run with the same input changes nothing.
 	{
 		Path: "alethia project update", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,

@@ -60,17 +60,22 @@ export const applyApprovals = pgTable(
 	{
 		id: uuid().primaryKey().defaultRandom(),
 		org_id: uuid().notNull(),
-		project_id: uuid()
-			.notNull()
-			.references(() => projects.id, { onDelete: "cascade" }),
-		environment_id: uuid()
-			.notNull()
-			.references(() => projectEnvironments.id, { onDelete: "cascade" }),
+		/**
+		 * The project. SET NULL, not cascade (#8877): a `delete_project` approval outlives the project it
+		 * deleted, so the request, its requester and its approver stay on record. Every other operation's
+		 * row is still removed with the project, through `environment_id`'s cascade.
+		 */
+		project_id: uuid().references(() => projects.id, { onDelete: "set null" }),
+		/** The project's name when a `delete_project` approval was requested: what it reads as once the project is gone. */
+		project_name: text(),
+		/** The environment. Null only for `delete_project` (`apply_approvals_target_shape`). */
+		environment_id: uuid().references(() => projectEnvironments.id, { onDelete: "cascade" }),
 		operation: approvalOperation().notNull(),
-		/** The reviewed PLAN job (a destroy-mode plan for `destroy`). */
-		plan_job_id: uuid()
-			.notNull()
-			.references((): AnyPgColumn => jobs.id, { onDelete: "cascade" }),
+		/**
+		 * The reviewed PLAN job (a destroy-mode plan for `destroy`). Null only for `delete_project`,
+		 * which runs no job (`apply_approvals_target_shape`).
+		 */
+		plan_job_id: uuid().references((): AnyPgColumn => jobs.id, { onDelete: "cascade" }),
 		/** The plan digest from that job's verify receipt; what the runner re-checks (seam S0). */
 		plan_sha256: text().notNull(),
 		/** The plan job's `configuration_hash`, so a moved design is visible without a join. */
@@ -123,6 +128,29 @@ export const applyApprovals = pgTable(
 				sql`coalesce("requester_credential_ref", '')`,
 			)
 			.where(sql`status IN ('pending', 'approved')`),
+		// A project delete (#8877) is told apart from the environment-bound operations by its target:
+		// it names no environment and no job, and every other operation names both. Compared as text
+		// so the migration that adds the enum value can create this check in the same transaction.
+		check(
+			"apply_approvals_target_shape",
+			sql`(operation::text = 'delete_project') = (environment_id IS NULL AND plan_job_id IS NULL)`,
+		),
+		check(
+			"apply_approvals_delete_project_named",
+			sql`operation::text <> 'delete_project' OR project_name IS NOT NULL`,
+		),
+		// One live project-delete request per (project, requester): the plan-job index above cannot
+		// dedupe it, because its plan_job_id is null. The predicate names the row by its null
+		// environment, which `apply_approvals_target_shape` makes the same thing as `delete_project`:
+		// an index predicate must be immutable, and an enum's text cast is not.
+		uniqueIndex("uq_apply_approvals_live_project_delete")
+			.on(
+				t.project_id,
+				t.requester_user_id,
+				t.requester_credential,
+				sql`coalesce("requester_credential_ref", '')`,
+			)
+			.where(sql`environment_id IS NULL AND status IN ('pending', 'approved')`),
 		check(
 			"apply_approvals_plan_sha256_hex",
 			sql`plan_sha256 ~ '^[0-9a-f]{64}$'`,
