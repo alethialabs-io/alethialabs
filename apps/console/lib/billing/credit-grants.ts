@@ -9,7 +9,7 @@
 // each period when the subscription renews. Best-effort — a grant failure never breaks
 // the billing sync.
 //
-// NOTE (ops): when the runner-minutes meter is enabled (STRIPE_PRICE_METER_TEAM), its
+// NOTE (ops): when the runner-minutes meter is enabled (STRIPE_PRICE_METER_PRO), its
 // price must NOT also carry a graduated free tier, or the org gets the free tier AND the
 // credit (double allowance). The credit is the single "first $X free" mechanism.
 

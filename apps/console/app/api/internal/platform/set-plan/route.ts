@@ -11,7 +11,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isPlatformProvisionAuthorized } from "@/lib/auth/internal-auth";
 import type { AiTier } from "@/lib/billing/ai-plan";
-import { acceptLegacyProId } from "@/lib/billing/legacy-plan-id";
 import { EARLY_ACCESS_PLANS } from "@/lib/db/schema/early-access";
 import { billingPlan, billingStatus } from "@/lib/db/schema/enums";
 import { ProvisionError, setOrgPlan } from "@/lib/platform/provision";
@@ -22,11 +21,8 @@ const AI_TIERS = ["ai_free", "ai_plus", "ai_max"] as const satisfies readonly Ai
 const body = z
 	.object({
 		orgId: z.string().uuid(),
-		/**
-		 * The org plan and its status, together. Omitted for an AI-tier-only grant. The staff app's
-		 * pre-#7989 `team` reads as `pro` for one release (lib/billing/legacy-plan-id.ts).
-		 */
-		plan: z.preprocess(acceptLegacyProId, z.enum(billingPlan.enumValues)).optional(),
+		/** The org plan and its status, together. Omitted for an AI-tier-only grant. */
+		plan: z.enum(billingPlan.enumValues).optional(),
 		status: z.enum(billingStatus.enumValues).optional(),
 		seats: z.number().int().positive().nullable().optional(),
 		/** ISO timestamp — the term end. Off-Stripe grants (plan and AI tier) lapse past it. */
@@ -38,7 +34,7 @@ const body = z
 		 * Marks a complimentary Early Access grant, naming the plan granted: the customer gets the
 		 * complimentary-terms email instead of the plan-welcome email.
 		 */
-		earlyAccessGrant: z.preprocess(acceptLegacyProId, z.enum(EARLY_ACCESS_PLANS)).optional(),
+		earlyAccessGrant: z.enum(EARLY_ACCESS_PLANS).optional(),
 	})
 	.refine((b) => (b.plan === undefined) === (b.status === undefined), {
 		message: "plan and status are given together",

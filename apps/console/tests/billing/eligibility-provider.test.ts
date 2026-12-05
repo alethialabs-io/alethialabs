@@ -55,7 +55,7 @@ const PADDLE_SANDBOX: Readonly<Record<string, string>> = {
 	PADDLE_API_KEY: "pdl_sdbx_apikey_example",
 	PADDLE_WEBHOOK_SECRET: "pdl_ntfset_example",
 	NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "test_example",
-	PADDLE_PRICE_TEAM: "pri_example",
+	PADDLE_PRICE_PRO: "pri_example",
 	NEXT_PUBLIC_APP_URL: "https://console.example.test",
 };
 
@@ -146,9 +146,9 @@ describe("Paddle: MOR_MARKETS, and the sandbox waiver", () => {
 	});
 
 	it("refuses a sandbox key whose configuration is incomplete", () => {
-		setEnv({ ...PADDLE_SANDBOX, PADDLE_PRICE_TEAM: undefined });
+		setEnv({ ...PADDLE_SANDBOX, PADDLE_PRICE_PRO: undefined });
 		expect(paddleSandboxMarketOpen()).toBe(false);
-		setEnv({ ...PADDLE_SANDBOX, PADDLE_PRICE_TEAM: "pri_example", NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "live_example" });
+		setEnv({ ...PADDLE_SANDBOX, PADDLE_PRICE_PRO: "pri_example", NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "live_example" });
 		expect(paddleSandboxMarketOpen()).toBe(false);
 	});
 

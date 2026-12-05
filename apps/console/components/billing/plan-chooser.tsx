@@ -23,7 +23,6 @@ import { Badge } from "@repo/ui/badge";
 import {
 	type PlanCatalogEntry,
 	type CatalogPlanId,
-	resolvePlanId,
 	planMeta,
 } from "@repo/plan-catalog";
 import type { BillingPlan } from "@/lib/db/schema/enums";
@@ -63,7 +62,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 						<button
 							key={p.id}
 							type="button"
-							onClick={() => onChange(resolvePlanId(p.id))}
+							onClick={() => onChange(p.id)}
 							className={cn(
 								"flex w-full items-center gap-3 border px-4 py-3 text-left transition-colors",
 								active
@@ -95,7 +94,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 									{p.tagline}
 								</p>
 							</div>
-							<PlanPriceLabel plan={resolvePlanId(p.id)} />
+							<PlanPriceLabel plan={p.id} />
 						</button>
 					);
 				})}

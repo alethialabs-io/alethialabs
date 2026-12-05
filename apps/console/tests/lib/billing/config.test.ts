@@ -54,7 +54,7 @@ describe("price ↔ plan resolution", () => {
 	beforeEach(() => {
 		process.env.STRIPE_SECRET_KEY = "sk_test_123";
 		process.env.STRIPE_WEBHOOK_SECRET = "whsec_123";
-		process.env.STRIPE_PRICE_TEAM = "price_team";
+		process.env.STRIPE_PRICE_PRO = "price_team";
 		process.env.STRIPE_PRICE_ENTERPRISE = "price_ent";
 		process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
 	});
@@ -79,7 +79,7 @@ describe("price ↔ plan resolution", () => {
 	});
 
 	it("getStripeConfig throws when required keys are missing", async () => {
-		delete process.env.STRIPE_PRICE_TEAM;
+		delete process.env.STRIPE_PRICE_PRO;
 		vi.resetModules();
 		const { getStripeConfig } = await import("@/lib/billing/config");
 		expect(() => getStripeConfig()).toThrow(/Invalid Stripe config/);

@@ -96,7 +96,7 @@ function fmtPeriod(startSec?: number | null, endSec?: number | null): string | u
  * carries none — everything the emails read off it then falls back to `metadata.plan`.
  *
  * Wraps `planItem` (lib/billing/sync.ts) so every email asks the one question in the one place.
- * NOT `items.data[0]` (#4655): a subscription created while `STRIPE_PRICE_METER_TEAM` is set
+ * NOT `items.data[0]` (#4655): a subscription created while `STRIPE_PRICE_METER_PRO` is set
  * carries a flat plan line AND a metered runner-minutes line, and the Stripe API does not promise
  * `items.data` in creation order. Read position 0 and, whenever the meter is listed first, the
  * receipt names the wrong plan and the cancellation email quotes the meter's period end as the
