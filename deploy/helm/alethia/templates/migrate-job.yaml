@@ -1,0 +1,72 @@
+{{- $secrets := splitList " " (include "alethia.instanceSecrets" .) }}
+# One Job per release revision. Console pods wait for it (an init container in console.yaml), so the
+# schema always moves before a console of the new version serves. It is not a Helm hook on purpose: a
+# pre-install hook would run before the bundled Postgres exists, and a post-install hook after
+# `helm install --wait` had already timed out on a console waiting for its schema.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "alethia.migrateJob" . }}
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
+      initContainers:
+        # Every instance secret the chart's services read is present in the Secret (a missing key
+        # stops the pod before it starts, naming the key) and is neither empty nor a template
+        # placeholder. Names only are printed, never a value.
+        - name: preflight
+          image: {{ .Values.busyboxImage | quote }}
+          env:
+            {{- range $secrets }}
+            {{- include "alethia.secretEnv" (dict "ctx" $ "name" .) | nindent 12 }}
+            {{- end }}
+          command:
+            - sh
+            - -c
+            - |
+              bad=0
+              for n in {{ join " " $secrets }}; do
+                eval "v=\${$n-}"
+                if [ -z "$v" ]; then
+                  echo "preflight: $n is empty in Secret {{ include "alethia.secretName" . }}"; bad=1
+                fi
+                case "$v" in
+                  "<"*">") echo "preflight: $n holds a template placeholder in Secret {{ include "alethia.secretName" . }}"; bad=1 ;;
+                esac
+              done
+              if [ "$bad" -ne 0 ]; then
+                echo "preflight: generate the missing values with deploy/selfhost/secrets.sh (fill_required_secrets) and update the Secret."
+                exit 1
+              fi
+              echo "preflight: every instance secret is set."
+        {{- include "alethia.waitForTcp" (dict "ctx" . "name" "wait-for-postgres" "host" (include "alethia.pgHost" .) "port" .Values.postgres.port) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "alethia.image" (dict "ctx" . "name" "console-migrate") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_DB_PASSWORD") | nindent 12 }}
+            {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_APP_DB_PASSWORD") | nindent 12 }}
+            {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_CRED_ENCRYPTION_KEY") | nindent 12 }}
+            # Optional: set in the Secret only after a key rotation; unset means key id "1".
+            - name: ALETHIA_CRED_ENCRYPTION_KID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alethia.secretName" . }}
+                  key: ALETHIA_CRED_ENCRYPTION_KID
+                  optional: true
+            - name: ALETHIA_DATABASE_URL
+              value: {{ include "alethia.databaseUrl" . | quote }}
+          {{- with .Values.migrate.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

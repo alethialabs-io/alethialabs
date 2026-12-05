@@ -33,6 +33,10 @@
           "type": "json",
           "path": "releases.json",
           "jsonpath": "$.images.*"
+        },
+        {
+          "type": "generic",
+          "path": "helm/alethia/Chart.yaml"
         }
       ]
     }

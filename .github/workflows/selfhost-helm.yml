@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Self-hosted Helm chart, installed for real (editions spec, leg L4; EDN-H8).
+#
+# Installs deploy/helm/alethia on a kind cluster on the hosted runner, from the published images of
+# the platform release the chart names (its appVersion), and proves two things the self-hosted label
+# says of the chart: the console comes up healthy, and the bundled runner registers itself and is
+# online. No cloud, no spend: kind runs inside this runner and the images are public on GHCR.
+#
+# The static half (lint, render, the manifest's secret set, one pinned tag) runs on every PR in
+# ci.yml's `addon-charts-render` job (deploy/helm/check.sh). This job is not a required check: the
+# chart is experimental, and a red here must not hold up an unrelated PR.
+#
+# It runs on PRs that touch the chart, on platform release tags (the chart at a tag must install that
+# release), and on demand.
+name: Self-hosted Helm chart (kind)
+
+on:
+  pull_request:
+    paths:
+      - "deploy/helm/**"
+      - "deploy/selfhost/secrets.manifest"
+      - "deploy/selfhost/secrets.sh"
+      - ".github/workflows/selfhost-helm.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selfhost-helm-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  KIND_NODE_IMAGE: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
+  NS: alethia
+  RELEASE: alethia
+
+jobs:
+  install:
+    name: The chart installs on kind; console healthy, runner online
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+      - uses: azure/setup-kubectl@v5
+      - name: Install kind CLI
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Static checks first (cheap, and a failure here explains a failure below)
+        run: bash deploy/helm/check.sh
+
+      - name: Create the kind cluster
+        run: kind create cluster --name alethia --image "$KIND_NODE_IMAGE" --wait 180s
+
+      # The documented path: the instance secrets come from the manifest's generators, into one
+      # Secret the chart references. Nothing is printed; the values exist only in this runner.
+      - name: Generate the instance Secret
+        run: |
+          set -eu
+          env_file="$RUNNER_TEMP/secrets.env"
+          (umask 077; : > "$env_file")
+          SECRETS_MANIFEST=deploy/selfhost/secrets.manifest sh -c '. deploy/selfhost/secrets.sh; fill_required_secrets "$1" >/dev/null' sh "$env_file"
+          kubectl create namespace "$NS"
+          kubectl -n "$NS" create secret generic alethia-instance --from-env-file="$env_file"
+          rm -f "$env_file"
+          echo "keys in the Secret: $(kubectl -n "$NS" get secret alethia-instance -o json | jq -r '.data | keys | length')"
+
+      - name: Install the chart at its appVersion
+        run: |
+          set -eu
+          echo "appVersion: $(awk -F'"' '/^appVersion:/ { print $2 }' deploy/helm/alethia/Chart.yaml)"
+          helm install "$RELEASE" deploy/helm/alethia \
+            --namespace "$NS" \
+            --set url=http://localhost:3000 \
+            --set secrets.existingSecret=alethia-instance \
+            --wait --wait-for-jobs --timeout 25m
+
+      - name: The console is healthy
+        run: |
+          set -eu
+          kubectl -n "$NS" port-forward "svc/$RELEASE-alethia-console" 3000:3000 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o "$RUNNER_TEMP/health.json" -w '%{http_code}' http://localhost:3000/api/health || true)"
+            [ "$code" = 200 ] && break
+            sleep 2
+          done
+          echo "HTTP $code: $(cat "$RUNNER_TEMP/health.json" 2>/dev/null || true)"
+          [ "$code" = 200 ] || { echo "::error::/api/health did not answer 200"; exit 1; }
+          status="$(jq -r '.status' "$RUNNER_TEMP/health.json")"
+          case "$status" in
+            healthy|degraded) echo "console status: $status" ;;
+            *) echo "::error::console status is $status"; exit 1 ;;
+          esac
+
+      - name: The bundled runner registered and is online
+        run: |
+          set -eu
+          pg="$RELEASE-alethia-postgres-0"
+          q="select count(*) from runners where status = 'ONLINE' and last_heartbeat > now() - interval '2 minutes'"
+          for _ in $(seq 1 36); do
+            n="$(kubectl -n "$NS" exec "$pg" -- psql -U alethia -d alethia -tAc "$q" 2>/dev/null || echo 0)"
+            if [ "${n:-0}" -ge 1 ]; then
+              echo "online runners: $n"
+              kubectl -n "$NS" logs "deploy/$RELEASE-alethia-runner" | grep -m1 'self-registered' || true
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::no runner reported ONLINE within 3 minutes"
+          kubectl -n "$NS" exec "$pg" -- psql -U alethia -d alethia -c "select name, operator, status, last_heartbeat from runners" || true
+          exit 1
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl -n "$NS" get pods,jobs,svc,pvc -o wide || true
+          kubectl -n "$NS" describe pods || true
+          for p in $(kubectl -n "$NS" get pods -o name); do
+            echo "::group::$p"
+            kubectl -n "$NS" logs "$p" --all-containers --tail=200 || true
+            echo "::endgroup::"
+          done
+
+      - name: Delete the kind cluster
+        if: always()
+        run: kind delete clusters --all || true

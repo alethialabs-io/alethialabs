@@ -1,24 +1,25 @@
-Alethia is installed.
+Alethia {{ include "alethia.tag" . }} ({{ .Values.edition }} edition) is installing. This chart is experimental.
 
 Release:   {{ .Release.Name }}
 Namespace: {{ .Release.Namespace }}
-Domain:    https://{{ .Values.domain }}  (console at /, docs at /docs)
+URL:       {{ include "alethia.url" . }}
 
-1. Point DNS for {{ .Values.domain }} at your ingress controller's external IP:
-     kubectl get svc -n {{ .Values.ingress.className }} -o wide   # or your ingress namespace
-
-2. Watch the rollout:
+1. Watch the rollout. The migrate Job runs first; the console starts once it has completed, and the
+   runner registers itself once the console serves:
      kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
 
-{{- if not .Values.secrets.existingSecret }}
+2. Check the console:
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "alethia.fullname" . }}-console 3000:3000
+     curl -s http://localhost:3000/api/health
+{{- if .Values.ingress.enabled }}
 
-3. Secrets were created from values. For production, set strong values:
-     --set secrets.cliJwtSecret=$(openssl rand -hex 32) \
-     --set secrets.betterAuthSecret=$(openssl rand -hex 32) \
-     --set postgres.password=... --set postgres.appPassword=... \
-     --set objectStore.secretKey=...
+3. Point DNS for {{ include "alethia.host" . }} at your ingress controller.
+{{- else }}
+
+3. No Ingress was created. Route {{ include "alethia.url" . }} to the console Service
+   ({{ include "alethia.fullname" . }}-console:3000){{ if .Values.docs.enabled }}, and /docs to {{ include "alethia.fullname" . }}-docs:3000{{ end }},
+   or set ingress.enabled=true.
 {{- end }}
 
-Images are built linux/arm64 only — pods carry a nodeSelector of
-kubernetes.io/arch=arm64. Use an ARM node pool, or clear it with
-`--set nodeSelector=null` if you publish multi-arch images.
+Until email is configured, sign-in codes are printed in the console's log:
+     kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "alethia.fullname" . }}-console

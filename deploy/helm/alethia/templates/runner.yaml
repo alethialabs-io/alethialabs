@@ -1,9 +1,11 @@
+{{- if .Values.runner.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "alethia.fullname" . }}-runner
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: runner
 spec:
   replicas: {{ .Values.runner.replicas }}
   selector:
@@ -14,26 +16,50 @@ spec:
       labels:
         {{- include "alethia.selectorLabels" (dict "ctx" . "component" "runner") | nindent 8 }}
     spec:
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      automountServiceAccountToken: false
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
+      initContainers:
+        # The runner registers with the console on boot and exits if it cannot, so wait for the
+        # console to serve first rather than crash-looping through its start-up.
+        - name: wait-for-console
+          image: {{ .Values.busyboxImage | quote }}
+          command:
+            - sh
+            - -c
+            - until wget -q -O /dev/null "{{ include "alethia.consoleOrigin" . }}/api/health?shallow=1"; do echo waiting for the console; sleep 3; done
       containers:
         - name: runner
-          image: {{ include "alethia.image.runner" . | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "runner") | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.runner.extraEnvFrom }}
           envFrom:
-            - secretRef:
-                name: {{ include "alethia.secretName" . }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
-            # Talks to the console over HTTP + S3 only; self-registers on boot.
+            # Talks to the console in-cluster, over HTTP, and to the object store over S3.
             - name: ALETHIA_WEB_ORIGIN
-              value: {{ printf "http://%s-console:3000" (include "alethia.fullname" .) | quote }}
+              value: {{ include "alethia.consoleOrigin" . | quote }}
             - name: ALETHIA_RUNNER_MODE
-              value: {{ .Values.runner.mode | quote }}
+              value: self-hosted
+            # Runs on the operator's own cluster with the credentials the operator gives it.
+            - name: ALETHIA_RUNNER_OPERATOR
+              value: self
+            # Declares a self-hosted instance: the runner then checks its instance secrets at boot.
+            - name: ALETHIA_DEPLOYMENT_MODE
+              value: self-managed
+            - name: ALETHIA_STORAGE_ENDPOINT
+              value: {{ include "alethia.storageEndpoint" . | quote }}
+            - name: ALETHIA_STORAGE_REGION
+              value: {{ .Values.objectStore.region | quote }}
+            # The manifest entries whose consumers include `runner`, and only those. With no
+            # ALETHIA_RUNNER_ID / ALETHIA_RUNNER_TOKEN, the bootstrap token registers it.
+            {{- range (list "ALETHIA_RUNNER_BOOTSTRAP_TOKEN" "ALETHIA_STORAGE_ACCESS_KEY_ID" "ALETHIA_STORAGE_SECRET_ACCESS_KEY" "ALETHIA_RECEIPT_SIGNING_KEY") }}
+            {{- include "alethia.secretEnv" (dict "ctx" $ "name" .) | nindent 12 }}
+            {{- end }}
+            {{- range $k, $v := .Values.runner.env }}
+            - name: {{ $k }}
+              value: {{ $v | toString | quote }}
+            {{- end }}
           resources:
             {{- toYaml .Values.runner.resources | nindent 12 }}
+{{- end }}

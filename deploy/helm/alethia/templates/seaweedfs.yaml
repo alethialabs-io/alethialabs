@@ -1,28 +1,5 @@
 {{- if .Values.objectStore.enabled }}
 apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "alethia.fullname" . }}-seaweedfs
-  labels:
-    {{- include "alethia.labels" . | nindent 4 }}
-data:
-  s3.json: |
-    {
-      "identities": [
-        {
-          "name": "alethia",
-          "credentials": [
-            {
-              "accessKey": {{ .Values.objectStore.accessKey | default "alethia" | quote }},
-              "secretKey": {{ .Values.objectStore.secretKey | default "alethia-dev-secret" | quote }}
-            }
-          ],
-          "actions": ["Admin", "Read", "Write", "List", "Tagging"]
-        }
-      ]
-    }
----
-apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "alethia.fullname" . }}-seaweedfs
@@ -35,7 +12,7 @@ spec:
   ports:
     - name: s3
       port: 8333
-      targetPort: 8333
+      targetPort: s3
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -43,6 +20,7 @@ metadata:
   name: {{ include "alethia.fullname" . }}-seaweedfs
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: seaweedfs
 spec:
   serviceName: {{ include "alethia.fullname" . }}-seaweedfs
   replicas: 1
@@ -54,14 +32,26 @@ spec:
       labels:
         {{- include "alethia.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 8 }}
     spec:
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      automountServiceAccountToken: false
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
+      initContainers:
+        # The S3 identity, rendered from the instance Secret into a memory-backed volume, so the key
+        # pair never appears in a ConfigMap or in the chart's values.
+        - name: s3-identity
+          image: {{ .Values.busyboxImage | quote }}
+          env:
+            {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_STORAGE_ACCESS_KEY_ID") | nindent 12 }}
+            {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_STORAGE_SECRET_ACCESS_KEY") | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              umask 077
+              printf '{"identities":[{"name":"alethia","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' \
+                "$ALETHIA_STORAGE_ACCESS_KEY_ID" "$ALETHIA_STORAGE_SECRET_ACCESS_KEY" > /config/s3.json
+          volumeMounts:
+            - name: config
+              mountPath: /config
       containers:
         - name: seaweedfs
           image: {{ .Values.objectStore.image | quote }}
@@ -69,28 +59,37 @@ spec:
             - server
             - -dir=/data
             - -s3
-            - -s3.config=/etc/seaweedfs/s3.json
+            - -s3.config=/config/s3.json
             - -master.volumeSizeLimitMB=1024
             - -ip.bind=0.0.0.0
           ports:
             - name: s3
               containerPort: 8333
+            - name: master
+              containerPort: 9333
           readinessProbe:
             httpGet:
               path: /cluster/healthz
-              port: 9333
+              port: master
             initialDelaySeconds: 10
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /cluster/healthz
+              port: master
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
           volumeMounts:
             - name: data
               mountPath: /data
             - name: config
-              mountPath: /etc/seaweedfs
+              mountPath: /config
               readOnly: true
       volumes:
         - name: config
-          configMap:
-            name: {{ include "alethia.fullname" . }}-seaweedfs
+          emptyDir:
+            medium: Memory
   volumeClaimTemplates:
     - metadata:
         name: data
