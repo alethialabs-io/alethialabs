@@ -10,6 +10,7 @@
 //   user_second_factor        a user's TOTP factor and the hashes of their unused recovery codes.
 //   idp_claim_group           a group value an org's IdP sends in its SSO claim (SCIM groups are the
 //                             plugin's `scim_group`, schema/scim.ts).
+//   idp_claim_value_seen      the group-claim values a provider has sent (values only, no users).
 //   idp_claim_group_member    who the latest SSO sign-in said is in each claim group.
 //   idp_group_mapping         the rule: one group (SCIM or claim) to one team or one member role.
 //   idp_managed_member_role   what a member-role mapping changed, so it can be undone.
@@ -184,6 +185,32 @@ export const idpClaimGroup = pgTable(
 	(t) => [
 		uniqueIndex("idp_claim_group_provider_value_uniq").on(t.sso_provider_id, t.claim_value),
 		index("idp_claim_group_org_idx").on(t.org_id),
+	],
+);
+
+/**
+ * A group-claim value an org's SSO provider has sent (EDN-E6-UI, #8651 Q7), so an admin picks the
+ * value for a claim group instead of typing an IdP id. It records the VALUE only: no user, no count
+ * of users, nothing that says who carried it. `last_seen_at` moves at each sign-in that carries it;
+ * the daily sweep drops values unseen for 90 days, and the read is capped (200, newest first).
+ */
+export const idpClaimValueSeen = pgTable(
+	"idp_claim_value_seen",
+	{
+		org_id: uuid()
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		sso_provider_id: uuid()
+			.notNull()
+			.references(() => ssoProvider.id, { onDelete: "cascade" }),
+		claim_value: text().notNull(),
+		first_seen_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+		last_seen_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.sso_provider_id, t.claim_value] }),
+		index("idp_claim_value_seen_org_seen_idx").on(t.org_id, t.last_seen_at),
+		check("idp_claim_value_seen_value_length", sql`char_length(claim_value) BETWEEN 1 AND 512`),
 	],
 );
 
