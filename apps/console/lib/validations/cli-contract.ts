@@ -821,6 +821,44 @@ export const destroyTreeNodeWire = z.object({
 export const cliDestroyTreeResponse = z.object({
 	tree: z.array(destroyTreeNodeWire),
 });
+/**
+ * A release approval as `alethia project env release` reads it (POST /api/cli/projects/:id/release,
+ * #6927): the fields of the approvals API's view the Go `Approval` struct carries, and no more, so the
+ * CLI's strict decoder reads it. `plan_job_id` is the environment's last state-writing job and the
+ * digest prefix is the handover bundle's (lib/approvals/binding.ts).
+ */
+export const releaseApprovalWire = z.object({
+	id: z.uuid(),
+	status: z.string(),
+	operation: z.literal("release"),
+	project_id: z.uuid(),
+	environment_id: z.uuid(),
+	plan_job_id: z.uuid(),
+	digest_prefix: z.string(),
+	expires_at: z.string(),
+	decided_at: z.string().nullable(),
+	consumed_job_id: z.string().nullable(),
+});
+/**
+ * POST /api/cli/projects/:id/release result. `released`: Alethia no longer manages the environment
+ * (a person's own CLI login, or a credential whose approved request this call consumed).
+ * `approval_required`: an agent's or a service token's release waits for a person; the approval is
+ * decided at `approve_path` in the console, and the same call made again releases once it is approved.
+ */
+export const cliReleaseResponse = z.discriminatedUnion("status", [
+	z.object({
+		status: z.literal("released"),
+		resources: z.number().int().nonnegative(),
+		bundle_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+		approval_id: z.uuid().nullable(),
+	}),
+	z.object({
+		status: z.literal("approval_required"),
+		bundle_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+		approval: releaseApprovalWire,
+		approve_path: z.string(),
+	}),
+]);
 /** POST /api/cli/projects/:id/environments result. */
 export const cliEnvironmentResponse = z.object({ environment: environmentWire });
 /** GET /api/cli/projects/:id/components result. */
@@ -1510,6 +1548,7 @@ export const cliContract = {
 	EnvironmentsResponse: cliEnvironmentsResponse,
 	EnvironmentResponse: cliEnvironmentResponse,
 	DestroyTreeResponse: cliDestroyTreeResponse,
+	ReleaseResponse: cliReleaseResponse,
 	ComponentsResponse: cliComponentsResponse,
 	ComponentResponse: cliComponentResponse,
 	ComponentConflictResponse: cliComponentConflictResponse,

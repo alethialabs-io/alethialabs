@@ -200,6 +200,47 @@ const approvalRequestOutput = z.object({
 	),
 });
 
+/**
+ * What `request_release` takes (#6927): the environment, the typed `project/environment` and why. The
+ * handover bundle is the one the environment's state makes now; the server binds its digest to the
+ * approval, and the person approving downloads it from the console.
+ */
+const releaseRequestInput = z.object({
+	project_id: z.string().min(1),
+	environment_id: z.string().min(1).describe("The environment to release."),
+	confirm: z
+		.string()
+		.min(1)
+		.describe("The environment's reference, typed out: project/environment, as the console names them."),
+	reason: z
+		.string()
+		.min(1)
+		.max(500)
+		.describe("Why it is released. Recorded in the Activity log and shown to the approver as untrusted text."),
+});
+
+/**
+ * What `request_release` returns. It releases only when the caller's own approval of exactly this
+ * state and bundle was approved by a person; it then comes back `consumed` with `released` true.
+ */
+const releaseRequestOutput = z.object({
+	approval_id: nullableString,
+	status: approvalStatus,
+	approve_url: nullableString.describe("Give this link to the user. Only a person can approve."),
+	digest_prefix: z
+		.string()
+		.length(8)
+		.describe("First 8 characters of the handover bundle's sha256. The approval page shows the same value."),
+	expires_at: nullableString.describe("ISO 8601. An expired request counts as rejected."),
+	released: z.boolean().describe("True once Alethia no longer manages the environment. It cannot be undone."),
+	resources: z
+		.number()
+		.int()
+		.nonnegative()
+		.nullable()
+		.describe("The managed resources handed over, left running in the cloud. Null until released."),
+});
+
 // ── list_resources: one item shape per kind ───────────────────────────────────────────────────────
 
 /** The kinds `list_resources` lists. */
@@ -420,12 +461,12 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 23 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 24 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 23 core tools, thirteen survive `?readonly` (the twelve reads and `send_feedback`); ten are
+ * Of the 24 core tools, thirteen survive `?readonly` (the twelve reads and `send_feedback`); eleven are
  * writes. The `access` group follows them, declared by its feature modules.
  */
 export const EXTERNAL_TOOLS = {
@@ -822,6 +863,19 @@ export const EXTERNAL_TOOLS = {
 		annotations: CONSEQUENTIAL,
 		inputSchema: destroyRequestInput,
 		outputSchema: approvalRequestOutput,
+		replaces: [],
+	},
+
+	request_release: {
+		title: "Request approval to release",
+		description:
+			"Release an environment: Alethia stops managing it and DESTROYS NOTHING, so its resources keep running, and billing, in the user's cloud. It cannot be undone. Use it only when the user asked for it, for example to unblock deleting a project while keeping what runs. It needs a person's approval. The first call releases nothing: it returns status pending, a link the user must open (they download the handover bundle there) and an 8-character digest of that bundle to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_release again with the same environment: that call releases it and returns status consumed with released true. No tool approves.",
+		kind: "write",
+		scope: "destroy",
+		group: "operations",
+		annotations: CONSEQUENTIAL,
+		inputSchema: releaseRequestInput,
+		outputSchema: releaseRequestOutput,
 		replaces: [],
 	},
 

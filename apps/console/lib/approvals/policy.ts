@@ -14,6 +14,9 @@
 // | service_token             | none                | approval, or automatic when  | approval, never automatic | approval, never         |
 // |                           |                     | the token lists the env (D2) |                           | automatic               |
 //
+// A RELEASE (#6927) has a row of its own, where a person's CLI login needs no approval: see
+// `releaseRequirement` below.
+//
 // The org's kill switch (`agent_access_enabled` off) refuses the two agent kinds every cell here, the
 // PLAN column included, whatever approval they hold ("off means off", maintainer decision 2026-11-24,
 // #7477). It refuses them more than this table: `agentAccessRefusal` below is also what the in-product
@@ -111,6 +114,7 @@ export function applyRequirement(input: RequirementInput): Requirement {
 	}
 	if (operation === "plan") return { kind: "none" };
 	const production = stage === "production";
+	if (operation === "release") return releaseRequirement(input, production);
 	switch (credential) {
 		case "session":
 			return { kind: "none" };
@@ -130,6 +134,44 @@ export function applyRequirement(input: RequirementInput): Requirement {
 		default: {
 			// A credential kind this table does not name needs an approval: unknown fails closed.
 			const unnamed: never = credential;
+			void unnamed;
+			return { kind: "approval" };
+		}
+	}
+}
+
+/**
+ * The release row (#6927; founder ruling 2026-12-04), which differs from the apply rows in one cell: a
+ * PERSON's own CLI login releases directly, under the same gates as the console (`project:release`,
+ * the typed `project/environment`, the reason, the downloaded bundle's digest). Only work done for an
+ * agent — an agent credential, or a CLI request marked as made on behalf of one — and a service token
+ * waits for a person's approval. Nothing is automatic: a service token never releases on its own.
+ *
+ * | Credential                     | RELEASE                                                  |
+ * |--------------------------------|----------------------------------------------------------|
+ * | session, cli_session           | none (the person's own command is the decision)          |
+ * | either, marked onBehalfOfAgent | approval                                                 |
+ * | agent_oauth, agent_in_app      | approval; refused on production when agents are kept off |
+ * | service_token                  | approval, never automatic                                |
+ *
+ * The kill switch and the agent mark's production refusal were answered before this is reached.
+ */
+function releaseRequirement(input: RequirementInput, production: boolean): Requirement {
+	switch (input.credential) {
+		case "session":
+		case "cli_session":
+			return input.onBehalfOfAgent ? { kind: "approval" } : { kind: "none" };
+		case "agent_oauth":
+		case "agent_in_app":
+			if (production && input.policy.agentsMayNotApplyToProduction) {
+				return { kind: "refused", reason: "agents_not_on_production" };
+			}
+			return { kind: "approval" };
+		case "service_token":
+			return { kind: "approval" };
+		default: {
+			// A credential kind this row does not name waits for a person: unknown fails closed.
+			const unnamed: never = input.credential;
 			void unnamed;
 			return { kind: "approval" };
 		}

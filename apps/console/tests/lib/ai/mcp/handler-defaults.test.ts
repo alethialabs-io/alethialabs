@@ -19,6 +19,7 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	destroyPlanFor: vi.fn(),
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
+vi.mock("@/lib/deletion/release-request", () => ({ requestRelease: vi.fn() }));
 
 import { cancelJob } from "@/app/server/actions/jobs";
 import { destroyProject, planProject, provisionProject } from "@/app/server/actions/projects";
@@ -26,8 +27,18 @@ import { scanRepo } from "@/app/server/actions/scanner";
 import { sendAgentFeedback } from "@/lib/ai/mcp/feedback";
 import { defaultHandlerDeps } from "@/lib/ai/mcp/handlers";
 import { approvePathForOrg } from "@/lib/approvals/http";
+import type { Actor } from "@/lib/authz/types";
+import { requestRelease } from "@/lib/deletion/release-request";
 
 describe("defaultHandlerDeps", () => {
+	it("releases through the one release path every caller outside the console shares (#6927)", async () => {
+		const actor: Actor = { userId: "u1", orgId: "o1", credential: "agent_oauth" };
+		const call = { projectId: "p1", environmentId: "e1", confirmRef: "shop/prod", reason: "why", bundleSha256: null };
+		vi.mocked(requestRelease).mockResolvedValue({ status: "released", resources: 1, bundleSha256: "a".repeat(64), approvalId: "apr-1" });
+		await defaultHandlerDeps.requestRelease(actor, call);
+		expect(requestRelease).toHaveBeenCalledWith(actor, call);
+	});
+
 	it("queues a plan through planProject with the MCP idempotency key", async () => {
 		vi.mocked(planProject).mockResolvedValue({ jobId: "job-plan" });
 		await defaultHandlerDeps.queuePlan({ projectId: "p1", environmentId: "e1", key: "mcp:k", destroy: false });

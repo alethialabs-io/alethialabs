@@ -690,12 +690,20 @@ alethia project env add staging --project shop --stage staging \
 
 # One that provisions its OWN cluster
 alethia project env add prod --project shop --stage production --placement-mode dedicated
+
+# Stop managing one: write its handover bundle, then confirm and release. Nothing is destroyed
+alethia project env release prod --project shop
+
+# The same in a script, or only the bundle
+alethia project env release prod --project shop --reason moved-to-our-own-pipeline --yes
+alethia project env release prod --project shop --download-only --out prod-handover.tar.gz
 ```
 
 | Command | Flags | Description |
 |------|----------|-------------|
 | `env list` | `--project` | List the project's environments (default first) |
 | `env add [name]` | `--project` `--stage` `--region` `--placement-mode` `--fabric` `--namespace` `--lifecycle` | Add an environment (name is slugified; region inherits the project's when omitted) |
+| `env release [name]` | `--project` `--reason` `--out` `--download-only` `--yes` `--no-wait` `--timeout` | Release an environment: Alethia stops managing it and destroys nothing |
 
 | Flag | Required | Description |
 |------|----------|-------------|
@@ -720,6 +728,44 @@ The success line names the placement you got, so a `dedicated` you did not inten
 immediately rather than on the next deploy. With `--output json` the result's `object` is the
 environment. Adding an environment creates its record only. Deploy it with
 `alethia project deploy --env`.
+
+### Releasing an environment
+
+`env release` ends Alethia's management of an environment and **destroys nothing**: its resources
+keep running, and billing, in your cloud, and you manage them yourself from then on. Use it to
+delete a project or disconnect a cloud account while keeping what runs there. A release cannot be
+undone. The environment then reads `RELEASED`, and its state is kept read-only.
+
+The command first downloads the **handover bundle** and writes it to `--out` (default: the file
+name the control plane suggests, in the current directory). The bundle holds the environment's
+OpenTofu state, the module source, the lock file and a README that explains how to move the state
+to a backend you own. The state can hold secrets, so the file is written readable only by you,
+and never over an existing file. The release is bound to that bundle's sha256: if the state
+changes before the release, the release is refused and you download again.
+
+It then asks for a reason, recorded in the Activity log, and for `project/environment` typed out.
+`--reason` and `--yes` answer both in a script.
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--project` | Yes* | Project name or id. *Asked for on a terminal when omitted, as is the environment. |
+| `--reason` | Yes* | Why it is released. *Asked for on a terminal when omitted. |
+| `--out` | No | Where to write the handover bundle. |
+| `--download-only` | No | Write the bundle and release nothing. A released environment's bundle stays downloadable. |
+| `--yes` / `-y` | No | Skip typing `project/environment`. Required with `--no-input`. |
+| `--no-wait` | No | When a person's approval is needed, print where to give it and exit 9. |
+| `--timeout` | No | How long to wait for that approval. |
+
+Releasing needs the Release environments permission (`project:release`) on the project. Owners
+hold it, and a custom role can grant it. An environment a job is running on, a destroyed one, and
+one that shares its cluster with other environments cannot be released; release the environment
+that owns the cluster instead.
+
+**Who waits for a person.** Your own login releases at once. A service token, or an agent working
+through `alethia mcp`, needs a person's approval: the command prints the console page where a
+person approves it, with the first 8 characters of the bundle's digest that page shows, and waits
+for the decision, then releases. With `--no-wait`, or in agent mode, it exits 9 instead; run the
+same command again once it is approved. A rejected approval exits 5, an expired or superseded one 7.
 
 ## `alethia project component`
 

@@ -120,6 +120,15 @@ var metaProject = []cmdmeta.Meta{
 			{Cmd: "alethia project env add staging --project boutique --stage staging --placement-mode dedicated --region eu-central-1", Note: "A staging environment with a cluster of its own"},
 		},
 	},
+	// Irreversible, and refused once done (the environment is RELEASED). --download-only changes nothing.
+	{
+		Path: "alethia project env release", Mutates: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia project env release prod --project boutique", Note: "Download the handover bundle, then confirm and release"},
+			{Cmd: "alethia project env release prod --project boutique --reason moved-to-our-own-pipeline --yes", Note: "The same, in a script"},
+			{Cmd: "alethia project env release prod --project boutique --download-only --out prod-handover.tar.gz", Note: "Only write the handover bundle"},
+		},
+	},
 	{
 		Path: "alethia project component kinds", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
