@@ -12,7 +12,7 @@
 
 import { sql } from "drizzle-orm";
 import type { CoreContext, OwnerNotice } from "@/lib/enterprise";
-import { bool, date, type ScimQueryRunner, str } from "./rows";
+import { bool, date, type ScimQueryRunner, str, strOrNull } from "./rows";
 
 /** How many days before expiry the owners are told, largest first. */
 export const EXPIRY_NOTICE_DAYS = [30, 7] as const;
@@ -31,6 +31,21 @@ export interface ExpiringCredential {
 	credentialId: string;
 	organizationId: string;
 	expiresAt: Date;
+	/** What the admin called its connection (`scim_connection_profile`); null for one never named. */
+	connectionName: string | null;
+	/** The organization's slug, for the link to its SSO settings; null if the org row is gone. */
+	organizationSlug: string | null;
+}
+
+/** A date as the console writes it: `26 Dec 2026`, in UTC. */
+const NOTICE_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The console path of an organization's SCIM settings (Settings › Single sign-on, its SCIM section).
+ * Relative: the email resolves it against the console's own origin (lib/enterprise.ts emailOrgOwners).
+ */
+export function scimSettingsPath(organizationSlug: string): string {
+	return `/${organizationSlug}/~/settings/sso#scim`;
 }
 
 /** The threshold a credential has crossed at `now` (30 or 7), or null when it has crossed none. */
@@ -47,15 +62,22 @@ export function noticeIdentifier(credentialId: string, days: number): string {
 	return `scim-credential-expiry:${credentialId}:${days}`;
 }
 
-/** The notice the owners receive for one credential. */
+/**
+ * The notice the owners receive for one credential (#8652 Q12): the connection by its name, the date
+ * as the console writes it, and a link to the page where the new credential is issued.
+ */
 export function expiryNotice(credential: ExpiringCredential, now: Date): OwnerNotice {
 	const daysLeft = Math.max(1, Math.ceil((credential.expiresAt.getTime() - now.getTime()) / DAY_MS));
+	const days = `${daysLeft} day${daysLeft === 1 ? "" : "s"}`;
+	const named = credential.connectionName?.trim() || null;
+	const provider = named ?? "your identity provider";
 	return {
-		title: `A SCIM credential expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
+		title: named ? `${named}'s SCIM credential expires in ${days}` : `A SCIM credential expires in ${days}`,
 		summary:
-			`The SCIM credential ${credential.credentialId} expires on ${credential.expiresAt.toISOString().slice(0, 10)}. ` +
-			"When it expires, your identity provider can no longer provision or deprovision members. " +
-			"Create a new credential, give it to your identity provider, then revoke the old one.",
+			`${named ? `${named}'s` : "A"} SCIM credential expires on ${NOTICE_DATE.format(credential.expiresAt)}. ` +
+			`When it expires, ${provider} can no longer add or remove members. ` +
+			`In Settings › Single sign-on, issue a new credential, give it to ${provider}, then revoke the old one.`,
+		...(credential.organizationSlug ? { link: scimSettingsPath(credential.organizationSlug) } : {}),
 	};
 }
 
@@ -63,9 +85,12 @@ export function expiryNotice(credential: ExpiringCredential, now: Date): OwnerNo
 async function expiringCredentials(db: ScimQueryRunner, now: Date): Promise<ExpiringCredential[]> {
 	const horizon = new Date(now.getTime() + EXPIRY_NOTICE_DAYS[0] * DAY_MS);
 	const rows = await db.execute(sql`
-		select c.credential_id, mc.provisioning_domain_id, c.expires_at
+		select c.credential_id, mc.provisioning_domain_id, c.expires_at, p.name as connection_name, o.slug as org_slug
 		  from scim_managed_credential c
 		  join scim_managed_connection mc on mc.id = c.connection_record_id
+		  left join scim_connection_profile p
+		         on p.connection_id = mc.connection_id and p.org_id::text = mc.provisioning_domain_id
+		  left join organization o on o.id::text = mc.provisioning_domain_id
 		 where c.status = 'active' and mc.status = 'active'
 		   and c.expires_at > ${now.toISOString()}::timestamptz
 		   and c.expires_at <= ${horizon.toISOString()}::timestamptz
@@ -74,6 +99,8 @@ async function expiringCredentials(db: ScimQueryRunner, now: Date): Promise<Expi
 		credentialId: str(row, "credential_id", "expiring credential"),
 		organizationId: str(row, "provisioning_domain_id", "expiring credential"),
 		expiresAt: date(row, "expires_at", "expiring credential"),
+		connectionName: strOrNull(row, "connection_name", "expiring credential"),
+		organizationSlug: strOrNull(row, "org_slug", "expiring credential"),
 	}));
 }
 

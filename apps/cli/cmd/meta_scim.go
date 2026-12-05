@@ -46,9 +46,10 @@ var metaScim = []cmdmeta.Meta{
 	{
 		Path: "alethia scim connect", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputSecret,
 		Examples: []cmdmeta.Example{
-			{Cmd: "alethia scim connect", Note: "Connect an identity provider; the token is shown once"},
-			{Cmd: "alethia scim connect --expires-in-days 90 --scope scim.users.read --scope scim.users.write", Note: "A credential that lives 90 days and manages users only"},
-			{Cmd: "alethia scim connect --dry-run", Note: "Check the input and send nothing"},
+			{Cmd: "alethia scim connect --name Okta", Note: "Connect Okta with a bearer token; the token is shown once"},
+			{Cmd: "alethia scim connect --name \"Entra ID\" --mode oauth", Note: "Connect the Entra ID gallery app with OAuth client credentials"},
+			{Cmd: "alethia scim connect --name Okta --expires-in-days 90 --scope scim.users.read --scope scim.users.write", Note: "A credential that lives 90 days and manages users only"},
+			{Cmd: "alethia scim connect --name Okta --dry-run", Note: "Check the input and send nothing"},
 		},
 	},
 	{

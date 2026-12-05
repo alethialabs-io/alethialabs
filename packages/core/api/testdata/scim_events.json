@@ -4,6 +4,7 @@
 			"sequence": 0,
 			"type": "string",
 			"actor_id": "string",
+			"actor_name": "string",
 			"credential_id": "string",
 			"created_at": "string"
 		}

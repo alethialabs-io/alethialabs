@@ -453,11 +453,28 @@ describe("credential expiry notices (Q15)", () => {
 		expect(crossedThreshold(inDays(-1), now)).toBeNull();
 	});
 
-	it("names the credential, its expiry and what to do", () => {
-		const notice = expiryNotice({ credentialId: CREDENTIAL, organizationId: ORG, expiresAt: inDays(7) }, now);
-		expect(notice.title).toBe("A SCIM credential expires in 7 days");
-		expect(notice.summary).toContain("2027-01-08");
+	it("names the connection, its expiry as the console writes it, and where to rotate (#8652 Q12)", () => {
+		const notice = expiryNotice(
+			{ credentialId: CREDENTIAL, organizationId: ORG, expiresAt: inDays(7), connectionName: "Okta", organizationSlug: "acme" },
+			now,
+		);
+		expect(notice.title).toBe("Okta's SCIM credential expires in 7 days");
+		expect(notice.summary).toContain("expires on 8 Jan 2027");
+		expect(notice.summary).toContain("issue a new credential, give it to Okta, then revoke the old one");
+		// The credential's id is not a thing an owner can act on; the page is.
+		expect(notice.summary).not.toContain(CREDENTIAL);
+		expect(notice.link).toBe("/acme/~/settings/sso#scim");
 		expect(noticeIdentifier(CREDENTIAL, 7)).toBe(`scim-credential-expiry:${CREDENTIAL}:7`);
+	});
+
+	it("says your identity provider for a connection that was never named, and links nowhere without a slug", () => {
+		const notice = expiryNotice(
+			{ credentialId: CREDENTIAL, organizationId: ORG, expiresAt: inDays(1), connectionName: null, organizationSlug: null },
+			now,
+		);
+		expect(notice.title).toBe("A SCIM credential expires in 1 day");
+		expect(notice.summary).toContain("your identity provider can no longer add or remove members");
+		expect(notice.link).toBeUndefined();
 	});
 });
 

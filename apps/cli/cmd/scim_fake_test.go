@@ -14,7 +14,7 @@ type fakeScim struct {
 	scimEvents []api.ScimConnectionEvent
 
 	// recorded calls
-	scimCreated      *api.ScimCredentialRequest
+	scimCreated      *api.ScimConnectRequest
 	scimIssuedFor    string
 	scimIssuedReq    *api.ScimCredentialRequest
 	scimRevoked      [2]string
@@ -34,12 +34,15 @@ func (f *fakeClient) ListScimConnectionEvents(connectionID string) ([]api.ScimCo
 	return f.scimEvents, f.err
 }
 
-func (f *fakeClient) CreateScimConnection(req api.ScimCredentialRequest) (*api.ScimIssuedCredential, error) {
+func (f *fakeClient) CreateScimConnection(req api.ScimConnectRequest) (*api.ScimIssuedCredential, error) {
 	f.scimCreated = &req
 	if f.err != nil {
 		return nil, f.err
 	}
-	return scimFakeIssued("ba_scim_connection_new", req), nil
+	issued := scimFakeIssued("ba_scim_connection_new", req.ScimCredentialRequest)
+	name, mode := req.Name, req.AuthMode
+	issued.Name, issued.AuthMode = &name, &mode
+	return issued, nil
 }
 
 func (f *fakeClient) IssueScimCredential(connectionID string, req api.ScimCredentialRequest) (*api.ScimIssuedCredential, error) {

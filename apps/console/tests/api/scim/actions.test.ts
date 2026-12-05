@@ -16,6 +16,10 @@ const h = vi.hoisted(() => ({
 	api: {} as Record<string, unknown>,
 	entitled: true,
 	activity: [] as unknown[][],
+	/** The rows the action inserted (the connection's profile, #8652 Q1). */
+	inserted: [] as unknown[],
+	/** What the profile read answers for an existing connection. */
+	profile: [] as unknown[],
 }));
 
 vi.mock("@/lib/authz/guard", () => ({
@@ -37,11 +41,21 @@ vi.mock("@/lib/authz/activity", () => ({
 }));
 vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.example.test/" }) }));
 vi.mock("@/lib/db", () => {
+	// A select names its columns; the profile read selects `name`, the activity row read `id`.
+	let columns: Record<string, unknown> = {};
 	const chain = {
-		select: () => chain,
+		select: (picked: Record<string, unknown>) => {
+			columns = picked;
+			return chain;
+		},
 		from: () => chain,
 		where: () => chain,
-		limit: async () => [{ id: "00000000-0000-4000-8000-000000000001" }],
+		limit: async () => ("name" in columns ? h.profile : [{ id: "00000000-0000-4000-8000-000000000001" }]),
+		insert: () => ({
+			values: async (row: unknown) => {
+				h.inserted.push(row);
+			},
+		}),
 	};
 	return { getServiceDb: () => chain };
 });
@@ -71,6 +85,8 @@ function issuedAnswer(expiresAt: Date) {
 beforeEach(() => {
 	h.entitled = true;
 	h.activity = [];
+	h.inserted = [];
+	h.profile = [];
 	h.api = {
 		createSCIMManagedConnection: vi.fn(async ({ body }: { body: { expiresAt: Date } }) => issuedAnswer(body.expiresAt)),
 		rotateSCIMManagedCredential: vi.fn(async ({ body }: { body: { expiresAt: Date } }) => issuedAnswer(body.expiresAt)),
@@ -93,7 +109,7 @@ function lastBody(name: string): Record<string, unknown> {
 describe("creating a connection", () => {
 	it("binds it to the addressed org, expires it in a year by default, and shows the token once", async () => {
 		const before = Date.now();
-		const result = await createScimConnection({});
+		const result = await createScimConnection({ name: "Okta" });
 		expect(result.ok).toBe(true);
 		if (!result.ok) return;
 		const body = lastBody("createSCIMManagedConnection");
@@ -118,19 +134,41 @@ describe("creating a connection", () => {
 		expect(h.activity).toHaveLength(1);
 	});
 
+	it("stores the connection's name and mode beside it, and answers them with the secret (#8652 Q1)", async () => {
+		const result = await createScimConnection({ name: "  Entra ID ", authMode: "oauth" });
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(h.inserted).toEqual([{ connection_id: CONNECTION, org_id: "org-1", name: "Entra ID", auth_mode: "oauth" }]);
+		expect(result.data).toMatchObject({ name: "Entra ID", authMode: "oauth" });
+		// Activity names the connection as the admin does.
+		expect(h.activity[0]?.[3]).toEqual({ resourceName: "Entra ID" });
+	});
+
+	it("defaults the mode to a bearer token, and refuses a connection with no name or an unknown mode", async () => {
+		const bearer = await createScimConnection({ name: "Okta" });
+		expect(bearer).toMatchObject({ ok: true, data: { authMode: "bearer" } });
+		expect(await createScimConnection({ name: "   " })).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(await createScimConnection({ name: "x".repeat(81) })).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(await createScimConnection({ name: "Okta", authMode: "saml" as "bearer" })).toMatchObject({
+			ok: false,
+			error: { kind: "validation" },
+		});
+		expect(h.inserted).toHaveLength(1);
+	});
+
 	it("refuses an expiry beyond a year and an empty scope list", async () => {
-		const long = await createScimConnection({ expiresInDays: 400 });
+		const long = await createScimConnection({ name: "Okta", expiresInDays: 400 });
 		expect(long).toMatchObject({ ok: false, error: { kind: "validation" } });
-		const none = await createScimConnection({ scopes: [] });
+		const none = await createScimConnection({ name: "Okta", scopes: [] });
 		expect(none).toMatchObject({ ok: false, error: { kind: "validation" } });
 	});
 
 	it("refuses an org without the entitlement, and an instance without the plugin", async () => {
 		h.entitled = false;
-		expect(await createScimConnection({})).toMatchObject({ ok: false, error: { kind: "entitlement", feature: "scim" } });
+		expect(await createScimConnection({ name: "Okta" })).toMatchObject({ ok: false, error: { kind: "entitlement", feature: "scim" } });
 		h.entitled = true;
 		h.api = {};
-		expect(await createScimConnection({})).toMatchObject({
+		expect(await createScimConnection({ name: "Okta" })).toMatchObject({
 			ok: false,
 			error: { kind: "entitlement", message: "SCIM provisioning is not set up on this Alethia instance." },
 		});
@@ -138,25 +176,36 @@ describe("creating a connection", () => {
 
 	it("refuses someone who may not manage members", async () => {
 		vi.mocked(authorizeQuiet).mockRejectedValueOnce(new ForbiddenError("manage_members", { type: "member" }));
-		expect(await createScimConnection({})).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+		expect(await createScimConnection({ name: "Okta" })).toMatchObject({ ok: false, error: { kind: "forbidden" } });
 		expect(h.api.createSCIMManagedConnection).not.toHaveBeenCalled();
 	});
 });
 
 describe("rotating, revoking and disconnecting", () => {
-	it("issues a second credential for the addressed org's connection", async () => {
+	it("issues a second credential for the addressed org's connection, named as it was set up", async () => {
+		h.profile = [{ name: "Okta", authMode: "bearer" }];
 		const result = await issueScimCredential({ connectionId: CONNECTION, expiresInDays: 30 });
-		expect(result.ok).toBe(true);
+		expect(result).toMatchObject({ ok: true, data: { name: "Okta", authMode: "bearer" } });
 		expect(lastBody("rotateSCIMManagedCredential")).toMatchObject({ connectionId: CONNECTION, provisioningDomainId: "org-1" });
 	});
 
-	it("passes the plugin's refusal of a third live credential to the admin verbatim", async () => {
+	it("says the plugin's refusal of a third live credential in the console's words, naming the connection", async () => {
+		h.profile = [{ name: "Okta", authMode: "bearer" }];
 		h.api.rotateSCIMManagedCredential = vi.fn(async () => {
 			throw new APIError("CONFLICT", { message: "Managed SCIM connection has reached its active credential limit" });
 		});
 		expect(await issueScimCredential({ connectionId: CONNECTION })).toMatchObject({
 			ok: false,
-			error: { kind: "conflict", message: "Managed SCIM connection has reached its active credential limit" },
+			error: {
+				kind: "conflict",
+				message: "Okta already has two live credentials. Revoke one, then issue the new one. Nothing was issued.",
+			},
+		});
+		// A connection made before names were stored is "This connection".
+		h.profile = [];
+		expect(await issueScimCredential({ connectionId: CONNECTION })).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: expect.stringMatching(/^This connection already has two live credentials/) },
 		});
 	});
 
