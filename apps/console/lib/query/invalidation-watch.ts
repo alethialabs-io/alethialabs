@@ -65,7 +65,10 @@ export function watchInvalidation(queryClient: QueryClient, key: QueryKey, onInv
  * module constant (a new array each render would re-subscribe every render).
  */
 export function useInvalidationWatch(key: QueryKey, onInvalidate: () => void, enabled: boolean): void {
-	const tenant = tenantSegment(usePathname());
+	// Null outside the App Router (a component rendered on its own, as in a unit test); read as the
+	// root path, so the watch takes the client `tenantSegment` names for a path with no segment
+	// rather than throwing during render.
+	const tenant = tenantSegment(usePathname() ?? "");
 	const wake = useEffectEvent(onInvalidate);
 	useEffect(() => {
 		if (!enabled) return;

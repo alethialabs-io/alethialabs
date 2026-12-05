@@ -48,6 +48,8 @@ import {
 } from "@/components/connectors/github-app-notice";
 import { getLinkedProviders } from "@/app/server/actions/identities";
 import { useRepositoryContext } from "@/components/design-project/repository-context";
+import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
 import { resolveGitProvider } from "@/lib/git/provider-host";
 import { AlertCircle, ExternalLink, PencilLine, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -433,6 +435,41 @@ export function RepositorySelector({
   useEffect(() => {
     if (!sharedCtx) void loadInitialData();
   }, [sharedCtx]);
+
+  /**
+   * The org's GitHub App installation changed — installed, suspended, unsuspended, removed, or its
+   * repository selection moved (a `connectors` hint, #8688). GitHub is offered while the org has a
+   * live installation, so the provider list is re-read; GitHub's repositories and the App's state
+   * are re-read when GitHub is (or becomes) the provider shown. Another provider's list does not move
+   * with the App, so it is left as it is. The row is not put back into "Fetching repositories..." —
+   * the list on screen stays until the new one replaces it.
+   */
+  const onInstallationChange = (): void => {
+    getLinkedProviders()
+      .then((providers) => {
+        setLinkedProviders(providers);
+        const current = selectedProvider && providers.includes(selectedProvider) ? selectedProvider : null;
+        const next = current ?? initialProviderFor(providers, initialValue, gitlabBaseUrl);
+        if (next !== selectedProvider) {
+          // The provider the picked repository came from is no longer offered.
+          if (selectedProvider) onChange("");
+          setSelectedProvider(next);
+          setRepositories([]);
+          setGitHubApp(null);
+          if (next) return fetchRepositories(next);
+          return;
+        }
+        if (next === "github") {
+          setError(null);
+          return loadRepositories("github");
+        }
+      })
+      .catch((err: unknown) => {
+        console.error("Error re-reading linked providers:", err);
+      });
+  };
+  // A shared context watches for itself (repository-context.tsx), and this instance then reads it.
+  useInvalidationWatch(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !sharedCtx && !loading);
 
   // The GitHub App install's return, when it started from this selector on the create flow.
   useEffect(() => {

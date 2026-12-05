@@ -7,6 +7,8 @@ import { getLinkedProviders } from "@/app/server/actions/identities";
 import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
 import type { Repository } from "@/app/server/actions/git/types";
 import type { GitProvider as PublicGitProvider } from "@/lib/db/schema";
+import { useInvalidationWatch } from "@/lib/query/invalidation-watch";
+import { GIT_REPOSITORIES_WAKE_KEY } from "@/lib/query/topics";
 import {
 	createContext,
 	useCallback,
@@ -78,6 +80,29 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
 			}
 		});
 	}, [fetchReposInternal]);
+
+	/**
+	 * The org's GitHub App installation changed (a `connectors` hint, #8688): re-reads the providers —
+	 * GitHub is offered while the org has a live installation — and GitHub's repositories when they
+	 * were read or GitHub is now the first provider. Every other provider's cached list stays.
+	 */
+	const onInstallationChange = (): void => {
+		getLinkedProviders()
+			.then((providers) => {
+				setLinkedProviders(providers);
+				const hadGitHub = fetchedRef.current.has("github");
+				fetchedRef.current.delete("github");
+				if (!providers.includes("github")) {
+					setReposByProvider((prev) => Object.fromEntries(Object.entries(prev).filter(([p]) => p !== "github")));
+					return;
+				}
+				if (hadGitHub || providers[0] === "github") return fetchReposInternal("github");
+			})
+			.catch(() => {
+				// Silent — the lists on screen stay, as on a failed first read.
+			});
+	};
+	useInvalidationWatch(GIT_REPOSITORIES_WAKE_KEY, onInstallationChange, !loadingProviders);
 
 	const fetchRepos = useCallback(
 		async (provider: PublicGitProvider) => {
