@@ -483,7 +483,7 @@ export function compare({ hclAll, devExcluded, wiring, mergifyBlocks, divergence
  * The live rulesets, read from GitHub. Returns `null` with a reason when it cannot read them —
  * "could not look" and "looked and found nothing" must never render the same.
  */
-export function readLiveRulesets(repo, run = (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER })) {
+export function readLiveRulesets(repo, run = (args) => ghRead(args)) {
 	try {
 		const rulesets = [];
 		for (const [branch, name] of RULESET_BRANCHES) {
@@ -921,6 +921,69 @@ const DEEPEN_MAX_PAGES = 5;
  */
 const GH_MAX_BUFFER = 64 * 1024 * 1024;
 
+// ── READING THE API: retry what is transient, refuse what is not (#8751) ──────────────────────────
+// The 2026-12-03 run of workflow-health.yml (47061485079) went red on ONE `gh: Server Error (HTTP
+// 502)` while reading the live rulesets, and the same shape cost merge-signal-health two weekly
+// verdicts until #8545 gave its shell reader retries. This file makes hundreds of reads per `--live`
+// run (a jobs page per sampled run of every workflow), so one transient anywhere was a red job.
+//
+// The same classification as scripts/merge-signal-health.sh's `gh_read`: a 5xx, a 429, a 403 that
+// names the secondary rate limit, and a network failure with no HTTP status are retried; everything
+// else (404, 401, a plain 403) is TERMINAL on the first answer, because it will say the same thing
+// three times. After the last attempt the error is rethrown unchanged, so every caller's existing
+// "could not look ⇒ fail closed" path still sees it. The status is read from gh's stderr rendering
+// (`HTTP 502`) — execFileSync gives no other handle on it.
+
+/** Seconds slept before attempt 2 and attempt 3; attempts = 1 + this length. */
+const GH_READ_BACKOFF = [2, 5];
+
+/**
+ * Why a failed `gh` call is worth retrying, or null when it is terminal.
+ *
+ * @param {unknown} e the error execFileSync threw
+ * @returns {string | null}
+ */
+export function transientGhReason(e) {
+	const text = `${e?.stderr ?? ""}\n${e?.message ?? e ?? ""}`;
+	const status = /HTTP (\d{3})\b/.exec(text)?.[1];
+	if (status) {
+		if (status.startsWith("5")) return `HTTP ${status}`;
+		if (status === "429") return "HTTP 429 rate limit";
+		if (status === "403" && /secondary rate limit/i.test(text)) return "HTTP 403 secondary rate limit";
+		return null;
+	}
+	if (/ECONNRESET|ETIMEDOUT|connection reset|timed out|timeout|unexpected EOF|TLS handshake/i.test(text)) return "network error";
+	return null;
+}
+
+/** Blocks the (synchronous) caller for `seconds`. */
+function sleepSync(seconds) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+}
+
+/**
+ * Runs `gh <args>` and returns its stdout, retrying transient failures per GH_READ_BACKOFF and
+ * rethrowing the last error otherwise. `exec` and `sleep` are injectable for the self-test.
+ *
+ * @param {string[]} args
+ * @param {{ exec?: (args: string[]) => string, sleep?: (seconds: number) => void, backoff?: number[], log?: (line: string) => void }} [opts]
+ * @returns {string}
+ */
+export function ghRead(args, { exec = (a) => execFileSync("gh", a, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER }), sleep = sleepSync, backoff = GH_READ_BACKOFF, log = (l) => console.error(l) } = {}) {
+	const max = backoff.length + 1;
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return exec(args);
+		} catch (e) {
+			const reason = transientGhReason(e);
+			if (!reason || attempt >= max) throw e;
+			const delay = backoff[attempt - 1];
+			log(`↻ gh ${args.join(" ")} → ${reason} (attempt ${attempt}/${max}); retrying in ${delay}s`);
+			sleep(delay);
+		}
+	}
+}
+
 /**
  * The workflows that emit `context`: those where pass 1 saw a job by that exact name, plus those
  * where it saw an UNEXPANDED template name (`Leg (${{ matrix.x }})`) whose shape matches it.
@@ -980,7 +1043,7 @@ export function workflowsEmitting(context, jobs) {
  * all, returns an error rather than an empty map. "I could not look" must never render as "I looked
  * and everything is fine" — that is the green-on-blindness defect this file exists to argue against.
  */
-export function readObservedJobs(repo, { perWorkflow = 8, run = (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER }) } = {}) {
+export function readObservedJobs(repo, { perWorkflow = 8, run = (args) => ghRead(args) } = {}) {
 	try {
 		const wfs = JSON.parse(run(["api", `repos/${repo}/actions/workflows?per_page=100`]));
 		const wfIds = (wfs?.workflows ?? []).filter((w) => w.state === "active").map((w) => w.id);
@@ -2610,6 +2673,39 @@ ${extra}  }
 		}
 	}
 
+	{
+		// ghRead (#8751): a transient is retried, a terminal status is not, and the last error escapes.
+		const ghErr = (stderr) => Object.assign(new Error(`Command failed: gh api x\n${stderr}`), { stderr });
+		const script = (outcomes) => {
+			let calls = 0;
+			return {
+				exec: () => {
+					const o = outcomes[calls++];
+					if (o instanceof Error) throw o;
+					return o;
+				},
+				calls: () => calls,
+			};
+		};
+		const quiet = { sleep: () => {}, log: () => {} };
+		// A read that THROWS here is a failed assertion, not a crashed self-test.
+		const tryRead = (opts) => { try { return ghRead(["api", "x"], opts); } catch { return undefined; } };
+		const s502 = script([ghErr("gh: Server Error (HTTP 502)\n"), "[]"]);
+		P("ghRead: one HTTP 502 then a 200 returns the body (the 2026-12-03 failure)", tryRead({ ...quiet, exec: s502.exec }) === "[]" && s502.calls() === 2);
+		const s404 = script([ghErr("gh: Not Found (HTTP 404)\n"), "[]"]);
+		P("ghRead: an HTTP 404 is terminal on the first answer", (() => { try { ghRead(["api", "x"], { ...quiet, exec: s404.exec }); return false; } catch (e) { return /HTTP 404/.test(e.stderr) && s404.calls() === 1; } })());
+		const s403 = script([ghErr("gh: Resource not accessible by integration (HTTP 403)\n"), "[]"]);
+		P("ghRead: a plain HTTP 403 is terminal", (() => { try { ghRead(["api", "x"], { ...quiet, exec: s403.exec }); return false; } catch { return s403.calls() === 1; } })());
+		const sSec = script([ghErr("gh: You have exceeded a secondary rate limit. (HTTP 403)\n"), "ok"]);
+		P("ghRead: a 403 naming the secondary rate limit is retried", tryRead({ ...quiet, exec: sSec.exec }) === "ok" && sSec.calls() === 2);
+		const sNet = script([ghErr("Get \"https://api.github.com/x\": read tcp: connection reset by peer\n"), "ok"]);
+		P("ghRead: a network failure with no HTTP status is retried", tryRead({ ...quiet, exec: sNet.exec }) === "ok" && sNet.calls() === 2);
+		const sAll = script([ghErr("gh: Server Error (HTTP 502)\n"), ghErr("gh: Server Error (HTTP 503)\n"), ghErr("gh: Server Error (HTTP 504)\n"), "late"]);
+		const slept = [];
+		P("ghRead: retries are bounded (3 attempts, backoff 2s then 5s) and the LAST error escapes", (() => { try { ghRead(["api", "x"], { log: () => {}, sleep: (s) => slept.push(s), exec: sAll.exec }); return false; } catch (e) { return /HTTP 504/.test(e.stderr) && sAll.calls() === 3 && slept.join(",") === "2,5"; } })());
+		P("ghRead: readLiveRulesets still fails closed when retries are exhausted", readLiveRulesets("x/y", (args) => ghRead(args, { ...quiet, exec: () => { throw ghErr("gh: Server Error (HTTP 502)\n"); } })).rulesets === null);
+	}
+
 	P("folded prose finds a claim wrapped across `#` comment lines and reports its first line", (() => { const f = foldProse("x\n# a ruleset on\n#   `dev` here\n"); const m = /ruleset on `dev`/.exec(f.flat); return m !== null && f.lineOf(m.index) === 2; })());
 
 	console.log(pass ? "\nself-test: all passed" : "\nself-test: FAILED");
@@ -2788,7 +2884,7 @@ function main() {
 			neverGreen: [...first.neverGreen, ...first.unseen.map((c) => ({ context: c, seen: [] }))],
 			jobs,
 			depth: 30,
-			run: (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: GH_MAX_BUFFER }),
+			run: (args) => ghRead(args),
 			seenOut: deepSeen,
 		});
 		// An unseen context the deeper look FOUND, but never green, is a failing job — not a missing one.
