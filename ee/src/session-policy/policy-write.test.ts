@@ -12,6 +12,7 @@ import {
   type PolicyWriteDeps,
   type PolicyWriteResult,
   type SessionPolicyPatch,
+  sessionPolicyPort,
   writeSessionPolicy,
 } from "./policy-write";
 
@@ -190,5 +191,38 @@ describe("the owner's own factor (§3.1)", () => {
     tables.passkeys.clear();
     stored = { ...stored, requireSecondFactor: true };
     expect((await write({ requireIdpMfaClaim: true })).ok).toBe(true);
+  });
+});
+
+describe("the sign-in policy port (#8661)", () => {
+  /** The port over deps whose read sees what the store wrote. */
+  function port() {
+    return sessionPolicyPort({
+      ...deps,
+      readPolicy: async (organizationId) => ({ ...stored, ...(tables.policies.get(organizationId) ?? {}) }),
+    });
+  }
+
+  it("applies the same rules as the endpoint for a caller by any credential, and says whether it changed", async () => {
+    const first = await port().update({ organizationId: ORG, userId: OWNER, patch: { requireSecondFactor: true } });
+    expect(first).toEqual({ ok: true, value: { policy: expect.objectContaining({ requireSecondFactor: true }), changed: true } });
+    const again = await port().update({ organizationId: ORG, userId: OWNER, patch: { requireSecondFactor: true } });
+    expect(again).toEqual({ ok: true, value: { policy: expect.objectContaining({ requireSecondFactor: true }), changed: false } });
+  });
+
+  it("answers the module's refusals unchanged", async () => {
+    expect(await port().update({ organizationId: ORG, userId: ADMIN, patch: { requireSecondFactor: true } })).toMatchObject({
+      ok: false,
+      refusal: { code: "NOT_AN_OWNER" },
+    });
+    expect(await port().update({ organizationId: OWNER, userId: OWNER, patch: { requireSecondFactor: true } })).toMatchObject({
+      ok: false,
+      refusal: { code: "PERSONAL_ORGANIZATION" },
+    });
+    plan = PRO;
+    expect(await port().update({ organizationId: ORG, userId: OWNER, patch: { sessionIdleMinutes: 30 } })).toMatchObject({
+      ok: false,
+      refusal: { code: "ENTITLEMENT_REQUIRED", capability: "sessionPolicy" },
+    });
   });
 });

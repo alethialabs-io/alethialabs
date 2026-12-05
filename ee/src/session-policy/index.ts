@@ -15,6 +15,9 @@
 //   enforced SSO for every session entering a real organization and on every use of a CLI
 //   credential.
 // - `onSsoSignIn`: ./idp-mfa, recording whether the identity provider asserted MFA.
+// - `signInPolicyWrite`: ./policy-write's port, an owner's policy change for a caller core has
+//   authenticated by any credential (the console, a CLI token, the approver of an agent's request),
+//   under the same rules as the plugin's endpoint.
 //
 // Factors are TOTP, recovery codes and passkeys; no SMS and no email (Q32). Better Auth's
 // `twoFactor` plugin is not used (Q31): its hook never runs on Alethia's sign-in paths, and it seals
@@ -29,6 +32,7 @@ import { readOrgSignInPolicy } from "../sign-in-policy";
 import { sessionPolicyPart } from "./gate";
 import { idpMfaListener } from "./idp-mfa";
 import { sessionPolicyPlugin } from "./plugin";
+import { sessionPolicyPort } from "./policy-write";
 import { sqlSessionPolicyStore } from "./store";
 
 /** The relying party name a passkey prompt shows. */
@@ -72,4 +76,5 @@ export const feature: EnterpriseFeature = {
       now: () => new Date(),
     }),
   onSsoSignIn: ({ core }) => idpMfaListener(sqlSessionPolicyStore(core.db)),
+  signInPolicyWrite: (ctx) => sessionPolicyPort(pluginDeps(ctx.core, ctx).policy),
 };

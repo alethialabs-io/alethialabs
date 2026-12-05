@@ -908,6 +908,67 @@ export type SignInPolicyDecision =
 /** The `ok` decision: the session may act in the organization. */
 export const SIGN_IN_POLICY_OK: SignInPolicyDecision = { kind: "ok" };
 
+// ── The sign-in policy port ──────────────────────────────────────────────────────────────────
+
+/** An organization's second-factor and session-lifetime settings. */
+export interface SignInPolicySettings {
+  requireSecondFactor: boolean;
+  secondFactorPhishingResistantOnly: boolean;
+  requireIdpMfaClaim: boolean;
+  /** Absolute session lifetime in minutes; null is the instance default. */
+  sessionMaxAgeMinutes: number | null;
+  /** Idle timeout in minutes; null is none. */
+  sessionIdleMinutes: number | null;
+}
+
+/** Why a sign-in policy change was refused. */
+export type SignInPolicyRefusalCode =
+  | "PERSONAL_ORGANIZATION"
+  | "NOT_AN_OWNER"
+  | "OUT_OF_BOUNDS"
+  | "ENTITLEMENT_REQUIRED"
+  | "OWNER_NEEDS_SECOND_FACTOR"
+  | "OWNER_NEEDS_PASSKEY";
+
+/** A refusal: its code, a sentence safe to show, and the capability an entitlement refusal names. */
+export interface SignInPolicyRefusal {
+  code: SignInPolicyRefusalCode;
+  message: string;
+  capability?: IdentityCapability;
+}
+
+/** One owner's change to one organization's policy: only the settings named change. */
+export interface SignInPolicyUpdate {
+  organizationId: string;
+  /** The person making the change; the module checks they are an active owner. */
+  userId: string;
+  patch: Partial<SignInPolicySettings>;
+}
+
+/** A change's answer: the settings now in force and whether this call changed them, or its refusal. */
+export type SignInPolicyUpdateResult =
+  | { ok: true; value: { policy: SignInPolicySettings; changed: boolean } }
+  | { ok: false; refusal: SignInPolicyRefusal };
+
+/**
+ * Changing an organization's second-factor and session-lifetime policy, for a caller the
+ * application has already authenticated by any credential (a browser session, a CLI token, the
+ * approver of an agent's request). The module decides every rule: owners only, the bounds, the plan
+ * (the second-factor settings need `requireSecondFactor`, the lifetimes `sessionPolicy`; relaxing to
+ * the defaults never needs a plan), and an owner holding the factor they are about to require.
+ */
+export interface SignInPolicyPort {
+  update(input: SignInPolicyUpdate): Promise<SignInPolicyUpdateResult>;
+}
+
+/**
+ * The optional member a registered extension module carries to change the sign-in policy. A module
+ * without it does not provide the capability, and every change answers the plan refusal.
+ */
+export interface SignInPolicyPortProvider {
+  signInPolicy?: SignInPolicyPort;
+}
+
 // ── The identity group port ──────────────────────────────────────────────────────────────────
 
 /**

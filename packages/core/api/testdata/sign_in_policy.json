@@ -1,0 +1,12 @@
+{
+	"policy": {
+		"require_second_factor": false,
+		"second_factor_phishing_resistant_only": false,
+		"require_idp_mfa_claim": false,
+		"session_max_age_minutes": 0,
+		"session_idle_minutes": 0,
+		"second_factor_entitled": false,
+		"session_policy_entitled": false,
+		"can_edit": false
+	}
+}

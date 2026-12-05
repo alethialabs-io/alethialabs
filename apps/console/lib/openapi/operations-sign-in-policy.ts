@@ -1,14 +1,59 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { OpenApiOperation } from "@/lib/openapi/operation-kit";
+import {
+	badRequest,
+	conflict,
+	forbidden,
+	type OpenApiOperation,
+	type OperationResponse,
+	ok,
+	serverError,
+} from "@/lib/openapi/operation-kit";
+import { cliSignInPolicyResponse, cliSignInPolicyUpdatedResponse, signInPolicyBody } from "@/lib/validations/cli-contract";
+
+/** The 402 a change answers when the organization's plan or licence does not include the setting. */
+const planRequired: OperationResponse = {
+	status: 402,
+	description:
+		"The plan does not include the setting the change tightens: the second-factor settings need Pro or above, the session lifetimes need Enterprise. Relaxing a setting back to its default never needs a plan, so an organization whose plan lapsed keeps what it set and can still switch it off.",
+};
 
 /**
- * The `/api/cli/sign-in-policy` operations: the sign-in, second-factor and session policy.
- *
- * Empty on purpose (EDN-P0, #8649): `lib/openapi/operations.ts` spreads this list into
- * `OPERATIONS`, so EDN-P-sign-in-policy (#8661) adds its operations here and never edits the shared
- * table. The routes call the same server-side code as the console's `sign-in-policy` actions; there
- * is no second implementation.
+ * The `/api/cli/sign-in-policy` operations: the sign-in, second-factor and session policy (#8661).
+ * The routes call the same server-side code as the console's `sign-in-policy` settings — the read
+ * `readSignInPolicy` and the one write path `updateSignInPolicyAs`; there is no second
+ * implementation. Spread into `OPERATIONS` by lib/openapi/operations.ts.
  */
-export const SIGN_IN_POLICY_OPERATIONS: readonly OpenApiOperation[] = [];
+export const SIGN_IN_POLICY_OPERATIONS: readonly OpenApiOperation[] = [
+	{
+		method: "get",
+		path: "/api/cli/sign-in-policy",
+		operationId: "getSignInPolicy",
+		tag: "Access",
+		summary: "Get the sign-in policy",
+		description:
+			"The organization's second-factor requirement (and whether only a passkey or security key counts, and whether identity-provider MFA is required), its absolute and idle session lifetimes (`null` is the instance default, and no idle timeout), whether the plan includes each group of settings, and whether the caller may change them (an active owner).",
+		permission: { action: "view", resource: "member" },
+		responses: [ok(cliSignInPolicyResponse, "The policy."), forbidden, serverError],
+	},
+	{
+		method: "put",
+		path: "/api/cli/sign-in-policy",
+		operationId: "setSignInPolicy",
+		tag: "Access",
+		summary: "Change the sign-in policy",
+		description:
+			"The same write as the console's sign-in policy setting. Only the fields sent change; a lifetime sent as `null` goes back to the default. Only an active owner may change it (403 otherwise). The absolute lifetime is 60 to 43200 minutes and the idle timeout 15 to 10080 (400 otherwise). Tightening the second-factor settings needs Pro or above and the lifetimes Enterprise (402 otherwise). Requiring a second factor needs the owner to hold one (409, `owner_needs_second_factor`), and requiring a passkey needs the owner to hold a passkey or security key (409, `owner_needs_passkey`). Once tightened, a member whose session does not comply is stepped up at their next request, and a CLI login approved by such a session is refused with 403 and code `sign_in_policy`. Answers the policy as it now stands and whether this call changed it; a call that changes nothing records nothing.",
+		permission: { action: "manage_members", resource: "member" },
+		body: signInPolicyBody,
+		responses: [
+			ok(cliSignInPolicyUpdatedResponse, "The policy as it now stands."),
+			badRequest,
+			planRequired,
+			forbidden,
+			conflict,
+			serverError,
+		],
+	},
+];

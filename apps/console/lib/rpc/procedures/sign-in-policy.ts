@@ -5,11 +5,14 @@ import "server-only";
 
 // THE READS FOR the second factor and session policy (EDN-E9): the organization's requirements and
 // the person's own factors. And the one way the console reaches the enterprise session-policy
-// module (`callSessionPolicyEndpoint`), which the server actions in app/server/actions/
-// second-factor.ts and sign-in-policy.ts share.
+// module (`callSessionPolicyEndpoint`), which the person's own factor actions in
+// app/server/actions/second-factor.ts use. An owner's policy change does not: it goes through the
+// module's port, which takes the caller as data (lib/sign-in-policy/write.ts), so a CLI token and
+// an approval can make it too.
 //
-// Why an endpoint and not a port: the module's operations are a Better Auth plugin's endpoints
-// (ee/src/session-policy/plugin.ts) that take the caller from their session cookie, so the console
+// Why an endpoint and not a port for the person's own factors: they are a Better Auth plugin's
+// endpoints (ee/src/session-policy/plugin.ts) that take the person from their session cookie, and
+// enrolling a factor is a browser-session operation only (never a CLI's or an agent's), so the console
 // dispatches them through `auth.handler` with the request's own headers, as the SSO actions do for
 // the SSO plugin. `auth.api` cannot know them statically (they are loaded through the ee/ seam), and
 // the open-core boundary forbids importing ee/ to recover their types. In the community build the
@@ -41,8 +44,7 @@ export type SessionPolicyEndpoint =
 	| "/alethia/second-factor/totp/confirm"
 	| "/alethia/second-factor/verify"
 	| "/alethia/second-factor/recovery-codes"
-	| "/alethia/second-factor/totp/remove"
-	| "/alethia/sign-in-policy/update";
+	| "/alethia/second-factor/totp/remove";
 
 /** The upsell an absent module answers with. */
 export const SESSION_POLICY_UNAVAILABLE = "Second factors and session limits are part of a paid plan.";
