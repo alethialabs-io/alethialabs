@@ -51,7 +51,17 @@ diagnostics() {
 		local pod
 		for pod in $(kubectl -n "$NAMESPACE" get pods -o name 2>/dev/null); do
 			ci_log "diagnostics: $pod"
-			kubectl -n "$NAMESPACE" logs "$pod" --all-containers --tail 80 || true
+			# State, last termination (exit code, reason) and probe failures.
+			kubectl -n "$NAMESPACE" describe "$pod" | sed -n '/^Init Containers:/,/^Conditions:/p' || true
+			# A Go service that dies through glog.Fatal prints one F-line and then every goroutine's
+			# stack, so a plain tail shows only stacks. Print the log levels first, then the tail.
+			ci_log "diagnostics: $pod — warning, error and fatal lines (this and the previous container)"
+			{
+				kubectl -n "$NAMESPACE" logs "$pod" --all-containers --previous 2>/dev/null || true
+				kubectl -n "$NAMESPACE" logs "$pod" --all-containers 2>/dev/null || true
+			} | grep -E '^[WEF][0-9]{4} |panic|[Ff]atal|level=(error|ERROR)|"level":"(error|ERROR)"' | tail -n 40 || true
+			ci_log "diagnostics: $pod — log tail"
+			kubectl -n "$NAMESPACE" logs "$pod" --all-containers --tail 80 | grep -vE '^(goroutine |	|created by |$)' | tail -n 60 || true
 		done
 	fi
 	[ -z "${PF_PID:-}" ] || kill "$PF_PID" 2>/dev/null || true
