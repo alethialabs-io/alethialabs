@@ -29,6 +29,9 @@ const acting = vi.hoisted((): { actor: Actor } => ({
 }));
 const spies = vi.hoisted(() => ({
 	authorizeRead: vi.fn(async (_action: string, _resource: { type: string; id?: string }) => undefined),
+	// The cloud accounts the decider may use; the board's check below refuses any other.
+	usable: new Set<string>(),
+	identityCheck: vi.fn(),
 }));
 
 vi.mock("@/lib/authz/guard", () => ({
@@ -42,6 +45,19 @@ vi.mock("@/lib/proposals/repository", async () => {
 	const { createFakeRepository: make } = await import("./fake-repository");
 	return make(db.value);
 });
+// The board's own cloud-account check, with its real refusal: it is called as the board calls it,
+// and refuses an account the decider may not use (its database reads are its own tests' business).
+vi.mock("@/lib/cloud-providers/design-identities", async (actual) => {
+	const real = await actual<typeof import("@/lib/cloud-providers/design-identities")>();
+	return {
+		...real,
+		assertDesignIdentitiesUsable: async (tx: unknown, design: Record<string, { cloud_identity_id?: string }>, scope: unknown) => {
+			spies.identityCheck(tx, design, scope);
+			const refused = Object.entries(design).filter(([, v]) => v.cloud_identity_id && !spies.usable.has(v.cloud_identity_id));
+			if (refused.length > 0) throw new real.CloudIdentityRefusedError(refused.map(([k]) => k), true);
+		},
+	};
+});
 vi.mock("@/lib/scanner/infer", () => ({ inferStack: vi.fn() }));
 vi.mock("@/lib/billing/ai-quota", () => ({ recordAiUsage: vi.fn(), meteringFailed: () => () => undefined }));
 vi.mock("@/app/server/actions/aws/identities", () => ({ getVerifiedCloudIdentities: async () => [] }));
@@ -52,6 +68,7 @@ const PROPOSAL = "00000000-0000-4000-8000-00000000f001";
 const DEFAULT_ENV = "00000000-0000-4000-8000-00000000d001";
 const STAGING_ENV = "00000000-0000-4000-8000-00000000d002";
 const OTHER_USER = "00000000-0000-4000-8000-0000000000a2";
+const ACCOUNT = "00000000-0000-4000-8000-00000000c001";
 
 /** One proposed change, undecided unless told otherwise. */
 function change(key: string, componentType: string, name: string | null, decision: ProposalChange["decision"] = "pending"): ProposalChange {
@@ -117,6 +134,8 @@ beforeEach(() => {
 	];
 	acting.actor = { userId: PERSON, orgId: ORG, credential: "cli_session" };
 	spies.authorizeRead.mockReset().mockResolvedValue(undefined);
+	spies.usable = new Set([ACCOUNT]);
+	spies.identityCheck.mockReset();
 });
 
 describe("stagingPlan", () => {
@@ -253,6 +272,33 @@ describe("decideAndStageProposalChanges", () => {
 		});
 		// A singleton is staged by its component type alone.
 		expect(db.value.staged).toEqual([expect.objectContaining({ componentType: "network", name: null, userId: PERSON })]);
+	});
+
+	it("runs the board's cloud-account check on what it stages, and refuses an account the decider may not use (#8827)", async () => {
+		const placed = { ...change("database:main", "database", "main"), payload: { name: "main", engine: "postgres", cloud_identity_id: ACCOUNT } };
+		seed({ changes: [placed] });
+		const { decideAndStageProposalChanges } = await server();
+		const accept = { proposal_id: PROPOSAL, decisions: [{ key: "database:main", decision: "accepted" as const }] };
+
+		// The decider has no use of the account the proposal is placed on: refused at staging, as the board refuses.
+		spies.usable = new Set();
+		expect(await decideAndStageProposalChanges({ ...accept, revision: 3 }, { environmentId: null })).toEqual({
+			ok: false,
+			reason: "unusable_identity",
+		});
+		expect(spies.identityCheck).toHaveBeenCalledWith(
+			expect.anything(),
+			{ "database:main": placed.payload },
+			{ orgId: ORG, personalAuthorId: PERSON, existing: { projectId: PROJECT, environmentId: DEFAULT_ENV } },
+		);
+		expect(db.value.staged).toEqual([]);
+		expect(db.value.proposals[0]?.revision).toBe(3);
+
+		// The same decider once the account is theirs to use: staged.
+		spies.usable = new Set([ACCOUNT]);
+		const result = await decideAndStageProposalChanges({ ...accept, revision: 3 }, { environmentId: null });
+		expect(result.ok).toBe(true);
+		expect(db.value.staged).toHaveLength(1);
 	});
 
 	it("records the decisions of a proposal no project holds yet, and stages nothing", async () => {
