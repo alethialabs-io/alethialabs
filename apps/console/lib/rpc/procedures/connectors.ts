@@ -21,7 +21,7 @@ import {
 	type NormalizedConnectorQuery,
 } from "@/components/connectors/connectors-query";
 import { getPdp } from "@/lib/authz";
-import { currentActor } from "@/lib/authz/guard";
+import { authorizeRead, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
 import { identityWasConfigured } from "@/lib/cloud-providers/identity-configured";
@@ -45,6 +45,8 @@ import {
 	connectors as connectorsTable,
 } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
+import { keysetTextPageInput } from "@/lib/queries/keyset";
+import { queryGitHubAppRepositoriesPage } from "@/lib/queries/github-app-repositories";
 
 /** Maps a catalog category to its presentation group on the connectors page (1:1, exhaustive). */
 function groupForCategory(category: ConnectorCategory): ConnectorGroup {
@@ -479,4 +481,15 @@ export const connectorsRouter = {
 	board: query
 		.input(connectorsBoardInput)
 		.handler(({ context, input }) => readConnectorsBoard(context.actor, input)),
+	/**
+	 * "Repositories the app can see" in the installed GitHub connector sheet (#8719): one keyset page
+	 * of the org's active installations' repositories, alphabetical, each with the projects that use
+	 * it. Reading it needs `view` on the org's connectors, as `alethia repo list --provider github` does.
+	 */
+	githubAppRepositories: query
+		.input(z.object({ ...keysetTextPageInput("uuid") }).strict())
+		.handler(async ({ context, input }) => {
+			await authorizeRead("view", { type: "connector" });
+			return queryGitHubAppRepositoriesPage(context.actor, input);
+		}),
 };

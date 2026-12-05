@@ -13,6 +13,7 @@ import { DisabledReason } from "@repo/ui/disabled-reason";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { ExternalLink, Unlink } from "lucide-react";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
+import { GitHubAppRepositories } from "@/components/connectors/github-app-repositories";
 import type { GitHubAppInstallationView, GitHubAppState } from "@/lib/git/github-app/connector-state";
 import { GITHUB_APP_PERMISSIONS } from "@/lib/git/github-app/manifest";
 
@@ -133,6 +134,7 @@ export function GitHubAppSection({ app }: { app: GitHubAppState }) {
 						<InstallationFacts key={installation.id} installation={installation} />
 					),
 				)}
+			{app.kind === "installed" && app.installations.some((i) => i.status === "active") && <GitHubAppRepositories />}
 			{app.kind === "not_configured" && (
 				<p className="text-ui-sm leading-relaxed text-muted-foreground">
 					This instance has no GitHub app yet. An instance admin creates it from the GitHub connector.
