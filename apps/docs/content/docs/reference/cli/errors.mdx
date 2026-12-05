@@ -60,6 +60,7 @@ the HTTP status of the response.
 | `already_exists` | `7` | A resource with this name already exists. |
 | `operation_in_progress` | `7` | Another operation on this resource is still running. |
 | `approval_invalid` | `7` | The approval expired, was superseded by a newer plan, or was already used. |
+| `delete_blocked` | `7` | Something still blocks this delete or release. The error lists each blocker and how to resolve it. |
 | `invalid_flag` | `8` | A flag is unknown, or its value could not be read. |
 | `invalid_usage` | `8` | The command or its arguments are not valid. |
 | `missing_argument` | `8` | A required argument was not given. |

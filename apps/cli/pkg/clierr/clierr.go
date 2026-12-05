@@ -55,6 +55,9 @@ type Error struct {
 	RetryAfter time.Duration
 	// Operation is the remote operation the error is about, or nil.
 	Operation *Op
+	// Blockers is what still blocks a delete or a release (code delete_blocked), or nil. The rows
+	// and their sentences are the control plane's, the same the console's delete dialog shows.
+	Blockers []api.DeleteBlocker
 	// Cause is the underlying error, reachable through errors.Is and errors.As.
 	Cause error
 }
@@ -157,6 +160,7 @@ func fromAPIError(err error, apiErr *api.APIError) *Error {
 		Exit:       def.Exit,
 		Retryable:  def.Retryable,
 		RetryAfter: apiErr.RetryAfter,
+		Blockers:   apiErr.Blockers,
 		Cause:      err,
 	}
 }
