@@ -297,8 +297,9 @@ export const TOPIC_KEYS = {
 	// or removed (`sso_provider`'s trigger): the SSO page's list, and its bootstrap — whose manage
 	// decision a grant change can move (#6129), and the Enforcement section's read, whose verified
 	// providers and domains a provider change moves (#8650). Delivered only to `member:view` holders
-	// (lib/realtime/routing.ts), the people those reads answer.
-	access: (): QueryKey[] => [orpc.members.key(), orpc.sso.key(), orpc.ssoEnforcement.key()],
+	// (lib/realtime/routing.ts), the people those reads answer. A SCIM connection, credential or event
+	// changed (the scim_* triggers, #8652): the SSO page's SCIM section, its sheet and its events.
+	access: (): QueryKey[] => [orpc.members.key(), orpc.sso.key(), orpc.ssoEnforcement.key(), orpc.scim.key()],
 	// A cloud account or an api_key credential changed — a sweep moved its health, another member
 	// connected or removed one (#6124). The board, and the setup guide's "connect a cloud" step.
 	// The overview's project grid (#6817): which clouds have a connected account decides a logo's

@@ -84,6 +84,10 @@ export const TIER_GLYPHS: Record<StatusTier, TierProjection> = {
 		why: "the console blinks a live subject; a terminal cell cannot blink, so `live` arrives as an ordinary active dot and the 'still under examination' half of the meaning is lost",
 		sharesWith: "active",
 	},
+	caution: {
+		glyph: "◉",
+		why: "a ring with a dot in it — still working and about to stop (an expiring credential); between idle's hollow ring and active's filled dot, as the console draws it",
+	},
 };
 
 /**

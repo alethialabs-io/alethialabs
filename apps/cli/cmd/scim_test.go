@@ -101,7 +101,7 @@ func TestScimConnect_ScriptedUsesTheDefaultsAndPrintsTheTokenOnceOnStdout(t *tes
 	scimNoTTY(t)
 	c := scimClientFake()
 	p, out, errOut := newTestPrinter("table", Mode{})
-	if err := runScimConnect(c, p, scimCredentialDraft{Days: scimDefaultDays}, false); err != nil {
+	if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: scimDefaultDays}}, false); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	if c.scimCreated == nil || c.scimCreated.ExpiresInDays != 365 || len(c.scimCreated.Scopes) != 4 {
@@ -116,10 +116,74 @@ func TestScimConnect_ScriptedUsesTheDefaultsAndPrintsTheTokenOnceOnStdout(t *tes
 	if !strings.Contains(errOut.String(), "shown once") {
 		t.Errorf("no shown-once notice on stderr:\n%s", errOut.String())
 	}
-	for _, want := range []string{"ba_scim_connection_new", "/api/auth/scim/v2", "/api/auth/scim/oauth/token"} {
+	// A bearer connection is given what Okta asks for, in Okta's words, and nothing of OAuth's.
+	for _, want := range []string{"SCIM connector base URL", "/api/auth/scim/v2", "Bearer token", "userName"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("stdout lacks %q, which the identity provider is configured with:\n%s", want, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "/api/auth/scim/oauth/token") {
+		t.Errorf("a bearer connection was given the OAuth token endpoint:\n%s", out.String())
+	}
+	if c.scimCreated.Name != "Okta" || c.scimCreated.AuthMode != "bearer" {
+		t.Errorf("sent name %q mode %q, want Okta and bearer", c.scimCreated.Name, c.scimCreated.AuthMode)
+	}
+}
+
+func TestScimConnect_OAuthPrintsEntrasFourValues(t *testing.T) {
+	scimNoTTY(t)
+	c := scimClientFake()
+	p, out, _ := newTestPrinter("table", Mode{})
+	d := scimConnectDraft{Name: "Entra ID", Mode: "OAuth", ModeGiven: true, Credential: scimCredentialDraft{Days: scimDefaultDays}}
+	if err := runScimConnect(c, p, d, false); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if c.scimCreated == nil || c.scimCreated.AuthMode != "oauth" {
+		t.Fatalf("sent %+v, want the canonical mode oauth", c.scimCreated)
+	}
+	for _, want := range []string{"Tenant URL", "Token endpoint", "/api/auth/scim/oauth/token", "Client identifier", "ba_scim_connection_new", "Client secret"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out.String())
+		}
+	}
+	if n := strings.Count(out.String(), scimFakeToken); n != 1 {
+		t.Errorf("stdout carries the secret %d time(s), want once", n)
+	}
+}
+
+func TestScimConnect_ScriptedWithoutANameIsRefusedWithTheFlag(t *testing.T) {
+	scimNoTTY(t)
+	c := scimClientFake()
+	p, _, _ := newTestPrinter("json", Mode{})
+	err := runScimConnect(c, p, scimConnectDraft{Credential: scimCredentialDraft{Days: scimDefaultDays}}, false)
+	var e *clierr.Error
+	if !errors.As(err, &e) || e.Code != clierr.CodeInputRequired || !strings.Contains(e.Message, "--name") {
+		t.Fatalf("err = %v, want input_required naming --name", err)
+	}
+	for _, bad := range []scimConnectDraft{
+		{Name: "Okta", Mode: "saml", ModeGiven: true, Credential: scimCredentialDraft{Days: 30, DaysGiven: true}},
+		{Name: strings.Repeat("x", 81), Credential: scimCredentialDraft{Days: 30, DaysGiven: true}},
+	} {
+		if err := runScimConnect(c, p, bad, false); err == nil {
+			t.Errorf("draft %+v was accepted", bad)
+		}
+	}
+	if c.scimCreated != nil {
+		t.Errorf("a refused input reached the control plane: %+v", c.scimCreated)
+	}
+}
+
+func TestScimConnect_FormAsksForTheNameAndTheMode(t *testing.T) {
+	forms := scimForms(t)
+	c := scimClientFake()
+	p, _, _ := newTestPrinter("json", Mode{})
+	// Answered with nothing, the name stays empty, which is refused rather than sent.
+	err := runScimConnect(c, p, scimConnectDraft{Credential: scimCredentialDraft{Days: 30, DaysGiven: true, Scopes: []string{"scim.users.read"}, ScopesSet: true}}, false)
+	if *forms != 1 {
+		t.Errorf("forms opened = %d, want 1 (the name and the mode)", *forms)
+	}
+	if err == nil || c.scimCreated != nil {
+		t.Errorf("an empty name was sent: err=%v sent=%+v", err, c.scimCreated)
 	}
 }
 
@@ -127,7 +191,7 @@ func TestScimConnect_JSONCarriesTheTokenInTheObject(t *testing.T) {
 	scimNoTTY(t)
 	c := scimClientFake()
 	p, out, errOut := newTestPrinter("json", Mode{})
-	if err := runScimConnect(c, p, scimCredentialDraft{Days: 30, DaysGiven: true}, false); err != nil {
+	if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: 30, DaysGiven: true}}, false); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	var doc struct {
@@ -149,7 +213,7 @@ func TestScimConnect_FormAsksForWhatWasNotGiven(t *testing.T) {
 	forms := scimForms(t)
 	c := scimClientFake()
 	p, _, _ := newTestPrinter("json", Mode{})
-	if err := runScimConnect(c, p, scimCredentialDraft{Days: scimDefaultDays}, false); err != nil {
+	if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: scimDefaultDays}}, false); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	if *forms != 1 {
@@ -161,7 +225,7 @@ func TestScimConnect_FormAsksForWhatWasNotGiven(t *testing.T) {
 	}
 
 	*forms = 0
-	if err := runScimConnect(c, p, scimCredentialDraft{Days: 90, DaysGiven: true, Scopes: []string{"scim.users.read"}, ScopesSet: true}, false); err != nil {
+	if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: 90, DaysGiven: true, Scopes: []string{"scim.users.read"}, ScopesSet: true}}, false); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	if *forms != 0 {
@@ -178,7 +242,7 @@ func TestScimConnect_RefusesOutOfRangeAndUnknownScopes(t *testing.T) {
 		{Days: 366, DaysGiven: true},
 		{Days: 30, DaysGiven: true, Scopes: []string{"scim.admin"}, ScopesSet: true},
 	} {
-		if err := runScimConnect(c, p, d, false); err == nil {
+		if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: d}, false); err == nil {
 			t.Errorf("draft %+v was accepted", d)
 		}
 	}
@@ -201,7 +265,7 @@ func TestScimConnect_DryRunSendsNothing(t *testing.T) {
 	scimNoTTY(t)
 	c := scimClientFake()
 	p, out, _ := newTestPrinter("json", Mode{})
-	if err := runScimConnect(c, p, scimCredentialDraft{Days: 30, DaysGiven: true}, true); err != nil {
+	if err := runScimConnect(c, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: 30, DaysGiven: true}}, true); err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
 	if c.scimCreated != nil {
@@ -357,7 +421,7 @@ func TestScim_EmptyAnswersAreErrorsNotPanics(t *testing.T) {
 	}
 	p, _, _ := newTestPrinter("json", Mode{})
 	empty := &emptyIssuer{fakeClient: scimClientFake()}
-	if err := runScimConnect(empty, p, scimCredentialDraft{Days: 30, DaysGiven: true}, false); err == nil {
+	if err := runScimConnect(empty, p, scimConnectDraft{Name: "Okta", ModeGiven: true, Credential: scimCredentialDraft{Days: 30, DaysGiven: true}}, false); err == nil {
 		t.Error("a connect that returned no credential succeeded")
 	}
 	if err := runScimRotate(empty, p, "ba_scim_connection_c1", scimCredentialDraft{Days: 30, DaysGiven: true}, false); err == nil {
@@ -412,7 +476,7 @@ func TestScim_FormAnswersAreChecked(t *testing.T) {
 // emptyIssuer is a fake whose issuing calls answer no credential.
 type emptyIssuer struct{ *fakeClient }
 
-func (emptyIssuer) CreateScimConnection(api.ScimCredentialRequest) (*api.ScimIssuedCredential, error) {
+func (emptyIssuer) CreateScimConnection(api.ScimConnectRequest) (*api.ScimIssuedCredential, error) {
 	return nil, nil
 }
 

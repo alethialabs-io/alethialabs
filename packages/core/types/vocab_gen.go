@@ -40,6 +40,7 @@ const (
 	StatusTierFailed   StatusTier = "failed"
 	StatusTierDisabled StatusTier = "disabled"
 	StatusTierLive     StatusTier = "live"
+	StatusTierCaution  StatusTier = "caution"
 )
 
 // AllStatusTiers is every tier, in the order packages/ui/src/status-badge.tsx declares them.
@@ -50,6 +51,7 @@ var AllStatusTiers = []StatusTier{
 	StatusTierFailed,
 	StatusTierDisabled,
 	StatusTierLive,
+	StatusTierCaution,
 }
 
 // StatusTierFallback is what an unrecognised status resolves to.
@@ -86,6 +88,10 @@ const (
 	// arrives as an ordinary active dot and the 'still under examination' half of the meaning is lost.
 	// It is deliberately the same glyph as StatusGlyphActive.
 	StatusGlyphLive = "●"
+
+	// StatusGlyphCaution — a ring with a dot in it — still working and about to stop (an expiring
+	// credential); between idle's hollow ring and active's filled dot, as the console draws it.
+	StatusGlyphCaution = "◉"
 )
 
 // StatusGlyphs indexes the glyphs by tier. It is built FROM the constants above, so the table and
@@ -97,6 +103,7 @@ var StatusGlyphs = map[StatusTier]string{
 	StatusTierFailed:   StatusGlyphFailed,
 	StatusTierDisabled: StatusGlyphDisabled,
 	StatusTierLive:     StatusGlyphLive,
+	StatusTierCaution:  StatusGlyphCaution,
 }
 
 // StatusProvenance says what accounts for a word being in the vocabulary at all.

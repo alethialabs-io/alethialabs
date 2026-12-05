@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
 	fail: false,
 	listed: [] as unknown[],
 	enforcementReads: 0,
+	scimReads: 0,
+	scimConnections: [] as unknown[],
 }));
 
 vi.mock("@/lib/rpc/server", async () => {
@@ -48,6 +50,14 @@ vi.mock("@/lib/rpc/server", async () => {
 				return { enforced: false };
 			}),
 		},
+		// The SCIM section's reads (EDN-E7-UI, #8652), prefetched with them.
+		scim: {
+			bootstrap: base.handler(async () => {
+				h.scimReads += 1;
+				return { scim: true, available: true, canManage: true, endpoints: { baseUrl: "b", tokenUrl: "t" } };
+			}),
+			connections: base.handler(async () => h.scimConnections),
+		},
 	};
 	const utils = createTanstackQueryUtils(createRouterClient(router));
 	return { serverOrpc: () => utils };
@@ -57,6 +67,7 @@ vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ sso: h.ss
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => new QueryClient() }));
 vi.mock("@/components/settings/sso/sso-manager", () => ({ SsoManager: () => null }));
 vi.mock("@/components/settings/sso-policy/enforcement-section", () => ({ EnforcementSection: () => null }));
+vi.mock("@/components/settings/scim/scim-section", () => ({ ScimSection: () => null }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
 	FeatureUpsell: ({ feature }: { feature: string }) => <div data-upsell={feature}>upsell</div>,
 }));
@@ -94,6 +105,8 @@ function providersKey(input: unknown): string {
 beforeEach(() => {
 	h.listed = [];
 	h.enforcementReads = 0;
+	h.scimReads = 0;
+	h.scimConnections = [];
 	h.refuse = false;
 	h.fail = false;
 });
@@ -122,6 +135,25 @@ describe("the SSO route's plan gate (F021)", () => {
 		const node = await route({}, "~");
 		expect(h.enforcementReads).toBe(0);
 		expect(dehydratedKeys(node)).not.toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
+		// Nor any member to provision over SCIM (#8652).
+		expect(h.scimReads).toBe(0);
+	});
+
+	it("prefetches the SCIM section's reads with the page's for an entitled org (#8652)", async () => {
+		h.sso = true;
+		const node = await route();
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "bootstrap"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "connections"], { type: "query" }]));
+	});
+
+	it("keeps a lapsed org's SCIM connections reachable under the upsell (#8652 Q10)", async () => {
+		h.sso = false;
+		h.scimConnections = [{ connectionId: "ba_scim_connection_c1" }];
+		const node = await route();
+		// Not the bare upsell: the upsell AND the SCIM section, with its reads handed over.
+		expect(isValidElement(node) && node.type === FeatureUpsell).toBe(false);
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "connections"], { type: "query" }]));
+		expect(h.listed).toEqual([]);
 	});
 
 	it("prefetches a pasted filtered link's list under the key the list will ask for, beside the pristine one", async () => {
@@ -151,8 +183,8 @@ describe("the SSO route's plan gate (F021)", () => {
 	});
 
 	// R6 E-22: the entitled skeleton has the manager's shape — the provider rail beside the detail
-	// pane, and the SCIM card under them — not one plain panel.
-	it("loading draws the rail-and-pane split and the SCIM card for an entitled org", () => {
+	// pane — not one plain panel, and the SCIM section's block under Enforcement (#8652).
+	it("loading draws the rail-and-pane split and the SCIM section for an entitled org", () => {
 		act(() => useWorkspaceStore.setState({ entitlements: { ...COMMUNITY_ENTITLEMENTS, sso: true } }));
 		const { container } = render(<SsoLoading />);
 		const root = container.querySelector('[data-slot="skeleton-root"]');

@@ -2,8 +2,12 @@
 	"connections": [
 		{
 			"connection_id": "string",
+			"name": "string",
+			"auth_mode": "bearer",
 			"status": "string",
 			"created_at": "string",
+			"created_by_name": "string",
+			"provisioned_members": 0,
 			"decommissioned_at": "string",
 			"credentials": [
 				{

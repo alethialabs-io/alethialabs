@@ -139,8 +139,12 @@ describe("the reads", () => {
 		h.reads.readScimConnections.mockResolvedValue([
 			{
 				connectionId: CONNECTION,
+				name: "Okta",
+				authMode: "bearer",
 				status: "active",
 				createdAt: "2026-12-01T00:00:00.000Z",
+				createdByName: "Maya Petrova",
+				provisionedMembers: 214,
 				decommissionedAt: null,
 				credentials: [
 					{
@@ -162,8 +166,14 @@ describe("the reads", () => {
 			connections: [
 				{
 					connection_id: CONNECTION,
+					// The name, mode, who connected it and how many members it added (#8652): metadata,
+					// the same the CLI reads.
+					name: "Okta",
+					auth_mode: "bearer",
 					status: "active",
 					created_at: "2026-12-01T00:00:00.000Z",
+					created_by_name: "Maya Petrova",
+					provisioned_members: 214,
 					decommissioned_at: null,
 					credentials: [
 						{
@@ -192,7 +202,7 @@ describe("the reads", () => {
 			endpoints: { baseUrl: "https://c.example/api/auth/scim/v2", tokenUrl: "https://c.example/api/auth/scim/oauth/token" },
 		});
 		h.reads.readScimConnectionEvents.mockResolvedValue([
-			{ sequence: 2, type: "credential.revoked", actorId: "u1", credentialId: CREDENTIAL, createdAt: "2026-12-02T00:00:00.000Z" },
+			{ sequence: 2, type: "credential.revoked", actorId: "u1", actorName: null, credentialId: CREDENTIAL, createdAt: "2026-12-02T00:00:00.000Z" },
 		]);
 		const handlers = createScimHandlers(recordingDeps().deps);
 		await expect(handlers.get_scim_status.call({}, CTX)).resolves.toEqual({
@@ -203,7 +213,16 @@ describe("the reads", () => {
 			token_url: "https://c.example/api/auth/scim/oauth/token",
 		});
 		await expect(handlers.list_scim_connection_events.call({ connection_id: CONNECTION }, CTX)).resolves.toEqual({
-			events: [{ sequence: 2, type: "credential.revoked", actor_id: "u1", credential_id: CREDENTIAL, created_at: "2026-12-02T00:00:00.000Z" }],
+			events: [
+				{
+					sequence: 2,
+					type: "credential.revoked",
+					actor_id: "u1",
+					actor_name: null,
+					credential_id: CREDENTIAL,
+					created_at: "2026-12-02T00:00:00.000Z",
+				},
+			],
 		});
 		expect(h.reads.readScimConnectionEvents).toHaveBeenCalledWith(CONNECTION);
 	});

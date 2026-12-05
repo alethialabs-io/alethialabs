@@ -376,6 +376,38 @@ entries:
     phrase: "identity"
     count: 1
     reason: "the role's own name and description (a form section), not a cloud account"
+  - file: apps/console/components/settings/scim/connection-sheet.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/create-scim-sheet.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/issue-credential-dialog.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-copy.ts
+    phrase: "Provisioning"
+    count: 1
+    reason: "SCIM provisioning — an identity provider adding members — as the connection's status, not a job's in-flight state"
+  - file: apps/console/components/settings/scim/scim-events.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-form-parts.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-secret-dialog.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
+  - file: apps/console/components/settings/scim/scim-section.tsx
+    phrase: "identity"
+    count: 5
+    reason: "an identity provider (SCIM: Okta, Entra ID), not a cloud account"
   - file: apps/console/components/settings/settings-nav-items.ts
     phrase: "team"
     count: 1
