@@ -73,7 +73,8 @@ alethia
 │   ├── create [name] [--region <r>] [--cloud-account <label>] [--stage <s>] [--iac-version <v>] [-f alethia.yaml]
 │   ├── env                           # manage a project's environments (--project <p>)
 │   │   ├── list
-│   │   └── add [name] [--stage <s>] [--region <r>]
+│   │   ├── add [name] [--stage <s>] [--region <r>]
+│   │   └── release [name] [--reason <r>] [--out <file>] [--download-only] [-y/--yes]   # stop managing it; destroys nothing
 │   ├── component                     # alias: components, comp (--project <p>)
 │   │   ├── kinds
 │   │   ├── list [--kind <k>] [--env <e>]
@@ -306,6 +307,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia project destroy` | Destroy a project environment's infrastructure | Removes, queues a job, `--dry-run` |
 | `alethia project env add` | Add an environment to a project | Changes, `--dry-run` |
 | `alethia project env list` | List a project's environments | Reads only |
+| `alethia project env release` | Release an environment: Alethia stops managing it and destroys nothing | Changes |
 | `alethia project get` | Show one project's configuration | Reads only |
 | `alethia project list` | List the projects in the active organization | Reads only |
 | `alethia project preview` | Preview what a deploy would change | Changes, queues a job, `--dry-run` |

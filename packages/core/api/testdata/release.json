@@ -1,0 +1,17 @@
+{
+	"status": "approval_required",
+	"bundle_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	"approval": {
+		"id": "00000000-0000-4000-8000-000000000000",
+		"status": "pending",
+		"operation": "release",
+		"project_id": "00000000-0000-4000-8000-000000000000",
+		"environment_id": "00000000-0000-4000-8000-000000000000",
+		"plan_job_id": "00000000-0000-4000-8000-000000000000",
+		"digest_prefix": "aaaaaaaa",
+		"expires_at": "2026-01-01T00:00:00.000Z",
+		"decided_at": null,
+		"consumed_job_id": null
+	},
+	"approve_path": "/acme/~/approvals?selected=00000000-0000-4000-8000-000000000000"
+}
