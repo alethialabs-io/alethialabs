@@ -115,6 +115,16 @@ vi.mock("@/lib/validations/project-form.schema", async (importOriginal) => {
 	};
 });
 vi.mock("@/lib/rpc/procedures/canvas", () => ({ readDestroyTree: vi.fn() }));
+// Which staged rows a board write keeps (#8826) is its own subject (tests/lib/proposals/board-staging);
+// here the clearing is recorded as the delete from project_changes it is.
+vi.mock("@/lib/proposals/board-staging", async () => {
+	const { projectChanges: table } = await import("@/lib/db/schema");
+	return {
+		clearBoardStaging: vi.fn(async () => {
+			state.deleted.push(table);
+		}),
+	};
+});
 
 import { POST as designPost } from "@/app/api/cli/projects/[id]/design/route";
 import { DELETE as namedDelete, PATCH as namedPatch } from "@/app/api/cli/projects/[id]/components/[kind]/[name]/route";
