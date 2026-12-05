@@ -21,12 +21,12 @@
 		"scoredHere": 24,
 		"live": 19,
 		"notInstrumented": 1,
-		"findings": 19,
-		"findingFiles": 13,
+		"findings": 21,
+		"findingFiles": 14,
 		"liveNotMeasured": 216
 	},
 	"ledgers": {
-		"baseline": 14,
+		"baseline": 15,
 		"debt": 0
 	},
 	"live": {
@@ -14401,14 +14401,14 @@
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
-				"total": 14,
-				"decision": 14,
+				"total": 16,
+				"decision": 16,
 				"debt": 0,
 				"unlisted": 0,
 				"inPageClosure": 6,
 				"chromeOnly": 1,
 				"sharedPackage": 0,
-				"offTree": 7,
+				"offTree": 9,
 				"predicate": "H1",
 				"owner": null
 			},
@@ -14540,6 +14540,10 @@
 			{
 				"file": "apps/console/components/auth/auth-form.tsx",
 				"hits": 5
+			},
+			{
+				"file": "apps/console/components/auth/step-up-sso.tsx",
+				"hits": 2
 			},
 			{
 				"file": "apps/console/components/auth/consent/consent-heading.tsx",
