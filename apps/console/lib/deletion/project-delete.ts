@@ -107,8 +107,8 @@ export type ProjectDeleteOutcome = { ok: true; name: string | undefined } | { ok
  * (or the CLI's) list is a courtesy, this is the rule. Refusal is RETURNED with the blockers, never
  * thrown (#4644). The caller has authorized the delete and records it in Activity once this returns.
  */
-export async function deleteProjectIn(tx: Tx, projectId: string, read: StateReader = stateResources): Promise<ProjectDeleteOutcome> {
-	const blockers = await listDeleteBlockers(tx, { kind: "project", projectId }, read);
+export async function deleteProjectIn(tx: Tx, projectId: string): Promise<ProjectDeleteOutcome> {
+	const blockers = await listDeleteBlockers(tx, { kind: "project", projectId });
 	if (blockers.length > 0) return { ok: false, blockers };
 	// CASCADE handles all component tables. `returning` is the name as it was at the delete.
 	const [gone] = await tx.delete(projects).where(eq(projects.id, projectId)).returning({ name: projects.project_name });
