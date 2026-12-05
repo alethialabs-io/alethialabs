@@ -312,7 +312,7 @@ describe("--plan and --apply", () => {
 		expect(out).toMatch(/PADDLE_PRICE_AI_MAX=pri_/);
 		expect(out).toMatch(/PADDLE_PRODUCT_RUNNER_MINUTES=pro_/);
 		expect(out).toMatch(/PADDLE_PRODUCT_AI_CREDITS=pro_/);
-		expect(out).not.toMatch(/PADDLE_PRICE_PRO=|PADDLE_PRICE_CREDITS_/);
+		expect(out).not.toMatch(/PADDLE_PRICE_TEAM=|PADDLE_PRICE_CREDITS_/);
 	});
 
 	it("every env name it prints is one the console's config reads", async () => {
