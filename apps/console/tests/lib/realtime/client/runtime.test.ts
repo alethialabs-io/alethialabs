@@ -112,6 +112,8 @@ vi.mock("@/lib/rpc/client", () => {
 			ssoEnforcement: proc("ssoEnforcement"),
 			classification: proc("classification"),
 			activity: { page: proc("activity.page") },
+			// The audit-stream destinations, which the activity topic also invalidates (#8655).
+			auditStream: { destinations: proc("auditStream.destinations") },
 		},
 	};
 });

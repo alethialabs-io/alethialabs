@@ -182,6 +182,8 @@ const SWEPT: Record<string, string> = {
 	"components/test-org/test-org-toolbar.tsx": "tests/components/test-org/test-org-toolbar.test.tsx",
 	// The Talk to sales sheet's company size (#8255): found by its name, "Company size".
 	"components/enterprise/talk-to-sales-sheet.tsx": "tests/components/enterprise/talk-to-sales-sheet.test.tsx",
+	// The audit-stream destination sheet's Datadog site (#8655): found by its name, "Site".
+	"components/settings/audit-stream/destination-sheet.tsx": "tests/components/settings/audit-stream/audit-stream-section.test.tsx",
 };
 
 /**

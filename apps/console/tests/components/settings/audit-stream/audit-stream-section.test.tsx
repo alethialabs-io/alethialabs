@@ -263,6 +263,16 @@ describe("adding a destination", () => {
 		expect(screen.getByLabelText("Role trust policy")).toHaveTextContent(`"alethialabs.io/api/oidc:sub": "alethia:audit-stream:org:${ORG}"`);
 	});
 
+	it("Datadog: the 18-hour notice heads the sheet, and the site picker is named by its label", async () => {
+		renderSection(boot());
+		const user = userEvent.setup();
+		await user.click(await screen.findByRole("button", { name: "Add destination" }));
+		await user.click(await screen.findByRole("radio", { name: /^Datadog Logs/ }));
+		await user.click(screen.getByRole("button", { name: "Continue" }));
+		expect(screen.getByText("Datadog accepts events from the last 18 hours only")).toBeTruthy();
+		expect(screen.getByRole("combobox", { name: "Site" })).toBeTruthy();
+	});
+
 	it("S3 on an instance with no issuer: the server's sentence, before anyone saves", async () => {
 		renderSection(boot({ s3Trust: { issuer: null, audience: "sts.amazonaws.com", subject: `alethia:audit-stream:org:${ORG}` } }));
 		const user = userEvent.setup();
