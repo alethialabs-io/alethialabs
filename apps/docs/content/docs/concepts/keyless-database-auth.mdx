@@ -42,6 +42,12 @@ service account name that is too long stops the apply rather than create a user 
 
 On Azure, PostgreSQL ties the login to the identity's object ID, and MySQL to its client ID.
 
+On Azure, MySQL also needs a one-time step by a tenant administrator. The MySQL server looks up the
+app's identity in Microsoft Entra ID with the server's own managed identity, which needs the
+Directory Readers role. Alethia cannot grant a directory role, so you give it once to one identity
+and set that identity on the database. See
+[Azure MySQL: give the server a directory reader](/guides/design-project/keyless-database-auth#azure-mysql-give-the-server-a-directory-reader).
+
 ### The database role
 
 The app's login maps to a least-privilege role, never a superuser:

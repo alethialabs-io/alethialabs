@@ -295,6 +295,12 @@ first seconds, not after the cluster is bought.
 On **gcp** it also needs `E2E_KEYLESS_DB_GCP_APP_SA`: the `e2e_gcp_keyless_app_db_sa_email` output of
 `infra/gcp-e2e`. The template adopts that account because it cannot grant one itself.
 
+On **azure × mysql** it also needs `E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY`: the
+`mysql_server_identity_id` output of `infra/azure-e2e` (#8799). The template attaches that identity
+to the MySQL server so `CREATE AADUSER` can resolve the app's principal, which needs the Entra
+Directory Readers role. A tenant admin grants that role to the identity once
+(`mysql_server_identity_principal_id`); neither the template nor the runner can.
+
 ### Set the repo variables
 
 All **variables**, not secrets — an engine name, a version and an instance class.
