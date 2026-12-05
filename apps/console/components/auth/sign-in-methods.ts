@@ -7,7 +7,7 @@
 import type { AuthMethod } from "@/lib/stores/use-auth-prefs-store";
 
 /** An OAuth provider the sign-in form offers. */
-export type AuthProvider = Exclude<AuthMethod, "email">;
+export type AuthProvider = Exclude<AuthMethod, "email" | "passkey">;
 
 /** Leads the grid at full width on a fresh browser — for a Kubernetes control plane it is GitHub. */
 export const PRIMARY_PROVIDER = "github" satisfies AuthProvider;
@@ -29,6 +29,11 @@ export interface SignInLayout {
 	grid: AuthProvider[];
 	/** Whether the outline "Continue with email" button renders below the providers. */
 	emailBelow: boolean;
+	/**
+	 * Whether the outline "Sign in with a passkey" button renders below email (EDN-E9-UI #8656): where
+	 * passkeys are offered and a passkey is not already the lead.
+	 */
+	passkeyBelow: boolean;
 }
 
 /**
@@ -38,18 +43,27 @@ export interface SignInLayout {
  * below. A remembered provider leads, and the remaining three providers share the row (so the
  * row is always three-up). Remembered email leads, and the providers keep today's layout
  * beneath it; the email button below is then dropped, so there is only ever one.
+ *
+ * `passkeys` says whether this instance offers passkey sign-in. Where it does, "Sign in with a
+ * passkey" sits below email, or leads with "Last used" when a passkey was the last method (Q8), with
+ * the providers in today's layout beneath it. Where it does not, a remembered passkey is ignored, as
+ * if nothing were remembered: there is no button to lead with.
  */
-export function arrangeSignInMethods(lastMethod: AuthMethod | null): SignInLayout {
-	if (lastMethod === null) {
-		return { lead: null, wide: PRIMARY_PROVIDER, grid: [...SECONDARY_PROVIDERS], emailBelow: true };
+export function arrangeSignInMethods(lastMethod: AuthMethod | null, passkeys = false): SignInLayout {
+	if (lastMethod === null || (lastMethod === "passkey" && !passkeys)) {
+		return { lead: null, wide: PRIMARY_PROVIDER, grid: [...SECONDARY_PROVIDERS], emailBelow: true, passkeyBelow: passkeys };
+	}
+	if (lastMethod === "passkey") {
+		return { lead: "passkey", wide: PRIMARY_PROVIDER, grid: [...SECONDARY_PROVIDERS], emailBelow: true, passkeyBelow: false };
 	}
 	if (lastMethod === "email") {
-		return { lead: "email", wide: PRIMARY_PROVIDER, grid: [...SECONDARY_PROVIDERS], emailBelow: false };
+		return { lead: "email", wide: PRIMARY_PROVIDER, grid: [...SECONDARY_PROVIDERS], emailBelow: false, passkeyBelow: passkeys };
 	}
 	return {
 		lead: lastMethod,
 		wide: null,
 		grid: OAUTH_PROVIDERS.filter((p) => p !== lastMethod),
 		emailBelow: true,
+		passkeyBelow: passkeys,
 	};
 }
