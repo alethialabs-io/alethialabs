@@ -10,7 +10,7 @@
 // that finds nothing cannot pass as a census that found everything labelled.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeEvent, hasFeedLabel } from "@/components/settings/activity/humanize-event";
 import { ALL_EVENTS } from "@/lib/alerts/catalog";
@@ -34,20 +34,20 @@ const diskLoader: SourceLoader = (path) => {
 	}
 };
 
-/** Every `.ts`/`.tsx` module under a repo-relative directory. */
+/** Every `.ts`/`.tsx` module under the absolute directory `dir`, as repo-relative paths. */
 function modulesUnder(dir: string): string[] {
 	const out: string[] = [];
-	for (const name of readdirSync(join(REPO, dir))) {
-		const rel = `${dir}/${name}`;
-		if (statSync(join(REPO, rel)).isDirectory()) out.push(...modulesUnder(rel));
-		else if (/\.tsx?$/.test(name) && !name.endsWith(".d.ts")) out.push(rel);
+	for (const name of readdirSync(dir)) {
+		const path = join(dir, name);
+		if (statSync(path).isDirectory()) out.push(...modulesUnder(path));
+		else if (/\.tsx?$/.test(name) && !name.endsWith(".d.ts")) out.push(relative(REPO, path).split(sep).join("/"));
 	}
 	return out;
 }
 
 /** The boundary, expanded to module paths. */
 function boundaryModules(): string[] {
-	return [...BOUNDARY_DIRS.flatMap(modulesUnder), ...BOUNDARY_FILES];
+	return [...BOUNDARY_DIRS.flatMap((dir) => modulesUnder(resolve(REPO, dir))), ...BOUNDARY_FILES];
 }
 
 const CATALOG_KEYS: ReadonlySet<string> = new Set(ALL_EVENTS.map((e) => e.key));

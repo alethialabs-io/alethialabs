@@ -35,11 +35,11 @@ const NOUNS: Record<string, string> = {
 	// the console actions that write their settings). tests/lib/alerts/identity-catalog.test.ts fails on
 	// one of their rows whose resource type is not named here.
 	session: "session",
-	sso_provider: "identity provider",
+	sso_provider: "SSO provider",
 	sign_in_policy: "sign-in policy",
 	org_sign_in_policy: "group-mapping settings",
 	idp_group_mapping: "group mapping",
-	idp_claim_group: "identity-provider group",
+	idp_claim_group: "SSO group",
 	scim_connection: "SCIM connection",
 	audit_stream_destination: "audit-log stream",
 };
