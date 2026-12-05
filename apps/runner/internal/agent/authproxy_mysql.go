@@ -16,6 +16,13 @@ package agent
 //     applies to us. This matters: an RDS token is ~1 KB and an Entra JWT is commonly 1–2 KB, so a
 //     1-byte length prefix would silently truncate the credential. We send an EMPTY auth response in
 //     the handshake and let the server's AuthSwitchRequest carry us into the unbounded field.
+//   - The server sends that AuthSwitchRequest only when the plugin the handshake response NAMES
+//     differs from the client-side plugin of the account. A token account's client plugin IS
+//     mysql_clear_password (Azure's aad_auth, RDS's AWSAuthenticationPlugin), so a handshake response
+//     naming mysql_clear_password makes the server use its (empty) auth response as the password and
+//     answer "Access denied … (using password: NO)" without ever asking for the token — run
+//     47520371062 (#8799). So the handshake response names the plugin the SERVER announced as its
+//     default, exactly as libmysqlclient does, and the mismatch is what produces the switch.
 //   - Sequence ids reset at the start of every command, so once both sides are authenticated the
 //     streams are independent and a raw pipe cannot desynchronise them.
 //
@@ -38,25 +45,26 @@ import (
 
 // MySQL capability flags (subset — only what we negotiate).
 const (
-	mysqlCapLongPassword    uint32 = 0x00000001
-	mysqlCapFoundRows       uint32 = 0x00000002
-	mysqlCapLongFlag        uint32 = 0x00000004
-	mysqlCapConnectWithDB   uint32 = 0x00000008
-	mysqlCapNoSchema        uint32 = 0x00000010
-	mysqlCapCompress        uint32 = 0x00000020
-	mysqlCapLocalFiles      uint32 = 0x00000080
-	mysqlCapIgnoreSpace     uint32 = 0x00000100
-	mysqlCapProtocol41      uint32 = 0x00000200
-	mysqlCapSSL             uint32 = 0x00000800
-	mysqlCapTransactions    uint32 = 0x00002000
-	mysqlCapSecureConn      uint32 = 0x00008000
-	mysqlCapMultiStatements uint32 = 0x00010000
-	mysqlCapMultiResults    uint32 = 0x00020000
-	mysqlCapPSMultiResults  uint32 = 0x00040000
-	mysqlCapPluginAuth      uint32 = 0x00080000
-	mysqlCapConnectAttrs    uint32 = 0x00100000
-	mysqlCapDeprecateEOF    uint32 = 0x01000000
-	mysqlCapQueryAttributes uint32 = 0x08000000
+	mysqlCapLongPassword     uint32 = 0x00000001
+	mysqlCapFoundRows        uint32 = 0x00000002
+	mysqlCapLongFlag         uint32 = 0x00000004
+	mysqlCapConnectWithDB    uint32 = 0x00000008
+	mysqlCapNoSchema         uint32 = 0x00000010
+	mysqlCapCompress         uint32 = 0x00000020
+	mysqlCapLocalFiles       uint32 = 0x00000080
+	mysqlCapIgnoreSpace      uint32 = 0x00000100
+	mysqlCapProtocol41       uint32 = 0x00000200
+	mysqlCapSSL              uint32 = 0x00000800
+	mysqlCapTransactions     uint32 = 0x00002000
+	mysqlCapSecureConn       uint32 = 0x00008000
+	mysqlCapMultiStatements  uint32 = 0x00010000
+	mysqlCapMultiResults     uint32 = 0x00020000
+	mysqlCapPSMultiResults   uint32 = 0x00040000
+	mysqlCapPluginAuth       uint32 = 0x00080000
+	mysqlCapConnectAttrs     uint32 = 0x00100000
+	mysqlCapPluginAuthLenEnc uint32 = 0x00200000
+	mysqlCapDeprecateEOF     uint32 = 0x01000000
+	mysqlCapQueryAttributes  uint32 = 0x08000000
 )
 
 const (
@@ -71,6 +79,10 @@ const (
 	// mysqlDefaultCharset is utf8mb4_general_ci — used only for our own handshake announcement; the
 	// app's chosen charset is forwarded upstream verbatim.
 	mysqlDefaultCharset = 45
+	// mysqlFallbackInitialPlugin is the plugin the upstream handshake response names when the server's
+	// greeting announces none (or announces mysql_clear_password itself). Any name other than
+	// mysql_clear_password does the job — see mysqlInitialPluginFor.
+	mysqlFallbackInitialPlugin = "caching_sha2_password"
 	// mysqlMaxPacket bounds a single protocol packet we are willing to read during the connection
 	// phase. The token rides an AuthSwitchResponse well under this.
 	mysqlMaxPacket = 16 << 20
@@ -217,7 +229,7 @@ func mysqlParseHandshakeResponse(p []byte) (mysqlClientHandshake, error) {
 	pos = i + 1
 	// auth-response, length depends on the negotiated flags.
 	switch {
-	case hs.Caps&mysqlCapPluginAuth != 0 && hs.Caps&0x00200000 != 0: // PLUGIN_AUTH_LENENC_CLIENT_DATA
+	case hs.Caps&mysqlCapPluginAuth != 0 && hs.Caps&mysqlCapPluginAuthLenEnc != 0:
 		n, adv, err := mysqlReadLenEnc(p, pos)
 		if err != nil {
 			return mysqlClientHandshake{}, fmt.Errorf("handshake response: auth data: %w", err)
@@ -263,10 +275,11 @@ func mysqlDialUpstream(ctx context.Context, cfg authProxyConfig, hs mysqlClientH
 		}
 	}()
 
-	serverCaps, err := mysqlReadServerHandshake(raw)
+	server, err := mysqlReadServerGreeting(raw)
 	if err != nil {
 		return nil, err
 	}
+	serverCaps := server.Caps
 	if serverCaps&mysqlCapSSL == 0 {
 		// Both RDS IAM and Entra require the token to travel over TLS; a server that cannot offer it
 		// would put the credential on the wire in clear. Refuse.
@@ -296,7 +309,7 @@ func mysqlDialUpstream(ctx context.Context, cfg authProxyConfig, hs mysqlClientH
 	// Empty auth response here on purpose: the server's AuthSwitchRequest carries us into
 	// AuthSwitchResponse, whose payload is string<EOF> and therefore not subject to the 255-byte
 	// length-prefix ceiling that would truncate a multi-kilobyte token.
-	if err := mysqlWritePacket(tlsConn, 2, mysqlHandshakeResponse(upstreamCaps, hs, cfg.User)); err != nil {
+	if err := mysqlWritePacket(tlsConn, 2, mysqlHandshakeResponse(upstreamCaps, hs, cfg.User, mysqlInitialPluginFor(server.AuthPlugin))); err != nil {
 		return nil, fmt.Errorf("send handshake response: %w", err)
 	}
 	if err := mysqlFinishAuth(tlsConn, token); err != nil {
@@ -306,33 +319,81 @@ func mysqlDialUpstream(ctx context.Context, cfg authProxyConfig, hs mysqlClientH
 	return tlsConn, nil
 }
 
+// mysqlServerGreeting is what the proxy needs from the server's HandshakeV10.
+type mysqlServerGreeting struct {
+	Caps uint32
+	// AuthPlugin is the server's default authentication plugin, announced at the end of the greeting
+	// when it has CLIENT_PLUGIN_AUTH; "" when the greeting stops before it.
+	AuthPlugin string
+}
+
 // mysqlReadServerHandshake reads the server's HandshakeV10 and returns its capability flags.
 func mysqlReadServerHandshake(c net.Conn) (uint32, error) {
+	g, err := mysqlReadServerGreeting(c)
+	return g.Caps, err
+}
+
+// mysqlReadServerGreeting reads the server's HandshakeV10: its capability flags and, when present,
+// its default authentication plugin.
+func mysqlReadServerGreeting(c net.Conn) (mysqlServerGreeting, error) {
 	p, _, err := mysqlReadPacket(c)
 	if err != nil {
-		return 0, fmt.Errorf("read server handshake: %w", err)
+		return mysqlServerGreeting{}, fmt.Errorf("read server handshake: %w", err)
 	}
 	if len(p) > 0 && p[0] == 0xFF {
-		return 0, fmt.Errorf("server rejected the connection: %s", mysqlErrText(p))
+		return mysqlServerGreeting{}, fmt.Errorf("server rejected the connection: %s", mysqlErrText(p))
 	}
 	if len(p) < 2 || p[0] != 10 {
-		return 0, errors.New("unsupported server handshake (want protocol version 10)")
+		return mysqlServerGreeting{}, errors.New("unsupported server handshake (want protocol version 10)")
 	}
 	i := indexByteFrom(p, 1, 0) // server version
 	if i < 0 {
-		return 0, errors.New("server handshake: unterminated version")
+		return mysqlServerGreeting{}, errors.New("server handshake: unterminated version")
 	}
 	pos := i + 1 + 4 + 8 + 1 // conn id + auth-data-1 + filler
 	if pos+2 > len(p) {
-		return 0, errors.New("server handshake: truncated capabilities")
+		return mysqlServerGreeting{}, errors.New("server handshake: truncated capabilities")
 	}
-	caps := uint32(binary.LittleEndian.Uint16(p[pos : pos+2]))
+	g := mysqlServerGreeting{Caps: uint32(binary.LittleEndian.Uint16(p[pos : pos+2]))}
 	pos += 2
 	// charset(1) + status(2) then the upper capability half — absent on very old servers.
-	if pos+3+2 <= len(p) {
-		caps |= uint32(binary.LittleEndian.Uint16(p[pos+3:pos+5])) << 16
+	if pos+3+2 > len(p) {
+		return g, nil
 	}
-	return caps, nil
+	g.Caps |= uint32(binary.LittleEndian.Uint16(p[pos+3:pos+5])) << 16
+	pos += 5
+	// auth-plugin-data length(1) + reserved(10) + auth-plugin-data-part-2 (max(13, len-8)) + the
+	// NUL-terminated plugin name. A greeting that stops early simply announces no plugin.
+	if g.Caps&mysqlCapPluginAuth == 0 || pos >= len(p) {
+		return g, nil
+	}
+	part2 := 13
+	if n := int(p[pos]) - 8; n > part2 {
+		part2 = n
+	}
+	pos += 1 + 10 + part2
+	if pos >= len(p) {
+		return g, nil
+	}
+	end := indexByteFrom(p, pos, 0)
+	if end < 0 {
+		end = len(p) // some servers omit the final NUL
+	}
+	g.AuthPlugin = string(p[pos:end])
+	return g, nil
+}
+
+// mysqlInitialPluginFor is the plugin the upstream handshake response NAMES. It must never be
+// mysql_clear_password: a token account's client plugin is mysql_clear_password, and when the names
+// match the server treats the handshake response's (deliberately empty) auth data as the password
+// instead of sending the AuthSwitchRequest that carries the token (#8799). Naming the server's own
+// default plugin is what libmysqlclient does, and the server then switches us to
+// mysql_clear_password.
+func mysqlInitialPluginFor(serverDefault string) string {
+	if serverDefault == "" || serverDefault == mysqlClearPasswordPlugin {
+		return mysqlFallbackInitialPlugin
+	}
+	return serverDefault
 }
 
 // mysqlSSLRequest builds the SSLRequest packet — the first 32 bytes of a handshake response, which
@@ -347,9 +408,10 @@ func mysqlSSLRequest(caps uint32, hs mysqlClientHandshake) []byte {
 }
 
 // mysqlHandshakeResponse builds HandshakeResponse41 for the upstream leg: our platform login, an
-// EMPTY auth response (see mysqlDialUpstream), and the app's database + charset mirrored so the
-// spliced session behaves the same on both sides.
-func mysqlHandshakeResponse(caps uint32, hs mysqlClientHandshake, user string) []byte {
+// EMPTY auth response (see mysqlDialUpstream), the app's database + charset mirrored so the spliced
+// session behaves the same on both sides, and `plugin` as the plugin that empty response is for —
+// never mysql_clear_password (mysqlInitialPluginFor says why).
+func mysqlHandshakeResponse(caps uint32, hs mysqlClientHandshake, user, plugin string) []byte {
 	b := mysqlSSLRequest(caps, hs)
 	b = append(b, []byte(user)...)
 	b = append(b, 0)
@@ -359,7 +421,7 @@ func mysqlHandshakeResponse(caps uint32, hs mysqlClientHandshake, user string) [
 		b = append(b, 0)
 	}
 	if caps&mysqlCapPluginAuth != 0 {
-		b = append(b, []byte(mysqlClearPasswordPlugin)...)
+		b = append(b, []byte(plugin)...)
 		b = append(b, 0)
 	}
 	return b
