@@ -359,6 +359,26 @@ variable "azure_db_iam_auth" {
   description = "Whether to enable Azure Active Directory (AAD) authentication on the Flexible Server"
 }
 
+# Keyless MySQL (#8799): a MySQL Flexible Server resolves an Entra principal (CREATE AADUSER) through
+# the user-assigned identity attached to the SERVER, and that identity needs the Entra Directory
+# Readers role (or Microsoft Graph User.Read.All + GroupMember.Read.All + Application.Read.All).
+# Granting either is tenant-wide, which this template and the runner deliberately cannot do. So a
+# tenant admin grants it ONCE to a standing identity, and this variable attaches that identity to the
+# server. The per-deploy db_admin identity stays the Entra ADMINISTRATOR either way; only the server's
+# directory-lookup identity changes. Empty keeps the earlier behaviour: db_admin is also the server
+# identity, and CREATE AADUSER fails with ERROR 9127 unless someone grants db_admin Directory Readers.
+# The template only REFERENCES the identity: it never creates, changes or deletes it.
+variable "mysql_server_identity_id" {
+  type        = string
+  default     = ""
+  description = "OPTIONAL, MySQL only. Resource id of a pre-existing user-assigned managed identity that holds the Entra Directory Readers role. Attached to the MySQL Flexible Server as its Entra lookup identity. Empty attaches the per-deploy db_admin identity instead."
+
+  validation {
+    condition     = var.mysql_server_identity_id == "" || can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resource[gG]roups/[^/]+/providers/Microsoft\\.ManagedIdentity/userAssignedIdentities/[^/]+$", var.mysql_server_identity_id))
+    error_message = "mysql_server_identity_id must be empty or a user-assigned identity resource id: /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>."
+  }
+}
+
 # BYOC B4.1: source CIDRs allow-listed on the DB public endpoint (one firewall rule
 # each). Empty (default) creates no rules — the server stays private (VNet-integrated),
 # unchanged. Applies to the public endpoint only (see azure-db module).

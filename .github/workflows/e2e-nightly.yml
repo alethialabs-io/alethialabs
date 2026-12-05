@@ -2026,6 +2026,11 @@ jobs:
           #    grant one — cloudsql.client/instanceUser are project-scoped). infra/gcp-e2e outputs it as
           #    e2e_gcp_keyless_app_db_sa_email. Unset ⇒ a gcp keyless run is refused before spend.
           ALETHIA_E2E_KEYLESS_DB_GCP_APP_SA: ${{ vars.E2E_KEYLESS_DB_GCP_APP_SA }}
+          #    Azure × MySQL only: the STANDING server identity (holding Entra Directory Readers) the
+          #    azure template attaches to the MySQL server via mysql_server_identity_id, so CREATE
+          #    AADUSER can resolve the app's principal (#8799). infra/azure-e2e outputs it as
+          #    mysql_server_identity_id. Unset ⇒ an azure·mysql keyless run is refused before spend.
+          ALETHIA_E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY: ${{ vars.E2E_KEYLESS_DB_AZURE_MYSQL_SERVER_IDENTITY }}
           #    The keyless scenario brings its OWN apps repo per cloud, <prefix>-<provider>, and the
           #    harness RESETS it (force-pushes a README-only orphan commit) before spend. Unset ⇒ the
           #    default alethialabs-io/alethia-e2e-keyless-apps-{aws,gcp,azure}. E2E_GIT_TOKEN must be

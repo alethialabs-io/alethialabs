@@ -42,6 +42,95 @@ func fullyConfigured() map[string]string {
 		envArgoGitToken:     "ghp_notreal",
 		// Read on gcp only; harmless on the other clouds, so every test starts from a runnable gcp.
 		envKeylessDBGCPAppSA: "alethia-e2e-appdb@proj.iam.gserviceaccount.com",
+		// Read on azure × mysql only.
+		envKeylessDBAzureMySQLServerIdentity: testAzureMySQLServerIdentity,
+	}
+}
+
+// testAzureMySQLServerIdentity is a well-formed standing MySQL server identity resource id.
+const testAzureMySQLServerIdentity = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/alethia-e2e-meta/providers/Microsoft.ManagedIdentity/userAssignedIdentities/alethia-e2e-mysql-server-id"
+
+// TestKeylessDecide_AzureMySQLRequiresTheServerIdentity: run 47393296608 bought an AKS cluster and a
+// MySQL server, then the bootstrap Job's CREATE AADUSER failed with ERROR 9127 because the server's
+// identity could not read the directory. The fix attaches a STANDING, Directory-Readers identity, so
+// unset or malformed is a refusal before spend — on azure × mysql only.
+func TestKeylessDecide_AzureMySQLRequiresTheServerIdentity(t *testing.T) {
+	env := fullyConfigured()
+	env[envKeylessDBEngine] = keylessEngineMySQL
+	env[envKeylessDBAzureMySQLServerIdentity] = ""
+	keylessTestEnv(t, env)
+	if _, _, err := keylessDBFromEnv("azure").decide(); err == nil || !strings.Contains(err.Error(), envKeylessDBAzureMySQLServerIdentity) {
+		t.Fatalf("azure × mysql with no server identity must be refused naming %s, got %v", envKeylessDBAzureMySQLServerIdentity, err)
+	}
+	for _, p := range []string{"aws", "gcp"} {
+		if run, _, err := keylessDBFromEnv(p).decide(); err != nil || !run {
+			t.Errorf("%s × mysql must not require the azure-only identity, got run=%v err=%v", p, run, err)
+		}
+	}
+	env[envKeylessDBEngine] = keylessEnginePostgres
+	keylessTestEnv(t, env)
+	if run, _, err := keylessDBFromEnv("azure").decide(); err != nil || !run {
+		t.Errorf("azure × postgres must not require the mysql server identity, got run=%v err=%v", run, err)
+	}
+
+	env[envKeylessDBEngine] = keylessEngineMySQL
+	env[envKeylessDBAzureMySQLServerIdentity] = "alethia-e2e-mysql-server-id"
+	keylessTestEnv(t, env)
+	if _, _, err := keylessDBFromEnv("azure").decide(); err == nil || !strings.Contains(err.Error(), "resource id") {
+		t.Fatalf("a bare identity name must be refused before spend, got %v", err)
+	}
+
+	env[envKeylessDBAzureMySQLServerIdentity] = testAzureMySQLServerIdentity
+	keylessTestEnv(t, env)
+	if run, _, err := keylessDBFromEnv("azure").decide(); err != nil || !run {
+		t.Fatalf("a well-formed server identity must run, got run=%v err=%v", run, err)
+	}
+}
+
+// TestApplyToSnapshot_AzureMySQLAttachesTheServerIdentity: the identity reaches tofu through the
+// DATABASE's provider_config, only on azure × mysql, and a different one already there is refused.
+func TestApplyToSnapshot_AzureMySQLAttachesTheServerIdentity(t *testing.T) {
+	env := fullyConfigured()
+	env[envKeylessDBEngine] = keylessEngineMySQL
+	keylessTestEnv(t, env)
+	c := keylessDBFromEnv("azure")
+	snap := map[string]any{}
+	if err := c.applyToSnapshot(snap); err != nil {
+		t.Fatalf("applyToSnapshot: %v", err)
+	}
+	pc, _ := snap["databases"].([]any)[0].(map[string]any)["provider_config"].(map[string]any)
+	if pc[keylessAzureMySQLServerIdentityKey] != testAzureMySQLServerIdentity {
+		t.Fatalf("provider_config = %v, want %s set", pc, keylessAzureMySQLServerIdentityKey)
+	}
+
+	env[envKeylessDBEngine] = keylessEnginePostgres
+	keylessTestEnv(t, env)
+	pg := map[string]any{}
+	if err := keylessDBFromEnv("azure").applyToSnapshot(pg); err != nil {
+		t.Fatalf("postgres applyToSnapshot: %v", err)
+	}
+	if _, has := pg["databases"].([]any)[0].(map[string]any)["provider_config"]; has {
+		t.Error("the mysql server identity must not reach an azure postgres snapshot")
+	}
+
+	conflict := map[string]any{"databases": []any{map[string]any{
+		"name": "maindb", "provider_config": map[string]any{keylessAzureMySQLServerIdentityKey: "/subscriptions/x/resourceGroups/y/providers/Microsoft.ManagedIdentity/userAssignedIdentities/other"},
+	}}}
+	if err := c.applyToSnapshot(conflict); err == nil {
+		t.Fatal("a different server identity already on the entry must be refused, not replaced")
+	}
+}
+
+// TestKeylessAzureMySQLServerIdentityKeyIsATemplateVariable: the key the harness writes is one the
+// azure template DECLARES. A renamed variable would otherwise be an undeclared tfvar found at plan.
+func TestKeylessAzureMySQLServerIdentityKeyIsATemplateVariable(t *testing.T) {
+	path := filepath.Join(e2ePackageDir(t), "..", "..", "infra", "templates", "project", "azure", "variables.tf")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if decl := `variable "` + keylessAzureMySQLServerIdentityKey + `" {`; !strings.Contains(string(raw), decl) {
+		t.Fatalf("%s declares no %s", path, decl)
 	}
 }
 
