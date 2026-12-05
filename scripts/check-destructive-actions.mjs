@@ -147,6 +147,7 @@ export const HIDDEN_VERBS = new Map([
 	["withdrawFromContract", "the consumer's statutory withdrawal (#7339): refunds and ends access AT ONCE, and the name says only that a contract was left"],
 	["markEnvironmentDestroyedAction", "records an environment and its cluster DESTROYED with no cloud call (#6736) — it takes them off every live surface, and the name says only that a status moved"],
 	["setSsoEnforcement", "turning enforced single sign-on ON steps every non-compliant member's session up and refuses their CLI logins at once (#8650); OFF drops a protection the owners chose — the name says only that a setting moved"],
+	["decommissionScimConnection", "disconnects an identity provider (#8652): the SCIM connection and every credential of it stop working at once, and nothing reconnects it — the name says only that a connection was retired"],
 	["discardChooserOrganization", "deletes the organization the gift chooser just created (#8080) — the name says only that a draft was dropped"],
 ]);
 
