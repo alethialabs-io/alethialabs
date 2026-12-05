@@ -41,8 +41,9 @@ alethia scim status --output json
 
 ## `alethia scim list`
 
-Lists the connections: each one's ID, its status, how many of its credentials are live, and when the
-first live credential expires. A token is never listed.
+Lists the connections: each one's name, how its identity provider signs in (`bearer` or `oauth`), its
+ID, its status, how many of its credentials are live, and when the first live credential expires. A
+token is never listed.
 
 ```bash
 alethia scim list
@@ -51,8 +52,9 @@ alethia scim list --output json
 
 ## `alethia scim show`
 
-Shows one connection: its OAuth client ID, the SCIM base URL and the OAuth token URL, and each
-credential's status, scopes, expiry and last use. A token is never shown here.
+Shows one connection: its name and mode, who connected it and when, how many members its identity
+provider added, its OAuth client ID, the SCIM base URL and the OAuth token URL, and each credential's
+status, scopes, expiry and last use. A token is never shown here.
 
 ```bash
 alethia scim show
@@ -66,8 +68,8 @@ alethia scim show
 
 ## `alethia scim events`
 
-Shows a connection's newest events, newest first: when it was created, and each credential that was
-issued, rotated or revoked.
+Shows a connection's newest 100 events, newest first: when it was created, and each credential that
+was issued, rotated or revoked, with who did it.
 
 ```bash
 alethia scim events
@@ -82,8 +84,15 @@ alethia scim events
 ## `alethia scim connect`
 
 Connects an identity provider. The command creates a connection with its first credential and prints
-what you configure the identity provider with: the SCIM base URL, the OAuth token URL, the OAuth
-client ID and the token.
+what you configure the identity provider with. A connection uses one way to sign in, chosen with
+`--mode`:
+
+- `bearer`, the default, for Okta and most SCIM 2.0 providers. The command prints the SCIM connector
+  base URL and the bearer token.
+- `oauth`, for the Alethia app in the Microsoft Entra ID gallery. The command prints the tenant URL,
+  the token endpoint, the client identifier and the client secret.
+
+To use both kinds of identity provider, connect each one separately.
 
 <Callout type="warn">
 The token is shown once, on standard output. Copy it into your identity provider at once. If you lose
@@ -91,20 +100,23 @@ it, rotate the credential and revoke the old one.
 </Callout>
 
 ```bash
-alethia scim connect
-alethia scim connect --expires-in-days 90 --scope scim.users.read --scope scim.users.write
-alethia scim connect --dry-run
+alethia scim connect --name Okta
+alethia scim connect --name "Entra ID" --mode oauth
+alethia scim connect --name Okta --expires-in-days 90 --scope scim.users.read --scope scim.users.write
+alethia scim connect --name Okta --dry-run
 ```
 
 {/* fieldspec: alethia scim connect */}
 
 | Field | What it is | Flag or argument | Name it by |
 | ----- | ---------- | ---------------- | ---------- |
+| Name | What your team calls this identity provider, such as Okta; shown in the console and in Activity | `--name` | — |
+| How it signs in | bearer (a bearer token: Okta and most SCIM 2.0 providers) or oauth (OAuth client credentials: the Microsoft Entra ID gallery app); bearer when left out | `--mode` | — |
 | Expires in (days) | How many days the new credential lives, from 1 to 365; a year when left out | `--expires-in-days` | — |
 | Scopes | What the new credential may do: scim.users.read, scim.users.write, scim.groups.read, scim.groups.write; all four when left out | `--scope` | — |
 
-On a terminal, a value that you leave out is asked for. In a script, the defaults apply: one year, and
-all four scopes. Repeat `--scope`, or separate the scopes with commas. With `--output json`, the
+On a terminal, a value that you leave out is asked for. In a script, `--name` is required and the
+defaults apply: a bearer token, one year, and all four scopes. Repeat `--scope`, or separate the scopes with commas. With `--output json`, the
 token is in the result's `object.token`. `--dry-run` checks the input and sends nothing.
 
 ## `alethia scim rotate`

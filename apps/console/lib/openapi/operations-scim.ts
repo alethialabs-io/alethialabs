@@ -19,6 +19,7 @@ import {
 	cliScimCredentialRevokedResponse,
 	cliScimEventsResponse,
 	cliScimStatusResponse,
+	scimConnectBody,
 	scimCredentialBody,
 } from "@/lib/validations/cli-contract";
 
@@ -88,9 +89,9 @@ export const SCIM_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "createScimConnection",
 		tag: "Access",
 		summary: "Connect an identity provider over SCIM",
-		description: `${SAME_WRITE} It also needs the Enterprise SCIM entitlement (402 otherwise). A new connection with its first credential: \`expires_in_days\` from 1 to 365 (a year when left out) and \`scopes\` (all four when left out). ${SHOWN_ONCE}`,
+		description: `${SAME_WRITE} It also needs the Enterprise SCIM entitlement (402 otherwise). A new connection named \`name\` (1 to 80 characters), set up for \`auth_mode\` (\`bearer\`, the default, or \`oauth\` for the Microsoft Entra ID gallery app), with its first credential: \`expires_in_days\` from 1 to 365 (a year when left out) and \`scopes\` (all four when left out). ${SHOWN_ONCE}`,
 		permission: MANAGE,
-		body: scimCredentialBody,
+		body: scimConnectBody,
 		responses: [ok(cliScimCredentialIssuedResponse, "Connected; the credential, with its token, once.", 201), badRequest, planRequired, forbidden, conflict, serverError],
 	},
 	{

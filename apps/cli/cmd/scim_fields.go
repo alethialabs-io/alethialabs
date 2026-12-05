@@ -31,6 +31,8 @@ const (
 	scimKeyCredential = "scim-credential"
 	scimKeyExpiry     = "scim-expires-in-days"
 	scimKeyScopes     = "scim-scopes"
+	scimKeyName       = "scim-name"
+	scimKeyMode       = "scim-mode"
 )
 
 // The descriptions more than one command shares.
@@ -42,6 +44,16 @@ const (
 
 // scimFields are the SCIM commands' fields, in each command's form order.
 var scimFields = []orgField{
+	{
+		Command: scimCmdConnect, Key: scimKeyName, Title: "Name",
+		Description: "What your team calls this identity provider, such as Okta; shown in the console and in Activity",
+		Flag:        "name", Page: docsScimPage,
+	},
+	{
+		Command: scimCmdConnect, Key: scimKeyMode, Title: "How it signs in",
+		Description: "bearer (a bearer token: Okta and most SCIM 2.0 providers) or oauth (OAuth client credentials: the Microsoft Entra ID gallery app); bearer when left out",
+		Flag:        "mode", Page: docsScimPage,
+	},
 	{
 		Command: scimCmdConnect, Key: scimKeyExpiry, Title: "Expires in (days)",
 		Description: scimExpiryDescription, Flag: "expires-in-days", Page: docsScimPage,

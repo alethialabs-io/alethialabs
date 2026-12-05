@@ -358,8 +358,17 @@ export interface EnterpriseModule
 export interface OwnerNotice {
   title: string;
   summary: string;
-  /** A console link the owner can follow, if there is one. */
+  /**
+   * A console link the owner can follow, if there is one. A path (`/acme/~/settings/sso`) is resolved
+   * against the console's own origin, so a background worker with no request can still link a page.
+   */
   link?: string;
+}
+
+/** `link` as an absolute URL: a path is resolved against the console's public origin, read only then. */
+function absoluteConsoleLink(link: string | undefined, origin: () => string): string | undefined {
+  if (!link || !link.startsWith("/") || link.startsWith("//")) return link;
+  return `${origin().replace(/\/+$/, "")}${link}`;
 }
 
 /**
@@ -685,18 +694,19 @@ function onActivityAppended(listener: (organizationId: string) => void): () => v
  * the alert email template. The email modules are imported when first used.
  */
 export async function emailOrgOwners(organizationId: string, notice: OwnerNotice): Promise<number> {
-  const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }] = await Promise.all([
+  const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }, { getAuthConfig }] = await Promise.all([
     import("@/lib/authz/member-lifecycle"),
     import("@repo/email/config"),
     import("@/lib/email/guard"),
     import("@/emails/alert"),
+    import("@/lib/config/auth"),
   ]);
   const { from, configSet } = getEmailConfig();
   const context: AlertEventContext = {
     title: notice.title,
     summary: notice.summary,
     severity: "warning",
-    link: notice.link,
+    link: absoluteConsoleLink(notice.link, () => getAuthConfig().baseURL),
   };
   let sent = 0;
   for (const to of await activeOwnerEmails(organizationId)) {

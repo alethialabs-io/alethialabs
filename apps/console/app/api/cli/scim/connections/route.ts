@@ -9,8 +9,8 @@ import { readScimConnections } from "@/lib/rpc/procedures/scim";
 import {
 	cliScimConnectionsResponse,
 	cliScimCredentialIssuedResponse,
+	scimConnectBody,
 	scimConnectionWireOf,
-	scimCredentialBody,
 	scimIssuedWireOf,
 } from "@/lib/validations/cli-contract";
 import { credentialInputOf, invalidBody, NO_STORE, refusalResponse, thrownResponse } from "../scim-wire";
@@ -33,18 +33,22 @@ export async function GET(req: Request) {
 }
 
 /**
- * `alethia scim connect`: a new connection with its first credential, through the console's own
+ * `alethia scim connect`: a new connection, its name and auth mode, with its first credential, through the console's own
  * write (`createScimConnection`): `member:manage_members` and the `scim` entitlement. 201 with the
  * credential and its token, which this answer carries once and nothing stores.
  */
 async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
-	const parsed = scimCredentialBody.safeParse(await req.json().catch(() => ({})));
+	const parsed = scimConnectBody.safeParse(await req.json().catch(() => ({})));
 	if (!parsed.success) return invalidBody(parsed.error);
 	try {
 		return await runWithActor(auth.actor, async () => {
-			const result = await createScimConnection(credentialInputOf(parsed.data));
+			const result = await createScimConnection({
+				name: parsed.data.name,
+				...(parsed.data.auth_mode === undefined ? {} : { authMode: parsed.data.auth_mode }),
+				...credentialInputOf(parsed.data),
+			});
 			if (!result.ok) return refusalResponse(result.error);
 			return cliJson(cliScimCredentialIssuedResponse, { credential: scimIssuedWireOf(result.data) }, { status: 201, headers: NO_STORE });
 		});

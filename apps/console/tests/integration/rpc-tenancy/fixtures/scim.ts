@@ -6,11 +6,14 @@
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
 import { inArray } from "drizzle-orm";
-import { scimManagedConnection, scimManagedConnectionEvent } from "@/lib/db/schema";
+import { scimConnectionProfile, scimManagedConnection, scimManagedConnectionEvent } from "@/lib/db/schema";
 import { type Org, type TenancyFeature, hasElement } from "../kit";
 
 /** EDN-E7's markers, written by `seed` below: each org's SCIM connection, by its public id. */
 const scimConn: Record<Org, string> = { x: "", y: "" };
+
+/** EDN-E7-UI's markers: the name each org gave its connection (`scim_connection_profile`, #8652). */
+const scimName: Record<Org, string> = { x: "", y: "" };
 
 /** The `scim.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -25,10 +28,15 @@ export const feature: TenancyFeature = {
 			reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
 			input: undefined,
 		},
+		// The rows carry each connection's stored name (#8652 Q1), joined on the connection id AND the
+		// addressed org, so another org's profile can never name this org's connection.
 		"scim.connections": {
 			kind: "org-scoped",
 			input: undefined,
-			markers: (out) => ({ x: hasElement(out, "connectionId", scimConn.x), y: hasElement(out, "connectionId", scimConn.y) }),
+			markers: (out) => ({
+				x: hasElement(out, "connectionId", scimConn.x) || hasElement(out, "name", scimName.x),
+				y: hasElement(out, "connectionId", scimConn.y) || hasElement(out, "name", scimName.y),
+			}),
 		},
 		"scim.events": {
 			kind: "by-id",
@@ -63,11 +71,15 @@ export const feature: TenancyFeature = {
 				actorId: users.w,
 				createdAt: now,
 			});
+			const name = `it-8652-${org}-${orgId.slice(0, 8)}`;
+			await db.insert(scimConnectionProfile).values({ connection_id: connectionId, org_id: orgId, name, auth_mode: "bearer" });
 			scimConn[org] = connectionId;
+			scimName[org] = name;
 		}
 	},
-	// Events cascade with their connection.
+	// Events cascade with their connection; a profile is the org's own row.
 	async cleanup({ db, orgs }) {
+		await db.delete(scimConnectionProfile).where(inArray(scimConnectionProfile.org_id, [orgs.x, orgs.y]));
 		await db.delete(scimManagedConnection).where(inArray(scimManagedConnection.provisioningDomainId, [orgs.x, orgs.y]));
 	},
 };
