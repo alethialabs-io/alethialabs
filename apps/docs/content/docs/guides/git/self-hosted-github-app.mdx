@@ -1,0 +1,94 @@
+---
+title: Set up the GitHub app on a self-hosted console
+description: Create a self-hosted console's own GitHub app on github.com from the GitHub connector, through GitHub's manifest flow, and check that GitHub can reach its webhook.
+---
+
+Create the GitHub app that your self-hosted console uses to read repositories and plan pull
+requests. Each self-hosted console has its own app, because GitHub sends the app's webhooks to
+that console's address. The hosted service already has its app, so this page does not apply to
+it.
+
+<Callout type="warn">
+The app works with github.com only. GitHub Enterprise Server is not supported and is not part of
+the public beta.
+</Callout>
+
+## Before you begin
+
+- You are an **instance admin**: your verified email address is in `ALETHIA_INSTANCE_ADMINS`. An
+  organization owner is not an instance admin unless the list names them.
+- `NEXT_PUBLIC_APP_URL` is the console's bare `https://` address, with no path or query.
+- GitHub can reach that address from the internet, including `POST` requests to
+  `/api/webhooks/github`.
+- You own the GitHub organization that will own the app, or you may manage its apps. A personal
+  account also works, for a trial instance.
+
+[Configuration](/self-host/configuration#github-app) explains both settings.
+
+## Steps
+
+1. Sign in to the console as an instance admin.
+2. Open **Connectors**. The GitHub card reads **Not enabled on this instance**.
+3. On the GitHub card, select **Set up GitHub App**.
+4. Under **Who owns the App on GitHub**, choose **A GitHub organization** or **My personal
+   account**. An app owned by an organization outlives any one person. If you choose your
+   personal account and later leave, the app leaves with you.
+5. Enter a name of 34 characters or fewer.
+6. Review the permissions, the events and the three addresses the app points at: the webhook,
+   **After install** and **After create**.
+7. Select **Continue on GitHub**. A GitHub tab opens with the app filled in.
+8. On GitHub, select **Create GitHub App**.
+
+GitHub sends you back to **Connectors**. The console stores the app's private key, webhook secret
+and client secret encrypted, then checks that GitHub can reach the webhook.
+
+The setup link is valid for one hour and works once. If you close the GitHub tab, select
+**Open GitHub again** to continue the same setup, or **Start over**.
+
+9. Install the app on your GitHub account. See [Install the GitHub app](/guides/git/install-the-github-app).
+
+The app is private: only the account that owns it can install it.
+
+## Check that it worked
+
+- The GitHub details show **This instance's GitHub App**, with its name, app ID and owner, and
+  **Webhook verified**.
+- From the terminal, run:
+
+  ```bash
+  alethia github app status
+  ```
+
+  It prints whether the instance has its app, the app's name, owner and app ID, and the console
+  link to the GitHub connector. Instance admins also see the webhook state.
+
+## If the webhook is not reached
+
+Until GitHub reaches the console, pull requests are not planned and merges are not applied.
+Installing the app still works. Fix the cause, then select **Check again**.
+
+| The sheet says | Fix |
+| --- | --- |
+| GitHub got no answer | Allow GitHub's webhook addresses (the `hooks` list at `api.github.com/meta`) through your firewall. |
+| The signature was refused | A proxy may strip the signature header, or another instance answers at this address with a different secret. |
+| Something refused the delivery (403) | Allow `POST` requests from GitHub to the webhook address. |
+| The address does not serve this console's webhook (404) | Route `/api/webhooks/github` to the console. |
+| The instance failed while handling the delivery | Read the console log. |
+| This console never received the delivery | Another service answers at this address. Check where the public address points. |
+
+## When the setup is refused
+
+- **The address cannot receive webhooks.** The sheet names `NEXT_PUBLIC_APP_URL` and what is wrong
+  with it: not set, not `https://`, or not a bare address. Fix it and restart the console.
+- **You are not an instance admin.** The sheet lists the instance admins' email addresses and
+  offers **Copy a message for them**.
+- **The instance already has an app.** Only the first app to come back is kept. The sheet names
+  the app that was not saved: delete it in its settings on GitHub.
+- **The setup link expired, or GitHub did not hand over the keys.** Nothing was saved. If GitHub
+  created an app, delete it on GitHub, then start over.
+
+## Related
+
+- [Configuration](/self-host/configuration#github-app): `ALETHIA_INSTANCE_ADMINS` and
+  `NEXT_PUBLIC_APP_URL`.
+- [Install the GitHub app](/guides/git/install-the-github-app): what the app asks for.
