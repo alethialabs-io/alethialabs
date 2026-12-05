@@ -1,0 +1,94 @@
+---
+title: Install the GitHub app
+description: Install the Alethia GitHub app on a GitHub organization or personal account so that Alethia can read repositories, plan pull requests and open them.
+---
+
+Install the Alethia GitHub app so that your organization can list GitHub repositories, keep a
+project's design in a repository, and plan pull requests. The app reads and writes repositories
+with its own short-lived tokens, not with a person's token.
+
+## Before you begin
+
+- Your role can manage connectors (`manage_connectors` on `connector`). See
+  [Roles and permissions](/concepts/access-control/roles-and-permissions).
+- You own the GitHub organization, or you can ask its owners to approve the install. To install on
+  your personal account, you only need that account.
+- On a self-hosted console, an instance admin has created the console's own app first. If the
+  GitHub card reads **Not enabled on this instance**, see
+  [Set up the GitHub app on a self-hosted console](/guides/git/self-hosted-github-app).
+
+## What the app asks for
+
+The app asks for these repository permissions only. It asks for no organization or account
+permission.
+
+| Permission | Access | Why |
+| --- | --- | --- |
+| Metadata | Read | Identify the repository, its default branch and the rules on the design branch. |
+| Contents | Read and write | Read `alethia.yaml` and the sources a scan reads, and commit `alethia.yaml` to a branch for a pull request. |
+| Pull requests | Read and write | Open and update pull requests that change `alethia.yaml`, and keep one summary comment current. |
+| Checks | Read and write | Report the plan for a pull request as a check, and run it again when asked. |
+| Deployments | Read and write | Record each apply as a deployment on the repository. |
+
+It subscribes to three events: `push`, `pull_request` and `check_run`. It does not ask for
+`workflows`, so it cannot change files under `.github/workflows`.
+
+## Steps
+
+1. Open **Connectors** and find **GitHub** under **Source**.
+2. Select **Install app**.
+3. On GitHub, pick the organization or personal account to install on.
+4. Pick the repositories the app can see: all of them, or only the ones you select.
+5. Select **Install**. GitHub also asks you to authorize the app, which links your GitHub account
+   to your Alethia account.
+
+GitHub sends you back to **Connectors** with the GitHub details open.
+
+If you are not an owner of the organization, GitHub sends the install to the organization's
+owners as a request. The card reads **Waiting for a GitHub owner** until one of them approves it.
+While you wait, you can select **Install on a different account**, for example your personal
+account.
+
+## Check that it worked
+
+- The GitHub card reads **Connected**, and its details list the account the app is installed on
+  and the repositories it can see.
+- The repository picker in a new project lists the repositories under that account, headed
+  **through the Alethia app**.
+- From the terminal, this lists the same repositories:
+
+  ```bash
+  alethia repo list --provider github
+  ```
+
+## Change what the app can see
+
+The app sees only the repositories you granted on GitHub. To add or remove one, open the GitHub
+details in **Connectors** and select **Manage on GitHub**. The repository picker also shows
+**Grant access on GitHub** when a repository is missing.
+
+`alethia iac attach --repo` and `alethia chart attach --repo` refuse a github.com repository that
+the app cannot see, and name the repository to grant.
+
+## When the card reads something else
+
+| Card | What it means | What to do |
+| --- | --- | --- |
+| **Account linked · App not installed** | Your GitHub account is linked, but the app is not installed for this organization. | Select **Install app**. |
+| **Waiting for a GitHub owner** | The install is a request to the GitHub organization's owners. | Ask an owner to approve it on GitHub. |
+| **Suspended on GitHub** | An owner of the GitHub account suspended the app. Alethia cannot read its repositories, plan their pull requests or open them. | Select **Open on GitHub**. Only an owner of that account can unsuspend it. |
+| **Not enabled on this instance** | This console has no GitHub app. | On a self-hosted console, an instance admin [sets one up](/guides/git/self-hosted-github-app). |
+
+## Your GitHub account
+
+The details also show **Your GitHub account**: your personal link to GitHub. It signs you in and
+tells Alethia which pull requests are yours. A merge counts as a deploy approval only when the
+person who merges has a linked account. See
+[Review and merge a design change](/guides/git/review-and-merge-a-design-change).
+
+## Related
+
+- [Manage a project from git](/guides/git/manage-a-project-from-git): keep a project's design in a
+  repository the app can write.
+- [Connect a Git provider](/guides/connectors/git-providers): GitLab, Bitbucket and the OAuth link.
+- [Repository commands](/reference/cli/repositories): `alethia repo list`.

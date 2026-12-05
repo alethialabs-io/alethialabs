@@ -1,0 +1,114 @@
+---
+title: Plan in GitLab CI/CD
+description: Run alethia plan --detailed-exitcode on every merge request that changes alethia.yaml in GitLab, and apply the file after the merge.
+---
+
+Run `alethia plan` on every GitLab merge request that changes `alethia.yaml`, so that a file that
+`apply` would refuse cannot be merged unseen. Alethia does not plan GitLab merge requests by
+itself: this pipeline is the review loop for a GitLab repository.
+
+## Before you begin
+
+- The repository holds `alethia.yaml` at its root. If the file names add-on values files, they are
+  under `values/` in this example.
+- You can mint a service-account token with the CLI on your own machine.
+- You can add CI/CD variables to the GitLab project (the Maintainer role).
+
+## Steps
+
+1. Mint a token for the pipeline, and copy what it prints:
+
+   ```bash
+   alethia token create --name gitlab-ci --expires-in-days 90
+   ```
+
+   This token can do everything you can do in the organization. To give it less, mint it through
+   the API with scopes. See [Authentication](/reference/cli/authentication#what-a-service-token-can-do).
+
+2. In GitLab, open **Settings** › **CI/CD** › **Variables**, and add a variable named
+   `ALETHIA_TOKEN` with the token as its value. Select **Mask variable**.
+
+   A protected variable is available only to pipelines on protected branches, and a merge request
+   pipeline usually runs on an unprotected one. So if you select **Protect variable**, the plan job
+   gets no token and exits `4`.
+
+3. On a self-hosted console, add a second variable, `ALETHIA_WEB_ORIGIN`, with the console's
+   address, for example `https://alethia.example.com`.
+
+4. Add these jobs to `.gitlab-ci.yml`:
+
+   ```yaml
+   .alethia-cli:
+     image: alpine:3.20
+     before_script:
+       - apk add --no-cache curl
+       - curl -fsSL https://get.alethialabs.io | sh
+       - export PATH="$HOME/.local/bin:$PATH"
+
+   alethia-plan:
+     extends: .alethia-cli
+     rules:
+       - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+         changes:
+           - alethia.yaml
+           - values/**/*
+     script:
+       - alethia plan --no-input --detailed-exitcode
+     allow_failure:
+       exit_codes: 2
+
+   alethia-apply:
+     extends: .alethia-cli
+     rules:
+       - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+         changes:
+           - alethia.yaml
+           - values/**/*
+     script:
+       - alethia apply --yes --no-input --timeout 50m
+   ```
+
+5. To block a merge request when the plan fails, open **Settings** › **Merge requests** and select
+   **Pipelines must succeed**.
+
+## What the plan job's result means
+
+`--detailed-exitcode` gives each result its own exit code. `allow_failure: exit_codes: 2` lets
+code `2` pass with a warning, so the merge request shows that the file changes something.
+
+| Exit code | Meaning | Job |
+| --- | --- | --- |
+| `0` | No changes and no problems: the file matches the project. | Passes |
+| `1` | Error: the file does not exist or is not valid. | Fails |
+| `2` | Changes, no problems: `apply` accepts the file. | Passes with a warning |
+| `3` | Problems: `apply` would refuse the file. The log names each one. | Fails |
+
+Any other code is one of the CLI's general exit codes, for example `4` when the token is missing
+or not valid, and `11` when the control plane cannot be reached. The job fails. See
+[Exit codes](/agents/cli#exit-codes).
+
+`0` means the file matches the project. It does not mean that `apply` does nothing: `apply`
+deploys every environment again, even when nothing differs.
+
+## What the apply job does
+
+After the merge, `alethia-apply` creates or updates what the file declares and deploys each
+environment. A deploy from the CLI needs a person's approval of its plan. The job log prints the
+console page where a person approves it, and the job waits. `--timeout 50m` stops the wait before
+GitLab's default job timeout of one hour. When it passes, the deploy keeps running and the job
+exits `12`.
+
+Leave out `alethia-apply` if you want people to deploy from the console instead.
+
+## Check that it worked
+
+- Open a merge request that changes `alethia.yaml`. Its pipeline runs `alethia-plan`, and the log
+  shows the plan.
+- A merge request whose file has problems shows a failed pipeline, and its log names each
+  problem.
+
+## Related
+
+- [Plan & Apply](/reference/cli/plan-and-apply): the file format, and the exit codes of `apply`.
+- [Plan in Bitbucket Pipelines](/guides/git/bitbucket-pipelines): the same loop on Bitbucket.
+- [Install the CLI](/get-started/install-the-cli): other ways to install the CLI.
