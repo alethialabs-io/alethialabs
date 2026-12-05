@@ -377,7 +377,7 @@ export async function POST(
 			if (installed?.kind === "failed") {
 				log.warn("git-token: the GitHub App covers this repository but minted no token", {
 					job_id: jobId,
-					org_id: job.org_id,
+					org_id: job.org_id ?? undefined,
 					reason: installed.reason,
 					message: installed.message,
 				});
