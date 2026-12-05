@@ -732,7 +732,7 @@
 .vx-rail--bottom { bottom: 28px; text-transform: none; letter-spacing: 0.16em; }
 
 /* Status indicator — state read through dot fill/shape + a mono label,
-   never hue. Tiers: active · pending · idle · failed · disabled · live. */
+   never hue. Tiers: active · pending · idle · failed · disabled · live · caution. */
 .vx-status {
   display: inline-flex;
   align-items: center;
@@ -771,6 +771,12 @@
   border-radius: 1px;
 }
 .vx-status--disabled .vx-status__dot { background: var(--signal-faint); }
+/* Working, and about to stop (an expiring credential): a ring with a dot in it, read by shape. */
+.vx-status--caution { color: var(--text-primary); }
+.vx-status--caution .vx-status__dot {
+  border: 1.5px solid var(--signal-strong);
+  background: radial-gradient(circle, var(--signal-strong) 1.5px, transparent 2px);
+}
 .vx-status--live .vx-status__dot {
   background: var(--signal-strong);
   animation: alethia-blink 1.4s linear infinite;
