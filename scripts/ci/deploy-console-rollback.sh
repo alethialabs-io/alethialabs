@@ -215,8 +215,12 @@ runner_main() {
 
   local json host
   json="$(aws secretsmanager get-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --query SecretString --output text)"
-  host="$(printf '%s' "$json" | jq -r '.DEPLOY_HOST // ""')"
-  [ -n "$host" ] || { echo "::error::DEPLOY_HOST is not in $ASM_SECRET_ID."; output outcome failed; exit 1; }
+  # The same ssh route as the deploy (scripts/ci/deploy-ssh-route.sh): the tunnel when the vault
+  # holds its keys, else DEPLOY_HOST.
+  # shellcheck source=scripts/ci/deploy-ssh-route.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/deploy-ssh-route.sh"
+  deploy_ssh_route "$json" || { echo "::error::no ssh route to the box from $ASM_SECRET_ID."; output outcome failed; exit 1; }
+  host="$DEPLOY_SSH_TARGET"
   mkdir -p ~/.ssh && chmod 700 ~/.ssh
   umask 077
   printf '%s' "$json" | jq -r '.DEPLOY_SSH_PRIVATE_KEY // ""' > ~/.ssh/deploy_key
