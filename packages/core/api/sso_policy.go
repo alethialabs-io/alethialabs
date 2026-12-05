@@ -27,6 +27,30 @@ type SsoPolicy struct {
 	VerifiedProviders int `json:"verified_providers"`
 	// VerifiedDomains are the verified domains, lowercased.
 	VerifiedDomains []string `json:"verified_domains"`
+	// WouldLockOut is who switching it on would lock out; nil unless the caller may manage members.
+	WouldLockOut *SsoLockout `json:"would_lock_out"`
+}
+
+// SsoLockout is the members enforcing single sign-on would lock out: active members who are not
+// owners. Count is all of them; Members names the first 50, by name.
+type SsoLockout struct {
+	// Count is how many members would be locked out.
+	Count int `json:"count"`
+	// Members are the first of them, ordered by name then email.
+	Members []SsoLockoutMember `json:"members"`
+}
+
+// SsoLockoutMember is one member enforcing single sign-on would lock out, and why.
+type SsoLockoutMember struct {
+	// UserID is the member's user id.
+	UserID string `json:"user_id"`
+	// Name is the member's display name; empty when they never set one.
+	Name string `json:"name"`
+	// Email is the member's email address.
+	Email string `json:"email"`
+	// Reason is outside_verified_domains, or no_sso_identity (in a verified domain, never signed in
+	// through one of the organization's providers).
+	Reason string `json:"reason"`
 }
 
 // SsoPolicyUpdated is the switch's answer: the policy as it now stands, and whether the call changed
