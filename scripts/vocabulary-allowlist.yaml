@@ -464,3 +464,7 @@ entries:
     phrase: "identity"
     count: 2
     reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/audit-stream/s3-trust-panel.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an AWS IAM identity provider and a role for web identity (AWS's own terms, which the reader types into the AWS console), not a cloud account"

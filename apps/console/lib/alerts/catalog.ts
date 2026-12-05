@@ -176,9 +176,9 @@ export const CATEGORIES: CatalogCategory[] = [
 		label: "Audit-log streaming",
 		icon: "ShieldCheck",
 		events: [
-			// A destination moved between active, failing and failed (ee/src/audit-stream/worker.ts, EDN-E8).
-			// The emit carries its own severity — info on recovery, warning on failing, critical on failed —
-			// so this one names the middle of that range.
+			// A destination moved between active, failing and invalid (ee/src/audit-stream/worker.ts, EDN-E8;
+			// the console labels `invalid` "Stopped"). The emit carries its own severity — info on recovery,
+			// warning on failing, critical on invalid — so this one names the middle of that range.
 			ev(
 				"audit_stream.state_changed",
 				"system.audit_stream.state_changed",

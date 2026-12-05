@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 59 controls — 59 confirmed
+#   census: 61 controls — 61 confirmed
 
 version: 1
 
@@ -752,6 +752,35 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: it renders only while a real organization enforces single sign-on, and turning that off on production removes a protection its owners chose
+
+  - id: audit-stream.destination.delete
+    route: /[org]/~/settings/activity
+    surface: apps/console/components/settings/audit-stream/destination-row.tsx
+    mutation: deleteAuditStreamDestination
+    reach: [{ menu: "More actions for audit stream" }]
+    control: { role: menuitem, name: "Delete" }
+    confirm: alert-dialog
+    confirm_action: "Delete destination"
+    dialog_title: "Delete destination “audit stream”?"
+    fixture: audit-stream-destination
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: a destination on production is a customer's SIEM feed
+
+  - id: audit-stream.destination.pause
+    route: /[org]/~/settings/activity
+    surface: apps/console/components/settings/audit-stream/destination-row.tsx
+    mutation: setAuditStreamDestinationEnabled
+    control: { role: switch, name: "Streaming to audit stream" }
+    confirm: confirm-dialog
+    confirm_action: "Pause streaming"
+    dialog_title: "Pause streaming to “audit stream”?"
+    fixture: audit-stream-destination
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: a paused destination on production is a hole in a customer's SIEM feed
 
   - id: settings.connected-agent.disconnect
     route: /[org]/~/settings/connected

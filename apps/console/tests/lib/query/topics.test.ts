@@ -91,6 +91,16 @@ describe("TOPIC_KEYS", () => {
 		expect(client.getQueryState(permissions)?.isInvalidated).toBe(false);
 	});
 
+	it("#8655: activity also invalidates the audit-stream destinations, but not their bootstrap", async () => {
+		const client = new QueryClient();
+		const destinations: unknown[] = [...orpc.auditStream.destinations.queryKey()];
+		const bootstrap: unknown[] = [...orpc.auditStream.bootstrap.queryKey()];
+		for (const key of [destinations, bootstrap]) client.setQueryData(key, null);
+		for (const queryKey of TOPIC_KEYS.activity()) await client.invalidateQueries({ queryKey });
+		expect(client.getQueryState(destinations)?.isInvalidated).toBe(true);
+		expect(client.getQueryState(bootstrap)?.isInvalidated).toBe(false);
+	});
+
 	it("#6129: access also invalidates the SSO reads — a provider's row rides the access topic", async () => {
 		const client = new QueryClient();
 		const providers: unknown[] = [...orpc.sso.providers.queryKey({ input: {} })];

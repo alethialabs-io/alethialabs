@@ -146,6 +146,7 @@ export const HIDDEN_VERBS = new Map([
 	["togglePolicy", "disabling an alert policy silences a class of alerts across every channel routed to it — found by a human reading the surface, not by this table (#4492)"],
 	["withdrawFromContract", "the consumer's statutory withdrawal (#7339): refunds and ends access AT ONCE, and the name says only that a contract was left"],
 	["markEnvironmentDestroyedAction", "records an environment and its cluster DESTROYED with no cloud call (#6736) — it takes them off every live surface, and the name says only that a status moved"],
+	["setAuditStreamDestinationEnabled", "pausing an audit-stream destination stops a customer's SIEM feed at once (#8655) — the confirm fires only on the false branch, and the name says only that a flag moved"],
 	["setSsoEnforcement", "turning enforced single sign-on ON steps every non-compliant member's session up and refuses their CLI logins at once (#8650); OFF drops a protection the owners chose — the name says only that a setting moved"],
 	["discardChooserOrganization", "deletes the organization the gift chooser just created (#8080) — the name says only that a draft was dropped"],
 ]);

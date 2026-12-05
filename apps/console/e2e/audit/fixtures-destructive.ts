@@ -57,7 +57,8 @@ import { seedDeployedRunner, seedFleetPool, seedRunner } from "../helpers/seed-r
 import { artifactSpecSchema } from "@/lib/ai/artifact-spec";
 import { documentSchema } from "@/lib/ai/knowledge-schema";
 import { widgetDataSchema } from "@/lib/ai/widget-schema";
-import type { ArtifactSpec, KnowledgeDoc, WidgetData } from "@/types/jsonb.types";
+import { auditStreamConfigSchema } from "@/lib/validations/audit-stream-config";
+import type { ArtifactSpec, AuditStreamConfig, KnowledgeDoc, WidgetData } from "@/types/jsonb.types";
 import type { z } from "zod";
 import type { AuditContext } from "./context";
 
@@ -736,6 +737,40 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 						user_id: scope.owner.userId,
 						organization_id: scope.owner.orgId,
 						domain_verified: true,
+					})}`;
+			},
+		},
+	],
+	[
+		"audit-stream-destination",
+		{
+			writes: "one `audit_stream_destination` row scoped to the org: keyless S3, enabled, state `invalid`",
+			seed: async (scope) => {
+				const sql = db();
+				const existing = await sql<{ id: string }[]>`
+					select id from audit_stream_destination where org_id = ${scope.owner.orgId} limit 1`;
+				if (existing.length > 0) return;
+				// S3 because it is the one kind with no sealed secret (`audit_stream_destination_secret_by_kind`),
+				// and `invalid` because the delivery worker never claims an invalid destination, so the
+				// fixture sends nothing anywhere. It still renders its pause Switch (enabled) and Delete (#8655).
+				await sql`
+					insert into audit_stream_destination ${sql({
+						org_id: scope.owner.orgId,
+						name: "audit stream",
+						kind: "s3",
+						// Parsed through the write path's own config schema, so a config the product
+						// would refuse throws here instead of being written (#5674's rule above).
+						config: sql.json(
+							validatedBy(auditStreamConfigSchema, {
+								kind: "s3",
+								bucket: "audit-fixture-bucket",
+								region: "eu-central-1",
+								role_arn: "arn:aws:iam::123456789012:role/audit-fixture",
+							} satisfies AuditStreamConfig),
+						),
+						enabled: true,
+						state: "invalid",
+						created_by: scope.owner.userId,
 					})}`;
 			},
 		},
