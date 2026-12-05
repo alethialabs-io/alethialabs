@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -230,6 +231,57 @@ func TestSsoPolicyOn(t *testing.T) {
 		w := ssoPolicyLockoutWarning(&api.SsoPolicy{})
 		if !strings.Contains(w, "identity provider.") {
 			t.Errorf("warning = %q", w)
+		}
+	})
+	t.Run("the warning names who it would lock out before it asks", func(t *testing.T) {
+		asked := spConfirm(t, false)
+		c := spClient(false)
+		c.spPolicy.WouldLockOut = &api.SsoLockout{Count: 2, Members: []api.SsoLockoutMember{
+			{UserID: "u1", Name: "Ana", Email: "ana@gmail.test", Reason: "outside_verified_domains"},
+			{UserID: "u2", Email: "bo@acme.test", Reason: "no_sso_identity"},
+		}}
+		p, _, errOut := spPrinter()
+		if err := runSsoPolicySwitch(c, p, true, false, false); err != nil {
+			t.Fatal(err)
+		}
+		want := "2 members would be locked out: Ana <ana@gmail.test> (email outside the verified domains), " +
+			"bo@acme.test (never signed in through the identity provider)."
+		if *asked != 1 || !strings.Contains(errOut.String(), want) {
+			t.Errorf("asked %d, warning = %q", *asked, errOut.String())
+		}
+	})
+}
+
+func TestSsoPolicyLockoutList(t *testing.T) {
+	member := func(i int) api.SsoLockoutMember {
+		return api.SsoLockoutMember{UserID: fmt.Sprint(i), Email: fmt.Sprintf("m%d@acme.test", i), Reason: "no_sso_identity"}
+	}
+	t.Run("no list for a caller who may not manage members", func(t *testing.T) {
+		if got := ssoPolicyLockoutList(nil); got != "" {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("nobody locked out says so", func(t *testing.T) {
+		if got := ssoPolicyLockoutList(&api.SsoLockout{}); got != " No current member would be locked out." {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("one member is singular", func(t *testing.T) {
+		got := ssoPolicyLockoutList(&api.SsoLockout{Count: 1, Members: []api.SsoLockoutMember{member(1)}})
+		if got != " 1 member would be locked out: m1@acme.test (never signed in through the identity provider)." {
+			t.Errorf("list = %q", got)
+		}
+	})
+	t.Run("names ten and counts the rest, past what the read named", func(t *testing.T) {
+		l := &api.SsoLockout{Count: 73}
+		for i := 0; i < 50; i++ {
+			l.Members = append(l.Members, member(i))
+		}
+		got := ssoPolicyLockoutList(l)
+		if !strings.HasPrefix(got, " 73 members would be locked out: m0@acme.test") ||
+			!strings.Contains(got, "m9@acme.test") || strings.Contains(got, "m10@acme.test") ||
+			!strings.HasSuffix(got, ", and 63 more.") {
+			t.Errorf("list = %q", got)
 		}
 	})
 }
