@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { z } from "zod";
 import {
 	badRequest,
 	conflict,
@@ -33,9 +34,17 @@ export const SIGN_IN_POLICY_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Get the sign-in policy",
 		description:
-			"The organization's second-factor requirement (and whether only a passkey or security key counts, and whether identity-provider MFA is required), its absolute and idle session lifetimes (`null` is the instance default, and no idle timeout), whether the plan includes each group of settings, and whether the caller may change them (an active owner). To a caller who may manage members (`member:manage_members`), `would_step_up` counts the active members, owners included, that requiring a second factor under the current policy would step up — `no_second_factor`, or `not_phishing_resistant` (only an authenticator app while only a passkey or security key counts) — and names the first 50 by name; it is computed from which factors a member holds, never their secrets or credential ids. For anyone else it is `null`.",
+			"The organization's second-factor requirement (and whether only a passkey or security key counts, and whether identity-provider MFA is required), its absolute and idle session lifetimes (`null` is the instance default, and no idle timeout), whether the plan includes each group of settings, and whether the caller may change them (an active owner). To a caller who may manage members (`member:manage_members`), `would_step_up` counts the active members, owners included, that requiring a second factor would step up — `no_second_factor`, or `not_phishing_resistant` (only an authenticator app while only a passkey or security key counts) — and names the first 50 by name. Which factors count is the current policy's passkeys-only setting, or the one `proposed_phishing_resistant_only` proposes, so a client can show exactly who a change would step up before it makes it. It is computed from which factors a member holds, never their secrets or credential ids. For anyone else it is `null`.",
 		permission: { action: "view", resource: "member" },
-		responses: [ok(cliSignInPolicyResponse, "The policy."), forbidden, serverError],
+		query: [
+			{
+				name: "proposed_phishing_resistant_only",
+				description:
+					"`true` or `false`: count `would_step_up` as if only a passkey or security key counted (or as if an authenticator app counted too), instead of under the current policy. The policy itself is answered as it stands.",
+				schema: z.enum(["true", "false"]),
+			},
+		],
+		responses: [ok(cliSignInPolicyResponse, "The policy."), badRequest, forbidden, serverError],
 	},
 	{
 		method: "put",

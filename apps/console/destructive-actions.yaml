@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 63 controls — 63 confirmed
+#   census: 66 controls — 66 confirmed
 
 version: 1
 
@@ -1318,3 +1318,53 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: confirming opens a real erasure request about the QA account on alethialabs.io and emails it to the privacy inbox, where a person then acts on it; the production pass is reversible-only and nothing it can do withdraws that request, so this control is never opened there
+
+  # EDN-E9-UI (#8656): a person's own second factors, in the account dialog's Sign-in security
+  # section. The dialog has no route of its own; it opens over whatever org page the person is on.
+  - id: account.second-factor.regenerate-codes
+    route: /[org]
+    surface: apps/console/components/account/security/sign-in-security.tsx
+    mutation: regenerateRecoveryCodes
+    mutation_surface: apps/console/components/account/security/factor-confirms.tsx
+    reach: [{ menu: "Account menu" }, { open: "Account settings" }]
+    control: { role: button, name: "Regenerate" }
+    confirm: confirm-dialog
+    confirm_action: "Regenerate codes"
+    dialog_title: "Regenerate recovery codes?"
+    fixture: second-factor-app
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: it acts on a real person's second factor on production, and confirming destroys their recovery codes, which nothing can bring back
+
+  - id: account.second-factor.remove-app
+    route: /[org]
+    surface: apps/console/components/account/security/sign-in-security.tsx
+    mutation: removeTotpFactor
+    mutation_surface: apps/console/components/account/security/factor-confirms.tsx
+    reach: [{ menu: "Account menu" }, { open: "Account settings" }]
+    control: { role: button, name: "Remove" }
+    confirm: confirm-dialog
+    confirm_action: "Remove app"
+    dialog_title: "Remove the authenticator app?"
+    fixture: second-factor-app
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: it acts on a real person's second factor on production; removing it can leave them short of an organization's requirement, and re-adding it takes their phone
+
+  - id: account.passkey.remove
+    route: /[org]
+    surface: apps/console/components/account/security/sign-in-security.tsx
+    mutation: authClient.passkey.deletePasskey
+    mutation_surface: apps/console/components/account/security/factor-confirms.tsx
+    reach: [{ menu: "Account menu" }, { open: "Account settings" }]
+    control: { role: button, name: "Remove" }
+    confirm: alert-dialog
+    confirm_action: "Remove passkey"
+    dialog_title: "Remove passkey “<name>”?"
+    fixture: passkey
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: it acts on a real person's passkey on production, and a removed passkey cannot be restored, only registered again from the device that holds it

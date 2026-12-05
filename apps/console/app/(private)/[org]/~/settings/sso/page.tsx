@@ -13,7 +13,10 @@ import { SsoManager } from "@/components/settings/sso/sso-manager";
 import { SsoNoAccess } from "@/components/settings/sso/sso-no-access";
 import { SsoReadFailed } from "@/components/settings/sso/sso-read-failed";
 import { ssoQueryFromUrl } from "@/components/settings/sso/sso-filters";
+import { SignInRequirementsSection } from "@/components/settings/sign-in-policy/sign-in-requirements-section";
+import { SIGN_IN_REQUIREMENTS_ANCHOR } from "@/components/settings/sign-in-policy/policy-copy";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { getSignInPolicyGate } from "@/lib/enterprise";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
@@ -43,14 +46,20 @@ export const metadata = pageMetadata({
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
  * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
  * provider list), then SCIM provisioning (EDN-E7-UI, #8652), whose bootstrap and connections are
- * prefetched with them. Group mapping and Sign-in requirements join it as their units ship (E6-UI,
- * E9-UI); neither is rendered before then (#8650 Q10). A personal workspace has no sign-in policy
- * and no members to provision, so it gets neither Enforcement nor SCIM.
+ * prefetched with them. Group mapping joins it as its unit ships (E6-UI); it is not rendered before
+ * then (#8650 Q10). A personal workspace has no sign-in policy and no members to provision, so it
+ * gets neither Enforcement nor SCIM.
  *
  * SCIM OUTLIVES THE PLAN GATE (#8652 Q10). An organization whose plan lost `sso` still gets the
- * upsell as the page's body — and, under it, the SCIM section whenever it has connections, so a
- * connection that is still provisioning can be revoked and disconnected (Q20). Without connections
- * the upsell stays the whole body.
+ * upsell — and, under it, the SCIM section whenever it has connections, so a connection that is
+ * still provisioning can be revoked and disconnected (Q20).
+ *
+ * SIGN-IN REQUIREMENTS (EDN-E9-UI, #8656) comes FIRST, and for every plan (Q1): requiring a second
+ * factor is Pro and up while single sign-on is not, so a plan without SSO gets that section above the
+ * SSO upsell rather than only the upsell. It is drawn only where a sign-in policy gate enforces it
+ * (an enterprise build) and never in the personal organization; its read is prefetched with the rest.
+ *
+ * Without SSO, sign-in requirements or SCIM connections, the upsell stays the page's whole body.
  */
 export default async function SsoPage({
 	params,
@@ -77,20 +86,44 @@ export default async function SsoPage({
 				queryClient.prefetchQuery(rpc.scim.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused })),
 				queryClient.prefetchQuery(rpc.scim.connections.queryOptions({ input: undefined, retry: retryUnlessRefused })),
 			]);
+	const signInPolicy = !personal && getSignInPolicyGate() !== null;
+	if (signInPolicy) {
+		await queryClient.prefetchQuery(rpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
+	}
+	const requirements = signInPolicy ? (
+		<section id={SIGN_IN_REQUIREMENTS_ANCHOR} aria-label="Sign-in requirements" className="scroll-mt-4 space-y-3">
+			<SectionHeading
+				title="Sign-in requirements"
+				description="What every member must do to sign in. Applies at each member's next request."
+			/>
+			<SignInRequirementsSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+		</section>
+	) : null;
 
 	if (!bootstrap.sso) {
 		await scimReads;
 		const scimConnections = personal
 			? undefined
 			: queryClient.getQueryData(rpc.scim.connections.queryOptions({ input: undefined }).queryKey);
-		if (!scimConnections || scimConnections.length === 0) return <FeatureUpsell feature="sso" />;
+		const hasScim = scimConnections !== undefined && scimConnections.length > 0;
+		if (!requirements && !hasScim) return <FeatureUpsell feature="sso" />;
 		return (
-			<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("scim") })}>
+			<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("signInPolicy", "scim") })}>
 				<div className="space-y-8">
-					<FeatureUpsell feature="sso" />
-					<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
-						<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
-					</section>
+					{requirements}
+					{requirements ? (
+						<section aria-label="Single sign-on" className="space-y-3">
+							<SectionHeading title="Single sign-on" />
+							<FeatureUpsell feature="sso" />
+						</section>
+					) : (
+						<FeatureUpsell feature="sso" />
+					)}
+					{hasScim ? (
+						<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
+							<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+						</section>
+					) : null}
 				</div>
 			</HydrationBoundary>
 		);
@@ -107,9 +140,14 @@ export default async function SsoPage({
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "scim") })}>
+		<HydrationBoundary
+			state={dehydrate(queryClient, {
+				shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "scim", "signInPolicy"),
+			})}
+		>
 			<div className="space-y-8">
 				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
+				{requirements}
 				<section aria-label="Identity providers" className="space-y-3">
 					<SectionHeading title="Identity providers" />
 					<SsoManager bootstrap={bootstrap} />
