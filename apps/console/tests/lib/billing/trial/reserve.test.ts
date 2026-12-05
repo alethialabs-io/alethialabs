@@ -59,7 +59,7 @@ const PADDLE_SANDBOX: Env = {
 	PADDLE_API_KEY: "pdl_sdbx_apikey_example",
 	PADDLE_WEBHOOK_SECRET: "pdl_ntfset_example",
 	NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: "test_example",
-	PADDLE_PRICE_TEAM: "pri_example",
+	PADDLE_PRICE_PRO: "pri_example",
 	NEXT_PUBLIC_APP_URL: "https://console.example.test",
 };
 

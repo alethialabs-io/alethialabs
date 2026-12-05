@@ -85,13 +85,13 @@ Stripe returns an endpoint's signing secret only when the endpoint is created. `
 
 ### After a test-mode apply that replaced a price
 
-The release gate reads the test price ids from repository variables (`STRIPE_TEST_PRICE_TEAM`,
-`STRIPE_TEST_PRICE_METER_TEAM`, `STRIPE_TEST_PRICE_AI_PLUS`, `STRIPE_TEST_PRICE_AI_MAX`;
+The release gate reads the test price ids from repository variables (`STRIPE_TEST_PRICE_PRO`,
+`STRIPE_TEST_PRICE_METER_PRO`, `STRIPE_TEST_PRICE_AI_PLUS`, `STRIPE_TEST_PRICE_AI_MAX`;
 `.github/workflows/release-gate.yml`). An archived price cannot start a new subscription, so after a
 `±` line set each replaced id from the printed block:
 
 ```sh
-gh variable set STRIPE_TEST_PRICE_TEAM --body price_…
+gh variable set STRIPE_TEST_PRICE_PRO --body price_…
 ```
 
 Price ids are not secrets.
@@ -107,7 +107,7 @@ done when instructed):
 | `STRIPE_SECRET_KEY` | the live key, from the `stripe-live` profile |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_…` (not a secret) |
 | `STRIPE_WEBHOOK_SECRET` | from the 0600 file (§1) |
-| `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_METER_TEAM`, `STRIPE_PRICE_AI_PLUS`, `STRIPE_PRICE_AI_MAX` | from the apply's printed block |
+| `STRIPE_PRICE_PRO`, `STRIPE_PRICE_METER_PRO`, `STRIPE_PRICE_AI_PLUS`, `STRIPE_PRICE_AI_MAX` | from the apply's printed block |
 | `STRIPE_TAX_ENABLED` | unset until the Stripe-direct go-live; then `true` (§3) |
 
 Hosted production sends email through AWS SES from the `alethia-email` account
