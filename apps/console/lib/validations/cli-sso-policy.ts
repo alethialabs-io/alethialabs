@@ -15,10 +15,27 @@
 // refuse the same input with the same sentence — `owner_email_code_bypass: false` included.
 
 import { z } from "zod";
-import type { SsoEnforcementState } from "@/lib/rpc/procedures/sso-enforcement";
+import type { SsoEnforcementState, SsoLockout } from "@/lib/rpc/procedures/sso-enforcement";
+import { ssoLockoutReason } from "@/lib/validations/sso-enforcement";
 
-/** A count of providers. */
+/** A count of providers or members. */
 const count = z.number().int().nonnegative();
+
+/** One member enforcing single sign-on would lock out, and why. */
+export const ssoLockoutMemberWire = z.object({
+	user_id: z.string(),
+	/** The member's display name; null when they never set one. */
+	name: z.string().nullable(),
+	email: z.string(),
+	/** `outside_verified_domains`, or `no_sso_identity` (in a verified domain, never signed in through a provider). */
+	reason: ssoLockoutReason,
+});
+
+/**
+ * Who enforcing single sign-on would lock out: active members who are not owners. `count` is all of
+ * them; `members` names the first 50, by name. Null unless the caller may manage members.
+ */
+export const ssoLockoutWire = z.object({ count, members: z.array(ssoLockoutMemberWire) }).nullable();
 
 /** Enforced single sign-on as the organization holds it, and what the caller may do with it. */
 export const ssoPolicyWire = z.object({
@@ -36,6 +53,8 @@ export const ssoPolicyWire = z.object({
 	verified_providers: count,
 	/** The verified domains, lowercased: the only addresses that can be invited while it is enforced. */
 	verified_domains: z.array(z.string()),
+	/** Who switching it on would lock out; null unless the caller may manage members. */
+	would_lock_out: ssoLockoutWire,
 });
 
 /** GET /api/cli/sso-policy result. */
@@ -63,6 +82,16 @@ export function ssoPolicyWireOf(s: SsoEnforcementState): z.input<typeof ssoPolic
 		owner_email_code_bypass: s.ownerEmailCodeBypass,
 		verified_providers: s.verifiedProviders,
 		verified_domains: s.verifiedDomains,
+		would_lock_out: lockoutWireOf(s.wouldLockOut),
+	};
+}
+
+/** The lock-out list as the wire carries it. */
+function lockoutWireOf(l: SsoLockout | null): z.input<typeof ssoLockoutWire> {
+	if (!l) return null;
+	return {
+		count: l.count,
+		members: l.members.map((m) => ({ user_id: m.userId, name: m.name, email: m.email, reason: m.reason })),
 	};
 }
 
