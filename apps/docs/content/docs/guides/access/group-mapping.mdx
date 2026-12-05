@@ -42,8 +42,8 @@ This step is only for the SSO sign-in claim. Under **Claim groups**, select **Ad
 Enter the value your IdP sends for the group and a name for it. Values that recent sign-ins sent
 are listed under the field, so you can select one instead of typing it.
 
-The value is matched exactly, letter for letter. Microsoft Entra ID sends the group's object ID.
-You can't change the value later. You can only rename the group.
+The value is matched exactly. Microsoft Entra ID sends the group's object ID. You can't change the
+value later, only the name.
 
 ### Map a group to a role
 Under **Mappings**, select **Map to a role**. Select a group and **Admin** or **Member**, then
@@ -62,8 +62,7 @@ preview:
 If anyone would be taken off, select the check box that confirms it. Then select
 **Link and take N off**, or **Link team** if nobody is taken off.
 
-If someone joined or left the team after the preview, the link is refused and the dialog shows the
-new preview. Confirm again to link the team.
+If the team changed after the preview, the link is refused and the dialog shows the new preview.
 
 </Steps>
 
@@ -109,8 +108,7 @@ hand, remove its link. You can remove a link after the plan ends.
 ## Check that it worked
 
 Each mapping shows **Applies** when its group is the source's kind of group. Select **Apply now** to
-apply every mapping to every member at once. A message says how many people were put on teams,
-taken off and given a role.
+apply every mapping to every member at once.
 
 If sign-ins carried no groups claim in the last 7 days, a notice above **Claim groups** says how
 many. Those people got no groups, so the mappings took away the teams and roles they gave. Microsoft
