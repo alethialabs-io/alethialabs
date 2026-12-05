@@ -158,7 +158,7 @@ describe("the scan ceilings (#6872)", () => {
 		vi.mocked(assertScannableRepoUrl).mockResolvedValue("https://github.com/acme/api");
 		await scanRepo("https://github.com/acme/api");
 		expect(assertScanQuotaAllowed).toHaveBeenCalledWith("org-1");
-		expect(assertRepositorySizeAllowed).toHaveBeenCalledWith("https://github.com/acme/api");
+		expect(assertRepositorySizeAllowed).toHaveBeenCalledWith("https://github.com/acme/api", "org-1");
 		const budgetAt = vi.mocked(assertAiAllowed).mock.invocationCallOrder[0] ?? 0;
 		expect(vi.mocked(assertScanQuotaAllowed).mock.invocationCallOrder[0]).toBeLessThan(budgetAt);
 		expect(vi.mocked(assertRepositorySizeAllowed).mock.invocationCallOrder[0]).toBeLessThan(budgetAt);

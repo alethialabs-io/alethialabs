@@ -9,7 +9,6 @@ import { getLinkedProviders, getValidProviderToken } from "../identities";
 import {
 	BitbucketRepo,
 	FetchRepositoriesResult,
-	GitHubRepo,
 	GitLabRepo,
 	Repository,
 } from "./types";
@@ -24,12 +23,17 @@ import {
 import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
 import type { GitHubPickerState } from "./types";
 
+/** What the picker says when this console has no GitHub App: the sheet's own sentence. */
+const NO_GITHUB_APP_ERROR =
+	"This instance has no GitHub app yet, so it cannot list GitHub repositories. An instance admin creates it from the GitHub connector.";
+
 /**
- * GitHub's repositories as the org's Alethia GitHub App sees them (GIT-G3, D7), or null when this
- * console has no App and the org no installation — the caller then lists through the person's OAuth
- * link as before. Not exported: in a "use server" file every export is a callable action.
+ * GitHub's repositories as the org's Alethia GitHub App sees them (GIT-G3, D7). The App is the only
+ * way GitHub repositories are listed (#8231, ruling G3): a console with no App answers with an error
+ * saying so, and a person's OAuth link is never asked. Not exported: in a "use server" file every
+ * export is a callable action.
  */
-async function githubRepositoriesFromApp(): Promise<FetchRepositoriesResult | null> {
+async function githubRepositoriesFromApp(): Promise<FetchRepositoriesResult> {
 	const actor = await currentActor();
 	const [installations, pendingRequest, appConfigured] = await Promise.all([
 		readLiveInstallations(actor),
@@ -44,9 +48,8 @@ async function githubRepositoriesFromApp(): Promise<FetchRepositoriesResult | nu
 		installations,
 		pendingRequest,
 		viewerUserId: actor.userId,
-		oauthRepoFallback: false,
 	});
-	if (state.kind === "not_configured") return null;
+	if (state.kind === "not_configured") return { repositories: [], error: NO_GITHUB_APP_ERROR };
 	const picker = (kind: GitHubPickerState["kind"], accountLogin: string | null = null, manageUrl: string | null = null) => ({
 		kind,
 		accountLogin,
@@ -96,41 +99,16 @@ export async function fetchAllRepositories(): Promise<{
 		await Promise.all(
 			providers.map(async (provider) => {
 				try {
+					// GitHub is the org's App installation only (#8231); the token below is GitLab's
+					// and Bitbucket's.
 					if (provider === "github") {
-						const fromApp = await githubRepositoriesFromApp();
-						if (fromApp) {
-							allRepos.push(...fromApp.repositories);
-							return;
-						}
+						allRepos.push(...(await githubRepositoriesFromApp()).repositories);
+						return;
 					}
 					const token = await getValidProviderToken(provider);
 					if (!token) return;
 
-					if (provider === "github") {
-						const res = await fetch(
-							"https://api.github.com/user/repos?per_page=100&sort=updated",
-							{
-								headers: {
-									Authorization: `Bearer ${token}`,
-									Accept: "application/vnd.github.v3+json",
-								},
-							},
-						);
-						if (res.ok) {
-							const repos = await res.json();
-							allRepos.push(
-								...repos.map((repo: GitHubRepo) => ({
-									id: repo.id.toString(),
-									name: repo.name,
-									full_name: repo.full_name,
-									url: repo.html_url,
-									private: repo.private,
-									default_branch: repo.default_branch,
-									provider: "github" as const,
-								})),
-							);
-						}
-					} else if (provider === "gitlab") {
+					if (provider === "gitlab") {
 						const res = await fetch(
 							`${getGitlabBaseUrl()}/api/v4/projects?membership=true&per_page=100&order_by=updated_at`,
 							{
@@ -338,12 +316,9 @@ export async function fetchRepositoriesByProvider(
 	provider: "github" | "gitlab" | "bitbucket",
 ): Promise<FetchRepositoriesResult> {
 	try {
-		// GitHub repositories come from the org's App installation (D7); the person's OAuth link is
-		// read only on an instance with no App, where nothing else can list them.
-		if (provider === "github") {
-			const fromApp = await githubRepositoriesFromApp();
-			if (fromApp) return fromApp;
-		}
+		// GitHub repositories come from the org's App installation only (D7, #8231); the person's
+		// OAuth link is never asked for them.
+		if (provider === "github") return await githubRepositoriesFromApp();
 		const token = await getValidProviderToken(provider);
 		if (!token) {
 			return {
@@ -356,38 +331,7 @@ export async function fetchRepositoriesByProvider(
 
 		const allRepos: Repository[] = [];
 
-		if (provider === "github") {
-			const res = await fetch(
-				"https://api.github.com/user/repos?per_page=100&sort=updated",
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-						Accept: "application/vnd.github.v3+json",
-					},
-				},
-			);
-			if (res.ok) {
-				const repos = await res.json();
-				allRepos.push(
-					...repos.map((repo: GitHubRepo) => ({
-						id: repo.id.toString(),
-						name: repo.name,
-						full_name: repo.full_name,
-						url: repo.html_url,
-						private: repo.private,
-						default_branch: repo.default_branch,
-						provider: "github" as const,
-					})),
-				);
-			} else {
-				return {
-					repositories: [],
-					error: `Failed to fetch GitHub repos: ${await res.text()}`,
-					authErrorCode: res.status === 401 ? "unauthorized" : undefined,
-					authProvider: res.status === 401 ? provider : undefined,
-				};
-			}
-		} else if (provider === "gitlab") {
+		if (provider === "gitlab") {
 			const res = await fetch(
 				`${getGitlabBaseUrl()}/api/v4/projects?membership=true&per_page=100&order_by=updated_at`,
 				{

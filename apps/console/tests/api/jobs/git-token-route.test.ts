@@ -6,6 +6,11 @@
 // resolved from the job repo's exact host against the configured ones; a repo on any other host gets a
 // 422 and NO token — the route never looks up an account link or asks Better Auth for a token, so no
 // provider's token can be sent toward a host that is not that provider's.
+//
+// A github.com repository is read only through the org's GitHub App installation (#8231): the job
+// owner's OAuth token is never read for one. Every seeded job belongs to org-1, and by default the
+// App's installation lists every github.com repository asked for, so the repo-selection tests below
+// see a token for GitHub too; the GIT-G4 block at the end turns that off.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jobs, projectAddons, projectRepositories, runners } from "@/lib/db/schema";
@@ -38,12 +43,6 @@ vi.mock("@/lib/observability/log", () => {
 const installationTokenForJob = vi.fn();
 vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({
 	installationTokenForJob: (orgId: string, repoUrl: string) => installationTokenForJob(orgId, repoUrl),
-}));
-
-/** The OAuth-token fallback switch (#7011); on unless a test turns it off. */
-let oauthFallbackEnabled = true;
-vi.mock("@/lib/git/github-app/oauth-fallback", () => ({
-	githubOAuthRepoFallbackEnabled: () => oauthFallbackEnabled,
 }));
 
 vi.mock("@/lib/config/auth", () => ({
@@ -83,7 +82,7 @@ function seed(
 	runnerVersion: string | null = "0.10.0",
 ) {
 	rowsByTable = new Map<unknown, unknown[]>([
-		[jobs, [{ user_id: "user-1", project_id: "proj-1", runner_id: RUNNER, ...job }]],
+		[jobs, [{ user_id: "user-1", org_id: "org-1", project_id: "proj-1", runner_id: RUNNER, ...job }]],
 		[projectRepositories, appsRepo === null ? [] : [{ apps_destination_repo: appsRepo }]],
 		[projectAddons, chartRepos.map((chart_repo) => ({ chart_repo }))],
 		[runners, runnerVersion === null ? [] : [{ version: runnerVersion }]],
@@ -105,17 +104,15 @@ async function post(repo?: string) {
 
 beforeEach(() => {
 	userAgent = "runner/0.10.0";
-	oauthFallbackEnabled = true;
 	vi.clearAllMocks();
 	verifyRunnerToken.mockResolvedValue({ runnerId: RUNNER, tokenHash: "h" });
 	resolveAccountId.mockResolvedValue("account-1");
 	getAccessToken.mockResolvedValue({ accessToken: TOKEN });
-	installationTokenForJob.mockResolvedValue({ kind: "not_installed" });
+	installationTokenForJob.mockResolvedValue({ kind: "token", token: TOKEN });
 });
 
 describe("POST /api/jobs/[id]/git-token", () => {
 	it.each([
-		["https://github.com/acme/apps", "github"],
 		["https://bitbucket.org/acme/apps", "bitbucket"],
 		["https://code.acme.example/acme/apps", "gitlab"],
 	])("mints the token for %s from the %s link, and names that provider", async (repo, provider) => {
@@ -125,6 +122,17 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		// The provider rides back so the runner sends that provider's git username (#6599).
 		expect(await res.json()).toEqual({ token: TOKEN, provider });
 		expect(resolveAccountId).toHaveBeenCalledWith("user-1", provider);
+		expect(installationTokenForJob).not.toHaveBeenCalled();
+	});
+
+	it("answers github.com from the App's installation, names GitHub, and never reads the OAuth link", async () => {
+		seed("https://github.com/acme/apps");
+		const res = await post();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ token: TOKEN, provider: "github", source: "installation" });
+		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/apps");
+		expect(resolveAccountId).not.toHaveBeenCalled();
+		expect(getAccessToken).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -195,8 +203,9 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		seed("https://bitbucket.org/acme/apps", [], buildJob("https://github.com/acme/api"));
 		const res = await post("https://github.com/acme/api");
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ token: TOKEN, provider: "github" });
-		expect(resolveAccountId).toHaveBeenCalledWith("user-1", "github");
+		expect(await res.json()).toEqual({ token: TOKEN, provider: "github", source: "installation" });
+		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
+		expect(resolveAccountId).not.toHaveBeenCalled();
 	});
 
 	it("refuses a BUILD job's service source repo on an unknown host", async () => {
@@ -222,14 +231,20 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		const APPS = "https://github.com/acme/apps";
 		const iacDeploy = { job_type: "DEPLOY", config_snapshot: { iac_source: { repo_url: IAC } } };
 
-		it.each([
-			["the BYO IaC module", IAC, "bitbucket"],
-			["the apps repo", APPS, "github"],
-		])("deploy: mints the token for %s from its own provider", async (_what, repo, provider) => {
+		it("deploy: mints the token for the BYO IaC module from its own provider", async () => {
 			seed(APPS, [], iacDeploy);
-			const res = await post(repo);
+			const res = await post(IAC);
 			expect(res.status).toBe(200);
-			expect(resolveAccountId).toHaveBeenCalledWith("user-1", provider);
+			expect(resolveAccountId).toHaveBeenCalledWith("user-1", "bitbucket");
+			expect(installationTokenForJob).not.toHaveBeenCalled();
+		});
+
+		it("deploy: answers the GitHub apps repo from the App's installation, never the OAuth link", async () => {
+			seed(APPS, [], iacDeploy);
+			const res = await post(APPS);
+			expect(res.status).toBe(200);
+			expect(installationTokenForJob).toHaveBeenCalledWith("org-1", APPS);
+			expect(resolveAccountId).not.toHaveBeenCalled();
 		});
 
 		it("deploy: mints a BYO chart's token from the chart repo's provider", async () => {
@@ -273,9 +288,14 @@ describe("POST /api/jobs/[id]/git-token", () => {
 		/** A 400 git_repo_required that minted nothing and looked up no account. */
 		const REFUSED = { status: 400, code: "git_repo_required", tokenInBody: false, accountLookups: [], mints: 0 };
 
-		/** A 200 carrying the token, minted once from `provider`'s link. */
+		/**
+		 * A 200 carrying the token: minted once from `provider`'s link, or for GitHub from the App's
+		 * installation, with no account read at all.
+		 */
 		function minted(provider: string) {
-			return { status: 200, code: null, tokenInBody: true, accountLookups: [["user-1", provider]], mints: 1 };
+			return provider === "github"
+				? { status: 200, code: null, tokenInBody: true, accountLookups: [], mints: 0 }
+				: { status: 200, code: null, tokenInBody: true, accountLookups: [["user-1", provider]], mints: 1 };
 		}
 
 		it("tells the operator the consequence and the fix, and names no repo", async () => {
@@ -439,15 +459,15 @@ describe("POST /api/jobs/[id]/git-token", () => {
 	it("reports a getAccessToken failure through the logger, with the error under `err`", async () => {
 		const failure = new Error("refresh failed");
 		getAccessToken.mockRejectedValue(failure);
-		seed("https://github.com/acme/apps");
+		seed("https://bitbucket.org/acme/apps");
 		const res = await post();
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ token: null });
 		expect(logError).toHaveBeenCalledWith("git-token: getAccessToken failed for the job owner", {
 			job_id: "job-1",
 			user_id: "user-1",
-			provider: "github",
-			repo_host: "github.com",
+			provider: "bitbucket",
+			repo_host: "bitbucket.org",
 			err: failure,
 		});
 	});
@@ -494,25 +514,20 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});
 
-		it("falls back to the owner's OAuth token for a repo no installation lists", async () => {
+		it("issues no token for a repo no installation lists, and never reads the owner's OAuth link (#8231)", async () => {
+			installationTokenForJob.mockResolvedValue({ kind: "not_installed" });
 			seedOrgJob("https://github.com/acme/apps");
 			const res = await post("https://github.com/acme/apps");
 			expect(res.status).toBe(200);
-			expect(await res.json()).toEqual({ token: TOKEN, provider: "github" });
+			const body = await res.text();
+			expect(body).not.toContain(TOKEN);
+			expect(JSON.parse(body)).toEqual({ token: null });
 			expect(installationTokenForJob).toHaveBeenCalledOnce();
-		});
-
-		it("issues no token for a repo no installation lists once the OAuth fallback is off (#7011)", async () => {
-			oauthFallbackEnabled = false;
-			seedOrgJob("https://github.com/acme/apps");
-			const res = await post("https://github.com/acme/apps");
-			expect(res.status).toBe(200);
-			expect(await res.json()).toEqual({ token: null });
+			expect(resolveAccountId).not.toHaveBeenCalled();
 			expect(getAccessToken).not.toHaveBeenCalled();
 		});
 
-		it("keeps the OAuth link for other providers when the GitHub fallback is off", async () => {
-			oauthFallbackEnabled = false;
+		it("keeps the OAuth link for GitLab and Bitbucket", async () => {
 			seedOrgJob("https://bitbucket.org/acme/apps");
 			const res = await post("https://bitbucket.org/acme/apps");
 			expect(await res.json()).toEqual({ token: TOKEN, provider: "bitbucket" });
@@ -525,10 +540,16 @@ describe("POST /api/jobs/[id]/git-token", () => {
 			expect(installationTokenForJob).not.toHaveBeenCalled();
 		});
 
-		it("never consults installations for a job with no org", async () => {
+		it("issues no token for a github.com repo of a job with no org, and reads neither installations nor the OAuth link", async () => {
 			seed("https://github.com/acme/apps");
-			await post("https://github.com/acme/apps");
+			rowsByTable.set(jobs, [
+				{ user_id: "user-1", project_id: "proj-1", runner_id: RUNNER, job_type: "DEPLOY", config_snapshot: {} },
+			]);
+			const res = await post("https://github.com/acme/apps");
+			expect(await res.json()).toEqual({ token: null });
 			expect(installationTokenForJob).not.toHaveBeenCalled();
+			expect(resolveAccountId).not.toHaveBeenCalled();
+			expect(getAccessToken).not.toHaveBeenCalled();
 		});
 	});
 });
