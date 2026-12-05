@@ -48,14 +48,11 @@ function refusalResponse(err: unknown): NextResponse | null {
 }
 
 /**
- * The project `id` names for `actor`: one in the caller's org they may view, on which they hold
- * `project:destroy`. A project they may not view is 404; one they may view but not delete is 403.
+ * The 403 for a caller who may view the already-resolved project `projectId` but lacks
+ * `project:destroy` on it, or null when they hold it.
  */
-async function target(actor: Actor, id: string): Promise<{ projectId: string } | { error: NextResponse }> {
-	const project = await resolveCliProjectAuthorized(actor, id, "view");
-	if (!project) return { error: NextResponse.json({ error: "Project not found" }, { status: 404 }) };
-	if (!(await cliMayActOnProject(actor, project.id, "destroy"))) return { error: forbiddenResponse() };
-	return { projectId: project.id };
+async function destroyRefusal(actor: Actor, projectId: string): Promise<NextResponse | null> {
+	return (await cliMayActOnProject(actor, projectId, "destroy")) ? null : forbiddenResponse();
 }
 
 /** Answers the project a delete is about and the `org/project` to type, or the blocker list. */
@@ -65,8 +62,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	const { actor } = auth;
 	const { id } = await params;
 	try {
-		const resolved = await target(actor, id);
-		if ("error" in resolved) return resolved.error;
+		// The project in the caller's org that the caller may view (404 otherwise), then `project:destroy`.
+		const project = await resolveCliProjectAuthorized(actor, id, "view");
+		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+		const refused = await destroyRefusal(actor, project.id);
+		if (refused) return refused;
+		const resolved = { projectId: project.id };
 		const { subject, ref, blockers } = await previewProjectDelete(actor, resolved.projectId);
 		if (blockers.length > 0) {
 			return NextResponse.json(deleteBlockedBody(new DeleteBlockedError("project", blockers)), { status: 409 });
@@ -95,8 +96,12 @@ async function handlePost(req: Request, { params }: { params: Promise<{ id: stri
 		return NextResponse.json({ error: 'Invalid request body: expected {"confirm":"org/project","reason":"…"}' }, { status: 400 });
 	}
 	try {
-		const resolved = await target(actor, id);
-		if ("error" in resolved) return resolved.error;
+		// The project in the caller's org that the caller may view (404 otherwise), then `project:destroy`.
+		const project = await resolveCliProjectAuthorized(actor, id, "view");
+		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+		const refused = await destroyRefusal(actor, project.id);
+		if (refused) return refused;
+		const resolved = { projectId: project.id };
 		const outcome = await requestProjectDelete(actor, {
 			projectId: resolved.projectId,
 			confirmRef: parsed.data.confirm,
