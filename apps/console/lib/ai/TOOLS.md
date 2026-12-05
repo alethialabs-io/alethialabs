@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 24 tools an outside agent
-  is offered over the remote MCP server. All 24 have a handler and are served under their own
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 25 tools an outside agent
+  is offered over the remote MCP server. All 25 have a handler and are served under their own
   names; each read answers through the in-app tools it stands for.
 
 ## What the MCP route serves today
@@ -24,12 +24,15 @@ request while the organization's agent access is off (`lib/ai/mcp/actor.ts`). Th
 schema, answering structured content and the same JSON as text. Their handlers live in three modules:
 
 - **Reads** (`lib/ai/mcp/reads.ts`): `list_resources`, `get_resource`, `get_plan_result`, `catalog`,
-  `cidr_for_hosts`, `compare_providers`, `get_usage`, `search_docs`. Each runs the in-app tools its
+  `cidr_for_hosts`, `compare_providers`, `get_usage`, `search_docs`, `list_delete_blockers`. Each
+  runs the in-app tools its
   contract entry names in `replaces` (`lib/ai/mcp/read-deps.ts`), so both agents read through the
   same server actions and PDP verbs; the read reshapes the answer (one tool per question selected by
-  `kind`, money in minor units with a currency, ISO timestamps, an unknown id as a refusal). Two
-  reads have no in-app counterpart: a design with its revision, and a plan's counts, digest and cost
-  change (`lib/ai/mcp/plan-facts.ts`).
+  `kind`, money in minor units with a currency, ISO timestamps, an unknown id as a refusal). Three
+  reads have no in-app counterpart: a design with its revision, a plan's counts, digest and cost
+  change (`lib/ai/mcp/plan-facts.ts`), and what blocks a delete (`list_delete_blockers`, #8834),
+  which is the console delete dialog's own read (`lib/rpc/procedures/deletion.ts`) with the dialog's
+  sentences per row (`lib/deletion/describe.ts`).
 - **Design** (`lib/ai/mcp/design.ts`): `validate_design`, `apply_design_patch`, `create_project`,
   `open_change_pull_request`. A design is the document the canvas saves (`designSaveSchema`); the writes go through
   `updateProjectDesign` and `tryCreateProject`, and every problem a caller can fix comes back in
@@ -94,7 +97,7 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
-The table holds the 24 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+The table holds the 25 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
 out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
 its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
 a read needs `read`; a write needs `apply` and only records a change request a person approves; no
@@ -122,6 +125,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `plan` | plan | write | operations | F/F/T/T | — |
 | `request_apply` | apply | write | operations | F/T/T/T | — |
 | `request_destroy` | destroy | write | operations | F/T/T/T | — |
+| `list_delete_blockers` | read | read | operations | T/F/T/F | — |
 | `request_release` | destroy | write | operations | F/T/T/T | — |
 | `wait_for_job` | read | read | jobs | T/F/T/F | — |
 | `get_job_logs` | read | read | jobs | T/F/T/F | — |
@@ -130,7 +134,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 <!-- external-tools:end -->
 
 **Kind.** `read` tools change nothing. `write` tools are the eleven that `?readonly` removes. `meta`
-is feedback: it needs no scope and stays under `?readonly`, which leaves 13 tools.
+is feedback: it needs no scope and stays under `?readonly`, which leaves 14 tools.
 
 **Scope.** `read`, `design`, `plan`, `apply`, `destroy`. A scope is a ceiling on what the caller's own
 grants allow, never a grant. `apply` and `destroy` unlock only the request for an approval:

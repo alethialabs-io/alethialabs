@@ -759,7 +759,8 @@ It then asks for a reason, recorded in the Activity log, and for `project/enviro
 Releasing needs the Release environments permission (`project:release`) on the project. Owners
 hold it, and a custom role can grant it. An environment a job is running on, a destroyed one, and
 one that shares its cluster with other environments cannot be released; release the environment
-that owns the cluster instead.
+that owns the cluster instead. While a job is running on it, the command exits 7 with the code
+`delete_blocked` and lists what blocks it, as the console's delete dialog does.
 
 **Who waits for a person.** Your own login releases at once. A service token, or an agent working
 through `alethia mcp`, needs a person's approval: the command prints the console page where a

@@ -19,6 +19,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { envLifecycleBadge } from "@/components/environments/environment-status";
 import type { DeleteBlocker, EnvironmentBlocker } from "@/lib/deletion/blockers";
+import { blockerFacts, blockerReason } from "@/lib/deletion/describe";
 import { envHref, globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { BlockerPermissions, DeleteBlockersView } from "@/lib/rpc/procedures/deletion";
@@ -31,39 +32,6 @@ export type DeleteBlockersTarget =
 	| { kind: "environment"; projectId: string; environmentId: string }
 	| { kind: "organization" }
 	| { kind: "cloud_account"; cloudIdentityId: string };
-
-/** `n resources`, singular for one. */
-function resourcesLabel(n: number): string {
-	return n === 1 ? "1 resource" : `${n} resources`;
-}
-
-/** The line under a blocker's name: its status and what its state holds. */
-function blockerFacts(b: DeleteBlocker): string {
-	if (b.kind === "runner") {
-		return b.resources === null ? "Runner deployed by Alethia" : `Runner deployed by Alethia · ${resourcesLabel(b.resources)}`;
-	}
-	if (b.resolve.includes("wait")) return "A job is running on it";
-	if (b.resources === null) return "Its state could not be counted";
-	return b.status === "ACTIVE" ? resourcesLabel(b.resources) : `${resourcesLabel(b.resources)} in state`;
-}
-
-/** Why a blocker blocks, in the canvas's words. */
-function blockerReason(b: DeleteBlocker): string {
-	if (b.kind === "runner") {
-		return "Alethia deployed this runner and holds its state. Destroy it from Runners first.";
-	}
-	if (b.resolve.includes("wait")) {
-		return "It cannot be released or destroyed until the job finishes. Wait for it, or cancel it from the job.";
-	}
-	switch (b.status) {
-		case "ACTIVE":
-			return "This environment is running in your cloud. Deleting would leave it there with nothing in Alethia that names it.";
-		case "FAILED":
-			return "The last job failed after creating resources, so something is probably still running. If a destroy keeps failing, release it and clean up in your cloud.";
-		default:
-			return "A plan set it back to draft, but its state still lists running resources.";
-	}
-}
 
 /** The sentence for a reader who cannot use every resolution a blocker offers. */
 function permissionHint(b: EnvironmentBlocker, may: BlockerPermissions | undefined): string | null {

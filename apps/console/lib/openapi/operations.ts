@@ -611,7 +611,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			{
 				status: 409,
 				description:
-					"A job holds the environment, it is destroyed, or it shares its cluster with other environments (release the one that owns the cluster).",
+					"A job holds the environment (`code` `delete_blocked`, with `blockers`: the same list the console's delete dialog shows), it is destroyed, or it shares its cluster with other environments (release the one that owns the cluster; `code` `conflict`).",
 			},
 			serverError,
 		],
@@ -638,7 +638,7 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			{
 				status: 409,
 				description:
-					"The environment cannot be released now (`code` `conflict`), its state changed since the bundle was downloaded (`code` `stale_bundle`), or it never ran a deploy or a destroy for an approval to name (`code` `plan_not_approvable`).",
+					"A job holds the environment (`code` `delete_blocked`, with `blockers`), the environment cannot be released now for another reason (`code` `conflict`), its state changed since the bundle was downloaded (`code` `stale_bundle`), or it never ran a deploy or a destroy for an approval to name (`code` `plan_not_approvable`).",
 			},
 			serverError,
 		],

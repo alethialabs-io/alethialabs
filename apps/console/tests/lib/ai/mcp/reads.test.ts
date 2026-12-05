@@ -52,6 +52,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		aiUsage: unexpected("aiUsage"),
 		billingSummary: unexpected("billingSummary"),
 		searchDocs: unexpected("searchDocs"),
+		deleteBlockers: unexpected("deleteBlockers"),
 		...over,
 	} as never;
 }
