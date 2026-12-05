@@ -150,12 +150,22 @@ async function destination(id: string) {
 	return row;
 }
 
-/** Makes the destination due now, so the next tick of the backoff timer claims it. */
+/**
+ * Makes the destination due now, so the next tick of the backoff timer claims it — unless a claim
+ * holds it. A claim's lease is `next_attempt_at` two minutes ahead; moving it to now would let a
+ * second claim send the same batch while the first is still in flight (a duplicate the at-least-once
+ * contract allows, and the order assertions here would read as a failure).
+ */
 async function makeDue(id: string): Promise<void> {
 	await getServiceDb()
 		.update(auditStreamDestination)
 		.set({ next_attempt_at: sql`now()` })
-		.where(eq(auditStreamDestination.id, id));
+		.where(
+			and(
+				eq(auditStreamDestination.id, id),
+				sql`(${auditStreamDestination.next_attempt_at} is null or ${auditStreamDestination.next_attempt_at} < now() + interval '60 seconds')`,
+			),
+		);
 }
 
 /** The signature check a receiver makes (reference/api/identity/audit-stream.mdx). */
@@ -176,7 +186,10 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		if (editionState().kind !== "enterprise") throw new Error("the enterprise edition did not load");
 		await getServiceDb().insert(organization).values({ id: ORG, name: `it-audit-stream-${ORG.slice(0, 8)}` });
 		stop = startEnterpriseWorkers();
-	});
+		// The worker's boot pass claims every idle destination. Let it finish over an empty table
+		// first, so it cannot claim a destination a test creates and race the test's own trigger.
+		await aTickLater();
+	}, 30_000);
 
 	beforeEach(async () => {
 		h.sent.length = 0;
