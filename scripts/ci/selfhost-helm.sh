@@ -9,11 +9,18 @@
 #   scripts/ci/selfhost-helm.sh <image-tag>
 #
 # The chart is experimental at beta (the editions spec): this leg is how lane H8 proves its
-# minimum, and it is what keeps the chart honest afterwards. Every instance secret is generated per
-# run from deploy/selfhost/secrets.manifest, exactly as the compose installer does, into a values
-# file only this user can read. None is printed, and each is masked in the Actions log.
+# minimum, and it is what keeps the chart honest afterwards. It installs the way values.yaml tells an
+# operator to: every `required` instance secret is generated per run from
+# deploy/selfhost/secrets.manifest (fill_required_secrets, as the compose installer does) into an env
+# file only this user can read, loaded into one Kubernetes Secret, and named by
+# secrets.existingSecret — the chart never takes a secret as a value. None is printed, and each is
+# masked in the Actions log.
 #
-# Env: RELEASE (default ci) · NAMESPACE (default alethia) · HELM_TIMEOUT (default 15m) ·
+# <image-tag> is one release tag for every Alethia image. Empty installs the chart's appVersion, the
+# chart's own default; `latest` is refused by the chart.
+#
+# Env: URL (default http://localhost:3000, the port-forward below) · SECRET (default alethia-instance) ·
+#      RELEASE (default ci) · NAMESPACE (default alethia) · HELM_TIMEOUT (default 15m) ·
 #      HEALTH_TIMEOUT (seconds, default 300) · RUNNER_TIMEOUT (seconds, default 120)
 set -euo pipefail
 
@@ -24,7 +31,9 @@ cd "$ROOT"
 # shellcheck source=deploy/selfhost/secrets.sh
 . deploy/selfhost/secrets.sh
 
-TAG="${1:?usage: $0 <image-tag>}"
+TAG="${1-}"
+URL="${URL:-http://localhost:3000}"
+SECRET="${SECRET:-alethia-instance}"
 RELEASE="${RELEASE:-ci}"
 NAMESPACE="${NAMESPACE:-alethia}"
 HELM_TIMEOUT="${HELM_TIMEOUT:-15m}"
@@ -46,41 +55,31 @@ diagnostics() {
 		done
 	fi
 	[ -z "${PF_PID:-}" ] || kill "$PF_PID" 2>/dev/null || true
-	rm -f "${VALUES:-}"
+	rm -f "${SECRETS_ENV:-}"
 	return "$rc"
 }
 trap diagnostics EXIT
 
-ci_log "generating the instance secrets"
+ci_log "generating the instance secrets into the Secret $SECRET"
 umask 077
-VALUES="$(mktemp)"
-declare -A S
-for name in $(manifest_secrets required); do
-	S[$name]="$(generate_secret "$name")"
-	[ -z "${GITHUB_ACTIONS:-}" ] || printf '::add-mask::%s\n' "${S[$name]}"
-done
-{
-	printf 'image:\n  tag: "%s"\n' "$TAG"
-	printf 'ingress:\n  enabled: false\n'
-	printf 'postgres:\n  password: "%s"\n  appPassword: "%s"\n' "${S[ALETHIA_DB_PASSWORD]}" "${S[ALETHIA_APP_DB_PASSWORD]}"
-	printf 'objectStore:\n  accessKey: "%s"\n  secretKey: "%s"\n' "${S[ALETHIA_STORAGE_ACCESS_KEY_ID]}" "${S[ALETHIA_STORAGE_SECRET_ACCESS_KEY]}"
-	printf 'secrets:\n  cliJwtSecret: "%s"\n  betterAuthSecret: "%s"\n  extraEnv:\n' "${S[CLI_JWT_SECRET]}" "${S[BETTER_AUTH_SECRET]}"
-	printf '    BETTER_AUTH_URL: "http://localhost:3000"\n'
-	printf '    NEXT_PUBLIC_APP_URL: "http://localhost:3000"\n'
-	for name in "${!S[@]}"; do
-		case "$name" in
-			# Set through their own chart values above, or not used by the chart (no OpenFGA).
-			ALETHIA_DB_PASSWORD | ALETHIA_APP_DB_PASSWORD | CLI_JWT_SECRET | BETTER_AUTH_SECRET | OPENFGA_DB_PASSWORD) ;;
-			*) printf '    %s: "%s"\n' "$name" "${S[$name]}" ;;
-		esac
+SECRETS_ENV="$(mktemp)"
+fill_required_secrets "$SECRETS_ENV" >/dev/null
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+	for name in $(manifest_secrets required); do
+		printf '::add-mask::%s\n' "$(env_get "$name" "$SECRETS_ENV")"
 	done
-} >"$VALUES"
-unset S
+fi
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n "$NAMESPACE" create secret generic "$SECRET" --from-env-file="$SECRETS_ENV" >/dev/null
+rm -f "$SECRETS_ENV"
 
-ci_log "helm install $RELEASE ($CHART at image tag $TAG)"
-helm install "$RELEASE" "$CHART" --namespace "$NAMESPACE" --create-namespace \
-	-f "$VALUES" --wait --timeout "$HELM_TIMEOUT"
-rm -f "$VALUES"
+ci_log "helm install $RELEASE ($CHART at image tag ${TAG:-the chart appVersion})"
+helm install "$RELEASE" "$CHART" --namespace "$NAMESPACE" \
+	--set-string url="$URL" \
+	--set-string secrets.existingSecret="$SECRET" \
+	--set-string image.tag="$TAG" \
+	--set ingress.enabled=false \
+	--wait --timeout "$HELM_TIMEOUT"
 kubectl -n "$NAMESPACE" get pods -o wide
 
 ci_log "console health (port-forward, up to ${HEALTH_TIMEOUT}s)"

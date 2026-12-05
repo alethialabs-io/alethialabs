@@ -11,8 +11,10 @@
 # it to the minimum this leg asserts, which is why this leg runs on changes to the chart and on
 # release tags, and not on changes to this file alone.
 #
-# Images: a release tag installs that release's images; anything else installs the version this
-# tree pins (deploy/releases.json, or `latest` while that is 0.0.0).
+# Images: a release tag installs that release's images, a dispatch the version it names; anything
+# else installs the chart's default, its appVersion (the release it was cut with), exactly as an
+# operator who sets no image.tag gets. The chart refuses `latest`, so a tree whose
+# deploy/releases.json is still 0.0.0 (dev) cannot fall back to it.
 #
 # The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 selfhost-release.yml · L4
 # this file. NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
@@ -28,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Image tag to install. Empty: the version this tree pins."
+        description: "Image tag to install. Empty: the chart's appVersion."
         required: false
         default: ""
 
@@ -81,9 +83,9 @@ jobs:
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             v="${GITHUB_REF_NAME#v}"
           else
-            v="$(bash scripts/ci/selfhost-release-versions.sh tree | sed -n 's/^version=//p')"
+            v=""
           fi
-          case "$v" in '' | *[!A-Za-z0-9._-]*) echo "::error::not an image tag: $v"; exit 1 ;; esac
+          case "$v" in latest | *[!A-Za-z0-9._-]*) echo "::error::not a release image tag: $v"; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Create the kind cluster
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s

@@ -70,5 +70,5 @@ jobs:
         # The chart requires these two values; placeholders are enough to render it. Nothing installs.
         run: |
           set -euo pipefail
-          helm lint deploy/helm/alethia --set secrets.cliJwtSecret=lint --set secrets.betterAuthSecret=lint
-          helm template ci deploy/helm/alethia --set secrets.cliJwtSecret=lint --set secrets.betterAuthSecret=lint >/dev/null
+          helm lint --strict deploy/helm/alethia --set url=https://alethia.example.com --set secrets.existingSecret=alethia-instance
+          helm template ci deploy/helm/alethia --set url=https://alethia.example.com --set secrets.existingSecret=alethia-instance >/dev/null
