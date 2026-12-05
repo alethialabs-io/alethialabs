@@ -168,7 +168,12 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #            (stripe-setup.yml: Stripe TEST-mode API calls only — test mode bills nothing; a live key is refused)
 #            (agent-evals.yml: a GitHub-hosted runner and a Postgres service container; no cloud, no model, no secrets)
 #            (actions-cache-prune.yml: deletes this repo's own Actions cache entries over the REST API; no cloud)
-#   prod     ships or changes production — free (0); kept as its own class so the table still says
+#            (selfhost-static.yml: L1 static checks, helm lint/template, hermetic restore test; GitHub-hosted, no cloud, no secrets)
+#            (selfhost-compose.yml: L2 compose install, re-run, backup/restore of public GHCR images; GitHub-hosted, no cloud)
+#            (selfhost-release.yml: L3 install at a tag, backup/restore, upgrade; GitHub-hosted, no cloud — becomes
+#             a priced class when its Hetzner leg is added)
+#            (selfhost-helm.yml: L4 the chart on kind; GitHub-hosted, no cloud, no secrets)
+#   prod    ships or changes production — free (0); kept as its own class so the table still says
 #            which workflows touch production
 #   nightly  priced from its inputs (C-NIGHTLY)
 #   ai       C-AI
@@ -189,7 +194,7 @@ wf_class() {
 		branch-flow-guard.yml | cla.yml | close-on-dev-merge.yml | byo-admission-kind.yml | \
 		spend-report.yml | backup-status.yml | stripe-setup.yml | version-packages.yml | \
 		ui-conformance-scoreboard.yml | agent-evals.yml | dependabot-overrides-sync.yml | restore-drill-selftest.yml | \
-		actions-cache-prune.yml)
+		actions-cache-prune.yml | selfhost-static.yml | selfhost-compose.yml | selfhost-release.yml | selfhost-helm.yml)
 		echo free
 		;;
 	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-please.yml | publish-cli-release-metadata.yml | \

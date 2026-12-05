@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Self-host install CI, leg L3: the release install (EDN-H4, #6941; editions spec section 7).
+#
+# For a platform release tag (vX.Y.Z, pushed by release-please; release-platform.yml publishes its
+# images), install that release the way the docs tell an operator to and prove the operator's
+# lifecycle around it:
+#
+#   install   `curl | sh` of the installer AT the tag, ALETHIA_VERSION=X.Y.Z, on a fresh
+#             GitHub-hosted runner; health, runner online, MCP discovery; then backup, the
+#             refusals, the VM lost, a fresh clone of the tag, restore, the data back
+#             (scripts/ci/selfhost-backup-restore.sh, the same round trip as L2)
+#   upgrade   install the PREVIOUS release with its own installer, write data, re-run the installer
+#             at this tag; healthy, every image at X.Y.Z, the data kept (selfhost-upgrade.sh). The
+#             previous release is the highest lower v* tag whose images are published; when there
+#             is none (the first release) the job says so and does nothing.
+#
+# A container that restarts more than once fails either job.
+#
+# WHAT THIS DOES NOT DO YET. The spec's L3 also signs in, connects Hetzner, brings one small cluster
+# to Ready and destroys it, on disposable Hetzner VMs. That half spends money and needs an hcloud
+# token for a dedicated project, a DNS zone for test instances, and a price row in the spend guard,
+# all maintainer actions. Until they exist L3 runs on GitHub-hosted runners only and costs nothing.
+#
+# The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 this file · L4
+# selfhost-helm.yml.
+name: Self-host install (L3 release)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A platform release tag, with the v (e.g. v1.0.0-alpha.4)"
+        required: true
+      previous:
+        description: "The release to upgrade from, with the v. Empty: the highest lower tag with published images."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One run per tag; a second dispatch for the same tag waits rather than cancelling the first.
+concurrency:
+  group: selfhost-release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    name: Which releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      previous: ${{ steps.v.outputs.previous }}
+      previous_version: ${{ steps.v.outputs.previous_version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          set -euo pipefail
+          for t in "$TAG" "${PREVIOUS:-}"; do
+            case "$t" in *[!A-Za-z0-9._-]*) echo "::error::not a release tag: $t"; exit 1 ;; esac
+          done
+          bash scripts/ci/selfhost-release-versions.sh tag "$TAG" "${PREVIOUS:-}" | tee -a "$GITHUB_OUTPUT"
+
+  install:
+    name: Release install, backup and restore (${{ needs.versions.outputs.tag }})
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ALETHIA_DIR: /opt/alethia
+      RESTORE_DIR: /opt/alethia-restored
+      MAX_RESTARTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Install with curl | sh at the tag
+        env:
+          ALETHIA_VERSION: ${{ needs.versions.outputs.version }}
+          TAG: ${{ needs.versions.outputs.tag }}
+        run: bash scripts/ci/selfhost-install.sh tag "$TAG"
+      - name: Assert health, runner online, MCP discovery, at most one restart
+        run: bash scripts/ci/selfhost-assert.sh --max-restarts 1
+      - name: Backup and restore onto a fresh clone of the tag
+        env:
+          TAG: ${{ needs.versions.outputs.tag }}
+        run: bash scripts/ci/selfhost-backup-restore.sh "https://github.com/$GITHUB_REPOSITORY.git" "$TAG"
+
+  upgrade:
+    name: Upgrade from ${{ needs.versions.outputs.previous || 'the previous release' }}
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ALETHIA_DIR: /opt/alethia
+    steps:
+      - name: No previous release
+        if: needs.versions.outputs.previous == ''
+        run: echo "::notice::No lower v* tag has published images, so there is nothing to upgrade from. Skipped."
+      - uses: actions/checkout@v7
+        if: needs.versions.outputs.previous != ''
+      - name: Free disk space
+        if: needs.versions.outputs.previous != ''
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Install the previous release, then upgrade with this tag's installer
+        if: needs.versions.outputs.previous != ''
+        env:
+          PREV_TAG: ${{ needs.versions.outputs.previous }}
+          PREV_VERSION: ${{ needs.versions.outputs.previous_version }}
+          TAG: ${{ needs.versions.outputs.tag }}
+          VERSION: ${{ needs.versions.outputs.version }}
+        run: bash scripts/ci/selfhost-upgrade.sh "$PREV_TAG" "$PREV_VERSION" "$TAG" "$VERSION"

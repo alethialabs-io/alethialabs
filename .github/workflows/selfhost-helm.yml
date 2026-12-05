@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Self-host install CI, leg L4: the Helm chart on kind (EDN-H4, #6941; editions spec section 7).
+#
+# Installs deploy/helm/alethia on a kind cluster on a GitHub-hosted runner, with every instance
+# secret generated from deploy/selfhost/secrets.manifest, and asserts the console is healthy and
+# the bundled runner online (scripts/ci/selfhost-helm.sh). Free: no cloud, no secrets.
+#
+# The chart is EXPERIMENTAL at beta (the editions spec's self-hosted label): lane H8 (#6942) brings
+# it to the minimum this leg asserts, which is why this leg runs on changes to the chart and on
+# release tags, and not on changes to this file alone.
+#
+# Images: a release tag installs that release's images, a dispatch the version it names; anything
+# else installs the chart's default, its appVersion (the release it was cut with), exactly as an
+# operator who sets no image.tag gets. The chart refuses `latest`, so a tree whose
+# deploy/releases.json is still 0.0.0 (dev) cannot fall back to it.
+#
+# The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 selfhost-release.yml · L4
+# this file. NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
+name: Self-host install (L4 Helm)
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "deploy/helm/**"
+      - "scripts/ci/selfhost-helm.sh"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image tag to install. Empty: the chart's appVersion."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Cancellation is for superseded PR runs only; a tag push or a dispatch keys its group on its commit.
+concurrency:
+  group: selfhost-helm-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # kind v0.30.0's published image for Kubernetes 1.33, pinned by digest (as byo-admission-kind.yml).
+  KIND_NODE_IMAGE: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
+
+jobs:
+  helm:
+    name: Helm chart installs on kind; console healthy, runner online
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.3
+      - name: Install kind CLI
+        id: kind
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: The version to install
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            v="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            v="${GITHUB_REF_NAME#v}"
+          else
+            v=""
+          fi
+          case "$v" in latest | *[!A-Za-z0-9._-]*) echo "::error::not a release image tag: $v"; exit 1 ;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Create the kind cluster
+        run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Install the chart and assert
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: bash scripts/ci/selfhost-helm.sh "$VERSION"
+      - name: Delete the kind cluster
+        if: always() && steps.kind.outcome == 'success'
+        run: kind delete clusters --all || true
