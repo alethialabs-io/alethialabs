@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The tenancy fixtures of the router's `evidence.*` procedures. One file per router namespace, so a
+// lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
+// rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
+
+import { type TenancyFeature, hasRow, listsEnvironment } from "../kit";
+
+/** The `evidence.*` procedures' fixtures. */
+export const feature: TenancyFeature = {
+	namespace: "evidence",
+	fixtures: {
+		// The Evidence page's read (#6126): every environment of the ADDRESSED org's projects.
+		"evidence.page": {
+			kind: "org-scoped",
+			input: {},
+			markers: (out, s) => ({ x: listsEnvironment(out, s.envX), y: listsEnvironment(out, s.envY) }),
+		},
+		// The Evidence page's recorded-waivers list (#7488): the ADDRESSED org's waivers, keyset-paged.
+		// Each org's seeded job carries an org-level override (no project, no environment), so it is a
+		// waiver every member of that org may see — and the marker of whose log answered.
+		"evidence.waivers": {
+			kind: "org-scoped",
+			input: {},
+			markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
+		},
+	},
+};
