@@ -191,6 +191,14 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    # Liveness only (?shallow=1: process up, no DB read), the same probe the Helm chart starts the
+    # console on. The runner waits for it: started-but-not-listening is not enough (below).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health?shallow=1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 120s
     restart: unless-stopped
 
   # Docs (Next.js + Fumadocs). Stateless; served at basePath /docs.
@@ -224,9 +232,12 @@ services:
       ALETHIA_RUNNER_MODE: self-hosted
       # Concurrent jobs per runner (default 1). >1 runs N isolated worker subprocesses.
       # ALETHIA_RUNNER_SLOTS: "2"
+    # service_healthy, not service_started: the runner registers with the console the moment it
+    # starts, and a console still booting refuses the connection, so the runner exited and came back
+    # through its restart policy on every fresh install (the install CI's no-restart assert caught it).
     depends_on:
       app:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
   # Single ingress: /docs* → docs, everything else → console. Local Caddyfile

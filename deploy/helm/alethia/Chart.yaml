@@ -3,7 +3,7 @@ name: alethia
 description: Self-hosted Alethia control plane (console, docs, runner, Postgres, object store). Experimental.
 type: application
 # The chart's own version. Bump it on any change under deploy/helm/alethia.
-version: 0.2.0
+version: 0.2.1
 home: https://github.com/alethialabs-io/alethialabs
 sources:
   - https://github.com/alethialabs-io/alethialabs
