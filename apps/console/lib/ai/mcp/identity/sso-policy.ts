@@ -29,7 +29,7 @@ import { z } from "zod";
 import type { ExternalToolContract } from "@/lib/ai/mcp/surface";
 import { type HandledTool, served } from "@/lib/ai/mcp/served";
 import { runWithActor } from "@/lib/authz/actor-context";
-import { ssoPolicyWire, ssoPolicyWireOf } from "@/lib/validations/cli-sso-policy";
+import { ssoLockoutByReasonWire, ssoPolicyWire, ssoPolicyWireOf } from "@/lib/validations/cli-sso-policy";
 import { type SsoEnforcementInput, ssoLockoutReason } from "@/lib/validations/sso-enforcement";
 import {
 	ACCESS_CHANGE_REQUEST,
@@ -57,6 +57,7 @@ const ssoPolicyChangeInput = z
 const mcpLockout = z
 	.object({
 		count: z.number().int().nonnegative(),
+		by_reason: ssoLockoutByReasonWire,
 		members: z.array(z.object({ name: z.string().nullable(), reason: ssoLockoutReason })),
 	})
 	.nullable();
@@ -73,7 +74,11 @@ function ssoPolicyMcpOf(
 	return {
 		...wire,
 		would_lock_out: lockout
-			? { count: lockout.count, members: lockout.members.map((m) => ({ name: m.name, reason: m.reason })) }
+			? {
+					count: lockout.count,
+					by_reason: lockout.by_reason,
+					members: lockout.members.map((m) => ({ name: m.name, reason: m.reason })),
+				}
 			: null,
 	};
 }

@@ -108,6 +108,8 @@ vi.mock("@/lib/rpc/client", () => {
 			// #6129 part 2: the SSO reads ride the access topic; classification and the Activity feed
 			// have topics of their own.
 			sso: proc("sso"),
+			// The SSO page's Enforcement read, which the access topic also invalidates (#8650).
+			ssoEnforcement: proc("ssoEnforcement"),
 			classification: proc("classification"),
 			activity: { page: proc("activity.page") },
 		},

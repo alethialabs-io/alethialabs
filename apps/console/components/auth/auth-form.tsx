@@ -338,7 +338,7 @@ function loadTurnstile(): Promise<TurnstileApi> {
  * `key`) after every send so the next send gets a fresh one. `interaction-only` keeps it invisible
  * unless Cloudflare decides the visitor must click.
  */
-function SignupChallenge({
+export function SignupChallenge({
 	siteKey,
 	onToken,
 	onUnavailable,

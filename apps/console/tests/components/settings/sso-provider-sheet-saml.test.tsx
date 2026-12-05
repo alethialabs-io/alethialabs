@@ -23,7 +23,9 @@ vi.mock("@/app/server/actions/sso", () => ({
 	readSamlIdpMetadata: (...a: unknown[]) => readSamlIdpMetadata(...a),
 	describeSamlCertificate: vi.fn(async () => ({ ok: true, data: null })),
 }));
-vi.mock("@/lib/rpc/client", () => ({ orpc: { sso: { key: () => [["sso"]] } } }));
+vi.mock("@/lib/rpc/client", () => ({
+	orpc: { sso: { key: () => [["sso"]] }, ssoEnforcement: { key: () => [["ssoEnforcement"]] } },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 

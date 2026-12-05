@@ -28,7 +28,10 @@ export function useSsoProvidersQuery(filter: SsoFilter = {}): UseQueryResult<Sso
 	);
 }
 
-/** Every SSO read's key prefix — what a provider write invalidates. */
+/**
+ * Every SSO read's key prefix — what a provider write invalidates. The enforcement read is one of
+ * them: removing or verifying a provider moves its verified providers and domains (#8650).
+ */
 export function ssoReadKeys() {
-	return [orpc.sso.key()];
+	return [orpc.sso.key(), orpc.ssoEnforcement.key()];
 }

@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 57 controls — 57 confirmed
+#   census: 59 controls — 59 confirmed
 
 version: 1
 
@@ -724,6 +724,34 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: an identity provider on production is real sign-in configuration
+
+  - id: sso.enforcement.on
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    mutation: setSsoEnforcement
+    control: { role: button, name: "Turn on…" }
+    confirm: alert-dialog
+    confirm_action: "Require single sign-on"
+    dialog_title: "Require single sign-on for <name>?"
+    fixture: sso-provider
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: switching it on would step up every member of a real organization on production, and their CLI logins with them
+
+  - id: sso.enforcement.off
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    mutation: setSsoEnforcement
+    control: { role: button, name: "Turn off…" }
+    confirm: alert-dialog
+    confirm_action: "Stop requiring it"
+    dialog_title: "Stop requiring single sign-on for <name>?"
+    fixture: sso-enforced
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: it renders only while a real organization enforces single sign-on, and turning that off on production removes a protection its owners chose
 
   - id: settings.connected-agent.disconnect
     route: /[org]/~/settings/connected

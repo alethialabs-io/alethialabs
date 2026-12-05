@@ -43,24 +43,17 @@ import { authorizeQuiet } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { isActiveOrgOwner } from "@/lib/rpc/procedures/sso-enforcement";
-import { type SsoEnforcementInput, ssoEnforcementSchema } from "@/lib/validations/sso-enforcement";
+import {
+	SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER,
+	SSO_ENFORCEMENT_OWNERS_ONLY,
+	SSO_ENFORCEMENT_PERSONAL,
+	SSO_ENFORCEMENT_UPSELL,
+	type SsoEnforcementInput,
+	ssoEnforcementSchema,
+} from "@/lib/validations/sso-enforcement";
 
 /** The entitlement the setting requires. */
 const CAPABILITY = "enforcedSso";
-
-/** The refusal an organization without the entitlement is given; its setting is read-only. */
-const SSO_ENFORCEMENT_UPSELL =
-	"Enforced single sign-on requires an Enterprise plan. Without it this setting is read-only.";
-
-/** The refusal for a caller who is not an active owner. */
-const SSO_ENFORCEMENT_OWNERS_ONLY = "Only an owner of this organization can change enforced single sign-on.";
-
-/** The refusal for a personal workspace, which no sign-in policy applies to. */
-const SSO_ENFORCEMENT_PERSONAL = "A personal workspace has no sign-in policy.";
-
-/** The refusal for switching on without a verified provider (spec §3.1). */
-const SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER =
-	"Connect an identity provider and verify its domain before enforcing single sign-on.";
 
 /** The activity-log actions this writes. */
 const SSO_ENFORCEMENT_ACTIONS = { on: "sso_enforcement_on", off: "sso_enforcement_off" } as const;

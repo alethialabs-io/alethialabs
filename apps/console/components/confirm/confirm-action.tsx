@@ -76,6 +76,12 @@ interface ConfirmActionBase {
 	 * typed field and the confirm button stay disabled — the server re-checks on confirm regardless.
 	 */
 	gate?: ReactNode;
+	/**
+	 * The gate region's accessible name. Defaults to "What must be resolved first", which suits a
+	 * blocker list; a gate that only informs (who switching enforced SSO on would lock out, #8650)
+	 * names itself.
+	 */
+	gateLabel?: string;
 	/** True while something in `gate` still blocks the confirmation. */
 	blocked?: boolean;
 }
@@ -111,6 +117,7 @@ export function ConfirmAction<V = never>({
 	pendingLabel = "Working…",
 	severity,
 	gate,
+	gateLabel = "What must be resolved first",
 	blocked = false,
 	mutation,
 	variables,
@@ -183,7 +190,7 @@ export function ConfirmAction<V = never>({
 					<div
 						aria-live="polite"
 						role="region"
-						aria-label="What must be resolved first"
+						aria-label={gateLabel}
 						tabIndex={0}
 						className="max-h-[40dvh] overflow-y-auto"
 					>

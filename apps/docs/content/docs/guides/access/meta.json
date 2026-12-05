@@ -9,6 +9,7 @@
 		"access-portal",
 		"sso",
 		"sso-entra",
+		"enforced-sso",
 		"activity-log"
 	]
 }
