@@ -1457,6 +1457,13 @@
       "when": 1796444186037,
       "tag": "0207_safe_proemial_gods",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796464215636,
+      "tag": "0208_brown_spirit",
+      "breakpoints": true
     }
   ]
 }

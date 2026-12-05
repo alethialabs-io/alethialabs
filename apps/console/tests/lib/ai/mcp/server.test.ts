@@ -77,14 +77,14 @@ import { log } from "@/lib/observability/log";
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
 
 /** The access group's tools (EDN-P0, #8649), which the parity units add. The counts in this file are
- *  of the 25 core tools, so adding an access tool changes none of them. */
+ *  of the 26 core tools, so adding an access tool changes none of them. */
 const ACCESS_TOOLS: ReadonlySet<string> = new Set(
 	listExternalTools()
 		.filter((tool) => tool.group === ACCESS_GROUP)
 		.map((tool) => tool.name),
 );
 
-/** True when `name` is one of the 25 core tools. */
+/** True when `name` is one of the 26 core tools. */
 function isCoreTool(name: string): boolean {
 	return !ACCESS_TOOLS.has(name);
 }
@@ -134,13 +134,14 @@ const WRITES = [
 	"request_apply",
 	"request_destroy",
 	"request_release",
+	"request_project_delete",
 	"cancel_job",
 ];
 
 describe("buildMcpServer — what is listed", () => {
-	it("lists all 25 core tools, and every declared tool in declaration order, to a token with every scope", () => {
+	it("lists all 26 core tools, and every declared tool in declaration order, to a token with every scope", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
-		expect(names.filter(isCoreTool)).toHaveLength(25);
+		expect(names.filter(isCoreTool)).toHaveLength(26);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
@@ -175,7 +176,7 @@ describe("buildMcpServer — what is listed", () => {
 		]);
 		expect(build(["read", "plan"]).names.filter((n) => WRITES.includes(n))).toEqual(["scan_repo", "plan", "cancel_job"]);
 		expect(build(["read", "apply"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_apply"]);
-		expect(build(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy", "request_release"]);
+		expect(build(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy", "request_release", "request_project_delete"]);
 	});
 
 	it("lists nothing that needs read to a token without it", () => {

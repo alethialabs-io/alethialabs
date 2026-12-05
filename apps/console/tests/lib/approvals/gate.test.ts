@@ -172,6 +172,19 @@ describe("an approval is bound and single-use", () => {
 		["another org's approval", { approval: [approvalRow({ org_id: OTHER_ORG })] }, DEPLOY_TARGET, "approval_invalid"],
 		["an approval of another environment", { approval: [approvalRow({ environment_id: "x" })] }, DEPLOY_TARGET, "approval_invalid"],
 		["a destroy approval presented for a deploy", { approval: [approvalRow({ operation: "destroy" })] }, DEPLOY_TARGET, "approval_invalid"],
+		// #8877: a project delete names no environment and no plan, and can never queue a job.
+		[
+			"a project-delete approval presented for a deploy",
+			{ approval: [approvalRow({ operation: "delete_project", environment_id: null, plan_job_id: null, project_name: "shop" })] },
+			DEPLOY_TARGET,
+			"approval_invalid",
+		],
+		[
+			"a project-delete approval that names the deploy's environment and plan all the same",
+			{ approval: [approvalRow({ operation: "delete_project", project_name: "shop" })] },
+			DEPLOY_TARGET,
+			"approval_invalid",
+		],
 		["an approval requested by another credential kind", { approval: [approvalRow({ requester_credential: "agent_oauth" })] }, DEPLOY_TARGET, "approval_invalid"],
 		["an approval requested by another person", { approval: [approvalRow({ requester_user_id: "someone" })] }, DEPLOY_TARGET, "approval_invalid"],
 		["an approval of a different plan", {}, { ...DEPLOY_TARGET, planJobId: "other-plan" }, "approval_invalid"],
@@ -249,6 +262,12 @@ describe("destroy", () => {
 			"a destroy that names a different plan than its approval",
 			{ approval: [destroyApproval], plan: destroyPlan },
 			{ ...DESTROY_TARGET, planJobId: "other-plan" },
+		],
+		// #8877: a project delete is not a destroy, whatever the row names.
+		[
+			"a project-delete approval presented for a destroy",
+			{ approval: [approvalRow({ operation: "delete_project", environment_id: null, plan_job_id: null, project_name: "shop" })], plan: destroyPlan },
+			DESTROY_TARGET,
 		],
 	];
 

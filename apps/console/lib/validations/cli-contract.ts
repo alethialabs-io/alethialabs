@@ -859,6 +859,52 @@ export const cliReleaseResponse = z.discriminatedUnion("status", [
 		approve_path: z.string(),
 	}),
 ]);
+/**
+ * GET /api/cli/projects/:id/delete result (#8877): the project a delete is about and the `org/project`
+ * a person types to confirm it. Answered only while nothing blocks the delete; a blocked one is a 409
+ * `delete_blocked` with the blocker list, which the CLI exits 7 on.
+ */
+export const cliProjectDeletePreviewResponse = z.object({
+	project_id: z.uuid(),
+	project_name: z.string(),
+	ref: z.string(),
+});
+/**
+ * A project-delete approval as `alethia project delete` reads it: the Go `Approval` struct's fields. A
+ * project delete names no environment and no job, so those two are null; the digest prefix is the one
+ * of the project's identity and blocker list (lib/deletion/project-delete.ts).
+ */
+export const projectDeleteApprovalWire = z.object({
+	id: z.uuid(),
+	status: z.string(),
+	operation: z.literal("delete_project"),
+	project_id: z.uuid(),
+	environment_id: z.null(),
+	plan_job_id: z.null(),
+	digest_prefix: z.string(),
+	expires_at: z.string(),
+	decided_at: z.string().nullable(),
+	consumed_job_id: z.string().nullable(),
+});
+/**
+ * POST /api/cli/projects/:id/delete result (#8877). `deleted`: the project is gone (a person's own CLI
+ * login, or a credential whose approved request this call consumed). `approval_required`: an agent's or
+ * a service token's delete waits for a person; the approval is decided at `approve_path` in the
+ * console, and the same call made again deletes once it is approved.
+ */
+export const cliProjectDeleteResponse = z.discriminatedUnion("status", [
+	z.object({
+		status: z.literal("deleted"),
+		project_id: z.uuid(),
+		project_name: z.string(),
+		approval_id: z.uuid().nullable(),
+	}),
+	z.object({
+		status: z.literal("approval_required"),
+		approval: projectDeleteApprovalWire,
+		approve_path: z.string(),
+	}),
+]);
 /** POST /api/cli/projects/:id/environments result. */
 export const cliEnvironmentResponse = z.object({ environment: environmentWire });
 /** GET /api/cli/projects/:id/components result. */
@@ -1549,6 +1595,8 @@ export const cliContract = {
 	EnvironmentResponse: cliEnvironmentResponse,
 	DestroyTreeResponse: cliDestroyTreeResponse,
 	ReleaseResponse: cliReleaseResponse,
+	ProjectDeletePreviewResponse: cliProjectDeletePreviewResponse,
+	ProjectDeleteResponse: cliProjectDeleteResponse,
 	ComponentsResponse: cliComponentsResponse,
 	ComponentResponse: cliComponentResponse,
 	ComponentConflictResponse: cliComponentConflictResponse,

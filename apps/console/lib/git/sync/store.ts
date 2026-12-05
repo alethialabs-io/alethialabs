@@ -303,8 +303,11 @@ export async function loadSyncApproval(approvalId: string): Promise<SyncApproval
 		.where(eq(applyApprovals.id, approvalId))
 		.limit(1);
 	if (!row) return null;
-	const { consumedAt, ...facts } = row;
-	return { ...facts, consumed: consumedAt !== null || row.status === "consumed" };
+	const { consumedAt, projectId, environmentId, planJobId, ...facts } = row;
+	// A sync's approval is a deploy, which names its project, environment and plan; a row without
+	// them (a project delete's, #8877) is not one a sync asked for.
+	if (!projectId || !environmentId || !planJobId) return null;
+	return { ...facts, projectId, environmentId, planJobId, consumed: consumedAt !== null || row.status === "consumed" };
 }
 
 /** Every attempt's key of merge commit `mergeSha` of pull request `pullRequestId`, as one predicate. */
@@ -436,7 +439,8 @@ export async function syncEnvironmentStates(input: {
 		)
 		.orderBy(desc(applyApprovals.created_at));
 	for (const row of approvalRows) {
-		const environmentId = approvalPlan.get(row.planJobId);
+		// Every row matched `plan_job_id IN (…)`, so it names a plan; the check narrows the type.
+		const environmentId = row.planJobId ? approvalPlan.get(row.planJobId) : undefined;
 		const state = environmentId ? states.get(environmentId) : undefined;
 		// Newest first: the first row of each plan is its current request.
 		if (!state || state.approval) continue;

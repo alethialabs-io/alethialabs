@@ -50,6 +50,7 @@ function approval(status: ApplyApproval["status"]): ApplyApproval {
 		id: "appr-1",
 		org_id: "org-a",
 		project_id: "proj-1",
+		project_name: null,
 		environment_id: "env-1",
 		operation: "deploy",
 		plan_job_id: "plan-1",

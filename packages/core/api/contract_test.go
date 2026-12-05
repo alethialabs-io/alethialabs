@@ -166,6 +166,38 @@ func TestContract_Release(t *testing.T) {
 	}
 }
 
+// TestContract_ProjectDelete decodes what `alethia project delete` reads (#8877): the preview, the
+// generated approval_required answer (whose approval names no environment and no job), and the
+// deleted answer, written here because one contract key carries one fixture.
+func TestContract_ProjectDelete(t *testing.T) {
+	var preview ProjectDeletePreview
+	strictDecode(t, "project_delete_preview.json", &preview)
+	assertNoExtraStructKeys(t, "project_delete_preview.json", preview)
+	if preview.ProjectID == "" || preview.Ref == "" {
+		t.Fatalf("unexpected preview: %+v", preview)
+	}
+
+	var pending ProjectDeleteResponse
+	strictDecode(t, "project_delete.json", &pending)
+	assertNoExtraStructKeys(t, "project_delete.json", pending)
+	if pending.Status != ProjectDeleteStatusApprovalRequired || pending.Approval == nil ||
+		pending.Approval.Operation != ApprovalOperationDeleteProject || pending.ApprovePath == "" ||
+		pending.Approval.EnvironmentID != "" || pending.Approval.PlanJobID != "" {
+		t.Fatalf("unexpected approval_required answer: %+v", pending)
+	}
+
+	deleted := []byte(`{"status":"deleted","project_id":"00000000-0000-4000-8000-000000000000","project_name":"payments","approval_id":null}`)
+	dec := json.NewDecoder(bytes.NewReader(deleted))
+	dec.DisallowUnknownFields()
+	var done ProjectDeleteResponse
+	if err := dec.Decode(&done); err != nil {
+		t.Fatalf("the deleted answer does not decode: %v", err)
+	}
+	if done.Status != ProjectDeleteStatusDeleted || done.ProjectName != "payments" || done.ApprovalID != nil {
+		t.Fatalf("unexpected deleted answer: %+v", done)
+	}
+}
+
 func TestContract_InitIdentity(t *testing.T) {
 	var resp InitIdentityResponse
 	strictDecode(t, "init_identity.json", &resp)

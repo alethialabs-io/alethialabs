@@ -6,9 +6,10 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
-import { cliServiceTokens, orgAgentPolicy, projectEnvironments } from "@/lib/db/schema";
+import { cliServiceTokens, orgAgentPolicy, projectEnvironments, projects } from "@/lib/db/schema";
+import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
-import type { Executor } from "./binding";
+import { environmentBindingOf, type Executor } from "./binding";
 import type { StoredEnterpriseToggles } from "./enterprise-policy";
 import { type AgentPolicyToggles, DEFAULT_AGENT_POLICY } from "./policy";
 
@@ -53,6 +54,45 @@ export async function readAgentPolicy(db: Executor, orgId: string): Promise<Agen
 		allowedOauthClientIds: row.allowed_oauth_client_ids ?? null,
 		approvalTtlMinutes: Math.min(Math.max(row.approval_ttl_minutes, 1), MAX_APPROVAL_TTL_MINUTES),
 	};
+}
+
+/**
+ * The stage and name of what approval `approval` acts on: its environment, or for a project delete
+ * (#8877) the project itself (its own stage, its name). Null when that is gone or not the approval's.
+ */
+export async function readApprovalTarget(
+	db: Executor,
+	approval: Pick<ApplyApproval, "operation" | "project_id" | "environment_id" | "plan_job_id">,
+): Promise<{ stage: EnvironmentStage; name: string } | null> {
+	if (!approval.project_id) return null;
+	if (approval.operation === "delete_project") return readProjectTarget(db, approval.project_id);
+	const bound = environmentBindingOf(approval);
+	return bound ? readEnvironment(db, approval.project_id, bound.environmentId) : null;
+}
+
+/**
+ * A project as a project-delete approval reads it: its name, and its stage — `production` when any of
+ * its environments is a production one (the stricter answer, so "no agents on production" holds for
+ * the project that serves customers), else `staging` when any is, else `development`. Null when the
+ * project is gone.
+ */
+export async function readProjectTarget(
+	db: Executor,
+	projectId: string,
+): Promise<{ stage: EnvironmentStage; name: string } | null> {
+	const [project] = await db
+		.select({ name: projects.project_name })
+		.from(projects)
+		.where(eq(projects.id, projectId))
+		.limit(1);
+	if (!project) return null;
+	const envs = await db
+		.select({ stage: projectEnvironments.stage })
+		.from(projectEnvironments)
+		.where(eq(projectEnvironments.project_id, projectId));
+	const stages = new Set(envs.map((e) => e.stage));
+	const stage: EnvironmentStage = stages.has("production") ? "production" : stages.has("staging") ? "staging" : "development";
+	return { stage, name: project.name };
 }
 
 /** The stage and name of an environment of `projectId`, or null when it is not one of that project's. */

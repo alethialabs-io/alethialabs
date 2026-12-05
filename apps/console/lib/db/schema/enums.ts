@@ -721,15 +721,19 @@ export const agentScope = pgEnum("agent_scope", [
 ]);
 
 /**
- * What an approval authorizes: a DEPLOY or a DESTROY job (spec §4.3, `APPLY_OPERATIONS`), or an
- * agent's environment `release` (#6927, `APPROVAL_OPERATIONS`). A release runs no job: its approval
- * binds the environment's last state-writing job as `plan_job_id` and the handover bundle's digest
- * as `plan_sha256`, so a run since, or a moved state, supersedes it.
+ * What an approval authorizes: a DEPLOY or a DESTROY job (spec §4.3, `APPLY_OPERATIONS`), an agent's
+ * environment `release` (#6927, `APPROVAL_OPERATIONS`), or an agent's `delete_project` (#8877). A
+ * release runs no job: its approval binds the environment's last state-writing job as `plan_job_id`
+ * and the handover bundle's digest as `plan_sha256`, so a run since, or a moved state, supersedes it.
+ * A project delete names no environment and no job: it binds the digest of the project's identity and
+ * its (empty) blocker list (lib/deletion/project-delete.ts), and `apply_approvals_target_shape` holds
+ * that only it may leave `environment_id` and `plan_job_id` null.
  */
 export const approvalOperation = pgEnum("approval_operation", [
 	"deploy",
 	"destroy",
 	"release",
+	"delete_project",
 ]);
 
 /**

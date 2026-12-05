@@ -36,13 +36,14 @@ import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useSecondsClock } from "@/components/jobs/columns";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ApproveBlock } from "@/lib/approvals/decidable";
+import { approvalVerb } from "@/lib/approvals/policy";
 import { type ApprovalErrorCode, isApprovalErrorCode } from "@/lib/approvals/refusal";
 import { authClient } from "@/lib/auth/client";
 import { signInHref } from "@/lib/auth/sign-in-href";
 import { orpc } from "@/lib/rpc/client";
 import type { ApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { remainingAt } from "./approval-countdown";
-import { requesterName } from "./approval-vocabulary";
+import { approvalSubject, OPERATION_VERB, requesterName } from "./approval-vocabulary";
 
 /** The longest deny reason the server stores (`DECISION_REASON_MAX`). */
 const REASON_MAX = 500;
@@ -143,8 +144,14 @@ export function ApprovalDecision(props: ApprovalDecisionProps) {
 function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) {
 	const { approval, canDecide, approveBlock } = sheet;
 	const via = requesterName(approval);
-	const verb = approval.operation;
+	// The sentence's verb, and the permission a decider needs: `destroy` for a project delete (#8877).
+	const verb = OPERATION_VERB[approval.operation];
+	const access = approvalVerb(approval.operation);
 	const isDestroy = approval.operation === "destroy";
+	const isProjectDelete = approval.operation === "delete_project";
+	// What the person types to approve: the environment's name for a destroy, the project's for a delete.
+	const typedName = isProjectDelete ? approval.project_name : approval.environment_name;
+	const confirms = (isDestroy || isProjectDelete) && typedName !== null;
 	const now = useSecondsClock();
 	const left = now === null ? null : remainingAt(approval.expires_at, now);
 	const until = formatDate(approval.expires_at, "time");
@@ -169,7 +176,7 @@ function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) 
 		return (
 			<div className="space-y-3">
 				<p className="text-ui-md text-text-primary">
-					Deciding needs {verb} access to {approval.project_name}. Anyone with it can decide.
+					Deciding needs {access} access to {approval.project_name}. Anyone with it can decide.
 				</p>
 				<Button variant="outline" className="w-full" onClick={onCopyLink}>
 					<Link2 aria-hidden />
@@ -239,7 +246,13 @@ function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) 
 	}
 
 	const block = approveBlock ? blockCopy(approveBlock, via, verb) : null;
-	const lede = isDestroy ? (
+	const lede = isProjectDelete ? (
+		<>
+			Approving lets <b className="text-text-primary">{via}</b> delete the project{" "}
+			<span className="font-mono text-text-primary">{approval.project_name}</span> once, before {until}. If something starts
+			running in it first, the approval stops working.
+		</>
+	) : isDestroy ? (
 		<>
 			Approving lets <b className="text-text-primary">{via}</b> destroy{" "}
 			<span className="font-mono text-text-primary">{approval.environment_name}</span> once, before {until}.
@@ -273,6 +286,13 @@ function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) 
 				</Notice>
 			) : null}
 			{!block ? <p className="text-ui-md text-text-secondary">{lede}</p> : null}
+			{isProjectDelete && !block ? (
+				<ul className="list-disc space-y-1 pl-5 text-ui-md text-text-secondary">
+					<li>Its record, its environments and their settings are deleted. This cannot be undone.</li>
+					<li>Nothing in your cloud is destroyed: nothing in it is running.</li>
+					<li>You&apos;ll type the project name to confirm.</li>
+				</ul>
+			) : null}
 			{isDestroy && !block ? (
 				<ul className="list-disc space-y-1 pl-5 text-ui-md text-text-secondary">
 					<li>
@@ -291,10 +311,16 @@ function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) 
 					size="lg"
 					disabled={block !== null || decide.isPending}
 					aria-busy={(decide.isPending && !confirming) || undefined}
-					onClick={() => (isDestroy ? setConfirming(true) : decide.submit({ approvalId: approval.id, decision: "approve" }))}
+					onClick={() => (confirms ? setConfirming(true) : decide.submit({ approvalId: approval.id, decision: "approve" }))}
 				>
-					{isDestroy ? null : <Check aria-hidden />}
-					{isDestroy ? "Approve destroy…" : decide.isPending ? "Approving…" : "Approve deploy"}
+					{confirms ? null : <Check aria-hidden />}
+					{isProjectDelete
+						? "Approve delete…"
+						: isDestroy
+							? "Approve destroy…"
+							: decide.isPending
+								? "Approving…"
+								: "Approve deploy"}
 				</Button>
 			</div>
 			{approveBlock?.reason === "self_approval" ? (
@@ -304,30 +330,47 @@ function PendingDecision({ sheet, orgSlug, onCopyLink }: ApprovalDecisionProps) 
 				</Button>
 			) : null}
 			<p className="text-ui-sm text-text-tertiary">
-				Anyone with {verb} access to {approval.project_name} can decide. Decisions are recorded in{" "}
+				Anyone with {access} access to {approval.project_name} can decide. Decisions are recorded in{" "}
 				<Link className="underline underline-offset-2" href={`/${orgSlug}/~/settings/activity`}>
 					Activity
 				</Link>
 				.
 			</p>
-			{isDestroy ? (
+			{isProjectDelete && typedName !== null ? (
 				<ConfirmAction
 					open={confirming}
 					onOpenChange={setConfirming}
-					title={`Approve destroying ${approval.environment_name}?`}
-					description={`${via} will be able to destroy ${approval.project_name} / ${approval.environment_name} once, before ${until}.`}
+					title={`Approve deleting ${typedName}?`}
+					description={`${via} will be able to delete the project ${typedName} once, before ${until}.`}
+					confirmLabel="Approve delete"
+					pendingLabel="Approving…"
+					severity={{
+						level: "destroy",
+						subject: typedName,
+						consequences: ["Deletes the project's record, its environments and their settings.", "Cannot be undone."],
+					}}
+					mutation={decide}
+					variables={{ approvalId: approval.id, decision: "approve", confirmEnvironmentName: typedName }}
+				/>
+			) : null}
+			{isDestroy && typedName !== null ? (
+				<ConfirmAction
+					open={confirming}
+					onOpenChange={setConfirming}
+					title={`Approve destroying ${typedName}?`}
+					description={`${via} will be able to destroy ${approval.project_name} / ${typedName} once, before ${until}.`}
 					confirmLabel="Approve destroy"
 					pendingLabel="Approving…"
 					severity={{
 						level: "destroy",
-						subject: approval.environment_name,
+						subject: typedName,
 						consequences: [
 							"Removes every resource this environment runs.",
 							"Deletes data in its databases and volumes.",
 						],
 					}}
 					mutation={decide}
-					variables={{ approvalId: approval.id, decision: "approve", confirmEnvironmentName: approval.environment_name }}
+					variables={{ approvalId: approval.id, decision: "approve", confirmEnvironmentName: typedName }}
 				/>
 			) : null}
 		</div>
@@ -340,12 +383,15 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 	const via = requesterName(approval);
 	const at = (iso: string | null) => (iso ? formatDate(iso, "time") : "an earlier time");
 	const approver = approval.approver_user_id !== null && approval.approver_user_id === viewerId ? "You" : (approval.approver_name ?? "A teammate");
+	const subject = approvalSubject(approval);
 	const action =
-		approval.operation === "destroy"
-			? `destroy ${approval.environment_name}`
-			: approval.operation === "release"
-				? `release ${approval.environment_name}`
-				: "deploy this plan";
+		approval.operation === "delete_project"
+			? `delete ${approval.project_name}`
+			: approval.operation === "destroy"
+				? `destroy ${subject}`
+				: approval.operation === "release"
+					? `release ${subject}`
+					: "deploy this plan";
 	const until = formatDate(approval.expires_at, "time");
 
 	let body: React.ReactNode;
@@ -358,10 +404,17 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 			break;
 		case "consumed":
 			body =
-				approval.operation === "release"
-					? `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. ${approval.environment_name} is released: Alethia no longer manages it.`
-					: `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. The ${approval.operation} has started.`;
-			sub = approval.operation === "release" ? "Each approval releases once." : "Each approval runs one job once.";
+				approval.operation === "delete_project"
+					? `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. ${approval.project_name} is deleted.`
+					: approval.operation === "release"
+						? `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. ${subject} is released: Alethia no longer manages it.`
+						: `Approved by ${approver === "You" ? "you" : approver} at ${at(approval.decided_at)}. The ${approval.operation} has started.`;
+			sub =
+				approval.operation === "delete_project"
+					? "Each approval deletes once."
+					: approval.operation === "release"
+						? "Each approval releases once."
+						: "Each approval runs one job once.";
 			extra = approval.consumed_job_id ? (
 				<Button
 					variant="outline"
@@ -393,7 +446,10 @@ function Outcome({ sheet, orgSlug, viewerId }: ApprovalDecisionProps) {
 			sub = `Ask ${via} to request a new approval.`;
 			break;
 		case "superseded":
-			body = `The plan behind this request is no longer the current plan for ${approval.project_name} / ${approval.environment_name}, so it no longer describes what would run.`;
+			body =
+				approval.operation === "delete_project"
+					? `${approval.project_name} changed after this request: it was renamed, or something in it now blocks deleting it.`
+					: `The plan behind this request is no longer the current plan for ${subject}, so it no longer describes what would run.`;
 			sub = `Decide the newer request instead, or ask ${via} to request approval for the current plan.`;
 			break;
 		case "pending":

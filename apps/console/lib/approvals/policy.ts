@@ -14,7 +14,8 @@
 // | service_token             | none                | approval, or automatic when  | approval, never automatic | approval, never         |
 // |                           |                     | the token lists the env (D2) |                           | automatic               |
 //
-// A RELEASE (#6927) has a row of its own, where a person's CLI login needs no approval: see
+// A RELEASE (#6927) and a PROJECT DELETE (#8877, founder ruling 2026-12-05: "same rules as
+// release") share a row of their own, where a person's CLI login needs no approval: see
 // `releaseRequirement` below.
 //
 // The org's kill switch (`agent_access_enabled` off) refuses the two agent kinds every cell here, the
@@ -31,6 +32,7 @@
 // client allow-list, are the enterprise toggles (AGT-L14): the queue gate asks them through
 // enterprise-policy.ts after this table, never here. In core a session's click is its approval.
 
+import type { Action } from "@/lib/authz/registry";
 import type { CredentialKind } from "@/lib/authz/types";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import type { ApprovalOperation } from "./types";
@@ -114,7 +116,7 @@ export function applyRequirement(input: RequirementInput): Requirement {
 	}
 	if (operation === "plan") return { kind: "none" };
 	const production = stage === "production";
-	if (operation === "release") return releaseRequirement(input, production);
+	if (operation === "release" || operation === "delete_project") return releaseRequirement(input, production);
 	switch (credential) {
 		case "session":
 			return { kind: "none" };
@@ -146,6 +148,10 @@ export function applyRequirement(input: RequirementInput): Requirement {
  * the typed `project/environment`, the reason, the downloaded bundle's digest). Only work done for an
  * agent — an agent credential, or a CLI request marked as made on behalf of one — and a service token
  * waits for a person's approval. Nothing is automatic: a service token never releases on its own.
+ *
+ * A PROJECT DELETE (#8877) is answered by this same row (founder ruling 2026-12-05), under its own
+ * gates: `project:destroy`, the typed `org/project` and an empty blocker list. Its `stage` is the
+ * project's own stage, so "no agents on production" keeps an agent from deleting a production project.
  *
  * | Credential                     | RELEASE                                                  |
  * |--------------------------------|----------------------------------------------------------|
@@ -184,6 +190,18 @@ export function policyRefusalMessage(reason: PolicyRefusal, operation: ApprovalO
 		case "agent_access_disabled":
 			return AGENT_ACCESS_DISABLED_MESSAGE;
 		case "agents_not_on_production":
+			if (operation === "delete_project") {
+				return "This organization does not let agents delete production projects. A person can delete it from the console.";
+			}
 			return `This organization does not let agents ${operation} production environments. A person can ${operation} it from the console.`;
 	}
+}
+
+/**
+ * The PDP verb on the project that requesting, deciding and carrying out an approval of `operation`
+ * needs: the operation itself, except a project delete, which is the console's own project-delete
+ * permission, `project:destroy`.
+ */
+export function approvalVerb(operation: ApprovalOperation): Extract<Action, "deploy" | "destroy" | "release"> {
+	return operation === "delete_project" ? "destroy" : operation;
 }
