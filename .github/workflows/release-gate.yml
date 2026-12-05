@@ -829,9 +829,9 @@ jobs:
       BILLING_PROVIDER: ${{ contains(matrix.capabilities, 'stripe') && 'stripe' || '' }}
       STRIPE_SECRET_KEY: ${{ contains(matrix.capabilities, 'stripe') && secrets.STRIPE_TEST_SECRET_KEY || '' }}
       STRIPE_WEBHOOK_SECRET: ${{ contains(matrix.capabilities, 'stripe') && secrets.STRIPE_TEST_WEBHOOK_SECRET || '' }}
-      STRIPE_PRICE_TEAM: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_TEAM || '' }}
+      STRIPE_PRICE_PRO: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_PRO || '' }}
       # The runner-minutes METER price (#4276). `lib/billing/config.ts` reads it as
-      # `meterPrices.team`; without it the metered half of a Pro subscription is unset, so any
+      # `meterPrices.pro`; without it the metered half of a Pro subscription is unset, so any
       # usage or overage surface a spec drives measures a console that has no meter — a green
       # assertion about a product that is not configured.
       #
@@ -843,7 +843,7 @@ jobs:
       # single test runs. So it is REQUIRED for the `stripe` promise, and `--assert-env` names it
       # at the top of the job: a leg that promises `stripe` with this half unset builds a
       # one-item subscription and measures a persona this suite does not describe.
-      STRIPE_PRICE_METER_TEAM: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_METER_TEAM || '' }}
+      STRIPE_PRICE_METER_PRO: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_METER_PRO || '' }}
       STRIPE_PRICE_AI_PLUS: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_AI_PLUS || '' }}
       STRIPE_PRICE_AI_MAX: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PRICE_AI_MAX || '' }}
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ contains(matrix.capabilities, 'stripe') && vars.STRIPE_TEST_PUBLISHABLE_KEY || '' }}

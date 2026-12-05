@@ -29,7 +29,7 @@ import { TEST_MODE_MARKET_FLAG } from "@/lib/billing/eligibility";
 function hostedEnv(secretKey: string, flag: string | undefined): void {
 	vi.stubEnv("STRIPE_SECRET_KEY", secretKey);
 	vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_123");
-	vi.stubEnv("STRIPE_PRICE_TEAM", "price_team");
+	vi.stubEnv("STRIPE_PRICE_PRO", "price_team");
 	vi.stubEnv("NEXT_PUBLIC_APP_URL", "http://localhost:3000");
 	vi.stubEnv(TEST_MODE_MARKET_FLAG, flag);
 }

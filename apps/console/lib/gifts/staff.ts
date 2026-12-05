@@ -13,7 +13,6 @@
 
 import { and, desc, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
-import { acceptLegacyProId } from "@/lib/billing/legacy-plan-id";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
 import { planCreditEvent, planGift } from "@/lib/db/schema";
@@ -23,8 +22,8 @@ import { codeHash, generateCode, parseCode } from "./codes";
 
 /** The create request staff send. */
 export const createGiftInput = z.object({
-	/** The staff app's pre-#7989 `team` reads as `pro` for one release (lib/billing/legacy-plan-id.ts). */
-	plan: z.preprocess(acceptLegacyProId, z.enum(GIFT_PLANS)).default("pro"),
+	/** The plan the gift grants. */
+	plan: z.enum(GIFT_PLANS).default("pro"),
 	termMonths: z.union([z.literal(1), z.literal(3), z.literal(12)]),
 	/**
 	 * When the unredeemed link expires. Default `CODE_TTL_DAYS` after creation; staff may set another

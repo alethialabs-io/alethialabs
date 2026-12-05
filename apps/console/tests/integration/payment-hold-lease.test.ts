@@ -110,7 +110,7 @@ const fakeStripe = vi.hoisted(() => ({
 			const items = {
 				data: [
 					{
-						price: { id: process.env.STRIPE_PRICE_TEAM ?? "price_it_team", recurring: { usage_type: "licensed" } },
+						price: { id: process.env.STRIPE_PRICE_PRO ?? "price_it_team", recurring: { usage_type: "licensed" } },
 						quantity: 1,
 						current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
 					},
@@ -386,12 +386,12 @@ describeIfDb("the create-a-team purchase under the lease — C28, C52 and the ol
 	beforeAll(async () => {
 		// Everything the Stripe config schema requires (lib/billing/config.ts): without the webhook secret
 		// `getStripeConfig` throws before the purchase reaches the lease.
-		for (const k of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_TEAM", "NEXT_PUBLIC_APP_URL"]) {
+		for (const k of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_PRO", "NEXT_PUBLIC_APP_URL"]) {
 			saved[k] = process.env[k];
 		}
 		process.env.STRIPE_SECRET_KEY = "sk_test_integration_never_used";
 		process.env.STRIPE_WEBHOOK_SECRET = "whsec_integration_never_used";
-		process.env.STRIPE_PRICE_TEAM = "price_it_team";
+		process.env.STRIPE_PRICE_PRO = "price_it_team";
 		process.env.NEXT_PUBLIC_APP_URL ??= "http://localhost:3000";
 		fake.state.userId = USER;
 		await getServiceDb().insert(user).values({ id: USER, email: `it-lease-${USER}@example.test` });
@@ -558,12 +558,12 @@ describeIfDb("the org-plan purchase under the advisory key AND the org-plan: lea
 	}
 
 	beforeAll(async () => {
-		for (const k of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_TEAM", "NEXT_PUBLIC_APP_URL"]) {
+		for (const k of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_PRO", "NEXT_PUBLIC_APP_URL"]) {
 			saved[k] = process.env[k];
 		}
 		process.env.STRIPE_SECRET_KEY = "sk_test_integration_never_used";
 		process.env.STRIPE_WEBHOOK_SECRET = "whsec_integration_never_used";
-		process.env.STRIPE_PRICE_TEAM = "price_it_team";
+		process.env.STRIPE_PRICE_PRO = "price_it_team";
 		process.env.NEXT_PUBLIC_APP_URL ??= "http://localhost:3000";
 		const db = getServiceDb();
 		await seedAuthz(); // the built-in role rows the owner grant references

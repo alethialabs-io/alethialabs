@@ -70,7 +70,7 @@ export const PROMISE_VAR = "ALETHIA_E2E_CAPABILITIES";
 /**
  * What each promise requires to be present in the console's environment for the promise to be true.
  *
- * `STRIPE_PRICE_METER_TEAM` is in the `stripe` list because it is NOT a display-only setting, which
+ * `STRIPE_PRICE_METER_PRO` is in the `stripe` list because it is NOT a display-only setting, which
  * is how it was first read (#4631). `planCreateItems` (app/server/actions/billing.ts) pushes the
  * meter price as a SECOND subscription item on the creation path, so the variable decides what
  * every Stripe leg's subscription is MADE OF — including the one `global-setup` builds through
@@ -86,8 +86,8 @@ const REQUIRED_ENV: Record<Capability, readonly string[]> = {
 		"BILLING_PROVIDER",
 		"STRIPE_SECRET_KEY",
 		"STRIPE_WEBHOOK_SECRET",
-		"STRIPE_PRICE_TEAM",
-		"STRIPE_PRICE_METER_TEAM",
+		"STRIPE_PRICE_PRO",
+		"STRIPE_PRICE_METER_PRO",
 		"NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
 	],
 	"ai-mock": ["ALETHIA_AI_MOCK"],
