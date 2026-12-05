@@ -3,8 +3,245 @@ title: Audit-log streaming
 description: The alethia commands and MCP tools for audit-log streaming destinations.
 ---
 
-This page covers the `alethia audit-stream` commands and the MCP tools for audit-log streaming
-destinations.
+This page covers the `alethia audit-stream` commands and the MCP tools for audit-log streaming.
+A **destination** receives every event of your organization's activity log as it is written. An
+organization can have up to three destinations:
 
-The commands and the MCP tools for this setting are not released. Until they are, this page lists
-none.
+- A webhook, which Alethia signs with a signing key.
+- Splunk HTTP Event Collector (HEC), which authenticates with a HEC token.
+- Datadog Logs, which authenticates with a Datadog API key.
+- Amazon S3, which Alethia writes to with an IAM role that it assumes. No key is stored.
+
+What a destination receives, how to verify a webhook signature and how to set up the S3 role are in
+[Audit-log streaming](/reference/api/identity/audit-stream).
+
+A destination's **secret** is the signing key, the HEC token or the Datadog API key. It's write-only.
+You give it when you create the destination, and you can replace it. No command, page or API shows
+it again. The CLI reads a secret in two ways only:
+
+- From standard input, with `--secret-stdin`.
+- From a hidden field, when you run the command on a terminal.
+
+No flag takes a secret as its value, because a flag value is saved in your shell history and is
+visible in the process list.
+
+Every change runs the same checks as the console's audit-stream settings. You must be an organization
+owner or admin. To create, edit, re-validate or resume a destination, the organization needs an
+Enterprise plan. When the plan lapses, those changes are refused with `402`. The reads, pausing and
+deleting keep working, so you can always stop a stream.
+
+If your organization's sign-in policy asks for more than your current login, a command is refused.
+Complete the sign-in in the console, then run `alethia login` and approve it from that browser
+session.
+
+## `alethia audit-stream status`
+
+Shows whether the plan includes audit-log streaming, whether you can change destinations, how many
+destinations the organization can have, and whether this instance allows destinations on private
+addresses. It also shows the egress addresses that deliveries leave from, for a firewall rule. Until
+a fixed set is published, they read **not published**, and `egress.published` is `false` in JSON. A
+self-managed instance delivers from its own network and never publishes a set.
+
+```bash
+alethia audit-stream status
+alethia audit-stream status --output json
+```
+
+## `alethia audit-stream list`
+
+Lists the destinations, oldest first: each one's name, kind, where it sends, its state, its
+consecutive failures and its last successful delivery. A secret is never listed.
+
+```bash
+alethia audit-stream list
+alethia audit-stream list --output json
+```
+
+A destination's state is one of these:
+
+| State | What it means |
+| --- | --- |
+| `active` | Events are delivered. |
+| `failing` | Deliveries failed 10 times in a row. Alethia keeps retrying. |
+| `invalid` | The destination refused Alethia's requests, or its settings aren't valid. Nothing is sent until you edit or re-validate it. |
+| `paused` | An owner paused it. Events written meanwhile are sent when it resumes. |
+
+## `alethia audit-stream show`
+
+Shows one destination: its settings, whether a secret is stored, whether it's enabled, its state, its
+consecutive failures, its last error, and when it last tried, last delivered and tries next.
+
+```bash
+alethia audit-stream show
+alethia audit-stream show SIEM --output json
+```
+
+{/* fieldspec: alethia audit-stream show */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+
+## `alethia audit-stream create`
+
+Creates a destination. It receives the events written from now on. There is no backfill: to get
+earlier events, export the activity log.
+
+`--kind` chooses where events go, and each kind takes its own settings. A webhook, Splunk HEC or
+Datadog destination needs its secret: pipe it in with `--secret-stdin`, or type it into the hidden
+field on a terminal. An S3 destination takes no secret.
+
+```bash
+alethia audit-stream create
+printf %s "$SIEM_SIGNING_KEY" | alethia audit-stream create --name SIEM --kind webhook --url https://siem.example.com/alethia --secret-stdin
+alethia audit-stream create --name Archive --kind s3 --bucket acme-audit --region eu-central-1 --prefix alethia/ --role-arn arn:aws:iam::123456789012:role/alethia-audit
+```
+
+{/* fieldspec: alethia audit-stream create */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Name | The destination's name, as the console and the alerts show it | `--name` | — |
+| Kind | Where events go: webhook, splunk_hec, datadog or s3 | `--kind` | — |
+| URL | Webhook and Splunk HEC: the https:// URL events are sent to | `--url` | — |
+| Format | Webhook: json_array (one JSON array per request) or ndjson (one event per line); json_array when left out | `--format` | — |
+| Splunk index | Splunk HEC: the index events are written to; the token's default when left out | `--index` | — |
+| Splunk sourcetype | Splunk HEC: the sourcetype of each event; the token's default when left out | `--sourcetype` | — |
+| Splunk source | Splunk HEC: the source of each event; the token's default when left out | `--source` | — |
+| Datadog site | Datadog: datadoghq.com, us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu or ap1.datadoghq.com; datadoghq.com when left out | `--site` | — |
+| Datadog service | Datadog: the service of each log entry | `--service` | — |
+| Datadog tags | Datadog: a tag added to each log entry, key:value; repeat the flag for more | `--tag` | — |
+| S3 bucket | S3: the bucket events are written to | `--bucket` | — |
+| S3 region | S3: the bucket's AWS region, such as eu-central-1 | `--region` | — |
+| S3 prefix | S3: a key prefix that ends in /, such as alethia/ | `--prefix` | — |
+| IAM role ARN | S3: the IAM role Alethia assumes to write to the bucket | `--role-arn` | — |
+| Secret | Webhook: the signing key; Splunk HEC: the HEC token; Datadog: the API key. At least 16 characters. Read from stdin with --secret-stdin, or typed hidden on a terminal; S3 takes none | `--secret-stdin` | — |
+
+On a terminal, a value that you leave out is asked for. In a script, a missing value is refused with
+the flag that gives it. A flag that the kind doesn't take is refused. A URL must use HTTPS and resolve
+to a public address. A fourth destination is refused with `409`. `--dry-run` checks the input and
+sends nothing; its result says whether a secret was given, and never shows the secret.
+
+## `alethia audit-stream update`
+
+Edits a destination: its name, its settings or its secret. A value that you leave out is kept,
+including the stored secret. The kind can't change; create a new destination instead.
+
+An edit re-validates the destination. A `failing` or `invalid` destination becomes `active` and is
+tried again at once, from where it stopped.
+
+On a terminal, if you give no change, a form opens with the current settings and a hidden field for a
+new secret. Leave the secret blank to keep the stored one.
+
+```bash
+alethia audit-stream update
+printf %s "$SIEM_SIGNING_KEY" | alethia audit-stream update SIEM --secret-stdin
+alethia audit-stream update SIEM --url https://siem.example.com/v2/alethia
+```
+
+{/* fieldspec: alethia audit-stream update */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+| Name | A new name; kept when left out | `--name` | — |
+| URL | Webhook and Splunk HEC: the https:// URL events are sent to; kept when left out | `--url` | — |
+| Format | Webhook: json_array (one JSON array per request) or ndjson (one event per line); json_array when left out; kept when left out | `--format` | — |
+| Splunk index | Splunk HEC: the index events are written to; the token's default when left out | `--index` | — |
+| Splunk sourcetype | Splunk HEC: the sourcetype of each event; the token's default when left out | `--sourcetype` | — |
+| Splunk source | Splunk HEC: the source of each event; the token's default when left out | `--source` | — |
+| Datadog site | Datadog: datadoghq.com, us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu or ap1.datadoghq.com; datadoghq.com when left out; kept when left out | `--site` | — |
+| Datadog service | Datadog: the service of each log entry | `--service` | — |
+| Datadog tags | Datadog: a tag added to each log entry, key:value; repeat the flag for more | `--tag` | — |
+| S3 bucket | S3: the bucket events are written to; kept when left out | `--bucket` | — |
+| S3 region | S3: the bucket's AWS region, such as eu-central-1; kept when left out | `--region` | — |
+| S3 prefix | S3: a key prefix that ends in /, such as alethia/ | `--prefix` | — |
+| IAM role ARN | S3: the IAM role Alethia assumes to write to the bucket; kept when left out | `--role-arn` | — |
+| Secret | Webhook: the signing key; Splunk HEC: the HEC token; Datadog: the API key. At least 16 characters. Read from stdin with --secret-stdin, or typed hidden on a terminal; S3 takes none; the stored one is kept when left out | `--secret-stdin` | — |
+
+## `alethia audit-stream revalidate`
+
+Checks a destination's settings again, without changing them, and tries it at once. Run it after you
+fix the receiving end of an `invalid` or `failing` destination. It continues from where it stopped.
+
+```bash
+alethia audit-stream revalidate SIEM
+```
+
+{/* fieldspec: alethia audit-stream revalidate */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+
+## `alethia audit-stream pause`
+
+Stops sending to a destination. The events written while it's paused are sent when it resumes, for
+as long as the activity log keeps them (365 days). You confirm; in a script, pass `--yes`.
+
+```bash
+alethia audit-stream pause SIEM
+alethia audit-stream pause SIEM --yes
+```
+
+{/* fieldspec: alethia audit-stream pause */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+
+## `alethia audit-stream resume`
+
+Starts sending to a paused destination again, from where it stopped.
+
+```bash
+alethia audit-stream resume SIEM
+```
+
+{/* fieldspec: alethia audit-stream resume */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+
+## `alethia audit-stream delete`
+
+Deletes a destination and its stored secret. Nothing more is sent to it. This can't be undone. You
+confirm; in a script, pass `--yes`. `--dry-run` names the destination and deletes nothing.
+
+```bash
+alethia audit-stream delete
+alethia audit-stream delete SIEM --dry-run
+```
+
+{/* fieldspec: alethia audit-stream delete */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Destination | Which destination, by its name or id; on a terminal, pick it from the organization's destinations | `[destination]` | — |
+
+## MCP tools
+
+The audit-stream tools are in the `access` group (`?features=access`). The reads need the `read`
+scope. The change request needs `apply`, and it changes nothing by itself: it asks a person to
+approve the change in the console. Approving runs the same write as the console's settings, as the
+person who approves, with their permissions.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_audit_stream_status` | `read` | Whether streaming is available, whether the caller can change destinations, and the egress addresses (`egress.published` is `false` until a set is published). |
+| `list_audit_stream_destinations` | `read` | Each destination, with its settings, state, failures, last error and last delivery. |
+| `request_audit_stream_change` | `apply` | Asks a person to approve creating an S3 destination, or editing, re-validating, pausing, resuming or deleting a destination. |
+
+No MCP tool returns a secret or accepts one. A destination says only `credential_stored`: whether a
+secret is stored. So an agent can't create a webhook, Splunk HEC or Datadog destination, can't
+replace a secret, and can't edit a Splunk HEC destination's settings, because Splunk receives the
+stored token at the URL in them. An agent that needs one of those asks a person to run
+`alethia audit-stream create` or `alethia audit-stream update --secret-stdin`, or to use the
+console. An S3 destination needs no secret, so an agent can request one.
+
+## Related
+
+- [Audit-log streaming: events, signatures and delivery](/reference/api/identity/audit-stream)
+- [Identity APIs: audit-log streaming](/reference/api/identity/cli-audit-stream)
+- [MCP tools](/agents/tools)

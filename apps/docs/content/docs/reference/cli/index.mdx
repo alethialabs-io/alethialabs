@@ -360,6 +360,15 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia alerts create` | Create an alert rule | Changes, `--dry-run` |
 | `alethia alerts delete` | Delete an alert rule | Removes, `--dry-run` |
 | `alethia alerts list` | List alert rules | Reads only |
+| `alethia audit-stream create` | Create an audit-stream destination | Changes, `--dry-run` |
+| `alethia audit-stream delete` | Delete a destination | Removes, `--dry-run` |
+| `alethia audit-stream list` | List audit-stream destinations | Reads only |
+| `alethia audit-stream pause` | Pause a destination | Removes, `--dry-run` |
+| `alethia audit-stream resume` | Resume a paused destination | Changes, `--dry-run` |
+| `alethia audit-stream revalidate` | Check a destination again and try it at once | Changes, `--dry-run` |
+| `alethia audit-stream show` | Show a destination and its delivery state | Reads only |
+| `alethia audit-stream status` | Show whether streaming is available, and the egress addresses | Reads only |
+| `alethia audit-stream update` | Edit a destination, or replace its secret | Changes, `--dry-run` |
 | `alethia billing` | Show the active organization's plan and subscription | Reads only |
 | `alethia channels create` | Create a notification channel | Changes, `--dry-run` |
 | `alethia channels delete` | Delete a notification channel | Removes, `--dry-run` |

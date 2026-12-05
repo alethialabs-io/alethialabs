@@ -1,0 +1,24 @@
+{
+	"destination": {
+		"id": "string",
+		"name": "string",
+		"kind": "webhook",
+		"config": {
+			"kind": "webhook",
+			"url": "string",
+			"format": "json_array"
+		},
+		"credential_stored": false,
+		"enabled": false,
+		"state": "active",
+		"consecutive_failures": 0,
+		"last_error": "string",
+		"starts_at": "string",
+		"last_attempt_at": "string",
+		"last_success_at": "string",
+		"next_attempt_at": "string",
+		"state_changed_at": "string",
+		"created_at": "string",
+		"updated_at": "string"
+	}
+}
