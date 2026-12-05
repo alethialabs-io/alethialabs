@@ -11,11 +11,12 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
+import { APIError } from "better-auth/api";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { EncryptedSecret } from "@/types/jsonb.types";
 import { DEFAULT_ORG_SIGN_IN_POLICY } from "../sign-in-policy";
 import { memorySessionPolicyStore, memoryTables, type MemoryTables } from "./memory-store";
-import { sessionPolicyPlugin } from "./plugin";
+import { PASSKEY_REGISTERED_PATH, recordPasskeyRegistration, sessionPolicyPlugin } from "./plugin";
 import { totpCode, totpStep } from "./totp";
 
 const ORIGIN = "https://app.test";
@@ -194,5 +195,41 @@ describe("the session policy plugin over HTTP", () => {
     const row = tables.sessions.find((s) => s.id === sessionId);
     if (row) Object.assign(row, { secondFactorVerifiedAt: new Date(), secondFactorKind: "passkey" });
     expect((await call("/passkey/generate-register-options")).status).toBe(200);
+  });
+
+  it("counts a passkey registered on a session as that session's proof, and nothing for a refused one", async () => {
+    const { userId, sessionId } = await signedIn();
+    const store = memorySessionPolicyStore(tables, () => new Date());
+    const signedInAs = { session: { id: sessionId }, user: { id: userId } };
+    const row = () => tables.sessions.find((s) => s.id === sessionId);
+
+    expect(await recordPasskeyRegistration(store, new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED" }), signedInAs)).toBe(false);
+    expect(await recordPasskeyRegistration(store, { passkey: { id: "k" } }, null)).toBe(false);
+    expect(row()?.secondFactorVerifiedAt).toBeNull();
+    expect(await store.sessionProvedFactor(sessionId)).toBe(false);
+
+    expect(await recordPasskeyRegistration(store, { passkey: { id: "k" } }, signedInAs)).toBe(true);
+    expect(row()?.secondFactorKind).toBe("passkey");
+    expect(await store.sessionProvedFactor(sessionId)).toBe(true);
+  });
+
+  it("hooks the proof onto the passkey plugin's registration endpoint only", () => {
+    const plugin = sessionPolicyPlugin({
+      factors: { store: memorySessionPolicyStore(tables, () => new Date()), seal, open, now: () => new Date() },
+      policy: {
+        store: memorySessionPolicyStore(tables, () => new Date()),
+        readPolicy: async () => ({ ...DEFAULT_ORG_SIGN_IN_POLICY }),
+        resolveEntitlements: async () => ({ requireSecondFactor: true, sessionPolicy: true }),
+      },
+    });
+    const after = plugin.hooks?.after ?? [];
+    expect(after).toHaveLength(1);
+    const matcher = after[0]?.matcher;
+    expect(PASSKEY_REGISTERED_PATH).toBe("/passkey/verify-registration");
+    // The matcher only reads `path`; a context carrying just that is enough to ask it.
+    const ask = (path: string) => matcher?.(Object.assign(Object.create(null), { path }));
+    expect(ask("/passkey/verify-registration")).toBe(true);
+    expect(ask("/passkey/verify-authentication")).toBe(false);
+    expect(ask("/passkey/generate-register-options")).toBe(false);
   });
 });
