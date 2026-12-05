@@ -182,7 +182,9 @@ removes the idle timeout. With nothing named on a terminal, a form starts from t
 
 Tightening the policy steps members up: from their next request, a member whose session does not
 meet it must sign in again or prove a compliant second factor, and their CLI logins are refused
-until they do and run alethia login again. You confirm first; with nobody to ask, pass --yes.
+until they do and run alethia login again. If you can manage members and the change requires a
+second factor (or only passkeys), the warning counts the members who lack one and names up to 10 of
+them. You confirm first; with nobody to ask, pass --yes.
 --dry-run says what would change and sends nothing.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
@@ -369,6 +371,79 @@ const signInPolicyStepUpWarning = "Tightening the sign-in policy steps members u
 	"older or idler than the new limits) must sign in again or prove a compliant factor, and their CLI logins " +
 	"are refused until they do and run `alethia login` again. Members set up a second factor in the console."
 
+// sipStepUpNamed is how many of the members a change would step up the warning names; the rest are
+// counted.
+const sipStepUpNamed = 10
+
+// sipEffective is a switch as the change would leave it.
+func sipEffective(to *bool, current bool) bool {
+	if to != nil {
+		return *to
+	}
+	return current
+}
+
+// signInPolicyStepUpList names who the change would step up for want of a compliant second factor:
+// the count, and the first sipStepUpNamed of them. Empty when the read carried no list (the caller may
+// not manage members), or when the change turns on neither the requirement nor passkeys-only while
+// leaving a second factor required.
+//
+// The read counts against the CURRENT policy, and the route takes no proposed policy, so when the
+// change flips passkeys-only the list is the current policy's and the warning says so.
+func signInPolicyStepUpList(change api.SignInPolicyChange, current *api.SignInPolicy) string {
+	l := current.WouldStepUp
+	if l == nil || !sipEffective(change.RequireSecondFactor, current.RequireSecondFactor) {
+		return ""
+	}
+	if !sipSwitchesOn(change.RequireSecondFactor, current.RequireSecondFactor) &&
+		!sipSwitchesOn(change.PhishingResistantOnly, current.PhishingResistantOnly) {
+		return ""
+	}
+	var said string
+	if l.Count == 0 {
+		said = " No current member lacks a compliant second factor."
+	} else {
+		parts := make([]string, 0, sipStepUpNamed+1)
+		for _, m := range l.Members {
+			if len(parts) == sipStepUpNamed {
+				break
+			}
+			parts = append(parts, signInPolicyStepUpName(m))
+		}
+		if more := l.Count - len(parts); more > 0 {
+			parts = append(parts, fmt.Sprintf("and %d more", more))
+		}
+		noun := "members"
+		if l.Count == 1 {
+			noun = "member"
+		}
+		said = fmt.Sprintf(" %d %s would be stepped up: %s.", l.Count, noun, strings.Join(parts, ", "))
+	}
+	if sipEffective(change.PhishingResistantOnly, current.PhishingResistantOnly) != current.PhishingResistantOnly {
+		if current.PhishingResistantOnly {
+			said += " Counted against the current policy, which counts only a passkey or security key: a member " +
+				"listed with only an authenticator app would not be stepped up."
+		} else {
+			said += " Counted against the current policy, which also accepts an authenticator app: members who " +
+				"hold only one are stepped up too and are not counted."
+		}
+	}
+	return said
+}
+
+// signInPolicyStepUpName is one member the change would step up, with why.
+func signInPolicyStepUpName(m api.SignInStepUpMember) string {
+	who := m.Email
+	if m.Name != "" {
+		who = m.Name + " <" + m.Email + ">"
+	}
+	why := "no second factor"
+	if m.Reason == "not_phishing_resistant" {
+		why = "only an authenticator app, no passkey"
+	}
+	return who + " (" + why + ")"
+}
+
 // sipChangeSentence says what the change sets, for a dry run.
 func sipChangeSentence(change api.SignInPolicyChange) string {
 	var parts []string
@@ -447,7 +522,7 @@ func runSignInPolicySet(c signInPolicyClient, p *Printer, in sipInput, yes, dryR
 		}
 	}
 	if sipTightens(change, current) {
-		p.Warn(signInPolicyStepUpWarning)
+		p.Warn(signInPolicyStepUpWarning + signInPolicyStepUpList(change, current))
 		ok, err := confirmChange(yes, sipCmdSet, "Tighten the sign-in policy?",
 			"Members without a compliant factor will be stepped up at their next request.")
 		if err != nil || !ok {

@@ -65,6 +65,10 @@ const STATE = {
 	policy: POLICY,
 	entitlements: { requireSecondFactor: true, sessionPolicy: true },
 	canEdit: true,
+	wouldStepUp: {
+		count: 1,
+		members: [{ userId: "u-1", name: null, email: "bo@acme.test", reason: "no_second_factor" as const }],
+	},
 };
 const WIRE = {
 	require_second_factor: true,
@@ -75,6 +79,10 @@ const WIRE = {
 	second_factor_entitled: true,
 	session_policy_entitled: true,
 	can_edit: true,
+	would_step_up: {
+		count: 1,
+		members: [{ user_id: "u-1", name: null, email: "bo@acme.test", reason: "no_second_factor" }],
+	},
 };
 
 beforeEach(() => {
