@@ -157,7 +157,8 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 		);
 	const selected = connections.find((c) => c.connectionId === selectedId) ?? null;
 
-	const now = Date.now();
+	// The moment the section first rendered: expiry states are days apart, so a render-stable clock is enough.
+	const [now] = useState(() => Date.now());
 	const entitled = bootstrap.scim;
 	const setupReason = !bootstrap.canManage
 		? SCIM_ADMINS_ONLY

@@ -127,7 +127,8 @@ export function ConnectionSheet({
 		onSuccess: () => onClose(),
 	});
 
-	const now = Date.now();
+	// The moment the section first rendered: expiry states are days apart, so a render-stable clock is enough.
+	const [now] = useState(() => Date.now());
 	const label = connection ? connectionLabel(connection) : "";
 	const badge = connection ? connectionBadge(connection, now, permissions.entitled) : null;
 	const by = connection?.createdByName ?? FORMER_MEMBER;
