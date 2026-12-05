@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "jose": "^6.2.18"
+    "jose": "^6.2.19"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
