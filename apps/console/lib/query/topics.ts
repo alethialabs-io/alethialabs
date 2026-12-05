@@ -91,6 +91,16 @@ export const ELENCH_TURN_WAKE_KEY = ["elench-turn-wake"] as const;
  */
 export const ELENCH_DRAFTS_WAKE_KEY = ["elench-drafts-wake"] as const;
 
+/**
+ * The wake entry of the repository picker (`components/repository-selector.tsx` and the board's shared
+ * `components/design-project/repository-context.tsx`, #8688). The picker's lists are server-action
+ * reads held in component state, not queries, so it watches this fetcher-less entry and re-reads the
+ * linked providers and GitHub's repositories on its invalidation: the `connectors` topic maps onto
+ * it, so installing, suspending or removing the GitHub App, or changing which repositories it can
+ * see, reaches an open picker. Declared here, not with the picker, so this map imports no component.
+ */
+export const GIT_REPOSITORIES_WAKE_KEY = ["git-repositories-wake"] as const;
+
 /** The key prefix of the agent widgets whose source data a `topic` hint announces. */
 export function agentWidgetKey(topic: Topic): QueryKey {
 	return [...AGENT_WIDGET_KEY, topic];
@@ -292,10 +302,18 @@ export const TOPIC_KEYS = {
 	// connected or removed one (#6124). The board, and the setup guide's "connect a cloud" step.
 	// The overview's project grid (#6817): which clouds have a connected account decides a logo's
 	// colour and whether an empty organization is told to connect one first.
+	// The org's GitHub App installation, its repositories and a pending install request changed
+	// (#8688, the git_installations / git_installation_repos / git_install_requests triggers): the
+	// GitHub connector's card and sheet (`connectors.*`), whether the create flow offers GitHub
+	// (`projects.linkedGitProviders`), the repositories "Where the design lives" can target
+	// (`settings.designSource`), and the repository picker's wake entry.
 	connectors: (): QueryKey[] => [
 		orpc.connectors.key(),
 		orpc.workspace.setupGuide.key(),
 		orpc.overview.projects.key(),
+		orpc.projects.linkedGitProviders.key(),
+		orpc.settings.designSource.key(),
+		[...GIT_REPOSITORIES_WAKE_KEY],
 	],
 	// A dimension, a value or an assignment changed (#6129): the settings page's taxonomy, its usage
 	// counts and breakdowns, and every picker's and list's chips — all `classification.*` reads.

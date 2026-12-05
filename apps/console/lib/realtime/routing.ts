@@ -245,6 +245,10 @@ export function keysFor(notice: ChangeNotice): Route[] {
 			//   · a personal row → its author alone, `ou:<org>:<user>` in the org it was created in
 			//     (`u:<user>` when it has none). Its author's boards in OTHER orgs pick the change up on
 			//     their next read (focus, a resync), not from a hint.
+			// The GitHub App's installation, its repositories and its install requests (#8688) are
+			// ORG-bounded (`owner_all`: the row's org, or the caller's personal org), so their trigger
+			// never sends `u` and they take the org arm — the personal scope's stream subscribes
+			// `o:<its user>`, which is that scope's org.
 			if (notice.u) {
 				return [{ key: notice.o ? orgUserKey(notice.o, notice.u) : userKey(notice.u), filterProject: null }];
 			}

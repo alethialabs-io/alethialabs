@@ -80,6 +80,8 @@ vi.mock("@/lib/rpc/client", () => {
 				scanStatus: proc("projects.scanStatus"),
 				nameAvailability: proc("projects.nameAvailability"),
 				duplicateTargets: proc("projects.duplicateTargets"),
+				// Whether the create flow offers GitHub rides the connectors topic (#8688).
+				linkedGitProviders: proc("projects.linkedGitProviders"),
 			},
 			// The board's open proposal rides the jobs topic: a scan ending finishes it (GIT-A2, #6873).
 			proposals: { forProject: proc("proposals.forProject") },
