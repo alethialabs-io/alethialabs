@@ -7,34 +7,20 @@
 // confirmed authenticator app or a passkey, and a factor of a user outside the organization changes
 // nothing.
 //
-// The caller is stubbed at `authorizeQuiet`, and the PDP's `member:manage_members` answer at
-// `getPdp` — the PDP's own tests cover who passes it, and tests/actions/sign-in-policy-read.test.ts
-// holds that a caller refused it reads `null`.
+// Nothing is stubbed: the caller is injected as the CLI route and MCP inject one (`runWithActor`), and
+// the Postgres PDP decides `member:view` and `member:manage_members` from the `grants` rows. The
+// member rows below skip better-auth's membership hooks, so their grants are written here by the
+// writer those hooks call (`ensureMemberGrant`), and removed in teardown.
 
 import { randomUUID } from "node:crypto";
 import { inArray } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({ caller: { userId: "", orgId: "" } }));
-
-vi.mock("@/lib/authz/guard", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
-	authorizeQuiet: async () => ({
-		credential: "session",
-		...h.caller,
-		entitlements: { requireSecondFactor: true, sessionPolicy: false },
-	}),
-}));
-vi.mock("@/lib/authz", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/authz")>()),
-	getPdp: () => ({ can: async () => ({ allowed: true }) }),
-}));
-vi.mock("@/lib/authz/entitlements", () => ({
-	getEntitlements: (actor: { entitlements: unknown }) => actor.entitlements,
-}));
-
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { runWithActor } from "@/lib/authz/actor-context";
+import { ensureMemberGrant } from "@/lib/authz/grants";
+import { seedAuthz } from "@/lib/authz/seed";
+import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
-import { member, organization, orgSignInPolicy, passkey, user, userSecondFactor } from "@/lib/db/schema";
+import { grants, member, organization, orgSignInPolicy, passkey, user, userSecondFactor } from "@/lib/db/schema";
 import { readSignInPolicy } from "@/lib/rpc/procedures/sign-in-policy";
 import { describeIfDb } from "./db";
 
@@ -53,8 +39,15 @@ const U = {
 const ALL_USERS = Object.values(U);
 const email = (id: string) => `it-e9b-${id.slice(0, 8)}@${RUN}.example.test`;
 
+/** The policy read as `userId`, addressed to `orgId`. */
+function readAs(userId: string, orgId: string = ORG.mine) {
+	const actor: Actor = { userId, orgId, credential: "session" };
+	return runWithActor(actor, () => readSignInPolicy());
+}
+
 describeIfDb("the sign-in policy read: who a second factor would step up", () => {
 	beforeAll(async () => {
+		await seedAuthz();
 		await db()
 			.insert(user)
 			.values(ALL_USERS.map((id) => ({ id, email: email(id), name: id === U.owner ? "Olga Owner" : null })));
@@ -74,6 +67,11 @@ describeIfDb("the sign-in policy read: who a second factor would step up", () =>
 				{ organizationId: ORG.mine, userId: U.suspended, role: "member", status: "suspended" },
 				{ organizationId: ORG.other, userId: U.stranger, role: "owner" },
 			]);
+		await ensureMemberGrant(ORG.mine, U.owner, "owner");
+		await ensureMemberGrant(ORG.mine, U.app, "member");
+		await ensureMemberGrant(ORG.mine, U.pending, "admin");
+		await ensureMemberGrant(ORG.mine, U.key, "member");
+		await ensureMemberGrant(ORG.other, U.stranger, "owner");
 		const envelope = { v: 1, kid: "it", iv: "aXY=", tag: "dGFn", data: "ZGF0YQ==" };
 		await db()
 			.insert(userSecondFactor)
@@ -90,16 +88,17 @@ describeIfDb("the sign-in policy read: who a second factor would step up", () =>
 			backedUp: false,
 			createdAt: new Date(),
 		});
-		h.caller = { userId: U.owner, orgId: ORG.mine };
 	});
 
 	afterAll(async () => {
+		await db().delete(grants).where(inArray(grants.org_id, Object.values(ORG)));
 		await db().delete(organization).where(inArray(organization.id, Object.values(ORG)));
 		await db().delete(user).where(inArray(user.id, ALL_USERS));
 	});
 
 	it("names the active members without a factor, owners included, and never a suspended one", async () => {
-		const read = await readSignInPolicy();
+		const read = await readAs(U.owner);
+		expect(read.organizationId).toBe(ORG.mine);
 		expect(read.wouldStepUp).toEqual({
 			count: 2,
 			members: [
@@ -113,7 +112,7 @@ describeIfDb("the sign-in policy read: who a second factor would step up", () =>
 		await db()
 			.insert(orgSignInPolicy)
 			.values({ org_id: ORG.mine, require_second_factor: true, second_factor_phishing_resistant_only: true });
-		const read = await readSignInPolicy();
+		const read = await readAs(U.owner);
 		expect(read.wouldStepUp?.count).toBe(3);
 		expect(read.wouldStepUp?.members).toContainEqual({
 			userId: U.app,
@@ -122,5 +121,11 @@ describeIfDb("the sign-in policy read: who a second factor would step up", () =>
 			reason: "not_phishing_resistant",
 		});
 		expect(read.wouldStepUp?.members.map((m) => m.userId)).not.toContain(U.key);
+	});
+
+	it("names nobody to a plain member, whom the PDP refuses member:manage_members", async () => {
+		const read = await readAs(U.key);
+		expect(read.organizationId).toBe(ORG.mine);
+		expect(read.wouldStepUp).toBeNull();
 	});
 });
