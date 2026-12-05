@@ -3,9 +3,8 @@ title: Provision members with SCIM
 description: Connect Okta or Microsoft Entra ID over SCIM so it adds, updates and removes your organization's members, then rotate, revoke and disconnect its credentials.
 ---
 
-Connect your identity provider (IdP) over SCIM 2.0. The IdP then adds people to the organization
-when they join, updates them when they change, and removes them on the day they leave. Nobody in
-Alethia has to invite or remove them by hand.
+Connect your identity provider (IdP) over SCIM 2.0. The IdP then adds, updates and removes the
+organization's members for you.
 
 ## Before you begin
 
@@ -34,8 +33,7 @@ Open **Settings → Single Sign-On**. The **SCIM provisioning** section is under
 Select **Set up SCIM**.
 
 ### Name the connection
-In **Name**, type what you call the IdP, such as `Okta`. The name is shown in the list, in
-the activity log and in the confirmation when you disconnect it.
+In **Name**, type what you call the IdP, such as `Okta`.
 
 ### Choose how the IdP signs in
 A connection uses one way to sign in:
@@ -84,10 +82,9 @@ select **I've copied it**. If you lose it, issue a new credential and revoke the
 The connection's row shows **Provisioning**. After the IdP sends its first request, the row shows
 when the credential expires instead of **Never used**. Select **Manage** to open the connection:
 
-- **Overview** shows the values the IdP is configured with, except the secret, and each credential
-  with its status, its expiry and when the IdP last used it.
+- **Overview** shows the values the IdP is configured with, except the secret, and each credential.
 - **Events** shows the newest 100 changes to the connection and its credentials, with who made
-  each one. What the IdP did to members is in the activity log.
+  each one.
 
 ## Rotate a credential
 
