@@ -108,12 +108,26 @@ describe("readGitHubRepoReach", () => {
 		vi.mocked(activeInstallationCovers).mockResolvedValue(true);
 		expect(await readGitHubRepoReach(org, "https://github.com/acme/billing")).toEqual({ ok: true });
 	});
+
+	it("refuses a github.com repository when nothing is installed: there is no OAuth way in (#8231)", async () => {
+		expect(await readGitHubRepoReach(org, "https://github.com/acme/billing")).toEqual({
+			ok: false,
+			reason: "not_installed",
+			fullName: "acme/billing",
+			accountLogin: null,
+		});
+	});
 });
 
 describe("cliGitHubRepositories", () => {
-	it("is null on a console with no App and no installation, so the route lists through the token", async () => {
+	it("refuses with 409 on a console with no App, naming who can create it (#8231)", async () => {
 		vi.mocked(loadAppCredentials).mockResolvedValue(null);
-		expect(await cliGitHubRepositories(org)).toBeNull();
+		const res = await cliGitHubRepositories(org);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({
+			error: "No GitHub repositories: this instance has no Alethia app on GitHub yet.",
+			hint: "An instance admin creates it from the GitHub connector: https://alethialabs.io/acme/~/connectors?connect=github",
+		});
 	});
 
 	it("lists the active installation's repositories", async () => {
@@ -122,8 +136,8 @@ describe("cliGitHubRepositories", () => {
 			{ provider_repo_id: "77", full_name: "acme/shop-api", default_branch: "main", private: true },
 		]);
 		const res = await cliGitHubRepositories(org);
-		expect(res?.status).toBe(200);
-		expect(await res?.json()).toEqual({
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
 			repositories: [
 				{
 					id: "77",
@@ -140,8 +154,8 @@ describe("cliGitHubRepositories", () => {
 
 	it("refuses with 409 and the connector link when nothing is installed", async () => {
 		const res = await cliGitHubRepositories(org);
-		expect(res?.status).toBe(409);
-		expect(await res?.json()).toEqual({
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({
 			error: "No GitHub repositories: the Alethia app isn't installed for acme.",
 			hint: "Install it here: https://alethialabs.io/acme/~/connectors?connect=github",
 		});
@@ -191,7 +205,7 @@ describe("githubRepoRefusalText — iac attach / chart attach --repo", () => {
 
 describe("githubListRefusalText — repo list --provider github", () => {
 	it("not installed: the canvas's sentence, with the install link", () => {
-		expect(githubListRefusalText({ kind: "not_installed", oauthRepoFallback: true }, target)).toEqual({
+		expect(githubListRefusalText({ kind: "not_installed" }, target)).toEqual({
 			error: "No GitHub repositories: the Alethia app isn't installed for acme.",
 			hint: "Install it here: https://alethialabs.io/acme/~/connectors?connect=github",
 		});

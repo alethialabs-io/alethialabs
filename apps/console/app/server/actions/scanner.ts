@@ -75,7 +75,7 @@ async function queueRepoScan(repoUrl: string, opts?: RepoScanOptions): Promise<{
 	// The two scan ceilings of the abuse table (lib/scanner/scan-limits.ts) come before the AI budget
 	// is reserved, so a refused scan holds no credits.
 	await assertScanQuotaAllowed(actor.orgId);
-	await assertRepositorySizeAllowed(url);
+	await assertRepositorySizeAllowed(url, actor.orgId);
 	const charge = await assertAiAllowed(actor.orgId, "scan", actor.userId);
 	await assertJobQuotaAllowed(actor.orgId);
 

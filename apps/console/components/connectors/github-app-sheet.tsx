@@ -160,7 +160,6 @@ export function GitHubAccountSection({
 	onDisconnect: () => void;
 }) {
 	if (!integration.connected) return null;
-	const app = integration.github_app;
 	return (
 		<section className="space-y-2" data-slot="github-account-section">
 			<SectionHeading level={3} title="Your GitHub account" />
@@ -183,9 +182,6 @@ export function GitHubAccountSection({
 			</div>
 			<p className="text-ui-xs leading-relaxed text-muted-foreground">
 				Signs you in and tells Alethia which pull requests are yours.
-				{app?.kind === "not_installed" && app.oauthRepoFallback
-					? " Until the app covers a repository, jobs can still read it through this link."
-					: ""}
 			</p>
 		</section>
 	);

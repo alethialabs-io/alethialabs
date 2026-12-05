@@ -9,7 +9,6 @@ import { getServiceDb } from "@/lib/db";
 import { compareChartVersions } from "@/lib/addons/update-notice";
 import { type ProvisionJobType, jobs, projectAddons, projectRepositories, runners } from "@/lib/db/schema";
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
-import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import {
 	type GitProviderRefused,
 	portMismatchMessage,
@@ -211,8 +210,9 @@ function flatRepo(snapshot: Record<string, unknown>): string {
  * Returns a git token for one repo of a job, as `{ token, provider }`: `provider` is the git provider
  * the repo's host resolved to, which the runner's git client needs to pick the username it sends with
  * the token. A github.com repo that a GitHub App installation bound to the job's org lists gets an
- * installation token for that repo alone (`source: "installation"`); any other repo gets the job
- * owner's OAuth token from their linked account.
+ * installation token for that repo alone (`source: "installation"`); any other github.com repo gets
+ * no token (#8231). A GitLab or Bitbucket repo gets the job owner's OAuth token from their linked
+ * account.
  */
 export async function POST(
 	req: Request,
@@ -361,17 +361,20 @@ export async function POST(
 		}
 		const gitProvider = resolved.provider;
 
-		// A github.com repository that a GitHub App installation bound to the job's org lists gets an
-		// installation token for that one repository, never the owner's OAuth token (GIT-G4, spec
-		// §4.5). When the App covers the repository but no token can be minted, the job gets an error,
-		// not a fallback to the user token. A repository no installation lists falls through to the
-		// OAuth link below, unchanged.
-		if (gitProvider === "github" && job.org_id) {
-			const installed = await installationTokenForJob(job.org_id, repoUrl);
-			if (installed.kind === "token") {
+		// A github.com repository is read ONLY through the Alethia GitHub App (#8231, ruling G3): one an
+		// installation bound to the job's org lists gets an installation token for that one repository
+		// (GIT-G4, spec §4.5). The job owner's OAuth token never leaves the console for GitHub — not
+		// when the App covers the repository but no token can be minted (that is an error), and not
+		// when no installation lists it, or this console has no App at all (that is no token, so the
+		// runner clones anonymously, which still reaches a public repository). The OAuth link below is
+		// GitLab's and Bitbucket's only.
+		if (gitProvider === "github") {
+			// A job with no org has no installation to ask.
+			const installed = job.org_id ? await installationTokenForJob(job.org_id, repoUrl) : null;
+			if (installed?.kind === "token") {
 				return NextResponse.json({ token: installed.token, provider: gitProvider, source: "installation" });
 			}
-			if (installed.kind === "failed") {
+			if (installed?.kind === "failed") {
 				log.warn("git-token: the GitHub App covers this repository but minted no token", {
 					job_id: jobId,
 					org_id: job.org_id,
@@ -387,11 +390,6 @@ export async function POST(
 					{ status: 502 },
 				);
 			}
-		}
-		// A github.com repository no installation lists is read with the owner's OAuth token only
-		// while the fallback lasts (#7011, lib/git/github-app/oauth-fallback.ts). Without it the
-		// runner clones anonymously, which still reaches a public repository.
-		if (gitProvider === "github" && !githubOAuthRepoFallbackEnabled()) {
 			log.warn("git-token: no GitHub App installation lists this repository; no token issued", {
 				job_id: jobId,
 				org_id: job.org_id ?? undefined,

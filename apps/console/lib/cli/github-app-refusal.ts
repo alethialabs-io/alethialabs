@@ -29,7 +29,6 @@ import {
 } from "@/lib/git/github-app/connector-state";
 import { loadAppCredentials, loadAppCredentialsFor } from "@/lib/git/github-app/credentials";
 import { readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
-import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import { globalHref } from "@/lib/routing";
 import { cliJson } from "@/lib/cli/respond";
 import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
@@ -94,7 +93,6 @@ export async function readGitHubRepoReach(
 	return decideGitHubRepoReach({
 		repoUrl,
 		appConfigured,
-		oauthRepoFallback: githubOAuthRepoFallbackEnabled(),
 		installations,
 		pendingRequest,
 		covered: new Set<string>(covered ? [fullName.toLowerCase()] : []),
@@ -134,11 +132,11 @@ export function githubRepoRefusalText(
 
 /**
  * `alethia repo list --provider github` through the org's App (D7): the active installations'
- * repositories, or a refusal that says why there are none and links the GitHub connector. Null on a
- * console with no App and no installation, where the route lists through the person's OAuth token as
- * before.
+ * repositories, or a refusal that says why there are none and links the GitHub connector. The App is
+ * the only way GitHub repositories are listed (#8231, ruling G3): a console with no App refuses too,
+ * and nothing is ever listed through a person's OAuth token.
  */
-export async function cliGitHubRepositories(actor: { userId: string; orgId: string }): Promise<NextResponse | null> {
+export async function cliGitHubRepositories(actor: { userId: string; orgId: string }): Promise<NextResponse> {
 	const [appConfigured, installations, pendingRequest] = await Promise.all([
 		loadAppCredentials().then(
 			(app) => app !== null,
@@ -152,9 +150,7 @@ export async function cliGitHubRepositories(actor: { userId: string; orgId: stri
 		installations,
 		pendingRequest,
 		viewerUserId: actor.userId,
-		oauthRepoFallback: false,
 	});
-	if (state.kind === "not_configured") return null;
 	if (state.kind === "installed" && state.installations.some((i) => i.status === "active")) {
 		const rows = await readActiveInstallationRepos(actor);
 		return cliJson(cliRepositoriesResponse, {
@@ -175,10 +171,15 @@ export async function cliGitHubRepositories(actor: { userId: string; orgId: stri
 
 /** Why `repo list --provider github` has nothing to list, in the canvas's words. Pure. */
 export function githubListRefusalText(
-	state: Exclude<GitHubAppState, { kind: "not_configured" }>,
+	state: GitHubAppState,
 	target: GitHubConnectorTarget,
 ): { error: string; hint: string } {
 	switch (state.kind) {
+		case "not_configured":
+			return {
+				error: "No GitHub repositories: this instance has no Alethia app on GitHub yet.",
+				hint: `An instance admin creates it from the GitHub connector: ${target.url}`,
+			};
 		case "not_installed":
 			return {
 				error: `No GitHub repositories: the Alethia app isn't installed for ${target.orgLabel}.`,

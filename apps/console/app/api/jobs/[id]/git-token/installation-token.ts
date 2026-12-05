@@ -11,8 +11,8 @@
 // re-checks the binding, the installation's status and the repository's membership before asking
 // GitHub, and checks GitHub's answer is no wider than asked.
 //
-// A repository no installation of the org lists is not this module's: the route falls back to the
-// owner's OAuth link exactly as before, so projects that never installed the App keep working.
+// A repository no installation of the org lists gets no token at all: the route never falls back to
+// the owner's OAuth link (#8231), so the runner clones it anonymously, which reaches a public one.
 
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
@@ -56,7 +56,7 @@ export function githubRepoName(repoUrl: string): GitHubRepoName | null {
 
 /** What the installation path answered for one repository. */
 export type InstallationTokenOutcome =
-	/** No active installation of the org lists the repository: fall back to the OAuth link. */
+	/** No active installation of the org lists the repository: the job gets no token (#8231). */
 	| { kind: "not_installed" }
 	/** An installation lists it and GitHub minted a token for that repository alone. */
 	| { kind: "token"; token: string }

@@ -35,7 +35,6 @@ import {
 	type GitHubAppState,
 	readLiveInstallations,
 } from "@/lib/git/github-app/connector-state";
-import { githubOAuthRepoFallbackEnabled } from "@/lib/git/github-app/oauth-fallback";
 import { type GitHubInstallRequestView, readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
 import { getServiceDb, withScope } from "@/lib/db";
 import {
@@ -443,7 +442,6 @@ export async function readConnectorsBoard(
 		installations,
 		pendingRequest: githubAppInstallRequest,
 		viewerUserId: actor.userId,
-		oauthRepoFallback: githubOAuthRepoFallbackEnabled(),
 	});
 	integrations = withGitHubApp(integrations, githubApp);
 	const platformConfigured = computePlatformConfigured();
