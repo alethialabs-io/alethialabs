@@ -26,13 +26,14 @@ import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { createAuthEndpoint } from "better-auth/api";
 import { createAccessControl } from "better-auth/plugins/access";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { orgAc, orgRoles } from "@/lib/authz/org-access-control";
+import { orgRoles } from "@/lib/authz/org-access-control";
 import type { Entitlements } from "@/lib/authz/types";
 import { COMMUNITY_ENTITLEMENTS, type OrgPlanStanding, planQuotas } from "@/lib/billing/plan";
 import type { CoreContext } from "@/lib/enterprise";
-import { reservedOrgSlugRefusal } from "@/lib/routing";
-import { orgSlugShapeRefusal } from "@repo/org-slug";
 
 /** The organization's plan standing, as core's billing read answers it in the case under test. */
 const billing = vi.hoisted(() => ({
@@ -47,7 +48,6 @@ vi.mock("@/lib/billing/queries", () => ({
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: () => false }));
 
 import { canOrgCreateTeams } from "@/lib/billing/collaboration";
-import type { EnterpriseFeatureContext } from "./feature";
 import { providesAnything } from "./feature";
 import {
   ENTERPRISE_FEATURES,
@@ -59,6 +59,7 @@ import {
 } from "./index";
 import { __resetLicenseCache, type InstanceLicense } from "./license";
 import { generateLicenseKeypair, issueLicense } from "./license-issue";
+import { stubCore as registryStubCore, stubFeatureContext } from "./registry-test-context";
 
 /** The fixed clock the pure cases are read at: 2026-12-01T00:00:00Z. */
 const NOW = new Date("2026-12-01T00:00:00.000Z");
@@ -84,16 +85,24 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: every module built (E5 enforced SSO, E6 group mapping, E7 scim, E8 audit streaming, E9 session policy). */
-const FEATURES = [
-  { id: "sso-provisioning", built: true },
-  { id: "enforced-sso", built: true },
-  { id: "group-mapping", built: true },
-  { id: "scim", built: true },
-  { id: "audit-stream", built: true },
-  { id: "session-policy", built: true },
-  { id: "agent-policy", built: true },
+/**
+ * The registry's entries, in registration order — the order is registry-wide (the sign-in gate asks
+ * enforced SSO's part before the session policy's). Whether each one is BUILT, and what it adds, is
+ * asserted by hand in that module's own `ee/src/<id>/registry.test.ts` (#8859), so building a module
+ * never edits this file.
+ */
+const FEATURE_IDS = [
+  "sso-provisioning",
+  "enforced-sso",
+  "group-mapping",
+  "scim",
+  "audit-stream",
+  "session-policy",
+  "agent-policy",
 ];
+
+/** The registry as the report must echo it: each entry's id and built flag, in registry order. */
+const REGISTRY_ECHO = ENTERPRISE_FEATURES.map(({ id, built }) => ({ id, built }));
 
 /** Every switch off: what an organization with no billing record has. */
 const NO_PLAN: Entitlements = {
@@ -256,8 +265,9 @@ describe("editionReport — what the build reports", () => {
     expect(report).toEqual({
       license: { state: "none", subject: null, tier: null, expiresAt: null, graceEndsAt: null },
       capabilities: [],
-      features: FEATURES,
+      features: REGISTRY_ECHO,
     });
+    expect(report.features.map((feature) => feature.id)).toEqual(FEATURE_IDS);
   });
 
   it("reports `invalid` and no capabilities for an installed licence that was not verified", () => {
@@ -282,7 +292,8 @@ describe("editionReport — what the build reports", () => {
       graceEndsAt: null,
     });
     expect([...report.capabilities].sort()).toEqual(ALL_CAPABILITIES);
-    expect(report.features).toEqual(FEATURES);
+    expect(report.features).toEqual(REGISTRY_ECHO);
+    expect(report.features.map((feature) => feature.id)).toEqual(FEATURE_IDS);
   });
 
   it("reports the end of a licence that has one, and its grace end, as ISO instants", () => {
@@ -363,7 +374,7 @@ describe("editionReport — what the build reports", () => {
 
   it("names every registry entry once, and marks a module built only when it mounts something", () => {
     const report = editionReport({ verified: false }, ENTERPRISE_FEATURES, NOW, false, PLANS);
-    expect(report.features.map((feature) => feature.id)).toEqual(FEATURES.map((f) => f.id));
+    expect(report.features.map((feature) => feature.id)).toEqual(FEATURE_IDS);
     const core = stubCore();
     const mismatched = ENTERPRISE_FEATURES.filter(
       (feature) => feature.built !== providesAnything(feature, core, stubFeatureContext(core)),
@@ -371,33 +382,37 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the identity modules (EDN-S4) each exported from its own directory, all built: enforced SSO (EDN-E5), group mapping (EDN-E6), scim (EDN-E7), audit streaming (EDN-E8) and the session policy (EDN-E9)", () => {
-    const identity = ENTERPRISE_FEATURES.filter((feature) =>
-      ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
-    );
-    expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
-      { id: "enforced-sso", built: true },
-      { id: "group-mapping", built: true },
-      { id: "scim", built: true },
-      { id: "audit-stream", built: true },
-      { id: "session-policy", built: true },
-    ]);
+  it("asserts every built module in its own ee/src/<id>/registry.test.ts, and every such file names a registry entry", () => {
+    // The per-module files are DISCOVERED from the registry, never listed here: a module that is
+    // built with no file of its own fails this case by name, and so does a file whose module left.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fileOf = (id: string) => path.join(here, id, "registry.test.ts");
+    const built = ENTERPRISE_FEATURES.filter((feature) => feature.built).map((feature) => feature.id);
+    expect(built.filter((id) => !existsSync(fileOf(id)))).toEqual([]);
+    // Each file reads ITS module's entry, not a neighbour's (a copied file left unedited).
+    expect(
+      built.filter((id) => existsSync(fileOf(id)) && !readFileSync(fileOf(id), "utf8").includes(`registryEntry("${id}")`)),
+    ).toEqual([]);
+    const withFile = readdirSync(here, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(fileOf(entry.name)))
+      .map((entry) => entry.name);
+    const ids = new Set(ENTERPRISE_FEATURES.map((feature) => feature.id));
+    expect(withFile.filter((name) => !ids.has(name))).toEqual([]);
   });
 });
 
-// EDN-S4: with every identity module built — enforced SSO (EDN-E5), group mapping (EDN-E6), SCIM
-// (EDN-E7), audit streaming (EDN-E8) and the session policy (EDN-E9) — the registry composes the
-// sign-in gate (the parts of enforced SSO and the session policy), the identity group port and SCIM's
-// just-in-time predicate. Its workers include the audit-stream delivery worker, which starts and
-// stops cleanly over an empty database.
-describe("the identity registry with every identity module built", () => {
-  it("registers the sign-in policy gate, and the identity group port group mapping provides", () => {
+// EDN-S4: the registry composes the sign-in gate (every module's part, in registry order), the
+// identity group port and the just-in-time predicate, and starts every module's worker. What each
+// module contributes to these is asserted in its own registry.test.ts; here, that the composition
+// over the whole registry mounts, and stops cleanly over an empty database.
+describe("the registry's composition over every module", () => {
+  it("registers the composed sign-in policy gate and the identity group port", () => {
     const mod = register(stubCore());
     expect(mod.signInPolicyGate).toBeTypeOf("function");
     expect(mod.identityGroups).toBeDefined();
   });
 
-  it("composes the gate (the parts of enforced SSO and the session policy) and a just-in-time predicate (SCIM's, EDN-E7) that allows while SCIM is off", async () => {
+  it("composes the gate and a just-in-time predicate that allows while SCIM is off", async () => {
     const core = stubCore();
     const ctx = stubFeatureContext(core);
     expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeTypeOf("function");
@@ -410,7 +425,7 @@ describe("the identity registry with every identity module built", () => {
     }
   });
 
-  it("starts the built workers (the group-mapping sweep and the audit-stream delivery worker), and their stop resolves", async () => {
+  it("starts every built module's worker, and their stop resolves", async () => {
     const mod = register(stubCore());
     const stop = mod.startWorkers?.();
     expect(stop).toBeDefined();
@@ -439,57 +454,16 @@ const teamRoles = {
 };
 
 /**
- * The CoreContext `register` receives: core's real slug rules and team gate, the billing read
- * this file controls, and every other runtime-bound member stubbed. `withTeamPermission` swaps
- * core's org roles for the ones above. OpenFGA is reported off, so `register` builds no FGA client
- * and never touches `db`.
+ * The CoreContext `register` receives (./registry-test-context, which states what is stubbed): core's
+ * real slug rules and team gate, and the billing read this file controls. `withTeamPermission` swaps
+ * core's org roles for the ones above.
  */
-/** A feature context over `core` whose identity group port answers as no module provides one. */
-function stubFeatureContext(core: CoreContext): EnterpriseFeatureContext {
-  return {
-    core,
-    resolveEntitlements: async () => COMMUNITY_ENTITLEMENTS,
-    identityGroups: {
-      reconcileGroups: async () => ({ ok: true, value: { teamsAdded: [], teamsRemoved: [], roleSet: null } }),
-      isTeamManaged: async () => false,
-    },
-  };
-}
-
 function stubCore(withTeamPermission = false): CoreContext {
-  const stub = {
-    db: { execute: async () => [] },
-    orgAc: withTeamPermission ? teamAc : orgAc,
-    orgRoles: withTeamPermission ? teamRoles : orgRoles,
-    reservedOrgSlugRefusal,
-    orgSlugShapeRefusal,
-    ensureMemberGrant: vi.fn(async () => undefined),
-    revokeMemberGrant: vi.fn(async () => undefined),
-    sendInviteEmail: vi.fn(async () => undefined),
-    canOrgInvite: vi.fn(async () => true),
+  return registryStubCore({
+    ...(withTeamPermission ? { orgAc: teamAc, orgRoles: teamRoles } : {}),
     canOrgCreateTeams,
-    syncOrgSeats: vi.fn(async () => undefined),
-    emitAlertEvent: vi.fn(),
-    recordActivity: vi.fn(),
-    plans: { ...PLANS, standing: billing.standing },
-    newOrgSetup: {
-      stampMetadata: vi.fn(async () => null),
-      recordCreated: vi.fn(async () => undefined),
-      keepStoredMarker: vi.fn(async () => null),
-    },
-    isOrgMember: vi.fn(async () => false),
-    roleChangeOwnerRefusal: vi.fn(async () => null),
-    removalOwnerRefusal: vi.fn(async () => null),
-    isNonActiveMember: vi.fn(async () => false),
-    inviterRefusal: vi.fn(async () => null),
-    fga: { isEnabled: () => false },
-    // The audit-stream worker's host (EDN-E8): a loop registry that runs the pass, a database with
-    // no destinations, and an activity subscription that never fires.
-    loops: { register: vi.fn(async () => undefined), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
-    onActivityAppended: () => () => {},
-  };
-  // A test-only stub: `db` and most of `fga` are never reached with OpenFGA off (see above).
-  return stub as unknown as CoreContext;
+    standing: billing.standing,
+  });
 }
 
 describe("register(core) — the report and the resolver of the registered module", () => {
@@ -499,7 +473,8 @@ describe("register(core) — the report and the resolver of the registered modul
     const report = await mod.instanceEdition?.();
     expect(report?.license.state).toBe("none");
     expect(report?.capabilities).toEqual([]);
-    expect(report?.features).toEqual(FEATURES);
+    expect(report?.features).toEqual(REGISTRY_ECHO);
+    expect(report?.features.map((feature) => feature.id)).toEqual(FEATURE_IDS);
     expect(await mod.resolveEntitlements?.("org_1")).toEqual(ENTERPRISE_PLAN);
     expect(billing.standing).toHaveBeenCalledWith("org_1");
   });

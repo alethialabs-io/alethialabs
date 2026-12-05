@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The tenancy fixtures of the router's `jobs.*` procedures. One file per router namespace, so a
+// lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
+// rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
+
+import { type TenancyFeature, hasRow, hasStatus, isJob, isLogHead, jobOf, listHas } from "../kit";
+
+/** The `jobs.*` procedures' fixtures. */
+export const feature: TenancyFeature = {
+	namespace: "jobs",
+	fixtures: {
+		"jobs.page": {
+			kind: "org-scoped",
+			input: { range: { preset: "12mo" } },
+			markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
+		},
+		"jobs.detail": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			reveals: (out, s, org) => isJob(out, jobOf(s, org)),
+		},
+		"jobs.status": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			reveals: (out) => hasStatus(out),
+		},
+		"jobs.planResult": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			reveals: (out) => hasStatus(out),
+		},
+		"jobs.logsHead": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			reveals: (out) => isLogHead(out),
+		},
+		"jobs.project": {
+			kind: "by-id",
+			input: (s, org) => ({ projectId: org === "x" ? s.projectX : s.projectY }),
+			reveals: (out, s, org) => listHas(out, org === "x" ? s.projectJobX : s.projectJobY),
+		},
+	},
+};
