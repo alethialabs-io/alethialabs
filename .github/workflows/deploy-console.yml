@@ -1,8 +1,9 @@
 name: Deploy Console
 
 # Continuous deploy of the alethialabs.io self-host bundle to the control-plane
-# VM (Hetzner or AWS — host-agnostic via DEPLOY_HOST): build the images → push
-# to GHCR (public) → SSH in and `compose pull && up -d`.
+# VM (Hetzner or AWS): build the images → push to GHCR (public) → SSH in and
+# `compose pull && up -d`. The deploy goes over the tunnel when the vault holds its keys, else
+# directly to DEPLOY_HOST (scripts/ci/deploy-ssh-route.sh; vars.DEPLOY_SSH_TRANSPORT=direct forces it).
 
 on:
   push:
@@ -23,6 +24,8 @@ on:
       - 'scripts/ci/check-email-provider-keys.sh'
       # The rollback the smoke's failure triggers (#8213).
       - 'scripts/ci/deploy-console-rollback.sh'
+      # The ssh route both of them use to reach the box.
+      - 'scripts/ci/deploy-ssh-route.sh'
   workflow_dispatch:
 
 # SERIALIZE deploys; never cancel one. Two merges to `main` in quick succession currently run two
@@ -1105,13 +1108,16 @@ jobs:
       APPS_BUILT: ${{ needs.changes.outputs.apps_build }}
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
+      # Empty (the tunnel when the vault holds its keys, else direct), `tunnel` or `direct`.
+      DEPLOY_SSH_TRANSPORT: ${{ vars.DEPLOY_SSH_TRANSPORT }}
     steps:
-      # Only the deploy script and the one check it calls — nothing else in the tree is read here,
+      # Only the deploy script, its ssh route and the one check it calls — nothing else in the tree is read here,
       # and no token is left in .git/config in the one job that holds the production host key.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             scripts/ci/deploy-console-assemble-env.sh
+            scripts/ci/deploy-ssh-route.sh
             scripts/ci/check-email-provider-keys.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -1269,10 +1275,13 @@ jobs:
       GHCR_PULL_TOKEN: ${{ github.token }}
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
+      DEPLOY_SSH_TRANSPORT: ${{ vars.DEPLOY_SSH_TRANSPORT }}
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/ci/deploy-console-rollback.sh
+          sparse-checkout: |
+            scripts/ci/deploy-console-rollback.sh
+            scripts/ci/deploy-ssh-route.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Configure AWS credentials (OIDC)

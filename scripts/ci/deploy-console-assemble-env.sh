@@ -16,6 +16,8 @@
 # THE ENV CONTRACT. Everything this reads comes from the environment, never from interpolation:
 #
 #   ASM_SECRET_ID, ASM_REGION   job env (literals)
+#   DEPLOY_SSH_TRANSPORT        job env, the repository variable; empty, `tunnel` or `direct`
+#                               (scripts/ci/deploy-ssh-route.sh)
 #   IMAGE_TAG                   job env, the `github.sha` expression
 #   APPS_BUILT                  job env, the `needs.changes.outputs.apps_build` expression
 #   AWS_* credentials           exported by aws-actions/configure-aws-credentials (OIDC)
@@ -45,8 +47,16 @@ set -euo pipefail
 json="$(aws secretsmanager get-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --query SecretString --output text)"
 val() { printf '%s' "$json" | jq -r --arg k "$1" '.[$k] // ""'; }
 
-HOST="$(val DEPLOY_HOST)"
-[ -n "$HOST" ] || { echo "::error::DEPLOY_HOST not in $ASM_SECRET_ID yet — run infra-cp-hetzner (provision) first."; exit 1; }
+# DEPLOY_HOST stays required while the direct route is the fallback (deploy/prod/required-vault-keys.txt).
+REQ_DEPLOY_HOST="$(val DEPLOY_HOST)"
+[ -n "$REQ_DEPLOY_HOST" ] || { echo "::error::DEPLOY_HOST not in $ASM_SECRET_ID yet — run infra-cp-hetzner (provision) first."; exit 1; }
+unset REQ_DEPLOY_HOST
+# The ssh route to the box: over the tunnel when the vault holds its keys, else DEPLOY_HOST directly
+# (scripts/ci/deploy-ssh-route.sh; DEPLOY_SSH_TRANSPORT=direct forces the direct route).
+# shellcheck source=scripts/ci/deploy-ssh-route.sh
+source "$(dirname "${BASH_SOURCE[0]}")/deploy-ssh-route.sh"
+deploy_ssh_route "$json" || { echo "::error::no ssh route to the box from $ASM_SECRET_ID — run infra-cp-hetzner (provision) first."; exit 1; }
+HOST="$DEPLOY_SSH_TARGET"
 APP_URL="$(val PUBLIC_APP_URL)"; APP_URL="${APP_URL:-https://alethialabs.io}"
 SERVER_TYPE="$(val HCLOUD_SERVER_TYPE)"; SERVER_TYPE="${SERVER_TYPE:-cax21}"
 PUBLIC_PHONE="$(val ALETHIA_PUBLIC_PHONE)"
