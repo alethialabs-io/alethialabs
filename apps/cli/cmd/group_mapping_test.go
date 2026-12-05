@@ -32,6 +32,7 @@ func init() {
 		"alethia sso groups rename":             true,
 		"alethia sso groups delete":             true,
 		"alethia sso groups scim-groups":        false,
+		"alethia sso groups seen":               false,
 		"alethia sso groups reconcile":          false,
 		"alethia sso groups mappings list":      false,
 		"alethia sso groups mappings add-role":  true,
@@ -132,7 +133,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 	t.Run("a source and a claim are sent as given", func(t *testing.T) {
 		c := gmClient()
 		p, _ := gmPrinter()
-		if err := runGroupMappingSetSource(c, p, "SCIM", "teams", false); err != nil {
+		if err := runGroupMappingSetSource(c, p, "SCIM", "teams", false, false); err != nil {
 			t.Fatal(err)
 		}
 		if c.gmSetSource != [2]string{"scim", "teams"} {
@@ -143,7 +144,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 		gmNoTTY(t)
 		c := gmClient()
 		p, _ := gmPrinter()
-		if err := runGroupMappingSetSource(c, p, "none", "", false); err != nil {
+		if err := runGroupMappingSetSource(c, p, "none", "", false, false); err != nil {
 			t.Fatal(err)
 		}
 		if c.gmSetSource != [2]string{"none", "groups"} {
@@ -154,7 +155,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 		gmNoTTY(t)
 		c := gmClient()
 		p, _ := gmPrinter()
-		err := runGroupMappingSetSource(c, p, "", "", false)
+		err := runGroupMappingSetSource(c, p, "", "", false, false)
 		if err == nil || !strings.Contains(err.Error(), "[source]") {
 			t.Errorf("err = %v, want a refusal naming [source]", err)
 		}
@@ -165,7 +166,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 	t.Run("an unknown source is refused before anything is sent", func(t *testing.T) {
 		c := gmClient()
 		p, _ := gmPrinter()
-		if err := runGroupMappingSetSource(c, p, "ldap", "groups", false); err == nil {
+		if err := runGroupMappingSetSource(c, p, "ldap", "groups", false, false); err == nil {
 			t.Error("ldap is not a group source")
 		}
 	})
@@ -173,7 +174,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 		forms := gmForms(t)
 		c := gmClient()
 		p, _ := gmPrinter()
-		if err := runGroupMappingSetSource(c, p, "", "", false); err != nil {
+		if err := runGroupMappingSetSource(c, p, "", "", false, false); err != nil {
 			t.Fatal(err)
 		}
 		// The form starts at the current source (sso_claim), which reads a claim: two forms.
@@ -184,7 +185,7 @@ func TestGroupMappingSetSource(t *testing.T) {
 	t.Run("a dry run sends nothing", func(t *testing.T) {
 		c := gmClient()
 		p, _ := gmPrinter()
-		if err := runGroupMappingSetSource(c, p, "scim", "groups", true); err != nil {
+		if err := runGroupMappingSetSource(c, p, "scim", "groups", false, true); err != nil {
 			t.Fatal(err)
 		}
 		if c.gmSetSource != [2]string{} {
@@ -439,5 +440,80 @@ func TestGroupMappingSettingsCard(t *testing.T) {
 	var got api.GroupMappingSettings
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.GroupClaim != "groups" || len(got.Providers) != 1 {
 		t.Errorf("settings json = %q (%v)", out.String(), err)
+	}
+}
+
+func TestGroupMappingSourceSwitchSummary(t *testing.T) {
+	group := "Engineering"
+	p := &api.GroupSourceSwitchPreview{
+		From: "sso_claim", To: "scim",
+		Stopping: api.SourceSwitchMappings{
+			Teams: []api.SourceSwitchTeam{{TeamName: "platform", Group: &group, SourceKind: "claim", WouldRemove: 9, Emptied: true}},
+			Roles: []api.SourceSwitchRole{{Role: "admin", Group: &group, SourceKind: "claim", People: 3}},
+		},
+		Starting:       api.SourceSwitchMappings{Roles: []api.SourceSwitchRole{{Role: "member", SourceKind: "scim", People: 4}}},
+		PeopleTakenOff: 9, TeamsLosingPeople: 1,
+	}
+	s := sourceSwitchSummary(p)
+	for _, want := range []string{
+		"Stops applying: 2 mappings on claim groups", "Team platform <- Engineering: emptied (9 people taken off)",
+		"Role Admin <- Engineering: 3 people back to their earlier role", "Starts applying: 1 mapping on SCIM groups",
+		"Role Member <- a deleted group: applies to 4 people", "Owners stay.",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("summary lacks %q:\n%s", want, s)
+		}
+	}
+	if q := sourceSwitchQuestion(p); q != "Switch and empty 1 team(s)?" {
+		t.Errorf("question = %q", q)
+	}
+	p.To = "none"
+	p.Stopping.Teams[0].Emptied = false
+	if q := sourceSwitchQuestion(p); q != "Turn off and take 9 people off 1 team(s)?" {
+		t.Errorf("question = %q", q)
+	}
+	if sourceSwitchSummary(&api.GroupSourceSwitchPreview{From: "scim", To: "scim"}) != "" {
+		t.Error("an unchanged source has a summary")
+	}
+}
+
+func TestGroupMappingSetSource_NeedsYesWhenItTakesPeopleOff(t *testing.T) {
+	gmNoTTY(t)
+	p, _ := gmPrinter()
+	c := gmClient()
+	c.gmSwitch = &api.GroupSourceSwitchPreview{From: "sso_claim", To: "scim", PeopleTakenOff: 2, TeamsLosingPeople: 1}
+	if err := runGroupMappingSetSource(c, p, "scim", "groups", false, false); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("err = %v, want a refusal naming --yes", err)
+	}
+	if c.gmSetSource != [2]string{} {
+		t.Errorf("a refused switch sent %v", c.gmSetSource)
+	}
+	if err := runGroupMappingSetSource(c, p, "scim", "groups", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if c.gmSetSource != [2]string{"scim", "groups"} || c.gmSwitchAsked != "scim" {
+		t.Errorf("sent %v after previewing %q", c.gmSetSource, c.gmSwitchAsked)
+	}
+}
+
+func TestPickSeenClaimValue(t *testing.T) {
+	forms := gmForms(t)
+	c := gmClient()
+	c.gmSeen = []api.ClaimValueSeen{
+		{SsoProviderID: "p1", ClaimValue: "ops-oid", LastSeenAt: "t"},
+		{SsoProviderID: "p1", ClaimValue: "eng-oid", Mapped: true},
+		{SsoProviderID: "p2", ClaimValue: "other"},
+	}
+	v, err := pickSeenClaimValue(c, "p1")
+	if err != nil || v != "ops-oid" || *forms != 1 {
+		t.Errorf("v = %q, err = %v, forms = %d", v, err, *forms)
+	}
+	c.gmSeen = nil
+	if v, _ := pickSeenClaimValue(c, "p1"); v != "" || *forms != 1 {
+		t.Errorf("nothing to pick still asked: v = %q, forms = %d", v, *forms)
+	}
+	c.err = errBoom
+	if v, err := pickSeenClaimValue(c, "p1"); v != "" || err != nil {
+		t.Errorf("an unreadable list: v = %q, err = %v", v, err)
 	}
 }

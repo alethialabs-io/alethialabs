@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
+	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/spf13/cobra"
 )
@@ -47,7 +48,7 @@ var teamsListCmd = &cobra.Command{
 	},
 }
 
-var teamListColumns = []string{"ID", "Name", "Members"}
+var teamListColumns = []string{"ID", "Name", "Members", "Managed by"}
 
 // teamListView is how `teams list` is drawn.
 var teamListView = listView[api.Team]{
@@ -55,18 +56,32 @@ var teamListView = listView[api.Team]{
 	Title:   "teams",
 	Empty:   "No teams found. Create one with `alethia teams create`.",
 	Columns: teamListColumns,
-	Rows:    func(teams []api.Team, _ string) [][]string { return teamRows(teams) },
+	Rows:    teamRows,
 }
 
 // teamRows projects teams into plain table rows. The ID column is for a script that wants the team
 // id in `-o json`/`-o csv`; a person never needs to copy it, because `teams delete` takes `--name`
 // and offers a picker.
-func teamRows(teams []api.Team) [][]string {
+func teamRows(teams []api.Team, outFmt string) [][]string {
 	rows := make([][]string, len(teams))
 	for i, t := range teams {
-		rows[i] = []string{t.ID, t.Name, strconv.Itoa(t.MemberCount)}
+		group := teamManagedByGroup(t.ManagedBy)
+		rows[i] = []string{t.ID, t.Name, strconv.Itoa(t.MemberCount), ui.Cell(outFmt, group, ui.OrDash(group))}
 	}
 	return rows
+}
+
+// teamManagedByGroup names the identity-provider group a linked team follows, or "" for a team no
+// group manages. A linked team's roster is the group's: `teams members add|remove` is refused for
+// anyone but an owner.
+func teamManagedByGroup(m *api.TeamManagedBy) string {
+	if m == nil {
+		return ""
+	}
+	if m.Group == nil || *m.Group == "" {
+		return "a deleted SCIM group"
+	}
+	return *m.Group
 }
 
 // runTeamsList fetches and renders the teams of an organization

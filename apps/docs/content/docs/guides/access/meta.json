@@ -10,6 +10,7 @@
 		"sso",
 		"sso-entra",
 		"enforced-sso",
+		"group-mapping",
 		"scim",
 		"activity-log",
 		"audit-streaming"

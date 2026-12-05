@@ -3257,6 +3257,7 @@ ALTER TABLE public.org_sign_in_policy ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_second_factor ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.idp_claim_group ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.idp_claim_group_member ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idp_claim_value_seen ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.idp_group_mapping ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.idp_managed_member_role ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_stream_destination ENABLE ROW LEVEL SECURITY;
@@ -3277,7 +3278,7 @@ ALTER TABLE public.scim_connection_profile ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.org_sign_in_policy, public.user_second_factor, public.idp_claim_group,'
-      ' public.idp_claim_group_member, public.idp_group_mapping, public.idp_managed_member_role,'
+      ' public.idp_claim_group_member, public.idp_claim_value_seen, public.idp_group_mapping, public.idp_managed_member_role,'
       ' public.audit_stream_destination, public.passkey, public.scim_managed_connection,'
       ' public.scim_managed_credential, public.scim_managed_connection_event, public.scim_connection_binding,'
       ' public.scim_identity_tombstone, public.scim_subject, public.scim_user, public.scim_projection_grant,'
@@ -4761,6 +4762,9 @@ BEGIN
     WHEN 'idp_managed_member_role' THEN
       v_id := (v_row->>'user_id')::uuid;
       v_org := (v_row->>'org_id')::uuid;
+    WHEN 'idp_claim_value_seen' THEN
+      v_id := (v_row->>'sso_provider_id')::uuid;
+      v_org := (v_row->>'org_id')::uuid;
     WHEN 'idp_claim_group', 'idp_group_mapping', 'audit_stream_destination' THEN
       v_id := (v_row->>'id')::uuid;
       v_org := (v_row->>'org_id')::uuid;
@@ -4791,7 +4795,7 @@ DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'org_sign_in_policy', 'idp_claim_group', 'idp_claim_group_member', 'idp_group_mapping',
+    'org_sign_in_policy', 'idp_claim_group', 'idp_claim_group_member', 'idp_claim_value_seen', 'idp_group_mapping',
     'idp_managed_member_role', 'audit_stream_destination', 'scim_managed_connection',
     'scim_managed_credential', 'scim_managed_connection_event', 'scim_connection_binding',
     'scim_identity_tombstone', 'scim_user', 'scim_projection_grant', 'scim_group', 'scim_group_member'

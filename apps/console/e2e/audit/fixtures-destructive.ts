@@ -1191,6 +1191,21 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 			"component tests (tests/components/settings/scim/), not on a run this gate performs.",
 	],
 	[
+		"group-mapping-claim-group",
+		"a claim group is an `idp_claim_group` row of an SSO provider, and the Group mapping section shows it only while the " +
+			"organization's group source is the SSO claim and it holds the Enterprise `groupMapping` entitlement; setting that " +
+			"source on the audit org would make every other entry's team rosters follow sign-in claims the personas never carry. " +
+			"⚠ The registry's `confirmed` for `sso.group-mapping.claim-group.delete` rests on the section's component tests " +
+			"(tests/components/settings/sso-group-mapping/group-mapping-section.test.tsx), not on a run this gate performs.",
+	],
+	[
+		"group-mapping-team-link",
+		"a team link is an `idp_group_mapping` row naming a team, and a linked team's roster is the identity provider's: " +
+			"seeding one on the audit org would refuse the `teams.member.remove` entry's hand edit on the same team persona. " +
+			"⚠ The registry's `confirmed` for `sso.group-mapping.mapping.remove` rests on the section's component tests " +
+			"(tests/components/settings/sso-group-mapping/group-mapping-section.test.tsx), not on a run this gate performs.",
+	],
+	[
 		"sso-enforced",
 		"the row is one `org_sign_in_policy` line (`sso_enforced = true`), and writing it would enforce single sign-on on the " +
 			"audit org every other entry runs in: the sign-in policy gate would send the team and member personas' sessions, " +

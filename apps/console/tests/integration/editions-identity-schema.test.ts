@@ -36,6 +36,7 @@ const SERVICE_ONLY = [
 	"user_second_factor",
 	"idp_claim_group",
 	"idp_claim_group_member",
+	"idp_claim_value_seen",
 	"idp_group_mapping",
 	"idp_managed_member_role",
 	"audit_stream_destination",

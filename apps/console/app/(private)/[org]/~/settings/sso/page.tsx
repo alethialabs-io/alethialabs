@@ -7,6 +7,8 @@ import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { settledReadOf } from "@/components/settings/members/people-reads";
 import { SCIM_ANCHOR } from "@/components/settings/scim/scim-copy";
 import { ScimSection } from "@/components/settings/scim/scim-section";
+import { GROUP_MAPPING_ANCHOR } from "@/components/settings/sso-group-mapping/group-mapping-copy";
+import { GroupMappingSection } from "@/components/settings/sso-group-mapping/group-mapping-section";
 import { EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
 import { ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
@@ -41,11 +43,13 @@ export const metadata = pageMetadata({
  * the link's filters are prefetched, so the browser fetches nothing on mount (B1).
  *
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
- * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
- * provider list), then SCIM provisioning (EDN-E7-UI, #8652), whose bootstrap and connections are
- * prefetched with them. Group mapping and Sign-in requirements join it as their units ship (E6-UI,
- * E9-UI); neither is rendered before then (#8650 Q10). A personal workspace has no sign-in policy
- * and no members to provision, so it gets neither Enforcement nor SCIM.
+ * manager, unchanged), Enforcement (enforced single sign-on, whose read is prefetched with the
+ * provider list), Group mapping (EDN-E6-UI, #8651: below Enforcement, Q10; its bootstrap and
+ * mappings are prefetched too, and it heads itself, because its heading carries "Apply now"), then
+ * SCIM provisioning (EDN-E7-UI, #8652), whose bootstrap and connections are prefetched with them.
+ * Sign-in requirements joins it as its unit ships (E9-UI). A personal workspace has no sign-in
+ * policy, no groups and no members to provision, so it gets none of Enforcement, Group mapping or
+ * SCIM.
  *
  * SCIM OUTLIVES THE PLAN GATE (#8652 Q10). An organization whose plan lost `sso` still gets the
  * upsell as the page's body — and, under it, the SCIM section whenever it has connections, so a
@@ -103,11 +107,21 @@ export default async function SsoPage({
 		personal
 			? Promise.resolve()
 			: queryClient.prefetchQuery(rpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+		personal
+			? Promise.resolve()
+			: queryClient.prefetchQuery(rpc.ssoGroupMapping.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+		personal
+			? Promise.resolve()
+			: queryClient.prefetchQuery(rpc.ssoGroupMapping.mappings.queryOptions({ input: undefined, retry: retryUnlessRefused })),
 		scimReads,
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "scim") })}>
+		<HydrationBoundary
+			state={dehydrate(queryClient, {
+				shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "ssoGroupMapping", "scim"),
+			})}
+		>
 			<div className="space-y-8">
 				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
 				<section aria-label="Identity providers" className="space-y-3">
@@ -118,6 +132,11 @@ export default async function SsoPage({
 					<section id={ENFORCEMENT_ANCHOR} aria-label="Enforcement" className="scroll-mt-4 space-y-3">
 						<SectionHeading title="Enforcement" />
 						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+					</section>
+				)}
+				{personal ? null : (
+					<section id={GROUP_MAPPING_ANCHOR} aria-label="Group mapping" className="scroll-mt-4">
+						<GroupMappingSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 				{personal ? null : (

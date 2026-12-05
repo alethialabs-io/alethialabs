@@ -109,7 +109,9 @@ and `-o csv` don't show them. Stop relying on them in scripts. When the caller h
 ## `alethia members list`
 
 List the members of the active organization: id, email, name, role, and invitation status. The `ID`
-column is there for `-o json` and `-o csv` consumers — you never need to copy it by hand.
+column is there for `-o json` and `-o csv` consumers — you never need to copy it by hand. `Role set
+by` names the identity-provider groups whose role mapping sets a member's role; a hand change of
+that role is refused.
 
 ```bash
 alethia members list
@@ -164,7 +166,9 @@ asks. `--dry-run` names the member that would be removed and removes nobody.
 
 ## `alethia teams list`
 
-List the teams in the active organization, with a member count.
+List the teams in the active organization, with a member count. `Managed by` names the
+identity-provider group a linked team follows: its members are the group's, so adding or removing
+anyone but an owner by hand is refused.
 
 ```bash
 alethia teams list
