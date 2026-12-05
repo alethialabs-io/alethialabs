@@ -452,6 +452,18 @@ entries:
     phrase: "identity"
     count: 4
     reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/app/(public)/step-up/second-factor/page.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sign-in-policy/policy-copy.ts
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sign-in-policy/sign-in-requirements-section.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
   - file: apps/console/components/settings/sso-policy/enforcement-section.tsx
     phrase: "identity"
     count: 3

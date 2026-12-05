@@ -11,7 +11,10 @@ import { SsoManager } from "@/components/settings/sso/sso-manager";
 import { SsoNoAccess } from "@/components/settings/sso/sso-no-access";
 import { SsoReadFailed } from "@/components/settings/sso/sso-read-failed";
 import { ssoQueryFromUrl } from "@/components/settings/sso/sso-filters";
+import { SignInRequirementsSection } from "@/components/settings/sign-in-policy/sign-in-requirements-section";
+import { SIGN_IN_REQUIREMENTS_ANCHOR } from "@/components/settings/sign-in-policy/policy-copy";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { getSignInPolicyGate } from "@/lib/enterprise";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
@@ -41,8 +44,13 @@ export const metadata = pageMetadata({
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
  * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
  * provider list). Group mapping, Provisioning and Sign-in requirements join it as their units ship
- * (E6-UI, E7-UI, E9-UI); none is rendered before then (#8650 Q10). A personal workspace has no
+ * (E6-UI, E7-UI); none is rendered before then (#8650 Q10). A personal workspace has no
  * sign-in policy, so it gets no Enforcement section.
+ *
+ * SIGN-IN REQUIREMENTS (EDN-E9-UI, #8656) comes FIRST, and for every plan (Q1): requiring a second
+ * factor is Pro and up while single sign-on is not, so a plan without SSO gets that section above the
+ * SSO upsell rather than only the upsell. It is drawn only where a sign-in policy gate enforces it
+ * (an enterprise build) and never in the personal organization; its read is prefetched with the rest.
  */
 export default async function SsoPage({
 	params,
@@ -62,9 +70,36 @@ export default async function SsoPage({
 	// page, and no longer the route's error boundary, which only SSO used to reach (R6 E-21).
 	if (!bootstrap) return <SsoReadFailed />;
 
-	if (!bootstrap.sso) return <FeatureUpsell feature="sso" />;
-
 	const personal = (await params).org === PERSONAL_ORG_SLUG;
+	const signInPolicy = !personal && getSignInPolicyGate() !== null;
+	if (signInPolicy) {
+		await queryClient.prefetchQuery(rpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
+	}
+	const requirements = signInPolicy ? (
+		<section id={SIGN_IN_REQUIREMENTS_ANCHOR} aria-label="Sign-in requirements" className="scroll-mt-4 space-y-3">
+			<SectionHeading
+				title="Sign-in requirements"
+				description="What every member must do to sign in. Applies at each member's next request."
+			/>
+			<SignInRequirementsSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+		</section>
+	) : null;
+
+	if (!bootstrap.sso) {
+		if (!requirements) return <FeatureUpsell feature="sso" />;
+		return (
+			<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("signInPolicy") })}>
+				<div className="space-y-8">
+					{requirements}
+					<section aria-label="Single sign-on" className="space-y-3">
+						<SectionHeading title="Single sign-on" />
+						<FeatureUpsell feature="sso" />
+					</section>
+				</div>
+			</HydrationBoundary>
+		);
+	}
+
 	const filtered = ssoQueryFromUrl(paramReader(await searchParams));
 	await Promise.all([
 		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: {}, retry: retryUnlessRefused })),
@@ -75,9 +110,12 @@ export default async function SsoPage({
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement") })}>
+		<HydrationBoundary
+			state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "signInPolicy") })}
+		>
 			<div className="space-y-8">
 				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
+				{requirements}
 				<section aria-label="Identity providers" className="space-y-3">
 					<SectionHeading title="Identity providers" />
 					<SsoManager bootstrap={bootstrap} />

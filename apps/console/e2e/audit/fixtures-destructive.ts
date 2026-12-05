@@ -1147,6 +1147,22 @@ async function seedClassification(owner: Owner): Promise<void> {
  */
 export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 	[
+		"second-factor-app",
+		"the row is a confirmed `user_second_factor` whose TOTP seed is sealed with the instance keyring (`core.sealSecret`), " +
+			"which the owner-role connection this file writes through does not hold, and its recovery codes are stored hashed; a " +
+			"hand-written row would carry a seed the module cannot open, so the Regenerate and Remove confirms would refuse every " +
+			"code and a pass would measure the fixture. ⚠ The registry's `confirmed` for `account.second-factor.regenerate-codes` " +
+			"and `account.second-factor.remove-app` rests on the confirms' component tests " +
+			"(tests/components/account/security/factor-confirms.test.tsx), not on a run this gate performs.",
+	],
+	[
+		"passkey",
+		"a `passkey` row is a WebAuthn credential an authenticator created: a public key, a credential id and a counter the " +
+			"browser's ceremony produces. Writing one by hand would fixture a credential no authenticator holds, and the audit " +
+			"browser has no virtual authenticator to create a real one. ⚠ The registry's `confirmed` for `account.passkey.remove` " +
+			"rests on the confirm's component tests (tests/components/account/security/factor-confirms.test.tsx).",
+	],
+	[
 		"sso-enforced",
 		"the row is one `org_sign_in_policy` line (`sso_enforced = true`), and writing it would enforce single sign-on on the " +
 			"audit org every other entry runs in: the sign-in policy gate would send the team and member personas' sessions, " +

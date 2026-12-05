@@ -17,6 +17,7 @@ describe("arrangeSignInMethods", () => {
 			wide: "github",
 			grid: ["google", "gitlab", "bitbucket"],
 			emailBelow: true,
+			passkeyBelow: false,
 		});
 	});
 
@@ -26,6 +27,7 @@ describe("arrangeSignInMethods", () => {
 			wide: null,
 			grid: ["google", "gitlab", "bitbucket"],
 			emailBelow: true,
+			passkeyBelow: false,
 		});
 	});
 
@@ -35,6 +37,7 @@ describe("arrangeSignInMethods", () => {
 			wide: null,
 			grid: ["github", "google", "bitbucket"],
 			emailBelow: true,
+			passkeyBelow: false,
 		});
 	});
 
@@ -44,6 +47,7 @@ describe("arrangeSignInMethods", () => {
 			wide: null,
 			grid: ["github", "google", "gitlab"],
 			emailBelow: true,
+			passkeyBelow: false,
 		});
 	});
 
@@ -53,6 +57,7 @@ describe("arrangeSignInMethods", () => {
 			wide: null,
 			grid: ["github", "gitlab", "bitbucket"],
 			emailBelow: true,
+			passkeyBelow: false,
 		});
 	});
 
@@ -62,18 +67,47 @@ describe("arrangeSignInMethods", () => {
 			wide: "github",
 			grid: ["google", "gitlab", "bitbucket"],
 			emailBelow: false,
+			passkeyBelow: false,
 		});
 	});
 
 	it("never offers a method twice or drops one", () => {
-		const every: (AuthMethod | null)[] = [null, "github", "google", "gitlab", "bitbucket", "email"];
-		for (const last of every) {
-			const { lead, wide, grid, emailBelow } = arrangeSignInMethods(last);
-			const shown = [lead, wide, ...grid, emailBelow ? "email" : null].filter(
-				(m) => m !== null,
-			);
-			expect(new Set(shown).size).toBe(shown.length);
-			expect([...shown].sort()).toEqual(["bitbucket", "email", "github", "gitlab", "google"]);
+		const every: (AuthMethod | null)[] = [null, "github", "google", "gitlab", "bitbucket", "email", "passkey"];
+		for (const passkeys of [false, true]) {
+			for (const last of every) {
+				const { lead, wide, grid, emailBelow, passkeyBelow } = arrangeSignInMethods(last, passkeys);
+				const shown = [lead, wide, ...grid, emailBelow ? "email" : null, passkeyBelow ? "passkey" : null].filter(
+					(m) => m !== null,
+				);
+				expect(new Set(shown).size).toBe(shown.length);
+				const all = ["bitbucket", "email", "github", "gitlab", "google"];
+				expect([...shown].sort()).toEqual(passkeys ? [...all, "passkey"].sort() : all);
+			}
 		}
+	});
+
+	// EDN-E9-UI (#8656 Q8): a passkey is a remembered method where passkeys are offered.
+	it("offers a passkey below email where passkeys are offered", () => {
+		expect(arrangeSignInMethods(null, true)).toEqual({
+			lead: null,
+			wide: "github",
+			grid: ["google", "gitlab", "bitbucket"],
+			emailBelow: true,
+			passkeyBelow: true,
+		});
+	});
+
+	it("leads with a remembered passkey and keeps the providers and email as today", () => {
+		expect(arrangeSignInMethods("passkey", true)).toEqual({
+			lead: "passkey",
+			wide: "github",
+			grid: ["google", "gitlab", "bitbucket"],
+			emailBelow: true,
+			passkeyBelow: false,
+		});
+	});
+
+	it("ignores a remembered passkey where passkeys are not offered", () => {
+		expect(arrangeSignInMethods("passkey", false)).toEqual(arrangeSignInMethods(null, false));
 	});
 });

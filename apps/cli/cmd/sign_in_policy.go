@@ -383,13 +383,20 @@ func sipEffective(to *bool, current bool) bool {
 	return current
 }
 
+// sipFlipsPasskeysOnly reports whether the change sets passkeys-only to something the current
+// policy does not hold.
+func sipFlipsPasskeysOnly(change api.SignInPolicyChange, current *api.SignInPolicy) bool {
+	return sipEffective(change.PhishingResistantOnly, current.PhishingResistantOnly) != current.PhishingResistantOnly
+}
+
 // signInPolicyStepUpList names who the change would step up for want of a compliant second factor:
 // the count, and the first sipStepUpNamed of them. Empty when the read carried no list (the caller may
 // not manage members), or when the change turns on neither the requirement nor passkeys-only while
 // leaving a second factor required.
 //
-// The read counts against the CURRENT policy, and the route takes no proposed policy, so when the
-// change flips passkeys-only the list is the current policy's and the warning says so.
+// The list is current.WouldStepUp as given. When the change flips passkeys-only, runSignInPolicySet
+// first replaces it with the list counted under the proposed setting (GetSignInPolicyStepUp, #8656
+// Q11), as the console's confirmation does, so the names are exactly who the change steps up.
 func signInPolicyStepUpList(change api.SignInPolicyChange, current *api.SignInPolicy) string {
 	l := current.WouldStepUp
 	if l == nil || !sipEffective(change.RequireSecondFactor, current.RequireSecondFactor) {
@@ -418,15 +425,6 @@ func signInPolicyStepUpList(change api.SignInPolicyChange, current *api.SignInPo
 			noun = "member"
 		}
 		said = fmt.Sprintf(" %d %s would be stepped up: %s.", l.Count, noun, strings.Join(parts, ", "))
-	}
-	if sipEffective(change.PhishingResistantOnly, current.PhishingResistantOnly) != current.PhishingResistantOnly {
-		if current.PhishingResistantOnly {
-			said += " Counted against the current policy, which counts only a passkey or security key: a member " +
-				"listed with only an authenticator app would not be stepped up."
-		} else {
-			said += " Counted against the current policy, which also accepts an authenticator app: members who " +
-				"hold only one are stepped up too and are not counted."
-		}
 	}
 	return said
 }
@@ -522,6 +520,22 @@ func runSignInPolicySet(c signInPolicyClient, p *Printer, in sipInput, yes, dryR
 		}
 	}
 	if sipTightens(change, current) {
+		if current.WouldStepUp != nil && sipFlipsPasskeysOnly(change, current) {
+			// Who the change steps up depends on the passkeys-only setting it proposes, so ask the read
+			// to count under that one, not under the current policy's.
+			var proposed *api.SignInPolicy
+			flipTo := sipEffective(change.PhishingResistantOnly, current.PhishingResistantOnly)
+			runSpinner("Counting who the change would step up...", func() { proposed, err = c.GetSignInPolicyStepUp(flipTo) })
+			if err != nil {
+				return err
+			}
+			if proposed == nil {
+				return errNoRecord("sign-in policy")
+			}
+			counted := *current
+			counted.WouldStepUp = proposed.WouldStepUp
+			current = &counted
+		}
 		p.Warn(signInPolicyStepUpWarning + signInPolicyStepUpList(change, current))
 		ok, err := confirmChange(yes, sipCmdSet, "Tighten the sign-in policy?",
 			"Members without a compliant factor will be stepped up at their next request.")
