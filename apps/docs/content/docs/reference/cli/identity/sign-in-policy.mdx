@@ -31,7 +31,8 @@ session.
 
 ## `alethia sign-in-policy get`
 
-Shows the policy, what the plan includes, and whether you can change it.
+Shows the policy, what the plan includes, and whether you can change it. If you can manage members,
+`--output json` also has `would_step_up`: the members that requiring a second factor would step up.
 
 ```bash
 alethia sign-in-policy get
@@ -51,6 +52,18 @@ session does not meet the policy must sign in again or prove a compliant second 
 logins are refused until they do and run `alethia login` again. The command prints this warning and
 asks you to confirm. In a script, pass `--yes`. Without `--yes` and with nobody to ask, the command
 exits `9` and changes nothing.
+
+If you can manage members and the change requires a second factor, or only passkeys and security
+keys, the warning also says how many members do not have a compliant factor. It names up to 10 of
+them, with the reason for each:
+
+- The member has no second factor.
+- Only a passkey or security key counts, and the member has only an authenticator app.
+
+Owners are listed too, because an owner without a second factor can't require one. Suspended
+members are not counted. The list is for the current policy. If the change also turns
+`--phishing-resistant-only` on or off, the warning says that the list was counted against the
+current policy.
 
 ```bash
 alethia sign-in-policy set
@@ -81,8 +94,13 @@ person who approves, so only an owner's approval can change it.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `get_sign_in_policy` | `read` | The second-factor settings, the session lifetimes, what the plan includes, and whether the caller can change them. |
+| `get_sign_in_policy` | `read` | The second-factor settings, the session lifetimes, what the plan includes, whether the caller can change them, and `would_step_up`. |
 | `request_sign_in_policy_change` | `apply` | Asks a person to approve a change to the second-factor settings or the session lifetimes. |
+
+For a caller who can manage members, `get_sign_in_policy` returns `would_step_up`: the number of
+members that requiring a second factor would step up, and the name and reason of the first 50. It
+doesn't return their emails. To see the emails, use `alethia sign-in-policy get --output json` or
+the console. For anyone else, `would_step_up` is `null`.
 
 ## Related
 

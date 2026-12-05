@@ -72,3 +72,25 @@ export const removeTotpSchema = z.object({
 
 /** What the removal form sends. */
 export type RemoveTotpInput = z.input<typeof removeTotpSchema>;
+
+// Who requiring a second factor would step up (EDN-E9b, #8848): the read
+// (lib/rpc/procedures/sign-in-policy.ts) names them to a caller who may manage members, before the
+// policy is tightened.
+
+/**
+ * Why a member would be stepped up, from the factors they hold (never the factors themselves):
+ *
+ * - `no_second_factor`: they hold neither a confirmed authenticator app nor a passkey.
+ * - `not_phishing_resistant`: the policy counts only a passkey or security key, and they hold only an
+ *   authenticator app (and its recovery codes).
+ */
+export const SIGN_IN_STEP_UP_REASONS = ["no_second_factor", "not_phishing_resistant"] as const;
+
+/** One of {@link SIGN_IN_STEP_UP_REASONS}. */
+export const signInStepUpReason = z.enum(SIGN_IN_STEP_UP_REASONS);
+
+/** One of {@link SIGN_IN_STEP_UP_REASONS}. */
+export type SignInStepUpReason = z.infer<typeof signInStepUpReason>;
+
+/** How many members the read names at most; `count` is always the full total. */
+export const SIGN_IN_STEP_UP_LIST_CAP = 50;
