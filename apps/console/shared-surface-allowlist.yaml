@@ -120,7 +120,7 @@
 #                      the thing review stops. The floors sit a few percent under the live count
 #                      so an ordinary refactor need not touch them.
 
-baseline: 14
+baseline: 15
 debt: 0
 
 scanned:
@@ -149,14 +149,14 @@ format:
   # --- debt: measured 2026-09-01 on an unmodified dev, by the two new money matchers.
 
 page_title:
-  # THE TEST IS: DOES ANYTHING ELSE ON SCREEN ALREADY NAME THIS? Not "is there a breadcrumb" — FIVE
+  # THE TEST IS: DOES ANYTHING ELSE ON SCREEN ALREADY NAME THIS? Not "is there a breadcrumb" — FOUR
   # of the eleven entries below sit inside the console shell WITH a breadcrumb above them, and are
   # kept because what they say is not the route's name: a question ("What can we help you with?"),
-  # two invitations above an empty composer, an error message, and an `sr-only` outline root. The
-  # other six are outside the shell entirely, where there is neither breadcrumb nor sidebar entry,
-  # so the heading is the only thing that says what the page is. Each entry's own `reason:` says
-  # which of the two it is, and applying "is there a breadcrumb" instead would delete five headings
-  # this list deliberately keeps.
+  # two invitations above an empty composer, and an `sr-only` outline root. The other seven are
+  # outside the shell entirely, where there is neither breadcrumb nor sidebar entry, so the heading
+  # is the only thing that says what the page is. Each entry's own `reason:` says which of the two
+  # it is, and applying "is there a breadcrumb" instead would delete four headings this list
+  # deliberately keeps.
   - path: apps/console/components/auth/auth-form.tsx
     hits: 4
     reason: Sign-in is the front door — no sidebar, no breadcrumb, nothing else on the screen says what this is. It keeps the display heading the website uses, so the two halves of arriving look like one product.
@@ -172,6 +172,9 @@ page_title:
   - path: apps/console/components/legal/accept-terms-form.tsx
     hits: 1
     reason: Accepting terms blocks everything else until it is answered — it replaces the console rather than sitting inside it, and the display heading is what makes it read as a stop rather than a page.
+  - path: apps/console/components/auth/step-up-sso.tsx
+    hits: 2
+    reason: The single sign-on step-up is a stop between you and an organization, outside the console shell with no sidebar or breadcrumb — the heading is the only thing that says what it asks of you, as sign-in's does.
   - path: apps/console/app/(private)/cli/login/page.tsx
     hits: 1
     reason: The CLI hand-off is a single-purpose full-screen page in the same shell-less frame as sign-in, arrived at from a terminal rather than from the console, so nothing above it says what it is.

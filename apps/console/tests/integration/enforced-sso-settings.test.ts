@@ -277,8 +277,12 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 			ownerEmailCodeBypass: true,
 			verifiedProviders: 1,
 			verifiedDomains: [DOMAIN],
+			updatedAt: expect.any(Date),
+			// The owner switched it on in the case above; the read names them (#8650 Q1).
+			updatedBy: { name: null, email: `it-esso-${U.owner.slice(0, 8)}@${DOMAIN}` },
 			wouldLockOut: {
 				count: 3,
+				byReason: { outside_verified_domains: 1, no_sso_identity: 2 },
 				members: expect.arrayContaining([
 					{ userId: U.admin, name: null, email: `it-esso-${U.admin.slice(0, 8)}@${DOMAIN}`, reason: "no_sso_identity" },
 					{ userId: U.member, name: null, email: `it-esso-${U.member.slice(0, 8)}@${DOMAIN}`, reason: "no_sso_identity" },

@@ -86,7 +86,8 @@ person who approves, so only an owner's approval can change it.
 | `request_sso_policy_change` | `apply` | Asks a person to approve turning enforced single sign-on on or off. |
 
 For a caller who can manage members, `get_sso_policy` returns `would_lock_out`: the number of
-members that turning it on would lock out, and the name and reason of the first 50. It doesn't
+members that turning it on would lock out, that number split by reason, and the name and reason of
+the first 50. It doesn't
 return their emails. To see the emails, use `alethia sso policy get --output json` or the console.
 For anyone else, `would_lock_out` is `null`.
 

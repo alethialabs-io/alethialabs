@@ -9,6 +9,7 @@
 // `onOpenChange`) or uncontrolled (pass a `trigger`).
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, UserPlus } from "lucide-react";
 import {
   type ReactElement,
@@ -47,6 +48,8 @@ import { track } from "@/lib/analytics/track";
 import { INVITE_ROLES } from "@/lib/members/roles";
 import { useInviteContextQuery } from "@/lib/query/use-members-query";
 import { orpc } from "@/lib/rpc/client";
+import { retryUnlessRefused } from "@/lib/rpc/refusal";
+import { joinPhrase } from "@/components/settings/sso-policy/sso-policy-copy";
 import { viaAuth } from "./auth-action";
 
 interface InviteFormData {
@@ -158,6 +161,14 @@ export function InviteMemberDialog({
   // The live invite context (seat figures, taken emails), read over GET each time the dialog is
   // open (#6129) — and refreshed by the `members` hint while it is.
   const { data: ctx } = useInviteContextQuery(open);
+  // While the org enforces single sign-on, only its verified domains can be invited (ee's invitation
+  // rule refuses the rest, per row). Said up front, so that refusal is rarely reached (#8650 Q5).
+  const { data: sso } = useQuery({
+    ...orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }),
+    enabled: open,
+  });
+  const ssoDomains =
+    sso?.enforced && sso.verifiedDomains.length > 0 ? sso.verifiedDomains : null;
 
   const existing = useMemo(
     () => new Set(ctx?.existingEmails ?? []),
@@ -334,6 +345,16 @@ export function InviteMemberDialog({
                   </div>
                 ))}
               </div>
+
+              {ssoDomains ? (
+                <p
+                  className="text-ui-xs text-text-secondary"
+                  data-slot="invite-sso-domains"
+                >
+                  While single sign-on is enforced, only addresses at{" "}
+                  {joinPhrase(ssoDomains, "or")} can be invited.
+                </p>
+              ) : null}
 
               <Button
                 type="button"

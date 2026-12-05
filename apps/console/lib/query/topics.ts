@@ -295,9 +295,10 @@ export const TOPIC_KEYS = {
 	// A grant, a custom role or its permissions changed: the roles rail and catalog (grant counts),
 	// the access page and the grant builder's roles. An SSO provider was registered, edited, verified
 	// or removed (`sso_provider`'s trigger): the SSO page's list, and its bootstrap — whose manage
-	// decision a grant change can move (#6129). Delivered only to `member:view` holders
+	// decision a grant change can move (#6129), and the Enforcement section's read, whose verified
+	// providers and domains a provider change moves (#8650). Delivered only to `member:view` holders
 	// (lib/realtime/routing.ts), the people those reads answer.
-	access: (): QueryKey[] => [orpc.members.key(), orpc.sso.key()],
+	access: (): QueryKey[] => [orpc.members.key(), orpc.sso.key(), orpc.ssoEnforcement.key()],
 	// A cloud account or an api_key credential changed — a sweep moved its health, another member
 	// connected or removed one (#6124). The board, and the setup guide's "connect a cloud" step.
 	// The overview's project grid (#6817): which clouds have a connected account decides a logo's

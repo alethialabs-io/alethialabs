@@ -1147,6 +1147,14 @@ async function seedClassification(owner: Owner): Promise<void> {
  */
 export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 	[
+		"sso-enforced",
+		"the row is one `org_sign_in_policy` line (`sso_enforced = true`), and writing it would enforce single sign-on on the " +
+			"audit org every other entry runs in: the sign-in policy gate would send the team and member personas' sessions, " +
+			"none of which signed in through an identity provider, to `/step-up/sso` on their next request, so their controls " +
+			"would be measured on the step-up screen instead of their pages. ⚠ The registry's `confirmed` for `sso.enforcement.off` rests on the section's component tests " +
+			"(tests/components/settings/sso-policy/enforcement-section.test.tsx), not on a run this gate performs.",
+	],
+	[
 		"connected-agent",
 		"a connected agent is three rows better-auth's OAuth provider writes together — an `oauth_client` registered " +
 			"from a Client ID Metadata Document, the person's `oauth_consent`, and the `agent_oauth_grants` row bound to " +

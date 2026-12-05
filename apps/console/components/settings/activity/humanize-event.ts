@@ -12,6 +12,7 @@ import type { ActivityRow } from "@/app/server/actions/activity";
 import { isSystemActor, SYSTEM_ACTOR_LABEL } from "@/lib/authz/system-actor";
 import { displayName } from "@/lib/user-display";
 import type { GroupedFilterGroup } from "@repo/ui/grouped-filter-sheet";
+import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
 
 /** A friendly singular noun for a resource type. */
 const NOUNS: Record<string, string> = {
@@ -291,6 +292,10 @@ const CATEGORIES: { label: string; types: [string, string][] }[] = [
 	{ label: "Billing", types: [["billing", "Billing"]] },
 	{ label: "Alerts", types: [["alert", "Alerts"]] },
 	{ label: "Activity", types: [["activity", "Activity log"]] },
+	// An owner's email-code entry while single sign-on is enforced is the only event written under
+	// `session` (ee/src/enforced-sso/owner-bypass.ts), so this option IS that filter: the SSO page's
+	// "recorded in Activity" links here with it selected (#8650 Q8).
+	{ label: "Sign-in", types: [[OWNER_BYPASS_RESOURCE, "Owner email-code entries"]] },
 ];
 
 /** The grouped, namespaced options for the event-type filter sheet. Type tokens are

@@ -33,8 +33,9 @@ Returns `policy`:
 | `verified_domains` | The verified domains, in lower case. |
 | `would_lock_out` | The members that turning it on would lock out. `null` unless the caller can manage members. |
 
-`would_lock_out` has `count`, the number of members it would lock out, and `members`, the first 50
-of them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
+`would_lock_out` has `count`, the number of members it would lock out, `by_reason`, the same count
+split by reason (`outside_verified_domains` and `no_sso_identity`), and `members`, the first 50 of
+them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
 `reason`:
 
 - `outside_verified_domains`: the member's email is not in a verified domain.

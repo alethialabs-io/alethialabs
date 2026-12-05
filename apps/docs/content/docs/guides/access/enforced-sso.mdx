@@ -1,0 +1,80 @@
+---
+title: Require single sign-on
+description: Make every member sign in through your identity provider, see who it would lock out before you turn it on, and know what owners and members see afterwards.
+---
+
+Make every member of the organization sign in through your identity provider (IdP). When single
+sign-on is required, a member who signed in another way is asked to sign in again through the IdP
+before they can use the organization. Owners keep an email-code entry, so a broken IdP cannot lock
+the organization out.
+
+## Before you begin
+
+- The organization is on the Enterprise plan.
+- You are an owner of the organization. Admins can see the setting and who it would lock out, but
+  only an owner can change it.
+- At least one identity provider has a verified domain. See [Set up single sign-on](/guides/access/sso).
+
+## Steps
+
+<Steps>
+
+### Open the setting
+Open **Settings → Single Sign-On**. The **Enforcement** section shows **Require single sign-on**
+with its status, **Not enforced** or **Enforced**, and the verified providers and domains.
+
+### Check who it would lock out
+The **Would lock out** row counts the members who haven't signed in through your IdP yet. Owners are
+never counted, and suspended members are not counted.
+
+### Turn it on
+Select **Turn on…**. The confirmation lists the members it would lock out, and why:
+
+| Reason | What it means | What to do |
+| --- | --- | --- |
+| Never signed in through the identity provider | The address is in a verified domain, but the member hasn't signed in through your IdP yet. | Ask them to sign in through your IdP. |
+| Email outside the verified domains | Your IdP can't sign this address in. | Change the address in your IdP, or remove the member. |
+
+The list names the first 50 members and counts the rest. You can turn it on even if it would lock
+people out.
+
+### Confirm
+Select **Require single sign-on**. The status changes to **Enforced**, and every owner is alerted.
+
+</Steps>
+
+## What happens when it is on
+
+- A member whose session didn't sign in through your IdP is sent to a **Sign in through your
+  identity provider** screen on their next request. With more than one verified provider, the
+  screen shows one button each, with the provider that matches their email domain first.
+- A member's CLI login stops working in the organization. They sign in through your IdP in the
+  browser, then run `alethia login` again.
+- An owner can also select **Enter with an email code** on that screen. Each such entry is recorded
+  in the activity log and emailed to every owner.
+- Only addresses in the verified domains can be invited.
+- You can't remove the last verified identity provider, or change its domain, until you turn it
+  off.
+
+Service tokens and connected agents that were already issued keep working.
+
+## Turn it off
+
+Select **Turn off…**, then **Stop requiring it**. Members can again enter the organization however
+they signed in. Every owner is alerted, and the change is recorded in the activity log.
+
+If the Enterprise plan ends, the setting becomes read-only and single sign-on stays required. Talk
+to us to change it.
+
+## Check that it worked
+
+The section shows **Enforced** and who turned it on. To see each owner email-code entry, select
+**Activity** in the **Owners' email-code entry** row. It opens the activity log filtered to those
+entries.
+
+## Related
+
+- [Set up single sign-on](/guides/access/sso)
+- [Read the activity log](/guides/access/activity-log)
+- [Enforced SSO policy CLI and MCP](/reference/cli/identity/sso-policy)
+- [Identity APIs: enforced SSO policy](/reference/api/identity/cli-sso-policy)

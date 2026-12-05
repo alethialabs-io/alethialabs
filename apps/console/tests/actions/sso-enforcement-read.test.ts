@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORG = "a1e5c7d9-2b4f-4e6a-8c0d-3f5b7d9e1a2c";
 const USER = "0c8f6a4e-3a0b-4c9e-8a43-5d1f2e9b7c10";
+const CHANGED_AT = new Date("2026-12-05T10:00:00Z");
 
 const h = vi.hoisted(() => ({
 	entitled: true,
@@ -73,7 +74,8 @@ beforeEach(() => {
 	h.managesMembers = true;
 	h.asked = [];
 	h.rows = {
-		org_sign_in_policy: [{ enforced: true }],
+		org_sign_in_policy: [{ enforced: true, updatedAt: CHANGED_AT, updatedById: USER }],
+		user: [{ name: "Ana Petrova", email: "ana@acme.test" }],
 		member: [{ role: "owner" }],
 		sso_provider: [{ domain: "Acme.test, eu.acme.test" }, { domain: "acme.test" }],
 		"member+user": [
@@ -96,8 +98,11 @@ describe("readSsoEnforcement", () => {
 			ownerEmailCodeBypass: true,
 			verifiedProviders: 2,
 			verifiedDomains: ["acme.test", "eu.acme.test"],
+			updatedAt: CHANGED_AT,
+			updatedBy: { name: "Ana Petrova", email: "ana@acme.test" },
 			wouldLockOut: {
 				count: 2,
+				byReason: { outside_verified_domains: 1, no_sso_identity: 1 },
 				members: [
 					{ userId: "u-003", name: null, email: "in@ACME.test", reason: "no_sso_identity" },
 					{ userId: "u-002", name: "Zed", email: "out@Gmail.test", reason: "outside_verified_domains" },
@@ -112,9 +117,16 @@ describe("readSsoEnforcement", () => {
 		expect(await readSsoEnforcement()).toMatchObject({ wouldLockOut: null });
 	});
 
-	it("reads a missing policy row as not enforced", async () => {
+	it("reads a missing policy row as not enforced, changed by nobody", async () => {
 		h.rows.org_sign_in_policy = [];
-		expect(await readSsoEnforcement()).toMatchObject({ enforced: false });
+		expect(await readSsoEnforcement()).toMatchObject({ enforced: false, updatedAt: null, updatedBy: null });
+	});
+
+	it("names nobody as the author once their account is gone, and no one for a blank name", async () => {
+		h.rows.user = [];
+		expect(await readSsoEnforcement()).toMatchObject({ updatedAt: CHANGED_AT, updatedBy: null });
+		h.rows.user = [{ name: "  ", email: "ana@acme.test" }];
+		expect(await readSsoEnforcement()).toMatchObject({ updatedBy: { name: null, email: "ana@acme.test" } });
 	});
 
 	it("lets no one change it without the entitlement, and keeps showing it enforced", async () => {
@@ -134,6 +146,7 @@ describe("lockoutOf", () => {
 	it("lists a member outside the verified domains, whatever the case of the address", () => {
 		expect(lockoutOf([candidate(1, "x@Gmail.Test")], DOMAINS, new Set())).toEqual({
 			count: 1,
+			byReason: { outside_verified_domains: 1, no_sso_identity: 0 },
 			members: [{ userId: "u-001", name: "Member 1", email: "x@Gmail.Test", reason: "outside_verified_domains" }],
 		});
 		expect(lockoutOf([candidate(1, "no-at-sign")], DOMAINS, new Set()).members[0]?.reason).toBe("outside_verified_domains");
@@ -143,13 +156,18 @@ describe("lockoutOf", () => {
 		const members = [candidate(1, "a@ACME.test"), candidate(2, "b@acme.test")];
 		expect(lockoutOf(members, DOMAINS, new Set(["u-002"]))).toEqual({
 			count: 1,
+			byReason: { outside_verified_domains: 0, no_sso_identity: 1 },
 			members: [{ userId: "u-001", name: "Member 1", email: "a@ACME.test", reason: "no_sso_identity" }],
 		});
 	});
 
 	it("never lists an owner, even one with no SSO identity outside every domain", () => {
 		const members = [candidate(1, "o@gmail.test", "owner"), candidate(2, "o2@gmail.test", "member,owner")];
-		expect(lockoutOf(members, DOMAINS, new Set())).toEqual({ count: 0, members: [] });
+		expect(lockoutOf(members, DOMAINS, new Set())).toEqual({
+			count: 0,
+			byReason: { outside_verified_domains: 0, no_sso_identity: 0 },
+			members: [],
+		});
 	});
 
 	it("counts every member and names only the first fifty, by name then email", () => {
@@ -157,6 +175,8 @@ describe("lockoutOf", () => {
 		const lockout = lockoutOf(members, DOMAINS, new Set());
 		expect(lockout.count).toBe(73);
 		expect(lockout.members).toHaveLength(50);
+		// The split counts all 73, not only the 50 named.
+		expect(lockout.byReason).toEqual({ outside_verified_domains: 73, no_sso_identity: 0 });
 		expect(lockout.members[0]?.name).toBe("Member 0");
 		expect(lockout.members.map((m) => m.name)).toEqual([...lockout.members.map((m) => m.name)].sort());
 	});
