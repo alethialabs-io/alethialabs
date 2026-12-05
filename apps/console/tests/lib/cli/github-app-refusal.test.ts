@@ -120,13 +120,14 @@ describe("readGitHubRepoReach", () => {
 });
 
 describe("cliGitHubRepositories", () => {
-	it("refuses with 409 on a console with no App, naming who can create it (#8231)", async () => {
+	it("refuses on a console with no App, naming who can create it (#8231)", async () => {
 		vi.mocked(loadAppCredentials).mockResolvedValue(null);
-		const res = await cliGitHubRepositories(org);
-		expect(res.status).toBe(409);
-		expect(await res.json()).toEqual({
-			error: "No GitHub repositories: this instance has no Alethia app on GitHub yet.",
-			hint: "An instance admin creates it from the GitHub connector: https://alethialabs.io/acme/~/connectors?connect=github",
+		expect(await cliGitHubRepositories(org)).toEqual({
+			ok: false,
+			refusal: {
+				error: "No GitHub repositories: this instance has no Alethia app on GitHub yet.",
+				hint: "An instance admin creates it from the GitHub connector: https://alethialabs.io/acme/~/connectors?connect=github",
+			},
 		});
 	});
 
@@ -135,9 +136,8 @@ describe("cliGitHubRepositories", () => {
 		vi.mocked(readActiveInstallationRepos).mockResolvedValue([
 			{ provider_repo_id: "77", full_name: "acme/shop-api", default_branch: "main", private: true },
 		]);
-		const res = await cliGitHubRepositories(org);
-		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({
+		expect(await cliGitHubRepositories(org)).toEqual({
+			ok: true,
 			repositories: [
 				{
 					id: "77",
@@ -152,12 +152,13 @@ describe("cliGitHubRepositories", () => {
 		});
 	});
 
-	it("refuses with 409 and the connector link when nothing is installed", async () => {
-		const res = await cliGitHubRepositories(org);
-		expect(res.status).toBe(409);
-		expect(await res.json()).toEqual({
-			error: "No GitHub repositories: the Alethia app isn't installed for acme.",
-			hint: "Install it here: https://alethialabs.io/acme/~/connectors?connect=github",
+	it("refuses with the connector link when nothing is installed", async () => {
+		expect(await cliGitHubRepositories(org)).toEqual({
+			ok: false,
+			refusal: {
+				error: "No GitHub repositories: the Alethia app isn't installed for acme.",
+				hint: "Install it here: https://alethialabs.io/acme/~/connectors?connect=github",
+			},
 		});
 	});
 });

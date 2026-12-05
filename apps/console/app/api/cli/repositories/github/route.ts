@@ -3,6 +3,8 @@
 
 import { verifyCliToken } from "@/lib/cli/auth";
 import { NextResponse } from "next/server";
+import { cliJson } from "@/lib/cli/respond";
+import { cliRepositoriesResponse } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
 import { authorizeCli } from "@/lib/authz/guard";
 import { cliGitHubRepositories } from "@/lib/cli/github-app-refusal";
@@ -28,7 +30,9 @@ export async function GET(req: Request) {
 	try {
 		const auth = await authorizeCli(req, "view", { type: "connector" });
 		if ("error" in auth) return auth.error;
-		return await cliGitHubRepositories(auth.actor);
+		const listed = await cliGitHubRepositories(auth.actor);
+		if (!listed.ok) return NextResponse.json(listed.refusal, { status: 409 });
+		return cliJson(cliRepositoriesResponse, { repositories: listed.repositories });
 	} catch (error) {
 		log.error("[CLI] Error reading the GitHub App installation", { err: error });
 		return NextResponse.json({ error: "Failed to fetch repositories" }, { status: 500 });
