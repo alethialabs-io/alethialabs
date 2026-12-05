@@ -1,115 +1,154 @@
 # Default values for the Alethia chart.
-# This is the same bundle as docker-compose, expressed for Kubernetes.
+#
+# EXPERIMENTAL. The supported self-hosted install is one x86-64 VM running Docker Compose
+# (deploy/install.sh). This chart is linted and installed on a test cluster, and is not a supported
+# path. It runs the same services as that install, from the same images, with the same secrets.
+#
+# Two values have no default and must be set: `url` and `secrets.existingSecret`.
 
-# Published app-bundle images are built linux/amd64 only, so pods must land on x86 nodes.
-# Override (or set to {}) if you publish multi-arch images.
-nodeSelector:
-  kubernetes.io/arch: amd64
+# The public origin of the instance, for example https://alethia.example.com. The console builds its
+# links, sign-in callbacks and the runner's control-plane address from it. There is no default:
+# an instance never falls back to a hosted domain.
+url: ""
+
+# Which console image to run.
+#   community   — ghcr.io/alethialabs-io/console-community: the open-source build, without ee/.
+#   enterprise  — ghcr.io/alethialabs-io/console: the build with ee/. Production use needs an
+#                 executed agreement and a licence key (ALETHIA_LICENSE_KEY); see LICENSING.md.
+edition: community
 
 image:
   registry: ghcr.io/alethialabs-io
-  # Pinned together; override per-component under each section if needed.
-  tag: latest
+  # One tag for every Alethia image. Empty means the chart's appVersion: the platform release this
+  # chart was cut with (deploy/releases.json). `latest` is refused, so an instance always runs a
+  # release someone chose and every component runs the same one.
+  tag: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
 
-# Apex domain served by the ingress. Console at /, docs at /docs.
-domain: alethialabs.io
+# The published images are linux/amd64 only, so every pod lands on an x86 node.
+nodeSelector:
+  kubernetes.io/arch: amd64
+tolerations: []
 
-# ---------------------------------------------------------------------------
-# Secrets. Either let the chart create a Secret from the values below, or point
-# at an existing Secret (existingSecret) that already holds these keys.
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------------
+# Instance secrets. The chart never creates a Secret and never takes a secret as a value. Create one
+# Secret holding every `required` entry of deploy/selfhost/secrets.manifest and name it here:
+#
+#   (umask 077; : > secrets.env; . deploy/selfhost/secrets.sh; fill_required_secrets secrets.env)
+#   kubectl -n alethia create secret generic alethia-instance --from-env-file=secrets.env
+#
+# The console reads every key of that Secret as an environment variable, so optional manifest
+# entries and third-party credentials (OAuth, email, AI keys, ALETHIA_LICENSE_KEY) can live in it
+# too, or in further Secrets listed under console.extraEnvFrom.
+# ---------------------------------------------------------------------------------------------------
 secrets:
   existingSecret: ""
-  # Generate with: openssl rand -hex 32
-  cliJwtSecret: ""
-  betterAuthSecret: ""
-  # Extra app env (OAuth client IDs/secrets, email — SMTP_* / ALETHIA_SES_*, etc.) as a map.
-  extraEnv: {}
 
-# ---------------------------------------------------------------------------
-# Bundled Postgres (StatefulSet + PVC). Disable to use a managed Postgres and
-# set postgres.host/port to point at it.
-# ---------------------------------------------------------------------------
-postgres:
-  enabled: true
-  image: postgres:17-alpine
-  host: "" # defaults to the in-cluster service when enabled
-  port: 5432
-  user: alethia
-  password: change-me-postgres
-  database: alethia
-  # Password for the least-privileged app role (alethia_app), created by migrate.
-  appPassword: change-me-app
-  persistence:
-    size: 10Gi
-    storageClass: ""
-
-# ---------------------------------------------------------------------------
-# Bundled object store (SeaweedFS, S3-compatible). Disable to use AWS S3 / R2 /
-# Garage and set objectStore.endpoint to that endpoint.
-# ---------------------------------------------------------------------------
-objectStore:
-  enabled: true
-  image: chrislusf/seaweedfs:latest
-  endpoint: "" # defaults to the in-cluster service when enabled
-  # S3 identity for the bundled store. The app's storage-credential env vars
-  # (matching your .env) go in secrets.extraEnv and must use these same values.
-  accessKey: alethia
-  secretKey: change-me-storage
-  persistence:
-    size: 20Gi
-    storageClass: ""
-
-# ---------------------------------------------------------------------------
-# Console (Next.js control plane).
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------------
+# Console.
+# ---------------------------------------------------------------------------------------------------
 console:
   replicas: 1
-  image: "" # defaults to {registry}/console:{tag}
+  # Plain (non-secret) configuration, as NAME: value. See the self-hosting configuration docs.
+  env: {}
+  # Further envFrom sources, for example [{ secretRef: { name: alethia-oauth } }].
+  extraEnvFrom: []
+  # The client-IP header your ingress overwrites with the client address. Production sign-in
+  # refuses a request without it. ingress-nginx sets x-real-ip.
+  trustedIpHeader: x-real-ip
   resources:
     requests:
       cpu: 250m
       memory: 512Mi
-  # One-shot migrate runs as a pre-install/pre-upgrade Helm hook (console-migrate image).
-  migrate:
-    image: "" # defaults to {registry}/console-migrate:{tag}
+    limits:
+      memory: 2Gi
 
-# ---------------------------------------------------------------------------
-# Docs (Next.js + Fumadocs).
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------------
+# Migrations. One Job per release revision runs the console-migrate image: it applies the schema and
+# sets the application role's password. Console pods wait for that Job to complete before they start,
+# so on an upgrade the schema moves first. A preflight init container refuses an empty or placeholder
+# instance secret, naming it, before anything migrates.
+# ---------------------------------------------------------------------------------------------------
+migrate:
+  backoffLimit: 3
+  resources: {}
+  # The image the console's init container waits for the Job with. It needs get/watch on Jobs in the
+  # release namespace; rbac.create grants exactly that to the console's ServiceAccount.
+  waitImage: registry.k8s.io/kubectl:v1.34.13
+
+rbac:
+  create: true
+
+# ---------------------------------------------------------------------------------------------------
+# Docs (served at /docs).
+# ---------------------------------------------------------------------------------------------------
 docs:
+  enabled: true
   replicas: 1
-  image: "" # defaults to {registry}/docs:{tag}
   resources:
     requests:
       cpu: 100m
       memory: 256Mi
 
-# ---------------------------------------------------------------------------
-# Runner (Go provisioning runner).
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------------
+# The bundled runner. It registers itself with the console using ALETHIA_RUNNER_BOOTSTRAP_TOKEN and
+# runs on credentials you give it (ALETHIA_RUNNER_OPERATOR=self).
+# ---------------------------------------------------------------------------------------------------
 runner:
+  enabled: true
   replicas: 1
-  image: "" # defaults to {registry}/runner:{tag}
-  mode: self-hosted
+  # Cloud credentials for the runner, for example [{ secretRef: { name: alethia-runner-clouds } }]
+  # holding HCLOUD_TOKEN. The runner does not read the instance Secret wholesale.
+  extraEnvFrom: []
+  env: {}
   resources:
     requests:
       cpu: 250m
       memory: 512Mi
 
-# ---------------------------------------------------------------------------
-# Ingress. Routes /docs* → docs, everything else → console. TLS via cert-manager.
-# ---------------------------------------------------------------------------
-ingress:
+# ---------------------------------------------------------------------------------------------------
+# Postgres. Bundled: a single StatefulSet with a PVC. Set enabled=false and host to use your own; the
+# superuser password is still ALETHIA_DB_PASSWORD in the instance Secret.
+# ---------------------------------------------------------------------------------------------------
+postgres:
   enabled: true
-  className: nginx
-  # ingress-nginx overwrites X-Real-IP with the direct client's address.
-  trustedIpHeader: x-real-ip
+  image: postgres:17-alpine
+  host: ""
+  port: 5432
+  user: alethia
+  database: alethia
+  persistence:
+    size: 10Gi
+    storageClass: ""
+
+# ---------------------------------------------------------------------------------------------------
+# Object store. Bundled: SeaweedFS (S3 API) with a PVC, its identity from ALETHIA_STORAGE_ACCESS_KEY_ID
+# and ALETHIA_STORAGE_SECRET_ACCESS_KEY. Set enabled=false and endpoint to use your own S3 store, with
+# those two keys in the instance Secret holding that store's credentials.
+# ---------------------------------------------------------------------------------------------------
+objectStore:
+  enabled: true
+  image: chrislusf/seaweedfs:4.56
+  endpoint: ""
+  region: us-east-1
+  persistence:
+    size: 20Gi
+    storageClass: ""
+
+# Small images the chart's init containers use.
+busyboxImage: busybox:1.36
+
+# ---------------------------------------------------------------------------------------------------
+# Ingress. Off by default: which controller and which TLS setup is the operator's choice. On, it
+# serves the host of `url`, /docs to the docs and everything else to the console.
+# ---------------------------------------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""
   annotations: {}
   tls:
-    enabled: true
-    # cert-manager ClusterIssuer to request a certificate from.
-    clusterIssuer: letsencrypt-prod
+    enabled: false
+    # The TLS Secret, for example one cert-manager issues from an annotation above.
+    secretName: ""

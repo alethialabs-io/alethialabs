@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Alethia chart values",
+  "type": "object",
+  "required": ["url", "edition", "image", "secrets", "console", "migrate", "postgres", "objectStore"],
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "url": {
+      "description": "The instance's public origin, e.g. https://alethia.example.com. Required; there is no default.",
+      "type": "string",
+      "pattern": "^(|https?://[^/\\s]+/?)$"
+    },
+    "edition": {
+      "description": "community runs console-community (no ee/); enterprise runs console (needs an agreement and a licence).",
+      "type": "string",
+      "enum": ["community", "enterprise"]
+    },
+    "image": {
+      "type": "object",
+      "required": ["registry", "tag", "pullPolicy"],
+      "additionalProperties": false,
+      "properties": {
+        "registry": { "type": "string", "minLength": 1 },
+        "tag": {
+          "description": "One tag for every Alethia image; empty means the chart's appVersion. latest is refused.",
+          "type": "string",
+          "pattern": "^(|[A-Za-z0-9_][A-Za-z0-9._-]{0,127})$",
+          "not": { "const": "latest" }
+        },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": { "type": "array", "items": { "type": "object" } },
+    "nodeSelector": { "type": ["object", "null"] },
+    "tolerations": { "type": "array" },
+    "secrets": {
+      "type": "object",
+      "required": ["existingSecret"],
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "description": "The Secret holding every required entry of deploy/selfhost/secrets.manifest. The chart never creates one.",
+          "type": "string"
+        }
+      }
+    },
+    "console": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 0 },
+        "env": { "$ref": "#/definitions/plainEnv" },
+        "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
+        "trustedIpHeader": { "type": "string", "minLength": 1 },
+        "resources": { "type": "object" }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "resources": { "type": "object" },
+        "waitImage": { "type": "string", "minLength": 1 }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": { "create": { "type": "boolean" } }
+    },
+    "docs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "resources": { "type": "object" }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
+        "env": { "$ref": "#/definitions/plainEnv" },
+        "resources": { "type": "object" }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "type": "string", "minLength": 1 },
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "user": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+        "database": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+        "persistence": { "$ref": "#/definitions/persistence" }
+      }
+    },
+    "objectStore": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "type": "string", "minLength": 1 },
+        "endpoint": { "type": "string" },
+        "region": { "type": "string", "minLength": 1 },
+        "persistence": { "$ref": "#/definitions/persistence" }
+      }
+    },
+    "busyboxImage": { "type": "string", "minLength": 1 },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "type": "object" },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "plainEnv": {
+      "description": "Non-secret configuration as NAME: value. Secrets belong in the instance Secret or an extraEnvFrom Secret.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": { "type": "string", "minLength": 1 },
+        "storageClass": { "type": "string" }
+      }
+    }
+  }
+}

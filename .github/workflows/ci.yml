@@ -5175,6 +5175,11 @@ jobs:
         run: node apps/console/scripts/check-addon-charts-render.mjs --reachability
       - name: Every add-on renders with its pinned chart and its own defaults
         run: node apps/console/scripts/check-addon-charts-render.mjs
+      # The self-hosted chart (EDN-H8, editions spec leg L1): lint, render, the manifest's secret set,
+      # one pinned tag, no hosted default. It fetches nothing, so it shares no failure mode with the
+      # upstream fetches above. Its live half (install on kind, leg L4) is EDN-H4's (#6941).
+      - name: The self-hosted chart lints, renders and keeps its promises
+        run: bash deploy/helm/check.sh
 
   docs-prose:
     name: Docs prose (Vale · Diátaxis + plain-language)
