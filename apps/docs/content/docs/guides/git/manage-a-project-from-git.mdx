@@ -1,0 +1,111 @@
+---
+title: Manage a project from git
+description: Move a project's design from the console into alethia.yaml in a GitHub repository, so that every change is a reviewed pull request, and move it back.
+---
+
+Move a project's design into `alethia.yaml` in a GitHub repository. After the switch, the file is
+the design. Edits made in the console, the CLI or by an agent become pull requests against it.
+Only a merge changes the project.
+
+## Before you begin
+
+- The Alethia GitHub app is installed and can write the repository. See
+  [Install the GitHub app](/guides/git/install-the-github-app).
+- You can edit the project.
+- The project has no staged changes and no running job. Deploy or discard staged changes first.
+
+## The two modes
+
+| Mode | Where the design lives | How it changes |
+| --- | --- | --- |
+| **In the console** (the default) | In Alethia | You edit on the **Architecture** board, then deploy. |
+| **In git** | In one file, on one branch, in one repository | Board, CLI and agent edits are staged and proposed as a pull request. The sync after a merge is the only thing that writes the project's components. |
+
+In git mode, Alethia refuses every direct write to the design. This covers saving and deploying
+from the board, `alethia apply`, the component commands and add-ons. It also covers attaching
+bring-your-own IaC or charts, and promotions. The refusal names the file and says that a pull request is the next step.
+Staging a change still works.
+
+## Switch to git in the console
+
+1. Open the project, then **Settings** › **General**.
+2. Under **Where the design lives**, choose **In git**.
+3. Pick the **Repository**. Only repositories the GitHub app can write are listed.
+4. Check the **Branch** and the **File**. They default to the repository's default branch and
+   `alethia.yaml`.
+5. Check that the three checks are met: the app can write the repository, nothing is staged, and
+   no job is running.
+6. Select **Open pull request to switch**.
+
+Alethia opens a pull request that adds the design file as the project has it today. If the
+branch already has a file at that path, Alethia does not overwrite it.
+
+7. Review the pull request on GitHub and merge it.
+
+After the merge, Alethia syncs the merged file. When the sync plans no change, the project moves
+to git mode. When it plans a change, the project stays in the console, and the **Alethia sync**
+check on the merge commit says why.
+
+## Switch to git from the CLI
+
+```bash
+alethia project update boutique --manage-in git --repo acme/boutique
+```
+
+Add `--branch` and `--path` when the file does not live at `alethia.yaml` on `main`. The command
+opens the same pull request. See
+[`alethia project update`](/reference/cli/project#alethia-project-update).
+
+## Cancel a switch
+
+While the pull request is not merged, select **Cancel the switch** in **Where the design lives**,
+or run:
+
+```bash
+alethia project update boutique --cancel-switch
+```
+
+Alethia closes the pull request if it is open and forgets the repository. To try again after a
+refused first sync, cancel the switch and start it again.
+
+## Check that it worked
+
+- **Where the design lives** reads **In git**, with the repository, the branch, the file and the
+  last synced commit.
+- The **Architecture** board shows a **Managed in git** banner, and its bar offers
+  **Open pull request** in place of deploy.
+
+## Move a project back to the console
+
+Only an organization owner can do this.
+
+1. Open **Settings** › **General**.
+2. Under **Where the design lives**, select **Manage in the console**.
+3. Read the consequences and confirm.
+
+From the CLI, run `alethia project update boutique --manage-in ui --yes`.
+
+The design file stays in the repository, and Alethia no longer reads it. Staged changes are kept.
+
+## Choose which environments plan on a pull request
+
+By default, a pull request gets a plan for every environment it changes. To plan only some of
+them, for example staging, and plan the rest after the merge:
+
+```bash
+alethia project update boutique --pr-plan-environments staging
+```
+
+## Re-scan source repositories on push
+
+In git mode you can turn on **Re-scan source repositories on push**. A push to one of the
+project's source repositories then scans it again. When the stack it finds has changed, Alethia
+opens a separate pull request with the components the new stack needs. Re-scan never runs on the
+Hobby plan.
+
+## Related
+
+- [Review and merge a design change](/guides/git/review-and-merge-a-design-change): what happens
+  on a pull request and after a merge.
+- [Change pull request commands](/reference/cli/changes): `alethia changes open-pr`.
+- [Plan & Apply](/reference/cli/plan-and-apply): the `alethia.yaml` format.

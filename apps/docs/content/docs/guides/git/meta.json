@@ -1,0 +1,12 @@
+{
+  "title": "Git and pull requests",
+  "pages": [
+    "index",
+    "install-the-github-app",
+    "manage-a-project-from-git",
+    "review-and-merge-a-design-change",
+    "self-hosted-github-app",
+    "gitlab-ci",
+    "bitbucket-pipelines"
+  ]
+}
