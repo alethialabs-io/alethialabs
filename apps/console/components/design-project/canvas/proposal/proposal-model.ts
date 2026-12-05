@@ -172,9 +172,18 @@ export function stagedCards(
  */
 export function stagedDecisionSentence(decision: ProposalChange["decision"], decider: StagedDecider | null): string {
 	const verb = decision === "edited" ? "Accepted with changes" : "Accepted";
-	if (decider === null) return `${verb} outside the board`;
+	return `${verb} ${stagedDeciderPhrase(decider)}`;
+}
+
+/**
+ * Who decided a staged change, without the verb: "by Ana Ivanova from the CLI", "outside the board".
+ * The card's provenance line (the A3 canvas's "from the proposal" slot) — its flag already says
+ * "Accepted", so the line does not say it twice.
+ */
+export function stagedDeciderPhrase(decider: StagedDecider | null): string {
+	if (decider === null) return "outside the board";
 	const who = decider.you ? "you" : (decider.name ?? "a teammate");
-	return `${verb} by ${who} ${decider.agent ? "through an agent" : "from the CLI"}`;
+	return `by ${who} ${decider.agent ? "through an agent" : "from the CLI"}`;
 }
 
 /** The changes still to decide, cards or not. */

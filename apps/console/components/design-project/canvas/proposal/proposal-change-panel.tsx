@@ -27,7 +27,7 @@ import { cardIdentity } from "../nodes/node-name";
 import { InspectorFrame } from "../inspector-shell/inspector-frame";
 import { useCloseInspector } from "../inspector-shell/subject";
 import { confidenceWord, draftNodeFor, kindOfChange, reasonCount, stagedDecisionSentence, undecided } from "./proposal-model";
-import { STAGED_FLAG, proposedFlag, proposedSpec } from "./proposal-node";
+import { proposedFlag, proposedSpec, stagedFlag } from "./proposal-node";
 import { useProjectProposal } from "./use-project-proposal";
 import { type BoardDecision, useProposalDecisions } from "./use-proposal-decisions";
 
@@ -149,10 +149,24 @@ export function ProposalChangePanel({
 
 	const decided = node.data.config.staged;
 	const removal = change.op === "DELETE";
+	// A decision taken elsewhere can be taken back here too, as an accepted row's "Undo" does in the
+	// A3 canvas's proposal list: back to undecided, which unstages it in the same call.
 	const actions = decided ? (
-		<Button type="button" size="sm" onClick={takeIn}>
-			Add to draft
-		</Button>
+		<>
+			<Button type="button" size="sm" disabled={pending} onClick={takeIn}>
+				Add to draft
+			</Button>
+			<Button
+				type="button"
+				size="sm"
+				variant="ghost"
+				pending={pending}
+				aria-label={`Undo accepting ${title}`}
+				onClick={() => void take("pending")}
+			>
+				Undo
+			</Button>
+		</>
 	) : removal ? (
 		<>
 			<Button type="button" size="sm" pending={pending} onClick={() => void take("rejected")}>
@@ -182,7 +196,7 @@ export function ProposalChangePanel({
 		<InspectorFrame
 			icon={<Icon className="h-4 w-4" />}
 			external
-			eyebrow={`${decided ? STAGED_FLAG : proposedFlag(change.op)} · ${eyebrow}`}
+			eyebrow={`${decided ? stagedFlag(change.decision) : proposedFlag(change.op)} · ${eyebrow}`}
 			title={title}
 			summary={spec || undefined}
 			error={message}
