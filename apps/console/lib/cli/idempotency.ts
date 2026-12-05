@@ -398,7 +398,8 @@ export function withCliIdempotency<Req extends Request, Rest extends unknown[]>(
 	store: CliIdempotencyStore = postgresIdempotencyStore,
 ): (req: Req, ...rest: Rest) => Promise<Response> {
 	return async (req, ...rest) => {
-		if (!MUTATING_METHODS.has(req.method.toUpperCase())) return handler(req, ...rest);
+		const method = typeof req.method === "string" ? req.method.toUpperCase() : "";
+		if (!MUTATING_METHODS.has(method)) return handler(req, ...rest);
 		const parsed = parseIdempotencyKey(req.headers.get(IDEMPOTENCY_KEY_HEADER));
 		if (!parsed.ok) {
 			return refusal(

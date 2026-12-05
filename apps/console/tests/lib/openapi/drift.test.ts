@@ -137,6 +137,29 @@ function isExported(node: ts.Node): boolean {
 	return ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 }
 
+/**
+ * The function a handler's initializer names when it is `withCliIdempotency(<name>)` — how every
+ * mutating CLI route is exported (lib/cli/idempotency.ts) — else the initializer itself. The wrapper
+ * adds no permission, query, body or status of its own that an operation documents, so the handler
+ * read is the function it wraps.
+ */
+function unwrapHandler(file: string, initializer: ts.Expression): ts.Node {
+	if (
+		ts.isCallExpression(initializer) &&
+		ts.isIdentifier(initializer.expression) &&
+		initializer.expression.text === "withCliIdempotency"
+	) {
+		const [wrapped] = initializer.arguments;
+		if (wrapped && ts.isIdentifier(wrapped)) {
+			const declaration = source(file).statements.find(
+				(s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === wrapped.text,
+			);
+			if (declaration) return declaration;
+		}
+	}
+	return initializer;
+}
+
 /** The exported HTTP handlers of a route file, by lowercase method. */
 function handlers(file: string): Map<string, ts.Node> {
 	const found = new Map<string, ts.Node>();
@@ -147,7 +170,7 @@ function handlers(file: string): Map<string, ts.Node> {
 		if (ts.isVariableStatement(statement) && isExported(statement)) {
 			for (const decl of statement.declarationList.declarations) {
 				if (ts.isIdentifier(decl.name) && HTTP_METHODS.has(decl.name.text) && decl.initializer) {
-					found.set(decl.name.text.toLowerCase(), decl.initializer);
+					found.set(decl.name.text.toLowerCase(), unwrapHandler(file, decl.initializer));
 				}
 			}
 		}

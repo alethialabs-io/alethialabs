@@ -20,9 +20,11 @@
 // - HANDLERS: every `route.ts` under app/api/cli/, found by walking the directory. Each exported
 //   `export async function GET|POST|PUT|PATCH|DELETE` is read as the text from that line to the next
 //   such export, with comments stripped (so a helper's name in a comment does not count — see
-//   `stripComments` for the case where that stripping errs toward a false green). Any other
-//   export form for a handler (`export const GET =`, `export { x as GET }`) is red, because this
-//   reader cannot see into it.
+//   `stripComments` for the case where that stripping errs toward a false green). A mutating
+//   handler exported as `export const POST = withCliIdempotency(handlePost);` (lib/cli/idempotency.ts)
+//   is read the same way from its `async function handlePost` line. Any other export form for a
+//   handler (`export const GET =`, `export { x as GET }`, a wrapper around anything but its own
+//   `handle<Method>` declaration) is red, because this reader cannot see into it.
 // - THE RULE: a handler that calls `authorizeCli(<request>, "<a>", { type: "project" })` (or
 //   `authorizeCliQuiet`, with the request under any name) must also call
 //   `resolveCliProjectAuthorized(…, "<a>")`, `resolveByoScope(…, "<a>")` or
@@ -126,21 +128,39 @@ function stripComments(source: string): string {
 	return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/gm, "$1");
 }
 
+/** `handlePost` for `POST`: the declaration a mutating handler's idempotency wrapper names. */
+function wrappedName(method: string): string {
+	return `handle${method.charAt(0)}${method.slice(1).toLowerCase()}`;
+}
+
+/** The methods `source` exports as `withCliIdempotency(handle<Method>)`. */
+function wrappedMethods(source: string): Set<string> {
+	const re = new RegExp(`^export const (${METHODS}) = withCliIdempotency\\((\\w+)\\);`, "gm");
+	return new Set([...source.matchAll(re)].filter((m) => m[2] === wrappedName(m[1] ?? "")).map((m) => m[1] ?? ""));
+}
+
 /** The exported HTTP handlers of a route file, each as [method, body text]. */
 function handlers(source: string): [string, string][] {
-	const re = new RegExp(`^export async function (${METHODS})\\b`, "gm");
-	const starts = [...source.matchAll(re)];
-	return starts.map((m, i) => [
-		m[1] ?? "",
-		source.slice(m.index ?? 0, starts[i + 1]?.index ?? source.length),
-	]);
+	const wrapped = wrappedMethods(source);
+	const re = new RegExp(`^(?:export async function (${METHODS})|async function handle(Post|Put|Patch|Delete))\\b`, "gm");
+	// A `handle<Method>` declaration is a handler only when the file exports it under that method.
+	const starts = [...source.matchAll(re)]
+		.map((m): [string, number, boolean] => [m[1] ?? (m[2] ?? "").toUpperCase(), m.index ?? 0, m[1] !== undefined])
+		.filter(([method, , direct]) => direct || wrapped.has(method));
+	return starts.map(([method, index], i) => [method, source.slice(index, starts[i + 1]?.[1] ?? source.length)]);
 }
 
 /** True when `source` exports a handler in a form {@link handlers} cannot read. */
 function hasUnreadableHandlerExport(source: string): boolean {
+	const wrapped = wrappedMethods(source);
+	const constExports = [...source.matchAll(new RegExp(`^export\\s+(?:const|let|var)\\s+(${METHODS})\\b`, "gm"))].map(
+		(m) => m[1] ?? "",
+	);
 	return (
-		new RegExp(`^export\\s+(const|let|var)\\s+(${METHODS})\\b`, "m").test(source) ||
-		new RegExp(`export\\s*\\{[^}]*\\bas\\s+(${METHODS})\\b`).test(source)
+		constExports.some(
+			(method) =>
+				!wrapped.has(method) || !new RegExp(`^async function ${wrappedName(method)}\\b`, "m").test(source),
+		) || new RegExp(`export\\s*\\{[^}]*\\bas\\s+(${METHODS})\\b`).test(source)
 	);
 }
 
