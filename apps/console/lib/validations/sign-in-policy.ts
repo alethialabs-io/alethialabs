@@ -48,6 +48,9 @@ export const signInPolicyUpdateSchema = z
 /** What the policy form sends. */
 export type SignInPolicyUpdateInput = z.input<typeof signInPolicyUpdateSchema>;
 
+/** A change as the schema passes it: what the one write path (lib/sign-in-policy/write.ts) takes. */
+export type SignInPolicyUpdate = z.output<typeof signInPolicyUpdateSchema>;
+
 /**
  * A code that proves a second factor: six digits from an authenticator app, or a recovery code
  * (`xxxxx-xxxxx`). Spaces are allowed; the enterprise module decides which it is.

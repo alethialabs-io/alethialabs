@@ -21,6 +21,8 @@ import {
   type IdentityGroupsPort,
   type IdentityGroupsPortProvider,
   type SignInPolicyDecision,
+  type SignInPolicyPort,
+  type SignInPolicyPortProvider,
   type SsoPort,
   type SsoPortProvider,
   type AdvancedAlertingPort,
@@ -296,7 +298,8 @@ export interface EnterpriseModule
   extends EnterpriseEditionReporter,
     SsoPortProvider,
     ActivityExportPortProvider,
-    IdentityGroupsPortProvider {
+    IdentityGroupsPortProvider,
+    SignInPolicyPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
   /**
@@ -622,6 +625,15 @@ export function getActivityExportPort(): ActivityExportPort | null {
  */
 export function getIdentityGroupsPort(): IdentityGroupsPort | null {
   return getEnterprise()?.identityGroups ?? null;
+}
+
+/**
+ * The sign-in policy port, or null when no enterprise module provides it (the community edition).
+ * Core answers null as the plan refusal: there is no second-factor or session-lifetime policy to
+ * change.
+ */
+export function getSignInPolicyPort(): SignInPolicyPort | null {
+  return getEnterprise()?.signInPolicy ?? null;
 }
 
 /**

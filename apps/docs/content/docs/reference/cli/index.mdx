@@ -190,6 +190,9 @@ alethia
 │           ├── add-role [--group <g>] [--scim-group <g>] [--role admin|member]
 │           ├── link-team [--team <t>] [--group <g>] [--scim-group <g>] [-y/--yes]
 │           └── delete [id] [-y/--yes]
+├── sign-in-policy                    # second factor and session lifetimes
+│   ├── get
+│   └── set [--require-second-factor on|off] [--phishing-resistant-only on|off] [--require-idp-mfa on|off] [--session-max-age <d>] [--session-idle <d>] [-y/--yes]   # warns: steps members up
 ├── billing                           # active org plan, status, seats, period
 ├── usage                             # seats, runner-minutes, projects, AI credits
 ├── fleet                             # managed warm pools (self-managed only)
@@ -390,6 +393,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia scim rotate` | Issue a new credential for a connection | Changes, `--dry-run` |
 | `alethia scim show` | Show a SCIM connection and its credentials | Reads only |
 | `alethia scim status` | Show whether SCIM is available, and the URLs to configure | Reads only |
+| `alethia sign-in-policy get` | Show the sign-in policy | Reads only |
+| `alethia sign-in-policy set` | Change the sign-in policy | Changes, `--dry-run` |
 | `alethia sso create` | Register an SSO identity provider | Changes, `--dry-run` |
 | `alethia sso delete` | Remove an SSO identity provider | Removes, `--dry-run` |
 | `alethia sso get` | Show a single SSO provider | Reads only |
