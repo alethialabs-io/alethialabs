@@ -25,6 +25,7 @@ import {
 import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
 import { effectivePlacementNamespace } from "@/lib/validations/placement-namespace";
 import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** A Fabric in this project, by name. `(project_id, name)` is unique, so at most one. */
 async function findFabricByName(
@@ -110,7 +111,7 @@ export async function GET(
 
 /** Adds a non-default environment to a project (name normalized by the shared env-name rule;
  *  region inherits the project). */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -242,3 +243,7 @@ export async function POST(
 		);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

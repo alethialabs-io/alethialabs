@@ -14,6 +14,7 @@ import {
 	teamLinkBody,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, sourceOf, thrownResponse } from "../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups mappings link-team`: the confirm of the link-team preview, through the console's
@@ -22,7 +23,7 @@ import { invalidBody, refusalResponse, sourceOf, thrownResponse } from "../group
  * nothing changes. On confirm those people are taken off, the link is written, and every active member
  * is reconciled, which puts the group's members on the team. 201 with the link.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = teamLinkBody.safeParse(await req.json().catch(() => null));
@@ -47,3 +48,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "team-links");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

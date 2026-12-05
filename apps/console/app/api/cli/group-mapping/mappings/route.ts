@@ -15,6 +15,7 @@ import {
 	reconcileWireOf,
 } from "@/lib/validations/cli-contract";
 import { invalidBody, refusalResponse, sourceOf, thrownResponse } from "../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups mappings list`: the organization's mappings, oldest first, each with the group
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
  * owner) through the console's own write (`createRoleMapping`), which then reconciles every active
  * member. 201 with the mapping and what applying it changed.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const parsed = createRoleMappingBody.safeParse(await req.json().catch(() => null));
@@ -58,3 +59,7 @@ export async function POST(req: Request) {
 		return thrownResponse(err, "mappings");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

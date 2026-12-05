@@ -7,6 +7,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { cliJson } from "@/lib/cli/respond";
 import { cliScimCredentialRevokedResponse } from "@/lib/validations/cli-contract";
 import { refusalResponse, thrownResponse } from "../../../../scim-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia scim revoke`: revokes one credential of a connection at once — bearer use and every OAuth
@@ -14,7 +15,7 @@ import { refusalResponse, thrownResponse } from "../../../../scim-wire";
  * `member:manage_members`, and NOT the entitlement, so an organization whose plan or licence lapsed
  * can still shut it off.
  */
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string; credentialId: string }> }) {
+async function handleDelete(req: Request, { params }: { params: Promise<{ id: string; credentialId: string }> }) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id, credentialId } = await params;
@@ -28,3 +29,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 		return thrownResponse(err, "revoke");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

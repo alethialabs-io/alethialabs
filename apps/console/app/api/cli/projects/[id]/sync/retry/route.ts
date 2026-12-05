@@ -13,9 +13,10 @@ import { cliJson } from "@/lib/cli/respond";
 import { retryRefusalError, retrySync } from "@/lib/git/sync/retry";
 import { managementRefusalResponse } from "@/lib/management-mode/http";
 import { cliSyncRetryResponse } from "@/lib/validations/cli-contract";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Queues (or finds running) the retry of the project's last failed sync. */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "edit", { type: "project" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -41,3 +42,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

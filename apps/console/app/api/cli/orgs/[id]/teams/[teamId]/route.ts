@@ -9,12 +9,13 @@ import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
 import { teamRoleRefusal } from "../team-access";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * Deletes a team from organization `id` (team_member rows cascade). Beyond the route's PDP check,
  * the caller's membership role must hold `team:delete` (owners and admins), as on the console.
  */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; teamId: string }> },
 ) {
@@ -50,3 +51,7 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);

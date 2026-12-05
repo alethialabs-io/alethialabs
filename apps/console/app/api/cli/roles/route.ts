@@ -22,6 +22,7 @@ import {
 	cliRolesResponse,
 } from "@/lib/validations/cli-contract";
 import { createRoleBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Every registered permission key — what the `"*"` built-in template expands to. */
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);
@@ -92,7 +93,7 @@ export async function GET(req: Request) {
  * registry filter and privilege ceiling, the ee/ custom roles port, then the alert and Activity
  * records. Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -127,3 +128,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

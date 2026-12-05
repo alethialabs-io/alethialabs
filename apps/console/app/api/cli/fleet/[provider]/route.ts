@@ -12,6 +12,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { cliFleetPoolResponse } from "@/lib/validations/cli-contract";
 import { isFleetOperatorDeployment, toFleetPoolWire } from "../route";
 import { updateFleetBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Builds the partial update patch (only provided fields), enforcing version/channel
  * mutual exclusivity (a version pin clears the channel). Mirrors fleet.ts toUpdatePatch. */
@@ -43,7 +44,7 @@ function toUpdatePatch(
  * operators/viewers are denied); only reachable on self-managed deployments (the platform
  * fleet is never editable by hosted tenants). Wakes the controller to converge immediately.
  */
-export async function PUT(
+async function handlePut(
 	req: Request,
 	{ params }: { params: Promise<{ provider: string }> },
 ) {
@@ -81,3 +82,7 @@ export async function PUT(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PUT = withCliIdempotency(handlePut);

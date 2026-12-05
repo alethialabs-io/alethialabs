@@ -30,6 +30,7 @@ import {
 } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
 import { createGrantBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 const VALID_KEYS: ReadonlySet<string> = new Set(PERMISSIONS.map((p) => p.key));
 
@@ -130,7 +131,7 @@ export async function GET(req: Request) {
  * Gated on `manage_members` of `member`. An allow grant to a user whose member row
  * in the org is not active is refused, and so is a role, team principal or scoped resource that is
  * not this org's (400, with the `GrantBindingReason` as `reason`). */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
@@ -267,3 +268,7 @@ export async function POST(req: Request) {
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

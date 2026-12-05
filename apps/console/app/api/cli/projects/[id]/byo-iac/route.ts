@@ -25,6 +25,7 @@ import {
 	cliOkResponse,
 } from "@/lib/validations/cli-contract";
 import { attachIacBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 export async function GET(
 	req: Request,
@@ -74,7 +75,7 @@ export async function GET(
 }
 
 /** Attaches the environment's BYO IaC source. */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -131,7 +132,7 @@ export async function POST(
 
 /** Detaches the environment's BYO IaC source. The environment is the whole address — an environment
  *  holds at most one source — so there is no body. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
 ) {
@@ -155,3 +156,8 @@ export async function DELETE(
 		return byoWriteError(err);
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);
+export const DELETE = withCliIdempotency(handleDelete);

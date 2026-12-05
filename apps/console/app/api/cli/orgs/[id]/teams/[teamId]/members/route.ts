@@ -8,6 +8,7 @@ import { cliJson } from "@/lib/cli/respond";
 import { cliTeamMemberResponse, cliTeamMembersResponse } from "@/lib/validations/cli-contract";
 import { addTeamMemberBody } from "@/lib/validations/cli-request-bodies";
 import { rosterRefusalResponse } from "../../team-access";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** One roster entry in the CLI's wire shape. */
 function toWire(entry: TeamRosterEntry) {
@@ -46,7 +47,7 @@ export async function GET(
  * person must be an active member of the org, and the team must be the org's. 201 when this call
  * added them, 200 when they were already on the team.
  */
-export async function POST(
+async function handlePost(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; teamId: string }> },
 ) {
@@ -85,3 +86,7 @@ export async function POST(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const POST = withCliIdempotency(handlePost);

@@ -28,6 +28,7 @@ import {
 	cliOkResponse,
 } from "@/lib/validations/cli-contract";
 import { updateComponentBody } from "@/lib/validations/cli-request-bodies";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Updates the settable fields of a named (multi) component in one environment — what `alethia
  * apply` calls for a component whose declared fields differ from the server's. Same authorization,
@@ -38,7 +39,7 @@ import { updateComponentBody } from "@/lib/validations/cli-request-bodies";
  * is queued or running, or a promotion into it is not finished; `component_changed` — the request
  * sent `If-Match: <revision>` (the `updated_at` the caller read) and the row is no longer at it. Without `If-Match` only the first applies.
  * A git-managed project answers every write here with a third 409, `git_managed` (decision M18). */
-export async function PATCH(
+async function handlePatch(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; kind: string; name: string }> },
 ) {
@@ -143,7 +144,7 @@ export async function PATCH(
 
 /** Deletes a named (multi) component from a project — databases/caches/queues/topics/
  * nosql_tables/container_registries/secrets/storage_buckets. */
-export async function DELETE(
+async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string; kind: string; name: string }> },
 ) {
@@ -198,3 +199,8 @@ export async function DELETE(
 		return NextResponse.json({ error: message }, { status: 500 });
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const PATCH = withCliIdempotency(handlePatch);
+export const DELETE = withCliIdempotency(handleDelete);

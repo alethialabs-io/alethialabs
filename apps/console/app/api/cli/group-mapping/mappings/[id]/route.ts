@@ -10,13 +10,14 @@ import {
 	reconcileWireOf,
 } from "@/lib/validations/cli-contract";
 import { refusalResponse, thrownResponse } from "../../group-mapping-wire";
+import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
  * `alethia sso groups mappings delete`: deletes a mapping and undoes what it gave, through the console's
  * own write (`deleteGroupMapping`): a linked team's members (owners aside) are taken off it; a role
  * mapping's members are reconciled, which restores their role from before where nothing else applies.
  */
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDelete(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const auth = await authorizeCli(req, "manage_members", { type: "member" });
 	if ("error" in auth) return auth.error;
 	const { id } = await params;
@@ -30,3 +31,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 		return thrownResponse(err, "mappings");
 	}
 }
+
+// Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
+// (lib/cli/idempotency.ts).
+export const DELETE = withCliIdempotency(handleDelete);
