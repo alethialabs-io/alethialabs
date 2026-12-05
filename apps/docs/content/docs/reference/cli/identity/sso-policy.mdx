@@ -26,7 +26,8 @@ session.
 ## `alethia sso policy get`
 
 Shows whether single sign-on is enforced, whether the plan includes it, whether the setting is
-read-only, whether you can change it, and the verified providers and domains.
+read-only, whether you can change it, and the verified providers and domains. If you can manage
+members, `--output json` also has `would_lock_out`: the members that turning it on would lock out.
 
 ```bash
 alethia sso policy get
@@ -42,6 +43,16 @@ identity provider is asked to sign in through it. Their CLI logins are refused u
 through the identity provider and run `alethia login` again. The command prints this warning and
 asks you to confirm. In a script, pass `--yes`. Without `--yes` and with nobody to ask, the command
 exits `9` and changes nothing.
+
+If you can manage members, the warning also says how many members it would lock out and names up to
+10 of them, with the reason for each:
+
+- The member's email is outside the verified domains.
+- The member's email is in a verified domain, but the member has never signed in through the
+  identity provider.
+
+Owners are never listed, because they keep their email-code entry. Suspended members are not
+counted.
 
 ```bash
 alethia sso policy on
@@ -71,8 +82,13 @@ person who approves, so only an owner's approval can change it.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
-| `get_sso_policy` | `read` | Whether single sign-on is enforced, the plan, whether the caller can change it, and the verified providers and domains. |
+| `get_sso_policy` | `read` | Whether single sign-on is enforced, the plan, whether the caller can change it, the verified providers and domains, and `would_lock_out`. |
 | `request_sso_policy_change` | `apply` | Asks a person to approve turning enforced single sign-on on or off. |
+
+For a caller who can manage members, `get_sso_policy` returns `would_lock_out`: the number of
+members that turning it on would lock out, and the name and reason of the first 50. It doesn't
+return their emails. To see the emails, use `alethia sso policy get --output json` or the console.
+For anyone else, `would_lock_out` is `null`.
 
 ## Related
 

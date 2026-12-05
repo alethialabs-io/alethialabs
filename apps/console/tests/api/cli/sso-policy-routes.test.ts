@@ -60,6 +60,10 @@ const STATE = {
 	ownerEmailCodeBypass: true,
 	verifiedProviders: 1,
 	verifiedDomains: ["acme.test"],
+	wouldLockOut: {
+		count: 1,
+		members: [{ userId: "u-1", name: null, email: "bo@gmail.test", reason: "outside_verified_domains" }],
+	},
 };
 const WIRE = {
 	entitled: true,
@@ -69,6 +73,10 @@ const WIRE = {
 	owner_email_code_bypass: true,
 	verified_providers: 1,
 	verified_domains: ["acme.test"],
+	would_lock_out: {
+		count: 1,
+		members: [{ user_id: "u-1", name: null, email: "bo@gmail.test", reason: "outside_verified_domains" }],
+	},
 };
 
 /** The console's refusal of an organization whose plan or licence lacks enforced SSO. */

@@ -33,3 +33,26 @@ export const ssoEnforcementSchema = z.object({
 
 /** What a client sends ({@link ssoEnforcementSchema}'s input). */
 export type SsoEnforcementInput = z.input<typeof ssoEnforcementSchema>;
+
+// Who switching enforcement on would lock out (EDN-E5b, #8835): the read
+// (lib/rpc/procedures/sso-enforcement.ts) names them to a caller who may manage members, before the
+// switch is turned on.
+
+/**
+ * Why a member would be locked out:
+ *
+ * - `outside_verified_domains`: their email's domain is none of the organization's verified domains,
+ *   so its identity provider cannot sign them in.
+ * - `no_sso_identity`: their email is in a verified domain, but they have no account linked to one of
+ *   the organization's verified providers yet: they have never signed in through it.
+ */
+export const SSO_LOCKOUT_REASONS = ["outside_verified_domains", "no_sso_identity"] as const;
+
+/** One of {@link SSO_LOCKOUT_REASONS}. */
+export const ssoLockoutReason = z.enum(SSO_LOCKOUT_REASONS);
+
+/** One of {@link SSO_LOCKOUT_REASONS}. */
+export type SsoLockoutReason = z.infer<typeof ssoLockoutReason>;
+
+/** How many members the read names at most; `count` is always the full total. */
+export const SSO_LOCKOUT_LIST_CAP = 50;
