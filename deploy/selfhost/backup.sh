@@ -25,7 +25,8 @@
 # deploy/selfhost/restore.sh verifies both before it changes anything.
 #
 # The database is dumped while the stack runs (pg_dump takes a consistent snapshot). The object
-# store is stopped for the copy and started again afterwards, also when the copy fails; the console
+# store is stopped for the copy and started again afterwards, also when the copy fails, and the script
+# returns only once the store serves objects again; the console
 # and the runner retry storage calls, so the stop shows as a short storage outage, not an error.
 #
 # A backup that stays on the VM does not survive losing the VM: copy the archive and its .sha256
@@ -76,6 +77,30 @@ sha256_of() {
 # running SERVICE — succeeds when SERVICE has a running container in the project.
 running() {
 	[ -n "$(compose ps -q --status running "$1" 2>/dev/null)" ]
+}
+
+# store_serving — succeeds when the object store serves again: its volume server has registered
+# with the master (without that, no stored object can be read) and the S3 port answers HTTP (any
+# status: an anonymous request is refused with 403, which still means the gateway is up). Asked
+# from inside the container, whose image ships curl, so it needs no published port.
+store_serving() {
+	# shellcheck disable=SC2016  # expanded by the container's shell, not this one
+	compose exec -T seaweedfs sh -c '
+		curl -fsS http://localhost:9333/dir/status | grep -q "\"Url\"" &&
+		[ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8333/)" != 000 ]
+	' >/dev/null 2>&1
+}
+
+# wait_store_serving SECONDS — wait up to SECONDS for store_serving. A started container is not a
+# serving store: for some seconds after a start the master is still electing itself and no volume
+# is registered, so an object read fails. The backup is not done until that outage has ended.
+wait_store_serving() {
+	_waited=0
+	until store_serving; do
+		[ "$_waited" -lt "$1" ] || return 1
+		sleep 2
+		_waited=$((_waited + 2))
+	done
 }
 
 usage() {
@@ -165,6 +190,8 @@ $SUDO docker run --rm --network none --entrypoint sh \
 if [ "$STORE_STOPPED" -eq 1 ]; then
 	compose start seaweedfs >/dev/null
 	STORE_STOPPED=0
+	wait_store_serving 180 ||
+		die "the object store was started again but is not serving objects after 180s — check: docker compose -p $PROJECT … logs seaweedfs"
 fi
 FILES="$FILES objects.tar.gz"
 # The copy ran as root inside the container; give the file back to whoever runs this script.
