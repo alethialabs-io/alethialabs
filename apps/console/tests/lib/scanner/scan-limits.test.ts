@@ -28,7 +28,13 @@ vi.mock("@/lib/db", () => ({
 		return chain;
 	},
 }));
-vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn(async () => null) }));
+const getValidProviderToken = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
+vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken }));
+// The org's GitHub App installation token for a repository it lists (#8231); none by default.
+const installationTokenForJob = vi.hoisted(() =>
+	vi.fn(async (): Promise<{ kind: "token"; token: string } | { kind: "not_installed" }> => ({ kind: "not_installed" })),
+);
+vi.mock("@/app/api/jobs/[id]/git-token/installation-token", () => ({ installationTokenForJob }));
 
 const { raisePlatformAbuseAlert } = await import("@/lib/abuse/platform-alert");
 const { UsageLimitError } = await import("@/lib/billing/usage-guard");
@@ -40,6 +46,8 @@ beforeEach(() => {
 	state.used = 0;
 	state.throws = false;
 	vi.mocked(raisePlatformAbuseAlert).mockClear();
+	getValidProviderToken.mockClear();
+	installationTokenForJob.mockClear();
 });
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -79,14 +87,14 @@ describe("assertScanQuotaAllowed", () => {
 
 describe("assertRepositorySizeAllowed", () => {
 	it("refuses a repository over the ceiling with both sizes, and admits one at it", async () => {
-		await expect(assertRepositorySizeAllowed("https://github.com/a/b", async () => 501)).rejects.toThrow(
+		await expect(assertRepositorySizeAllowed("https://github.com/a/b", "org-1", async () => 501)).rejects.toThrow(
 			new RepositoryTooLargeError(501, 500).message,
 		);
-		await expect(assertRepositorySizeAllowed("https://github.com/a/b", async () => 500)).resolves.toBeUndefined();
+		await expect(assertRepositorySizeAllowed("https://github.com/a/b", "org-1", async () => 500)).resolves.toBeUndefined();
 	});
 
 	it("admits a repository whose host reports no size", async () => {
-		await expect(assertRepositorySizeAllowed("https://git.example.com/a/b", async () => null)).resolves.toBeUndefined();
+		await expect(assertRepositorySizeAllowed("https://git.example.com/a/b", "org-1", async () => null)).resolves.toBeUndefined();
 	});
 });
 
@@ -94,13 +102,39 @@ describe("repositorySizeMb", () => {
 	it("reads GitHub's size, which is in KiB", async () => {
 		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ size: 2048 }), { status: 200 }));
 		vi.stubGlobal("fetch", fetchMock);
-		expect(await repositorySizeMb("https://github.com/acme/api.git")).toBe(2);
+		expect(await repositorySizeMb("https://github.com/acme/api.git", "org-1")).toBe(2);
 		expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/api", expect.anything());
+	});
+
+	it("asks GitHub with the org's installation token, never the person's OAuth token (#8231)", async () => {
+		getValidProviderToken.mockResolvedValue("CANARY-oauth");
+		installationTokenForJob.mockResolvedValueOnce({ kind: "token", token: "inst-token" });
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ size: 1024 }), { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		expect(await repositorySizeMb("https://github.com/acme/api", "org-1")).toBe(1);
+		expect(installationTokenForJob).toHaveBeenCalledWith("org-1", "https://github.com/acme/api");
+		expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/api", {
+			headers: { Accept: "application/json", Authorization: "Bearer inst-token" },
+			signal: expect.anything(),
+		});
+		expect(getValidProviderToken).not.toHaveBeenCalledWith("github");
+	});
+
+	it("asks GitHub with no token when no installation lists the repository, even with an OAuth link", async () => {
+		getValidProviderToken.mockResolvedValue("CANARY-oauth");
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ size: 1024 }), { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		expect(await repositorySizeMb("https://github.com/acme/api", "org-1")).toBe(1);
+		expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/api", {
+			headers: { Accept: "application/json" },
+			signal: expect.anything(),
+		});
+		expect(getValidProviderToken).not.toHaveBeenCalled();
 	});
 
 	it("is null for another host, and when the host does not answer", async () => {
 		vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
-		expect(await repositorySizeMb("https://git.example.com/acme/api")).toBeNull();
-		expect(await repositorySizeMb("https://github.com/acme/api")).toBeNull();
+		expect(await repositorySizeMb("https://git.example.com/acme/api", "org-1")).toBeNull();
+		expect(await repositorySizeMb("https://github.com/acme/api", "org-1")).toBeNull();
 	});
 });

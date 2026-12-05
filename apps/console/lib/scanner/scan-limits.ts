@@ -13,6 +13,7 @@
 
 import "server-only";
 import { and, count, eq, gte } from "drizzle-orm";
+import { installationTokenForJob } from "@/app/api/jobs/[id]/git-token/installation-token";
 import { getValidProviderToken } from "@/app/server/actions/identities";
 import { abuseLimit } from "@/lib/abuse/limits";
 import { COST_GUARD_FAILED_OPEN_EVENT, raisePlatformAbuseAlert } from "@/lib/abuse/platform-alert";
@@ -97,12 +98,27 @@ async function getJson(url: string, token: string | null): Promise<unknown> {
 }
 
 /**
- * The size of a repository in megabytes, as its host reports it: github.com (`size`, KiB),
- * gitlab.com (`statistics.repository_size`, bytes) and bitbucket.org (`size`, bytes), asked with the
- * person's linked token for that host when there is one. Null for any other host, or when the host
- * does not answer.
+ * The token a github.com size read is asked with: a read-only installation token when an
+ * installation of `orgId` lists the repository, else none, which still answers for a public one. A
+ * person's OAuth token is never used to read a GitHub repository (#8231).
  */
-export async function repositorySizeMb(repoUrl: string): Promise<number | null> {
+async function githubReadToken(orgId: string, repoUrl: string): Promise<string | null> {
+	try {
+		const installed = await installationTokenForJob(orgId, repoUrl);
+		return installed.kind === "token" ? installed.token : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The size of a repository in megabytes, as its host reports it: github.com (`size`, KiB),
+ * gitlab.com (`statistics.repository_size`, bytes) and bitbucket.org (`size`, bytes). GitHub is asked
+ * with the org's App installation token for the repository when it has one; GitLab and Bitbucket
+ * with the person's linked token for that host when there is one. Null for any other host, or when
+ * the host does not answer.
+ */
+export async function repositorySizeMb(repoUrl: string, orgId: string): Promise<number | null> {
 	let url: URL;
 	try {
 		url = new URL(repoUrl);
@@ -113,7 +129,7 @@ export async function repositorySizeMb(repoUrl: string): Promise<number | null> 
 	if (path === "") return null;
 	const host = url.hostname.toLowerCase();
 	if (host === "github.com") {
-		const kib = numberAt(await getJson(`https://api.github.com/repos/${path}`, await getValidProviderToken("github")), "size");
+		const kib = numberAt(await getJson(`https://api.github.com/repos/${path}`, await githubReadToken(orgId, repoUrl)), "size");
 		return kib === null ? null : Math.ceil(kib / 1024);
 	}
 	if (host === "gitlab.com") {
@@ -143,10 +159,11 @@ export async function repositorySizeMb(repoUrl: string): Promise<number | null> 
  */
 export async function assertRepositorySizeAllowed(
 	repoUrl: string,
-	sizeOf: (url: string) => Promise<number | null> = repositorySizeMb,
+	orgId: string,
+	sizeOf: (url: string, orgId: string) => Promise<number | null> = repositorySizeMb,
 ): Promise<void> {
 	const limit = abuseLimit("repository_size_mb");
-	const size = await sizeOf(repoUrl);
+	const size = await sizeOf(repoUrl, orgId);
 	if (size === null) {
 		log.info("repository size unknown; scan admitted without the size ceiling", { limit_mb: limit });
 		return;

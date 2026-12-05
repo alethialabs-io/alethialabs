@@ -61,6 +61,16 @@ account.
   alethia repo list --provider github
   ```
 
+## Without the app
+
+The app is the only way Alethia reads a GitHub repository. Your linked GitHub account does not give
+access to repositories. Until the app can see a repository:
+
+- The repository picker lists no GitHub repositories, and `alethia repo list --provider github`
+  says why and links the GitHub connector.
+- A job clones the repository without a token. A public repository still clones. A private one
+  fails to clone.
+
 ## Change what the app can see
 
 The app sees only the repositories you granted on GitHub. To add or remove one, open the GitHub

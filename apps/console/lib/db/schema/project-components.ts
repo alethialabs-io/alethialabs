@@ -354,7 +354,8 @@ export const projectAddons = pgTable(
 		// For source='byo': the git repo URL that holds the chart (ArgoCD clones it). NULL for catalog.
 		chart_repo: text(),
 		// For source='byo': the projectGitCredentials row (purpose='applications') used to clone the
-		// chart repo. NULL = public repo / owner-OAuth fallback.
+		// chart repo. NULL = the runner's git-token route answers: the GitHub App installation for a
+		// github.com repo, the owner's OAuth link for GitLab and Bitbucket, or none for a public repo.
 		git_credential_id: uuid().references(() => projectGitCredentials.id, {
 			onDelete: "set null",
 		}),
@@ -513,7 +514,8 @@ export const projectIacSources = pgTable(
 		// is blocked while it is set (the env holds live BYO infra).
 		deployed_commit_sha: text(),
 		// The projectGitCredentials row (purpose='infrastructure') used to clone the repo.
-		// NULL = public repo / owner-OAuth fallback (the runner's git-token route).
+		// NULL = the runner's git-token route answers: the GitHub App installation for a github.com
+		// repo, the owner's OAuth link for GitLab and Bitbucket, or none for a public repo.
 		git_credential_id: uuid().references(() => projectGitCredentials.id, {
 			onDelete: "set null",
 		}),

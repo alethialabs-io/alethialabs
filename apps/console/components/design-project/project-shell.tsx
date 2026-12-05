@@ -19,18 +19,12 @@ import { cn } from "@repo/ui/utils";
 /** The project workspace frame: full-bleed on Architecture, the content frame elsewhere. */
 export function ProjectShell({
 	children,
-	notice,
 }: {
 	/** Kept for the layout's call site (another unit's file). */
 	projectId: string;
 	/** Kept for the layout's call site; the canvas seeds identities into its store itself. */
 	identities?: CloudIdentityOption[];
 	children: React.ReactNode;
-	/**
-	 * A project-wide notice above a document view (the GitHub App install notice, #7011). Not shown on
-	 * Architecture, whose board is pinned to exactly one viewport.
-	 */
-	notice?: React.ReactNode;
 }) {
 	const pathname = usePathname();
 
@@ -74,10 +68,7 @@ export function ProjectShell({
 						<div className="h-full">{children}</div>
 					) : (
 						<div className="p-4 sm:p-6 lg:p-8 xl:p-10">
-							<div className={CONTENT_FRAME}>
-								{notice}
-								{children}
-							</div>
+							<div className={CONTENT_FRAME}>{children}</div>
 						</div>
 					)}
 				</div>
