@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
 	fail: false,
 	listed: [] as unknown[],
 	enforcementReads: 0,
+	groupMappingReads: 0,
 }));
 
 vi.mock("@/lib/rpc/server", async () => {
@@ -48,6 +49,17 @@ vi.mock("@/lib/rpc/server", async () => {
 				return { enforced: false };
 			}),
 		},
+		// The Group mapping section's reads (EDN-E6-UI, #8651), prefetched with it.
+		ssoGroupMapping: {
+			bootstrap: base.handler(async () => {
+				h.groupMappingReads += 1;
+				return { groupMapping: true, canManage: true, groupSource: "none", groupClaim: "groups", providers: [] };
+			}),
+			mappings: base.handler(async () => {
+				h.groupMappingReads += 1;
+				return [];
+			}),
+		},
 	};
 	const utils = createTanstackQueryUtils(createRouterClient(router));
 	return { serverOrpc: () => utils };
@@ -57,6 +69,7 @@ vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ sso: h.ss
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => new QueryClient() }));
 vi.mock("@/components/settings/sso/sso-manager", () => ({ SsoManager: () => null }));
 vi.mock("@/components/settings/sso-policy/enforcement-section", () => ({ EnforcementSection: () => null }));
+vi.mock("@/components/settings/sso-group-mapping/group-mapping-section", () => ({ GroupMappingSection: () => null }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
 	FeatureUpsell: ({ feature }: { feature: string }) => <div data-upsell={feature}>upsell</div>,
 }));
@@ -94,6 +107,7 @@ function providersKey(input: unknown): string {
 beforeEach(() => {
 	h.listed = [];
 	h.enforcementReads = 0;
+	h.groupMappingReads = 0;
 	h.refuse = false;
 	h.fail = false;
 });
@@ -115,12 +129,15 @@ describe("the SSO route's plan gate (F021)", () => {
 		expect(dehydratedKeys(node)).toContain(providersKey({}));
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["sso", "bootstrap"], { type: "query" }]));
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoGroupMapping", "bootstrap"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoGroupMapping", "mappings"], { type: "query" }]));
 	});
 
 	it("reads no sign-in policy for the personal workspace, which has none (#8650)", async () => {
 		h.sso = true;
 		const node = await route({}, "~");
 		expect(h.enforcementReads).toBe(0);
+		expect(h.groupMappingReads).toBe(0);
 		expect(dehydratedKeys(node)).not.toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
 	});
 

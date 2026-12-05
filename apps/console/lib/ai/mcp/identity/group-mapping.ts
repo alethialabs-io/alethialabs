@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The `access` MCP tools for IdP group mappings (#8658): claim groups, their mapping to a team or a
-// member role, the group source and claim settings, and the link-team preview.
+// member role, the group source and claim settings, and the link-team preview. EDN-E6-UI (#8651) adds
+// the source-switch preview, the missing-groups-claim count and the claim values seen.
 //
 // `lib/ai/mcp/surface.ts` spreads GROUP_MAPPING_TOOLS into the declared surface and
 // `lib/ai/mcp/identity/index.ts` dispatches createGroupMappingHandlers below. Every tool follows the
@@ -31,6 +32,10 @@ import { IDP_GROUP_SOURCES, IDP_MAPPED_MEMBER_ROLES } from "@/lib/db/schema/ente
 import {
 	claimGroupWire,
 	claimGroupWireOf,
+	claimMissingWireOf,
+	claimValueSeenWire,
+	claimValueSeenWireOf,
+	groupClaimMissingWire,
 	groupMappingScimGroupWire,
 	groupMappingSettingsWire,
 	groupMappingWire,
@@ -38,6 +43,8 @@ import {
 	previewWireOf,
 	scimGroupWireOf,
 	settingsWireOf,
+	sourceSwitchPreviewWire,
+	sourceSwitchPreviewWireOf,
 	teamLinkPreviewWire,
 } from "@/lib/validations/cli-group-mapping";
 import type { MappingSource } from "@/lib/validations/sso-group-mapping";
@@ -165,10 +172,46 @@ export const GROUP_MAPPING_TOOLS = {
 		outputSchema: teamLinkPreviewWire,
 		replaces: [],
 	},
+	preview_group_source_switch: {
+		title: "Preview switching the group source",
+		description:
+			"Show what switching the organization's group source (none, scim or sso_claim) would change at once, for every member: per linked team how many people would be taken off and put on and whether only owners would be left, per role mapping how many people it reaches, and the totals. Owners are never moved. Changes nothing. Call it before asking for a set_source change, and say what it found. Needs the caller to be allowed to manage members, and the group-mapping plan.",
+		kind: "read",
+		scope: ACCESS_READ_SCOPE,
+		group: ACCESS_GROUP,
+		annotations: ACCESS_READ,
+		inputSchema: z.object({ group_source: z.enum(IDP_GROUP_SOURCES).describe("The source a change would switch to.") }),
+		outputSchema: sourceSwitchPreviewWire,
+		replaces: [],
+	},
+	get_group_claim_missing: {
+		title: "Count sign-ins without a groups claim",
+		description:
+			"Count the sign-ins through the organization's SSO providers in the last seven days that carried no groups claim, and say when the latest was. Such a sign-in gives the person no mapped group, so mappings take away what they gave. Microsoft Entra leaves the claim out past 150 groups (SAML) or 200 (OIDC). Never says who.",
+		kind: "read",
+		scope: ACCESS_READ_SCOPE,
+		group: ACCESS_GROUP,
+		annotations: ACCESS_READ,
+		inputSchema: z.object({}),
+		outputSchema: groupClaimMissingWire,
+		replaces: [],
+	},
+	list_claim_values_seen: {
+		title: "List group-claim values seen",
+		description:
+			"List the group-claim values the organization's SSO providers have sent in sign-ins, newest first, at most 200, each with whether a claim group already reads it. Use one as claim_value when asking for a create_claim_group change. Values only: never who sent them. Needs the caller to be allowed to manage members.",
+		kind: "read",
+		scope: ACCESS_READ_SCOPE,
+		group: ACCESS_GROUP,
+		annotations: ACCESS_READ,
+		inputSchema: z.object({}),
+		outputSchema: z.object({ claim_values: z.array(claimValueSeenWire) }),
+		replaces: [],
+	},
 	request_group_mapping_change: {
 		title: "Request a group-mapping change",
 		description:
-			"Ask a person to approve one change to the organization's IdP group mappings: the group source and claim, a claim group, a role mapping, a team link, a mapping's deletion, or a reconcile. Nothing changes until a person approves it in the console; give them approve_url. A team link removes people from the team, so call preview_team_link first and pass its would_remove ids as confirm_removals.",
+			"Ask a person to approve one change to the organization's IdP group mappings: the group source and claim, a claim group, a role mapping, a team link, a mapping's deletion, or a reconcile. Nothing changes until a person approves it in the console; give them approve_url. A team link removes people from the team, so call preview_team_link first and pass its would_remove ids as confirm_removals. A source change can empty linked teams, so call preview_group_source_switch first; the approver sees the same preview.",
 		kind: "write",
 		scope: ACCESS_CHANGE_SCOPE,
 		group: ACCESS_GROUP,
@@ -276,6 +319,21 @@ export function createGroupMappingHandlers(deps: AccessHandlerDeps): Record<Grou
 			);
 			return previewWireOf(preview);
 		}),
+		preview_group_source_switch: served(tools.preview_group_source_switch, async (input, ctx) =>
+			sourceSwitchPreviewWireOf(
+				await runWithActor(ctx.actor, async () =>
+					(await reads()).readGroupSourceSwitchPreview({ groupSource: input.group_source }),
+				),
+			),
+		),
+		get_group_claim_missing: served(tools.get_group_claim_missing, async (_input, ctx) =>
+			claimMissingWireOf(await runWithActor(ctx.actor, async () => (await reads()).readGroupClaimMissing())),
+		),
+		list_claim_values_seen: served(tools.list_claim_values_seen, async (_input, ctx) => ({
+			claim_values: (await runWithActor(ctx.actor, async () => (await reads()).readClaimValuesSeen())).map(
+				claimValueSeenWireOf,
+			),
+		})),
 		request_group_mapping_change: servedAccessChange(
 			"group_mapping",
 			"request_group_mapping_change",

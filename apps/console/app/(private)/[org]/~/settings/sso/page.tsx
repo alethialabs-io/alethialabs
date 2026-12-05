@@ -5,6 +5,8 @@ import { PageToolbar } from "@repo/ui/page-toolbar";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { settledReadOf } from "@/components/settings/members/people-reads";
+import { GROUP_MAPPING_ANCHOR } from "@/components/settings/sso-group-mapping/group-mapping-copy";
+import { GroupMappingSection } from "@/components/settings/sso-group-mapping/group-mapping-section";
 import { EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
 import { ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
@@ -39,10 +41,11 @@ export const metadata = pageMetadata({
  * the link's filters are prefetched, so the browser fetches nothing on mount (B1).
  *
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
- * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
- * provider list). Group mapping, Provisioning and Sign-in requirements join it as their units ship
- * (E6-UI, E7-UI, E9-UI); none is rendered before then (#8650 Q10). A personal workspace has no
- * sign-in policy, so it gets no Enforcement section.
+ * manager, unchanged), Enforcement (enforced single sign-on, whose read is prefetched with the
+ * provider list) and Group mapping (EDN-E6-UI, #8651: below Enforcement, Q10; its bootstrap and
+ * mappings are prefetched too, and it heads itself, because its heading carries "Apply now").
+ * Provisioning and Sign-in requirements join it as their units ship (E7-UI, E9-UI). A personal
+ * workspace has no sign-in policy and no groups, so it gets neither Enforcement nor Group mapping.
  */
 export default async function SsoPage({
 	params,
@@ -72,10 +75,16 @@ export default async function SsoPage({
 		personal
 			? Promise.resolve()
 			: queryClient.prefetchQuery(rpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+		personal
+			? Promise.resolve()
+			: queryClient.prefetchQuery(rpc.ssoGroupMapping.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+		personal
+			? Promise.resolve()
+			: queryClient.prefetchQuery(rpc.ssoGroupMapping.mappings.queryOptions({ input: undefined, retry: retryUnlessRefused })),
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement") })}>
+		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "ssoGroupMapping") })}>
 			<div className="space-y-8">
 				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
 				<section aria-label="Identity providers" className="space-y-3">
@@ -86,6 +95,11 @@ export default async function SsoPage({
 					<section id={ENFORCEMENT_ANCHOR} aria-label="Enforcement" className="scroll-mt-4 space-y-3">
 						<SectionHeading title="Enforcement" />
 						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+					</section>
+				)}
+				{personal ? null : (
+					<section id={GROUP_MAPPING_ANCHOR} aria-label="Group mapping" className="scroll-mt-4">
+						<GroupMappingSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 			</div>

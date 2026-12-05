@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 59 controls — 59 confirmed
+#   census: 61 controls — 61 confirmed
 
 version: 1
 
@@ -752,6 +752,35 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: it renders only while a real organization enforces single sign-on, and turning that off on production removes a protection its owners chose
+
+  - id: sso.group-mapping.claim-group.delete
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    mutation: deleteClaimGroup
+    reach: [{ menu: "Manage claim group <name>" }, { open: "Delete" }]
+    control: { role: menuitem, name: "Delete" }
+    confirm: alert-dialog
+    confirm_action: "Delete group"
+    dialog_title: "Delete claim group “<name>”?"
+    fixture: group-mapping-claim-group
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: a claim group on production is a real organization's identity-provider configuration, and deleting it undoes every mapping that reads it
+
+  - id: sso.group-mapping.mapping.remove
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    mutation: deleteGroupMapping
+    control: { role: button, name: "Remove link" }
+    confirm: alert-dialog
+    confirm_action: "Remove link"
+    dialog_title: "Remove the link between <name> and “<group>”?"
+    fixture: group-mapping-team-link
+    persona: owner
+    status: confirmed
+    prod-qa: skip
+    reason: removing a team's link on production takes every non-owner off a real organization's team
 
   - id: settings.connected-agent.disconnect
     route: /[org]/~/settings/connected

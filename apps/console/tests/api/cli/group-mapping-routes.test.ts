@@ -14,6 +14,10 @@
 //     refused 402 with the console's sentence, while the reads keep answering — read-only;
 //   · each other refusal of the console's becomes its HTTP status and its sentence, the link-team
 //     confirm's stale preview with its code.
+//
+// EDN-E6-UI (#8651) adds three reads: the source-switch preview (Q1, `member:manage_members`), the
+// missing-groups-claim count (Q6, `member:view`) and the claim values seen (Q7,
+// `member:manage_members`).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +37,9 @@ const h = vi.hoisted(() => ({
 		readGroupMappings: vi.fn(),
 		readScimGroups: vi.fn(),
 		readLinkTeamPreview: vi.fn(),
+		readGroupSourceSwitchPreview: vi.fn(),
+		readGroupClaimMissing: vi.fn(),
+		readClaimValuesSeen: vi.fn(),
 	},
 	actions: {
 		updateGroupMappingSettings: vi.fn(),
@@ -66,6 +73,9 @@ import { GET as getSettings, PUT as putSettings } from "@/app/api/cli/group-mapp
 import { GET as listScimGroups } from "@/app/api/cli/group-mapping/scim-groups/route";
 import { POST as previewRoute } from "@/app/api/cli/group-mapping/team-links/preview/route";
 import { POST as linkRoute } from "@/app/api/cli/group-mapping/team-links/route";
+import { GET as claimMissingRoute } from "@/app/api/cli/group-mapping/claim-missing/route";
+import { GET as claimValuesRoute } from "@/app/api/cli/group-mapping/claim-values/route";
+import { POST as switchPreviewRoute } from "@/app/api/cli/group-mapping/source-switch/preview/route";
 import { ForbiddenError } from "@/lib/authz/types";
 
 /** A JSON request with `method` and `body`. */
@@ -89,10 +99,32 @@ const SETTINGS = {
 };
 const CLAIM_GROUP = { id: GROUP, ssoProviderId: PROVIDER, providerId: "okta", claimValue: "eng", label: "Engineering", observedMembers: 2, createdAt: "2026-01-01T00:00:00.000Z" };
 const CLAIM_GROUP_WIRE = { id: GROUP, sso_provider_id: PROVIDER, provider_id: "okta", claim_value: "eng", label: "Engineering", observed_members: 2, created_at: "2026-01-01T00:00:00.000Z" };
-const ROLE_MAPPING = { id: MAPPING, source: { kind: "claim", claimGroupId: GROUP, label: "Engineering", claimValue: "eng" }, target: { kind: "role", role: "admin" }, createdAt: "2026-01-01T00:00:00.000Z" };
-const TEAM_MAPPING = { id: MAPPING, source: { kind: "scim", scimGroupId: GROUP, displayName: null }, target: { kind: "team", teamId: TEAM, teamName: "platform" }, createdAt: "2026-01-01T00:00:00.000Z" };
+const ROLE_MAPPING = { id: MAPPING, source: { kind: "claim", claimGroupId: GROUP, label: "Engineering", claimValue: "eng" }, target: { kind: "role", role: "admin" }, people: 3, createdAt: "2026-01-01T00:00:00.000Z" };
+const TEAM_MAPPING = { id: MAPPING, source: { kind: "scim", scimGroupId: GROUP, displayName: null }, target: { kind: "team", teamId: TEAM, teamName: "platform" }, people: 9, createdAt: "2026-01-01T00:00:00.000Z" };
 const SUMMARY = { members: 3, teamsAdded: 1, teamsRemoved: 0, rolesSet: 2 };
 const SUMMARY_WIRE = { members: 3, teams_added: 1, teams_removed: 0, roles_set: 2 };
+
+const SWITCH = {
+	from: "sso_claim",
+	to: "scim",
+	stopping: {
+		teams: [{ mappingId: MAPPING, teamId: TEAM, teamName: "platform", group: "Engineering", sourceKind: "claim", wouldRemove: 9, wouldAdd: 0, emptied: true }],
+		roles: [],
+	},
+	starting: { teams: [], roles: [{ mappingId: MAPPING, role: "member", group: "Contractors", sourceKind: "scim", people: 2 }] },
+	peopleTakenOff: 9,
+	teamsLosingPeople: 1,
+	rolesRestored: 0,
+	rolesSet: 2,
+};
+const SEEN = {
+	ssoProviderId: PROVIDER,
+	providerId: "okta",
+	claimValue: "3c7a91e2-0b4d-4c8a-9e1f-5a6b7c8d9e01",
+	firstSeenAt: "2026-12-01T00:00:00.000Z",
+	lastSeenAt: "2026-12-05T00:00:00.000Z",
+	mapped: false,
+};
 
 /** The console's refusal of an organization whose plan or licence lacks group mapping. */
 const UPSELL = { ok: false, error: { kind: "entitlement", message: "Identity-provider group mapping requires an Enterprise plan.", feature: "groupMapping" } };
@@ -125,7 +157,10 @@ beforeEach(() => {
 	h.reads.readClaimGroups.mockResolvedValue([CLAIM_GROUP]);
 	h.reads.readGroupMappings.mockResolvedValue([ROLE_MAPPING, TEAM_MAPPING]);
 	h.reads.readScimGroups.mockResolvedValue([{ id: GROUP, displayName: "Contractors" }]);
-	h.reads.readLinkTeamPreview.mockResolvedValue({ teamId: TEAM, alreadyLinked: false, wouldRemove: [{ userId: USER, name: "Ex", email: "ex@acme.test" }], wouldAdd: [] });
+	h.reads.readLinkTeamPreview.mockResolvedValue({ teamId: TEAM, alreadyLinked: false, wouldRemove: [{ userId: USER, name: "Ex", email: "ex@acme.test" }], wouldAdd: [], groupMembers: 0 });
+	h.reads.readGroupSourceSwitchPreview.mockResolvedValue(SWITCH);
+	h.reads.readGroupClaimMissing.mockResolvedValue({ count: 2, lastAt: "2026-12-05T10:00:00.000Z", days: 7 });
+	h.reads.readClaimValuesSeen.mockResolvedValue([SEEN]);
 	h.actions.updateGroupMappingSettings.mockResolvedValue({ ok: true, data: { updated: true, samlProvidersUpdated: 1, reconciled: SUMMARY } });
 	h.actions.createClaimGroup.mockResolvedValue({ ok: true, data: { id: GROUP } });
 	h.actions.renameClaimGroup.mockResolvedValue({ ok: true, data: { renamed: true } });
@@ -149,8 +184,8 @@ describe("the reads", () => {
 		expect(await (await listClaimGroups(request("GET", "/claim-groups"))).json()).toEqual({ claim_groups: [CLAIM_GROUP_WIRE] });
 		expect(await (await listMappings(request("GET", "/mappings"))).json()).toEqual({
 			mappings: [
-				{ id: MAPPING, source_kind: "claim", source_id: GROUP, source_name: "Engineering", claim_value: "eng", target_kind: "role", team_id: null, team_name: null, role: "admin", created_at: "2026-01-01T00:00:00.000Z" },
-				{ id: MAPPING, source_kind: "scim", source_id: GROUP, source_name: null, claim_value: null, target_kind: "team", team_id: TEAM, team_name: "platform", role: null, created_at: "2026-01-01T00:00:00.000Z" },
+				{ id: MAPPING, source_kind: "claim", source_id: GROUP, source_name: "Engineering", claim_value: "eng", target_kind: "role", team_id: null, team_name: null, role: "admin", people: 3, created_at: "2026-01-01T00:00:00.000Z" },
+				{ id: MAPPING, source_kind: "scim", source_id: GROUP, source_name: null, claim_value: null, target_kind: "team", team_id: TEAM, team_name: "platform", role: null, people: 9, created_at: "2026-01-01T00:00:00.000Z" },
 			],
 		});
 		expect(await (await listScimGroups(request("GET", "/scim-groups"))).json()).toEqual({ scim_groups: [{ id: GROUP, display_name: "Contractors" }] });
@@ -267,7 +302,7 @@ describe("the link-team preview", () => {
 		const res = await previewRoute(request("POST", "/team-links/preview", { team_id: TEAM, claim_group_id: GROUP }));
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({
-			preview: { team_id: TEAM, already_linked: false, would_remove: [{ user_id: USER, name: "Ex", email: "ex@acme.test" }], would_add: [] },
+			preview: { team_id: TEAM, already_linked: false, would_remove: [{ user_id: USER, name: "Ex", email: "ex@acme.test" }], would_add: [], group_members: 0 },
 		});
 		expect(h.reads.readLinkTeamPreview).toHaveBeenCalledWith({ teamId: TEAM, source: { kind: "claim", claimGroupId: GROUP } });
 		expect(h.authorizeCli).toHaveBeenCalledWith(expect.any(Request), "manage_members", { type: "member" });
@@ -280,5 +315,69 @@ describe("the link-team preview", () => {
 		expect((await previewRoute(request("POST", "/team-links/preview", { team_id: TEAM, claim_group_id: GROUP }))).status).toBe(402);
 		h.authorizeCli.mockResolvedValue({ error: new Response("{}", { status: 403 }) });
 		expect((await previewRoute(request("POST", "/team-links/preview", { team_id: TEAM, claim_group_id: GROUP }))).status).toBe(403);
+	});
+});
+
+describe("EDN-E6-UI's reads (#8651)", () => {
+	it("the source-switch preview asks member:manage_members and answers the console's preview, changing nothing", async () => {
+		const res = await switchPreviewRoute(request("POST", "/source-switch/preview", { group_source: "scim" }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
+			preview: {
+				from: "sso_claim",
+				to: "scim",
+				stopping: {
+					teams: [{ mapping_id: MAPPING, team_id: TEAM, team_name: "platform", group: "Engineering", source_kind: "claim", would_remove: 9, would_add: 0, emptied: true }],
+					roles: [],
+				},
+				starting: { teams: [], roles: [{ mapping_id: MAPPING, role: "member", group: "Contractors", source_kind: "scim", people: 2 }] },
+				people_taken_off: 9,
+				teams_losing_people: 1,
+				roles_restored: 0,
+				roles_set: 2,
+			},
+		});
+		expect(h.reads.readGroupSourceSwitchPreview).toHaveBeenCalledWith({ groupSource: "scim" });
+		expect(h.authorizeCli).toHaveBeenCalledWith(expect.any(Request), "manage_members", { type: "member" });
+		expect(h.injected).toEqual([ACTOR]);
+		for (const action of Object.values(h.actions)) expect(action).not.toHaveBeenCalled();
+	});
+
+	it("the source-switch preview refuses an unknown source before the read runs, and answers the plan refusal 402", async () => {
+		expect((await switchPreviewRoute(request("POST", "/source-switch/preview", { group_source: "ldap" }))).status).toBe(400);
+		expect(h.reads.readGroupSourceSwitchPreview).not.toHaveBeenCalled();
+		const { ActionRefusal } = await import("@/lib/actions/result");
+		h.reads.readGroupSourceSwitchPreview.mockRejectedValue(
+			new ActionRefusal("entitlement", "Identity-provider group mapping requires an Enterprise plan.", "groupMapping"),
+		);
+		expect((await switchPreviewRoute(request("POST", "/source-switch/preview", { group_source: "none" }))).status).toBe(402);
+	});
+
+	it("the missing-claim count asks member:view and answers a count and a time, never who", async () => {
+		const res = await claimMissingRoute(request("GET", "/claim-missing"));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ claim_missing: { count: 2, last_at: "2026-12-05T10:00:00.000Z", days: 7 } });
+		expect(h.authorizeCli).toHaveBeenCalledWith(expect.any(Request), "view", { type: "member" });
+	});
+
+	it("the claim values seen ask member:manage_members and answer values only", async () => {
+		const res = await claimValuesRoute(request("GET", "/claim-values"));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
+			claim_values: [
+				{
+					sso_provider_id: PROVIDER,
+					provider_id: "okta",
+					claim_value: "3c7a91e2-0b4d-4c8a-9e1f-5a6b7c8d9e01",
+					first_seen_at: "2026-12-01T00:00:00.000Z",
+					last_seen_at: "2026-12-05T00:00:00.000Z",
+					mapped: false,
+				},
+			],
+		});
+		expect(h.authorizeCli).toHaveBeenCalledWith(expect.any(Request), "manage_members", { type: "member" });
+		h.authorizeCli.mockResolvedValue({ error: new Response("{}", { status: 403 }) });
+		expect((await claimValuesRoute(request("GET", "/claim-values"))).status).toBe(403);
+		expect(h.reads.readClaimValuesSeen).toHaveBeenCalledTimes(1);
 	});
 });

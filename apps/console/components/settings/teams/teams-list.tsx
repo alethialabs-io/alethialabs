@@ -21,7 +21,7 @@ import { planMeta } from "@repo/plan-catalog";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { TeamRow } from "@/app/server/actions/teams";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -60,6 +60,7 @@ import {
 	normalizeTeamsQuery,
 	TEAM_SIZE_OPTIONS,
 } from "./teams-filters";
+import { IdpManagedBadge, IdpManagedLine } from "./idp-managed";
 import { ManageTeamDialog } from "./manage-team-dialog";
 import { CreateTeamDialog } from "./create-team-dialog";
 import { RenameTeamDialog } from "./rename-team-dialog";
@@ -123,9 +124,10 @@ function useTeamsCells(): TeamsCells {
 	return ctx;
 }
 
-/** Monogram and name. */
+/** Monogram and name; a team linked to an identity-provider group carries the mark and its group (#8651). */
 function TeamCell({ row }: CellContext<TeamRow, unknown>) {
 	const t = row.original;
+	const params = useParams<{ org?: string }>();
 	return (
 		<div className="flex min-w-0 items-center gap-3">
 			<span
@@ -134,7 +136,13 @@ function TeamCell({ row }: CellContext<TeamRow, unknown>) {
 			>
 				{monogram(t.name)}
 			</span>
-			<span className="truncate text-ui-md font-medium text-text-primary">{t.name}</span>
+			<span className="min-w-0">
+				<span className="flex min-w-0 items-center gap-2">
+					<span className="truncate text-ui-md font-medium text-text-primary">{t.name}</span>
+					{t.managedBy ? <IdpManagedBadge /> : null}
+				</span>
+				{t.managedBy ? <IdpManagedLine managedBy={t.managedBy} orgSlug={params.org ?? null} /> : null}
+			</span>
 		</div>
 	);
 }

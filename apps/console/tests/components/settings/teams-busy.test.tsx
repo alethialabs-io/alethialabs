@@ -40,7 +40,7 @@ import { useTeamsFilters } from "@/lib/stores/use-settings-filters";
 
 /** A one-team page. */
 const PAGE: TeamsPage = {
-	rows: [{ id: "t1", name: "Networking", memberCount: 0, members: [] }],
+	rows: [{ id: "t1", name: "Networking", memberCount: 0, members: [], managedBy: null }],
 	nextCursor: null,
 	facets: { sizes: [] },
 	universeEmpty: false,

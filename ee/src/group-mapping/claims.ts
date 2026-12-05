@@ -14,6 +14,10 @@
 //     assertion or 200 in a JWT, Entra omits the claim and sends a link to Microsoft Graph instead.
 //     Overage is unsupported: the module neither follows the link nor keeps the previous sign-in's
 //     groups, both of which would be a guess about membership the token does not state.
+//   - Every value the sign-in carried is recorded in `idp_claim_value_seen` (#8651 Q7), matched or
+//     not, so an admin picks a claim group's value instead of typing an IdP id. Only the VALUE and
+//     when it was seen are kept: no user, no count of users. At most CLAIM_VALUES_RECORDED_PER_SIGN_IN
+//     values of one sign-in are recorded, and the sweep drops values unseen for 90 days.
 
 import { type SQL, sql } from "drizzle-orm";
 import type { ObservedSsoSignIn, SsoSignInListener } from "../feature";
@@ -34,6 +38,35 @@ export function groupClaimMissingReason(signIn: Pick<ObservedSsoSignIn, "groupCl
     `Microsoft Entra omits the claim for a user in more than ${limit} groups (group overage), ` +
     "which Alethia does not support: send only the groups assigned to the application, or use SCIM."
   );
+}
+
+/** The most group values one sign-in records as seen (Entra's largest claim is 200). */
+export const CLAIM_VALUES_RECORDED_PER_SIGN_IN = 200;
+
+/** The longest claim value recorded (the claim group's own limit). */
+const CLAIM_VALUE_MAX = 512;
+
+/**
+ * Records the group values a sign-in carried as seen for its provider: values only, never who
+ * carried them. Answers how many were recorded.
+ */
+export async function recordClaimValuesSeen(
+  deps: Pick<GroupMappingDeps, "db">,
+  signIn: Pick<ObservedSsoSignIn, "organizationId" | "ssoProviderRowId">,
+  groups: readonly string[],
+): Promise<number> {
+  const values = [...new Set(groups)]
+    .filter((value) => value.length > 0 && value.length <= CLAIM_VALUE_MAX)
+    .slice(0, CLAIM_VALUES_RECORDED_PER_SIGN_IN);
+  if (values.length === 0) return 0;
+  const rows = await deps.db.execute(sql`
+    insert into idp_claim_value_seen (org_id, sso_provider_id, claim_value)
+    select ${signIn.organizationId}::uuid, ${signIn.ssoProviderRowId}::uuid, v
+    from unnest(array[${paramList(values)}]::text[]) as v
+    on conflict (sso_provider_id, claim_value) do update set last_seen_at = now()
+    returning claim_value
+  `);
+  return rows.length;
 }
 
 /** `a, b, c` as SQL parameters. */
@@ -99,6 +132,7 @@ export function claimCaptureListener(
         `[group-mapping] sign-in for user ${signIn.userId} in org ${signIn.organizationId} carried no "${signIn.groupClaim}" claim`,
       );
     }
+    await recordClaimValuesSeen(deps, signIn, signIn.groups ?? []);
     await replaceClaimMemberships(deps, signIn, signIn.groups ?? []);
     await reconcile({ organizationId: signIn.organizationId, userId: signIn.userId });
   };
