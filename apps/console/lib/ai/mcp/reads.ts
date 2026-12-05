@@ -8,8 +8,9 @@
 // one tool per question, `kind` selecting the item, money as minor units with a currency, timestamps
 // as ISO strings, and an unknown id as a refusal rather than an `{ error }` result.
 //
-// The two reads with no in-app counterpart are the design (with its revision) and the plan's
-// counts, digest and cost change; read-deps.ts reads those directly.
+// The reads with no in-app counterpart are the design (with its revision), the plan's counts, digest
+// and cost change, and what blocks a delete (the console dialog's own read); read-deps.ts reads
+// those directly.
 
 import "server-only";
 import type { InferToolOutput } from "ai";
@@ -18,6 +19,11 @@ import type { catalogTools } from "@/lib/ai/tools/compose";
 import type { docsTools } from "@/lib/ai/tools/docs";
 import type { readTools } from "@/lib/ai/tools/read";
 import type { scannerTools } from "@/lib/ai/tools/scanner";
+import { ActionRefusal } from "@/lib/actions/result";
+import { ForbiddenError } from "@/lib/authz/types";
+import { deleteBlockedMessage } from "@/lib/deletion/blockers";
+import { blockerWire } from "@/lib/deletion/describe";
+import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type HandledTool, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
 
@@ -57,7 +63,10 @@ interface JobSummary {
 	completed_at: string | null;
 }
 
-/** Everything the reads reach outside themselves: the in-app tools and three direct reads. */
+/** A delete `list_delete_blockers` asks about, as the console dialog's read takes it. */
+export type DeleteBlockersTarget = z.output<typeof deleteBlockersInput>;
+
+/** Everything the reads reach outside themselves: the in-app tools and four direct reads. */
 export interface ReadDeps {
 	listProjects(): Promise<ReadOut<"list_projects">>;
 	listJobs(): Promise<JobSummary[]>;
@@ -87,6 +96,11 @@ export interface ReadDeps {
 	aiUsage(): Promise<ReadOut<"get_ai_usage">>;
 	billingSummary(): Promise<ReadOut<"get_billing_summary">>;
 	searchDocs(input: { query: string; topK?: number }): Promise<InferToolOutput<DocsToolSet["search_docs"]>>;
+	/**
+	 * What blocks one delete, and what the caller may do about each blocker: the read the console's
+	 * delete dialog opens on (`readDeleteBlockers`), which authorizes the target itself.
+	 */
+	deleteBlockers(target: DeleteBlockersTarget): Promise<DeleteBlockersView>;
 }
 
 /** The declared reads this module serves. */
@@ -99,6 +113,7 @@ export const READ_TOOL_NAMES = [
 	"compare_providers",
 	"get_usage",
 	"search_docs",
+	"list_delete_blockers",
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link READ_TOOL_NAMES}. */
@@ -146,6 +161,42 @@ function page<T>(items: T[], limit: number | undefined): { items: T[]; truncated
 /** The refusal an id that does not resolve answers with. */
 function notFound(what: string): McpToolRefusal {
 	return new McpToolRefusal("not_found", `No ${what} with that id is visible to this connection.`);
+}
+
+/** What each delete is about, in a not-found refusal. */
+const DELETE_TARGET_NOUN = {
+	project: "project",
+	environment: "environment",
+	organization: "organization",
+	cloud_account: "cloud account",
+} as const;
+
+/** A UUID, the shape every id `list_delete_blockers` takes. */
+const uuid = z.uuid();
+
+/** `list_delete_blockers`' input as the dialog's read takes it; refuses an id the kind needs and lacks. */
+function deleteBlockersTarget(input: z.output<(typeof EXTERNAL_TOOLS)["list_delete_blockers"]["inputSchema"]>): DeleteBlockersTarget {
+	const noun = DELETE_TARGET_NOUN[input.kind];
+	const id = (value: string | undefined, field: string): string => {
+		if (value === undefined) throw new McpToolRefusal("invalid_input", `kind ${input.kind} needs ${field}.`);
+		// An id that is not a UUID names nothing, exactly like one that names another organization's.
+		if (!uuid.safeParse(value).success) throw notFound(noun);
+		return value;
+	};
+	switch (input.kind) {
+		case "project":
+			return { kind: "project", projectId: id(input.project_id, "project_id") };
+		case "environment":
+			return {
+				kind: "environment",
+				projectId: id(input.project_id, "project_id"),
+				environmentId: id(input.environment_id, "environment_id"),
+			};
+		case "organization":
+			return { kind: "organization" };
+		case "cloud_account":
+			return { kind: "cloud_account", cloudIdentityId: id(input.cloud_identity_id, "cloud_identity_id") };
+	}
 }
 
 /** The declared read handlers, over `deps`. */
@@ -385,5 +436,33 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 		}),
 
 		search_docs: served(EXTERNAL_TOOLS.search_docs, async ({ query, top_k: topK }) => deps.searchDocs({ query, topK })),
+
+		list_delete_blockers: served(EXTERNAL_TOOLS.list_delete_blockers, async (input) => {
+			let view: DeleteBlockersView;
+			try {
+				view = await deps.deleteBlockers(deleteBlockersTarget(input));
+			} catch (err) {
+				// Another organization's project or account reads exactly like one that does not exist.
+				if (err instanceof ActionRefusal && err.kind === "not-found") {
+					throw input.kind === "organization"
+						? new McpToolRefusal("not_found", err.message)
+						: notFound(DELETE_TARGET_NOUN[input.kind]);
+				}
+				if (err instanceof ForbiddenError) {
+					throw new McpToolRefusal("forbidden", `Reading what blocks this delete needs permission to view the ${DELETE_TARGET_NOUN[input.kind]}.`);
+				}
+				throw err;
+			}
+			return {
+				kind: input.kind,
+				subject_id: view.subjectId,
+				blocked: view.blockers.length > 0,
+				message: view.blockers.length > 0 ? deleteBlockedMessage(input.kind, view.blockers) : null,
+				blockers: view.blockers.map((b) => {
+					const may = b.kind === "environment" ? (view.may[b.projectId] ?? { destroy: false, release: false }) : null;
+					return { ...blockerWire(b), may_destroy: may?.destroy ?? null, may_release: may?.release ?? null };
+				}),
+			};
+		}),
 	};
 }

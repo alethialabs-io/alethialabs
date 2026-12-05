@@ -326,7 +326,7 @@ func TestWriteJSON_Envelope(t *testing.T) {
 	}
 	wantBare := `{"error":{"code":"internal","class":"unclassified","exit_code":1,"message":"boom",` +
 		`"hint":null,"docs_url":null,"retryable":false,"retry_after_seconds":null,"request_id":null,` +
-		`"http_status":null,"operation":null},"schema":"alethia.error/v1"}` + "\n"
+		`"http_status":null,"operation":null,"blockers":null},"schema":"alethia.error/v1"}` + "\n"
 	if bare.String() != wantBare {
 		t.Errorf("got:\n%s\nwant:\n%s", bare.String(), wantBare)
 	}
@@ -377,5 +377,113 @@ func TestWriteJSON_Envelope(t *testing.T) {
 	}
 	if got.Operation == nil || got.Operation.ID != "job_1" || got.Operation.Type != "DEPLOY" {
 		t.Errorf("operation = %+v", got.Operation)
+	}
+}
+
+// blockedAPIError is a control plane's 409 delete_blocked answer with one environment and one runner.
+func blockedAPIError() *api.APIError {
+	str := func(s string) *string { return &s }
+	n := 47
+	return &api.APIError{
+		StatusCode: 409,
+		Code:       "delete_blocked",
+		Message:    "shop/prod and eu-runner block disconnecting this cloud account. Destroy or release them first.",
+		Blockers: []api.DeleteBlocker{
+			{
+				Kind: "environment", Ref: "shop/prod", ProjectID: str("p-1"), ProjectName: str("shop"),
+				EnvironmentID: str("e-1"), EnvironmentName: str("prod"), Status: str("ACTIVE"), Resources: &n,
+				Resolve: []string{"destroy", "release"}, Facts: "47 resources",
+				Reason: "This environment is running in your cloud. Deleting would leave it there with nothing in Alethia that names it.",
+			},
+			{
+				Kind: "runner", Ref: "eu-runner", RunnerID: str("r-1"), Resolve: []string{"destroy", "release"},
+				Facts: "Runner deployed by Alethia", Reason: "Alethia deployed this runner and holds its state. Destroy it from Runners first.",
+			},
+		},
+	}
+}
+
+// TestDeleteBlocked_ExitsSevenWithTheList (#8834): a delete or a release the control plane refuses as
+// delete_blocked is a conflict — exit 7 — under its own code, and keeps the blocker list, however
+// deep the command wrapped it.
+func TestDeleteBlocked_ExitsSevenWithTheList(t *testing.T) {
+	e := From(fmt.Errorf("failed to disconnect gcp: %w", blockedAPIError()))
+	if e.Exit != 7 || e.Class != ClassConflict {
+		t.Fatalf("exit %d class %s, want 7 conflict", e.Exit, e.Class)
+	}
+	if e.Code != "delete_blocked" {
+		t.Fatalf("code %q, want delete_blocked", e.Code)
+	}
+	if len(e.Blockers) != 2 || e.Blockers[0].Ref != "shop/prod" || e.Blockers[1].Ref != "eu-runner" {
+		t.Fatalf("blockers = %+v", e.Blockers)
+	}
+}
+
+// TestDeleteBlocked_JSONCarriesTheList: under --output json the envelope's blockers are the rows the
+// control plane sent, sentences included; every other error carries null there.
+func TestDeleteBlocked_JSONCarriesTheList(t *testing.T) {
+	var out bytes.Buffer
+	if err := WriteJSON(&out, From(blockedAPIError())); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Error struct {
+			Code     string `json:"code"`
+			ExitCode int    `json:"exit_code"`
+			Blockers []struct {
+				Kind      string   `json:"kind"`
+				Ref       string   `json:"ref"`
+				Status    *string  `json:"status"`
+				Resources *int     `json:"resources"`
+				Resolve   []string `json:"resolve"`
+				Facts     string   `json:"facts"`
+				Reason    string   `json:"reason"`
+			} `json:"blockers"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out.String())
+	}
+	if got.Error.Code != "delete_blocked" || got.Error.ExitCode != 7 {
+		t.Fatalf("code %q exit %d", got.Error.Code, got.Error.ExitCode)
+	}
+	if len(got.Error.Blockers) != 2 {
+		t.Fatalf("blockers = %+v", got.Error.Blockers)
+	}
+	env, runner := got.Error.Blockers[0], got.Error.Blockers[1]
+	if env.Ref != "shop/prod" || env.Facts != "47 resources" || env.Resources == nil || *env.Resources != 47 ||
+		env.Status == nil || *env.Status != "ACTIVE" || strings.Join(env.Resolve, ",") != "destroy,release" ||
+		!strings.HasPrefix(env.Reason, "This environment is running in your cloud.") {
+		t.Errorf("environment row = %+v", env)
+	}
+	if runner.Kind != "runner" || runner.Status != nil || runner.Resources != nil {
+		t.Errorf("runner row = %+v", runner)
+	}
+}
+
+// TestDeleteBlocked_HumanListsEachBlocker: a person sees each blocker under the sentence, with what it
+// holds, why it blocks and how it is resolved — the console dialog's rows.
+func TestDeleteBlocked_HumanListsEachBlocker(t *testing.T) {
+	var out bytes.Buffer
+	WriteHuman(&out, From(blockedAPIError()), "x", Styles{})
+	text := out.String()
+	for _, want := range []string{
+		"x shop/prod and eu-runner block disconnecting this cloud account.",
+		"  blocked by\n",
+		"  shop/prod  47 resources\n",
+		"    This environment is running in your cloud. Deleting would leave it there with nothing in Alethia that names it.\n",
+		"    resolve: destroy or release\n",
+		"  eu-runner  Runner deployed by Alethia\n",
+		"    Alethia deployed this runner and holds its state. Destroy it from Runners first.\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+
+	var plain bytes.Buffer
+	WriteHuman(&plain, New(CodeConflict, "busy"), "x", Styles{})
+	if strings.Contains(plain.String(), "blocked by") {
+		t.Errorf("an error with no blockers printed a list:\n%s", plain.String())
 	}
 }

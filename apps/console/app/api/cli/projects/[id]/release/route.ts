@@ -10,6 +10,10 @@
 //      same call made again once a person approved it releases (lib/deletion/release-request.ts).
 //
 // `alethia project env release` calls GET, writes the bundle to disk, then POSTs its digest.
+//
+// A release a running job holds is refused on either call as `delete_blocked` with the blocker list
+// (#8834) — the job is a `wait` blocker in the one list's terms (lib/deletion/list.ts) — so the CLI
+// exits 7 and prints the same rows the console dialog shows. Every other refusal stays `conflict`.
 
 import { NextResponse } from "next/server";
 import { readCliAgentMark } from "@/lib/agents/cli-agent";
@@ -19,6 +23,10 @@ import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { cliMayActOnProject, resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { resolveCliEnvironment } from "@/lib/cli/resolve-project";
 import { cliJson } from "@/lib/cli/respond";
+import { withActorScope } from "@/lib/db";
+import { DELETE_BLOCKED_CODE } from "@/lib/deletion/blockers";
+import { blockerWire } from "@/lib/deletion/describe";
+import { listDeleteBlockers } from "@/lib/deletion/list";
 import { ReleaseRefusedError, releaseRef } from "@/lib/deletion/release";
 import { downloadHandoverFor, requestRelease } from "@/lib/deletion/release-request";
 import { cliReleaseResponse } from "@/lib/validations/cli-contract";
@@ -57,11 +65,32 @@ async function target(
 	return { projectId, environmentId: env.id };
 }
 
+/** The environment a refusal is about, once the route resolved it. */
+type ReleaseTarget = { projectId: string; environmentId: string };
+
+/**
+ * The 409 for a release refused while a job holds the environment: `delete_blocked`, the refusal's
+ * own sentence, and the environment's blocker list read from `listDeleteBlockers` — never re-derived
+ * here. Null when the refusal is not that one, including when the job finished in between, so the
+ * caller answers the plain `conflict` it would have.
+ */
+async function blockedRelease(actor: Actor, err: ReleaseRefusedError, target: ReleaseTarget | null): Promise<NextResponse | null> {
+	if (err.code !== "conflict" || !target) return null;
+	const blockers = await withActorScope(actor, (tx) => listDeleteBlockers(tx, { kind: "environment", ...target }));
+	if (!blockers.some((b) => b.resolve.includes("wait"))) return null;
+	return NextResponse.json(
+		{ error: err.message, code: DELETE_BLOCKED_CODE, blockers: blockers.map(blockerWire) },
+		{ status: 409 },
+	);
+}
+
 /** The response for a refusal the release path throws, or null for anything else. */
-function refusalResponse(err: unknown): NextResponse | null {
+async function refusalResponse(err: unknown, actor: Actor, target: ReleaseTarget | null): Promise<NextResponse | null> {
 	const approval = approvalErrorResponse(err);
 	if (approval) return approval;
 	if (err instanceof ReleaseRefusedError) {
+		const blocked = await blockedRelease(actor, err, target);
+		if (blocked) return blocked;
 		return NextResponse.json({ error: err.message, code: err.code }, { status: 409 });
 	}
 	if (err instanceof ForbiddenError) {
@@ -80,12 +109,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	if (!envRef) {
 		return NextResponse.json({ error: "Name the environment to hand over with ?env=." }, { status: 400 });
 	}
+	let releasing: ReleaseTarget | null = null;
 	try {
 		// The project in the caller's org that the caller may view, then `project:release` on it.
 		const project = await resolveCliProjectAuthorized(actor, id, "view");
 		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		const resolved = await target(actor, project.id, envRef);
 		if ("error" in resolved) return resolved.error;
+		releasing = resolved;
 		const { subject, handover } = await downloadHandoverFor(actor, resolved.projectId, resolved.environmentId);
 		// A plain Response: the body is the archive's bytes, not JSON, so no wire contract applies.
 		return new Response(new Uint8Array(handover.bundle.bytes), {
@@ -100,7 +131,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 			},
 		});
 	} catch (err: unknown) {
-		const refused = refusalResponse(err);
+		const refused = await refusalResponse(err, actor, releasing);
 		if (refused) return refused;
 		throw err;
 	}
@@ -128,11 +159,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 		);
 	}
 	const body = parsed.data;
+	let releasing: ReleaseTarget | null = null;
 	try {
 		const project = await resolveCliProjectAuthorized(actor, id, "view");
 		if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 		const resolved = await target(actor, project.id, body.env);
 		if ("error" in resolved) return resolved.error;
+		releasing = resolved;
 		const outcome = await requestRelease(actor, {
 			projectId: resolved.projectId,
 			environmentId: resolved.environmentId,
@@ -155,7 +188,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 			approve_path: await approvePathForOrg(actor.orgId, outcome.approval.id),
 		});
 	} catch (err: unknown) {
-		const refused = refusalResponse(err);
+		const refused = await refusalResponse(err, actor, releasing);
 		if (refused) return refused;
 		throw err;
 	}

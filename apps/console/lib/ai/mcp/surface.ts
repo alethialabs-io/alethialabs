@@ -200,6 +200,56 @@ const approvalRequestOutput = z.object({
 	),
 });
 
+/** The deletes that open on a blocker list (lib/deletion/blockers.ts `DeleteTargetKind`). */
+const DELETE_TARGET_KINDS = ["project", "environment", "organization", "cloud_account"] as const;
+
+/**
+ * What `list_delete_blockers` takes (#8834): the delete to ask about, and the ids that name it. The
+ * organization is always the connection's own, so it takes no id.
+ */
+const deleteBlockersInput = z.object({
+	kind: z
+		.enum(DELETE_TARGET_KINDS)
+		.describe("The delete to ask about. cloud_account is disconnecting a connected cloud account."),
+	project_id: z.string().min(1).optional().describe("For project and environment."),
+	environment_id: z.string().min(1).optional().describe("For environment."),
+	cloud_identity_id: z.string().min(1).optional().describe("For cloud_account: the cloud identity's id."),
+});
+
+/** One row of `list_delete_blockers`: the console dialog's row, with its two sentences. */
+const deleteBlockerItem = z.object({
+	kind: z.enum(["environment", "runner"]),
+	ref: z.string().describe("project/environment for an environment, the runner's name for a runner."),
+	project_id: nullableString,
+	project_name: nullableString,
+	environment_id: nullableString,
+	environment_name: nullableString,
+	runner_id: nullableString,
+	status: nullableString.describe("The environment's status. Null for a runner."),
+	resources: z
+		.number()
+		.int()
+		.nonnegative()
+		.nullable()
+		.describe("Managed resources in its state. Null when they could not be counted."),
+	resolve: z
+		.array(z.enum(["destroy", "release", "wait"]))
+		.describe("How it can be resolved. wait: a job holds it; nothing can be done until that job ends."),
+	facts: z.string().describe("What it holds, as the console shows it."),
+	reason: z.string().describe("Why it blocks and what to do, as the console shows it."),
+	may_destroy: z.boolean().nullable().describe("Whether the user may destroy it. Null for a runner."),
+	may_release: z.boolean().nullable().describe("Whether the user may release it. Null for a runner."),
+});
+
+/** What `list_delete_blockers` returns: the list the console's delete dialog opens on. */
+const deleteBlockersOutput = z.object({
+	kind: z.enum(DELETE_TARGET_KINDS),
+	subject_id: z.string().describe("The project, organization or cloud identity the list is about."),
+	blocked: z.boolean().describe("True while anything is listed: the delete is refused until the list is empty."),
+	message: nullableString.describe("The sentence a delete is refused with now. Null when nothing blocks."),
+	blockers: z.array(deleteBlockerItem),
+});
+
 /**
  * What `request_release` takes (#6927): the environment, the typed `project/environment` and why. The
  * handover bundle is the one the environment's state makes now; the server binds its digest to the
@@ -461,12 +511,12 @@ const CONSEQUENTIAL: ExternalToolAnnotations = {
 	openWorldHint: true,
 };
 
-// ── the 24 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 25 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 24 core tools, thirteen survive `?readonly` (the twelve reads and `send_feedback`); eleven are
+ * Of the 25 core tools, fourteen survive `?readonly` (the thirteen reads and `send_feedback`); eleven are
  * writes. The `access` group follows them, declared by its feature modules.
  */
 export const EXTERNAL_TOOLS = {
@@ -863,6 +913,19 @@ export const EXTERNAL_TOOLS = {
 		annotations: CONSEQUENTIAL,
 		inputSchema: destroyRequestInput,
 		outputSchema: approvalRequestOutput,
+		replaces: [],
+	},
+
+	list_delete_blockers: {
+		title: "List what blocks a delete",
+		description:
+			"Read what blocks deleting a project, an environment or the organization, or disconnecting a cloud account: the same list the console's delete dialog shows. Each row says what it holds, why it blocks, how it can be resolved (destroy, release, or wait for a running job) and whether the user may do that. A delete is refused while the list is not empty. Call it to explain a refused delete before asking the user to destroy or release anything. Changes nothing.",
+		kind: "read",
+		scope: "read",
+		group: "operations",
+		annotations: READ_ONLY,
+		inputSchema: deleteBlockersInput,
+		outputSchema: deleteBlockersOutput,
 		replaces: [],
 	},
 

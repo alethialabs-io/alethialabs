@@ -423,6 +423,39 @@ type APIError struct {
 	// RequestID identifies the failed request to the control plane: the X-Request-Id response header,
 	// or the body's request_id when the header is absent. Empty when neither was sent.
 	RequestID string
+	// Blockers is what still blocks a delete or a release, on a 409 `delete_blocked` (#8834): the
+	// same list, in the same words, the console's delete dialog shows. Nil on every other answer.
+	Blockers []DeleteBlocker
+}
+
+// CodeDeleteBlocked is the control plane's code for a delete or a release that something still
+// blocks (apps/console/lib/deletion/blockers.ts DELETE_BLOCKED_CODE). Its body carries Blockers.
+const CodeDeleteBlocked = "delete_blocked"
+
+// DeleteBlocker is one thing that blocks a delete: an environment that still holds resources, or that
+// a running job holds, or a runner Alethia deployed. Facts and Reason are the console dialog's own
+// sentences, rendered by the control plane, so every surface says the same thing about the row. It
+// mirrors DeleteBlockerWire in apps/console/lib/deletion/describe.ts.
+type DeleteBlocker struct {
+	// Kind is "environment" or "runner".
+	Kind string `json:"kind"`
+	// Ref is project/environment for an environment and the runner's name for a runner.
+	Ref             string  `json:"ref"`
+	ProjectID       *string `json:"project_id"`
+	ProjectName     *string `json:"project_name"`
+	EnvironmentID   *string `json:"environment_id"`
+	EnvironmentName *string `json:"environment_name"`
+	RunnerID        *string `json:"runner_id"`
+	// Status is the environment's status; nil for a runner.
+	Status *string `json:"status"`
+	// Resources is the managed resource count in its state; nil when it could not be counted.
+	Resources *int `json:"resources"`
+	// Resolve lists how it is resolved: "destroy", "release", or "wait" while a job holds it.
+	Resolve []string `json:"resolve"`
+	// Facts is what it holds ("47 resources", "A job is running on it").
+	Facts string `json:"facts"`
+	// Reason is why it blocks and what to do about it.
+	Reason string `json:"reason"`
 }
 
 // TransportError is a request that got no answer: the dial, the TLS handshake, the write or the
@@ -471,7 +504,13 @@ const errorSnippetRunes = 200
 // additive: an answer without them yields the same error it always did. The Retry-After header is
 // read on a 429 and a 503, the two answers that mean "later", for every verb.
 func responseError(resp *http.Response) *APIError {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	// A 409 can carry a blocker list for a whole organization, so it is read to conflictBodyLimit;
+	// cut at errorBodyLimit, the JSON would not parse and the code that names it would be lost.
+	limit := int64(errorBodyLimit)
+	if resp.StatusCode == http.StatusConflict {
+		limit = conflictBodyLimit
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
 	apiErr := &APIError{
 		StatusCode: resp.StatusCode,
 		RequestID:  strings.TrimSpace(resp.Header.Get("X-Request-Id")),
@@ -481,16 +520,20 @@ func responseError(resp *http.Response) *APIError {
 	}
 
 	var fields struct {
-		Error            string `json:"error"`
-		Message          string `json:"message"`
-		ErrorDescription string `json:"error_description"`
-		Code             string `json:"code"`
-		Hint             string `json:"hint"`
-		DocsURL          string `json:"docs_url"`
-		RequestID        string `json:"request_id"`
+		Error            string          `json:"error"`
+		Message          string          `json:"message"`
+		ErrorDescription string          `json:"error_description"`
+		Code             string          `json:"code"`
+		Hint             string          `json:"hint"`
+		DocsURL          string          `json:"docs_url"`
+		RequestID        string          `json:"request_id"`
+		Blockers         []DeleteBlocker `json:"blockers"`
 	}
 	if err := json.Unmarshal(body, &fields); err == nil {
 		apiErr.Code = strings.TrimSpace(fields.Code)
+		if apiErr.Code == CodeDeleteBlocked && len(fields.Blockers) > 0 {
+			apiErr.Blockers = fields.Blockers
+		}
 		apiErr.Hint = strings.TrimSpace(fields.Hint)
 		apiErr.DocsURL = strings.TrimSpace(fields.DocsURL)
 		apiErr.RequestID = firstText(apiErr.RequestID, fields.RequestID)

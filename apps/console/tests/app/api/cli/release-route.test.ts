@@ -8,12 +8,19 @@
 //     (a person, released directly), a service token stays a service token, and a request marked as
 //     made for an agent carries `onBehalfOfAgent` — the two that get `approval_required`;
 //   - that a caller without `project:release` (a non-owner) is refused 403 before anything runs;
-//   - the wire shape of both outcomes, and how a refusal reads.
+//   - the wire shape of both outcomes, and how a refusal reads;
+//   - that a release a running job holds answers `delete_blocked` with the one blocker list (#8834),
+//     on the download and on the release, and every other refusal stays `conflict`.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), getServiceDb: vi.fn() }));
+const db = vi.hoisted(() => ({
+	withActorScope: vi.fn(async (_actor: unknown, fn: (tx: unknown) => unknown) => fn({ tx: true })),
+	listDeleteBlockers: vi.fn(),
+}));
+vi.mock("@/lib/db", () => ({ withActorScope: db.withActorScope, getServiceDb: vi.fn() }));
+vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: db.listDeleteBlockers }));
 
 const calls = vi.hoisted(() => ({
 	authorizeCli: vi.fn(),
@@ -75,8 +82,25 @@ function releasedAs(): Record<string, unknown> {
 	return calls.requestRelease.mock.calls[0]?.[0];
 }
 
+/** A blocker the one list answers for an environment a job holds. */
+const WAITING = {
+	kind: "environment",
+	ref: "shop/prod",
+	projectId: PROJECT,
+	projectName: "shop",
+	projectSlug: "shop",
+	environmentId: ENV,
+	environmentName: "prod",
+	status: "PROVISIONING",
+	resources: null,
+	cloudIdentityId: null,
+	resolve: ["wait"],
+};
+
 beforeEach(() => {
 	for (const fn of Object.values(calls)) fn.mockReset();
+	db.listDeleteBlockers.mockReset();
+	db.listDeleteBlockers.mockResolvedValue([]);
 	calls.authorizeCli.mockResolvedValue({ actor: ACTOR, credential: "session", orgScope: ["org-a"] });
 	calls.resolveCliProjectAuthorized.mockResolvedValue({ id: PROJECT });
 	calls.cliMayActOnProject.mockResolvedValue(true);
@@ -200,5 +224,62 @@ describe("GET — the handover bundle", () => {
 		calls.cliMayActOnProject.mockResolvedValue(false);
 		expect((await GET(new Request("http://x/api/cli/projects/shop/release?env=prod"), params)).status).toBe(403);
 		expect(calls.downloadHandoverFor).not.toHaveBeenCalled();
+	});
+});
+
+describe("a release a running job holds is delete_blocked (#8834)", () => {
+	const JOB_RUNNING = "A job is running on this environment. Wait for it to finish, or cancel it, before releasing.";
+
+	/** The `delete_blocked` body for {@link WAITING}, in the dialog's words. */
+	const blockedBody = {
+		error: JOB_RUNNING,
+		code: "delete_blocked",
+		blockers: [
+			{
+				kind: "environment",
+				ref: "shop/prod",
+				project_id: PROJECT,
+				project_name: "shop",
+				environment_id: ENV,
+				environment_name: "prod",
+				runner_id: null,
+				status: "PROVISIONING",
+				resources: null,
+				resolve: ["wait"],
+				facts: "A job is running on it",
+				reason: "It cannot be released or destroyed until the job finishes. Wait for it, or cancel it from the job.",
+			},
+		],
+	};
+
+	it("the download answers 409 delete_blocked with the environment's blocker list", async () => {
+		calls.downloadHandoverFor.mockRejectedValueOnce(new ReleaseRefusedError("conflict", JOB_RUNNING));
+		db.listDeleteBlockers.mockResolvedValueOnce([WAITING]);
+		const res = await GET(new Request("http://x/api/cli/projects/shop/release?env=prod"), params);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual(blockedBody);
+		// The list is the one list, asked for exactly this environment, never re-derived.
+		expect(db.listDeleteBlockers).toHaveBeenCalledWith({ tx: true }, { kind: "environment", projectId: PROJECT, environmentId: ENV });
+	});
+
+	it("the release answers the same", async () => {
+		calls.requestRelease.mockRejectedValueOnce(new ReleaseRefusedError("conflict", JOB_RUNNING));
+		db.listDeleteBlockers.mockResolvedValueOnce([WAITING]);
+		const res = await POST(post(BODY), params);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual(blockedBody);
+	});
+
+	it("a conflict no running job explains stays conflict, with no list", async () => {
+		calls.requestRelease.mockRejectedValueOnce(new ReleaseRefusedError("conflict", "This environment is destroyed."));
+		const res = await POST(post(BODY), params);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "This environment is destroyed.", code: "conflict" });
+	});
+
+	it("a stale bundle never reads the list", async () => {
+		calls.requestRelease.mockRejectedValueOnce(new ReleaseRefusedError("stale_bundle", "Download it again."));
+		await POST(post(BODY), params);
+		expect(db.listDeleteBlockers).not.toHaveBeenCalled();
 	});
 });

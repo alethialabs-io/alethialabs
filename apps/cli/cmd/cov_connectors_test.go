@@ -74,7 +74,10 @@ type connFakeAPI struct {
 	noIdentities     bool // serve an empty cloud-identities list
 	identitiesStatus int
 	disconnectStatus int
-	rec              *connRecorder // optional: records every request the CLI makes
+	// disconnectBody, when set with disconnectStatus, is the refusal's body: a delete_blocked 409
+	// carrying its blocker list, as the control plane sends one (#8834).
+	disconnectBody map[string]interface{}
+	rec            *connRecorder // optional: records every request the CLI makes
 	// inventoryFor, when set, is called with the cloud-identity id the inventory route was
 	// asked for. It is what lets a test assert WHICH identity a provider name resolved to,
 	// rather than only that the command exited 0.
@@ -150,6 +153,10 @@ func connEnv(t *testing.T, cfg connFakeAPI) func(args ...string) error {
 		case strings.HasPrefix(p, "/api/cli/providers/") && strings.HasSuffix(p, "/disconnect"):
 			if cfg.disconnectStatus != 0 {
 				w.WriteHeader(cfg.disconnectStatus)
+				if cfg.disconnectBody != nil {
+					_ = enc.Encode(cfg.disconnectBody)
+					return
+				}
 				_ = enc.Encode(map[string]string{"error": "disconnect refused"})
 				return
 			}

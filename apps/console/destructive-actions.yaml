@@ -108,6 +108,9 @@ allow:
   # occurs in it and a call site the scan finds — an exemption that suppresses nothing is refused
   # (#6830). `discardChanges` named the store #7168 deleted, and an earlier `cancelJob` entry named a
   # query hook that no longer calls it (the job page reaches it through `useActionMutation`).
+  - mutation: deleteBlockedMessage
+    surface: apps/console/lib/ai/mcp/reads.ts
+    reason: a pure string function, not a destructive call — it renders the sentence a delete WOULD be refused with, for the read-only MCP `list_delete_blockers` tool (scope read). It deletes, queues and records nothing (#8834)
   - mutation: destroyProject
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `request_destroy` tool, not a control a person clicks. It queues a destroy only after a person approved that exact plan in the console, and destroyProject re-checks and consumes that approval once
