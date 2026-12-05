@@ -163,6 +163,29 @@ export const CATEGORIES: CatalogCategory[] = [
 			ev("sso.failed", "system.auth.sso_failed", "SSO sign-in failed", "warning"),
 			ev("login.new_device", "system.auth.new_device", "New-device sign-in", "info"),
 			ev("login.blocked", "system.auth.login_blocked", "Sign-in blocked", "warning"),
+			// Enforced single sign-on (EDN-E5): an owner switching it on or off
+			// (app/server/actions/sso-enforcement.ts), and an owner entering by email code while it is
+			// on (ee/src/enforced-sso/owner-bypass.ts), raised once per session.
+			ev("sso.enforcement_on", "system.sso.enforcement_on", "Single sign-on enforced", "warning", true),
+			ev("sso.enforcement_off", "system.sso.enforcement_off", "Single sign-on no longer enforced", "warning", true),
+			ev("sso.owner_bypass", "system.sso.owner_bypass", "Owner entered without single sign-on", "warning", true),
+		],
+	},
+	{
+		id: "audit_stream",
+		label: "Audit-log streaming",
+		icon: "ShieldCheck",
+		events: [
+			// A destination moved between active, failing and failed (ee/src/audit-stream/worker.ts, EDN-E8).
+			// The emit carries its own severity — info on recovery, warning on failing, critical on failed —
+			// so this one names the middle of that range.
+			ev(
+				"audit_stream.state_changed",
+				"system.audit_stream.state_changed",
+				"Audit-log stream state changed",
+				"warning",
+				true,
+			),
 		],
 	},
 	{
