@@ -5,7 +5,9 @@
 // EDN-E6 — the group-mapping server actions' own decisions, with the database, the reads and the
 // enterprise port stubbed: the gate (manage_members, the entitlement, an installed port), the
 // link-team confirm that is refused once the preview is stale (Q11), the order in which deleting a
-// mapping undoes what it gave, and the claim names that are refused. What the reconcile does for a
+// mapping undoes what it gave, and the claim names that are refused. EDN-E6-UI (#8651): a team link
+// comes off after the licence lapses and a role mapping does not (Q2), and every write that adds a row
+// counts the org's rows against GROUP_MAPPING_LIST_CAP first (Q9). What the reconcile does for a
 // member is the enterprise module's (ee/src/group-mapping/group-mapping.test.ts), and the whole path
 // against Postgres is tests/integration/group-mapping-reconcile.test.ts.
 
@@ -34,6 +36,7 @@ const h = vi.hoisted(() => {
 		"update",
 		"set",
 		"delete",
+		"count",
 	]) {
 		chain[m] = (..._args: unknown[]) => {
 			calls.push(m);
@@ -115,12 +118,35 @@ beforeEach(() => {
 describe("the gate", () => {
 	it("answers the upsell without the groupMapping entitlement, and writes nothing", async () => {
 		h.state.entitled = false;
-		const result = await deleteGroupMapping({ id: MAPPING });
+		const result = await renameClaimGroup({ id: GROUP, label: "Platform" });
 		expect(result).toEqual({
 			ok: false,
 			error: { kind: "entitlement", message: expect.stringContaining("Enterprise"), feature: "groupMapping" },
 		});
 		expect(h.calls).toEqual([]);
+	});
+
+	it("after a lapse, still removes a team link (the one way out of a managed team), with no reconcile", async () => {
+		h.state.entitled = false;
+		answer([{ id: MAPPING, teamId: TEAM, memberRole: null }], []);
+		reads.teamRoster
+			.mockResolvedValueOnce([{ userId: PERSON_A, name: null, email: "a@example.test", role: "member" }])
+			.mockResolvedValueOnce([]);
+		const result = await deleteGroupMapping({ id: MAPPING });
+		expect(result).toEqual({
+			ok: true,
+			data: { deleted: true, undone: { members: 1, teamsAdded: 0, teamsRemoved: 1, rolesSet: 0 } },
+		});
+		expect(h.calls).toContain(`removeTeamMember:${PERSON_A}`);
+		expect(reconcileGroups).not.toHaveBeenCalled();
+	});
+
+	it("after a lapse, refuses a role mapping's removal: its undo is the reconcile, which needs the plan", async () => {
+		h.state.entitled = false;
+		answer([{ id: MAPPING, teamId: null, memberRole: "admin" }]);
+		const result = await deleteGroupMapping({ id: MAPPING });
+		expect(!result.ok && result.error.kind).toBe("entitlement");
+		expect(h.calls).not.toContain("delete");
 	});
 
 	it("answers the upsell when no enterprise module provides the port", async () => {
@@ -193,7 +219,7 @@ describe("linking a team (preview, then confirm)", () => {
 			{ userId: PERSON_B, name: null, email: "b@example.test", role: "member" },
 			{ userId: OWNER, name: null, email: "o@example.test", role: "owner" },
 		]);
-		answer([{ id: MAPPING }], [{ userId: PERSON_A }, { userId: OWNER }]);
+		answer([{ n: 0 }], [{ id: MAPPING }], [{ userId: PERSON_A }, { userId: OWNER }]);
 		const result = await linkTeamToGroup({
 			teamId: TEAM,
 			source: { kind: "claim", claimGroupId: GROUP },
@@ -280,9 +306,19 @@ describe("claim groups", () => {
 	const PROVIDER = "00000000-0000-4000-8000-0000000000e1";
 
 	it("adds a group of one of the org's providers, with its value exactly as given", async () => {
-		answer([{ id: PROVIDER }], [{ id: GROUP }]);
+		answer([{ id: PROVIDER }], [{ n: 0 }], [{ id: GROUP }]);
 		const result = await createClaimGroup({ ssoProviderId: PROVIDER, claimValue: "Eng-OID", label: " Engineering " });
 		expect(result).toEqual({ ok: true, data: { id: GROUP } });
+	});
+
+	it("refuses a claim group past the organization's cap, before writing", async () => {
+		answer([{ id: PROVIDER }], [{ n: 200 }]);
+		const result = await createClaimGroup({ ssoProviderId: PROVIDER, claimValue: "Eng-OID", label: "Engineering" });
+		expect(result).toEqual({
+			ok: false,
+			error: { kind: "conflict", message: "An organization can have at most 200 claim groups. Delete one to add another." },
+		});
+		expect(h.calls).not.toContain("insert");
 	});
 
 	it("refuses a value with surrounding spaces rather than changing it", async () => {
@@ -295,7 +331,7 @@ describe("claim groups", () => {
 		answer([]);
 		const missing = await createClaimGroup({ ssoProviderId: PROVIDER, claimValue: "x", label: "X" });
 		expect(!missing.ok && missing.error.kind).toBe("not-found");
-		answer([{ id: PROVIDER }], []);
+		answer([{ id: PROVIDER }], [{ n: 0 }], []);
 		const duplicate = await createClaimGroup({ ssoProviderId: PROVIDER, claimValue: "x", label: "X" });
 		expect(!duplicate.ok && duplicate.error.kind).toBe("conflict");
 	});

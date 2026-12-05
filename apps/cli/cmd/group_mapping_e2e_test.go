@@ -60,7 +60,7 @@ func (s *gmServer) writes() []string {
 func gmMapping(id, kind string) map[string]any {
 	m := map[string]any{
 		"id": id, "source_kind": "claim", "source_id": "g1", "source_name": "Engineering", "claim_value": "eng-oid",
-		"target_kind": kind, "team_id": nil, "team_name": nil, "role": nil, "created_at": "2026-01-01T00:00:00.000Z",
+		"target_kind": kind, "team_id": nil, "team_name": nil, "role": nil, "people": 1, "created_at": "2026-01-01T00:00:00.000Z",
 	}
 	if kind == "team" {
 		m["team_id"], m["team_name"] = "t1", "platform"
@@ -127,8 +127,9 @@ func gmEnv(t *testing.T, withCredentials bool) (*gmServer, func(args ...string) 
 		case "POST " + base + "/team-links/preview":
 			_ = enc.Encode(map[string]any{"preview": map[string]any{
 				"team_id": "t1", "already_linked": false,
-				"would_remove": []map[string]any{{"user_id": "u9", "name": nil, "email": "ex@acme.test"}},
-				"would_add":    []map[string]any{{"user_id": "u8", "name": "Ada", "email": "ada@acme.test"}},
+				"would_remove":  []map[string]any{{"user_id": "u9", "name": nil, "email": "ex@acme.test"}},
+				"would_add":     []map[string]any{{"user_id": "u8", "name": "Ada", "email": "ada@acme.test"}},
+				"group_members": 3,
 			}})
 		case "POST " + base + "/team-links":
 			_ = enc.Encode(map[string]any{"mapping": gmMapping("m2", "team"), "removed": 1, "reconciled": summary})
@@ -136,6 +137,24 @@ func gmEnv(t *testing.T, withCredentials bool) (*gmServer, func(args ...string) 
 			_ = enc.Encode(map[string]any{"scim_groups": []map[string]any{{"id": "s1", "display_name": "Contractors"}}})
 		case "POST " + base + "/reconcile":
 			_ = enc.Encode(map[string]any{"reconciled": summary})
+		case "POST " + base + "/source-switch/preview":
+			team := map[string]any{
+				"mapping_id": "m2", "team_id": "t1", "team_name": "platform", "group": "Engineering", "source_kind": "claim",
+				"would_remove": 2, "would_add": 0, "emptied": true,
+			}
+			_ = enc.Encode(map[string]any{"preview": map[string]any{
+				"from": "sso_claim", "to": "scim",
+				"stopping":         map[string]any{"teams": []map[string]any{team}, "roles": []map[string]any{}},
+				"starting":         map[string]any{"teams": []map[string]any{}, "roles": []map[string]any{}},
+				"people_taken_off": 2, "teams_losing_people": 1, "roles_restored": 0, "roles_set": 0,
+			}})
+		case "GET " + base + "/claim-missing":
+			_ = enc.Encode(map[string]any{"claim_missing": map[string]any{"count": 2, "last_at": "2026-01-01T00:00:00.000Z", "days": 7}})
+		case "GET " + base + "/claim-values":
+			_ = enc.Encode(map[string]any{"claim_values": []map[string]any{{
+				"sso_provider_id": "p1", "provider_id": "okta", "claim_value": "ops-oid",
+				"first_seen_at": "2026-01-01T00:00:00.000Z", "last_seen_at": "2026-01-02T00:00:00.000Z", "mapped": false,
+			}}})
 		case "GET /api/cli/orgs/o1/teams":
 			_ = enc.Encode(map[string]any{"teams": []map[string]any{{"id": "t1", "name": "platform", "member_count": 1}}})
 		default:
@@ -183,7 +202,8 @@ var gmEveryCommand = []struct {
 	write string
 }{
 	{[]string{"sso", "groups", "settings"}, ""},
-	{[]string{"sso", "groups", "set-source", "scim", "--claim", "groups"}, "PUT /api/cli/group-mapping"},
+	{[]string{"sso", "groups", "set-source", "scim", "--claim", "groups", "--yes"}, "PUT /api/cli/group-mapping"},
+	{[]string{"sso", "groups", "seen"}, ""},
 	{[]string{"sso", "groups", "list"}, ""},
 	{[]string{"sso", "groups", "create", "eng-oid", "--provider", "okta", "--label", "Engineering"}, "POST /api/cli/group-mapping/claim-groups"},
 	{[]string{"sso", "groups", "rename", "--group", "Engineering", "--label", "Platform"}, "PATCH /api/cli/group-mapping/claim-groups/g1"},
@@ -230,7 +250,7 @@ func TestGroupMappingE2E_ADryRunWritesNothing(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, out)
 			}
 			for _, w := range s.writes() {
-				if !strings.HasSuffix(w, "/team-links/preview") {
+				if !strings.HasSuffix(w, "/preview") {
 					t.Errorf("a dry run sent %s", w)
 				}
 			}
@@ -253,6 +273,8 @@ func TestGroupMappingE2E_ARefusalFailsTheCommand(t *testing.T) {
 				path += "/claim-groups"
 			case tc.args[2] == "scim-groups":
 				path += "/scim-groups"
+			case tc.args[2] == "seen":
+				path += "/claim-values"
 			}
 			s.failWith(method, path, http.StatusForbidden, signInPolicyCode)
 			code, out := run(tc.args...)
@@ -280,6 +302,22 @@ func TestGroupMappingE2E_NoCredentialsFailsEveryCommand(t *testing.T) {
 	}
 }
 
+func TestGroupMappingE2E_SetSourceThatEmptiesATeamNeedsYes(t *testing.T) {
+	s, run := gmEnv(t, true)
+	code, out := run("sso", "groups", "set-source", "scim", "--claim", "groups")
+	if code == 0 {
+		t.Fatalf("a switch that takes people off a team ran without --yes: %s", out)
+	}
+	if !strings.Contains(out, "--yes") {
+		t.Errorf("the refusal should name --yes, said %q", out)
+	}
+	for _, w := range s.writes() {
+		if !strings.HasSuffix(w, "/preview") {
+			t.Errorf("a refused switch sent %s", w)
+		}
+	}
+}
+
 func TestGroupMappingE2E_LinkTeamNeedsAnOrganization(t *testing.T) {
 	_, run := gmEnv(t, true)
 	if err := types.SaveCliConfig(types.CliConfig{}); err != nil {
@@ -304,9 +342,9 @@ func TestGroupMapping_FailedCallsAndEmptyAnswers(t *testing.T) {
 			_, out, _ := newTestPrinter("json", Mode{})
 			return runGroupMappingSettings(c, out, "json")
 		},
-		"set-source": func(c *fakeClient) error { return runGroupMappingSetSource(c, p, "scim", "", false) },
+		"set-source": func(c *fakeClient) error { return runGroupMappingSetSource(c, p, "scim", "", false, false) },
 		"set-source save": func(c *fakeClient) error {
-			return runGroupMappingSetSource(c, p, "scim", "groups", false)
+			return runGroupMappingSetSource(c, p, "scim", "groups", false, false)
 		},
 		"create": func(c *fakeClient) error {
 			return runClaimGroupCreate(c, p, claimGroupDraft{Value: "v", Provider: "okta", Label: "l"}, false)
@@ -361,7 +399,7 @@ func TestGroupMapping_NoRecordIsRefused(t *testing.T) {
 	c := &gmNilClient{fakeClient: *gmClient()}
 	c.gmPreview = &api.TeamLinkPreview{TeamID: "t1"}
 	for name, err := range map[string]error{
-		"set-source": runGroupMappingSetSource(c, p, "scim", "groups", false),
+		"set-source": runGroupMappingSetSource(c, p, "scim", "groups", false, false),
 		"create":     runClaimGroupCreate(c, p, claimGroupDraft{Value: "v", Provider: "okta", Label: "l"}, false),
 		"rename":     runClaimGroupRename(c, p, "g1", "", "x", false),
 		"reconcile":  runGroupMappingReconcile(c, p, false),
@@ -390,13 +428,13 @@ func TestGroupMapping_TerminalForms(t *testing.T) {
 	c = gmClient()
 	c.gmSettings.GroupSource = "scim"
 	*forms = 0
-	if err := runGroupMappingSetSource(c, p, "", "", false); err != nil || *forms != 1 {
+	if err := runGroupMappingSetSource(c, p, "", "", false, false); err != nil || *forms != 1 {
 		t.Errorf("err = %v, forms = %d", err, *forms)
 	}
 	prev := runHuhForm
 	runHuhForm = func(...*huh.Group) error { return errBoom }
 	for name, err := range map[string]error{
-		"set-source": runGroupMappingSetSource(gmClient(), p, "", "", false),
+		"set-source": runGroupMappingSetSource(gmClient(), p, "", "", false, false),
 		"create":     runClaimGroupCreate(gmClient(), p, claimGroupDraft{Provider: "okta"}, false),
 		"rename":     runClaimGroupRename(gmClient(), p, "g1", "", "", false),
 		"add-role":   runGroupMappingAddRole(gmClient(), p, "Engineering", "", "", false),
@@ -415,7 +453,7 @@ func TestGroupMapping_TerminalForms(t *testing.T) {
 		}
 		return nil
 	}
-	if err := runGroupMappingSetSource(gmClient(), p, "", "", false); !errors.Is(err, errBoom) {
+	if err := runGroupMappingSetSource(gmClient(), p, "", "", false, false); !errors.Is(err, errBoom) {
 		t.Errorf("the claim form failed: err = %v", err)
 	}
 	runHuhForm = prev

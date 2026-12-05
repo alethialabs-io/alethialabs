@@ -81,6 +81,12 @@ import {
   type MemberRowView,
   normalizeMembersQuery,
 } from "./members-filters";
+import {
+  MANAGED_BY_IDP,
+  managedRoleLine,
+  managedRoleReason,
+  managedTeamChipTitle,
+} from "@/components/settings/sso-group-mapping/group-mapping-copy";
 import { viaAuth } from "./auth-action";
 import { PeopleListSkeleton } from "./people-skeleton";
 
@@ -416,19 +422,33 @@ function RoleCell({ row }: CellContext<MemberRowView, unknown>) {
   const r = row.original;
   if (r.kind === "member" && r.role === "owner") {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-foreground">
-        <Shield size={13} className="text-muted-foreground" />
-        {BUILT_IN_ROLE_LABELS.owner}
+      <span className="flex flex-col">
+        <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-foreground">
+          <Shield size={13} className="text-muted-foreground" />
+          {BUILT_IN_ROLE_LABELS.owner}
+        </span>
+        {/* An owner on a linked team is the one person the group does not move (#8651 Q11). */}
+        {r.managedTeams ? (
+          <span className="px-2 text-ui-2xs text-text-secondary">Owners are never changed by your IdP</span>
+        ) : null}
       </span>
     );
   }
   if (r.kind === "member" && canManage) {
+    // A role a group mapping sets is the identity provider's (#8651 Q4): the server refuses a hand
+    // change, so the select is disabled with the group named rather than live and refused.
+    const managed = r.roleManagedBy;
     return (
-      <RoleSelect
-        value={r.role}
-        disabled={r.status === "suspended" || busy.has(r.key)}
-        onChange={(v) => changeRole(r.refId, v)}
-      />
+      <span className="flex flex-col">
+        <DisabledReason reason={managed ? managedRoleReason(managed) : null}>
+          <RoleSelect
+            value={r.role}
+            disabled={r.status === "suspended" || busy.has(r.key) || managed !== undefined}
+            onChange={(v) => changeRole(r.refId, v)}
+          />
+        </DisabledReason>
+        {managed ? <span className="px-2 text-ui-2xs text-text-secondary">{managedRoleLine(managed)}</span> : null}
+      </span>
     );
   }
   return (
@@ -443,14 +463,22 @@ function TeamsCell({ row }: CellContext<MemberRowView, unknown>) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {row.original.teams.length > 0 ? (
-        row.original.teams.map((t) => (
-          <span
-            key={t}
-            className="whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-ui-2xs text-muted-foreground"
-          >
-            {t}
-          </span>
-        ))
+        row.original.teams.map((t) => {
+          // A linked team's chip carries the managed mark's ringed dot and says which group put
+          // the member there (#8651 Q3).
+          const linked = row.original.managedTeams?.has(t) === true;
+          return (
+            <span
+              key={t}
+              title={linked ? managedTeamChipTitle(t, row.original.managedTeams?.get(t) ?? null) : undefined}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-ui-2xs text-muted-foreground"
+            >
+              {linked ? <StatusBadge status="managed" tier="idle" showLabel={false} aria-hidden /> : null}
+              {t}
+              {linked ? <span className="sr-only"> ({MANAGED_BY_IDP})</span> : null}
+            </span>
+          );
+        })
       ) : (
         <span className="rounded-full border border-dashed px-2 py-0.5 font-mono text-ui-2xs text-text-tertiary">
           No team
@@ -697,6 +725,11 @@ function toRowView(r: MembersListRow): MemberRowView {
       status: r.status === "suspended" ? "suspended" : "active",
       activity: r.lastActiveAt ? formatRelative(r.lastActiveAt, asOf) : "—",
       isYou: r.isYou,
+      roleManagedBy: r.roleManagedBy ? r.roleManagedBy.groups : undefined,
+      managedTeams:
+        r.managedTeams && r.managedTeams.length > 0
+          ? new Map(r.managedTeams.map((t) => [t.team, t.group]))
+          : undefined,
     };
   }
   return {

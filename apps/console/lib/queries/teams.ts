@@ -4,6 +4,7 @@
 import "server-only";
 import { and, count, eq, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { TeamMemberLite, TeamRow } from "@/app/server/actions/teams";
+import { teamsManagedBy } from "@/lib/queries/idp-managed";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
 import { team, teamMember, user } from "@/lib/db/schema";
@@ -169,11 +170,16 @@ export async function queryTeamsPage(
 		byTeam.set(r.teamId, list);
 	}
 
+	const managed = await teamsManagedBy(
+		orgId,
+		cut.rows.map((t) => t.id),
+	);
 	const rows: TeamRow[] = cut.rows.map((t) => ({
 		id: t.id,
 		name: t.name,
 		memberCount: t.memberCount,
 		members: byTeam.get(t.id) ?? [],
+		managedBy: managed.get(t.id) ?? null,
 	}));
 	const page = { rows, nextCursor: cut.nextCursor };
 	if (!firstPage) return keysetListPage(page, null);

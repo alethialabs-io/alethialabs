@@ -1,0 +1,56 @@
+{
+	"preview": {
+		"from": "none",
+		"to": "none",
+		"stopping": {
+			"teams": [
+				{
+					"mapping_id": "string",
+					"team_id": "string",
+					"team_name": "string",
+					"group": "string",
+					"source_kind": "claim",
+					"would_remove": 0,
+					"would_add": 0,
+					"emptied": false
+				}
+			],
+			"roles": [
+				{
+					"mapping_id": "string",
+					"role": "admin",
+					"group": "string",
+					"source_kind": "claim",
+					"people": 0
+				}
+			]
+		},
+		"starting": {
+			"teams": [
+				{
+					"mapping_id": "string",
+					"team_id": "string",
+					"team_name": "string",
+					"group": "string",
+					"source_kind": "claim",
+					"would_remove": 0,
+					"would_add": 0,
+					"emptied": false
+				}
+			],
+			"roles": [
+				{
+					"mapping_id": "string",
+					"role": "admin",
+					"group": "string",
+					"source_kind": "claim",
+					"people": 0
+				}
+			]
+		},
+		"people_taken_off": 0,
+		"teams_losing_people": 0,
+		"roles_restored": 0,
+		"roles_set": 0
+	}
+}

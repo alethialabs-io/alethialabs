@@ -113,15 +113,44 @@ it, and the SSO providers whose groups a claim group can name.`,
 // runGroupMappingSettings fetches the settings and prints them as a card.
 func runGroupMappingSettings(c groupMappingClient, out io.Writer, format string) error {
 	var settings *api.GroupMappingSettings
+	var missing *api.GroupClaimMissing
 	var err error
-	runSpinner("Fetching group-mapping settings...", func() { settings, err = c.GetGroupMappingSettings() })
+	runSpinner("Fetching group-mapping settings...", func() {
+		settings, err = c.GetGroupMappingSettings()
+		if err == nil {
+			missing, err = c.GetGroupClaimMissing()
+		}
+	})
 	if err != nil {
 		return err
 	}
 	if settings == nil {
 		return errNoRecord("request")
 	}
-	return ui.RenderCard(out, format, "Group mapping", groupMappingSettingsRows(settings, format), settings)
+	rows := groupMappingSettingsRows(settings, format)
+	if missing != nil {
+		rows = append(rows, []string{fmt.Sprintf("Sign-ins without groups (%d days)", missing.Days), claimMissingCell(missing)})
+	}
+	return ui.RenderCard(out, format, "Group mapping", rows, groupMappingSettingsView{GroupMappingSettings: settings, ClaimMissing: missing})
+}
+
+// groupMappingSettingsView is the settings card's machine-readable object: the settings, and the
+// sign-ins that carried no groups claim.
+type groupMappingSettingsView struct {
+	*api.GroupMappingSettings
+	ClaimMissing *api.GroupClaimMissing `json:"claim_missing"`
+}
+
+// claimMissingCell says how many recent sign-ins carried no groups claim, and when the latest was.
+func claimMissingCell(m *api.GroupClaimMissing) string {
+	if m.Count == 0 {
+		return "none"
+	}
+	s := fmt.Sprintf("%d", m.Count)
+	if m.LastAt != nil {
+		s += ", latest " + *m.LastAt
+	}
+	return s
 }
 
 // groupMappingSettingsRows are the settings' fields as a card's rows.
@@ -142,6 +171,7 @@ func groupMappingSettingsRows(s *api.GroupMappingSettings, outFmt string) [][]st
 // gmSetSourceFlags are `sso groups set-source`'s flag values.
 var gmSetSourceFlags struct {
 	Claim string
+	Yes   bool
 }
 
 var ssoGroupsSetSourceCmd = &cobra.Command{
@@ -153,8 +183,10 @@ claim or SAML attribute that carries the groups; left out, the current one is ke
 provider, the claim is written into its attribute mapping.
 
 Every active member is then reconciled, so a changed source applies the other kind's mappings at
-once, or none. With no source on a terminal, you pick one. --dry-run shows the change and sends
-nothing.`,
+once, or none. The switch is previewed first: which mappings stop and start applying, and who
+would be taken off each linked team. When anyone would be taken off a team, you confirm; with
+nobody to ask, pass --yes. Owners stay. With no source on a terminal, you pick one. --dry-run
+shows the preview and sends nothing.`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		client, err := groupMappingClientFor()
@@ -165,21 +197,22 @@ nothing.`,
 		if len(args) > 0 {
 			source = args[0]
 		}
-		if err := runGroupMappingSetSource(client, resultPrinter(cmd), source, gmSetSourceFlags.Claim, cmdmeta.DryRunRequested(cmd)); err != nil {
+		if err := runGroupMappingSetSource(client, resultPrinter(cmd), source, gmSetSourceFlags.Claim, gmSetSourceFlags.Yes, cmdmeta.DryRunRequested(cmd)); err != nil {
 			fail(groupMappingError(err))
 		}
 	},
 }
 
-// groupSourceChange is the change `set-source` sends, as a dry run reports it.
+// groupSourceChange is the change `set-source` sends, as a dry run reports it, with its preview.
 type groupSourceChange struct {
-	GroupSource string `json:"group_source"`
-	GroupClaim  string `json:"group_claim"`
+	GroupSource string                        `json:"group_source"`
+	GroupClaim  string                        `json:"group_claim"`
+	Preview     *api.GroupSourceSwitchPreview `json:"preview,omitempty"`
 }
 
 // runGroupMappingSetSource works out the source and the claim from the arguments, the form and the
 // current settings, then saves them (or reports them).
-func runGroupMappingSetSource(c groupMappingClient, p *Printer, source, claim string, dryRun bool) error {
+func runGroupMappingSetSource(c groupMappingClient, p *Printer, source, claim string, yes, dryRun bool) error {
 	source, claim = strings.TrimSpace(source), strings.TrimSpace(claim)
 	if source != "" {
 		canonical, err := canonicalOneOf("source", source, groupSources)
@@ -211,14 +244,34 @@ func runGroupMappingSetSource(c groupMappingClient, p *Printer, source, claim st
 			}
 		}
 	}
+	var preview *api.GroupSourceSwitchPreview
+	var err error
+	runSpinner("Previewing the switch...", func() { preview, err = c.PreviewGroupSourceSwitch(source) })
+	if err != nil {
+		return err
+	}
+	if preview == nil {
+		return errNoRecord("preview")
+	}
+	summary := sourceSwitchSummary(preview)
 	if dryRun {
+		sentence := fmt.Sprintf("Would set the group source to %s (claim %q)", source, claim)
+		if summary != "" {
+			sentence += "\n" + summary
+		}
 		return printDryRun(p, MutationResult{
 			ID: source, Kind: govKindGroupMappingSettings, Action: ResultUpdated,
-			Object: plannedRequest{Request: groupSourceChange{GroupSource: source, GroupClaim: claim}},
-		}, fmt.Sprintf("Would set the group source to %s (claim %q)", source, claim))
+			Object: plannedRequest{Request: groupSourceChange{GroupSource: source, GroupClaim: claim, Preview: preview}},
+		}, sentence)
+	}
+	if preview.PeopleTakenOff > 0 {
+		ok, err := confirmChange(yes, "alethia sso groups set-source "+source+" --claim "+shellQuote(claim)+" --yes",
+			sourceSwitchQuestion(preview), summary)
+		if err != nil || !ok {
+			return err
+		}
 	}
 	var updated *api.GroupMappingSettingsUpdated
-	var err error
 	runSpinner("Saving group-mapping settings...", func() { updated, err = c.UpdateGroupMappingSettings(source, claim) })
 	if err != nil {
 		return err
@@ -234,6 +287,118 @@ func runGroupMappingSetSource(c groupMappingClient, p *Printer, source, claim st
 	return printChange(p, MutationResult{
 		ID: updated.Settings.GroupSource, Kind: govKindGroupMappingSettings, Action: ResultUpdated, Object: updated,
 	}, sentence)
+}
+
+// sourceSwitchKind names the kind of group a source reads, for a sentence.
+func sourceSwitchKind(kind string) string {
+	if kind == "scim" {
+		return "SCIM groups"
+	}
+	return "claim groups"
+}
+
+// peopleCount is "1 person" or "N people".
+func peopleCount(n int) string {
+	if n == 1 {
+		return "1 person"
+	}
+	return fmt.Sprintf("%d people", n)
+}
+
+// switchGroupName is a mapping's group in a preview line.
+func switchGroupName(group *string) string {
+	if group == nil || *group == "" {
+		return "a deleted group"
+	}
+	return *group
+}
+
+// sourceSwitchSide is the lines of one side of a switch: its heading, then one line per mapping.
+func sourceSwitchSide(heading string, side api.SourceSwitchMappings, stopping bool) []string {
+	n := len(side.Teams) + len(side.Roles)
+	if n == 0 {
+		return nil
+	}
+	kind := ""
+	if len(side.Teams) > 0 {
+		kind = side.Teams[0].SourceKind
+	} else {
+		kind = side.Roles[0].SourceKind
+	}
+	noun := "mappings"
+	if n == 1 {
+		noun = "mapping"
+	}
+	lines := []string{fmt.Sprintf("%s: %d %s on %s", heading, n, noun, sourceSwitchKind(kind))}
+	for _, t := range side.Teams {
+		line := fmt.Sprintf("  Team %s <- %s", t.TeamName, switchGroupName(t.Group))
+		switch {
+		case t.Emptied && t.WouldRemove > 0:
+			line += fmt.Sprintf(": emptied (%s taken off)", peopleCount(t.WouldRemove))
+		case t.WouldRemove > 0 || t.WouldAdd > 0:
+			line += fmt.Sprintf(": %s taken off, %s put on", peopleCount(t.WouldRemove), peopleCount(t.WouldAdd))
+		default:
+			line += ": nobody moves"
+		}
+		lines = append(lines, line)
+	}
+	for _, r := range side.Roles {
+		line := fmt.Sprintf("  Role %s <- %s: ", roleTitle(r.Role), switchGroupName(r.Group))
+		if stopping {
+			line += peopleCount(r.People) + " back to their earlier role, unless another mapping applies"
+		} else {
+			line += "applies to " + peopleCount(r.People)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// roleTitle is a mapped role as the console writes it: "Admin", "Member".
+func roleTitle(role string) string {
+	if role == "" {
+		return role
+	}
+	return strings.ToUpper(role[:1]) + role[1:]
+}
+
+// sourceSwitchSummary says what a switch would change, in the console's words; empty when the source
+// does not change.
+func sourceSwitchSummary(p *api.GroupSourceSwitchPreview) string {
+	if p.From == p.To {
+		return ""
+	}
+	lines := sourceSwitchSide("Stops applying", p.Stopping, true)
+	lines = append(lines, sourceSwitchSide("Starts applying", p.Starting, false)...)
+	if len(lines) == 0 {
+		lines = append(lines, "No mapping stops or starts applying.")
+	}
+	if p.PeopleTakenOff > 0 {
+		lines = append(lines, fmt.Sprintf("%s will be taken off %d team(s).", peopleCount(p.PeopleTakenOff), p.TeamsLosingPeople))
+	}
+	lines = append(lines, "Owners stay.")
+	return strings.Join(lines, "\n")
+}
+
+// sourceSwitchQuestion is the confirmation's question, naming the effect: "Switch and empty 2 teams?"
+// when every team that loses people is emptied, else how many people come off how many teams.
+func sourceSwitchQuestion(p *api.GroupSourceSwitchPreview) string {
+	emptied := 0
+	for _, side := range []api.SourceSwitchMappings{p.Stopping, p.Starting} {
+		for _, t := range side.Teams {
+			if t.Emptied && t.WouldRemove > 0 {
+				emptied++
+			}
+		}
+	}
+	verb := "Switch"
+	if p.To == "none" {
+		verb = "Turn off"
+	}
+	if emptied == p.TeamsLosingPeople {
+		return fmt.Sprintf("%s and empty %d team(s)?", verb, emptied)
+	}
+	return fmt.Sprintf("%s and take %s off %d team(s)?", verb, peopleCount(p.PeopleTakenOff), p.TeamsLosingPeople)
 }
 
 // askGroupSource asks for the source, starting from the current one, and for the claim when the
@@ -378,6 +543,7 @@ func runGroupMappingReconcile(c groupMappingClient, p *Printer, dryRun bool) err
 func init() {
 	ssoGroupsSetSourceCmd.Flags().StringVar(&gmSetSourceFlags.Claim, "claim", "",
 		"The OIDC claim or SAML attribute that carries the groups; left out, the current one is kept")
+	addYesFlag(ssoGroupsSetSourceCmd, &gmSetSourceFlags.Yes)
 	ssoGroupsCmd.AddCommand(ssoGroupsSettingsCmd, ssoGroupsSetSourceCmd, ssoGroupsListCmd,
 		ssoGroupsScimGroupsCmd, ssoGroupsReconcileCmd, ssoGroupsMappingsCmd)
 	ssoCmd.AddCommand(ssoGroupsCmd)

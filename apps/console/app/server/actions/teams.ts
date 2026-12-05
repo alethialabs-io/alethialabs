@@ -20,6 +20,7 @@ import {
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { team, teamMember, user } from "@/lib/db/schema";
+import { type TeamManagedBy, teamsManagedBy } from "@/lib/queries/idp-managed";
 
 /** A team member, light — for the avatar stack on the Teams cards. */
 export interface TeamMemberLite {
@@ -35,6 +36,11 @@ export interface TeamRow {
 	memberCount: number;
 	/** The team's members (for the avatar stack + distinct grouped count). */
 	members: TeamMemberLite[];
+	/**
+	 * The identity-provider group the team follows, or null (#8651 Q3). A linked team's roster is the
+	 * group's: the page marks it "Managed by IdP" and disables hand edits, which the server refuses.
+	 */
+	managedBy: TeamManagedBy | null;
 }
 
 /**
@@ -78,9 +84,13 @@ export async function getTeams(): Promise<TeamRow[]> {
 		byTeam.set(r.teamId, list);
 	}
 
+	const managed = await teamsManagedBy(
+		actor.orgId,
+		teams.map((t) => t.id),
+	);
 	return teams.map((t) => {
 		const members = byTeam.get(t.id) ?? [];
-		return { id: t.id, name: t.name, memberCount: members.length, members };
+		return { id: t.id, name: t.name, memberCount: members.length, members, managedBy: managed.get(t.id) ?? null };
 	});
 }
 

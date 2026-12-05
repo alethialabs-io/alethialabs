@@ -42,7 +42,11 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 	queryAlertDeliveriesPage: vi.fn(),
 }));
 vi.mock("@/lib/queries/access-grants", () => ({ queryAccessGrantsPage: vi.fn() }));
-vi.mock("@/lib/queries/members", () => ({ queryMembersPage: vi.fn() }));
+// The IdP marks (#8651) are added to the page after it is read; here they pass it through unchanged.
+vi.mock("@/lib/queries/members", () => ({
+	queryMembersPage: vi.fn(),
+	withIdpManagement: vi.fn(async (_org: string, page: unknown) => page),
+}));
 vi.mock("@/lib/queries/teams", () => ({ queryTeamsPage: vi.fn() }));
 
 // The alerts hub's reads moved to GET procedures (#6125); their readers keep the same contract.

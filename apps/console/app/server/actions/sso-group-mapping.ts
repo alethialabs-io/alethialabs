@@ -25,11 +25,17 @@
 //   - the group source and claim are one setting; for a SAML provider the claim is written into its
 //     attribute mapping (`mapping.extraFields`), the only way `@better-auth/sso` hands a SAML
 //     attribute to the sign-in.
+//   - a team LINK can be removed after the licence lapses (#8651 Q2), as revoke and disconnect stay
+//     allowed elsewhere: a linked team stays managed while lapsed (`isTeamManaged` is not gated), so
+//     removing its link is the one way out. It needs no reconcile, only `member:manage_members`.
+//     Everything else, a role mapping's removal included, still needs the entitlement;
+//   - an organization holds at most GROUP_MAPPING_LIST_CAP claim groups and as many mappings
+//     (#8651 Q9): both lists are read whole, so every write that adds a row refuses past the cap.
 // A team's membership change goes through the identity provider's lifecycle path
 // (lib/authz/member-lifecycle.ts), which mirrors to OpenFGA.
 
 import type { IdentityGroupsPort } from "@alethia/enterprise-api";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -58,6 +64,7 @@ import {
 import {
 	createClaimGroupSchema,
 	createRoleMappingSchema,
+	GROUP_MAPPING_LIST_CAP,
 	groupMappingIdSchema,
 	groupMappingSettingsSchema,
 	linkTeamSchema,
@@ -87,6 +94,18 @@ async function requireGroupMappingAdmin(): Promise<{ actor: Actor; port: Identit
 	const port = getIdentityGroupsPort();
 	if (!port) throw new ActionRefusal("entitlement", GROUP_MAPPING_UPSELL, "groupMapping");
 	return { actor, port };
+}
+
+/** The refusal of a claim group or a mapping past the organization's cap, or nothing. */
+async function refuseAtCap(orgId: string, what: "claim groups" | "mappings"): Promise<void> {
+	const table = what === "claim groups" ? idpClaimGroup : idpGroupMapping;
+	const [row] = await getServiceDb().select({ n: count() }).from(table).where(eq(table.org_id, orgId));
+	if ((row?.n ?? 0) >= GROUP_MAPPING_LIST_CAP) {
+		throw new ActionRefusal(
+			"conflict",
+			`An organization can have at most ${GROUP_MAPPING_LIST_CAP} ${what}. Delete one to add another.`,
+		);
+	}
 }
 
 /** Reconciles `userIds` of the actor's org through the port; refuses with the port's own refusal. */
@@ -160,7 +179,7 @@ async function ownedMapping(orgId: string, id: string) {
  */
 async function deleteMappingAndUndo(
 	actor: Actor,
-	port: IdentityGroupsPort,
+	port: IdentityGroupsPort | null,
 	mapping: { id: string; teamId: string | null },
 ): Promise<ReconcileSummary> {
 	if (mapping.teamId !== null) {
@@ -172,6 +191,7 @@ async function deleteMappingAndUndo(
 		recordActivity(actor, "delete", { type: "idp_group_mapping", id: mapping.id }, { reason: UNLINK_REASON });
 		return { members: first + second, teamsAdded: 0, teamsRemoved: first + second, rolesSet: 0 };
 	}
+	if (port === null) throw new ActionRefusal("entitlement", GROUP_MAPPING_UPSELL, "groupMapping");
 	const affected = await managedRoleMemberIds(actor.orgId);
 	await getServiceDb()
 		.delete(idpGroupMapping)
@@ -212,6 +232,7 @@ export async function createClaimGroup(
 				.where(and(eq(ssoProvider.id, input.ssoProviderId), eq(ssoProvider.organizationId, actor.orgId)))
 				.limit(1);
 			if (!provider) throw new ActionRefusal("not-found", "Provider not found.");
+			await refuseAtCap(actor.orgId, "claim groups");
 			const [row] = await db
 				.insert(idpClaimGroup)
 				.values({
@@ -289,6 +310,7 @@ export async function createRoleMapping(
 		run: async ({ input }) => {
 			const { actor, port } = await requireGroupMappingAdmin();
 			if (!(await sourceInOrg(actor.orgId, input.source))) throw new ActionRefusal("not-found", "Group not found.");
+			await refuseAtCap(actor.orgId, "mappings");
 			const [row] = await getServiceDb()
 				.insert(idpGroupMapping)
 				.values({ org_id: actor.orgId, ...sourceColumns(input.source), member_role: input.role, created_by: actor.userId })
@@ -335,6 +357,7 @@ export async function linkTeamToGroup(
 				);
 			}
 
+			await refuseAtCap(actor.orgId, "mappings");
 			let id: string;
 			try {
 				const [row] = await getServiceDb()
@@ -355,15 +378,21 @@ export async function linkTeamToGroup(
 	})(raw);
 }
 
-/** Deletes a mapping and undoes what it gave (see the file header). */
+/**
+ * Deletes a mapping and undoes what it gave (see the file header). A team link can be removed after
+ * the licence lapses; a role mapping cannot.
+ */
 export async function deleteGroupMapping(
 	raw: z.input<typeof groupMappingIdSchema>,
 ): Promise<ActionResult<{ deleted: true; undone: ReconcileSummary }>> {
 	return defineAction({
 		input: groupMappingIdSchema,
 		run: async ({ input }) => {
-			const { actor, port } = await requireGroupMappingAdmin();
+			const actor = await authorizeQuiet("manage_members", { type: "member" });
 			const mapping = await ownedMapping(actor.orgId, input.id);
+			// A team link comes off without the entitlement (#8651 Q2): its undo is core's own
+			// removals, and no reconcile runs. A role mapping's undo is the reconcile, so it needs both.
+			const port = mapping.teamId !== null ? null : (await requireGroupMappingAdmin()).port;
 			const undone = await deleteMappingAndUndo(actor, port, mapping);
 			return { deleted: true as const, undone };
 		},

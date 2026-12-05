@@ -22,10 +22,11 @@ var metaGroupMapping = []cmdmeta.Meta{
 		},
 	},
 	{
-		Path: "alethia sso groups set-source", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Path: "alethia sso groups set-source", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunServer, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia sso groups set-source sso_claim --claim groups", Note: "Read groups from the sign-in's groups claim"},
-			{Cmd: "alethia sso groups set-source scim", Note: "Read groups pushed over SCIM instead"},
+			{Cmd: "alethia sso groups set-source scim --dry-run", Note: "Preview which mappings stop and start applying, and who leaves each team"},
+			{Cmd: "alethia sso groups set-source scim --yes", Note: "Switch from a script, even when it takes people off teams"},
 			{Cmd: "alethia sso groups set-source", Note: "Pick the source on a form"},
 		},
 	},
@@ -37,10 +38,17 @@ var metaGroupMapping = []cmdmeta.Meta{
 		},
 	},
 	{
+		Path: "alethia sso groups seen", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sso groups seen", Note: "The group values your providers sent in recent sign-ins"},
+			{Cmd: "alethia sso groups seen --output json"},
+		},
+	},
+	{
 		Path: "alethia sso groups create", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia sso groups create 5f1c0d2e-entra-group --provider okta --label Engineering", Note: "Add a group the okta provider sends"},
-			{Cmd: "alethia sso groups create", Note: "Answer each value on a form"},
+			{Cmd: "alethia sso groups create", Note: "Pick a value your provider sent, or type one, on a form"},
 		},
 	},
 	{

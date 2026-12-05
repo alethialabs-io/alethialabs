@@ -12,6 +12,9 @@
 // `extraFields[group_claim] = group_claim`. The settings action writes it when the claim changes;
 // the sweep restores it on a provider registered or edited since.
 //
+// It also forgets group-claim values no sign-in has carried for CLAIM_VALUE_RETENTION_DAYS
+// (`idp_claim_value_seen`, #8651 Q7), so the values an admin picks from are the ones still sent.
+//
 // One sweep runs at a time across every process: it holds a transaction-scoped advisory lock for
 // its whole run, and a process that cannot take it skips its turn.
 
@@ -22,6 +25,9 @@ import { groupMappingEntitled, type GroupMappingDeps, requiredText, textColumn }
 
 /** How often the sweep runs. */
 export const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** How long a group-claim value no sign-in carries is still offered to pick. */
+export const CLAIM_VALUE_RETENTION_DAYS = 90;
 
 /** The advisory-lock key the sweep holds while it runs. */
 const SWEEP_LOCK_KEY = "alethia:group-mapping-sweep";
@@ -136,6 +142,10 @@ export async function sweepGroupMappings(
     if (typeof row !== "object" || row === null || Reflect.get(row, "locked") !== true) return null;
 
     const report: SweepReport = { organizations: 0, members: 0, failed: 0 };
+    await deps.db.execute(sql`
+      delete from idp_claim_value_seen
+      where last_seen_at < now() - make_interval(days => ${CLAIM_VALUE_RETENTION_DAYS})
+    `);
     for (const organizationId of await sweptOrganizations(deps.db)) {
       if (!(await groupMappingEntitled(deps, organizationId))) continue;
       report.organizations += 1;

@@ -10,6 +10,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
+	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/spf13/cobra"
 )
@@ -49,7 +50,7 @@ that has not been accepted yet is listed with the status the control plane gives
 	},
 }
 
-var memberListColumns = []string{"ID", "Email", "Name", "Role", "Status"}
+var memberListColumns = []string{"ID", "Email", "Name", "Role", "Role set by", "Status"}
 
 // memberListView is how `members list` is drawn.
 var memberListView = listView[api.Member]{
@@ -57,16 +58,18 @@ var memberListView = listView[api.Member]{
 	Title:   "members",
 	Empty:   "No members found. Invite one with `alethia members add`.",
 	Columns: memberListColumns,
-	Rows:    func(members []api.Member, _ string) [][]string { return memberRows(members) },
+	Rows:    memberRows,
 }
 
 // memberRows projects members into plain table rows. The ID column is for a script that wants the
 // member id in `-o json`/`-o csv`; a person never needs to copy it, because `members remove` takes
-// `--email` and offers a picker.
-func memberRows(members []api.Member) [][]string {
+// `--email` and offers a picker. "Role set by" names the identity-provider groups whose role mapping
+// sets the role ("-" when none does): the console refuses a hand change of such a role.
+func memberRows(members []api.Member, outFmt string) [][]string {
 	rows := make([][]string, len(members))
 	for i, m := range members {
-		rows[i] = []string{m.ID, m.Email, m.Name, m.Role, m.Status}
+		setBy := strings.Join(m.RoleSetBy, ", ")
+		rows[i] = []string{m.ID, m.Email, m.Name, m.Role, ui.Cell(outFmt, setBy, ui.OrDash(setBy)), m.Status}
 	}
 	return rows
 }

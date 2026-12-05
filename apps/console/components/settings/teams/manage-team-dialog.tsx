@@ -10,6 +10,12 @@
 // (lib/authz/team-membership.ts, #8316) — through `useActionMutation`: each is pending while in
 // flight, and every members read is invalidated when it settles, which is what refreshes the row
 // this dialog renders from.
+//
+// A TEAM LINKED TO AN IDENTITY-PROVIDER GROUP (#8651 Q3, Q11) is the provider's: the dialog says which
+// group it follows, and every control that would change a non-owner's place on it is disabled with
+// the reason (`managedTeamReason`) — the server refuses it anyway, naming the group. OWNERS are the
+// exception: the identity provider never moves an owner, so an owner may be added or removed by hand,
+// and the picker offers only owners.
 
 import { X } from "lucide-react";
 import { useState } from "react";
@@ -28,6 +34,8 @@ import {
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { useMembersQuery } from "@/lib/query/use-activity-query";
 import { orpc } from "@/lib/rpc/client";
+import { managedTeamReason, OWNER_ON_LINKED_TEAM } from "@/components/settings/sso-group-mapping/group-mapping-copy";
+import { IdpManagedBadge } from "./idp-managed";
 
 /** Every read a roster change shows in: the teams list, the members table's team chips. */
 const ROSTER_READS = [orpc.members.key()];
@@ -83,10 +91,17 @@ export function ManageTeamDialog({
 		setPendingName(nameFor(userId));
 		setPendingRemoval(userId);
 	};
+	const managed = team.managedBy;
+	const isOwner = (userId: string) => members.some((m) => m.userId === userId && m.role === "owner");
+	const managedReason = managed ? managedTeamReason(managed.group) : null;
 	const addable = members
 		.filter((m) => !teamUserIds.includes(m.userId))
+		// A linked team takes only owners by hand: everyone else follows the group.
+		.filter((m) => !managed || m.role === "owner")
 		.map((m) => ({ value: m.userId, label: m.name ?? m.email }));
 	const teamName = team.name;
+	const addReason = rosterReason ?? (managed && addable.length === 0 ? managedReason : null);
+	const removeReason = (userId: string) => rosterReason ?? (managed && !isOwner(userId) ? managedReason : null);
 
 	return (
 		<>
@@ -107,10 +122,23 @@ export function ManageTeamDialog({
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle>{teamName} · members</DialogTitle>
-					<DialogDescription>
-						Add or remove organization members. Team-scoped grants reach everyone on
-						the team.
-					</DialogDescription>
+					{managed ? (
+						<DialogDescription>
+							<span className="flex flex-wrap items-center gap-2">
+								<IdpManagedBadge />
+								<span>
+									Follows the group {managed.group ?? "a deleted SCIM group"}
+									{managed.providerId ? ` (${managed.providerId})` : null}.
+								</span>
+							</span>
+							<span className="mt-1 block">{managedReason}</span>
+						</DialogDescription>
+					) : (
+						<DialogDescription>
+							Add or remove organization members. Team-scoped grants reach everyone on
+							the team.
+						</DialogDescription>
+					)}
 				</DialogHeader>
 				<div className="space-y-3">
 					<div className="flex gap-2">
@@ -119,10 +147,10 @@ export function ManageTeamDialog({
 								options={addable}
 								value={selected}
 								onChange={setSelected}
-								placeholder="Add a member…"
+								placeholder={managed ? "Add an owner…" : "Add a member…"}
 							/>
 						</div>
-						<DisabledReason reason={rosterReason}>
+						<DisabledReason reason={addReason}>
 							<Button
 								size="sm"
 								onClick={() => add.submit({ userId: selected })}
@@ -143,8 +171,13 @@ export function ManageTeamDialog({
 									key={uid}
 									className="flex items-center justify-between rounded-md border border-border/40 px-3 py-2"
 								>
-									<span className="text-sm text-foreground">{nameFor(uid)}</span>
-									<DisabledReason reason={rosterReason}>
+									<span className="min-w-0">
+										<span className="block text-sm text-foreground">{nameFor(uid)}</span>
+										{managed && isOwner(uid) ? (
+											<span className="block text-ui-xs text-text-secondary">{OWNER_ON_LINKED_TEAM}</span>
+										) : null}
+									</span>
+									<DisabledReason reason={removeReason(uid)}>
 										<Button
 											variant="ghost"
 											size="icon"
