@@ -88,12 +88,8 @@ describe("parseCustomData", () => {
 		expect(parseCustomData({ organizationId: ORG, kind: "credit_pack", credits: -5 })).toBeNull();
 	});
 
-	it("reads the pre-#7989 Pro id `team` as `pro`, so a transaction opened before the rename still names its plan", () => {
-		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "team" })).toEqual({
-			organizationId: ORG,
-			kind: "plan",
-			plan: "pro",
-		});
+	it("passes custom_data.plan through as written; the pre-#7989 `team` is no longer mapped (#8323)", () => {
+		expect(parseCustomData({ organizationId: ORG, kind: "plan", plan: "team" })?.plan).toBe("team");
 		expect(parseCustomData({ organizationId: ORG, kind: "ai_tier", plan: "ai_plus" })?.plan).toBe("ai_plus");
 	});
 });

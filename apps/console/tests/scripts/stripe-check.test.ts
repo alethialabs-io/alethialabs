@@ -62,7 +62,7 @@ describe("stripe-check", () => {
 		}
 		expect(out).toMatch(/product\.pro: prod_\d+ tax_code=txcd_10103001/);
 		expect(out).toMatch(
-			/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive eur_tax_behavior=exclusive \(STRIPE_PRICE_TEAM\)/,
+			/price\.alethia_pro_monthly: price_\d+ tax_behavior=exclusive eur_tax_behavior=exclusive \(STRIPE_PRICE_PRO\)/,
 		);
 		expect(out).toMatch(/tax\.registrations: taxreg_\d+ BG standard small_seller active/);
 		expect(out).toMatch(/tax\.account_tax_id: txi_\d+ \(eu_vat BG208913663\)/);

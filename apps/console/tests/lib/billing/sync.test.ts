@@ -137,11 +137,10 @@ describe("planFromSubscription", () => {
 		expect(planForPriceId).not.toHaveBeenCalled();
 	});
 
-	it("reads the pre-#7989 Pro id `team` in metadata.plan as `pro`, so a subscription created before the rename keeps its plan", () => {
+	it("no longer reads the pre-#7989 Pro id `team` in metadata.plan; it falls back to the price id (#8323)", () => {
 		vi.mocked(planForPriceId).mockReturnValue(null);
-		expect(planFromSubscription(subWithPlan("team"), "price_custom")).toBe("pro");
-		expect(planFromSubscription(subWithPlan("pro"), "price_custom")).toBe("pro");
-		expect(planForPriceId).not.toHaveBeenCalled();
+		expect(planFromSubscription(subWithPlan("team"), "price_custom")).toBeNull();
+		expect(planForPriceId).toHaveBeenCalledWith("price_custom");
 	});
 
 	it("ignores a malformed metadata.plan and falls back to the price id", () => {

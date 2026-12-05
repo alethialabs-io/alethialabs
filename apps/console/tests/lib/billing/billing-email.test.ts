@@ -8,7 +8,7 @@
 // line runs this directory. `@/lib/billing/sync` is deliberately left REAL — it is the predicate
 // under test, and stubbing it would let the wrong answer pass.
 //
-// THE ORDER IS THE TEST. A subscription created with STRIPE_PRICE_METER_TEAM set carries two
+// THE ORDER IS THE TEST. A subscription created with STRIPE_PRICE_METER_PRO set carries two
 // items — a licensed plan line and a metered runner-minutes line — and the Stripe API does not
 // promise `items.data` in creation order. Every case below is asserted in BOTH orders, so a
 // re-introduced `items.data[0]` fails one of the pair rather than neither.

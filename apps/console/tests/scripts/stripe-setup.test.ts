@@ -221,7 +221,7 @@ describe("--apply", () => {
 			terms_of_service_url: "https://alethialabs.io/terms",
 		});
 		expect(lines).toContain("✓ Converged: a second plan is empty.");
-		expect(lines.some((l) => /^STRIPE_PRICE_TEAM=price_\d+$/.test(l))).toBe(true);
+		expect(lines.some((l) => /^STRIPE_PRICE_PRO=price_\d+$/.test(l))).toBe(true);
 	});
 
 	it("is idempotent: a second apply writes nothing and a plan after it is empty", async () => {

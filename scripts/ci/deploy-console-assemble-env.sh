@@ -327,10 +327,10 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit STRIPE_SECRET_KEY
   emit STRIPE_WEBHOOK_SECRET
   emit NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-  emit STRIPE_PRICE_TEAM
+  emit STRIPE_PRICE_PRO
   # Metered (usage-based) prices for managed-runner minutes — without these the usage is
   # metered but never charged through Stripe (lib/billing/config.ts meterPriceIdForPlan).
-  emit STRIPE_PRICE_METER_TEAM
+  emit STRIPE_PRICE_METER_PRO
   emit STRIPE_PRICE_METER_ENTERPRISE
   # Standalone AI subscription prices — unset ⇒ AI Plus/Max stay dark (AI Free needs none).
   emit STRIPE_PRICE_AI_PLUS
@@ -350,7 +350,7 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   emit PADDLE_API_KEY
   emit PADDLE_WEBHOOK_SECRET
   emit NEXT_PUBLIC_PADDLE_CLIENT_TOKEN
-  emit PADDLE_PRICE_TEAM
+  emit PADDLE_PRICE_PRO
   emit PADDLE_PRICE_AI_PLUS
   emit PADDLE_PRICE_AI_MAX
   emit PADDLE_PRODUCT_RUNNER_MINUTES

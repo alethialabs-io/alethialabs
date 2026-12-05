@@ -22,27 +22,10 @@ import { cloudListLabel } from "@repo/cloud-catalog";
 export type CatalogPlanId = "community" | "pro" | "enterprise";
 
 /**
- * The id the Pro plan carried before #7989.
- *
- * @deprecated Admitted for one release only, so the frozen marketing copy in this repository (which
- * moved to alethialabs-io/web, #7969) still compiles against this package without an edit. No catalog
- * entry carries it and {@link resolvePlanId} maps it to `pro`. Removed by #8323.
+ * A plan id as a caller names one. The same as {@link CatalogPlanId}; the deprecated `team` alias it
+ * admitted for one release after #7989 was removed by #8323.
  */
-export type LegacyProPlanId = "team";
-
-/**
- * A plan id as a caller may name one: a {@link CatalogPlanId}, or — for one release —
- * {@link LegacyProPlanId}. Every lookup here goes through {@link resolvePlanId}, so `team` reads as
- * `pro`. The console keys on {@link CatalogPlanId} and never produces the legacy id.
- *
- * @deprecated Use {@link CatalogPlanId}. Narrows back to it when #8323 drops the alias.
- */
-export type PlanId = CatalogPlanId | LegacyProPlanId;
-
-/** The catalog id a plan id names: the legacy `team` is `pro`; every other id is itself. */
-export function resolvePlanId(plan: PlanId): CatalogPlanId {
-	return plan === "team" ? "pro" : plan;
-}
+export type PlanId = CatalogPlanId;
 
 /**
  * Every currency we present + charge in. USD is the default; EU customers are billed in EUR.
@@ -108,9 +91,8 @@ export interface CheckoutFeature {
 }
 
 export interface PlanCatalogEntry {
-	/** Always a {@link CatalogPlanId} at runtime; typed {@link PlanId} for one release so code comparing it
-	 * with the legacy `team` still compiles (#8323). Read it through {@link resolvePlanId} to get the strict id. */
-	id: PlanId;
+	/** The plan's catalog id. */
+	id: CatalogPlanId;
 	name: string;
 	/** Display price (the authoritative amount is the Stripe price). */
 	priceLabel: string;
@@ -282,8 +264,7 @@ export const PAID_PLANS = PLAN_CATALOG.filter((p) => p.paid);
 
 /** Catalog metadata for a plan (falls back to community — the first entry). */
 export function planMeta(plan: PlanId): PlanCatalogEntry {
-	const id = resolvePlanId(plan);
-	const found = PLAN_CATALOG.find((p) => p.id === id);
+	const found = PLAN_CATALOG.find((p) => p.id === plan);
 	if (found) return found;
 	const [community] = PLAN_CATALOG;
 	if (!community) throw new Error("PLAN_CATALOG is empty");

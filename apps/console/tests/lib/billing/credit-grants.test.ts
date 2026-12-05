@@ -76,7 +76,7 @@ describe("ensureIncludedCredit — happy path", () => {
 });
 
 describe("ensureIncludedCredit — two-item (metered) subscription", () => {
-	// THE ORDER IS THE TEST (#4655). A subscription created with STRIPE_PRICE_METER_TEAM set
+	// THE ORDER IS THE TEST (#4655). A subscription created with STRIPE_PRICE_METER_PRO set
 	// carries a licensed plan line AND a metered runner-minutes line, and the Stripe API does not
 	// promise `items.data` in creation order. Reading position 0 grants against the METER price:
 	// `planForPriceId` returns null for it, so the org silently gets no credit at all, and the

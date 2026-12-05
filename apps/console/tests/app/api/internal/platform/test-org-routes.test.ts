@@ -174,9 +174,9 @@ describe("POST /api/internal/platform/test-org/switch", () => {
 		expect(ops.switchTestOrg).not.toHaveBeenCalled();
 	});
 
-	it("reads the staff app's pre-#7989 plan id `team` as `pro` for one release", async () => {
-		expect((await switchRoute(req({ ...SWITCH, plan: "team" }))).status).toBe(200);
-		expect(ops.switchTestOrg.mock.calls[0]?.[1]).toMatchObject({ plan: "pro" });
+	it("refuses the pre-#7989 plan id `team` now that its alias is gone (#8323)", async () => {
+		expect((await switchRoute(req({ ...SWITCH, plan: "team" }))).status).toBe(400);
+		expect(ops.switchTestOrg).not.toHaveBeenCalled();
 	});
 
 	it("answers 409 for an organization that is not flagged", async () => {

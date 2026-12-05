@@ -307,7 +307,7 @@ describe("--plan and --apply", () => {
 		const acct = emptyAccount();
 		await run(acct, ["--apply"]);
 		const out = lines.join("\n");
-		expect(out).toContain(`PADDLE_PRICE_TEAM=${activePrice(acct, "alethia_pro_monthly").id}`);
+		expect(out).toContain(`PADDLE_PRICE_PRO=${activePrice(acct, "alethia_pro_monthly").id}`);
 		expect(out).toMatch(/PADDLE_PRICE_AI_PLUS=pri_/);
 		expect(out).toMatch(/PADDLE_PRICE_AI_MAX=pri_/);
 		expect(out).toMatch(/PADDLE_PRODUCT_RUNNER_MINUTES=pro_/);
@@ -321,7 +321,7 @@ describe("--plan and --apply", () => {
 		const printed = catalogEnvLines(obs).map((l) => l.split("=")[0]);
 		const read = new Set([...Object.values(PADDLE_PRICE_ENV), ...Object.values(PADDLE_PRODUCT_ENV), "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN"]);
 		expect(printed.filter((name) => !read.has(name ?? ""))).toEqual([]);
-		expect(DESIRED_PRICES.map(priceEnvVar)).toContain("PADDLE_PRICE_TEAM");
+		expect(DESIRED_PRICES.map(priceEnvVar)).toContain("PADDLE_PRICE_PRO");
 	});
 
 	it("replaces a price whose amount drifted: new price first, then the old one archived, never PATCHed", async () => {
