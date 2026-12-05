@@ -5,13 +5,31 @@ package cmd
 
 import "github.com/alethialabs-io/alethialabs/apps/cli/pkg/cmdmeta"
 
-// metaSignInPolicy is the registry's entries for the sign-in policy: the second-factor requirement, phishing-resistant factors only, IdP MFA, the absolute and idle session lifetimes, and each member's second-factor status.
+// metaSignInPolicy is the registry's entries for the sign-in policy (#8661): the second-factor
+// requirement, phishing-resistant factors only, IdP MFA, and the absolute and idle session
+// lifetimes.
 //
-// Empty on purpose (EDN-P0, #8649): the seams unit joins this family in commandRegistry so that
-// EDN-P-sign-in-policy (#8661) adds its commands and their entries in its own files and never edits a shared list. The
-// family's commands hang under `alethia sign-in-policy`, sit in the Organization help group, and register through
-// the init() of their own sign_in_policy*.go file, as sso.go does. Every runnable command gets an entry here
-// with its facts and literal examples, and every command that takes input gets an interactive form.
+// The family's commands hang under `alethia sign-in-policy`, which sits in the Organization help
+// group, and register through the init() of sign_in_policy.go. `set` takes values, so it has a form
+// (sign_in_policy_fields.go); tightening the policy asks first, and takes --yes with nobody to ask.
 //
 // Personal second-factor enrolment (TOTP, passkeys) is console-only and has no command here.
-var metaSignInPolicy = []cmdmeta.Meta{}
+var metaSignInPolicy = []cmdmeta.Meta{
+	{Path: "alethia sign-in-policy", Group: groupOrganization},
+	{
+		Path: "alethia sign-in-policy get", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sign-in-policy get", Note: "The second-factor requirement, the session lifetimes and what the plan includes"},
+			{Cmd: "alethia sign-in-policy get --output json"},
+		},
+	},
+	{
+		Path: "alethia sign-in-policy set", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia sign-in-policy set", Note: "Change the policy in a form that starts from the current one"},
+			{Cmd: "alethia sign-in-policy set --require-second-factor on --yes", Note: "Require a second factor from a script; members without one are stepped up"},
+			{Cmd: "alethia sign-in-policy set --session-max-age 12h --session-idle 30m", Note: "Sessions live 12 hours at most and end after 30 idle minutes"},
+			{Cmd: "alethia sign-in-policy set --session-idle none --dry-run", Note: "Say what would change and send nothing"},
+		},
+	},
+}

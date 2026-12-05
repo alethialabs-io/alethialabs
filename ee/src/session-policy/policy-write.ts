@@ -19,7 +19,7 @@
 //    security key takes an owner who holds one of those, so an owner never locks themselves out by
 //    switching a requirement on.
 
-import type { IdentityCapability } from "@alethia/enterprise-api";
+import type { IdentityCapability, SignInPolicyPort } from "@alethia/enterprise-api";
 import type { Entitlements } from "@/lib/authz/types";
 import type { OrgSignInPolicy } from "../sign-in-policy";
 import type { SessionPolicyColumns } from "./evaluate";
@@ -160,4 +160,22 @@ export async function writeSessionPolicy(
 
   await deps.store.writePolicy(organizationId, after, userId);
   return { ok: true, value: after };
+}
+
+/**
+ * The sign-in policy port over {@link writeSessionPolicy}: the same rules for a caller core has
+ * authenticated by any credential (a browser session, a CLI token, an approver), where the plugin's
+ * endpoint can only take the caller from a session cookie. Also answers whether the call changed
+ * anything, read against the policy as it stood before.
+ */
+export function sessionPolicyPort(deps: PolicyWriteDeps): SignInPolicyPort {
+  return {
+    update: async ({ organizationId, userId, patch }) => {
+      const before = organizationId === userId ? null : columnsOf(await deps.readPolicy(organizationId));
+      const result = await writeSessionPolicy(deps, { userId, organizationId }, patch);
+      if (!result.ok) return result;
+      const changedAny = before === null || changed(before, result.value, [...SECOND_FACTOR_KEYS, ...LIFETIME_KEYS]);
+      return { ok: true, value: { policy: result.value, changed: changedAny } };
+    },
+  };
 }

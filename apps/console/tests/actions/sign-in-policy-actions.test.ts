@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The second factor and session policy actions (EDN-E9): app/server/actions/sign-in-policy.ts and
-// second-factor.ts, over the transport they share (lib/rpc/procedures/sign-in-policy.ts
-// `callSessionPolicyEndpoint`). The enterprise module behind the endpoints has its own tests
+// The second factor and session policy actions (EDN-E9): app/server/actions/sign-in-policy.ts, over
+// the one write path (lib/sign-in-policy/write.ts) and the module's port, and second-factor.ts, over
+// the endpoint transport (lib/rpc/procedures/sign-in-policy.ts `callSessionPolicyEndpoint`). The enterprise module behind the endpoints has its own tests
 // (ee/src/session-policy/*.test.ts); what is held here is the console's half:
 //
-//   * which endpoint each action calls, with the caller's own cookies, and what it sends — the
-//     policy change names the ADDRESSED organization, never one from the input;
+//   * which endpoint each factor action calls, with the caller's own cookies, and what it sends;
+//     the policy change goes through the port as the caller, for the ADDRESSED organization, never
+//     one from the input;
 //   * what the form may send (the bounds of Q34), refused before anything is called;
 //   * how each answer reads back: a value, a plan refusal naming its capability, a module refusal
 //     carrying its sentence and code, no session, and no module at all (the community build);
@@ -24,11 +25,14 @@ const h = vi.hoisted(() => {
 		recordActivity: ReturnType<typeof vi.fn>;
 		/** The agent's actor a request carries, or null for a browser session. */
 		injected: null | { userId: string };
+		/** The sign-in policy port the enterprise module gives core, or null in the community build. */
+		port: null | { update: ReturnType<typeof vi.fn> };
 	} = {
 		authorizeQuiet: vi.fn(async () => ({ orgId: "a1e5c7d9-2b4f-4e6a-8c0d-3f5b7d9e1a2c", userId: "user-1" })),
 		getOwnerScope: vi.fn(async () => ({ userId: "user-1", sessionId: "session-1" })),
 		recordActivity: vi.fn(),
 		injected: null,
+		port: null,
 	};
 	return state;
 });
@@ -41,6 +45,10 @@ vi.mock("@/lib/authz/actor-context", () => ({
 	runWithActor: vi.fn(async (_actor: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: h.recordActivity }));
+vi.mock("@/lib/enterprise", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/enterprise")>()),
+	getSignInPolicyPort: () => h.port,
+}));
 vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.test/" }) }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("next/headers", () => ({
@@ -89,8 +97,13 @@ async function sent(): Promise<{ url: string; method: string; cookie: string | n
 	};
 }
 
+/** The module's port, as the enterprise build gives it. */
+const port = { update: vi.fn() };
+
 beforeEach(() => {
 	handler.mockReset();
+	port.update.mockReset();
+	h.port = port;
 	h.authorizeQuiet.mockClear();
 	h.getOwnerScope.mockClear();
 	h.recordActivity.mockClear();
@@ -98,25 +111,32 @@ beforeEach(() => {
 });
 
 describe("updateSignInPolicy", () => {
-	it("sends the change for the addressed organization as the caller, and records it", async () => {
-		handler.mockResolvedValueOnce(answer(200, POLICY));
+	it("passes the PDP, changes the addressed organization through the module's port as the caller, and records it", async () => {
+		port.update.mockResolvedValueOnce({ ok: true, value: { policy: POLICY, changed: true } });
 		const result = await updateSignInPolicy({ requireSecondFactor: true, sessionMaxAgeMinutes: 720 });
 		expect(result).toEqual({ ok: true, data: POLICY });
 		expect(h.authorizeQuiet).toHaveBeenCalledWith("manage_members", { type: "member" });
-		const req = await sent();
-		expect(req).toMatchObject({
-			url: "https://console.test/api/auth/alethia/sign-in-policy/update",
-			method: "POST",
-			cookie: "better-auth.session_token=abc",
-			body: { organizationId: ORG, requireSecondFactor: true, sessionMaxAgeMinutes: 720 },
+		expect(port.update).toHaveBeenCalledWith({
+			organizationId: ORG,
+			userId: "user-1",
+			patch: { requireSecondFactor: true, sessionMaxAgeMinutes: 720 },
 		});
-		expect(req.length).not.toBe("999");
+		expect(handler).not.toHaveBeenCalled();
 		expect(h.recordActivity).toHaveBeenCalledWith(
 			expect.objectContaining({ orgId: ORG }),
 			"edit",
 			{ type: "sign_in_policy", id: ORG },
 			{ reason: "requireSecondFactor=true, sessionMaxAgeMinutes=720" },
 		);
+	});
+
+	it("records nothing for a change that changed nothing, and names a null lifetime the default", async () => {
+		port.update.mockResolvedValueOnce({ ok: true, value: { policy: POLICY, changed: false } });
+		expect((await updateSignInPolicy({ sessionIdleMinutes: null })).ok).toBe(true);
+		expect(h.recordActivity).not.toHaveBeenCalled();
+		port.update.mockResolvedValueOnce({ ok: true, value: { policy: POLICY, changed: true } });
+		await updateSignInPolicy({ sessionIdleMinutes: null });
+		expect(h.recordActivity).toHaveBeenCalledWith(expect.anything(), "edit", expect.anything(), { reason: "sessionIdleMinutes=default" });
 	});
 
 	it("refuses an organization named in the input, and every lifetime outside its bounds, before calling", async () => {
@@ -133,7 +153,7 @@ describe("updateSignInPolicy", () => {
 			const result = await updateSignInPolicy(change);
 			expect(result.ok ? "ok" : result.error.kind).toBe("validation");
 		}
-		expect(handler).not.toHaveBeenCalled();
+		expect(port.update).not.toHaveBeenCalled();
 	});
 
 	it("accepts each end of the bounds, and null as the instance default", async () => {
@@ -142,38 +162,38 @@ describe("updateSignInPolicy", () => {
 			{ sessionMaxAgeMinutes: 43200, sessionIdleMinutes: 10080 },
 			{ sessionMaxAgeMinutes: null, sessionIdleMinutes: null },
 		]) {
-			handler.mockResolvedValueOnce(answer(200, POLICY));
+			port.update.mockResolvedValueOnce({ ok: true, value: { policy: POLICY, changed: true } });
 			expect((await updateSignInPolicy(change)).ok).toBe(true);
 		}
 	});
 
 	it("reads a plan refusal as an entitlement naming its capability (Pro has no lifetimes)", async () => {
-		handler.mockResolvedValueOnce(
-			answer(402, { code: "ENTITLEMENT_REQUIRED", message: "Your plan does not include this setting.", capability: "sessionPolicy" }),
-		);
+		port.update.mockResolvedValueOnce({
+			ok: false,
+			refusal: { code: "ENTITLEMENT_REQUIRED", message: "Your plan does not include this setting.", capability: "sessionPolicy" },
+		});
 		expect(await updateSignInPolicy({ sessionIdleMinutes: 30 })).toEqual({
 			ok: false,
 			error: { kind: "entitlement", message: "Your plan does not include this setting.", feature: "sessionPolicy" },
 		});
 		expect(h.recordActivity).not.toHaveBeenCalled();
+		port.update.mockResolvedValueOnce({ ok: false, refusal: { code: "ENTITLEMENT_REQUIRED", message: "Your plan does not include this setting." } });
+		expect(await updateSignInPolicy({ requireSecondFactor: true })).toMatchObject({ error: { kind: "entitlement", feature: "requireSecondFactor" } });
 	});
 
 	it("reads the module's other refusals as conflicts carrying the sentence and code", async () => {
-		handler.mockResolvedValueOnce(
-			answer(403, { code: "NOT_AN_OWNER", message: "Only an owner of this organization can change its sign-in policy." }),
-		);
-		expect(await updateSignInPolicy({ requireSecondFactor: true })).toEqual({
-			ok: false,
-			error: {
-				kind: "conflict",
-				message: "Only an owner of this organization can change its sign-in policy.",
-				code: "NOT_AN_OWNER",
-			},
-		});
+		for (const [code, message] of [
+			["NOT_AN_OWNER", "Only an owner of this organization can change its sign-in policy."],
+			["OWNER_NEEDS_SECOND_FACTOR", "Set up a second factor for your own account before you require one."],
+			["OWNER_NEEDS_PASSKEY", "Add a passkey or security key to your own account before you require one."],
+		] as const) {
+			port.update.mockResolvedValueOnce({ ok: false, refusal: { code, message } });
+			expect(await updateSignInPolicy({ requireSecondFactor: true })).toEqual({ ok: false, error: { kind: "conflict", message, code } });
+		}
 	});
 
 	it("answers the plan refusal in a build without the module", async () => {
-		handler.mockResolvedValueOnce(new Response(null, { status: 404 }));
+		h.port = null;
 		const result = await updateSignInPolicy({ requireSecondFactor: true });
 		expect(result.ok ? "ok" : result.error.kind).toBe("entitlement");
 	});
@@ -182,16 +202,13 @@ describe("updateSignInPolicy", () => {
 		h.authorizeQuiet.mockRejectedValueOnce(new ForbiddenError("manage_members", { type: "member" }));
 		const result = await updateSignInPolicy({ requireSecondFactor: true });
 		expect(result.ok ? "ok" : result.error.kind).toBe("forbidden");
-		expect(handler).not.toHaveBeenCalled();
+		expect(port.update).not.toHaveBeenCalled();
 	});
 
-	it("treats a server failure, and an answer that is not a policy, as unexpected", async () => {
-		handler.mockResolvedValueOnce(answer(500, { message: "boom" }));
+	it("treats a failing module as unexpected", async () => {
+		port.update.mockRejectedValueOnce(new Error("boom"));
 		const failed = await updateSignInPolicy({ requireSecondFactor: true });
 		expect(failed.ok ? "ok" : failed.error.kind).toBe("unexpected");
-		handler.mockResolvedValueOnce(answer(200, { requireSecondFactor: "yes" }));
-		const broken = await updateSignInPolicy({ requireSecondFactor: true });
-		expect(broken.ok ? "ok" : broken.error.kind).toBe("unexpected");
 	});
 });
 

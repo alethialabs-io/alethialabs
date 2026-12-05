@@ -726,6 +726,11 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
     // The sign-in policy gate, when a module provides a part of it. Absent ⇒ core gates nothing.
     signInPolicyGate: signInPolicyGate(ENTERPRISE_FEATURES, features),
 
+    // The sign-in policy port, when a module provides it: an owner's change to the second-factor
+    // and session-lifetime policy, by any credential. Absent ⇒ core answers every change the plan
+    // refusal.
+    signInPolicy: ENTERPRISE_FEATURES.find((feature) => feature.signInPolicyWrite)?.signInPolicyWrite?.(features),
+
     // Every module's background loop, started once per process by core's startEnterpriseWorkers().
     startWorkers: () => startFeatureWorkers(ENTERPRISE_FEATURES, features),
 
