@@ -164,6 +164,15 @@ export interface StagedProposalDecision {
 	decider: StagedDecider | null;
 }
 
+/**
+ * The changes to stage as a design fragment, one top-level entry per change key, so the board's
+ * design checks (`assertDesignIdentitiesUsable`) read the cloud account each payload names and say
+ * which change named it.
+ */
+export function stagedDesignOf(changes: readonly ProposalChange[]): Record<string, Record<string, unknown>> {
+	return Object.fromEntries(changes.map((c) => [c.key, c.payload]));
+}
+
 /** Why decisions were not staged, beyond the contract's own refusals. */
 export const PROPOSAL_STAGING_REFUSALS = ["unknown_environment", "not_placed"] as const;
 
@@ -221,8 +230,8 @@ const REFUSAL_TEXT: Record<ProposalStagedRefusalReason, { message: string; next:
 		next: "Scan the repository again, or set the proposal aside on the board.",
 	},
 	unusable_identity: {
-		message: "That cloud account cannot be used to place this proposal.",
-		next: "Choose one of your verified cloud accounts on a cloud this deployment offers.",
+		message: "That cloud account is not available to you here, so nothing was placed or decided.",
+		next: "Place the proposal on one of your verified cloud accounts on a cloud this deployment offers, then decide again.",
 	},
 	unknown_environment: {
 		message: "That environment is not one of this project's, so nothing was decided.",
