@@ -627,3 +627,19 @@ describe("request_project_delete (#8877)", () => {
 		expect(requestProjectDelete).not.toHaveBeenCalled();
 	});
 });
+
+describe("an approved view that names no environment (#8877)", () => {
+	it("queues no deploy and no destroy from it", async () => {
+		const bare = approval("approved", { environment_id: null, plan_job_id: null });
+		const d = deps({ findOwnApproval: vi.fn(async () => bare), destroyPlanFor: vi.fn(async () => PLAN) });
+		await expect(createHandlers(d).request_apply.call({ plan_job_id: PLAN }, CTX)).rejects.toMatchObject({
+			name: "McpToolRefusal",
+			code: "not_found",
+		});
+		await expect(
+			createHandlers(d).request_destroy.call({ project_id: "proj-1", environment_id: "env-1" }, CTX),
+		).rejects.toMatchObject({ name: "McpToolRefusal", code: "not_found" });
+		expect(d.queueDeploy).not.toHaveBeenCalled();
+		expect(d.queueDestroy).not.toHaveBeenCalled();
+	});
+});
