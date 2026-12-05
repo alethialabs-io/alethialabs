@@ -84,13 +84,13 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: five built modules (E5 enforced SSO, E6 group mapping, E7 scim), two planned. */
+/** The registry as the build names it today: six built modules (E5 enforced SSO, E6 group mapping, E7 scim, E8 audit streaming), one planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
   { id: "enforced-sso", built: true },
   { id: "group-mapping", built: true },
   { id: "scim", built: true },
-  { id: "audit-stream", built: false },
+  { id: "audit-stream", built: true },
   { id: "session-policy", built: false },
   { id: "agent-policy", built: true },
 ];
@@ -371,7 +371,7 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the identity modules (EDN-S4) each exported from its own directory, enforced SSO (EDN-E5), group mapping (EDN-E6) and scim (EDN-E7) built", () => {
+  it("holds the identity modules (EDN-S4) each exported from its own directory, enforced SSO (EDN-E5), group mapping (EDN-E6), scim (EDN-E7) and audit streaming (EDN-E8) built", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
@@ -379,16 +379,17 @@ describe("editionReport — what the build reports", () => {
       { id: "enforced-sso", built: true },
       { id: "group-mapping", built: true },
       { id: "scim", built: true },
-      { id: "audit-stream", built: false },
+      { id: "audit-stream", built: true },
       { id: "session-policy", built: false },
     ]);
   });
 });
 
-// EDN-S4: with enforced SSO (EDN-E5), group mapping (EDN-E6) and SCIM (EDN-E7) built among the identity
-// modules, the registry composes the sign-in gate (enforced SSO's part), the identity group port and
-// SCIM's just-in-time predicate.
-describe("the identity registry with enforced SSO, group mapping and SCIM built", () => {
+// EDN-S4: with enforced SSO (EDN-E5), group mapping (EDN-E6), SCIM (EDN-E7) and audit streaming
+// (EDN-E8) built among the identity modules, the registry composes the sign-in gate (enforced SSO's
+// part), the identity group port and SCIM's just-in-time predicate. Its workers include the
+// audit-stream delivery worker, which starts and stops cleanly over an empty database.
+describe("the identity registry with enforced SSO, group mapping, SCIM and audit streaming built", () => {
   it("registers the sign-in policy gate, and the identity group port group mapping provides", () => {
     const mod = register(stubCore());
     expect(mod.signInPolicyGate).toBeTypeOf("function");
@@ -408,7 +409,7 @@ describe("the identity registry with enforced SSO, group mapping and SCIM built"
     }
   });
 
-  it("starts the group-mapping sweep, and its stop resolves", async () => {
+  it("starts the built workers (the group-mapping sweep and the audit-stream delivery worker), and their stop resolves", async () => {
     const mod = register(stubCore());
     const stop = mod.startWorkers?.();
     expect(stop).toBeDefined();
@@ -456,7 +457,7 @@ function stubFeatureContext(core: CoreContext): EnterpriseFeatureContext {
 
 function stubCore(withTeamPermission = false): CoreContext {
   const stub = {
-    db: {},
+    db: { execute: async () => [] },
     orgAc: withTeamPermission ? teamAc : orgAc,
     orgRoles: withTeamPermission ? teamRoles : orgRoles,
     reservedOrgSlugRefusal,
@@ -481,6 +482,10 @@ function stubCore(withTeamPermission = false): CoreContext {
     isNonActiveMember: vi.fn(async () => false),
     inviterRefusal: vi.fn(async () => null),
     fga: { isEnabled: () => false },
+    // The audit-stream worker's host (EDN-E8): a loop registry that runs the pass, a database with
+    // no destinations, and an activity subscription that never fires.
+    loops: { register: vi.fn(async () => undefined), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
+    onActivityAppended: () => () => {},
   };
   // A test-only stub: `db` and most of `fga` are never reached with OpenFGA off (see above).
   return stub as unknown as CoreContext;

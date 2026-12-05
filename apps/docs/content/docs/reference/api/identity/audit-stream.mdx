@@ -1,0 +1,155 @@
+---
+title: Audit-log streaming
+description: The event Alethia sends to an audit-log stream destination, how to verify a webhook signature, the egress address endpoint, and the delivery guarantees.
+---
+
+An organization on the Enterprise plan can stream its activity log to up to three destinations. This page describes what a destination receives. Every event in the activity log is streamed. There is no filter.
+
+## Destinations
+
+| Kind | Where events go | Credential |
+| --- | --- | --- |
+| Webhook | An HTTPS URL you choose. The body is a JSON array, or one event per line (NDJSON). | A signing secret. Alethia signs each request with it. |
+| Splunk HEC | Your HTTP Event Collector URL. Each event is one HEC event object. | A HEC token, sent as `Authorization: Splunk <token>`. |
+| Datadog Logs | The logs intake of your Datadog site. Each event is one log entry. | A Datadog API key. |
+| Amazon S3 | One object per batch, under `<prefix><org_id>/<yyyy>/<mm>/<dd>/`. | None. Alethia assumes an IAM role that you create. |
+
+A destination's secret is write-only. You can replace it, but no API, page or command returns it.
+
+## The event
+
+Every destination receives the same event. A webhook receives it as is, Splunk receives it as the `event` field, Datadog receives it as the `alethia` attribute, and S3 receives it as one line of an NDJSON object.
+
+```json
+{
+  "id": "3f1c2a8e-6d1b-4c55-9a0e-2b7f0c1d4e5f:184467",
+  "org_id": "3f1c2a8e-6d1b-4c55-9a0e-2b7f0c1d4e5f",
+  "ts": "2026-12-04T10:15:02.417532Z",
+  "actor_id": "8b2d4f60-1a3c-4e7b-9d21-5c6f7a8b9c0d",
+  "action": "project:deploy",
+  "resource": { "type": "project", "id": "0e9d8c7b-6a5f-4e3d-2c1b-0a9f8e7d6c5b", "name": "web" },
+  "decision": "allow",
+  "reason": null,
+  "schema_version": 1
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `id` | `<org_id>:<activity id>`. The same event always has the same `id`. Use it to drop duplicates. |
+| `org_id` | The organization the event belongs to. |
+| `ts` | When the event was written, in RFC 3339, UTC. |
+| `actor_id` | Who acted. `00000000-0000-0000-0000-000000000001` is Alethia itself. |
+| `action` | What was done, for example `project:deploy` or `audit_stream.state_changed`. |
+| `resource` | What it was done to. `id` and `name` can be `null`. |
+| `decision` | `allow` or `deny`. |
+| `reason` | Why, when the event has a reason. Otherwise `null`. |
+| `schema_version` | `1`. A change to the envelope that is not backward compatible changes this number. |
+
+The stream also writes two events of its own, with the same envelope:
+
+- `audit_stream.state_changed`: a destination changed state. `reason` names the old and the new state and the last error.
+- `audit_stream.gap`: events were not delivered to a destination. `reason` starts with `retention:` when the activity log's retention removed events before they were sent, and with `datadog_age:` when events were too old for Datadog.
+
+## Verify a webhook signature
+
+Every webhook request carries this header:
+
+```text
+X-Alethia-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, t + "." + body)>
+```
+
+To verify a request:
+
+1. Read `t` and each `v1` value from the header.
+2. Reject the request if `t` is more than five minutes from your clock.
+3. Compute the HMAC-SHA256 of `t`, a period, and the raw request body, with the destination's secret as the key.
+4. Accept the request if any `v1` value equals your result. Compare in constant time.
+
+For example, in Node.js:
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verify(secret: string, header: string, rawBody: string, now = Date.now() / 1000): boolean {
+  const parts = header.split(",").map((part) => part.trim().split("=", 2));
+  const t = Number(parts.find(([key]) => key === "t")?.[1]);
+  if (!Number.isFinite(t) || Math.abs(now - t) > 300) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
+  return parts
+    .filter(([key, value]) => key === "v1" && value?.length === 64)
+    .some(([, value]) => timingSafeEqual(Buffer.from(value ?? "", "hex"), expected));
+}
+```
+
+Compute the HMAC over the body exactly as received. A body that was parsed and serialized again does not verify.
+
+## The S3 role
+
+Alethia writes to S3 with temporary credentials. It gets them with `AssumeRoleWithWebIdentity`, using a token from Alethia's own OIDC issuer (see [OIDC APIs](/reference/api/oidc-apis)). No access key is stored.
+
+Create an IAM OIDC identity provider for the issuer URL, with the audience `sts.amazonaws.com`. Then give the role a trust policy that allows only your organization's stream:
+
+```json
+{
+  "Effect": "Allow",
+  "Principal": { "Federated": "arn:aws:iam::<account>:oidc-provider/<issuer host>/api/oidc" },
+  "Action": "sts:AssumeRoleWithWebIdentity",
+  "Condition": {
+    "StringEquals": {
+      "<issuer host>/api/oidc:aud": "sts.amazonaws.com",
+      "<issuer host>/api/oidc:sub": "alethia:audit-stream:org:<org_id>"
+    }
+  }
+}
+```
+
+The role needs `s3:PutObject` on the bucket and prefix. Keep the `sub` condition. Without it, any organization that knows the role's ARN could write to your bucket.
+
+## Egress addresses
+
+### `GET /api/meta/egress-ips`
+
+Returns the addresses that stream deliveries leave from, for a firewall rule. The endpoint is public and needs no authentication.
+
+```json
+{
+  "schema_version": 1,
+  "published": false,
+  "addresses": []
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `published` | `true` when this instance publishes a fixed set. A self-managed instance delivers from its own network and always answers `false`. |
+| `addresses` | IPv4 and IPv6 addresses and CIDR ranges. Empty when `published` is `false`. |
+
+The response can be cached for five minutes.
+
+## Delivery guarantees
+
+- **At least once.** Alethia moves past a batch only after the destination answers with a 2xx status. A batch that was sent but not acknowledged is sent again, with the same event ids.
+- **In order within an organization.** Each destination receives an organization's events in the order they were committed. A destination has one request in flight at a time.
+- **No skipped events.** Alethia reads an event only after every transaction that started before it has finished. An event that commits late is delivered in its place, and is never skipped.
+- **From creation.** A destination receives the events written after it was created. To get earlier events, export the activity log.
+- **Resumes after an outage.** A paused or failing destination continues from where it stopped, for as long as the activity log keeps the events (365 days). Events removed before they were sent are recorded as an `audit_stream.gap` event.
+- **Continues after a plan ends.** Streaming does not stop when a plan or a licence lapses. Changing a destination needs the plan.
+
+### Failures
+
+| Answer | What Alethia does |
+| --- | --- |
+| 2xx | Delivered. The destination is `active`. |
+| 408, 429, 5xx, a network error, or any other status | Retries after 15 seconds, then doubles the wait, up to 15 minutes. After 10 failures in a row the destination is `failing`, and it keeps retrying. |
+| 400, 401, 403, an address that is not allowed, or a configuration that is not valid | The destination is `invalid`. Alethia sends nothing more until an owner edits or re-validates it. |
+
+Every change of state writes an `audit_stream.state_changed` event, raises an alert, and emails the organization's owners.
+
+Datadog accepts events up to 18 hours old. Older events for a Datadog destination are recorded as a gap, and are not sent.
+
+### Addresses
+
+A destination URL must use HTTPS. Alethia checks its address when you save the destination and on every delivery. An address that is not public is refused, and so is a redirect to one.
+
+On a self-managed instance, the operator can allow private addresses by setting `ALETHIA_AUDIT_STREAM_ALLOW_PRIVATE_DESTINATIONS=1`. The hosted service never allows them.
