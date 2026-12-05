@@ -77,14 +77,14 @@ import { log } from "@/lib/observability/log";
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
 
 /** The access group's tools (EDN-P0, #8649), which the parity units add. The counts in this file are
- *  of the 24 core tools, so adding an access tool changes none of them. */
+ *  of the 25 core tools, so adding an access tool changes none of them. */
 const ACCESS_TOOLS: ReadonlySet<string> = new Set(
 	listExternalTools()
 		.filter((tool) => tool.group === ACCESS_GROUP)
 		.map((tool) => tool.name),
 );
 
-/** True when `name` is one of the 24 core tools. */
+/** True when `name` is one of the 25 core tools. */
 function isCoreTool(name: string): boolean {
 	return !ACCESS_TOOLS.has(name);
 }
@@ -138,16 +138,16 @@ const WRITES = [
 ];
 
 describe("buildMcpServer — what is listed", () => {
-	it("lists all 24 core tools, and every declared tool in declaration order, to a token with every scope", () => {
+	it("lists all 25 core tools, and every declared tool in declaration order, to a token with every scope", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
-		expect(names.filter(isCoreTool)).toHaveLength(24);
+		expect(names.filter(isCoreTool)).toHaveLength(25);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
-	it("lists 13 core tools under ?readonly and no write among them", () => {
+	it("lists 14 core tools under ?readonly and no write among them", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"], { ...UNSCOPED, readonly: true });
-		expect(names.filter(isCoreTool)).toHaveLength(13);
+		expect(names.filter(isCoreTool)).toHaveLength(14);
 		expect(listExternalTools().filter((tool) => tool.kind === "write" && names.includes(tool.name))).toEqual([]);
 		expect(names.filter((n) => WRITES.includes(n))).toEqual([]);
 		expect(names).toContain("wait_for_job");

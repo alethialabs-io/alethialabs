@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The default dependencies of the declared reads (lib/ai/mcp/reads.ts): the in-app tools each read's
-// contract entry names in `replaces`, run in-process, plus the design and plan-fact reads that have
-// no in-app counterpart. Each in-app tool resolves the caller and checks its own verb.
+// contract entry names in `replaces`, run in-process, plus the design, plan-fact and delete-blocker
+// reads that have no in-app counterpart. Each in-app tool resolves the caller and checks its own verb;
+// so does the delete-blocker read, which is the console dialog's own (lib/rpc/procedures/deletion.ts).
 
 import "server-only";
 import { getJobs } from "@/app/server/actions/jobs";
@@ -15,6 +16,7 @@ import { scannerTools } from "@/lib/ai/tools/scanner";
 import { currentActor } from "@/lib/authz/guard";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
+import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
 import { readDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
@@ -94,4 +96,5 @@ export const defaultReadDeps: ReadDeps = {
 	aiUsage: () => runInAppTool("get_ai_usage", readTools().get_ai_usage, {}),
 	billingSummary: () => runInAppTool("get_billing_summary", readTools().get_billing_summary, {}),
 	searchDocs: ({ query, topK }) => runInAppTool("search_docs", docsTools().search_docs, { query, topK }),
+	deleteBlockers: readDeleteBlockers,
 };

@@ -3,6 +3,8 @@
 
 package clierr
 
+import "github.com/alethialabs-io/alethialabs/packages/core/api"
+
 // This file is the whole registry: every exit code the CLI's fatal path can produce, the class each
 // one names, and every error `code` the CLI itself assigns. It is one file on purpose — the exit
 // table in the docs and the per-code errors page are generated from Classes() and Codes(), so a
@@ -136,6 +138,11 @@ const (
 	// CodeApprovalInvalid is an approval that can no longer be used: expired, superseded by a newer
 	// plan or change, or already used. The control plane sends the same code.
 	CodeApprovalInvalid = "approval_invalid"
+	// CodeDeleteBlocked is the control plane's code for a delete or a release that something still
+	// blocks (#8834): an environment that holds resources, one a running job holds, or a runner
+	// Alethia deployed. A conflict, so it exits 7; the error carries the list (Error.Blockers), in the
+	// console dialog's words. The value is api.CodeDeleteBlocked's.
+	CodeDeleteBlocked = api.CodeDeleteBlocked
 )
 
 // CodeDef is one registered error code.
@@ -158,6 +165,7 @@ var codeDefs = []CodeDef{
 	{CodeAlreadyExists, ClassConflict, "A resource with this name already exists."},
 	{CodeOperationInProgress, ClassConflict, "Another operation on this resource is still running."},
 	{CodeApprovalInvalid, ClassConflict, "The approval expired, was superseded by a newer plan, or was already used."},
+	{CodeDeleteBlocked, ClassConflict, "Something still blocks this delete or release. The error lists each blocker and how to resolve it."},
 	{CodeInvalidFlag, ClassUsage, "A flag is unknown, or its value could not be read."},
 	{CodeInvalidUsage, ClassUsage, "The command or its arguments are not valid."},
 	{CodeMissingArgument, ClassUsage, "A required argument was not given."},

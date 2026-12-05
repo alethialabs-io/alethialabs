@@ -1,13 +1,13 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 24 tools that read, change designs, scan and decide proposals, plan, apply, destroy, release and follow jobs, their arguments, and what each returns.
+description: Every tool the Alethia MCP server offers — 25 tools that read, change designs, scan and decide proposals, plan, apply, destroy, release and follow jobs, their arguments, and what each returns.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
     (lib/ai/mcp/handlers.ts). The access group's rule: lib/ai/mcp/identity/contract.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers the 24 tools below. Thirteen change nothing, and a
-client connected with `?readonly` sees only those: the twelve reads and `send_feedback`.
+The MCP server at `<console origin>/api/mcp` offers the 25 tools below. Fourteen change nothing, and a
+client connected with `?readonly` sees only those: the thirteen reads and `send_feedback`.
 
 Every tool:
 
@@ -21,18 +21,19 @@ Every tool:
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched than were returned. |
+| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector` or `cloud_identity`), `filter` (optional: `project_id`, `environment_id`, `limit` up to 50) | The items of that kind, and whether more matched. |
 | `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory` or `scan`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
-| `catalog` | `provider` (optional) | Every service a design can contain, per cloud. With `provider`, also that cloud's regions, instance types, versions and engines. |
-| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits the hosts and the cloud accepts. |
-| `compare_providers` | `scan_job_id` | A finished scan's estimated monthly cost on each cloud, cheapest first. |
-| `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes against the plan, AI credit use, or the plan and seats. |
-| `search_docs` | `query`, `top_k` (1 to 8, default 4) | The most relevant passages of these docs, each with its URL. |
+| `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
+| `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
+| `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. |
+| `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes, AI credits, or plan and seats. |
+| `search_docs` | `query`, `top_k` (1 to 8, default 4) | The best-matching passages of these docs, with URLs. |
 | `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |
-| `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in a field named `untrusted_output`, and the next cursor. |
-| `validate_design` | `design` | Whether the design is valid, and each problem with its path and, where known, a fix. Nothing is saved. |
+| `get_job_logs` | `job_id`, `cursor` (optional) | The job's log from the cursor, in `untrusted_output`, and the next cursor. |
+| `validate_design` | `design` | Each problem in the design, with its path and, where known, a fix. Nothing is saved. |
 | `read_proposal` | `project_id` or `proposal_id` | What a scan proposes: the `revision` to decide at, and each change with its `key`, cost and decision. |
+| `list_delete_blockers` | `kind` (`project`, `environment`, `organization` or `cloud_account`) and its ids | What blocks that delete, as the console's delete dialog lists it. |
 
 Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
 
@@ -65,7 +66,7 @@ read it again and retry. The same `idempotency_key` always returns the first res
 
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
-| `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan that infers what a repository needs. The repository is never run. |
+| `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan of a repository. The repository is never run. |
 | `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. |
 | `request_apply` | `apply` | `plan_job_id`, `reason` (optional) | An approval request for that plan: `approval_id`, `status`, `approve_url`, `digest_prefix`, `expires_at` and `job_id`. |
 | `request_destroy` | `destroy` | `project_id`, `environment_id`, `reason` (optional) | The same, to apply the latest `destroy: true` plan. |
@@ -81,7 +82,7 @@ No tool approves. An apply or a destroy runs only after you approve it in the co
    `status: "pending"`, a link and the first 8 characters of the plan's digest.
 2. You open the link, check the same 8 characters, and approve. For a destroy, you type the
    environment's name.
-3. The agent calls `request_apply` again. Only now does the deploy start, and the tool returns
+3. The agent calls `request_apply` again. Only now does the deploy start; the tool returns
    `status: "consumed"` and the `job_id`.
 
 An approval covers one plan, for the client that asked, once. It expires after 60 minutes by

@@ -36,11 +36,15 @@ JSON document.
 An error goes to stderr. Under `--output json` it is one line in the `alethia.error/v1` format:
 
 ```json
-{"error":{"code":"confirmation_required","class":"input_required","exit_code":9,"message":"…","hint":null,"docs_url":null,"retryable":false,"retry_after_seconds":null,"request_id":null,"http_status":null,"operation":null},"schema":"alethia.error/v1"}
+{"error":{"code":"confirmation_required","class":"input_required","exit_code":9,"message":"…","hint":null,"docs_url":null,"retryable":false,"retry_after_seconds":null,"request_id":null,"http_status":null,"operation":null,"blockers":null},"schema":"alethia.error/v1"}
 ```
 
 Every key is always present. A value the error does not carry is `null`. Branch on `code` or on the
 exit code, not on `message`.
+
+A delete or a release that something still blocks fails with exit `7` and the code `delete_blocked`.
+Its `blockers` list each environment or runner in the way, with what it holds, why it blocks and how
+to resolve it: the same list the console's delete dialog shows.
 
 ## Exit codes
 
