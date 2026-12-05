@@ -4,8 +4,8 @@
 #
 # deploy/helm/check.sh — the static half of the chart's verification (editions spec, leg L1): lint,
 # render, and the properties the self-hosted label promises of the chart. Needs only helm, awk, grep
-# and jq; no cluster. CI runs it in the `addon-charts-render` job of ci.yml; the live half (leg L4,
-# install on kind) is .github/workflows/selfhost-helm.yml.
+# and jq; no cluster. CI runs it in the `addon-charts-render` job of ci.yml. The live half (leg L4,
+# install on kind, console healthy and runner online) is the install-CI lane's (EDN-H4, #6941).
 #
 #   bash deploy/helm/check.sh
 #
