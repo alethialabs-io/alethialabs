@@ -140,7 +140,9 @@ export const applyApprovals = pgTable(
 			sql`operation::text <> 'delete_project' OR project_name IS NOT NULL`,
 		),
 		// One live project-delete request per (project, requester): the plan-job index above cannot
-		// dedupe it, because its plan_job_id is null.
+		// dedupe it, because its plan_job_id is null. The predicate names the row by its null
+		// environment, which `apply_approvals_target_shape` makes the same thing as `delete_project`:
+		// an index predicate must be immutable, and an enum's text cast is not.
 		uniqueIndex("uq_apply_approvals_live_project_delete")
 			.on(
 				t.project_id,
@@ -148,7 +150,7 @@ export const applyApprovals = pgTable(
 				t.requester_credential,
 				sql`coalesce("requester_credential_ref", '')`,
 			)
-			.where(sql`operation::text = 'delete_project' AND status IN ('pending', 'approved')`),
+			.where(sql`environment_id IS NULL AND status IN ('pending', 'approved')`),
 		check(
 			"apply_approvals_plan_sha256_hex",
 			sql`plan_sha256 ~ '^[0-9a-f]{64}$'`,

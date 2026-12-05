@@ -1,5 +1,5 @@
 {
-  "id": "f12aa92f-2cd0-4ff6-8961-6d3e64cf0bee",
+  "id": "c1d35459-7957-48aa-a70e-0a9680575568",
   "prevId": "01dff319-253b-4a35-8e9b-93581e0b707b",
   "version": "7",
   "dialect": "postgresql",
@@ -13197,7 +13197,7 @@
             }
           ],
           "isUnique": true,
-          "where": "operation::text = 'delete_project' AND status IN ('pending', 'approved')",
+          "where": "environment_id IS NULL AND status IN ('pending', 'approved')",
           "concurrently": false,
           "method": "btree",
           "with": {}
