@@ -5,38 +5,38 @@ metadata:
   name: {{ include "alethia.fullname" . }}
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
   annotations:
-    {{- if and .Values.ingress.tls.enabled .Values.ingress.tls.clusterIssuer }}
-    cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.clusterIssuer | quote }}
-    {{- end }}
-    {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
-    {{- end }}
+  {{- end }}
 spec:
-  ingressClassName: {{ .Values.ingress.className }}
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
   {{- if .Values.ingress.tls.enabled }}
   tls:
     - hosts:
-        - {{ .Values.domain | quote }}
-      secretName: {{ include "alethia.fullname" . }}-tls
+        - {{ include "alethia.host" . | quote }}
+      secretName: {{ required "ingress.tls.secretName is required when ingress.tls.enabled=true" .Values.ingress.tls.secretName }}
   {{- end }}
   rules:
-    - host: {{ .Values.domain | quote }}
+    - host: {{ include "alethia.host" . | quote }}
       http:
         paths:
-          # /docs* → docs, everything else → console.
+          {{- if .Values.docs.enabled }}
           - path: /docs
             pathType: Prefix
             backend:
               service:
                 name: {{ include "alethia.fullname" . }}-docs
                 port:
-                  number: 3000
+                  name: http
+          {{- end }}
           - path: /
             pathType: Prefix
             backend:
               service:
                 name: {{ include "alethia.fullname" . }}-console
                 port:
-                  number: 3000
+                  name: http
 {{- end }}

@@ -1,3 +1,4 @@
+{{- if .Values.docs.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -10,7 +11,7 @@ spec:
   ports:
     - name: http
       port: 3000
-      targetPort: 3000
+      targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -18,6 +19,7 @@ metadata:
   name: {{ include "alethia.fullname" . }}-docs
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: docs
 spec:
   replicas: {{ .Values.docs.replicas }}
   selector:
@@ -28,17 +30,11 @@ spec:
       labels:
         {{- include "alethia.selectorLabels" (dict "ctx" . "component" "docs") | nindent 8 }}
     spec:
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      automountServiceAccountToken: false
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
       containers:
         - name: docs
-          image: {{ include "alethia.image.docs" . | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "docs") | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: NODE_ENV
@@ -50,11 +46,24 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          startupProbe:
+            httpGet:
+              path: /docs
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /docs
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
           readinessProbe:
             httpGet:
               path: /docs
-              port: 3000
-            initialDelaySeconds: 15
+              port: http
             periodSeconds: 10
+            timeoutSeconds: 5
           resources:
             {{- toYaml .Values.docs.resources | nindent 12 }}
+{{- end }}
