@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import { SectionHeading } from "@repo/ui/section-heading";
 import { ActivityLog } from "@/components/settings/activity/activity-log";
 import { ActivityNoAccess } from "@/components/settings/activity/activity-no-access";
 import { prefetchActivityFeed } from "@/components/settings/activity/activity-prefetch";
+import { AuditStreamSection } from "@/components/settings/audit-stream/audit-stream-section";
+import { prefetchAuditStream } from "@/components/settings/audit-stream/audit-stream-prefetch";
 import { settledReadOf } from "@/components/settings/members/people-reads";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -26,8 +29,13 @@ export const metadata = pageMetadata({
  * The first page (for the link's filters, in the default window resolved HERE) and the member list
  * the feed names actors with are prefetched in-process, so the feed paints with rows and the
  * browser fetches nothing on mount (B1).
+ *
+ * Above the feed sits the Streaming section (EDN-E8-UI, #8655): the organization's audit-log
+ * streaming destinations. Its bootstrap and — for a viewer who may manage them — its destination
+ * list are prefetched with the feed, so it too paints with its rows.
  */
 export default async function ActivityPage({
+	params,
 	searchParams,
 }: {
 	params: Promise<{ org: string }>;
@@ -37,11 +45,19 @@ export default async function ActivityPage({
 	if (!canView) return <ActivityNoAccess />;
 
 	const queryClient = getQueryClient();
-	const { defaultWindow, forbidden } = await prefetchActivityFeed(queryClient, paramReader(await searchParams));
+	const [{ defaultWindow, forbidden }] = await Promise.all([
+		prefetchActivityFeed(queryClient, paramReader(await searchParams)),
+		prefetchAuditStream(queryClient),
+	]);
 	if (forbidden) return <ActivityNoAccess />;
+	const { org } = await params;
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("activity", "members") })}>
+		<HydrationBoundary
+			state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("activity", "members", "auditStream") })}
+		>
+			<AuditStreamSection orgSlug={org} />
+			<SectionHeading title="Events" className="mb-3" />
 			<ActivityLog exportPermitted={canExport} exportEntitled={exportEntitled} defaultWindow={defaultWindow} />
 		</HydrationBoundary>
 	);

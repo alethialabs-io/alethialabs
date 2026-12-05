@@ -1,0 +1,143 @@
+---
+title: Stream the activity log
+description: Send every activity event to a webhook, Splunk, Datadog or an S3 bucket, check the webhook signature, and allow the delivery addresses on your firewall.
+---
+
+Send the organization's activity log to your SIEM or an S3 bucket as it is written. Every event is
+delivered at least once and carries a stable `id`, so deduplicate on it.
+
+## Before you begin
+
+- The organization is on the Enterprise plan.
+- You can manage members (an owner or an admin). Other members see that streaming exists, not where
+  it goes, because a destination's address can carry a token.
+- An organization can stream to 3 destinations.
+
+## Steps
+
+<Steps>
+
+### Open the Streaming section
+Open **Settings → Activity**. The **Streaming** section sits above the events.
+
+### Add a destination
+Select **Add destination**, choose a kind, then **Continue**:
+
+| Kind | What you enter | Secret |
+| --- | --- | --- |
+| Webhook | An `https://` endpoint, and the body: a JSON array or NDJSON (one event per line). | A signing secret. Select **Generate** for a random one, or paste your own of at least 16 characters. |
+| Splunk HTTP Event Collector | The HEC URL, and an optional index, source and sourcetype. | The HEC token. |
+| Datadog Logs | Your Datadog site, and an optional service and tags. | An API key, not an application key. |
+| Amazon S3 | The bucket, region, an optional key prefix ending in `/`, and a role ARN. | None. Alethia assumes your role, so no key is stored. |
+
+A webhook or Splunk address must be public. On a self-managed instance, the operator can allow
+private addresses.
+
+### Set up the role (Amazon S3 only)
+The sheet shows the values to copy into AWS:
+
+1. In **IAM → Identity providers**, add an OpenID Connect provider with the **Provider URL** and
+   **Audience** shown. Skip this if the account already trusts Alethia for a cloud connection.
+2. Create a role for web identity and replace its trust policy with the one shown. Its `sub`
+   condition names your organization, so no other organization can assume the role.
+3. Give the role the permission policy shown: `s3:PutObject` under your prefix, nothing else.
+4. Paste the role's ARN.
+
+### Save
+Select **Add destination**. Streaming starts now. Events written before that are not sent. A secret
+is shown only until you save; after that it is stored and never shown again.
+
+</Steps>
+
+## Verify the webhook signature
+
+Every webhook request carries a header:
+
+```text
+X-Alethia-Signature: t=1796462400,v1=5f2c…e91a
+```
+
+`t` is the time it was signed, in Unix seconds. `v1` is the hex HMAC-SHA256 of `t`, a dot and the
+raw request body, keyed with your signing secret. To check a request:
+
+1. Read the raw body before you parse it.
+2. Recompute the HMAC over `t + "." + body`.
+3. Compare it with each `v1` value in constant time. While a secret is being replaced, the header
+   can carry two.
+4. Refuse a request whose `t` is more than 5 minutes from your clock. This also refuses a replayed
+   request.
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verify(secret: string, header: string, body: string, now = Date.now() / 1000): boolean {
+  let t: number | null = null;
+  const sigs: string[] = [];
+  for (const part of header.split(",")) {
+    const [key, value] = part.trim().split("=", 2);
+    if (key === "t" && /^\d+$/.test(value ?? "")) t = Number(value);
+    if (key === "v1" && /^[0-9a-f]{64}$/.test(value ?? "")) sigs.push(value);
+  }
+  if (t === null || sigs.length === 0 || Math.abs(now - t) > 300) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${body}`, "utf8").digest();
+  return sigs.some((sig) => timingSafeEqual(Buffer.from(sig, "hex"), expected));
+}
+```
+
+Splunk and Datadog authenticate with the token or key you entered. An S3 delivery is signed by AWS.
+
+## Allow the delivery addresses
+
+The **Delivery addresses** card under the destinations lists the addresses deliveries come from. The
+same list is at `GET /api/meta/egress-ips`:
+
+```json
+{ "schema_version": 1, "published": true, "addresses": ["203.0.113.24", "2001:db8:4a::/48"] }
+```
+
+A change to the published addresses is announced at least 30 days before it takes effect. Until the
+list is published (`"published": false`), deliveries can come from addresses that change: don't
+allow-list by IP, and rely on the signature, token, key or role instead. A self-managed instance
+delivers from its own network; ask its operator which addresses to allow.
+
+## What each state means
+
+| State | What happens |
+| --- | --- |
+| **Active** | Events are delivered. A new destination waits for its first delivery. |
+| **Failing** | The destination answered with an error worth retrying, such as HTTP 503. Alethia retries up to every 15 minutes and keeps the events. |
+| **Stopped** | The destination refused the request (HTTP 400, 401 or 403) or its settings are not valid. Nothing is sent until you fix it. |
+| **Paused** | You turned the switch off. Nothing is sent until you turn it on again. |
+
+Each change of state is recorded in the activity log and emailed to every owner. To be alerted in
+Slack or PagerDuty, add an alert rule on **Audit-log stream state changed**.
+
+To fix a stopped destination, select **Fix settings**, correct it, and save. If the fault was on your
+side, select **Re-validate** instead. Both clear the failures and try again at once, from where it
+stopped. Neither proves the destination works: the next delivery does.
+
+Datadog accepts events from the last 18 hours only. If a Datadog destination is failing or paused
+for longer, older events are skipped and recorded as a possible gap in the activity log. Select
+**View gaps** on the row to see them, and export them as CSV from there.
+
+## Pause or delete a destination
+
+Turn the row's switch off, then select **Pause streaming**. Turn it on to continue from where it
+stopped; events written while it was paused are sent, within the activity log's retention.
+
+To delete it, open the row's menu, select **Delete**, then **Delete destination**. Its stored secret is
+erased, and events not yet delivered are not sent anywhere.
+
+If the Enterprise plan ends, destinations keep streaming. You can still pause or delete them, but
+adding, editing, re-validating or resuming one needs the plan.
+
+## Check that it worked
+
+The row shows **Active** and, after the first delivery, **Last delivered** with a time. The
+activity log records that you created the audit-log stream.
+
+## Related
+
+- [Read the activity log](/guides/access/activity-log)
+- [Audit-stream CLI and MCP](/reference/cli/identity/audit-stream)
+- [Audit-stream API](/reference/api/identity/audit-stream)

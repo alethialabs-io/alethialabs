@@ -41,11 +41,9 @@ import type { AuditStreamConfig } from "@/types/jsonb.types";
 import {
 	AUDIT_STREAM_MAX_DESTINATIONS,
 	AUDIT_STREAM_SECRET_FIELD,
+	AUDIT_STREAM_UPSELL,
 	privateDestinationsAllowed,
 } from "@/lib/validations/audit-stream";
-
-/** The refusal an organization without audit-log streaming is given. */
-export const AUDIT_STREAM_UPSELL = "Audit-log streaming requires an Enterprise plan.";
 
 /** The refusal for a destination id that is not the caller's organization's. */
 export const AUDIT_STREAM_NOT_FOUND = "Destination not found";
