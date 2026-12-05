@@ -42,6 +42,7 @@
 				"$TURBO_ROOT$/infra/offer-exclusions.yaml",
 				"$TURBO_ROOT$/infra/templates/argocd/cert-manager.yaml",
 				"$TURBO_ROOT$/infra/templates/argocd/external-dns.yaml",
+				"$TURBO_ROOT$/infra/templates/project/**",
 				"$TURBO_ROOT$/infra/templates/project/alibaba/variables.tf",
 				"$TURBO_ROOT$/infra/templates/project/aws/modules/eks/irsa.tf",
 				"$TURBO_ROOT$/infra/templates/project/aws/variables.tf",

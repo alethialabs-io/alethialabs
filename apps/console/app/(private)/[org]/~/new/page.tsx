@@ -49,7 +49,7 @@ function requestedSource(sp: {
  *
  * The prompt draws at once; the form waits on its reads inside a Suspense boundary whose fallback is
  * the form's own shape. What the form's first paint reads — the git accounts, the org's projects,
- * the scan — is PREFETCHED here and hydrated, so nothing it shows is fetched on mount.
+ * each linked scan's status — is PREFETCHED here and hydrated, so nothing it shows is fetched on mount.
  */
 export default async function NewProjectPage({
 	params,
@@ -64,51 +64,57 @@ export default async function NewProjectPage({
 }) {
 	const { org } = await params;
 	const sp = await searchParams;
-	const scanJobId = typeof sp.scan === "string" ? sp.scan : null;
+	const scanJobIds = linkedScans(sp.scan);
 	const collab = await getCollaborationAccess();
 	const flags = { byoHelmEnabled: isByoHelmEnabled(), byoIacEnabled: isByoIacEnabled() };
 	return (
 		<div className="space-y-9 pb-20">
 			<CreateProjectForm orgSlug={org} canCollaborate={collab.canInvite} />
 			<Suspense fallback={<CreateProjectFormSkeleton {...flags} />}>
-				<FormStep org={org} scanJobId={scanJobId} initialSource={requestedSource(sp)} {...flags} />
+				<FormStep org={org} scanJobIds={scanJobIds} initialSource={requestedSource(sp)} {...flags} />
 			</Suspense>
 		</div>
 	);
 }
 
 /**
+ * The scans a link hands the screen (`?scan=<jobId>`, repeatable) that can be job ids at all — the
+ * same values the screen turns into import rows (`searchParams.getAll`), deduplicated.
+ */
+function linkedScans(scan: string | string[] | undefined): string[] {
+	const values = scan === undefined ? [] : typeof scan === "string" ? [scan] : scan;
+	return [...new Set(values)].filter(isScanJobId);
+}
+
+/**
  * The form's data: the cloud-connect setup and the offered clouds, the viewer's git accounts, the
- * org's projects (the name and region defaults read them), and for an import the scan — its status,
- * and its proposal once scanned — so a finished scan is READY on the first paint and a running one
- * follows the `jobs` topic from there.
+ * org's projects (the name and region defaults read them), and for an import each linked scan's
+ * STATUS — the cheap read each row draws from and then follows on the `jobs` topic.
+ *
+ * Never what a scan FOUND (#8817): the import screen reads one proposal for every added repository
+ * (`proposals.fromScans`, `useScansProposal`), and its first read runs a model inference per
+ * repository and meters it. That waits for the screen, which asks once every scan has finished; a
+ * prefetch here would pay for an inference nothing on the screen reads.
  */
 async function FormStep({
 	org,
-	scanJobId,
+	scanJobIds,
 	initialSource,
 	byoHelmEnabled,
 	byoIacEnabled,
 }: {
 	org: string;
-	scanJobId: string | null;
+	scanJobIds: readonly string[];
 	initialSource: CreateSource | null;
 	byoHelmEnabled: boolean;
 	byoIacEnabled: boolean;
 }) {
 	const queryClient = getQueryClient();
-	const scanRead = async () => {
-		if (scanJobId === null || !isScanJobId(scanJobId)) return;
-		const input = { jobId: scanJobId };
-		const statusOptions = serverOrpc().projects.scanStatus.queryOptions({ input });
-		await queryClient.prefetchQuery(statusOptions);
-		if (queryClient.getQueryData(statusOptions.queryKey)?.status === "SCANNED") {
-			await queryClient.prefetchQuery(serverOrpc().projects.scanProposal.queryOptions({ input }));
-		}
-	};
 	const [setup] = await Promise.all([
 		getCloudConnectSetup(),
-		scanRead(),
+		...scanJobIds.map((jobId) =>
+			queryClient.prefetchQuery(serverOrpc().projects.scanStatus.queryOptions({ input: { jobId } })),
+		),
 		queryClient.prefetchQuery(serverOrpc().projects.linkedGitProviders.queryOptions()),
 		queryClient.prefetchQuery(serverOrpc().workspace.projects.queryOptions()),
 	]);

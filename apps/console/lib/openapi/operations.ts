@@ -19,6 +19,7 @@ import { AUDIT_STREAM_OPERATIONS } from "@/lib/openapi/operations-audit-stream";
 import { GROUP_MAPPING_OPERATIONS } from "@/lib/openapi/operations-group-mapping";
 import { ORGANIZATION_OPERATIONS } from "@/lib/openapi/operations-organization";
 import { PLATFORM_OPERATIONS } from "@/lib/openapi/operations-platform";
+import { PROPOSAL_OPERATIONS } from "@/lib/openapi/operations-proposals";
 import { SCIM_OPERATIONS } from "@/lib/openapi/operations-scim";
 import { SIGN_IN_POLICY_OPERATIONS } from "@/lib/openapi/operations-sign-in-policy";
 import { SSO_POLICY_OPERATIONS } from "@/lib/openapi/operations-sso-policy";
@@ -33,6 +34,7 @@ import {
 	cliCostResponse,
 	cliDesignApplyResponse,
 	cliDestroyTreeResponse,
+	cliReleaseResponse,
 	cliDriftResponse,
 	cliEnvironmentResponse,
 	cliEnvironmentsResponse,
@@ -64,6 +66,7 @@ import {
 	detachChartBody,
 	disableAddonBody,
 	enableAddonBody,
+	releaseEnvironmentBody,
 	requestApprovalBody,
 	scanChartBody,
 	updateComponentBody,
@@ -588,6 +591,60 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/projects/{id}/release",
+		operationId: "downloadHandoverBundle",
+		tag: "Projects",
+		summary: "Download an environment's handover bundle",
+		description:
+			"The environment's OpenTofu state, the module source, the lock file and a README, as a byte-identical `.tar.gz` (`application/gzip`). Its sha256 is in the `X-Alethia-Bundle-Sha256` header: a release names that digest. The state can hold secrets, so this needs `project:release` on the project as well as `view`, and the download is recorded in Activity. A released environment's bundle stays downloadable.",
+		permission: { action: "view", resource: "project" },
+		query: [{ name: "env", description: "The environment, by id or name. Required: a release never defaults.", schema: z.string() }],
+		responses: [
+			{
+				status: 200,
+				description:
+					"The bundle's bytes (`application/gzip`, not JSON), with its sha256 in `X-Alethia-Bundle-Sha256` and its managed resource count in `X-Alethia-Bundle-Resources` and the `project/environment` a release is confirmed with in `X-Alethia-Release-Ref`.",
+			},
+			badRequest,
+			{ status: 403, description: "The caller lacks `project:release` on the project." },
+			notFound,
+			{
+				status: 409,
+				description:
+					"A job holds the environment (`code` `delete_blocked`, with `blockers`: the same list the console's delete dialog shows), it is destroyed, or it shares its cluster with other environments (release the one that owns the cluster; `code` `conflict`).",
+			},
+			serverError,
+		],
+	},
+	{
+		method: "post",
+		path: "/api/cli/projects/{id}/release",
+		operationId: "releaseEnvironment",
+		tag: "Projects",
+		summary: "Release an environment",
+		description:
+			"Alethia stops managing the environment and destroys nothing: its resources keep running, and billing, in your cloud. Needs `project:release` on the project (owners by default), the typed `project/environment`, a reason and the digest of the handover bundle you downloaded. A person's own CLI login releases directly. An agent's request and a service token's answer `approval_required` with a pending approval, decided by a person at `approve_path` in the console; the same call made again once it is approved releases. A release cannot be undone.",
+		permission: { action: "view", resource: "project" },
+		body: releaseEnvironmentBody,
+		responses: [
+			ok(cliReleaseResponse, "`released`, or `approval_required` with the approval to decide."),
+			{ status: 400, description: "The body is malformed, or the typed `project/environment` does not match (`code` `confirmation_mismatch`)." },
+			{
+				status: 403,
+				description:
+					"The caller lacks `project:release` on the project, or the organization's agent policy refuses this release (`code` `not_permitted`).",
+			},
+			notFound,
+			{
+				status: 409,
+				description:
+					"A job holds the environment (`code` `delete_blocked`, with `blockers`), the environment cannot be released now for another reason (`code` `conflict`), its state changed since the bundle was downloaded (`code` `stale_bundle`), or it never ran a deploy or a destroy for an approval to name (`code` `plan_not_approvable`).",
+			},
+			serverError,
+		],
+	},
+	{
+		method: "get",
 		path: "/api/cli/projects/{id}/probes",
 		operationId: "listProbes",
 		tag: "Projects",
@@ -720,4 +777,5 @@ export const OPERATIONS: readonly OpenApiOperation[] = [
 	...SCIM_OPERATIONS,
 	...AUDIT_STREAM_OPERATIONS,
 	...SIGN_IN_POLICY_OPERATIONS,
+	...PROPOSAL_OPERATIONS,
 ];

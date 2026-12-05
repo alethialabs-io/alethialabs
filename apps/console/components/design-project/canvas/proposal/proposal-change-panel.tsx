@@ -26,8 +26,8 @@ import { nodeOfKind } from "../graph/types";
 import { cardIdentity } from "../nodes/node-name";
 import { InspectorFrame } from "../inspector-shell/inspector-frame";
 import { useCloseInspector } from "../inspector-shell/subject";
-import { confidenceWord, draftNodeFor, kindOfChange, reasonCount, undecided } from "./proposal-model";
-import { proposedFlag, proposedSpec } from "./proposal-node";
+import { confidenceWord, draftNodeFor, kindOfChange, reasonCount, stagedDecisionSentence, undecided } from "./proposal-model";
+import { STAGED_FLAG, proposedFlag, proposedSpec } from "./proposal-node";
 import { useProjectProposal } from "./use-project-proposal";
 import { type BoardDecision, useProposalDecisions } from "./use-proposal-decisions";
 
@@ -110,7 +110,7 @@ export function ProposalChangePanel({
 	const node = nodeOfKind(useAnyNode(nodeId), "proposal");
 	const close = useCloseInspector();
 	const board = useBoard();
-	const { decide, pending, message } = useProposalDecisions(projectId);
+	const { decide, adopt, pending, message } = useProposalDecisions(projectId);
 	if (!node) return null;
 	// Read the change from the changeset, not the card: the card is gone the moment it is decided.
 	const change = changeset.changes.find((c) => c.key === node.data.config.change.key) ?? node.data.config.change;
@@ -139,8 +139,21 @@ export function ProposalChangePanel({
 		board.view.getState().setSubject(added ? { kind: "node", id: added.id } : null);
 	};
 
+	/** Add to draft: a change decided elsewhere joins the draft as it was decided, then its card leaves. */
+	const takeIn = () => {
+		const outcome = adopt(changeset, change);
+		if (!outcome.ok) return;
+		const added = draftNodeFor(change, board.document.getState().designNodes);
+		board.view.getState().setSubject(added ? { kind: "node", id: added.id } : null);
+	};
+
+	const decided = node.data.config.staged;
 	const removal = change.op === "DELETE";
-	const actions = removal ? (
+	const actions = decided ? (
+		<Button type="button" size="sm" onClick={takeIn}>
+			Add to draft
+		</Button>
+	) : removal ? (
 		<>
 			<Button type="button" size="sm" pending={pending} onClick={() => void take("rejected")}>
 				Keep it
@@ -169,13 +182,22 @@ export function ProposalChangePanel({
 		<InspectorFrame
 			icon={<Icon className="h-4 w-4" />}
 			external
-			eyebrow={`${proposedFlag(change.op)} · ${eyebrow}`}
+			eyebrow={`${decided ? STAGED_FLAG : proposedFlag(change.op)} · ${eyebrow}`}
 			title={title}
 			summary={spec || undefined}
 			error={message}
 			onClose={close}
 		>
 			<div className="space-y-5" data-testid="proposal-change-panel">
+				{decided && (
+					<section className="space-y-2" data-testid="proposal-decided">
+						<SectionHeading level={3} title="Decided" />
+						<p className="text-ui-sm">
+							{stagedDecisionSentence(change.decision, decided.decider)}. It is staged, and not in this draft yet:
+							add it to the draft to see it in the design. Saving without it keeps it staged.
+						</p>
+					</section>
+				)}
 				<section className="space-y-2">
 					<SectionHeading level={3} title="Why" />
 					{change.why.length > 0 ? (

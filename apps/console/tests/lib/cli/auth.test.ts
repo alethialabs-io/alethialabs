@@ -13,6 +13,13 @@
 import * as jose from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// A build with no sign-in policy gate: this suite is not about the gate (tests/lib/sign-in-policy-coverage/ is).
+// Partial: the suite's other reads of the edition stay real; only the gate's lookup answers "none".
+vi.mock("@/lib/enterprise", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/enterprise")>()),
+	getEnterprise: () => null,
+}));
+
 // The agent gate (lib/agents/cli-agent.ts) has its own tests; here it is a stand-in, so what is
 // checked is that every verified bearer is handed to it and its refusal is the answer.
 const agentGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<Response | null> => null) }));

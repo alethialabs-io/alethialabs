@@ -1,0 +1,174 @@
+---
+title: Proposal Commands
+description: Read what a repository scan proposes for a project, accept or reject each change, and price it on another cloud account.
+---
+
+When Alethia scans a repository, it proposes components for the project: a database that the code
+connects to, a cache, a service for each Dockerfile. Each proposed change comes with the evidence
+for it and what it would cost. You accept or reject each change. The `proposal` group does this
+from the terminal.
+
+An accepted change is **staged** in the project. Nothing is applied. In a git-managed project,
+`alethia changes open-pr` proposes the staged changes as a pull request. In any other project, you
+apply them as you apply any staged change.
+
+<Callout type="info">
+The CLI is a client of the same Console API. These commands call `/cli/proposals` with your
+[CLI token](/reference/cli/authentication). They run the same code as the proposal on the board,
+so a decision is checked and refused in the same way. An agent does the same with the MCP tools
+`read_proposal`, `decide_proposal_change` and `place_proposal` ([agent tools](/agents/tools)).
+</Callout>
+
+## `alethia proposal show`
+
+Show the proposal open on a project.
+
+```bash
+alethia proposal show --project shop
+alethia proposal show -p shop -o json
+```
+
+The command prints the revision of the proposal, where it is priced, and one row for each proposed
+change:
+
+| Column | What it is |
+|---|---|
+| Key | The name of the change. Use it with `accept` and `reject`, for example `database:main`. |
+| Op | What the change does: `CREATE`, `UPDATE` or `DELETE`. |
+| Decision | `pending`, `accepted`, `edited` or `rejected`. |
+| Confidence | How sure the scan is that the repository needs the component. |
+| Evidence | How many signals in the repository support the change, and how many of them were found in the scanned files. |
+| Monthly | The monthly cost on the cloud account the proposal is placed on. A dash means that the proposal is not placed yet. |
+
+If the scan is still running, or failed, the command says so. If the project has no open proposal,
+the command says so too. With `-o json`, the output also has the settings of each change and who
+decided it.
+
+| Flag | What it is |
+|---|---|
+| `--project`, `-p` | The project, by name or id. On a terminal, leave it out and you are asked. |
+
+You need permission to view the project. Backing call: `GET /cli/proposals?project=PROJECT`.
+
+## `alethia proposal accept`
+
+Accept proposed changes and stage them.
+
+```bash
+alethia proposal accept database:main --project shop
+alethia proposal accept --all -p shop --env staging
+alethia proposal accept --all -p shop --dry-run
+```
+
+Name the changes by their keys, or accept every undecided change with `--all`. If you name no keys
+and do not pass `--all`, a terminal shows the undecided changes and asks which to accept.
+
+Each accepted change is staged in the project's default environment, or in the environment that
+`--env` names. If a change was already staged for the same component, the accepted change replaces
+it.
+
+All the changes that you name are accepted, or none is. The command reads the proposal first and
+decides at that revision. If the proposal changed in between, for example because a person decided
+on the board, the command is refused and nothing is decided. Run it again.
+
+| Flag | What it is |
+|---|---|
+| `--project`, `-p` | The project, by name or id. On a terminal, leave it out and you are asked. |
+| `--all` | Accept every undecided change. |
+| `--env`, `-e` | The environment to stage the changes in. The default is the project's default environment. |
+| `--dry-run` | Name the changes and send nothing. |
+
+You need permission to edit the project. Backing call: `POST /cli/proposals/decisions`.
+
+## `alethia proposal reject`
+
+Reject proposed changes.
+
+```bash
+alethia proposal reject cache:sessions --project shop
+alethia proposal reject --all -p shop
+```
+
+A rejected change is recorded as rejected and is not staged. If you reject a change that you
+accepted before, the command takes it back out of the staged changes. The keys, `--all`, the
+question on a terminal and `--dry-run` work as for `accept`.
+
+| Flag | What it is |
+|---|---|
+| `--project`, `-p` | The project, by name or id. On a terminal, leave it out and you are asked. |
+| `--all` | Reject every undecided change. |
+| `--dry-run` | Name the changes and send nothing. |
+
+You need permission to edit the project. Backing call: `POST /cli/proposals/decisions`.
+
+## `alethia proposal place`
+
+Price the proposal on another cloud account and region.
+
+```bash
+alethia proposal place -p shop --account prod-aws --region eu-west-1
+```
+
+The command prices every change again for the account and the region. The decisions that you took
+stay as they are. Nothing is scanned again. The account must be one of your verified
+[cloud accounts](/reference/cli/connector), on a cloud that this installation offers.
+
+| Flag | What it is |
+|---|---|
+| `--project`, `-p` | The project, by name or id. On a terminal, leave it out and you are asked. |
+| `--account` | The cloud account, by its label or its id. On a terminal, leave it out and you are asked. |
+| `--region` | The region. On a terminal, leave it out and you are asked. |
+| `--dry-run` | Name the account and the region, and send nothing. |
+
+You need permission to edit the project. Backing call: `POST /cli/proposals/placement`.
+
+## When a decision is refused
+
+Nothing is decided when a command is refused. The output gives the reason, as one of these codes,
+and the next step. The board uses the same codes.
+
+| Code | Why |
+|---|---|
+| `not_found` | The project has no open proposal, or you cannot see it. |
+| `not_ready` | The scan is still running, or it failed. |
+| `stale_revision` | The proposal changed after the command read it. Run the command again. |
+| `unknown_change` | The proposal has no change with that key. Run `alethia proposal show` to see the keys. |
+| `invalid_payload` | The edited settings are not valid for that component. |
+| `base_moved` | The design that the proposal was made against has changed. Scan the repository again. |
+| `unusable_identity` | You cannot use that cloud account to place the proposal. |
+| `unknown_environment` | The environment is not one of the project's environments. |
+| `not_placed` | The proposal is not placed on a cloud account yet. Run `alethia proposal place` first. |
+
+## Who can decide
+
+To read a proposal, you need permission to view the project. To accept, reject or place, you need
+permission to edit it. A person who can only view the project cannot decide.
+
+Each decision records the person who took it and how: on the board, with the CLI, or with an
+agent. When an agent decides, the decision names the agent and the person that the agent acts for.
+An agent, or a CLI request that `alethia mcp` makes for an agent, is refused when the organization
+has turned agent access off. A decision never applies anything, so no approval is asked for it.
+An approval is asked when the staged changes are applied, by the same rules as every other apply.
+
+## Output and exit codes
+
+The result is the only thing that the command writes on stdout, and it writes nothing there when it
+fails. A failure exits with the code of its kind, and stderr says what happened and what to run
+next:
+
+| Exit | Meaning on this page |
+|------|----------------------|
+| `4` | You are not signed in, or the session has expired |
+| `5` | You are not permitted to edit this project |
+| `6` | The project, its proposal, the environment or the cloud account does not exist |
+| `7` | The proposal's state refuses the decision, for example `stale_revision` |
+| `9` | A value was left out and nothing can ask for it (`--no-input`, a pipe, or `-o json`) |
+
+The codes mean the same on every command of the CLI.
+
+## See also
+
+- [Change Pull Request Commands](/reference/cli/changes): propose the staged changes of a
+  git-managed project as a pull request.
+- [Staged Change Commands](/reference/cli/staged): what is staged in an environment.
+- [Command Reference](/reference/cli): the full command tree and global flags.

@@ -8,10 +8,11 @@
 // one schema, a draft that survives a reload or a git-link round trip, server refusals placed on
 // their field, and nothing submitted silently.
 //
-// WHAT THE DRAFT KEEPS: the starting point, the name, the cloud and region, and the repository the
-// person picked. Never the cloud account (re-picked from the accounts on the chosen cloud) and
-// never anything secret — the screen holds no secret. The scan itself is in the URL (`?scan=`), the
-// step's external return param.
+// WHAT THE DRAFT KEEPS: the starting point, the name, the cloud and region, and the repositories the
+// person added — each with its branch and the scan it started (GIT-A2), so a reload re-reads each
+// row's own scan and nothing is scanned twice. Never the cloud account (re-picked from the accounts
+// on the chosen cloud) and never anything secret — the screen holds no secret. A link may still hand
+// the screen a scan in the URL (`?scan=`, the step's external return param): it becomes a row.
 
 import { z } from "zod";
 import { CLOUD_PROVIDER_SLUGS } from "@/lib/cloud-providers/provider-slug";
@@ -48,9 +49,21 @@ export function sourceNeedsCloud(source: CreateSource): boolean {
 /** The query param a scan travels in; it is the step's external return param. */
 export const SCAN_PARAM = "scan";
 
-/** What "Connect a cloud account" says when an import has none. */
-export const IMPORT_NEEDS_ACCOUNT =
-	"Connect a cloud account. The scan's design is placed on one.";
+/** What an import without a repository says. */
+export const IMPORT_NEEDS_REPOSITORY = "Add a repository, or pick another starting point.";
+
+/**
+ * One repository the person added to an import: its URL (`""` when only its scan is known, from a
+ * `?scan=` link), its branch (`""` for the default branch), and the scan adding it started.
+ */
+export const importedRepoSchema = z.object({
+	repoUrl: z.string(),
+	ref: z.string(),
+	scanJobId: z.string(),
+});
+
+/** See {@link importedRepoSchema}. */
+export type ImportedRepo = z.infer<typeof importedRepoSchema>;
 
 /** The submit contract. The name rule is the project schema's own. */
 export const createProjectSchema = z
@@ -60,15 +73,16 @@ export const createProjectSchema = z
 		provider: z.enum(CLOUD_PROVIDER_SLUGS),
 		identityId: z.string(),
 		region: z.string(),
-		repoUrl: z.string(),
-		ref: z.string(),
+		repos: z.array(importedRepoSchema),
 	})
 	.superRefine((values, ctx) => {
 		if (sourceNeedsCloud(values.source) && values.region === "") {
 			ctx.addIssue({ code: "custom", path: ["region"], message: "Pick a region." });
 		}
-		if (values.source === "import" && values.identityId === "") {
-			ctx.addIssue({ code: "custom", path: ["identityId"], message: IMPORT_NEEDS_ACCOUNT });
+		// An import needs a repository; it does NOT need a cloud account: without one the proposal is
+		// attached unpriced, and the board asks for an account where it is needed.
+		if (values.source === "import" && values.repos.length === 0) {
+			ctx.addIssue({ code: "custom", path: ["repos"], message: IMPORT_NEEDS_REPOSITORY });
 		}
 	});
 
@@ -89,21 +103,21 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 		{
 			id: "project",
 			label: "Project",
-			fields: ["source", "name", "provider", "identityId", "region", "repoUrl", "ref"],
+			fields: ["source", "name", "provider", "identityId", "region", "repos"],
 			schema: createProjectSchema,
 			gate: { kind: "external", returnParams: [SCAN_PARAM] },
 		},
 	],
 	draft: {
-		version: 1,
+		// 2: one repository (`repoUrl`, `ref`) became a list of them, each with its scan (GIT-A2).
+		version: 2,
 		ttlMinutes: 24 * 60,
 		schema: z.object({
 			source: z.enum(CREATE_SOURCES).optional(),
 			name: z.string().optional(),
 			provider: z.enum(CLOUD_PROVIDER_SLUGS).optional(),
 			region: z.string().optional(),
-			repoUrl: z.string().optional(),
-			ref: z.string().optional(),
+			repos: z.array(importedRepoSchema).optional(),
 		}),
 	},
 });

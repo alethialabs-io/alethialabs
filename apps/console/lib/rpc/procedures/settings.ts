@@ -18,14 +18,19 @@ import "server-only";
 // The actor is the one the read router bound for the request's ADDRESS (`lib/rpc/base.ts`), never
 // the session's org.
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor, ResourceRef } from "@/lib/authz/types";
-import { withActorScope } from "@/lib/db";
+import { getServiceDb, withActorScope } from "@/lib/db";
+import type { ManagementState } from "@/lib/management-mode/switch";
 import {
+	gitInstallationRepos,
+	gitInstallations,
+	jobs,
+	projectChanges,
 	projectFabrics,
 	projectGitCredentials,
 	projectPreviewConfig,
@@ -204,6 +209,94 @@ const projectGeneralInput = z.object({ project: z.string().min(1).max(200) });
  * The settings domain's reads (#6128). Each procedure starts from `query` in `@/lib/rpc/base`
  * (GET, typed refusals, the address's actor bound).
  */
+/** A repository the org's GitHub App installation can write, for "Where the design lives". */
+export interface DesignRepositoryOption {
+	/** The repository row id (`git_installation_repos.id`), what a design target names. */
+	id: string;
+	fullName: string;
+	defaultBranch: string;
+}
+
+/**
+ * Settings › General "Where the design lives" (GIT-G7b, #6937; spec §4.3; founder rulings 2026-12-02):
+ * the project's management state, the repositories the org's active installations can write, the
+ * re-scan switch, the preconditions a ui → git switch is refused on (staged changes, a running job),
+ * why a waiting switch's first sync refused it (in the sync check's words), and what the viewer may do.
+ */
+export interface DesignSourceSettings {
+	management: ManagementState;
+	repositories: DesignRepositoryOption[];
+	rescanOnPush: boolean;
+	stagedChanges: number;
+	runningJobs: number;
+	/** `SWITCH_REFUSAL_TEXT` of a refused first sync; null otherwise. */
+	switchRefusalText: string | null;
+	/** `project:edit`: switch to git, cancel a switch, change re-scan. */
+	canEdit: boolean;
+	/** `project:leave_git_mode`: switch back to the console (owner-only by default). */
+	canLeaveGit: boolean;
+}
+
+/** A job that has not ended. */
+const RUNNING_JOB_STATUSES = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
+
+/**
+ * The design source settings of project `projectId`, as `actor` (whom the caller authorized for
+ * `view`). Every row is bounded by the actor's org.
+ */
+async function readDesignSourceSettings(actor: Actor, projectId: string): Promise<DesignSourceSettings> {
+	await authorize("view", { type: "project", id: projectId });
+	// The management read and the sync vocabulary are the git loop's; loaded when read.
+	const [{ readManagementState }, { SWITCH_REFUSAL_TEXT }] = await Promise.all([
+		import("@/lib/management-mode/switch"),
+		import("@/lib/git/sync/summary"),
+	]);
+	const management = await readManagementState(actor, projectId);
+	const ref: ResourceRef = { type: "project", id: projectId };
+	const [[edit, leave], repositories, counts] = await Promise.all([
+		getPdp().bulkCheck(actor, [
+			{ action: "edit", resource: ref },
+			{ action: "leave_git_mode", resource: ref },
+		]),
+		getServiceDb()
+			.select({ id: gitInstallationRepos.id, fullName: gitInstallationRepos.full_name, defaultBranch: gitInstallationRepos.default_branch })
+			.from(gitInstallationRepos)
+			.innerJoin(gitInstallations, eq(gitInstallations.id, gitInstallationRepos.git_installation_id))
+			.where(
+				and(
+					eq(gitInstallations.org_id, actor.orgId),
+					eq(gitInstallations.status, "active"),
+					isNull(gitInstallationRepos.removed_at),
+				),
+			)
+			.orderBy(asc(gitInstallationRepos.full_name)),
+		withActorScope(actor, async (tx) => {
+			const [project] = await tx
+				.select({ rescanOnPush: projects.rescan_on_push })
+				.from(projects)
+				.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId)))
+				.limit(1);
+			const [staged] = await tx.select({ n: count() }).from(projectChanges).where(eq(projectChanges.project_id, projectId));
+			const [running] = await tx
+				.select({ n: count() })
+				.from(jobs)
+				.where(and(eq(jobs.project_id, projectId), inArray(jobs.status, [...RUNNING_JOB_STATUSES])));
+			return { rescanOnPush: project?.rescanOnPush ?? false, staged: staged?.n ?? 0, running: running?.n ?? 0 };
+		}),
+	]);
+	const refusal = management.switch?.status === "refused" ? management.switch.reason : null;
+	return {
+		management,
+		repositories,
+		rescanOnPush: counts.rescanOnPush,
+		stagedChanges: counts.staged,
+		runningJobs: counts.running,
+		switchRefusalText: refusal ? SWITCH_REFUSAL_TEXT[refusal] : null,
+		canEdit: edit?.allowed === true,
+		canLeaveGit: leave?.allowed === true,
+	};
+}
+
 export const settingsRouter = {
 	org: query.handler(({ context }) => readOrgGeneral(context.actor)),
 	project: query
@@ -212,4 +305,8 @@ export const settingsRouter = {
 	preview: query
 		.input(projectGeneralInput)
 		.handler(({ context, input }) => readPreviewSettings(context.actor, input.project)),
+	/** Where the project's design lives, and what the viewer may change about it (#6937). */
+	designSource: query
+		.input(z.object({ projectId: z.string().uuid() }))
+		.handler(({ context, input }) => readDesignSourceSettings(context.actor, input.projectId)),
 };

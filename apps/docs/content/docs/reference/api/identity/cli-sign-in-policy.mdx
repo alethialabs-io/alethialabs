@@ -1,0 +1,72 @@
+---
+title: Sign-in policy
+description: API endpoints that the CLI uses to read and change the organization's sign-in policy.
+---
+
+These endpoints back the [`alethia sign-in-policy`](/reference/cli/identity/sign-in-policy)
+commands. They use the same authentication as the [CLI APIs](/reference/api/cli-apis): an
+`Authorization: Bearer {jwt}` header with a CLI-issued JWT. Each one acts on the organization the
+token is scoped to.
+
+Each endpoint runs the same read or write as the console's sign-in policy setting, as the caller:
+
+- The read needs permission to view the organization's members.
+- The write needs an owner of the organization. Any other caller is refused with `403`.
+- A change that tightens the second-factor settings needs a Pro plan or above. A change that sets a
+  session lifetime needs an Enterprise plan. Without the plan, or after the licence lapses, such a
+  change is refused with `402`, and you can still relax the policy back to its defaults.
+- A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
+
+## `GET /api/cli/sign-in-policy`
+
+Returns `policy`:
+
+| Field | What it is |
+| --- | --- |
+| `require_second_factor` | Whether every member must prove a second factor before they act. |
+| `second_factor_phishing_resistant_only` | Whether only a passkey or security key counts as the second factor. |
+| `require_idp_mfa_claim` | Whether a member who signs in through the identity provider must have done MFA there. |
+| `session_max_age_minutes` | The session lifetime in minutes. `null` is the instance default. |
+| `session_idle_minutes` | The idle timeout in minutes. `null` is no idle timeout. |
+| `second_factor_entitled` | Whether the plan includes the second-factor settings. |
+| `session_policy_entitled` | Whether the plan includes the session lifetimes. |
+| `can_edit` | Whether the caller can change the policy: an owner of the organization. |
+| `would_step_up` | The members that requiring a second factor would step up. `null` unless the caller can manage members. |
+
+`would_step_up` has `count`, the number of members it would step up, and `members`, the first 50
+of them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
+`reason`:
+
+- `no_second_factor`: the member has no authenticator app and no passkey.
+- `not_phishing_resistant`: only a passkey or security key counts, and the member has only an
+  authenticator app.
+
+The list is for the current policy, as if a second factor were required. It counts only which
+factors a member has. It never returns a factor's secret or a passkey's credential ID. Owners are
+listed too: an owner without a second factor can't require one. Suspended members are not counted.
+
+## `PUT /api/cli/sign-in-policy`
+
+Changes the settings in the body. Only the fields that you send change. A lifetime sent as `null`
+goes back to its default.
+
+```json
+{ "require_second_factor": true, "session_max_age_minutes": 720, "session_idle_minutes": null }
+```
+
+The request is refused in these cases:
+
+| Status | `code` | Why |
+| --- | --- | --- |
+| `400` | `invalid_input` | No field is sent, or a lifetime is outside its bounds: 60 to 43200 minutes for the session lifetime, 15 to 10080 for the idle timeout. |
+| `402` | `plan_limit` | The plan does not include the setting that the change tightens. |
+| `403` | `forbidden` | The caller is not an owner of the organization. |
+| `409` | `owner_needs_second_factor` | The change requires a second factor, and the owner does not have one. |
+| `409` | `owner_needs_passkey` | The change requires a passkey or security key, and the owner does not have one. |
+
+When a change tightens the policy, a member's next request asks them to meet it. A CLI login that a
+browser session approved without meeting the policy is refused with `403` and
+`code: "sign_in_policy"`.
+
+Returns `policy`, as the read does, and `changed`: whether this call changed the policy. A call that
+changes nothing records nothing.

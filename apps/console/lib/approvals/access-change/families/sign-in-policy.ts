@@ -1,14 +1,38 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The access-change family of `sign_in_policy`: what approving an agent's request for the sign-in and session policy (EDN-E9, #6898) runs.
+// The access-change family of `sign_in_policy`: what approving an agent's request for the sign-in
+// and session policy (EDN-E9, #6898) runs (#8661).
 //
-// Null on purpose (EDN-P1, #8737): the console write path for this setting has not merged, so a
-// request for it is refused `approval_unavailable` rather than recorded. EDN-P-sign-in-policy (#8661) replaces the null with
-// `defineAccessChangeFamily({ feature: "sign_in_policy", input, apply })` (../family.ts) over the
-// setting's own zod schema and its `…As(actor, input)` write, and edits no other file here.
+// A request carries the change in exactly the input the console's own write takes
+// (lib/validations/sign-in-policy.ts, `signInPolicyUpdateSchema`: only the settings named change, a
+// lifetime of null is the default, the bounds are the table's). Approving it asks the PDP what the
+// console's settings form asks (`member:manage_members`) and runs the one write path —
+// `updateSignInPolicyAs` in lib/sign-in-policy/write.ts — as the approving person, so the owner
+// rule, the plan, the bounds and the owner's own factor are checked exactly as their own click
+// would check them. A refusal is thrown with the console's sentence, and the engine records it as
+// the request's outcome.
 
-import type { AccessChangeFamily } from "../family";
+import "server-only";
+import { runWithActor } from "@/lib/authz/actor-context";
+import type { Actor } from "@/lib/authz/types";
+import { type SignInPolicyUpdate, signInPolicyUpdateSchema } from "@/lib/validations/sign-in-policy";
+import { type AccessChangeFamily, defineAccessChangeFamily } from "../family";
 
-/** The registered family, or null while the setting's console write path does not exist. */
-export const SIGN_IN_POLICY_FAMILY: AccessChangeFamily | null = null;
+/**
+ * Runs the change through the console's write as `actor`, behind the PDP check the console's
+ * settings form makes, and throws what either refused. The write path (and the PDP check with it) is
+ * loaded here, when a change is applied, so the registry (which the MCP surface loads) does not load
+ * it.
+ */
+async function applySignInPolicyChangeAs(actor: Actor, input: SignInPolicyUpdate): Promise<void> {
+	const { authorizeAndUpdateSignInPolicy } = await import("@/lib/sign-in-policy/write");
+	await runWithActor(actor, () => authorizeAndUpdateSignInPolicy(input));
+}
+
+/** The registered family: approving a request runs the console's sign-in policy write as the approver. */
+export const SIGN_IN_POLICY_FAMILY: AccessChangeFamily | null = defineAccessChangeFamily({
+	feature: "sign_in_policy",
+	input: signInPolicyUpdateSchema,
+	apply: (actor, input) => applySignInPolicyChangeAs(actor, input),
+});

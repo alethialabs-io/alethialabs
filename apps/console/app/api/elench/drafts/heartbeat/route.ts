@@ -13,7 +13,9 @@
 // `Content-Type: application/json` (415); zod on `{ orgId, conversationId, token }` (400); the
 // per-user rate limit, in the same bucket as the draft actions (429); `resolveTurnActor(userId,
 // orgId)`, strictly two-way, so an org the caller is not an active member of is 403 and the claim
-// then lapses by the lease. Then one `withActorScope` transaction renews `claimed_at` on the
+// then lapses by the lease; the sign-in policy of that org, asked about this request's session
+// (`requestSignInPolicyDecision`), so a session the policy does not accept is the 403 step-up body
+// `apiSignInPolicyRefusal` builds and the claim lapses the same way. Then one `withActorScope` transaction renews `claimed_at` on the
 // caller's OWN row, only while it is `sending` under exactly this token.
 //
 // It never settles a claim, with any token: S7 only renews. (The lease settle's own rule is that a
@@ -29,6 +31,7 @@
 
 import { z } from "zod";
 import { getOwner } from "@/lib/auth/owner";
+import { apiSignInPolicyRefusal, requestSignInPolicyDecision } from "@/lib/auth/step-up";
 import { resolveTurnActor } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
 import { touchClaim } from "@/lib/elench/draft-claims";
@@ -61,8 +64,9 @@ function isJson(req: Request): boolean {
 
 /**
  * Renews the caller's draft claim (S7). 200 with `touched`, `not-claimed(row, thread)` or
- * `gone(thread)`; 400, 401, 403, 415 and 429 refuse and write nothing; 503 when a database read or
- * write behind the session failed (the org resolution or the renewal). The rate limiter fails
+ * `gone(thread)`; 400, 401, 403 (not a member, or the org's sign-in policy asks the session for a
+ * step-up: `{ code: "sign_in_policy", step_up, href }`), 415 and 429 refuse and write nothing; 503 when a database read or
+ * write behind the session failed (the org resolution, the policy's session read or the renewal). The rate limiter fails
  * closed on its own database error, so that case answers 429.
  */
 export async function POST(req: Request): Promise<Response> {
@@ -80,6 +84,8 @@ export async function POST(req: Request): Promise<Response> {
 
 		const actor = await resolveTurnActor(userId, orgId);
 		if (!actor) return new Response("Forbidden", { status: 403 });
+		const policy = await requestSignInPolicyDecision(req, userId, actor.orgId);
+		if (policy.kind !== "ok") return apiSignInPolicyRefusal(policy, actor.orgId);
 
 		const result = await withActorScope(actor, (tx) =>
 			touchClaim(tx, actor, conversationId, token),

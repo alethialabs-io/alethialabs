@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 20 tools, 12
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 25 tools, 14
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -14,7 +14,7 @@
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
 //   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
-//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 20 CORE
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 25 CORE
 //      tools, so a unit that adds an access tool changes none of them; every access tool is held to
 //      `accessContractViolations` (reads need `read`; a write only requests a change a person
 //      approves; no secret either way), and the change-request plumbing is exercised here directly.
@@ -46,7 +46,7 @@ vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 vi.mock("@/lib/ai/mcp/feedback", () => ({ sendAgentFeedback: vi.fn() }));
 
 import { HANDLED_TOOL_NAMES } from "@/lib/ai/mcp/handlers";
-import { ACCESS_TOOL_NAMES, createAccessHandlers, defaultAccessDeps } from "@/lib/ai/mcp/identity";
+import { ACCESS_TOOL_NAMES, createAccessHandlers } from "@/lib/ai/mcp/identity";
 import {
 	ACCESS_CHANGE_REQUEST,
 	ACCESS_CHANGE_SCOPE,
@@ -81,17 +81,21 @@ import {
 } from "@/lib/ai/mcp/surface";
 import { buildExternalAgentTools } from "@/lib/ai/tools";
 import { isExternalTool } from "@/lib/ai/tools/registry";
+import { createAccessChangeStore } from "@/lib/approvals/access-change/store";
 import type { Actor } from "@/lib/authz/types";
 
-/** The eight tools `?readonly` removes, in listing order. */
+/** The eleven tools `?readonly` removes, in listing order. */
 const WRITE_TOOLS: ExternalToolName[] = [
 	"apply_design_patch",
 	"create_project",
 	"open_change_pull_request",
+	"decide_proposal_change",
+	"place_proposal",
 	"scan_repo",
 	"plan",
 	"request_apply",
 	"request_destroy",
+	"request_release",
 	"cancel_job",
 ];
 
@@ -117,12 +121,12 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
-/** True when a tool is one of the 20 core tools, i.e. not in the `access` group. */
+/** True when a tool is one of the 25 core tools, i.e. not in the `access` group. */
 function isCore(tool: { group: string }): boolean {
 	return tool.group !== ACCESS_GROUP;
 }
 
-/** The 20 core tools, in listing order. */
+/** The 25 core tools, in listing order. */
 function coreTools(): NamedExternalTool[] {
 	return listExternalTools().filter(isCore);
 }
@@ -144,7 +148,7 @@ const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
-		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(20);
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(25);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -168,13 +172,13 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 20 core tools: 11 reads, 8 writes and feedback", () => {
+	it("declares 25 core tools: 13 reads, 11 writes and feedback", () => {
 		const tools = coreTools();
-		expect(tools).toHaveLength(20);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 20));
+		expect(tools).toHaveLength(25);
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 25));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
 		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
-		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(11);
+		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(13);
 	});
 
 	it("breaks no contract rule", () => {
@@ -201,11 +205,16 @@ describe("external tool contract — the declared tools", () => {
 			apply_design_patch: "design",
 			create_project: "design",
 			open_change_pull_request: "design",
+			read_proposal: "read",
+			list_delete_blockers: "read",
+			decide_proposal_change: "design",
+			place_proposal: "design",
 			scan_repo: "plan",
 			plan: "plan",
 			cancel_job: "plan",
 			request_apply: "apply",
 			request_destroy: "destroy",
+			request_release: "destroy",
 			send_feedback: null,
 		});
 	});
@@ -213,6 +222,7 @@ describe("external tool contract — the declared tools", () => {
 	it("marks the approval requests destructive and every read non-destructive", () => {
 		expect(EXTERNAL_TOOLS.request_apply.annotations.destructiveHint).toBe(true);
 		expect(EXTERNAL_TOOLS.request_destroy.annotations.destructiveHint).toBe(true);
+		expect(EXTERNAL_TOOLS.request_release.annotations.destructiveHint).toBe(true);
 		const reads = listExternalTools().filter((tool) => tool.kind === "read");
 		expect(reads.map((tool) => ({ name: tool.name, ...tool.annotations }))).toEqual(
 			reads.map((tool) => ({
@@ -404,7 +414,7 @@ describe("external tool contract — schemas", () => {
 	});
 
 	it("tells the calling model, in each approval tool, that a person approves and no tool does", () => {
-		for (const name of ["request_apply", "request_destroy"] as const) {
+		for (const name of ["request_apply", "request_destroy", "request_release"] as const) {
 			const { description } = EXTERNAL_TOOLS[name];
 			expect(description).toContain("No tool approves");
 			expect(description).toContain("wait_for_job");
@@ -619,22 +629,22 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 20 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(20);
+	it("lists all 25 core tools to a token with every scope", () => {
+		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(25);
 	});
 
-	it("lists 12 core tools under readonly, none of them a write", () => {
+	it("lists 14 core tools under readonly, none of them a write", () => {
 		const listed = selectExternalTools({
 			query: { ...UNSCOPED, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
-		expect(listed.filter(isCore)).toHaveLength(12);
+		expect(listed.filter(isCore)).toHaveLength(14);
 		expect(listed.filter((tool) => tool.kind === "write")).toEqual([]);
 		expect(names(listed).filter((name) => WRITE_TOOLS.some((write) => write === name))).toEqual([]);
 		expect(names(listed)).toContain("send_feedback");
 	});
 
-	it("lists a read-scoped token the same 12 tools without readonly", () => {
+	it("lists a read-scoped token the same 14 tools without readonly", () => {
 		const readScope: AgentScope[] = ["read"];
 		expect(names(selectExternalTools({ query: UNSCOPED, scopes: readScope }))).toEqual(
 			names(selectExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES })),
@@ -647,6 +657,7 @@ describe("external tool contract — URL scoping", () => {
 		expect(planOnly).toContain("cancel_job");
 		expect(planOnly).not.toContain("request_apply");
 		expect(planOnly).not.toContain("request_destroy");
+		expect(planOnly).not.toContain("request_release");
 		expect(planOnly).not.toContain("create_project");
 
 		const noScopes = names(selectExternalTools({ query: UNSCOPED, scopes: [] }));
@@ -844,7 +855,10 @@ describe("external tool contract — the access group (EDN-P0)", () => {
 	});
 
 	it("refuses a change request while no write path is registered for the setting, and never makes the change", async () => {
-		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, defaultAccessDeps, () => ({
+		// The store over a family table with nothing registered: what a setting whose parity unit has not
+		// landed gets. The default table cannot stand in for it once every unit has registered its family.
+		const unregistered = createAccessChangeStore(() => null);
+		const handler = servedAccessChange("sso_policy", "request_sso_policy_change", write, unregistered, () => ({
 			summary: "Turn SSO enforcement on.",
 			change: { enforced: true },
 		}));

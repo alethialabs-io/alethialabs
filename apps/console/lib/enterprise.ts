@@ -21,6 +21,8 @@ import {
   type IdentityGroupsPort,
   type IdentityGroupsPortProvider,
   type SignInPolicyDecision,
+  type SignInPolicyPort,
+  type SignInPolicyPortProvider,
   type SsoPort,
   type SsoPortProvider,
   type AdvancedAlertingPort,
@@ -225,6 +227,18 @@ export interface CoreContext {
    */
   onActivityAppended: (listener: (organizationId: string) => void) => () => void;
   /**
+   * The console's supervised-loop registry (lib/observability/heartbeats.ts), so a module's
+   * background worker (the audit-stream delivery worker) reports its last run, success and error to
+   * /api/health like every other in-process loop, instead of running unsupervised. Both load the
+   * registry when first called, so loading this file loads no logger.
+   */
+  loops: {
+    /** Registers a loop and its interval, so /health shows it before its first tick. */
+    register: (id: string, opts: { intervalMs: number; degradedMultiplier?: number }) => Promise<void>;
+    /** Runs one tick under supervision; never throws, and answers undefined when the tick threw. */
+    supervise: <T>(id: string, fn: () => Promise<T>) => Promise<T | undefined>;
+  };
+  /**
    * What the ee/ plan ladder (ee/src/entitlements/) decides from. Core states the facts and the
    * baseline; which capability switches a plan turns on is decided in ee/, never here.
    */
@@ -284,7 +298,8 @@ export interface EnterpriseModule
   extends EnterpriseEditionReporter,
     SsoPortProvider,
     ActivityExportPortProvider,
-    IdentityGroupsPortProvider {
+    IdentityGroupsPortProvider,
+    SignInPolicyPortProvider {
   /** Engine override (e.g. OpenFgaPdp). Community uses the default PostgresRbacPDP. */
   pdp?: Pdp;
   /**
@@ -491,6 +506,12 @@ function loadEnterprise(): void {
       },
       emailOrgOwners,
       onActivityAppended,
+      loops: {
+        register: async (id, opts) => {
+          (await import("@/lib/observability/heartbeats")).registerLoop(id, opts);
+        },
+        supervise: async (id, fn) => (await import("@/lib/observability/heartbeats")).superviseLoop(id, fn),
+      },
       plans: {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
@@ -604,6 +625,15 @@ export function getActivityExportPort(): ActivityExportPort | null {
  */
 export function getIdentityGroupsPort(): IdentityGroupsPort | null {
   return getEnterprise()?.identityGroups ?? null;
+}
+
+/**
+ * The sign-in policy port, or null when no enterprise module provides it (the community edition).
+ * Core answers null as the plan refusal: there is no second-factor or session-lifetime policy to
+ * change.
+ */
+export function getSignInPolicyPort(): SignInPolicyPort | null {
+  return getEnterprise()?.signInPolicy ?? null;
 }
 
 /**

@@ -8,8 +8,21 @@
 
 import "server-only";
 import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
-import type { Tx } from "@/lib/db";
-import { type DesignProposal, designProposals, jobs, type NewDesignProposal } from "@/lib/db/schema";
+import { getServiceDb, type Tx } from "@/lib/db";
+import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
+import {
+	type DesignProposal,
+	designProposals,
+	jobs,
+	member,
+	type NewDesignProposal,
+	projectChanges,
+	projectEnvironments,
+	projects,
+	user,
+} from "@/lib/db/schema";
+import type { ProposalChange } from "./contract";
+import type { StagedComponent } from "./stage";
 
 /** One scan job as a proposal reads it: whether it finished, and what the runner wrote. */
 export type ScanJobRow = Pick<typeof jobs.$inferSelect, "id" | "status" | "execution_metadata" | "config_snapshot">;
@@ -112,4 +125,138 @@ export async function updateProposal(tx: Tx, id: string, patch: ProposalPatch): 
 		.returning();
 	if (!row) throw new Error(`design proposal ${id} disappeared during an update`);
 	return row;
+}
+
+/**
+ * Attaches an unattached proposal to `projectId` and returns it, or null when it is attached already
+ * (to this project or another): a proposal is attached once, and never moved.
+ */
+export async function attachProposalToProject(tx: Tx, id: string, projectId: string): Promise<DesignProposal | null> {
+	const [row] = await tx
+		.update(designProposals)
+		.set({ project_id: projectId, updated_at: new Date() })
+		.where(and(eq(designProposals.id, id), isNull(designProposals.project_id)))
+		.returning();
+	return row ?? null;
+}
+
+/** Where a project says it runs: its cloud account (null when none is bound) and region; null for no such project. */
+export async function loadProjectPlacement(
+	tx: Tx,
+	projectId: string,
+): Promise<{ cloud_identity_id: string | null; region: string } | null> {
+	const [row] = await tx
+		.select({ cloud_identity_id: projects.cloud_identity_id, region: projects.region })
+		.from(projects)
+		.where(eq(projects.id, projectId))
+		.limit(1);
+	return row ?? null;
+}
+
+/**
+ * The environment of `projectId` that staged decisions go to: `environmentId` when it is one of the
+ * project's, the project's default when it is null. Null when there is no such environment.
+ */
+export async function stagingEnvironment(tx: Tx, projectId: string, environmentId: string | null): Promise<string | null> {
+	const [row] = await tx
+		.select({ id: projectEnvironments.id })
+		.from(projectEnvironments)
+		.where(
+			and(
+				eq(projectEnvironments.project_id, projectId),
+				environmentId === null ? eq(projectEnvironments.is_default, true) : eq(projectEnvironments.id, environmentId),
+			),
+		)
+		.limit(1);
+	return row?.id ?? null;
+}
+
+/** Where one staged row lives: the project, the environment, and the component. */
+export interface StagedTarget {
+	projectId: string;
+	environmentId: string;
+	component: StagedComponent;
+}
+
+/** Deletes the rows staged for one component in one environment. */
+export async function unstageComponent(tx: Tx, target: StagedTarget): Promise<void> {
+	const { component } = target;
+	await tx
+		.delete(projectChanges)
+		.where(
+			and(
+				eq(projectChanges.project_id, target.projectId),
+				eq(projectChanges.environment_id, target.environmentId),
+				eq(projectChanges.component_type, component.componentType),
+				component.name === null ? undefined : sql`${projectChanges.payload} ->> ${component.nameField} = ${component.name}`,
+			),
+		);
+}
+
+/**
+ * Stages one proposed change for `userId`, replacing whatever was staged for the same component: the
+ * row the board's tray and the change pull request read. A credential in the payload's
+ * `provider_config` is never written here, as `stageChanges` never writes one (#5565).
+ */
+export async function stageProposedChange(
+	tx: Tx,
+	target: StagedTarget & { userId: string; change: ProposalChange },
+): Promise<void> {
+	await unstageComponent(tx, target);
+	const { change } = target;
+	await tx.insert(projectChanges).values({
+		project_id: target.projectId,
+		environment_id: target.environmentId,
+		user_id: target.userId,
+		component_type: change.component_type,
+		component_id: change.component_id ?? null,
+		op: change.op,
+		payload: withoutCredentials(change.component_type, change.payload),
+	});
+}
+
+/** One staged row as the board's merge reads it (#8826). */
+export interface StagedRow {
+	id: string;
+	environment_id: string | null;
+	component_type: string;
+	payload: Record<string, unknown> | null;
+}
+
+/** The rows staged in one environment of a project, or in all of its environments when `environmentId` is null. */
+export async function loadStagedRows(tx: Tx, projectId: string, environmentId: string | null): Promise<StagedRow[]> {
+	return tx
+		.select({
+			id: projectChanges.id,
+			environment_id: projectChanges.environment_id,
+			component_type: projectChanges.component_type,
+			payload: projectChanges.payload,
+		})
+		.from(projectChanges)
+		.where(
+			and(
+				eq(projectChanges.project_id, projectId),
+				environmentId === null ? undefined : eq(projectChanges.environment_id, environmentId),
+			),
+		);
+}
+
+/** Deletes the staged rows `ids` of one project. */
+export async function deleteStagedRows(tx: Tx, projectId: string, ids: readonly string[]): Promise<void> {
+	if (ids.length === 0) return;
+	await tx.delete(projectChanges).where(and(eq(projectChanges.project_id, projectId), inArray(projectChanges.id, [...ids])));
+}
+
+/**
+ * The names of the people `userIds` who are members of `orgId`, by id: their name, else their email.
+ * Read with the service role, joined to the membership so nobody outside the organization is named.
+ */
+export async function memberNames(orgId: string, userIds: readonly string[]): Promise<Map<string, string>> {
+	if (userIds.length === 0) return new Map();
+	const rows = await getServiceDb()
+		.select({ id: user.id, name: user.name, email: user.email })
+		.from(user)
+		.innerJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, orgId)))
+		.where(inArray(user.id, [...new Set(userIds)]));
+	return new Map(rows.map((r) => [r.id, r.name || r.email]));
 }

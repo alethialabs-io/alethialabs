@@ -108,6 +108,9 @@ allow:
   # occurs in it and a call site the scan finds — an exemption that suppresses nothing is refused
   # (#6830). `discardChanges` named the store #7168 deleted, and an earlier `cancelJob` entry named a
   # query hook that no longer calls it (the job page reaches it through `useActionMutation`).
+  - mutation: deleteBlockedMessage
+    surface: apps/console/lib/ai/mcp/reads.ts
+    reason: a pure string function, not a destructive call — it renders the sentence a delete WOULD be refused with, for the read-only MCP `list_delete_blockers` tool (scope read). It deletes, queues and records nothing (#8834)
   - mutation: destroyProject
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `request_destroy` tool, not a control a person clicks. It queues a destroy only after a person approved that exact plan in the console, and destroyProject re-checks and consumes that approval once
@@ -129,6 +132,10 @@ allow:
   - mutation: cancelJobAs
     surface: apps/console/lib/git/pr-loop/leave-git.ts
     reason: not a control a person clicks. When someone holding `project:leave_git_mode` (the built-in owner role by default, #8500) switches a project from git back to the console (a confirmed switch, `switchToUi`), the still-QUEUED read-only plan jobs of its open pull requests are cancelled as that person, through the same PDP check the job page's Cancel takes, so they do not run against a project no longer managed in git (#8501)
+
+  - mutation: deleteStagedRows
+    surface: apps/console/lib/proposals/board-staging.ts
+    reason: not a control of its own. It is the clearing step of the board's existing staging writes (Stage, save, deploy and the Discard that `canvas.discard-staged` confirms), now narrowed so a proposal decision the CLI or an agent staged is kept (#8826). It deletes only staged rows, never a component, and fewer of them than the write it replaced
 
   - mutation: revokeOpenRegistrationStates
     surface: apps/console/lib/git/app-registration/start.ts

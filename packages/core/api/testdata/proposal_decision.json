@@ -1,0 +1,33 @@
+{
+	"project_id": "string",
+	"proposal_id": "string",
+	"revision": 0,
+	"environment_id": "string",
+	"staged": [
+		"string"
+	],
+	"unstaged": [
+		"string"
+	],
+	"changes": [
+		{
+			"key": "string",
+			"op": "CREATE",
+			"component_type": "string",
+			"decision": "pending",
+			"confidence": 0,
+			"monthly_cost": 0,
+			"cost_basis": "live",
+			"reasons": 0,
+			"verified_reasons": 0,
+			"payload": {},
+			"decided_by": {
+				"user_id": "string",
+				"credential": "string",
+				"client_id": "string",
+				"on_behalf_of_agent": false,
+				"decided_at": "string"
+			}
+		}
+	]
+}

@@ -94,7 +94,7 @@ export function ApprovalSheet({ approvalId, orgSlug, onClose, returnFocus }: App
 	}, [open, loaded]);
 	const pendingSerious =
 		data && data.approval.status === "pending"
-			? data.approval.operation === "destroy"
+			? data.approval.operation === "destroy" || data.approval.operation === "release"
 				? "destroy"
 				: data.approval.environment_stage === "production"
 					? "production"

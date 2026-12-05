@@ -21,7 +21,7 @@ import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { createdAfterPlan, planDigestOf } from "./plan-binding";
-import type { ApplyOperation } from "./types";
+import type { ApprovalOperation } from "./types";
 
 /** A database handle or a transaction: every read here works on either. */
 export type Executor = Db | Tx;
@@ -32,7 +32,7 @@ const RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
 /** The fields of an approval its binding is checked from. */
 export interface ApprovalBinding {
 	environment_id: string;
-	operation: ApplyOperation;
+	operation: ApprovalOperation;
 	plan_job_id: string;
 	plan_sha256: string;
 }
@@ -47,7 +47,13 @@ export type BindingStaleReason =
 	| "newer_plan";
 
 /** The sentence each {@link BindingStaleReason} is shown as, for the operation the approval is for. */
-export function staleMessage(reason: BindingStaleReason, operation: ApplyOperation = "deploy"): string {
+export function staleMessage(reason: BindingStaleReason, operation: ApprovalOperation = "deploy"): string {
+	if (operation === "release") {
+		// A release binds the environment's last state-writing job, not a plan (#6927).
+		return reason === "plan_changed"
+			? "The environment's state is no longer the one this release was requested for. Request the release again."
+			: "Something was built, deployed or destroyed on this environment after the release was requested. Request the release again.";
+	}
 	const plan = operation === "destroy" ? "destroy plan" : "plan";
 	switch (reason) {
 		case "plan_changed":
@@ -108,6 +114,7 @@ export async function bindingStaleReason(
 	approval: ApprovalBinding,
 	excludeJobId?: string,
 ): Promise<BindingStaleReason | null> {
+	if (approval.operation === "release") return releaseBindingStaleReason(db, approval, excludeJobId);
 	const destroyPlan = approval.operation === "destroy";
 	const [plan] = await db
 		.select({
@@ -173,4 +180,49 @@ export async function currentDestroyPlan(db: Executor, environmentId: string): P
 	if (!plan) return null;
 	if (await runQueuedSince(db, environmentId, plan.id)) return null;
 	return { planJobId: plan.id };
+}
+
+/** The job types that write an environment's tofu state: what a release hands over is their result. */
+const STATE_WRITING_JOB_TYPES = ["DEPLOY", "DESTROY"] as const;
+
+/**
+ * The environment's last state-writing job (a DEPLOY or a DESTROY, whatever its outcome), or null when
+ * none ran. A release approval (#6927) binds it as `plan_job_id`, and the handover bundle's digest as
+ * `plan_sha256`: the approval then means "release THIS state", and anything run since supersedes it.
+ */
+export async function lastStateWritingJob(db: Executor, environmentId: string): Promise<{ id: string } | null> {
+	const [row] = await db
+		.select({ id: jobs.id })
+		.from(jobs)
+		.where(and(eq(jobs.environment_id, environmentId), inArray(jobs.job_type, [...STATE_WRITING_JOB_TYPES])))
+		.orderBy(desc(jobs.created_at))
+		.limit(1);
+	return row ?? null;
+}
+
+/**
+ * Why a release approval's binding no longer holds, or null. `plan_changed` when its bound job is not
+ * this environment's state-writing job any more; `run_since_plan` when a build, deploy or destroy was
+ * queued after it. The bundle digest itself is re-checked when the release runs, against the bundle
+ * rebuilt from the state as it is then (lib/deletion/release.ts).
+ */
+async function releaseBindingStaleReason(
+	db: Executor,
+	approval: ApprovalBinding,
+	excludeJobId?: string,
+): Promise<BindingStaleReason | null> {
+	const [bound] = await db
+		.select({ id: jobs.id })
+		.from(jobs)
+		.where(
+			and(
+				eq(jobs.id, approval.plan_job_id),
+				eq(jobs.environment_id, approval.environment_id),
+				inArray(jobs.job_type, [...STATE_WRITING_JOB_TYPES]),
+			),
+		)
+		.limit(1);
+	if (!bound) return "plan_changed";
+	if (await runQueuedSince(db, approval.environment_id, approval.plan_job_id, excludeJobId)) return "run_since_plan";
+	return null;
 }

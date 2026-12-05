@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { cliContract, identityCliFixtures } from "@/lib/validations/cli-contract";
+import { cliContract, identityCliFixtures, proposalsCliFixtures } from "@/lib/validations/cli-contract";
 import { toArray } from "@/lib/coerce";
 import { asRecord } from "@/lib/records";
 import { typedEntries } from "@/lib/typed-object";
@@ -163,6 +163,7 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	EnvironmentsResponse: "environments.json",
 	EnvironmentResponse: "environment.json",
 	DestroyTreeResponse: "destroy_tree.json",
+	ReleaseResponse: "release.json",
 	ComponentsResponse: "components.json",
 	ComponentResponse: "component.json",
 	ComponentConflictResponse: "component_conflict.json",
@@ -195,6 +196,8 @@ const FIXTURES: Record<keyof typeof cliContract, string> = {
 	KubeconfigMintCredential: "kubeconfig_mint_credential.json",
 	// The identity-governance features (EDN-P0, #8649) name their fixtures beside their schemas.
 	...identityCliFixtures,
+	// Repository proposals (#8730) name theirs beside their schemas too.
+	...proposalsCliFixtures,
 };
 
 // The kubeconfig mint channel (#5280) carries base64url keys and ciphertext under a length + pattern
@@ -211,6 +214,27 @@ const MINT_PUBLIC_KEY = "Qw9LmFlmUUWmsbonQCRIe9ZvA6LdV313U8aNfX0AwAw";
 const MINT_SEALED =
 	"bJPgmGnfNALXvyMb9UD63TXNVr4U-XF48JVNuUt_wlbl2EzVMc-1gwlufPqWQb0wec86kc2oE8Ut619RK-mTGYCkHeElqSXNrYWdW3o";
 const OVERRIDES: Partial<Record<keyof typeof cliContract, unknown>> = {
+	// #6927: a release answers one of two shapes, and its digest is a 64-hex pattern the sampler
+	// cannot satisfy. The richer variant is written out: `approval_required`, carrying the approval
+	// the Go `Approval` struct decodes. The `released` variant is decoded from an inline value in
+	// packages/core/api/contract_test.go.
+	ReleaseResponse: {
+		status: "approval_required",
+		bundle_sha256: "a".repeat(64),
+		approval: {
+			id: SAMPLE_UUID,
+			status: "pending",
+			operation: "release",
+			project_id: SAMPLE_UUID,
+			environment_id: SAMPLE_UUID,
+			plan_job_id: SAMPLE_UUID,
+			digest_prefix: "aaaaaaaa",
+			expires_at: SAMPLE_TS,
+			decided_at: null,
+			consumed_job_id: null,
+		},
+		approve_path: "/acme/~/approvals?selected=00000000-0000-4000-8000-000000000000",
+	},
 	KubeconfigMintRequest: {
 		tier: "readonly",
 		ttl_seconds: 3600,

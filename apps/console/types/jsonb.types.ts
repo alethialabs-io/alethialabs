@@ -2403,3 +2403,28 @@ export interface AuditStreamEvent {
 	reason: string | null;
 	schema_version: 1;
 }
+
+/**
+ * What an environment release (#6927) records beside its Activity row, in
+ * `authz_activity_log.details`. The row itself names the actor, the action (`release`) and the
+ * environment (`project/environment` as `resource_name`); this carries what was handed over.
+ *
+ * WORM, like the row: nothing here may be personal data. `reason` is the person's own text, which
+ * the release dialog asks them to keep free of it.
+ */
+export interface ReleaseActivityDetails {
+	kind: "release";
+	/** Why the environment was released, as the person wrote it. */
+	reason: string;
+	/** Managed resource instances in the state that was handed over. */
+	resources: number;
+	/** The cloud account the resources keep running in. */
+	cloud_identity_id: string | null;
+	/** The sha256 of the handover bundle the person downloaded (lib/deletion/handover.ts). */
+	bundle_sha256: string;
+	/** The approval an agent's release ran under, or null when a person released it directly. */
+	approval_id: string | null;
+}
+
+/** The structured detail an Activity row can carry (`authz_activity_log.details`). One kind today. */
+export type ActivityDetails = ReleaseActivityDetails;

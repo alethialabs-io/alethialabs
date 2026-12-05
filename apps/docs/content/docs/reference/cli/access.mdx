@@ -368,3 +368,136 @@ alethia sso delete --domain example.com --yes
 Destructive, so it asks you to type the provider's domain to confirm. `--yes` skips the prompt and
 is required with `--no-input`; without it the command exits `9` and removes nothing. `--dry-run`
 names the provider that would be removed and removes nothing.
+
+## Enforced SSO policy
+
+`alethia sso policy` shows and switches enforced single sign-on: whether every member must sign in
+through the organization's identity provider. Each command below has its full reference and the
+matching MCP tools on [Enforced SSO policy](/reference/cli/identity/sso-policy).
+
+## `alethia sso policy get`
+
+Shows whether single sign-on is enforced, and the verified providers and domains.
+
+```bash
+alethia sso policy get
+```
+
+## `alethia sso policy on`
+
+Turns enforced single sign-on on. This can lock members out until they sign in through the identity
+provider, so the command warns and asks you to confirm; in a script, pass `--yes`.
+
+```bash
+alethia sso policy on --yes
+```
+
+## `alethia sso policy off`
+
+Turns enforced single sign-on off.
+
+```bash
+alethia sso policy off
+```
+
+## IdP group mappings
+
+`alethia sso groups` maps the groups your identity provider sends to Alethia teams and member
+roles. Each command below has its full reference, its form fields and the matching MCP tools on
+[IdP group mappings](/reference/cli/identity/group-mapping).
+
+## `alethia sso groups settings`
+
+Shows the group source and claim, and the SSO providers whose groups a claim group can name.
+
+```bash
+alethia sso groups settings
+```
+
+## `alethia sso groups set-source`
+
+Sets where group membership comes from: `none`, `scim` or `sso_claim`.
+
+```bash
+alethia sso groups set-source sso_claim --claim groups
+```
+
+## `alethia sso groups list`
+
+Lists the claim groups a mapping can read.
+
+```bash
+alethia sso groups list
+```
+
+## `alethia sso groups create`
+
+Adds a claim group: a value an SSO provider sends in its group claim.
+
+```bash
+alethia sso groups create 5f1c0d2e-entra-group --provider okta --label Engineering
+```
+
+## `alethia sso groups rename`
+
+Changes a claim group's label. Its value never changes.
+
+```bash
+alethia sso groups rename --group Engineering --label Platform
+```
+
+## `alethia sso groups delete`
+
+Deletes a claim group, and deletes and undoes every mapping that reads it.
+
+```bash
+alethia sso groups delete --group Engineering --yes
+```
+
+## `alethia sso groups scim-groups`
+
+Lists the groups your identity provider pushed over SCIM.
+
+```bash
+alethia sso groups scim-groups
+```
+
+## `alethia sso groups reconcile`
+
+Applies every mapping to every active member now.
+
+```bash
+alethia sso groups reconcile
+```
+
+## `alethia sso groups mappings list`
+
+Lists each mapping: the group it reads and the team or role it gives.
+
+```bash
+alethia sso groups mappings list
+```
+
+## `alethia sso groups mappings add-role`
+
+Gives the members of a group the `admin` or `member` role.
+
+```bash
+alethia sso groups mappings add-role --group Engineering --role admin
+```
+
+## `alethia sso groups mappings link-team`
+
+Links a team to a group, after a preview of who would leave and join the team.
+
+```bash
+alethia sso groups mappings link-team --team platform --group Engineering --dry-run
+```
+
+## `alethia sso groups mappings delete`
+
+Deletes a mapping and undoes what it gave.
+
+```bash
+alethia sso groups mappings delete
+```

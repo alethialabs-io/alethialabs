@@ -4,7 +4,233 @@ description: The alethia commands and MCP tools for identity-provider group mapp
 ---
 
 This page covers the `alethia sso groups` commands and the MCP tools for identity-provider group
-mappings: claim groups and their mapping to a team or a member role.
+mappings. A mapping links a group from your identity provider to an Alethia team, or gives the
+group's members a member role.
 
-The commands and the MCP tools for this setting are not released. Until they are, this page lists
-none.
+Group membership comes from one place, the **group source**:
+
+- `sso_claim`: a claim of the SSO sign-in, such as `groups`. Each value of that claim that a mapping
+  reads is a **claim group**.
+- `scim`: the groups your identity provider pushes over SCIM.
+- `none`: no mapping applies.
+
+A mapping either links a **team**, which then follows the group, or gives the group's members a
+**member role**, `admin` or `member`. A mapping never makes anyone an owner, and it never changes an
+owner.
+
+Every change runs the same checks as the console's group-mapping settings. You must be an
+organization owner or admin, and the organization needs an Enterprise plan. When the plan or the
+licence lapses, the commands that read keep working and every change is refused with `402`.
+
+If your organization's sign-in policy asks for more than your current login, a command is refused.
+Complete the sign-in in the console, then run `alethia login` and approve it from that browser
+session.
+
+## `alethia sso groups settings`
+
+Shows the group source, the claim read when the source is `sso_claim`, whether the plan includes
+group mapping, whether you can change it, and the SSO providers whose groups a claim group can name.
+
+```bash
+alethia sso groups settings
+alethia sso groups settings --output json
+```
+
+## `alethia sso groups set-source`
+
+Sets the group source and, with `--claim`, the claim that carries the groups. Without `--claim`, the
+current claim is kept. For a SAML provider, the claim is added to its attribute mapping. Every active
+member is then reconciled: a changed source applies the other kind's mappings at once, or none.
+
+```bash
+alethia sso groups set-source sso_claim --claim groups
+alethia sso groups set-source scim
+alethia sso groups set-source
+```
+
+{/* fieldspec: alethia sso groups set-source */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Group source | Where group membership comes from: none, scim, or sso_claim (the group claim of an SSO sign-in) | `[source]` | — |
+| Group claim | The OIDC claim or SAML attribute that carries the groups, read when the source is sso_claim | `--claim` | — |
+
+With no source on a terminal, you pick one. `--dry-run` shows the change and sends nothing.
+
+## `alethia sso groups list`
+
+Lists the claim groups: each value an SSO provider sends in its group claim that a mapping can read,
+with its label, its provider and how many people the latest sign-ins placed in it.
+
+```bash
+alethia sso groups list
+alethia sso groups list --output json
+```
+
+## `alethia sso groups create`
+
+Adds a claim group. The value is matched exactly as the identity provider sends it, so it is never
+trimmed or changed to lower case, and it cannot change later. An Entra ID group, for example, is
+sent as its object ID.
+
+```bash
+alethia sso groups create 5f1c0d2e-entra-group --provider okta --label Engineering
+alethia sso groups create
+```
+
+{/* fieldspec: alethia sso groups create */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Group value | The group's value exactly as the identity provider sends it, such as an Entra object id | `[value]` | — |
+| SSO provider | The SSO provider that sends the group; its provider id, such as okta | `--provider` | — |
+| Label | A name for the group, for people only; it is never matched | `--label` | — |
+
+On a terminal, anything you leave out is asked for. With `--no-input`, the command exits and names
+the values that are still missing. A value the provider already has is refused with `409`.
+
+## `alethia sso groups rename`
+
+Changes a claim group's label. Its value never changes, because the mappings and the sign-ins match
+on it.
+
+```bash
+alethia sso groups rename --group Engineering --label Platform
+```
+
+{/* fieldspec: alethia sso groups rename */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Claim group | Which claim group; name it by its label or its value | `[id]` | `--group` |
+| New label | The group's new name; its value never changes | `--label` | — |
+
+## `alethia sso groups delete`
+
+Deletes a claim group. Every mapping that reads it is deleted first, and what each one gave is
+undone: people leave the teams it linked, and get back the role they held before a role mapping.
+This can't be undone. You confirm by typing the group's label; in a script, pass `--yes`.
+
+```bash
+alethia sso groups delete --group Engineering
+alethia sso groups delete --group Engineering --yes
+```
+
+{/* fieldspec: alethia sso groups delete */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Claim group | Which claim group; name it by its label or its value | `[id]` | `--group` |
+
+## `alethia sso groups scim-groups`
+
+Lists the groups your identity provider pushed over SCIM. A mapping reads one of these while the
+group source is `scim`.
+
+```bash
+alethia sso groups scim-groups
+```
+
+## `alethia sso groups reconcile`
+
+Applies every mapping to every active member now, as the daily sweep does. People join and leave
+linked teams, and mapped roles are set.
+
+```bash
+alethia sso groups reconcile
+```
+
+## `alethia sso groups mappings list`
+
+Lists the mappings, oldest first: the group each one reads and the team it links or the role it
+gives.
+
+```bash
+alethia sso groups mappings list
+alethia sso groups mappings list --output json
+```
+
+## `alethia sso groups mappings add-role`
+
+Gives the members of a group a member role. Name the group with `--group`, a claim group's label or
+value, or with `--scim-group`, a SCIM group's name. Every active member is then reconciled, so the
+group's members hold the role at once.
+
+```bash
+alethia sso groups mappings add-role --group Engineering --role admin
+alethia sso groups mappings add-role --scim-group Contractors --role member
+alethia sso groups mappings add-role
+```
+
+{/* fieldspec: alethia sso groups mappings add-role */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Claim group | The claim group the mapping reads; its label, its value, or its id | `--group` | — |
+| SCIM group | Instead of a claim group: the SCIM group the mapping reads; its name or its id | `--scim-group` | — |
+| Member role | The role the group's members hold: admin or member, never owner | `--role` | — |
+
+## `alethia sso groups mappings link-team`
+
+Links a team to a group, so the team follows the group: its members join the team, and people not
+in the group leave it. Owners are never moved. A team follows at most one group.
+
+The command previews the link first and shows who would leave the team and who would join it. When
+anyone would leave, you confirm; in a script, pass `--yes`. `--dry-run` prints the preview and
+changes nothing. If the team's members change between the preview and the link, the link is refused
+with `409`. Run the command again to preview it afresh.
+
+```bash
+alethia sso groups mappings link-team --team platform --group Engineering --dry-run
+alethia sso groups mappings link-team --team platform --group Engineering
+alethia sso groups mappings link-team --team platform --group Engineering --yes
+```
+
+{/* fieldspec: alethia sso groups mappings link-team */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Team | The team that follows the group; its name or its id | `--team` | — |
+| Claim group | The claim group the mapping reads; its label, its value, or its id | `--group` | — |
+| SCIM group | Instead of a claim group: the SCIM group the mapping reads; its name or its id | `--scim-group` | — |
+
+## `alethia sso groups mappings delete`
+
+Deletes a mapping and undoes what it gave: a linked team's members, owners aside, leave the team,
+and the members of a role mapping get back the role they held before, where no other mapping
+applies. On a terminal, pick the mapping from the list. You confirm; in a script, pass `--yes`.
+
+```bash
+alethia sso groups mappings delete
+```
+
+{/* fieldspec: alethia sso groups mappings delete */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Mapping | Which mapping to delete; pick it from the organization's mappings | `[id]` | — |
+
+## MCP tools
+
+The group-mapping tools are in the `access` group (`?features=access`). The reads need the `read`
+scope. The change request needs `apply`, and it changes nothing by itself: it asks a person to
+approve the change in the console. Approving runs the same write as the console's settings, as the
+person who approves, with their permissions.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_group_mapping_settings` | `read` | The group source and claim, the plan, and the SSO providers. |
+| `list_claim_groups` | `read` | The claim groups a mapping can read. |
+| `list_group_mappings` | `read` | Each mapping: the group it reads and the team or role it gives. |
+| `list_group_mapping_scim_groups` | `read` | The SCIM groups a mapping can read. |
+| `preview_team_link` | `read` | Who linking a team to a group would take off the team and put on it. |
+| `request_group_mapping_change` | `apply` | Asks a person to approve one change: the source, a claim group, a role mapping, a team link, a deletion, or a reconcile. |
+
+Before it asks to link a team, an agent calls `preview_team_link` and passes the IDs in
+`would_remove` as `confirm_removals`. If the team changes before the person approves, the approval
+fails and changes nothing.
+
+## Related
+
+- [Identity APIs: group mappings](/reference/api/identity/cli-group-mapping)
+- [MCP tools](/agents/tools)

@@ -17,13 +17,15 @@ import {
 	NOTHING_STAGED,
 	planCheck,
 	planLineView,
+	pullRequestAuthor,
+	pullRequestOrigin,
 	pullRequestUrl,
 	RESOLVE_CONFLICT_FIRST,
 	refusalNotice,
 	renderRefusal,
 } from "@/components/design-project/canvas/git-mode/git-board-state";
 import { CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
-import type { GitBoardState, GitLastMerge, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import type { GitBoardState, GitDesignPullRequest, GitLastMerge, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
 
 const SYNCED = "3f9c2e1aa0b1c2d3e4f5";
 const MERGE = "8d41b07ff0e1d2c3b4a5";
@@ -355,5 +357,44 @@ describe("refusals (canvas section 5 and the copy sheet)", () => {
 		expect(renderRefusal(OPENED)).toBeNull();
 		expect(renderRefusal({ phase: "rendering", jobId: "job-3" })).toBeNull();
 		expect(renderRefusal(null)).toBeNull();
+	});
+});
+
+describe("pull requests from anywhere (canvas section 8)", () => {
+	/** An open pull request on the design file, with `overrides`. */
+	function pr(overrides: Partial<GitDesignPullRequest> = {}): GitDesignPullRequest {
+		return {
+			number: 43,
+			url: "https://github.com/acme/shop-infra/pull/43",
+			kind: "external",
+			attribution: { openedVia: null, source: null, agent: null, actedForUserId: null, advisoryAgent: null },
+			author: { login: "boris-gh", memberName: null },
+			openedForName: null,
+			plan: [],
+			...overrides,
+		};
+	}
+
+	it("names the origin on every row", () => {
+		expect(pullRequestOrigin(pr({ attribution: { openedVia: "board", source: "board", agent: null, actedForUserId: "u", advisoryAgent: null } }))).toBe("from this board");
+		expect(pullRequestOrigin(pr({ attribution: { openedVia: "cli", source: "cli", agent: null, actedForUserId: "u", advisoryAgent: null } }))).toBe("from the CLI");
+		expect(
+			pullRequestOrigin(
+				pr({ attribution: { openedVia: "mcp:abc", source: "mcp", agent: { clientId: "abc", name: "Claude Code", known: true }, actedForUserId: "u", advisoryAgent: null } }),
+			),
+		).toBe("from Claude Code");
+		expect(pullRequestOrigin(pr({ attribution: { openedVia: "rescan", source: "rescan", agent: null, actedForUserId: null, advisoryAgent: null } }))).toBe("re-scan");
+		expect(pullRequestOrigin(pr())).toBe("pushed to a branch");
+		expect(pullRequestOrigin(pr({ kind: "proposal" }))).toBe("switch to git");
+	});
+
+	it("names who opened it: the member acted for, a linked login, a bot, or an unlinked login", () => {
+		expect(pullRequestAuthor(pr({ openedForName: "Boris Borisov" }))).toEqual({ text: "Boris Borisov", linked: true });
+		expect(pullRequestAuthor(pr({ author: { login: "boris-gh", memberName: "Boris Borisov" } }))).toEqual({
+			text: "@boris-gh (Boris Borisov)",
+			linked: true,
+		});
+		expect(pullRequestAuthor(pr({ author: { login: "helper[bot]", memberName: null } }))).toEqual({ text: "@helper[bot] · a bot", linked: false });
+		expect(pullRequestAuthor(pr())).toEqual({ text: "@boris-gh · not linked to a member", linked: false });
 	});
 });

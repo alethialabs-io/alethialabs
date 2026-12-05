@@ -3,6 +3,7 @@
 
 import * as conn from "@/lib/cloud-providers/connections";
 import { DeleteBlockedError } from "@/lib/deletion/blockers";
+import { deleteBlockedBody } from "@/lib/deletion/describe";
 import {
 	enforceProviderPermission,
 	errorResponse,
@@ -49,12 +50,9 @@ export async function POST(
 		return NextResponse.json(result);
 	} catch (err) {
 		// Something Alethia manages still lives in this account (#6927): a conflict, with the list a
-		// script can follow, never the 400 a malformed request gets.
+		// script can follow, never the 400 a malformed request gets. The CLI exits 7 on its code.
 		if (err instanceof DeleteBlockedError) {
-			return NextResponse.json(
-				{ error: err.message, code: err.code, blockers: err.blockers },
-				{ status: 409 },
-			);
+			return NextResponse.json(deleteBlockedBody(err), { status: 409 });
 		}
 		return errorResponse(err, 400);
 	}

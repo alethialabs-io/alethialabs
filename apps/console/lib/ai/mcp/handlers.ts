@@ -33,13 +33,15 @@ import type { ActionResult } from "@/lib/actions/result";
 import { approvePathForOrg } from "@/lib/approvals/http";
 import type { ApprovalView } from "@/lib/approvals/read";
 import type { ApplyOperation } from "@/lib/approvals/types";
-import type { Actor } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { isEnumMember } from "@/lib/coerce";
+import type { ReleaseCall, ReleaseOutcome } from "@/lib/deletion/release-request";
 import { readJobStatus } from "@/lib/rpc/procedures/jobs";
 import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval } from "./approval-store";
 import { readJobLogPage, type JobLogPage } from "./job-logs";
 import { DESIGN_TOOL_NAMES } from "./design";
 import { ACCESS_TOOL_NAMES } from "./identity";
+import { PROPOSAL_TOOL_NAMES } from "./proposals";
 import { type FeedbackSubmission, sendAgentFeedback } from "./feedback";
 import { READ_TOOL_NAMES } from "./reads";
 import { type HandledTool, type HandlerContext, McpToolRefusal, served } from "./served";
@@ -71,6 +73,11 @@ export interface HandlerDeps {
 	jobStatus(jobId: string): Promise<{ status: string; error_message: string | null }>;
 	jobLogPage(jobId: string, afterId: number, limit: number): Promise<JobLogPage>;
 	cancelJob(jobId: string): Promise<ActionResult<null>>;
+	/**
+	 * Releases an environment, or records (or returns) the caller's pending release approval: the one
+	 * release path every caller outside the console shares (lib/deletion/release-request.ts).
+	 */
+	requestRelease(actor: Actor, call: ReleaseCall): Promise<ReleaseOutcome>;
 	/** Queues a repository scan; a repeated `key` returns the first scan's job. */
 	queueScan(input: { repo: string; key: string }): Promise<{ jobId: string }>;
 	/** Hands feedback to the vendor inbox; false when this deployment has none. */
@@ -117,6 +124,9 @@ export const defaultHandlerDeps: HandlerDeps = {
 	jobStatus: readJobStatus,
 	jobLogPage: readJobLogPage,
 	cancelJob: (jobId) => cancelJob({ jobId }),
+	// Loaded when first called: the release path reaches the state store and the module templates,
+	// which no other tool here needs at import time.
+	requestRelease: async (actor, call) => (await import("@/lib/deletion/release-request")).requestRelease(actor, call),
 	queueScan: ({ repo, key }) => scanRepo(repo, { idempotencyKey: key }),
 	sendFeedback: sendAgentFeedback,
 	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -180,6 +190,7 @@ const OPERATION_TOOL_NAMES = [
 	"plan",
 	"request_apply",
 	"request_destroy",
+	"request_release",
 	"wait_for_job",
 	"get_job_logs",
 	"cancel_job",
@@ -191,13 +202,15 @@ export type OperationToolName = (typeof OPERATION_TOOL_NAMES)[number];
 
 /**
  * Every declared tool that has a handler, across the handler modules: the reads
- * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts), the ones here, and the `access`
+ * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts), the proposal tools
+ * (lib/ai/mcp/proposals.ts), the ones here, and the `access`
  * group (lib/ai/mcp/identity/index.ts). Today that is every declared tool;
  * `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
  */
 export const HANDLED_TOOL_NAMES = [
 	...READ_TOOL_NAMES,
 	...DESIGN_TOOL_NAMES,
+	...PROPOSAL_TOOL_NAMES,
 	...OPERATION_TOOL_NAMES,
 	...ACCESS_TOOL_NAMES,
 ] as const satisfies readonly ExternalToolName[];
@@ -261,6 +274,50 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 					approvalId: approval.id,
 				}),
 			);
+		}),
+
+		request_release: served(EXTERNAL_TOOLS.request_release, async (input, ctx) => {
+			let outcome: ReleaseOutcome;
+			try {
+				// The bundle is the one the state makes now (`bundleSha256: null`): an agent never holds
+				// its bytes; the person approving is shown its digest and downloads it in the console.
+				outcome = await deps.requestRelease(ctx.actor, {
+					projectId: input.project_id,
+					environmentId: input.environment_id,
+					confirmRef: input.confirm,
+					reason: input.reason,
+					bundleSha256: null,
+				});
+			} catch (err) {
+				if (err instanceof ForbiddenError) {
+					throw new McpToolRefusal(
+						"forbidden",
+						"Releasing an environment needs the Release environments permission (project:release) on its project. Owners hold it by default.",
+					);
+				}
+				throw err;
+			}
+			if (outcome.status === "approval_required") {
+				const path = await deps.approvePath(ctx.actor.orgId, outcome.approval.id);
+				return {
+					approval_id: outcome.approval.id,
+					status: outcome.approval.status,
+					approve_url: new URL(path, ctx.appOrigin).toString(),
+					digest_prefix: outcome.approval.digest_prefix,
+					expires_at: outcome.approval.expires_at,
+					released: false,
+					resources: null,
+				};
+			}
+			return {
+				approval_id: outcome.approvalId,
+				status: "consumed" as const,
+				approve_url: null,
+				digest_prefix: outcome.bundleSha256.slice(0, 8),
+				expires_at: null,
+				released: true,
+				resources: outcome.resources,
+			};
 		}),
 
 		wait_for_job: served(EXTERNAL_TOOLS.wait_for_job, async (input, ctx) => {

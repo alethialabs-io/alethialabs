@@ -84,14 +84,14 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: three built modules, four planned. */
+/** The registry as the build names it today: every module built (E5 enforced SSO, E6 group mapping, E7 scim, E8 audit streaming, E9 session policy). */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
-  { id: "enforced-sso", built: false },
+  { id: "enforced-sso", built: true },
   { id: "group-mapping", built: true },
-  { id: "scim", built: false },
-  { id: "audit-stream", built: false },
-  { id: "session-policy", built: false },
+  { id: "scim", built: true },
+  { id: "audit-stream", built: true },
+  { id: "session-policy", built: true },
   { id: "agent-policy", built: true },
 ];
 
@@ -371,38 +371,46 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the identity modules (EDN-S4) each exported from its own directory, group mapping (EDN-E6) built", () => {
+  it("holds the identity modules (EDN-S4) each exported from its own directory, all built: enforced SSO (EDN-E5), group mapping (EDN-E6), scim (EDN-E7), audit streaming (EDN-E8) and the session policy (EDN-E9)", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
     expect(identity.map(({ id, built }) => ({ id, built }))).toEqual([
-      { id: "enforced-sso", built: false },
+      { id: "enforced-sso", built: true },
       { id: "group-mapping", built: true },
-      { id: "scim", built: false },
-      { id: "audit-stream", built: false },
-      { id: "session-policy", built: false },
+      { id: "scim", built: true },
+      { id: "audit-stream", built: true },
+      { id: "session-policy", built: true },
     ]);
   });
 });
 
-// EDN-S4: with only group mapping (EDN-E6) built among the identity modules, the registry composes
-// the identity group port and nothing else a request could meet — no sign-in gate, no just-in-time
-// predicate.
-describe("the identity registry while only group mapping is built", () => {
-  it("registers no sign-in policy gate, and the identity group port group mapping provides", () => {
+// EDN-S4: with every identity module built — enforced SSO (EDN-E5), group mapping (EDN-E6), SCIM
+// (EDN-E7), audit streaming (EDN-E8) and the session policy (EDN-E9) — the registry composes the
+// sign-in gate (the parts of enforced SSO and the session policy), the identity group port and SCIM's
+// just-in-time predicate. Its workers include the audit-stream delivery worker, which starts and
+// stops cleanly over an empty database.
+describe("the identity registry with every identity module built", () => {
+  it("registers the sign-in policy gate, and the identity group port group mapping provides", () => {
     const mod = register(stubCore());
-    expect(mod.signInPolicyGate).toBeUndefined();
+    expect(mod.signInPolicyGate).toBeTypeOf("function");
     expect(mod.identityGroups).toBeDefined();
   });
 
-  it("composes no gate and no just-in-time predicate from the registry", () => {
+  it("composes the gate (the parts of enforced SSO and the session policy) and a just-in-time predicate (SCIM's, EDN-E7) that allows while SCIM is off", async () => {
     const core = stubCore();
     const ctx = stubFeatureContext(core);
-    expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
-    expect(jitPredicate(ENTERPRISE_FEATURES, ctx)).toBeUndefined();
+    expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeTypeOf("function");
+    const previous = process.env.SCIM_CREDENTIAL_HASH_SECRET;
+    delete process.env.SCIM_CREDENTIAL_HASH_SECRET;
+    try {
+      await expect(jitPredicate(ENTERPRISE_FEATURES, ctx)?.("org-1")).resolves.toBe(true);
+    } finally {
+      if (previous !== undefined) process.env.SCIM_CREDENTIAL_HASH_SECRET = previous;
+    }
   });
 
-  it("starts the group-mapping sweep, and its stop resolves", async () => {
+  it("starts the built workers (the group-mapping sweep and the audit-stream delivery worker), and their stop resolves", async () => {
     const mod = register(stubCore());
     const stop = mod.startWorkers?.();
     expect(stop).toBeDefined();
@@ -450,7 +458,7 @@ function stubFeatureContext(core: CoreContext): EnterpriseFeatureContext {
 
 function stubCore(withTeamPermission = false): CoreContext {
   const stub = {
-    db: {},
+    db: { execute: async () => [] },
     orgAc: withTeamPermission ? teamAc : orgAc,
     orgRoles: withTeamPermission ? teamRoles : orgRoles,
     reservedOrgSlugRefusal,
@@ -475,6 +483,10 @@ function stubCore(withTeamPermission = false): CoreContext {
     isNonActiveMember: vi.fn(async () => false),
     inviterRefusal: vi.fn(async () => null),
     fga: { isEnabled: () => false },
+    // The audit-stream worker's host (EDN-E8): a loop registry that runs the pass, a database with
+    // no destinations, and an activity subscription that never fires.
+    loops: { register: vi.fn(async () => undefined), supervise: async (_id: string, fn: () => Promise<unknown>) => fn() },
+    onActivityAppended: () => () => {},
   };
   // A test-only stub: `db` and most of `fga` are never reached with OpenFGA off (see above).
   return stub as unknown as CoreContext;

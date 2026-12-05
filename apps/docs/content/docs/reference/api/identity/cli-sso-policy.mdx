@@ -1,0 +1,64 @@
+---
+title: Enforced SSO policy
+description: API endpoints that the CLI uses to read and switch the organization's enforced single sign-on.
+---
+
+These endpoints back the [`alethia sso policy`](/reference/cli/identity/sso-policy) commands. They
+use the same authentication as the [CLI APIs](/reference/api/cli-apis): an
+`Authorization: Bearer {jwt}` header with a CLI-issued JWT. Each one acts on the organization the
+token is scoped to.
+
+Each endpoint runs the same read or write as the console's enforced single sign-on setting, as the
+caller:
+
+- The read needs permission to view the organization's members.
+- The write needs an owner of the organization. Any other caller is refused with `403`.
+- The write needs the Enterprise plan. Without it, or after the licence lapses, the write is refused
+  with `402` and the read keeps answering. An organization that enforced single sign-on keeps
+  enforcing it.
+- A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
+
+## `GET /api/cli/sso-policy`
+
+Returns `policy`:
+
+| Field | What it is |
+| --- | --- |
+| `enforced` | Whether every member must sign in through one of the organization's verified identity providers. |
+| `entitled` | Whether the plan includes enforced single sign-on. |
+| `read_only` | Whether the setting can't be changed, because the plan does not include it. |
+| `can_manage` | Whether the caller can change it: an owner, on an entitled organization. |
+| `owner_email_code_bypass` | Always `true`. Owners keep their email-code entry while single sign-on is enforced. |
+| `verified_providers` | How many identity providers have a verified domain. Turning it on needs one. |
+| `verified_domains` | The verified domains, in lower case. |
+| `would_lock_out` | The members that turning it on would lock out. `null` unless the caller can manage members. |
+
+`would_lock_out` has `count`, the number of members it would lock out, and `members`, the first 50
+of them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
+`reason`:
+
+- `outside_verified_domains`: the member's email is not in a verified domain.
+- `no_sso_identity`: the member's email is in a verified domain, but the member has never signed in
+  through one of the organization's verified identity providers.
+
+Owners are never listed, because they keep their email-code entry. Suspended members are not
+counted.
+
+## `PUT /api/cli/sso-policy`
+
+Turns enforced single sign-on on or off.
+
+```json
+{ "enforced": true, "owner_email_code_bypass": true }
+```
+
+You can leave out `owner_email_code_bypass`. If it is `false`, the request is refused with `400`,
+because owners always keep their email-code entry.
+
+Turning it on with no verified provider is refused with `409`. Once it is on, a member's next
+request asks them to sign in through the identity provider. A CLI login that a browser session
+approved without signing in through one of the organization's providers is refused with `403` and
+`code: "sign_in_policy"`.
+
+Returns `policy`, as the read does, and `changed`: whether this call changed the setting. A call
+that changes nothing records nothing.

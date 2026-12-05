@@ -26,6 +26,8 @@ import { z } from "zod";
 import { removeProject, renameProject } from "@/app/server/actions/project-settings";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { DesignSourceSection } from "@/components/settings/general/design-source";
+import { useDeleteBlockers } from "@/components/deletion/delete-blockers";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
@@ -139,6 +141,8 @@ function ProjectGeneralForm({
 
   // The confirmation is open; the dialog stays mounted and is driven by this.
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // What blocks deleting this project (#6927): read while its confirmation is open.
+  const deleteBlockers = useDeleteBlockers({ kind: "project", projectId: project.id }, confirmingDelete, "project");
   const remove = useActionMutation(removeProject, {
     // The project is gone, so its own reads would only refetch into a 404; the shell's list is
     // what still shows it.
@@ -219,6 +223,9 @@ function ProjectGeneralForm({
         </SettingsPanel>
       </SettingsSection>
 
+      {/* Where the design lives: the console or a design file in git (#6937). */}
+      <DesignSourceSection projectId={project.id} orgSlug={orgSlug} />
+
       <SettingsSection title="Danger zone" className="mb-0">
         <SettingsPanel danger>
           <SettingsDangerRow
@@ -272,6 +279,8 @@ function ProjectGeneralForm({
           subject: project.project_name,
           consequences: DELETE_CONSEQUENCES,
         }}
+        gate={deleteBlockers.gate}
+        blocked={deleteBlockers.blocked}
         mutation={remove}
         variables={confirmingDelete ? { projectId: project.id } : null}
       />

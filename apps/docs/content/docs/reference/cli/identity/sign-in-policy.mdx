@@ -6,5 +6,103 @@ description: The alethia commands and MCP tools for the sign-in policy.
 This page covers the `alethia sign-in-policy` commands and the MCP tools for the sign-in policy: the
 second-factor requirement and the session lifetimes.
 
-The commands and the MCP tools for this setting are not released. Until they are, this page lists
-none.
+The sign-in policy says what a member's session must prove before it acts in the organization:
+
+- A second factor: an authenticator app, a passkey or a security key. You can also require that only
+  a passkey or security key counts.
+- MFA at the identity provider, for members who sign in through single sign-on.
+- How long a session lives at most, and how long it can be idle.
+
+Every change runs the same checks as the console's setting:
+
+- Only an owner of the organization can change it. Any other caller is refused with `403`.
+- The second-factor settings need a Pro plan or above. The session lifetimes need an Enterprise
+  plan. Without the plan, or after the licence lapses, you can only relax what is set: a change that
+  tightens it is refused with `402`. The policy that is set stays enforced.
+- To require a second factor, you must have one on your own account. To require a passkey or
+  security key, you must have one of those. Otherwise the change is refused with `409`.
+- The session lifetime is from 1 hour to 30 days. The idle timeout is from 15 minutes to 7 days.
+
+You set up your own second factor in the console. The CLI and the MCP tools have no command for it.
+
+If your organization's sign-in policy asks for more than your current login, a command is refused.
+Complete the sign-in in the console, then run `alethia login` and approve it from that browser
+session.
+
+## `alethia sign-in-policy get`
+
+Shows the policy, what the plan includes, and whether you can change it. If you can manage members,
+`--output json` also has `would_step_up`: the members that requiring a second factor would step up.
+
+```bash
+alethia sign-in-policy get
+alethia sign-in-policy get --output json
+```
+
+## `alethia sign-in-policy set`
+
+Changes the policy. Only the settings that you name change.
+
+A switch takes `on` or `off`. A lifetime takes a duration such as `12h`, `30m` or `7d`, or a number
+of minutes. `--session-max-age default` goes back to the instance's lifetime. `--session-idle none`
+removes the idle timeout. If you name nothing on a terminal, a form opens with the current policy.
+
+**A change that tightens the policy steps members up.** From their next request, a member whose
+session does not meet the policy must sign in again or prove a compliant second factor. Their CLI
+logins are refused until they do and run `alethia login` again. The command prints this warning and
+asks you to confirm. In a script, pass `--yes`. Without `--yes` and with nobody to ask, the command
+exits `9` and changes nothing.
+
+If you can manage members and the change requires a second factor, or only passkeys and security
+keys, the warning also says how many members do not have a compliant factor. It names up to 10 of
+them, with the reason for each:
+
+- The member has no second factor.
+- Only a passkey or security key counts, and the member has only an authenticator app.
+
+Owners are listed too, because an owner without a second factor can't require one. Suspended
+members are not counted. The list is for the current policy. If the change also turns
+`--phishing-resistant-only` on or off, the warning says that the list was counted against the
+current policy.
+
+```bash
+alethia sign-in-policy set
+alethia sign-in-policy set --require-second-factor on --yes
+alethia sign-in-policy set --session-max-age 12h --session-idle 30m --yes
+alethia sign-in-policy set --session-idle none --dry-run
+```
+
+{/* fieldspec: alethia sign-in-policy set */}
+
+| Field | What it is | Flag or argument | Name it by |
+| ----- | ---------- | ---------------- | ---------- |
+| Require a second factor | on: every member must prove an authenticator app, a passkey or a security key before they act; off: stop requiring it | `--require-second-factor` | — |
+| Passkeys and security keys only | on: only a passkey or security key counts as the second factor; off: an authenticator app counts too | `--phishing-resistant-only` | — |
+| Require MFA at the identity provider | on: a member who signs in through the identity provider must have done MFA there; off: stop requiring it | `--require-idp-mfa` | — |
+| Session lifetime | How long a session lives at most, from 1h to 30d (such as 12h or 7d, or minutes); default for the instance's | `--session-max-age` | — |
+| Idle timeout | How long a session may sit unused, from 15m to 7d (such as 30m or 8h, or minutes); none for no limit | `--session-idle` | — |
+
+If the policy already says what you asked for, the command reports that nothing changed.
+`--dry-run` says what would change and sends nothing.
+
+## MCP tools
+
+The sign-in policy tools are in the `access` group (`?features=access`). The read needs the `read`
+scope. The change request needs `apply`, and it changes nothing by itself: it asks a person to
+approve the change in the console. Approving runs the same write as the console's setting, as the
+person who approves, so only an owner's approval can change it.
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `get_sign_in_policy` | `read` | The second-factor settings, the session lifetimes, what the plan includes, whether the caller can change them, and `would_step_up`. |
+| `request_sign_in_policy_change` | `apply` | Asks a person to approve a change to the second-factor settings or the session lifetimes. |
+
+For a caller who can manage members, `get_sign_in_policy` returns `would_step_up`: the number of
+members that requiring a second factor would step up, and the name and reason of the first 50. It
+doesn't return their emails. To see the emails, use `alethia sign-in-policy get --output json` or
+the console. For anyone else, `would_step_up` is `null`.
+
+## Related
+
+- [Identity APIs: sign-in policy](/reference/api/identity/cli-sign-in-policy)
+- [MCP tools](/agents/tools)

@@ -39,8 +39,13 @@ vi.mock("@/lib/ai/mcp/design", async () => {
 	const actual = await vi.importActual<typeof import("@/lib/ai/mcp/design")>("@/lib/ai/mcp/design");
 	return { ...actual, createDesignHandlers: () => ({ validate_design: { scope: "read", call: vi.fn(async () => ({})) } }) };
 });
+vi.mock("@/lib/ai/mcp/proposals", async () => {
+	const actual = await vi.importActual<typeof import("@/lib/ai/mcp/proposals")>("@/lib/ai/mcp/proposals");
+	return { ...actual, createProposalHandlers: () => ({ read_proposal: { scope: "read", call: vi.fn(async () => ({})) } }) };
+});
 vi.mock("@/lib/ai/mcp/read-deps", () => ({ defaultReadDeps: {} }));
 vi.mock("@/lib/ai/mcp/design-deps", () => ({ defaultDesignDeps: {} }));
+vi.mock("@/lib/ai/mcp/proposal-deps", () => ({ defaultProposalDeps: {} }));
 vi.mock("@/lib/ai/mcp/feedback", () => ({ sendAgentFeedback: vi.fn() }));
 vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisionProject: vi.fn(), destroyProject: vi.fn() }));
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
@@ -72,14 +77,14 @@ import { log } from "@/lib/observability/log";
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
 
 /** The access group's tools (EDN-P0, #8649), which the parity units add. The counts in this file are
- *  of the 20 core tools, so adding an access tool changes none of them. */
+ *  of the 25 core tools, so adding an access tool changes none of them. */
 const ACCESS_TOOLS: ReadonlySet<string> = new Set(
 	listExternalTools()
 		.filter((tool) => tool.group === ACCESS_GROUP)
 		.map((tool) => tool.name),
 );
 
-/** True when `name` is one of the 20 core tools. */
+/** True when `name` is one of the 25 core tools. */
 function isCoreTool(name: string): boolean {
 	return !ACCESS_TOOLS.has(name);
 }
@@ -119,19 +124,30 @@ function tool(name: string): Registered {
 	return found;
 }
 
-const WRITES = ["apply_design_patch", "create_project", "scan_repo", "plan", "request_apply", "request_destroy", "cancel_job"];
+const WRITES = [
+	"apply_design_patch",
+	"create_project",
+	"decide_proposal_change",
+	"place_proposal",
+	"scan_repo",
+	"plan",
+	"request_apply",
+	"request_destroy",
+	"request_release",
+	"cancel_job",
+];
 
 describe("buildMcpServer — what is listed", () => {
-	it("lists all 20 core tools, and every declared tool in declaration order, to a token with every scope", () => {
+	it("lists all 25 core tools, and every declared tool in declaration order, to a token with every scope", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
-		expect(names.filter(isCoreTool)).toHaveLength(20);
+		expect(names.filter(isCoreTool)).toHaveLength(25);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
-	it("lists 12 core tools under ?readonly and no write among them", () => {
+	it("lists 14 core tools under ?readonly and no write among them", () => {
 		const { names } = build(["read", "design", "plan", "apply", "destroy"], { ...UNSCOPED, readonly: true });
-		expect(names.filter(isCoreTool)).toHaveLength(12);
+		expect(names.filter(isCoreTool)).toHaveLength(14);
 		expect(listExternalTools().filter((tool) => tool.kind === "write" && names.includes(tool.name))).toEqual([]);
 		expect(names.filter((n) => WRITES.includes(n))).toEqual([]);
 		expect(names).toContain("wait_for_job");
@@ -145,16 +161,21 @@ describe("buildMcpServer — what is listed", () => {
 		expect(names).not.toContain("get_project");
 	});
 
-	it("serves the read, design and operation handlers by default", () => {
-		expect(Object.keys(defaultServedTools()).sort()).toEqual(["catalog", "plan", "validate_design"]);
+	it("serves the read, design, proposal and operation handlers by default", () => {
+		expect(Object.keys(defaultServedTools()).filter(isCoreTool).sort()).toEqual(["catalog", "plan", "read_proposal", "validate_design"]);
 	});
 
 	it("lists a write only to a token carrying that write's scope", () => {
 		expect(build(["read"]).names.filter((n) => WRITES.includes(n))).toEqual([]);
-		expect(build(["read", "design"]).names.filter((n) => WRITES.includes(n))).toEqual(["apply_design_patch", "create_project"]);
+		expect(build(["read", "design"]).names.filter((n) => WRITES.includes(n))).toEqual([
+			"apply_design_patch",
+			"create_project",
+			"decide_proposal_change",
+			"place_proposal",
+		]);
 		expect(build(["read", "plan"]).names.filter((n) => WRITES.includes(n))).toEqual(["scan_repo", "plan", "cancel_job"]);
 		expect(build(["read", "apply"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_apply"]);
-		expect(build(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy"]);
+		expect(build(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy", "request_release"]);
 	});
 
 	it("lists nothing that needs read to a token without it", () => {
@@ -256,7 +277,7 @@ describe("buildMcpServer — calls", () => {
 	it("builds its default handlers when none are stood in", () => {
 		registered.length = 0;
 		buildMcpServer({ actor: actorWith(["read", "plan"]), query: UNSCOPED, appOrigin: "https://console.example" });
-		expect(registered.map((r) => r.name)).toEqual(["catalog", "validate_design", "plan"]);
+		expect(registered.map((r) => r.name).filter(isCoreTool)).toEqual(["catalog", "validate_design", "read_proposal", "plan"]);
 	});
 });
 

@@ -112,6 +112,15 @@ export async function register() {
 	// not exist yet). Not started unless the ALETHIA_SUPPORT_INBOUND_* contract is fully configured.
 	const { startSupportInboundSweeper } = await import("@/lib/support/inbound/sweep");
 	startSupportInboundSweeper();
+	// In-app access-change sweep (EDN-P1b #8743): every minute, records an access change request left
+	// `approved` for over 5 minutes by an interrupted apply as `failed` (outcome: interrupted). It never
+	// re-runs the write — the approver approves a new request instead.
+	const { startAccessChangeSweeper } = await import("@/lib/approvals/access-change/sweep");
+	startAccessChangeSweeper();
+	// In-app reaper for OAuth clients that registered dynamically and never got a token (#8782): hourly,
+	// counts only. The rule and its safety are lib/agents/oauth-client-reaper.ts.
+	const { startOAuthClientReaper } = await import("@/lib/agents/oauth-client-reaper");
+	startOAuthClientReaper();
 	// In-app capability refresh: keeps the per-tenant capabilities catalog (launchable regions +
 	// instance-types) fresh via a hash-gated change-detector, and backfills never-synced connections
 	// (self-hostable; the /api/internal/capabilities/sweep route stays for hosted).

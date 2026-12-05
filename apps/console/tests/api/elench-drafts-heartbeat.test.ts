@@ -18,6 +18,9 @@ vi.mock("@/lib/authz/guard", () => ({
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), getServiceDb: vi.fn() }));
 vi.mock("@/lib/elench/draft-claims", () => ({ touchClaim: vi.fn() }));
+// A build with no sign-in policy gate: the route asks it nothing and reads no session
+// (tests/lib/sign-in-policy-coverage/drafts-heartbeat.test.ts covers the gate).
+vi.mock("@/lib/enterprise", () => ({ getEnterprise: () => null }));
 
 import { POST } from "@/app/api/elench/drafts/heartbeat/route";
 import { getOwner } from "@/lib/auth/owner";

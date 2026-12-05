@@ -35,6 +35,10 @@ const ASKS_ITSELF: readonly string[] = [
 	"app/api/stream/jobs/[id]/route.ts",
 	"app/api/support/cases/[id]/attachments/route.ts",
 	"app/api/support/attachments/[id]/route.ts",
+	// The MCP consent screen leaves out an org whose policy the session does not meet (EDN-S4d).
+	"lib/agents/consent-context.ts",
+	// The draft-claim heartbeat, about the request's session, for the org it renews in (EDN-S4d).
+	"app/api/elench/drafts/heartbeat/route.ts",
 ];
 
 /** Modules a neighbour asks for, with that neighbour and why. */
@@ -64,11 +68,11 @@ const NOT_ENTRY: Readonly<Record<string, string>> = {
 	"lib/git/pr-loop/loop-actor.ts": "a webhook loop: acts as the installation's `installed_by`, with no session",
 };
 
-/** Known gaps, each with the open issue that closes it. */
-const PENDING: Readonly<Record<string, { issue: number; why: string }>> = {
-	"lib/agents/consent-context.ts": { issue: 8728, why: "the MCP OAuth consent screen reads each member org's projects" },
-	"app/api/elench/drafts/heartbeat/route.ts": { issue: 8728, why: "the draft-claim heartbeat resolves its org with `resolveTurnActor`" },
-};
+/**
+ * Known gaps, each with the open issue that closes it. Empty since EDN-S4d (#8728): every org-entry
+ * resolver the census sees is accounted for. A new gap is added here only with an open issue.
+ */
+const PENDING: Readonly<Record<string, { issue: number; why: string }>> = {};
 
 const sources = readConsoleSources(join(__dirname, "..", "..", ".."));
 const census = takeCensus(sources);
@@ -126,10 +130,15 @@ describe("the org-entry resolvers", () => {
 		expect(census.modules.get(path)?.asks ?? []).toEqual([]);
 	});
 
-	it.each(Object.entries(PENDING))("%s is pending on #%s", (path, { issue }) => {
-		expect(issue).toBeGreaterThan(8704);
-		// Once it asks, the entry moves to ASKS_ITSELF.
-		expect(census.modules.get(path)?.asks ?? []).toEqual([]);
+	it("has no pending gaps left, and a pending entry would not yet ask", () => {
+		// EDN-S4d closed the last two. A resolver that cannot ask yet is recorded with its open issue,
+		// and the first expectation is relaxed in the same diff, so the gap is reviewed rather than
+		// slipped in. Once an entry asks, it moves to ASKS_ITSELF.
+		expect(Object.keys(PENDING)).toEqual([]);
+		for (const [path, { issue }] of Object.entries(PENDING)) {
+			expect(issue).toBeGreaterThan(8728);
+			expect(census.modules.get(path)?.asks ?? []).toEqual([]);
+		}
 	});
 });
 

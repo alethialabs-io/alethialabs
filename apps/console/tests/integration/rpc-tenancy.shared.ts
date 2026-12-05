@@ -97,6 +97,8 @@ import {
 	runners,
 	role,
 	scimGroup,
+	scimManagedConnection,
+	scimManagedConnectionEvent,
 	ssoProvider,
 	supportCases,
 	team,
@@ -173,6 +175,12 @@ export interface Seeded {
 	groupMappingY: string;
 	scimGroupX: string;
 	scimGroupY: string;
+	/** EDN-E7: one SCIM connection per org (W created it), with one event — the connection's public id. */
+	scimConnX: string;
+	scimConnY: string;
+	/** EDN-E5: the domain of one domain-VERIFIED provider per org (W registers it), which the enforcement read lists. */
+	verifiedDomainX: string;
+	verifiedDomainY: string;
 	/** One classification dimension per org, one value on it, and that value pinned to the org's project. */
 	dimensionX: string;
 	dimensionY: string;
@@ -575,6 +583,20 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: {},
 		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
 	},
+	// EDN-E8: audit-log streaming. The bootstrap names no org and no row — the entitlement, U's manage
+	// decision and the instance's delivery settings, identical at both addresses for a viewer on the
+	// same plan; the destination list asks `member:manage_members`, which U does not hold.
+	"auditStream.bootstrap": {
+		kind: "not-org-scoped",
+		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
+		input: undefined,
+	},
+	"auditStream.destinations": {
+		kind: "gated",
+		reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+		input: undefined,
+		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+	},
 	// The caller's own connected agents in the addressed org: U holds one grant in each.
 	"agents.connected": {
 		kind: "org-scoped",
@@ -735,6 +757,30 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: (s, org) => ({ projectId: projectOf(s, org) }),
 		reveals: (out, s, org) => field(field(out, "proposal"), "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
 	},
+	// Settings › General "Where the design lives" (#6937): names the project it answered for.
+	"settings.designSource": {
+		kind: "by-id",
+		input: (s, org) => ({ projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(field(out, "management"), "project_id") === projectOf(s, org),
+	},
+	// The create screen's proposal (GIT-A2) is addressed by its scans: the addressed org's pending scan
+	// answers a scanning proposal; another org's scan is not the reader's and answers none.
+	"proposals.fromScans": {
+		kind: "by-id",
+		input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
+		reveals: (out) => field(out, "state") === "scanning",
+	},
+	// Pricing a proposal on an account (GIT-A2) is addressed by the proposal: the addressed org's one is
+	// found (still scanning, so not ready to price); another org's is invisible under RLS, `not_found`.
+	"proposals.price": {
+		kind: "by-id",
+		input: (s, org) => ({
+			proposal_id: org === "x" ? s.proposalX : s.proposalY,
+			identity_id: identityOf(s, org),
+			region: regionOf(org),
+		}),
+		reveals: (out) => field(out, "reason") === "not_ready",
+	},
 	"canvas.cloudInventory": {
 		kind: "by-id",
 		input: (s, org) => ({ identityId: identityOf(s, org) }),
@@ -776,6 +822,13 @@ export const FIXTURES: Record<string, Fixture> = {
 		reason: "addresses a project by slug: the addressed org's project, NOT_FOUND in the personal scope",
 		input: { project: PROJECT_SLUG },
 		enterprise: { x: "ok", y: "ok" },
+	},
+	"deletion.blockers": {
+		// What blocks deleting a project (#6927): bound to the addressed org before the PDP, so a foreign
+		// project is refused; the answer names the project it is about.
+		kind: "by-id",
+		input: (s, org) => ({ kind: "project", projectId: projectOf(s, org) }),
+		reveals: (out, s, org) => field(out, "subjectId") === projectOf(s, org),
 	},
 	"environments.byoAdmissionReport": {
 		kind: "by-id",
@@ -1235,6 +1288,44 @@ export const FIXTURES: Record<string, Fixture> = {
 		input: { teamId: LINK_PREVIEW_TEAM, source: { kind: "claim", claimGroupId: LINK_PREVIEW_GROUP } },
 		enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
 	},
+	// EDN-E7: SCIM. The bootstrap names no org and no row — the entitlement, U's manage decision, the
+	// instance's SCIM availability and its URLs, identical at both addresses for a viewer on the same
+	// plan. The connection list is the addressed org's (`member:view`, which U holds); an event read
+	// addresses one connection by id, and another org's id answers as an unknown one: empty.
+	"scim.bootstrap": {
+		kind: "not-org-scoped",
+		reason: "U is a viewer in both orgs on the same plan; the rest is instance configuration",
+		input: undefined,
+	},
+	"scim.connections": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: hasElement(out, "connectionId", s.scimConnX), y: hasElement(out, "connectionId", s.scimConnY) }),
+	},
+	"scim.events": {
+		kind: "by-id",
+		input: (s, org) => ({ connectionId: org === "x" ? s.scimConnX : s.scimConnY }),
+		reveals: (out) => Array.isArray(out) && out.length > 0,
+	},
+	// EDN-E5: enforced single sign-on. The read is `member:view` (U holds it) and lists the addressed
+	// org's verified domains; each org has one verified provider of its own (W's). Community resolves
+	// to U's personal scope, which has none.
+	"ssoEnforcement.state": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => {
+			const domains = field(out, "verifiedDomains");
+			const lists = (domain: string) => Array.isArray(domains) && domains.includes(domain);
+			return { x: lists(s.verifiedDomainX), y: lists(s.verifiedDomainY) };
+		},
+	},
+	// EDN-E9: the second-factor and session policy names the org it answers for, as the SSO bootstrap
+	// does; a change the page makes targets THAT org.
+	"signInPolicy.policy": {
+		kind: "org-scoped",
+		input: undefined,
+		markers: (out, s) => ({ x: field(out, "organizationId") === s.orgX, y: field(out, "organizationId") === s.orgY }),
+	},
 	"activity.page": {
 		kind: "org-scoped",
 		input: {},
@@ -1410,6 +1501,10 @@ export async function runRpcTenancySuite(opts: {
 		groupMappingY: "",
 		scimGroupX: "",
 		scimGroupY: "",
+		scimConnX: "",
+		scimConnY: "",
+		verifiedDomainX: "",
+		verifiedDomainY: "",
 		dimensionX: "",
 		dimensionY: "",
 		valueX: "",
@@ -1775,6 +1870,53 @@ export async function runRpcTenancySuite(opts: {
 				mapping: seeded.groupMappingY,
 				scim: seeded.scimGroupY,
 			} = await seedGroupMapping(ORG_Y, "y", seeded.ssoY));
+			// EDN-E7's markers: a SCIM connection per org, its provisioning domain the org's id, and one
+			// event on it. Inserted as the plugin's rows are shaped; the plugin itself is not needed here.
+			const seedScim = async (orgId: string, org: Org): Promise<string> => {
+				const connectionId = `ba_scim_connection_it6896${org}${orgId.slice(0, 8)}`;
+				const now = new Date();
+				const [c] = await db
+					.insert(scimManagedConnection)
+					.values({
+						creationRequestId: `it-6896-${org}-${orgId}`,
+						connectionId,
+						provisioningDomainId: orgId,
+						status: "active",
+						revision: 1,
+						createdAt: now,
+						createdBy: W,
+					})
+					.returning({ id: scimManagedConnection.id });
+				await db.insert(scimManagedConnectionEvent).values({
+					connectionRecordId: c.id,
+					eventKey: `it-6896-${org}-${orgId}:1`,
+					sequence: 1,
+					type: "connection.created",
+					actorId: W,
+					createdAt: now,
+				});
+				return connectionId;
+			};
+			seeded.scimConnX = await seedScim(ORG_X, "x");
+			seeded.scimConnY = await seedScim(ORG_Y, "y");
+			// EDN-E5's markers: one provider per org whose domain is VERIFIED (the #6129 ones are not), so
+			// the enforcement read's `verifiedDomains` names exactly its org's. No policy row is written, so
+			// the sign-in policy gate asks nothing of any session here.
+			const seedVerifiedProvider = async (orgId: string, org: Org): Promise<string> => {
+				const domain = `it-edn-e5-${org}-${orgId.slice(0, 8)}.example.test`;
+				await db.insert(ssoProvider).values({
+					issuer: `https://it-edn-e5-${org}.example.test`,
+					domain,
+					providerId: `it-edn-e5-${org}-${orgId.slice(0, 8)}`,
+					oidcConfig: JSON.stringify({ clientId: `it-edn-e5-${org}` }),
+					userId: W,
+					organizationId: orgId,
+					domainVerified: true,
+				});
+				return domain;
+			};
+			seeded.verifiedDomainX = await seedVerifiedProvider(ORG_X, "x");
+			seeded.verifiedDomainY = await seedVerifiedProvider(ORG_Y, "y");
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
@@ -1913,6 +2055,8 @@ export async function runRpcTenancySuite(opts: {
 			// Values and assignments cascade with their dimension.
 			await db.delete(classificationDimension).where(inArray(classificationDimension.org_id, [ORG_X, ORG_Y]));
 			await db.delete(ssoProvider).where(inArray(ssoProvider.organizationId, [ORG_X, ORG_Y]));
+			// Events cascade with their connection.
+			await db.delete(scimManagedConnection).where(inArray(scimManagedConnection.provisioningDomainId, [ORG_X, ORG_Y]));
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));

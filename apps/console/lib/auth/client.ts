@@ -4,6 +4,7 @@
 "use client";
 
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
+import { passkeyClient } from "@better-auth/passkey/client";
 import { emailOTPClient, organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { env } from "next-runtime-env";
@@ -27,12 +28,18 @@ import { orgAc, orgRoles } from "@/lib/authz/org-access-control";
  * the provider redirected to, it adds the provider's signed query to each sign-in request, and the
  * server continues the authorization from it (lib/auth/oauth-resume.ts). On any other page it adds
  * nothing.
+ * `passkeyClient` adds `authClient.passkey.*` (register, list, rename, delete) and
+ * `authClient.signIn.passkey()`: passkeys and security keys as a phishing-resistant second factor and
+ * as a sign-in that counts as both factors (EDN-E9). The server plugin is mounted by the enterprise
+ * session-policy module, so in the community build these calls answer 404 and the UI does not offer
+ * them.
  */
 export const authClient = createAuthClient({
 	baseURL: env("NEXT_PUBLIC_APP_URL") || undefined,
 	plugins: [
 		emailOTPClient(),
 		oauthProviderClient(),
+		passkeyClient(),
 		organizationClient({ ac: orgAc, roles: orgRoles, teams: { enabled: true } }),
 	],
 });

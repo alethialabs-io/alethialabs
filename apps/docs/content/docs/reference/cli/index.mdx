@@ -5,7 +5,7 @@ description: Complete reference for all alethia CLI commands organized by group.
 
 alethia organizes its commands into groups (`connector`, `project`, `runner`, `jobs`, `cluster`,
 `org`, `members`, `teams`, `channels`, `alerts`, `roles`, `grants`, `sso`, `fleet`,
-`classification`, `ops`, `changes`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
+`classification`, `ops`, `changes`, `proposal`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
 `chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`), plus top-level
 auth (`login`/`logout`/`init`), identity
 (`whoami`/`config`/`open`), `billing`, `usage`, `activity`, and utility commands. All commands
@@ -73,7 +73,8 @@ alethia
 │   ├── create [name] [--region <r>] [--cloud-account <label>] [--stage <s>] [--iac-version <v>] [-f alethia.yaml]
 │   ├── env                           # manage a project's environments (--project <p>)
 │   │   ├── list
-│   │   └── add [name] [--stage <s>] [--region <r>]
+│   │   ├── add [name] [--stage <s>] [--region <r>]
+│   │   └── release [name] [--reason <r>] [--out <file>] [--download-only] [-y/--yes]   # stop managing it; destroys nothing
 │   ├── component                     # alias: components, comp (--project <p>)
 │   │   ├── kinds
 │   │   ├── list [--kind <k>] [--env <e>]
@@ -135,6 +136,11 @@ alethia
 │   └── list
 ├── changes                           # git-managed projects: staged changes as a pull request (-p/--project)
 │   └── open-pr
+├── proposal                          # what a repository scan proposes (-p/--project)
+│   ├── show
+│   ├── accept [KEY...] [--all] [-e/--env]
+│   ├── reject [KEY...] [--all]
+│   └── place --account --region
 ├── probes                            # alias: probe — cluster-alive probes (-p/--project)
 │   └── list
 ├── protection                        # alias: protect — promotion gates per env (-p/--project)
@@ -165,7 +171,28 @@ alethia
 │   ├── get [id] [--domain <d>]
 │   ├── create [provider_id] [--type oidc|saml] [--domain <d>] [--issuer <url>] [--client-id <id>] [--client-secret-stdin] [--idp-metadata-url <url>] [--idp-metadata-file <f>] [--entry-point <url>] [--cert-file <f>] [--idp-entity-id <id>]
 │   ├── update [id] [--domain <d>] [--new-domain <d>] [--issuer <url>] [--client-secret-stdin] [--cert-file <f>] …
-│   └── delete [id] [--domain <d>] [-y/--yes]
+│   ├── delete [id] [--domain <d>] [-y/--yes]
+│   ├── policy                        # enforced single sign-on
+│   │   ├── get
+│   │   ├── on [-y/--yes]             # warns: can lock members out
+│   │   └── off
+│   └── groups                        # IdP group mappings
+│       ├── settings
+│       ├── set-source [source] [--claim <c>]
+│       ├── list                      # claim groups
+│       ├── create [value] [--provider <p>] [--label <l>]
+│       ├── rename [id] [--group <g>] [--label <l>]
+│       ├── delete [id] [--group <g>] [-y/--yes]
+│       ├── scim-groups
+│       ├── reconcile
+│       └── mappings
+│           ├── list
+│           ├── add-role [--group <g>] [--scim-group <g>] [--role admin|member]
+│           ├── link-team [--team <t>] [--group <g>] [--scim-group <g>] [-y/--yes]
+│           └── delete [id] [-y/--yes]
+├── sign-in-policy                    # second factor and session lifetimes
+│   ├── get
+│   └── set [--require-second-factor on|off] [--phishing-resistant-only on|off] [--require-idp-mfa on|off] [--session-max-age <d>] [--session-idle <d>] [-y/--yes]   # warns: steps members up
 ├── billing                           # active org plan, status, seats, period
 ├── usage                             # seats, runner-minutes, projects, AI credits
 ├── fleet                             # managed warm pools (self-managed only)
@@ -283,11 +310,16 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia project destroy` | Destroy a project environment's infrastructure | Removes, queues a job, `--dry-run` |
 | `alethia project env add` | Add an environment to a project | Changes, `--dry-run` |
 | `alethia project env list` | List a project's environments | Reads only |
+| `alethia project env release` | Release an environment: Alethia stops managing it and destroys nothing | Changes |
 | `alethia project get` | Show one project's configuration | Reads only |
 | `alethia project list` | List the projects in the active organization | Reads only |
 | `alethia project preview` | Preview what a deploy would change | Changes, queues a job, `--dry-run` |
 | `alethia project retry-sync` | Run a git-managed project's last failed sync again | Changes, queues a job, `--dry-run` |
 | `alethia project update` | Change a project's switches: re-scan on push, where its design lives, or what plans on a pull request | Changes, `--dry-run` |
+| `alethia proposal accept` | Accept proposed changes and stage them | Changes, `--dry-run` |
+| `alethia proposal place` | Price the proposal on another cloud account and region | Changes, `--dry-run` |
+| `alethia proposal reject` | Reject proposed changes | Changes, `--dry-run` |
+| `alethia proposal show` | Show the proposal open on a project | Reads only |
 | `alethia runner deploy` | Have Alethia build a runner inside your AWS account | Changes, queues a job, `--dry-run` |
 | `alethia runner destroy` | Tear down a deployed runner's cloud resources | Removes, queues a job, `--dry-run` |
 | `alethia runner list` | List the runners that can take your jobs | Reads only |
@@ -331,6 +363,15 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia alerts create` | Create an alert rule | Changes, `--dry-run` |
 | `alethia alerts delete` | Delete an alert rule | Removes, `--dry-run` |
 | `alethia alerts list` | List alert rules | Reads only |
+| `alethia audit-stream create` | Create an audit-stream destination | Changes, `--dry-run` |
+| `alethia audit-stream delete` | Delete a destination | Removes, `--dry-run` |
+| `alethia audit-stream list` | List audit-stream destinations | Reads only |
+| `alethia audit-stream pause` | Pause a destination | Removes, `--dry-run` |
+| `alethia audit-stream resume` | Resume a paused destination | Changes, `--dry-run` |
+| `alethia audit-stream revalidate` | Check a destination again and try it at once | Changes, `--dry-run` |
+| `alethia audit-stream show` | Show a destination and its delivery state | Reads only |
+| `alethia audit-stream status` | Show whether streaming is available, and the egress addresses | Reads only |
+| `alethia audit-stream update` | Edit a destination, or replace its secret | Changes, `--dry-run` |
 | `alethia billing` | Show the active organization's plan and subscription | Reads only |
 | `alethia channels create` | Create a notification channel | Changes, `--dry-run` |
 | `alethia channels delete` | Delete a notification channel | Removes, `--dry-run` |
@@ -353,10 +394,35 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia roles delete` | Delete a custom role | Removes, `--dry-run` |
 | `alethia roles list` | List roles (built-in templates + custom roles) | Reads only |
 | `alethia roles update` | Change a custom role's name or permissions | Changes, `--dry-run` |
+| `alethia scim connect` | Connect an identity provider, and issue its first credential | Changes, `--dry-run` |
+| `alethia scim disconnect` | Disconnect an identity provider | Removes, `--dry-run` |
+| `alethia scim events` | Show a SCIM connection's events | Reads only |
+| `alethia scim list` | List SCIM connections | Reads only |
+| `alethia scim revoke` | Revoke a SCIM credential | Removes, `--dry-run` |
+| `alethia scim rotate` | Issue a new credential for a connection | Changes, `--dry-run` |
+| `alethia scim show` | Show a SCIM connection and its credentials | Reads only |
+| `alethia scim status` | Show whether SCIM is available, and the URLs to configure | Reads only |
+| `alethia sign-in-policy get` | Show the sign-in policy | Reads only |
+| `alethia sign-in-policy set` | Change the sign-in policy | Changes, `--dry-run` |
 | `alethia sso create` | Register an SSO identity provider | Changes, `--dry-run` |
 | `alethia sso delete` | Remove an SSO identity provider | Removes, `--dry-run` |
 | `alethia sso get` | Show a single SSO provider | Reads only |
+| `alethia sso groups create` | Add a claim group | Changes, `--dry-run` |
+| `alethia sso groups delete` | Delete a claim group | Removes, `--dry-run` |
+| `alethia sso groups list` | List claim groups | Reads only |
+| `alethia sso groups mappings add-role` | Map a group to a member role | Changes, `--dry-run` |
+| `alethia sso groups mappings delete` | Delete a group mapping | Removes, `--dry-run` |
+| `alethia sso groups mappings link-team` | Link a team to a group | Changes, `--dry-run` |
+| `alethia sso groups mappings list` | List group mappings | Reads only |
+| `alethia sso groups reconcile` | Re-apply the group mappings now | Changes, `--dry-run` |
+| `alethia sso groups rename` | Rename a claim group | Changes, `--dry-run` |
+| `alethia sso groups scim-groups` | List the SCIM groups a mapping can read | Reads only |
+| `alethia sso groups set-source` | Set where group membership comes from | Changes, `--dry-run` |
+| `alethia sso groups settings` | Show the group source and claim | Reads only |
 | `alethia sso list` | List configured SSO providers | Reads only |
+| `alethia sso policy get` | Show whether single sign-on is enforced | Reads only |
+| `alethia sso policy off` | Stop requiring single sign-on | Changes, `--dry-run` |
+| `alethia sso policy on` | Require members to sign in through single sign-on | Changes, `--dry-run` |
 | `alethia sso update` | Change an SSO identity provider | Changes, `--dry-run` |
 | `alethia teams create` | Create a team in the active organization | Changes, `--dry-run` |
 | `alethia teams delete` | Delete a team from the active organization | Removes, `--dry-run` |

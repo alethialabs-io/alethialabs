@@ -1,0 +1,14 @@
+{
+	"audit_stream": {
+		"entitled": false,
+		"can_manage": false,
+		"max_destinations": 0,
+		"non_public_addresses_allowed": false,
+		"egress": {
+			"published": false,
+			"addresses": [
+				"string"
+			]
+		}
+	}
+}

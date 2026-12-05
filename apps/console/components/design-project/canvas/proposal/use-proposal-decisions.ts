@@ -196,5 +196,20 @@ export function useProposalDecisions(projectId: string) {
 		[decideMany],
 	);
 
-	return { decide, decideMany, pending: mutation.isPending, message };
+	/**
+	 * Takes a change decided elsewhere — accepted by the CLI or an agent and staged (#8826) — into the
+	 * draft, as one undo step, without deciding it again: the decision is already recorded. Saving the
+	 * draft then speaks for its component, which is what takes the staged row over.
+	 */
+	const adopt = useCallback(
+		(changeset: ProposalChangeset, change: ProposalChange): DecisionOutcome => {
+			setMessage(null);
+			if (applyAll(changeset, [{ change, decision: "accepted" }])) return { ok: true };
+			setMessage(NOTHING_TO_APPLY);
+			return { ok: false, sentence: NOTHING_TO_APPLY };
+		},
+		[applyAll],
+	);
+
+	return { decide, decideMany, adopt, pending: mutation.isPending, message };
 }

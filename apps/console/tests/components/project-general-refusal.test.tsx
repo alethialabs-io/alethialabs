@@ -27,6 +27,8 @@ const toastSuccess = vi.fn();
 const push = vi.fn();
 const refresh = vi.fn();
 
+// The blocker list (#6927) is its own unit (tests/components/deletion/); nothing blocks here.
+vi.mock("@/components/deletion/delete-blockers", () => ({ useDeleteBlockers: () => ({ gate: null, blocked: false }) }));
 vi.mock("@/app/server/actions/project-settings", () => ({
   removeProject: (...args: unknown[]) => removeProject(...args),
   renameProject: (...args: unknown[]) => renameProject(...args),

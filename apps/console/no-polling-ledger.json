@@ -30,9 +30,17 @@
 			"count": 1,
 			"reason": "SSE heartbeat on an agent turn stream; writes a comment frame, reads no data"
 		},
+		"lib/agents/oauth-client-reaper.ts :: setInterval": {
+			"count": 1,
+			"reason": "server sweeper: reaps dynamically registered OAuth clients that never got a token (a background job, not a page read)"
+		},
 		"lib/alerts/scheduler.ts :: setInterval": {
 			"count": 1,
 			"reason": "server sweeper: the alert delivery loop (a background job, not a page read)"
+		},
+		"lib/approvals/access-change/sweep.ts :: setInterval": {
+			"count": 1,
+			"reason": "server sweeper: records access change requests an interrupted apply left approved as failed, never re-running the write (a background job, not a page read)"
 		},
 		"lib/billing/payment-holds/sweeper.ts :: setInterval": {
 			"count": 1,

@@ -48,6 +48,7 @@ vi.mock("@/lib/rpc/client", () => {
 			settings: {
 				org: { key: () => ["settings-org"] },
 				project: { key: () => ["settings-project"] },
+				designSource: { key: () => ["settings-design-source"] },
 			},
 			// The usage and billing pages' reads ride the jobs, usage, billing, projects and clusters
 			// topics (#6127).
@@ -80,6 +81,8 @@ vi.mock("@/lib/rpc/client", () => {
 				nameAvailability: proc("projects.nameAvailability"),
 				duplicateTargets: proc("projects.duplicateTargets"),
 			},
+			// The board's open proposal rides the jobs topic: a scan ending finishes it (GIT-A2, #6873).
+			proposals: { forProject: proc("proposals.forProject") },
 			billing: {
 				summary: proc("billing.summary"),
 				paymentMethods: proc("billing.paymentMethods"),

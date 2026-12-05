@@ -18,12 +18,14 @@
 
 import "server-only";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
-import { ForbiddenError } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
 import { DEFAULT_REGION } from "@/lib/cloud-providers";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
-import { withActorScope } from "@/lib/db";
+import { assertDesignIdentitiesUsable, CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { type Tx, withActorScope } from "@/lib/db";
 import type { DesignProposal } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { getRegionPrices } from "@/lib/pricing/region-prices";
@@ -33,16 +35,23 @@ import type { ScanProposal } from "@/lib/scanner/schema";
 import { mergeScansToFormData } from "@/lib/scanner/to-project";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
+	type AttachScanProposalInput,
+	type AttachScanProposalResult,
+	attachScanProposalSchema,
 	type DecideProposalChangeInput,
 	type DecideProposalChangesInput,
 	decideProposalChangeSchema,
 	decideProposalChangesSchema,
 	isPlacementProvider,
 	type PlaceProposalInput,
+	type PriceProposalInput,
 	type ProposalChange,
+	type ProposalPriceResult,
 	placeProposalSchema,
+	priceProposalSchema,
 	type ProposalChangeResult,
 	type ProposalChangeset,
+	type ProposalDecider,
 	type ProposalEvidence,
 	type ProposalPlacement,
 	type ProposalView,
@@ -53,15 +62,31 @@ import {
 import { dockerfilePath, materialiseChangeset } from "./materialise";
 import { editedPayloadProblem } from "./payload";
 import {
+	attachProposalToProject,
 	findOpenProjectProposal,
 	findProposal,
 	findScanProposal,
 	insertProposal,
+	loadProjectPlacement,
 	loadScanJobs,
+	loadStagedRows,
 	lockProposalKey,
+	memberNames,
 	type ScanJobRow,
+	stageProposedChange,
+	stagingEnvironment,
+	unstageComponent,
 	updateProposal,
 } from "./repository";
+import {
+	type ProposalStagedResult,
+	type ProposalStaging,
+	type StagedProposalDecision,
+	stagedComponentOf,
+	stagedDecisions,
+	stagedDesignOf,
+	stagingPlan,
+} from "./stage";
 
 /** The sentence a proposal carries when one of its scans ended without a digest. */
 const SCAN_FAILED =
@@ -197,78 +222,106 @@ async function scanProposalState(jobIds: readonly string[]): Promise<ScanProposa
 				created_by: actor.userId,
 			}));
 		if (row.status !== "scanning") return { row, jobs: ordered };
+		// The row's own lock too: once attached, a reader of its project moves it on under that key
+		// alone (`readProjectProposal`), so both writers must hold it to never infer twice.
+		await lockProposalKey(tx, `proposal-row:${row.id}`);
+		const current = (await findProposal(tx, row.id)) ?? row;
+		if (current.status !== "scanning") return { row: current, jobs: ordered };
+		return { row: await advanceScanProposal(tx, actor, current, ordered, defaultPlacement), jobs: ordered };
+	});
+}
 
-		const pending = ordered.filter((j) => !j.execution_metadata?.repo_digest);
-		if (pending.some((j) => isTerminalWithoutDigest(j.status))) {
-			return { row: await updateProposal(tx, row.id, { status: "failed", failure: SCAN_FAILED }), jobs: ordered };
-		}
-		if (pending.length > 0) return { row, jobs: ordered };
+/**
+ * Moves a `scanning` proposal on, as far as its scans allow: `failed` when one ended without a
+ * digest, still `scanning` while one is running, and once every digest is in, each repository is
+ * inferred ONCE (and metered), the evidence is checked, and the changeset is materialised for
+ * `placementFor()` — all of them merged into one changeset. The caller holds the lock its writers
+ * share.
+ */
+async function advanceScanProposal(
+	tx: Tx,
+	actor: Pick<Actor, "orgId" | "userId">,
+	row: DesignProposal,
+	ordered: readonly ScanJobRow[],
+	placementFor: () => Promise<ProposalPlacement | null>,
+): Promise<DesignProposal> {
+	const sources: DesignProposalSource[] = ordered.map((j) => ({
+		repo_url: typeof j.config_snapshot?.repo_url === "string" ? j.config_snapshot.repo_url : "",
+		ref: typeof j.config_snapshot?.ref === "string" ? j.config_snapshot.ref : null,
+		sha: null,
+		scan_path: "",
+		installation_repo_id: null,
+		scan_job_id: j.id,
+	}));
+	const pending = ordered.filter((j) => !j.execution_metadata?.repo_digest);
+	if (pending.some((j) => isTerminalWithoutDigest(j.status))) {
+		return updateProposal(tx, row.id, { status: "failed", failure: SCAN_FAILED });
+	}
+	if (pending.length > 0) return row;
 
-		const inferences: DesignProposalInference[] = [];
-		const evidence: ProposalEvidence[] = [];
-		const usage: { model: string | null; input: number; output: number; cached: number } = {
-			model: null,
-			input: 0,
-			output: 0,
-			cached: 0,
+	const inferences: DesignProposalInference[] = [];
+	const evidence: ProposalEvidence[] = [];
+	const usage: { model: string | null; input: number; output: number; cached: number } = {
+		model: null,
+		input: 0,
+		output: 0,
+		cached: 0,
+	};
+	for (const [i, job] of ordered.entries()) {
+		const digest = job.execution_metadata?.repo_digest;
+		if (!digest) continue;
+		const repoUrl = sources[i]?.repo_url ?? digest.repo_url;
+		const inferred = await inferStack(digest);
+		void recordAiUsage({
+			orgId: actor.orgId,
+			userId: actor.userId,
+			kind: "scan",
+			// The scan's credits were charged when it was queued; this row carries cost-of-serve only.
+			credits: 0,
+			source: "included",
+			refId: job.id,
+			model: inferred.model,
+			inputTokens: inferred.inputTokens,
+			outputTokens: inferred.outputTokens,
+			cachedInputTokens: inferred.cachedInputTokens,
+		}).catch(meteringFailed(actor.orgId));
+		usage.model = inferred.model;
+		usage.input += inferred.inputTokens ?? 0;
+		usage.output += inferred.outputTokens ?? 0;
+		usage.cached += inferred.cachedInputTokens ?? 0;
+		const inference: DesignProposalInference = {
+			repo_url: repoUrl,
+			scan_path: "",
+			stack: inferred.stack,
+			services: digest.services ?? [],
 		};
-		for (const [i, job] of ordered.entries()) {
-			const digest = job.execution_metadata?.repo_digest;
-			if (!digest) continue;
-			const repoUrl = sources[i]?.repo_url ?? digest.repo_url;
-			const inferred = await inferStack(digest);
-			void recordAiUsage({
-				orgId: actor.orgId,
-				userId: actor.userId,
-				kind: "scan",
-				// The scan's credits were charged when it was queued; this row carries cost-of-serve only.
-				credits: 0,
-				source: "included",
-				refId: job.id,
-				model: inferred.model,
-				inputTokens: inferred.inputTokens,
-				outputTokens: inferred.outputTokens,
-				cachedInputTokens: inferred.cachedInputTokens,
-			}).catch(meteringFailed(actor.orgId));
-			usage.model = inferred.model;
-			usage.input += inferred.inputTokens ?? 0;
-			usage.output += inferred.outputTokens ?? 0;
-			usage.cached += inferred.cachedInputTokens ?? 0;
-			const inference: DesignProposalInference = {
-				repo_url: repoUrl,
-				scan_path: "",
-				stack: inferred.stack,
-				services: digest.services ?? [],
-			};
-			inferences.push(inference);
-			evidence.push(...evidenceFor(repoUrl, inference, digestFiles(digest)));
-		}
+		inferences.push(inference);
+		evidence.push(...evidenceFor(repoUrl, inference, digestFiles(digest)));
+	}
 
-		const placement = await defaultPlacement();
-		const changeset = materialiseChangeset({
-			proposalId: row.id,
-			revision: row.revision + 1,
-			baseDesignRevision: null,
-			inferences,
-			sources,
-			evidence,
-			placement,
-			shapeProvider: shapeProvider(),
-			prices: await pricesFor(placement),
-		});
-		const ready = await updateProposal(tx, row.id, {
-			status: "ready",
-			sources,
-			inferred_stacks: inferences,
-			evidence,
-			changeset,
-			revision: changeset.revision,
-			model: usage.model,
-			input_tokens: usage.input,
-			output_tokens: usage.output,
-			cached_input_tokens: usage.cached,
-		});
-		return { row: ready, jobs: ordered };
+	const placement = await placementFor();
+	const changeset = materialiseChangeset({
+		proposalId: row.id,
+		revision: row.revision + 1,
+		baseDesignRevision: null,
+		inferences,
+		sources,
+		evidence,
+		placement,
+		shapeProvider: shapeProvider(),
+		prices: await pricesFor(placement),
+	});
+	return updateProposal(tx, row.id, {
+		status: "ready",
+		sources,
+		inferred_stacks: inferences,
+		evidence,
+		changeset,
+		revision: changeset.revision,
+		model: usage.model,
+		input_tokens: usage.input,
+		output_tokens: usage.output,
+		cached_input_tokens: usage.cached,
 	});
 }
 
@@ -329,12 +382,75 @@ export async function readProposal(proposalId: string): Promise<ProposalView | n
 	return viewOf(row);
 }
 
-/** Reads the proposal open on a project (contract `ReadProjectProposal`). */
+/**
+ * Reads the proposal open on a project (contract `ReadProjectProposal`). A scan proposal attached
+ * while its scans ran (the create flow, GIT-A2) is moved on here: the first read after the last scan
+ * finishes infers it — once, under the row's lock, so a second reader finds the stored answer — and
+ * places it where the project says it runs. A scan this reader may not see leaves it `scanning` for
+ * them; its author's read finishes it.
+ */
 export async function readProjectProposal(projectId: string): Promise<ProposalView | null> {
 	const actor = await currentActor();
 	const row = await withActorScope(actor, (tx) => findOpenProjectProposal(tx, projectId));
 	if (!row || !(await mayRead(row, actor.userId))) return null;
-	return viewOf(row);
+	if (row.status !== "scanning" || row.origin !== "scan") return viewOf(row);
+	const visible = await jobVisibleTo(actor);
+	return withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${row.id}`);
+		const current = (await findProposal(tx, row.id)) ?? row;
+		if (current.status !== "scanning") return viewOf(current);
+		const ids = [...current.scan_job_ids].sort();
+		if (ids.length === 0) return viewOf(current);
+		const scanJobs = await loadScanJobs(tx, ids, visible);
+		if (scanJobs.length !== ids.length) return viewOf(current, ids.length);
+		const ordered = ids.flatMap((id) => scanJobs.filter((j) => j.id === id));
+		const advanced = await advanceScanProposal(tx, actor, current, ordered, () => projectPlacement(tx, projectId));
+		return viewOf(advanced, ordered.filter((j) => !j.execution_metadata?.repo_digest).length);
+	});
+}
+
+/** The placement a project states — its cloud account and region — when that account is usable; else the default. */
+async function projectPlacement(tx: Tx, projectId: string): Promise<ProposalPlacement | null> {
+	const project = await loadProjectPlacement(tx, projectId);
+	if (project?.cloud_identity_id) {
+		const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === project.cloud_identity_id);
+		if (identity && isCloudOffered(identity.provider) && isPlacementProvider(identity.provider)) {
+			return { identity_id: identity.id, provider: identity.provider, region: project.region };
+		}
+	}
+	return defaultPlacement();
+}
+
+/**
+ * Attaches the proposal for a set of scans to a project (contract `AttachScanProposal`, the create
+ * flow's Create). The proposal is made (or found) for the caller's scans exactly as the screen read
+ * it, so nothing is inferred twice; it is attached in whatever state it is in; and a ready one is
+ * placed where the person chose. Attaching needs the project's `edit` permission — the same bar as
+ * deciding on it — and a proposal is attached once.
+ */
+export async function attachScanProposal(raw: AttachScanProposalInput): Promise<AttachScanProposalResult> {
+	const input = attachScanProposalSchema.parse(raw);
+	await authorizeRead("edit", { type: "project", id: input.project_id });
+	const state = await scanProposalState(input.scan_job_ids);
+	if (!state) return { ok: false, reason: "not_found" };
+	const actor = await currentActor();
+	const attached = await withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${state.row.id}`);
+		return attachProposalToProject(tx, state.row.id, input.project_id);
+	});
+	if (!attached) return { ok: false, reason: "not_found" };
+	const placed = attached.changeset?.placement ?? null;
+	const moved = placed === null || placed.identity_id !== input.identity_id || placed.region !== input.region;
+	if (attached.status === "ready" && input.identity_id !== null && moved) {
+		// A refusal leaves the proposal where it was materialised; the board can place it again.
+		await placeProposal({
+			proposal_id: attached.id,
+			revision: attached.revision,
+			identity_id: input.identity_id,
+			region: input.region,
+		});
+	}
+	return { ok: true, proposal_id: attached.id };
 }
 
 /**
@@ -386,18 +502,68 @@ export async function placeProposal(raw: PlaceProposalInput): Promise<ProposalCh
 	});
 }
 
+/**
+ * What a proposal would cost on a placement, without placing it there (contract `PriceProposal`):
+ * the same materialisation {@link placeProposal} writes, read and summed, never stored. Readable by
+ * anyone who may read the proposal; the cloud account must be one of the reader's usable accounts.
+ */
+export async function priceProposal(raw: PriceProposalInput): Promise<ProposalPriceResult> {
+	const input = priceProposalSchema.parse(raw);
+	const actor = await currentActor();
+	const row = await withActorScope(actor, (tx) => findProposal(tx, input.proposal_id));
+	if (!row || !(await mayRead(row, actor.userId))) return { ok: false, reason: "not_found" };
+	if (row.status !== "ready" || !row.changeset) return { ok: false, reason: "not_ready" };
+	const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === input.identity_id);
+	if (!identity || !isCloudOffered(identity.provider) || !isPlacementProvider(identity.provider)) {
+		return { ok: false, reason: "unusable_identity" };
+	}
+	const placement: ProposalPlacement = { identity_id: identity.id, provider: identity.provider, region: input.region };
+	const changeset = materialiseChangeset({
+		proposalId: row.id,
+		revision: row.revision,
+		baseDesignRevision: row.changeset.base_design_revision,
+		inferences: row.inferred_stacks,
+		sources: row.sources,
+		evidence: row.evidence,
+		placement,
+		shapeProvider: placement.provider,
+		prices: await pricesFor(placement),
+		previous: row.changeset.changes,
+	});
+	const priced = changeset.changes.filter((c) => c.decision !== "rejected" && c.cost !== null);
+	if (priced.length === 0) return { ok: true, placement, monthly: null, basis: null };
+	const monthly = priced.reduce((sum, c) => sum + (c.op === "DELETE" ? -1 : 1) * (c.cost?.monthly ?? 0), 0);
+	const basis = priced.some((c) => c.cost?.basis === "fallback") ? "fallback" : "live";
+	return { ok: true, placement, monthly, basis };
+}
+
 /** One decision as {@link applyDecisions} takes it: a key, and what was decided. */
 type Decision = DecideProposalChangesInput["decisions"][number];
 
 /**
- * The changes with `decisions` applied, or the refusal for the first decision that cannot be: a key
- * the changeset does not have, or an edit that is not a valid configuration for its component (or
- * renames it). Pure, so a batch is all-or-nothing by construction: nothing is written unless every
- * decision applied.
+ * Who is deciding, as a change records it: the person, the credential they act through, and the
+ * agent's OAuth client when an agent acts for them — so an agent's decision names both.
+ */
+function deciderOf(actor: Actor, at: Date): ProposalDecider {
+	return {
+		user_id: actor.userId,
+		credential: actor.credential,
+		client_id: actor.credential === "agent_oauth" ? (actor.credentialRef ?? null) : null,
+		on_behalf_of_agent: actor.onBehalfOfAgent === true,
+		decided_at: at.toISOString(),
+	};
+}
+
+/**
+ * The changes with `decisions` applied, each recording `decider`, or the refusal for the first
+ * decision that cannot be: a key the changeset does not have, or an edit that is not a valid
+ * configuration for its component (or renames it). Pure, so a batch is all-or-nothing by
+ * construction: nothing is written unless every decision applied.
  */
 function applyDecisions(
 	changes: readonly ProposalChange[],
 	decisions: readonly Decision[],
+	decider: ProposalDecider,
 ): { ok: true; changes: ProposalChange[] } | { ok: false; reason: "unknown_change" | "invalid_payload"; key: string } {
 	const byKey = new Map(decisions.map((d) => [d.key, d]));
 	for (const d of decisions) {
@@ -412,35 +578,114 @@ function applyDecisions(
 		changes: changes.map((c) => {
 			const d = byKey.get(c.key);
 			if (!d) return c;
-			return { ...c, decision: d.decision, ...(d.decision === "edited" ? { payload: d.payload } : {}) };
+			return {
+				...c,
+				decision: d.decision,
+				decided_by: decider,
+				...(d.decision === "edited" ? { payload: d.payload } : {}),
+			};
 		}),
 	};
 }
 
+/** Where a staged call stages: an environment of the proposal's project, or its default (null). */
+interface StageRequest {
+	environmentId: string | null;
+}
+
 /**
- * Records decisions on one proposal at one revision (contract `DecideProposalChanges`): every one, at
- * the next revision, or none. The single-change call below is this with one decision, so the board,
- * a batch on the board ("Accept all", Discard) and a later CLI or agent all decide through the same
- * checks, under the same lock, onto the same row. Nothing is staged here: the canvas applies accepted
- * changes to its draft (decision R-1).
+ * The one decision path every surface shares. Records `raw`'s decisions on one proposal at one
+ * revision — every one, at the next revision, or none — and, with `stage`, writes the accepted and
+ * edited changes into the project's staged changes in the same transaction (lib/proposals/stage.ts).
  */
-export async function decideProposalChanges(raw: DecideProposalChangesInput): Promise<ProposalChangeResult> {
+async function decideOnRow(raw: DecideProposalChangesInput, stage: StageRequest | null): Promise<ProposalStagedResult> {
 	const input = decideProposalChangesSchema.parse(raw);
 	const actor = await currentActor();
-	return withActorScope(actor, async (tx) => {
+	return withActorScope(actor, async (tx): Promise<ProposalStagedResult> => {
 		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
 		const loaded = await checkWritable(await findProposal(tx, input.proposal_id), actor.userId, input.revision);
 		if (!loaded.ok) return loaded;
-		const applied = applyDecisions(loaded.changeset.changes, input.decisions);
+		const applied = applyDecisions(loaded.changeset.changes, input.decisions, deciderOf(actor, new Date()));
 		if (!applied.ok) return applied;
+		const projectId = loaded.row.project_id;
+		const staging: ProposalStaging = { project_id: projectId, environment_id: null, staged: [], unstaged: [] };
+		if (stage !== null && projectId !== null) {
+			const plan = stagingPlan(
+				loaded.changeset.changes,
+				applied.changes,
+				input.decisions.map((d) => d.key),
+			);
+			// An unplaced changeset is shaped with a stand-in cloud account; staging it would put that
+			// stand-in into the project's design. A change taken back can still be unstaged.
+			if (plan.put.length > 0 && loaded.changeset.placement === null) return { ok: false, reason: "not_placed" };
+			const environmentId = await stagingEnvironment(tx, projectId, stage.environmentId);
+			if (environmentId === null) return { ok: false, reason: "unknown_environment" };
+			// The board's own staging check (`stageChanges`, #8827): a staged change may name only a cloud
+			// account the decider may use here, or one the project already stores. The same function, so
+			// the CLI, an agent and the board refuse the same accounts at the same point.
+			try {
+				await assertDesignIdentitiesUsable(tx, stagedDesignOf(plan.put), {
+					orgId: actor.orgId,
+					personalAuthorId: personalIdentityAuthor(actor),
+					existing: { projectId, environmentId },
+				});
+			} catch (e) {
+				if (e instanceof CloudIdentityRefusedError) return { ok: false, reason: "unusable_identity" };
+				throw e;
+			}
+			for (const change of plan.put) {
+				await stageProposedChange(tx, {
+					projectId,
+					environmentId,
+					component: stagedComponentOf(change),
+					userId: actor.userId,
+					change,
+				});
+			}
+			for (const change of plan.drop) {
+				await unstageComponent(tx, { projectId, environmentId, component: stagedComponentOf(change) });
+			}
+			staging.environment_id = environmentId;
+			staging.staged = plan.put.map((c) => c.key);
+			staging.unstaged = plan.drop.map((c) => c.key);
+		}
 		const changeset: ProposalChangeset = {
 			...loaded.changeset,
 			revision: loaded.row.revision + 1,
 			changes: applied.changes,
 		};
 		await updateProposal(tx, loaded.row.id, { changeset, revision: changeset.revision });
-		return { ok: true, changeset };
+		return { ok: true, changeset, staging };
 	});
+}
+
+/**
+ * Records decisions on one proposal at one revision (contract `DecideProposalChanges`): every one, at
+ * the next revision, or none. The single-change call below is this with one decision, so the board,
+ * a batch on the board ("Accept all", Discard), the CLI and an agent all decide through the same
+ * checks, under the same lock, onto the same row ({@link decideOnRow}). Nothing is staged here: the
+ * canvas applies accepted changes to its draft (decision R-1).
+ */
+export async function decideProposalChanges(raw: DecideProposalChangesInput): Promise<ProposalChangeResult> {
+	const result = await decideOnRow(raw, null);
+	if (result.ok) return { ok: true, changeset: result.changeset };
+	// Without staging no staging refusal can arise; the narrowing says so to the compiler.
+	if (result.reason === "unknown_environment" || result.reason === "not_placed") return { ok: false, reason: "not_found" };
+	return result.key === undefined ? { ok: false, reason: result.reason } : { ok: false, reason: result.reason, key: result.key };
+}
+
+/**
+ * {@link decideProposalChanges} for a surface with no draft — the CLI and an agent (#8730, founder
+ * ruling 2026-12-04): the same decision, and in the same transaction every accepted or edited change
+ * is staged in the project's `environmentId` (its default when null), and every change taken back is
+ * unstaged. Nothing is applied. A proposal no project holds yet records the decisions and stages
+ * nothing.
+ */
+export async function decideAndStageProposalChanges(
+	raw: DecideProposalChangesInput,
+	target: { environmentId: string | null },
+): Promise<ProposalStagedResult> {
+	return decideOnRow(raw, { environmentId: target.environmentId });
 }
 
 /**
@@ -471,5 +716,40 @@ export async function setProposalAside(raw: SetProposalAsideInput): Promise<SetP
 		}
 		await updateProposal(tx, row.id, { status: "closed" });
 		return { ok: true };
+	});
+}
+
+/**
+ * The open proposal's decisions that are staged rather than in a draft (#8826): each accepted or
+ * edited change a staged row of the project holds. Only the CLI and agents stage a decision (the
+ * board applies its own to its draft), so these are the changes decided elsewhere, and the board draws
+ * them as decided, naming who decided. Empty for a reader who may not see the proposal.
+ */
+export async function readStagedProposalDecisions(projectId: string): Promise<StagedProposalDecision[]> {
+	const actor = await currentActor();
+	const found = await withActorScope(actor, async (tx) => {
+		const row = await findOpenProjectProposal(tx, projectId);
+		if (!row?.changeset) return null;
+		return { row, staged: await loadStagedRows(tx, projectId, null) };
+	});
+	if (!found?.row.changeset || !(await mayRead(found.row, actor.userId))) return [];
+	const decided = stagedDecisions(found.row.changeset.changes, found.staged);
+	const names = await memberNames(
+		actor.orgId,
+		decided.flatMap(({ change }) => (change.decided_by ? [change.decided_by.user_id] : [])),
+	);
+	return decided.map(({ change, rows }) => {
+		const by = change.decided_by;
+		return {
+			key: change.key,
+			environment_ids: [...new Set(rows.flatMap((r) => (r.environment_id ? [r.environment_id] : [])))],
+			decider: by
+				? {
+						name: names.get(by.user_id) ?? null,
+						you: by.user_id === actor.userId,
+						agent: by.credential === "agent_oauth" || by.on_behalf_of_agent,
+					}
+				: null,
+		};
 	});
 }

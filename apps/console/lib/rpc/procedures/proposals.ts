@@ -12,19 +12,32 @@ import "server-only";
 // same as for none. The decisions are server actions (app/server/actions/proposals.ts).
 
 import { z } from "zod";
-import { readProjectProposal } from "@/lib/proposals/server";
+import { priceProposalSchema, proposalScanJobIdsSchema } from "@/lib/proposals/contract";
+import { priceProposal, proposeFromScans, readProjectProposal, readStagedProposalDecisions } from "@/lib/proposals/server";
 import { query } from "@/lib/rpc/base";
 
 /**
  * The proposal domain's read procedures. `forProject` answers the project it was asked about beside
- * the proposal open on it (null when there is none), so an empty answer still names whose it is.
+ * the proposal open on it (null when there is none), so an empty answer still names whose it is, and
+ * the decisions the CLI or an agent staged on it (`staged`, #8826), which the board draws as decided.
  */
 export const proposalsRouter = {
 	/** The proposal attached to a project and still open on it: scanning, failed, or its changeset. */
 	forProject: query
 		.input(z.object({ projectId: z.string().uuid() }))
-		.handler(async ({ input }) => ({
-			projectId: input.projectId,
-			proposal: await readProjectProposal(input.projectId),
-		})),
+		.handler(async ({ input }) => {
+			const proposal = await readProjectProposal(input.projectId);
+			const staged = proposal?.state === "ready" ? await readStagedProposalDecisions(input.projectId) : [];
+			return { projectId: input.projectId, proposal, staged };
+		}),
+	/**
+	 * The create screen's proposal (GIT-A2): the one proposal for the scans it holds, made on the
+	 * first read and stored — null when a scan is not the reader's. Its first read once every scan
+	 * has finished runs the inference, so the screen asks only then, and never again for that set.
+	 */
+	fromScans: query
+		.input(z.object({ jobIds: proposalScanJobIdsSchema }))
+		.handler(async ({ input }) => proposeFromScans(input.jobIds)),
+	/** What a proposal would cost on one cloud account and region, without placing it there. */
+	price: query.input(priceProposalSchema).handler(async ({ input }) => priceProposal(input)),
 };

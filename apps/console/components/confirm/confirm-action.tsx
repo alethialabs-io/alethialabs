@@ -31,7 +31,7 @@ import {
 import { Button } from "@repo/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
@@ -70,6 +70,14 @@ interface ConfirmActionBase {
 	/** The primary button's text while the action runs. */
 	pendingLabel?: string;
 	severity: ConfirmSeverity;
+	/**
+	 * What must be resolved before this can be confirmed (#6927): rendered between the description and
+	 * the confirmation, in a polite live region so a change in it is announced. While `blocked`, the
+	 * typed field and the confirm button stay disabled — the server re-checks on confirm regardless.
+	 */
+	gate?: ReactNode;
+	/** True while something in `gate` still blocks the confirmation. */
+	blocked?: boolean;
 }
 
 /** What the primary button does: a contract mutation, or a plain function. */
@@ -102,6 +110,8 @@ export function ConfirmAction<V = never>({
 	confirmLabel,
 	pendingLabel = "Working…",
 	severity,
+	gate,
+	blocked = false,
 	mutation,
 	variables,
 	run,
@@ -118,7 +128,7 @@ export function ConfirmAction<V = never>({
 
 	/** Runs the confirmed action once, and closes the dialog when it has succeeded. */
 	const confirm = () => {
-		if (pending || started.current) return;
+		if (blocked || pending || started.current) return;
 		if (mutation) {
 			if (variables == null) return;
 			started.current = true;
@@ -161,11 +171,25 @@ export function ConfirmAction<V = never>({
 				onOpenChange(next);
 			}}
 		>
-			<AlertDialogContent>
+			<AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
+				{/* The gate scrolls on its own, so a long blocker list (an org with dozens of live
+				    environments) never pushes Cancel and the confirmation below the viewport. It is a
+				    focusable, named region so a keyboard can scroll it too. */}
+				{gate ? (
+					<div
+						aria-live="polite"
+						role="region"
+						aria-label="What must be resolved first"
+						tabIndex={0}
+						className="max-h-[40dvh] overflow-y-auto"
+					>
+						{gate}
+					</div>
+				) : null}
 				{severity.level === "destroy" ? (
 					<TypedConfirmation
 						subject={severity.subject}
@@ -173,6 +197,7 @@ export function ConfirmAction<V = never>({
 						confirmLabel={confirmLabel}
 						pendingLabel={pendingLabel}
 						pending={pending}
+						blocked={blocked}
 						onConfirm={confirm}
 					/>
 				) : (
@@ -180,7 +205,7 @@ export function ConfirmAction<V = never>({
 						<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
 						<Button
 							variant="destructive"
-							disabled={pending}
+							disabled={pending || blocked}
 							aria-busy={pending}
 							onClick={confirm}
 						>
@@ -199,6 +224,8 @@ interface TypedConfirmationProps {
 	confirmLabel: string;
 	pendingLabel: string;
 	pending: boolean;
+	/** True while something still blocks the confirmation: the field and the button stay disabled. */
+	blocked: boolean;
 	onConfirm: () => void;
 }
 
@@ -212,6 +239,7 @@ function TypedConfirmation({
 	confirmLabel,
 	pendingLabel,
 	pending,
+	blocked,
 	onConfirm,
 }: TypedConfirmationProps) {
 	const schema = useMemo(
@@ -259,7 +287,7 @@ function TypedConfirmation({
 										autoComplete="off"
 										spellCheck={false}
 										{...field}
-										disabled={pending}
+										disabled={pending || blocked}
 									/>
 								</FormControl>
 							</FormItem>
@@ -270,7 +298,7 @@ function TypedConfirmation({
 						<Button
 							type="submit"
 							variant="destructive"
-							disabled={!matches || pending}
+							disabled={!matches || pending || blocked}
 							aria-busy={pending}
 						>
 							{pending ? pendingLabel : confirmLabel}

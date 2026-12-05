@@ -9,7 +9,7 @@
 // it never names a module, so the unit that builds a module flips `built` and fills members inside
 // its own directory and never edits ./index.
 
-import type { IdentityGroupsPort, SignInPolicyDecision } from "@alethia/enterprise-api";
+import type { IdentityGroupsPort, SignInPolicyDecision, SignInPolicyPort } from "@alethia/enterprise-api";
 import type { EnterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { CoreContext, EnterpriseModule, SignInPolicySession } from "@/lib/enterprise";
 import type { EntitlementResolver } from "./agent-policy";
@@ -127,6 +127,12 @@ export interface EnterpriseFeature {
   signInPolicy?: (ctx: EnterpriseFeatureContext) => SignInPolicyPart;
   /** The identity group port (group mapping). At most one entry provides it; the first wins. */
   identityGroups?: (ctx: EnterpriseFeatureContext) => IdentityGroupsPort;
+  /**
+   * The sign-in policy port: an owner's change to the second-factor and session-lifetime policy,
+   * for a caller core has authenticated by any credential. At most one entry provides it; the first
+   * wins.
+   */
+  signInPolicyWrite?: (ctx: EnterpriseFeatureContext) => SignInPolicyPort;
   /** Hears every sign-in through an organization's identity provider (group claims, `amr`). */
   onSsoSignIn?: (ctx: EnterpriseFeatureContext) => SsoSignInListener;
   /**
@@ -152,6 +158,7 @@ export function providesAnything(feature: EnterpriseFeature, core: CoreContext, 
     feature.start !== undefined ||
     feature.signInPolicy !== undefined ||
     feature.identityGroups !== undefined ||
+    feature.signInPolicyWrite !== undefined ||
     feature.onSsoSignIn !== undefined ||
     feature.jitAllowed !== undefined
   );
