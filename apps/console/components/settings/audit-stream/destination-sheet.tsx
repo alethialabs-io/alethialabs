@@ -93,7 +93,6 @@ export interface DestinationSheetProps {
 /** The add / edit / view sheet of one destination. */
 export function DestinationSheet({ open, onOpenChange, destination, bootstrap, readOnly }: DestinationSheetProps) {
 	const isEdit = destination !== null;
-	const [step, setStep] = useState<"kind" | "fields">(isEdit ? "fields" : "kind");
 	const [generated, setGenerated] = useState(false);
 	const [revealed, setRevealed] = useState(false);
 
@@ -108,7 +107,6 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 	useEffect(() => {
 		if (open && !wasOpen.current) {
 			form.reset(destination ? destinationValues(destination) : blankDestination());
-			setStep(destination ? "fields" : "kind");
 			setGenerated(false);
 			setRevealed(false);
 		}
@@ -170,14 +168,10 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 
 	const title = isEdit
 		? `${readOnly ? "View" : "Edit"} ${destination.name}`
-		: step === "kind"
-			? "Add a destination"
-			: `Add ${KIND_TITLE[kind]}`;
+		: "Add a destination";
 	const description = isEdit
 		? KIND_TITLE[destination.kind]
-		: step === "kind"
-			? "Where should the activity log go?"
-			: KIND_BLURB[kind];
+		: "Where should the activity log go? Streaming starts when you save.";
 
 	return (
 		<>
@@ -194,66 +188,54 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 							className="flex-1 space-y-5 overflow-y-auto px-4 pb-4"
 							noValidate
 						>
-							{step === "kind" ? (
-								<KindStep form={form} />
-							) : (
-								<fieldset disabled={readOnly || save.isPending} className="space-y-4">
-									{isEdit ? <EditHead destination={destination} /> : null}
-									{kind === "datadog" ? (
-										<Alert>
-											<AlertTitle>{DATADOG_NOTICE_TITLE}</AlertTitle>
-											<AlertDescription>{DATADOG_NOTICE}</AlertDescription>
-										</Alert>
-									) : null}
-									<TextField
+							{isEdit ? null : <KindPicker form={form} />}
+							<fieldset disabled={readOnly || save.isPending} className="space-y-4">
+								{isEdit ? <EditHead destination={destination} /> : null}
+								{kind === "datadog" ? (
+									<Alert>
+										<AlertTitle>{DATADOG_NOTICE_TITLE}</AlertTitle>
+										<AlertDescription>{DATADOG_NOTICE}</AlertDescription>
+									</Alert>
+								) : null}
+								<TextField
+									form={form}
+									name="name"
+									label="Name"
+									hint="Shown in this list, the alert and the owners' email."
+								/>
+								<KindFields form={form} kind={kind} bootstrap={bootstrap} />
+								{kind !== "s3" ? (
+									<SecretField
 										form={form}
-										name="name"
-										label="Name"
-										hint="Shown in this list, the alert and the owners' email."
+										kind={kind}
+										isEdit={isEdit}
+										hasSecret={destination?.hasSecret ?? false}
+										generated={generated}
+										revealed={revealed}
+										onReveal={() => setRevealed((r) => !r)}
+										onGenerate={() => {
+											form.setValue("secret", generateSigningSecret(), { shouldDirty: true, shouldValidate: true });
+											setGenerated(true);
+											setRevealed(true);
+										}}
 									/>
-									<KindFields form={form} kind={kind} bootstrap={bootstrap} />
-									{kind !== "s3" ? (
-										<SecretField
-											form={form}
-											kind={kind}
-											isEdit={isEdit}
-											hasSecret={destination?.hasSecret ?? false}
-											generated={generated}
-											revealed={revealed}
-											onReveal={() => setRevealed((r) => !r)}
-											onGenerate={() => {
-												form.setValue("secret", generateSigningSecret(), { shouldDirty: true, shouldValidate: true });
-												setGenerated(true);
-												setRevealed(true);
-											}}
-										/>
-									) : null}
-									{kind === "webhook" ? <SignatureNote /> : null}
-									{isEdit && !readOnly ? (
-										<p className="text-ui-sm text-text-secondary">
-											Saving checks the destination again and clears its failures: a failing or stopped destination
-											becomes active and is tried at once, from where it stopped.
-										</p>
-									) : null}
-								</fieldset>
-							)}
+								) : null}
+								{kind === "webhook" ? <SignatureNote /> : null}
+								{isEdit && !readOnly ? (
+									<p className="text-ui-sm text-text-secondary">
+										Saving checks the destination again and clears its failures: a failing or stopped destination
+										becomes active and is tried at once, from where it stopped.
+									</p>
+								) : null}
+							</fieldset>
 							<FormRootError form={form} />
 						</form>
 					</Form>
 					<SheetFooter className="flex-row justify-end gap-2 border-t border-border">
-						{step === "fields" && !isEdit ? (
-							<Button type="button" variant="ghost" size="sm" onClick={() => setStep("kind")} disabled={save.isPending}>
-								Back
-							</Button>
-						) : null}
 						<Button type="button" variant="outline" size="sm" onClick={() => requestOpenChange(false)}>
 							{readOnly ? "Close" : "Cancel"}
 						</Button>
-						{step === "kind" ? (
-							<Button type="button" size="sm" onClick={() => setStep("fields")}>
-								Continue
-							</Button>
-						) : readOnly ? null : (
+						{readOnly ? null : (
 							<Button type="submit" form="audit-stream-destination" size="sm" pending={save.isPending}>
 								{save.isPending ? "Saving…" : isEdit ? "Save changes" : "Add destination"}
 							</Button>
@@ -275,8 +257,12 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 	);
 }
 
-/** Step 1 of adding: the kind, and how delivery works. */
-function KindStep({ form }: { form: UseFormReturn<DestinationFormValues> }) {
+/**
+ * Adding: the kind, and how delivery works, above that kind's fields in the same form. The design
+ * drew this as a first step; the console keeps no step in `useState` (check:wizard-standard), and a
+ * four-way choice does not earn the wizard engine, so it is one scrolling form.
+ */
+function KindPicker({ form }: { form: UseFormReturn<DestinationFormValues> }) {
 	const kind = useWatch({ control: form.control, name: "kind" });
 	return (
 		<div className="space-y-5">
@@ -478,7 +464,7 @@ function KindFields({
 						name="tags"
 						label="Tags"
 						optional
-						placeholder="env:prod, team:security"
+						placeholder="env:prod, source:alethia"
 						hint="Up to 20, separated by commas: key:value or a bare key, starting with a letter."
 					/>
 				</>

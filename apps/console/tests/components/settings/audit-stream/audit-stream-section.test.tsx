@@ -236,7 +236,6 @@ describe("adding a destination", () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("button", { name: "Add destination" }));
 		await user.click(await screen.findByRole("radio", { name: /^Webhook/ }));
-		await user.click(screen.getByRole("button", { name: "Continue" }));
 		await user.type(screen.getByLabelText("Name"), "SOC webhook");
 		await user.type(screen.getByLabelText("Endpoint URL"), "https://siem.acme.com/alethia/events");
 		await user.click(screen.getByRole("button", { name: "Generate" }));
@@ -257,7 +256,6 @@ describe("adding a destination", () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("button", { name: "Add destination" }));
 		await user.click(await screen.findByRole("radio", { name: /^Amazon S3/ }));
-		await user.click(screen.getByRole("button", { name: "Continue" }));
 		expect(screen.queryByLabelText(/secret|token|API key/i)).toBeNull();
 		expect(screen.getByText("https://alethialabs.io/api/oidc")).toBeTruthy();
 		expect(screen.getByLabelText("Role trust policy")).toHaveTextContent(`"alethialabs.io/api/oidc:sub": "alethia:audit-stream:org:${ORG}"`);
@@ -268,7 +266,6 @@ describe("adding a destination", () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("button", { name: "Add destination" }));
 		await user.click(await screen.findByRole("radio", { name: /^Datadog Logs/ }));
-		await user.click(screen.getByRole("button", { name: "Continue" }));
 		expect(screen.getByText("Datadog accepts events from the last 18 hours only")).toBeTruthy();
 		expect(screen.getByRole("combobox", { name: "Site" })).toBeTruthy();
 	});
@@ -278,7 +275,6 @@ describe("adding a destination", () => {
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("button", { name: "Add destination" }));
 		await user.click(await screen.findByRole("radio", { name: /^Amazon S3/ }));
-		await user.click(screen.getByRole("button", { name: "Continue" }));
 		expect(screen.getByText(/This instance has no OIDC issuer, so it cannot assume an AWS role\./)).toBeTruthy();
 	});
 });
