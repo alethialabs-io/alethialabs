@@ -38,6 +38,7 @@ import {
 	oauthRefreshToken,
 	oauthResource,
 	organization,
+	passkey,
 	rateLimit,
 	scimConnectionBinding,
 	scimGroup,
@@ -352,6 +353,9 @@ export const auth = betterAuth({
 				team,
 				teamMember,
 				ssoProvider,
+				// `@better-auth/passkey`, mounted by the enterprise session-policy module (EDN-E9); inert
+				// in community, where no passkey plugin is loaded.
+				passkey,
 				// MCP OAuth authorization-server tables. 1.7's mcp() IS oauthProvider(), whose schema
 				// is registered UNCONDITIONALLY — every model must appear here even for features we
 				// never use, or the adapter throws "the model \"x\" was not found in the schema

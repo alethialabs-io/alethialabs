@@ -84,14 +84,14 @@ const ALL_CAPABILITIES = [
   "teams",
 ];
 
-/** The registry as the build names it today: five built modules (E5 enforced SSO, E6 group mapping, E7 scim), two planned. */
+/** The registry as the build names it today: six built modules (E5 enforced SSO, E6 group mapping, E7 scim, E9 session policy), one planned. */
 const FEATURES = [
   { id: "sso-provisioning", built: true },
   { id: "enforced-sso", built: true },
   { id: "group-mapping", built: true },
   { id: "scim", built: true },
   { id: "audit-stream", built: false },
-  { id: "session-policy", built: false },
+  { id: "session-policy", built: true },
   { id: "agent-policy", built: true },
 ];
 
@@ -371,7 +371,7 @@ describe("editionReport — what the build reports", () => {
     expect(mismatched).toEqual([]);
   });
 
-  it("holds the identity modules (EDN-S4) each exported from its own directory, enforced SSO (EDN-E5), group mapping (EDN-E6) and scim (EDN-E7) built", () => {
+  it("holds the identity modules (EDN-S4) each exported from its own directory, enforced SSO (EDN-E5), group mapping (EDN-E6), scim (EDN-E7) and the session policy (EDN-E9) built", () => {
     const identity = ENTERPRISE_FEATURES.filter((feature) =>
       ["enforced-sso", "group-mapping", "scim", "audit-stream", "session-policy"].includes(feature.id),
     );
@@ -380,22 +380,22 @@ describe("editionReport — what the build reports", () => {
       { id: "group-mapping", built: true },
       { id: "scim", built: true },
       { id: "audit-stream", built: false },
-      { id: "session-policy", built: false },
+      { id: "session-policy", built: true },
     ]);
   });
 });
 
-// EDN-S4: with enforced SSO (EDN-E5), group mapping (EDN-E6) and SCIM (EDN-E7) built among the identity
-// modules, the registry composes the sign-in gate (enforced SSO's part), the identity group port and
-// SCIM's just-in-time predicate.
-describe("the identity registry with enforced SSO, group mapping and SCIM built", () => {
+// EDN-S4: with enforced SSO (EDN-E5), group mapping (EDN-E6), SCIM (EDN-E7) and the session policy
+// (EDN-E9) built among the identity modules, the registry composes the sign-in gate (the parts of
+// enforced SSO and the session policy), the identity group port and SCIM's just-in-time predicate.
+describe("the identity registry with enforced SSO, group mapping, SCIM and the session policy built", () => {
   it("registers the sign-in policy gate, and the identity group port group mapping provides", () => {
     const mod = register(stubCore());
     expect(mod.signInPolicyGate).toBeTypeOf("function");
     expect(mod.identityGroups).toBeDefined();
   });
 
-  it("composes the gate (enforced SSO's part) and a just-in-time predicate (SCIM's, EDN-E7) that allows while SCIM is off", async () => {
+  it("composes the gate (the parts of enforced SSO and the session policy) and a just-in-time predicate (SCIM's, EDN-E7) that allows while SCIM is off", async () => {
     const core = stubCore();
     const ctx = stubFeatureContext(core);
     expect(signInPolicyGate(ENTERPRISE_FEATURES, ctx)).toBeTypeOf("function");
