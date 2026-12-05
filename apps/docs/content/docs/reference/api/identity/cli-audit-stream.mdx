@@ -1,0 +1,80 @@
+---
+title: Audit-stream destinations
+description: API endpoints that the CLI uses to manage audit-log streaming destinations.
+---
+
+These endpoints back the [`alethia audit-stream`](/reference/cli/identity/audit-stream) commands.
+They use the same authentication as the [CLI APIs](/reference/api/cli-apis): an
+`Authorization: Bearer {jwt}` header with a CLI-issued JWT. Each one acts on the organization the
+token is scoped to.
+
+What a destination receives is described in [Audit-log streaming](/reference/api/identity/audit-stream).
+
+Each endpoint runs the same read or write as the console's audit-stream settings, as the caller:
+
+- The status needs permission to view the organization's members.
+- The destination list and every write need permission to manage members: an owner or an admin. A
+  destination's URL can carry a token, so only those people see it.
+- Creating, editing, re-validating and resuming need the Enterprise plan. Without it, they're
+  refused with `402`. Pausing and deleting keep working, so an organization can always stop a
+  stream.
+- A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
+
+A destination's secret is write-only. A create or an edit can send it in `secret`. No answer returns
+it: a destination says only `credential_stored`, whether a secret is stored.
+
+## Status
+
+### `GET /api/cli/audit-stream`
+
+Returns `audit_stream`: whether the plan includes streaming (`entitled`), whether the caller can
+change destinations (`can_manage`), the most destinations allowed (`max_destinations`), whether this
+instance allows private addresses (`non_public_addresses_allowed`), and `egress`. In `egress`,
+`published` is `false` until a fixed set of addresses is published, and `addresses` is then empty.
+
+## Destinations
+
+### `GET /api/cli/audit-stream/destinations`
+
+Returns `destinations`: each destination, oldest first, with its `config`, whether it's `enabled`,
+its `state` (`active`, `failing` or `invalid`), its `consecutive_failures`, its `last_error`, and its
+last attempt, last success and next attempt.
+
+### `POST /api/cli/audit-stream/destinations`
+
+Creates a destination. `config.kind` is `webhook`, `splunk_hec`, `datadog` or `s3`, and the other
+fields of `config` are the kind's settings. A webhook, Splunk HEC or Datadog destination needs
+`secret`, at least 16 characters. An S3 destination takes none.
+
+```json
+{
+  "name": "SIEM",
+  "config": { "kind": "webhook", "url": "https://siem.example.com/alethia", "format": "ndjson" }
+}
+```
+
+For this webhook, the body also carries `secret`: the signing key, as a string.
+
+A fourth destination, an address that isn't public, or an S3 destination on an instance without an
+OIDC issuer is refused with `409`. Returns `201` with `destination`.
+
+### `PATCH /api/cli/audit-stream/destinations/{id}`
+
+Edits a destination. Send any of `name`, `config` and `secret`. A field you leave out is kept,
+including the stored secret. `config` replaces the settings whole, and its `kind` must be the
+destination's own; a different kind is refused with `409`. The edit re-validates the destination, so
+a `failing` or `invalid` one becomes `active`. Returns `destination`.
+
+### `POST /api/cli/audit-stream/destinations/{id}/revalidate`
+
+Checks the destination's settings again, without changing them, and tries it at once. Returns
+`destination`.
+
+### `PUT /api/cli/audit-stream/destinations/{id}/enabled`
+
+Pauses (`{ "enabled": false }`) or resumes (`{ "enabled": true }`) the destination. Resuming continues
+from where it stopped. Returns `destination`.
+
+### `DELETE /api/cli/audit-stream/destinations/{id}`
+
+Deletes the destination and its stored secret. Returns `deleted: true`.
