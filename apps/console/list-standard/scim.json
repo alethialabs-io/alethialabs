@@ -1,0 +1,14 @@
+{
+	"kind": "bounded",
+	"decided": "EDN-E7-UI (#8652), the maintainer's sign-off of 2026-12-05, Q4: a SCIM connection's credentials and its events are bounded lists",
+	"decision": "A SCIM connection's sheet lists its credentials (every status, newest first) and, on its Events tab, its newest events. Both are read whole and rendered by a client-mode DataTable with no paging: the credentials come on the connection row of `scim.connections`, the events from one `scim.events` read.",
+	"bound": "Credentials: `readScimConnections` (lib/rpc/procedures/scim.ts) answers, per connection, every live credential — at most two, since `@better-auth/scim` refuses a third (MAX_LIVE_CREDENTIALS, ee/src/scim/config.ts) — then the newest of the rest, SCIM_CREDENTIAL_CAP (20, lib/validations/scim.ts) in all. Events: `readScimConnectionEvents` selects at most SCIM_EVENT_CAP (100, lib/validations/scim.ts), newest first by sequence. Both caps are applied on the server; the record beyond them stays in Settings › Activity, which pages.",
+	"findings": {
+		"apps/console/components/settings/scim/connection-sheet.tsx": {
+			"client-table": 1
+		},
+		"apps/console/components/settings/scim/scim-events.tsx": {
+			"client-table": 1
+		}
+	}
+}
