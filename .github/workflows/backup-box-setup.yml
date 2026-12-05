@@ -87,9 +87,16 @@ jobs:
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
       BOX_DIR: /opt/alethia/deploy/prod/backup
+      # Empty (the tunnel when the vault holds its keys, else direct), `tunnel` or `direct`.
+      DEPLOY_SSH_TRANSPORT: ${{ vars.DEPLOY_SSH_TRANSPORT }}
     steps:
-      # No checkout: nothing in the tree is needed here, and no token is left in .git/config in the
-      # one job that holds the production host key.
+      # Only the deploy's ssh route helper: nothing else in the tree is read here, and no token is
+      # left in .git/config in the one job that holds the production host key.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/deploy-ssh-route.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Refuse while a production deploy is queued or running
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,6 +146,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           unset key
           printf '%s' "$HOST" > "$RUNNER_TEMP/box-host"
+          # The route keys for scripts/ci/deploy-ssh-route.sh, read again by the next step (0600 under
+          # umask 077; deleted at the end of the job).
+          printf '%s' "$json" | jq -c '{DEPLOY_HOST, DEPLOY_SSH_TUNNEL_HOST, DEPLOY_SSH_ACCESS_CLIENT_ID, DEPLOY_SSH_ACCESS_CLIENT_SECRET} | with_entries(select(.value != null))' > "$RUNNER_TEMP/box-route.json"
 
           if [ -n "$PROD_BOX_SSH_HOST_KEY" ]; then
             printf '%s\n' "$PROD_BOX_SSH_HOST_KEY" > "$RUNNER_TEMP/box-known-hosts"
@@ -188,7 +198,13 @@ jobs:
         run: |
           set -euo pipefail
           HOST="$(cat "$RUNNER_TEMP/box-host")"
+          # The deploy's ssh route: over the tunnel when the vault holds its keys, else direct.
+          # shellcheck source=/dev/null
+          source scripts/ci/deploy-ssh-route.sh
+          deploy_ssh_route "$(cat "$RUNNER_TEMP/box-route.json")"
           opts=(-i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ServerAliveInterval=60 -o ServerAliveCountMax=5)
+          # Over the tunnel ssh dials the tunnel hostname; check the host key pinned for DEPLOY_HOST.
+          [ "$DEPLOY_SSH_TARGET" = "$HOST" ] || opts+=(-o "HostKeyAlias=$HOST")
           if [ -s "$RUNNER_TEMP/box-known-hosts" ]; then
             opts+=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/box-known-hosts")
           else
@@ -196,7 +212,7 @@ jobs:
           fi
           # One remote command line; BOX_DIR is expanded here on purpose (it names the box's path).
           # shellcheck disable=SC2029
-          box() { ssh "${opts[@]}" "root@$HOST" "$1"; }
+          box() { ssh "${opts[@]}" "root@$DEPLOY_SSH_TARGET" "$1"; }
 
           # The scripts come from the box's deployed checkout. Say so plainly if that checkout
           # predates them, rather than letting ssh report "No such file".
@@ -230,4 +246,4 @@ jobs:
 
       - name: Delete values.env and the SSH key
         if: always()
-        run: rm -f "$RUNNER_TEMP/values.env" "$RUNNER_TEMP/box-host" "$RUNNER_TEMP/box-known-hosts" "$HOME/.ssh/deploy_key"
+        run: rm -f "$RUNNER_TEMP/values.env" "$RUNNER_TEMP/box-host" "$RUNNER_TEMP/box-route.json" "$RUNNER_TEMP/box-known-hosts" "$HOME/.ssh/deploy_key"
