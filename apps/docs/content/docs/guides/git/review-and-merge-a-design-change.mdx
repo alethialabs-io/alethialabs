@@ -1,0 +1,92 @@
+---
+title: Review and merge a design change
+description: Open a pull request against a git-managed project's alethia.yaml, read the Alethia plan check, and merge it so that Alethia syncs the design and deploys the reviewed plan.
+---
+
+Change a git-managed project through a pull request, read its plan on GitHub, and merge it. The
+merge updates the project, and in most cases deploys the plan you reviewed.
+
+## Before you begin
+
+- The project is managed from git. See [Manage a project from git](/guides/git/manage-a-project-from-git).
+- To have your merge count as the deploy approval, link your GitHub account to Alethia and hold
+  the right to deploy the project.
+
+## Steps
+
+1. Open a pull request into the design branch in one of these ways:
+   - Stage changes on the **Architecture** board and select **Open pull request**.
+   - Run `alethia changes open-pr --project boutique`.
+   - Edit `alethia.yaml` on a branch of the same repository, push it, and open the pull request on
+     GitHub.
+2. Wait for the **Alethia plan** check on the pull request.
+3. Read the check and the plan comment. The comment shows each environment's plan and its cost
+   change.
+4. Merge the pull request when the check passes.
+5. Read the **Alethia sync** check on the merge commit.
+
+## What the Alethia plan check says
+
+| Result | Meaning |
+| --- | --- |
+| Success | The file has no problems. Every changed environment was planned, and its plan verified. Or the file changes nothing. |
+| Failure | The file has problems, could not be planned, or an environment's plan failed or did not verify. |
+| Neutral | An environment could not be planned on the pull request, for example a new environment or an add-on change. Also: a pull request from a fork, a pull request that deletes the design file, or one where the setting skips every changed environment. |
+| Action required | The person who installed the app left the organization or can no longer plan. |
+
+A pull request from a fork is never planned: Alethia queues no job for it and reads none of its
+files. A pull request that deletes the design file removes nothing.
+
+A pull request that leaves the design file as the base branch has it gets no check.
+
+## What a merge does
+
+After the merge, Alethia reads the merged file at the merge commit, plans it against the project,
+and writes the changed components. That sync is all or nothing. A merged file that the sync
+cannot express writes nothing, and the **Alethia sync** check says why. Examples are a new
+environment, an add-on change, or a file with problems.
+
+Then, for each changed environment, Alethia decides whether the merge is also the deploy
+approval. It is only when all of these hold:
+
+| Condition | What is checked |
+| --- | --- |
+| Reviewed plan | The pull request's check planned this environment at the merged commit, and that plan has a digest. |
+| Check passed | Every plan of the merged commit succeeded, and no verification failed. |
+| Same file | The merged file is the file that was planned. |
+| Same design | Nothing changed the project's design between the plan and the merge. |
+| Fresh plan | The plan is younger than the organization's approval lifetime. |
+| Protected branch | GitHub reports the design branch as protected. A branch Alethia cannot read counts as unprotected. |
+| A person merged | The merger is not a bot, has a linked GitHub account, and may deploy the project. |
+
+When every condition holds, the merger's merge approves the deploy, and Alethia deploys the plan
+the pull request showed. The organization's approval policy still applies. If it does not let the
+merger approve, the request waits in **Approvals**.
+
+When a condition fails, nothing is deployed. Alethia plans the synced design again and leaves an
+approval request in **Approvals**. When a person approves it, Alethia deploys that plan. A
+rejection deploys nothing.
+
+A merge never destroys anything. A component that is removed from the file is not removed from
+the project or the cloud.
+
+Each apply is recorded as a deployment on the GitHub repository, with its final status.
+
+## Check that it worked
+
+- The **Alethia sync** check on the merge commit passed.
+- **Where the design lives** shows the merge commit as the last synced commit.
+- The environment's deploy job appears in **Jobs**, or an approval request waits in **Approvals**.
+
+If the sync failed, run it again for the same merge commit:
+
+```bash
+alethia project retry-sync boutique
+```
+
+## Related
+
+- [When a deploy needs a person's approval](/reference/cli/plan-and-apply#when-a-deploy-needs-a-persons-approval):
+  how an approval binds one plan.
+- [Change pull request commands](/reference/cli/changes): open the pull request from the CLI.
+- [`alethia project retry-sync`](/reference/cli/project#alethia-project-retry-sync): run a failed sync again.
