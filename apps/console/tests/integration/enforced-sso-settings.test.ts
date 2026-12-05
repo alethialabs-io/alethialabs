@@ -52,11 +52,13 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 }));
 
 import { setSsoEnforcement } from "@/app/server/actions/sso-enforcement";
+import { ensureMemberGrant } from "@/lib/authz/grants";
 import { verifyCliToken } from "@/lib/cli/auth";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
 	authzActivityLog,
+	grants,
 	invitation,
 	member,
 	organization,
@@ -85,8 +87,18 @@ const RUN = randomUUID().slice(0, 8);
 const DOMAIN = `${RUN}.example.test`;
 
 const ORG = randomUUID();
-const U = { owner: randomUUID(), admin: randomUUID(), member: randomUUID() };
+const U = {
+	owner: randomUUID(),
+	admin: randomUUID(),
+	member: randomUUID(),
+	// #8835: who switching on would lock out. Outside every verified domain; inside one and linked to
+	// a verified provider (never listed); suspended (never counted).
+	outsider: randomUUID(),
+	linked: randomUUID(),
+	suspended: randomUUID(),
+};
 const ALL_USERS = Object.values(U);
+const OUTSIDE = `gmail-${RUN}.test`;
 const P = { first: `it-esso-s1-${RUN}`, second: `it-esso-s2-${RUN}` };
 const MEMBER_EMAIL_SESSION = randomUUID();
 
@@ -157,7 +169,13 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 
 		await db()
 			.insert(user)
-			.values(ALL_USERS.map((id) => ({ id, email: `it-esso-${id.slice(0, 8)}@${DOMAIN}` })));
+			.values(
+				ALL_USERS.map((id) => ({
+					id,
+					email: `it-esso-${id.slice(0, 8)}@${id === U.outsider || id === U.suspended ? OUTSIDE : DOMAIN}`,
+					name: id === U.outsider ? "Out Sider" : null,
+				})),
+			);
 		await db().insert(organization).values({ id: ORG, name: `it-esso-s-${RUN}` });
 		await db()
 			.insert(member)
@@ -165,13 +183,22 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 				{ organizationId: ORG, userId: U.owner, role: "owner" },
 				{ organizationId: ORG, userId: U.admin, role: "admin" },
 				{ organizationId: ORG, userId: U.member, role: "member" },
+				{ organizationId: ORG, userId: U.outsider, role: "member" },
+				{ organizationId: ORG, userId: U.linked, role: "member" },
+				{ organizationId: ORG, userId: U.suspended, role: "member", status: "suspended" },
 			]);
+		// The member rows above skip better-auth's membership hooks, so their grants are written here by
+		// the same writer those hooks call. The read asks the PDP `member:manage_members` before it
+		// names who would be locked out (#8835), and the Postgres PDP answers from these rows.
+		await ensureMemberGrant(ORG, U.owner, "owner");
+		await ensureMemberGrant(ORG, U.admin, "admin");
 		await db()
 			.insert(ssoProvider)
 			.values([
 				{ issuer: "https://idp.example.test", domain: DOMAIN, providerId: P.first, userId: U.owner, organizationId: ORG, domainVerified: false },
 				{ issuer: "https://idp2.example.test", domain: `two-${DOMAIN}`, providerId: P.second, userId: U.owner, organizationId: ORG, domainVerified: false },
 			]);
+		await db().insert(account).values({ userId: U.linked, accountId: `idp-${U.linked}`, providerId: P.first });
 		await db()
 			.insert(session)
 			.values({
@@ -193,6 +220,7 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 		await db().delete(orgSignInPolicy).where(eq(orgSignInPolicy.org_id, ORG));
 		await db().delete(session).where(inArray(session.userId, ALL_USERS));
 		await db().delete(account).where(inArray(account.providerId, [P.first, P.second]));
+		await db().delete(grants).where(eq(grants.org_id, ORG));
 		await db().delete(member).where(eq(member.organizationId, ORG));
 		await db().delete(ssoProvider).where(eq(ssoProvider.organizationId, ORG));
 		await db().delete(organization).where(eq(organization.id, ORG));
@@ -249,6 +277,14 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 			ownerEmailCodeBypass: true,
 			verifiedProviders: 1,
 			verifiedDomains: [DOMAIN],
+			wouldLockOut: {
+				count: 3,
+				members: expect.arrayContaining([
+					{ userId: U.admin, name: null, email: `it-esso-${U.admin.slice(0, 8)}@${DOMAIN}`, reason: "no_sso_identity" },
+					{ userId: U.member, name: null, email: `it-esso-${U.member.slice(0, 8)}@${DOMAIN}`, reason: "no_sso_identity" },
+					{ userId: U.outsider, name: "Out Sider", email: `it-esso-${U.outsider.slice(0, 8)}@${OUTSIDE}`, reason: "outside_verified_domains" },
+				]),
+			},
 		});
 		await actAs(U.admin);
 		expect(await readSsoEnforcement()).toMatchObject({ canManage: false });

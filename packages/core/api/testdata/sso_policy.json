@@ -8,6 +8,17 @@
 		"verified_providers": 0,
 		"verified_domains": [
 			"string"
-		]
+		],
+		"would_lock_out": {
+			"count": 0,
+			"members": [
+				{
+					"user_id": "string",
+					"name": "string",
+					"email": "string",
+					"reason": "outside_verified_domains"
+				}
+			]
+		}
 	}
 }
