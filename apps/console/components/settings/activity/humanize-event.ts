@@ -31,6 +31,17 @@ const NOUNS: Record<string, string> = {
 	billing: "billing",
 	alert: "alert",
 	activity: "activity log",
+	// The identity features (ee/src/{enforced-sso,group-mapping,scim,audit-stream,session-policy} and
+	// the console actions that write their settings). tests/lib/alerts/identity-catalog.test.ts fails on
+	// one of their rows whose resource type is not named here.
+	session: "session",
+	sso_provider: "identity provider",
+	sign_in_policy: "sign-in policy",
+	org_sign_in_policy: "group-mapping settings",
+	idp_group_mapping: "group mapping",
+	idp_claim_group: "identity-provider group",
+	scim_connection: "SCIM connection",
+	audit_stream_destination: "audit-log stream",
 };
 
 /** Past-tense verb for the resource-scoped actions (allows). */
@@ -44,10 +55,57 @@ const PAST_VERB: Record<string, string> = {
 	// Access-grant governance (recorded by grants.ts).
 	assign: "assigned",
 	revoke: "revoked",
+	// The identity settings' writes (group mapping, SCIM).
+	delete: "deleted",
+	rotate: "rotated",
 };
 
 function noun(resourceType: string): string {
 	return NOUNS[resourceType] ?? resourceType.replace(/_/g, " ");
+}
+
+/**
+ * The identity features' own actions: a named predicate each, read before the generic verbs and for a
+ * recorded refusal too (`sso_group_claim_missing` is written with `decision: false`).
+ */
+const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContext) => Predicate> = {
+	// ee/src/enforced-sso/owner-bypass.ts: an owner entered by email code while SSO is enforced.
+	sso_owner_bypass: () => ({ lead: "entered with an email code while", target: "single sign-on is enforced" }),
+	// app/server/actions/sso-enforcement.ts.
+	sso_enforcement_on: () => ({ lead: "enforced", target: "single sign-on" }),
+	sso_enforcement_off: () => ({ lead: "stopped enforcing", target: "single sign-on" }),
+	// ee/src/group-mapping/claims.ts: the sign-in carried no group claim, so no group was mapped.
+	sso_group_claim_missing: (row, ctx) => ({
+		lead: "signed in without a group claim through",
+		target: resourcePhrase(row, ctx),
+	}),
+	// lib/audit-stream/destinations.ts: a person's writes to a destination.
+	"audit_stream.created": (row, ctx) => ({ lead: "created", target: resourcePhrase(row, ctx) }),
+	"audit_stream.updated": (row, ctx) => ({ lead: "updated", target: resourcePhrase(row, ctx) }),
+	"audit_stream.revalidated": (row, ctx) => ({ lead: "re-checked", target: resourcePhrase(row, ctx) }),
+	"audit_stream.paused": (row, ctx) => ({ lead: "paused", target: resourcePhrase(row, ctx) }),
+	"audit_stream.resumed": (row, ctx) => ({ lead: "resumed", target: resourcePhrase(row, ctx) }),
+	"audit_stream.deleted": (row, ctx) => ({ lead: "deleted", target: resourcePhrase(row, ctx) }),
+	// ee/src/audit-stream/worker.ts: the stream's own events, written as the system actor.
+	"audit_stream.state_changed": (row, ctx) => ({ lead: "changed the state of", target: resourcePhrase(row, ctx) }),
+	"audit_stream.gap": (row, ctx) => ({ lead: "recorded a possible gap in", target: resourcePhrase(row, ctx) }),
+};
+
+/** Actions whose recorded reason is the row's evidence, shown as its detail line. */
+const EVIDENCE_ACTIONS = new Set([
+	"cluster_missing",
+	"mark_destroyed",
+	"sso_group_claim_missing",
+	"audit_stream.state_changed",
+	"audit_stream.gap",
+]);
+
+/**
+ * Whether a row of `action` on `resourceType` reads as a sentence in the feed rather than the raw
+ * action and type: the action has a named predicate or a past-tense verb, and the type a noun.
+ */
+export function hasFeedLabel(action: string, resourceType: string): boolean {
+	return (Object.hasOwn(IDENTITY_PREDICATES, action) || Object.hasOwn(PAST_VERB, action)) && Object.hasOwn(NOUNS, resourceType);
 }
 
 /** Context for resolving a resource id to a human name (projects/members/…). */
@@ -176,12 +234,15 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 				username: row.actorUsername,
 			}) || `${row.actorId.slice(0, 8)}…`;
 	const denied = !row.decision;
-	const { lead, target } = denied
-		? { lead: "was denied", target: deniedTarget(row, ctx) }
-		: pastPredicate(row, ctx);
-	// The evidence a missing-cluster row was recorded on is its detail line, for the finding and for
-	// the ruling alike (#6736).
-	const evidence = row.action === "cluster_missing" || row.action === "mark_destroyed";
+	const identity = Object.hasOwn(IDENTITY_PREDICATES, row.action) ? IDENTITY_PREDICATES[row.action] : undefined;
+	const { lead, target } = identity
+		? identity(row, ctx)
+		: denied
+			? { lead: "was denied", target: deniedTarget(row, ctx) }
+			: pastPredicate(row, ctx);
+	// The evidence a finding was recorded on is its detail line: a missing cluster and the ruling on it
+	// (#6736), a sign-in without its group claim, an audit-log stream's state change or gap.
+	const evidence = EVIDENCE_ACTIONS.has(row.action);
 	const detail = denied || evidence
 		? (row.reason ?? null)
 		: row.actorEmail && row.actorEmail !== actor
