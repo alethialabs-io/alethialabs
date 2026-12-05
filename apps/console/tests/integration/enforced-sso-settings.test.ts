@@ -52,11 +52,13 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 }));
 
 import { setSsoEnforcement } from "@/app/server/actions/sso-enforcement";
+import { ensureMemberGrant } from "@/lib/authz/grants";
 import { verifyCliToken } from "@/lib/cli/auth";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
 	authzActivityLog,
+	grants,
 	invitation,
 	member,
 	organization,
@@ -185,6 +187,11 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 				{ organizationId: ORG, userId: U.linked, role: "member" },
 				{ organizationId: ORG, userId: U.suspended, role: "member", status: "suspended" },
 			]);
+		// The member rows above skip better-auth's membership hooks, so their grants are written here by
+		// the same writer those hooks call. The read asks the PDP `member:manage_members` before it
+		// names who would be locked out (#8835), and the Postgres PDP answers from these rows.
+		await ensureMemberGrant(ORG, U.owner, "owner");
+		await ensureMemberGrant(ORG, U.admin, "admin");
 		await db()
 			.insert(ssoProvider)
 			.values([
@@ -213,6 +220,7 @@ describeIfDb("enforced single sign-on: the switch and its rules (enterprise edit
 		await db().delete(orgSignInPolicy).where(eq(orgSignInPolicy.org_id, ORG));
 		await db().delete(session).where(inArray(session.userId, ALL_USERS));
 		await db().delete(account).where(inArray(account.providerId, [P.first, P.second]));
+		await db().delete(grants).where(eq(grants.org_id, ORG));
 		await db().delete(member).where(eq(member.organizationId, ORG));
 		await db().delete(ssoProvider).where(eq(ssoProvider.organizationId, ORG));
 		await db().delete(organization).where(eq(organization.id, ORG));
