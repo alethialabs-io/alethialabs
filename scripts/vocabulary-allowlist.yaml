@@ -440,3 +440,27 @@ entries:
     phrase: "Apply"
     count: 1
     reason: "staff-only test-org toolbar: applies a plan to the org, not a queued deploy"
+  - file: apps/console/app/(private)/[org]/~/settings/sso/page.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/app/(public)/step-up/sso/page.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/auth/step-up-sso.tsx
+    phrase: "identity"
+    count: 4
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-policy/enforcement-section.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-policy/lockout-list.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-policy/sso-policy-copy.ts
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SSO), not a cloud account"

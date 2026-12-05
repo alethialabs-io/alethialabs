@@ -77,7 +77,7 @@ export default async function SsoPage({
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement") })}>
 			<div className="space-y-8">
-				<PageToolbar description="Let your team sign in through your identity provider, and decide whether they must." />
+				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
 				<section aria-label="Identity providers" className="space-y-3">
 					<SectionHeading title="Identity providers" />
 					<SsoManager bootstrap={bootstrap} />

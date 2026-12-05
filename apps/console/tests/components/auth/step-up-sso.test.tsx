@@ -58,7 +58,7 @@ describe("the SSO step-up screen", () => {
 		expect(screen.getByText(SSO_REQUIRED_MESSAGE)).toBeTruthy();
 		expect(screen.getByText("/acme/projects/web")).toBeTruthy();
 		expect(screen.queryByRole("button", { name: /email code/ })).toBeNull();
-		expect(screen.getByRole("link", { name: "Go to your personal workspace" })).toHaveAttribute("href", "/~");
+		expect(screen.getByRole("link", { name: "Go to your personal organization" })).toHaveAttribute("href", "/~");
 		await userEvent.setup().click(screen.getByRole("button", { name: "Continue with okta" }));
 		expect(h.navigate).toHaveBeenCalledWith(
 			`/step-up/sso/start?org=${ORG}&provider=okta&next=%2Facme%2Fprojects%2Fweb`,
@@ -74,7 +74,7 @@ describe("the SSO step-up screen", () => {
 		expect(within(route).getByRole("button", { name: "Enter with an email code" })).toBeTruthy();
 		expect(route.textContent).toContain("We'll send a code to ana@acme.com");
 		expect(route.textContent).toContain("Your entry is recorded in Activity and every owner of acme is emailed.");
-		expect(screen.queryByRole("link", { name: "Go to your personal workspace" })).toBeNull();
+		expect(screen.queryByRole("link", { name: "Go to your personal organization" })).toBeNull();
 	});
 
 	it("the owner's code: sent to the signed-in address; a refused code is the field's error; a good one enters", async () => {

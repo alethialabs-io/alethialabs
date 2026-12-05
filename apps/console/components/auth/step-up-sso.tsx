@@ -13,7 +13,7 @@
 //   in again by email code, as the SAME person (the code goes to the signed-in address only): a new
 //   session the gate then admits, and records once, alerted and emailed to every owner. The screen
 //   says so BEFORE the owner uses it.
-// - A member's way out is their personal workspace, which no policy gates, and Sign out (Q9).
+// - A member's way out is their personal organization, which no policy gates, and Sign out (Q9).
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@repo/ui/button";
@@ -55,7 +55,7 @@ export interface StepUpSsoProps {
 	fallback: string;
 	/** Set when the last SSO attempt failed: the provider it went through, when known. */
 	failed: { providerId: string | null } | null;
-	/** The personal workspace, which no sign-in policy gates. */
+	/** The personal organization, which no sign-in policy gates. */
 	personalHref: string;
 }
 
@@ -282,10 +282,10 @@ function SsoStep({
 			) : (
 				<div className="mt-6 space-y-2 border-t border-border pt-5 text-ui-sm text-text-secondary">
 					<p>
-						Not working for you? Ask an owner of {org.name}. You can still use your other workspaces.
+						Not working for you? Ask an owner of {org.name}. You can still use your other organizations.
 					</p>
 					<Link href={personalHref} className="text-text-primary underline underline-offset-2">
-						Go to your personal workspace
+						Go to your personal organization
 					</Link>
 				</div>
 			)}
