@@ -321,8 +321,10 @@ export const TOPIC_KEYS = {
 	classification: (): QueryKey[] => [orpc.classification.key()],
 	// An entry was recorded in the org's Activity log (#6129): the feed's pages. Delivered only to
 	// `view_activity` holders (lib/realtime/routing.ts). The permission read is NOT refreshed by it —
-	// a recorded entry never changes who may read the log.
-	activity: (): QueryKey[] => [orpc.activity.page.key()],
+	// a recorded entry never changes who may read the log. The audit-stream destinations are (#8655):
+	// every destination write and every delivery-state change the worker makes records an
+	// `audit_stream.*` entry, so this hint is what moves a row from Active to Failing on screen.
+	activity: (): QueryKey[] => [orpc.activity.page.key(), orpc.auditStream.destinations.key()],
 	// A chat turn's claim started or ended (#7005): the conversation's "Being answered" wait re-reads
 	// its thread. Delivered only to the claim's owner (`own:`, lib/realtime/routing.ts).
 	turns: (): QueryKey[] => [[...ELENCH_TURN_WAKE_KEY]],
