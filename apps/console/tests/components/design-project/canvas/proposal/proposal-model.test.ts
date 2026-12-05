@@ -22,6 +22,7 @@ import {
 	proposedCards,
 	reasonCount,
 	stagedCards,
+	stagedDeciderPhrase,
 	stagedDecisionSentence,
 	undecidedMonthly,
 } from "@/components/design-project/canvas/proposal/proposal-model";
@@ -154,6 +155,12 @@ describe("which changes are drawn", () => {
 		expect(stagedDecisionSentence("edited", { name: null, you: true, agent: true })).toBe("Accepted with changes by you through an agent");
 		expect(stagedDecisionSentence("accepted", { name: null, you: false, agent: false })).toBe("Accepted by a teammate from the CLI");
 		expect(stagedDecisionSentence("accepted", null)).toBe("Accepted outside the board");
+	});
+
+	it("gives the card its provenance line without repeating the flag's verb", () => {
+		expect(stagedDeciderPhrase({ name: "Ana Ivanova", you: false, agent: false })).toBe("by Ana Ivanova from the CLI");
+		expect(stagedDeciderPhrase({ name: null, you: true, agent: true })).toBe("by you through an agent");
+		expect(stagedDeciderPhrase(null)).toBe("outside the board");
 	});
 
 	it("stops drawing a new component once the draft holds one of that kind and name", () => {
