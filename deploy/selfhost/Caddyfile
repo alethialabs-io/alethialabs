@@ -6,8 +6,11 @@
 # Domain and ACME email come from .env:
 #   ALETHIA_DOMAIN=app.example.com  ALETHIA_ACME_EMAIL=you@example.com
 # With ALETHIA_DOMAIN unset it serves ":80" (plain HTTP, no TLS) — for a first look by IP.
+# ALETHIA_ACME_EMAIL is optional. It is quoted so that an empty value is one empty argument, which
+# Caddy reads as "no ACME account email"; unquoted, an empty value leaves `email` with no argument
+# and Caddy refuses the whole file, so an install without ACME_EMAIL never served.
 {
-	email {$ALETHIA_ACME_EMAIL}
+	email "{$ALETHIA_ACME_EMAIL}"
 }
 
 {$ALETHIA_DOMAIN::80} {
