@@ -426,6 +426,16 @@ export const releaseEnvironmentBody = z.object({
 	bundle_sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+/**
+ * Body of POST /api/cli/projects/:id/delete — delete a project (#8877). `confirm` is the typed
+ * `org/project` the preview (GET on the same path) names; `reason` is optional, and shown to the person
+ * who approves an agent's or a service token's request as untrusted text.
+ */
+export const deleteProjectBody = z.object({
+	confirm: z.string().trim().min(1),
+	reason: z.string().trim().max(500).optional(),
+});
+
 /** Body of POST /api/cli/tokens — mint a service token. */
 export const createTokenSchema = z.object({
 	name: z.string().trim().min(1, "a token needs a name").max(120),

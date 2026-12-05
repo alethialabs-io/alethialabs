@@ -16,7 +16,7 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals, jobs } from "@/lib/db/schema";
-import { bindingStaleReason, type Executor, staleMessage } from "./binding";
+import { bindingStaleReason, environmentBindingOf, type Executor, staleMessage } from "./binding";
 import { type AgentPolicy, readAgentPolicy, readEnvironment, tokenAutoApproves } from "./context";
 import { type EnterpriseAgentPolicy, enterpriseAgentPolicy } from "./enterprise-policy";
 import { planDigestOf } from "./plan-binding";
@@ -175,6 +175,10 @@ async function consumeApproval(
 	) {
 		invalid(`That approval is for a different ${approval.operation} or environment.`);
 	}
+	// A deploy or destroy approval names its environment and plan; one that does not (a project
+	// delete, #8877, which the operation check above already refused) can never queue a job.
+	const bound = environmentBindingOf(approval);
+	if (!bound) invalid("That approval is not for a deploy or a destroy of an environment.");
 	if (
 		approval.requester_user_id !== actor.userId ||
 		approval.requester_credential !== actor.credential ||
@@ -212,10 +216,10 @@ async function consumeApproval(
 	if (operation === "deploy") {
 		// The deploy names its plan (`target.planJobId`, resolved current by resolveReviewedPlan before
 		// the insert); the approval must be for that exact plan and digest.
-		if (!target.planJobId || target.planJobId !== approval.plan_job_id) {
+		if (!target.planJobId || target.planJobId !== bound.planJobId) {
 			invalid("That approval is for a different plan than this deploy applies.");
 		}
-	} else if (target.planJobId && target.planJobId !== approval.plan_job_id) {
+	} else if (target.planJobId && target.planJobId !== bound.planJobId) {
 		// A destroy is bound to the destroy plan its approval names (#7455). A caller that also names a
 		// plan must name that one.
 		invalid("That approval is for a different destroy plan than this destroy names.");
@@ -226,7 +230,7 @@ async function consumeApproval(
 	const [plan] = await db
 		.select({ plan_sha256: jobs.plan_sha256, execution_metadata: jobs.execution_metadata })
 		.from(jobs)
-		.where(eq(jobs.id, approval.plan_job_id))
+		.where(eq(jobs.id, bound.planJobId))
 		.limit(1);
 	if (!plan || planDigestOf(plan) !== approval.plan_sha256) {
 		invalid(
@@ -264,7 +268,7 @@ async function consumeApproval(
 		.update(jobs)
 		.set(
 			operation === "destroy"
-				? { approval_id: approvalId, plan_job_id: approval.plan_job_id, plan_sha256: approval.plan_sha256 }
+				? { approval_id: approvalId, plan_job_id: bound.planJobId, plan_sha256: approval.plan_sha256 }
 				: { approval_id: approvalId },
 		)
 		.where(eq(jobs.id, target.jobId));

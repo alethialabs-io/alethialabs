@@ -14,9 +14,10 @@ import type { Actor } from "@/lib/authz/types";
 import { applyApprovals } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { bindingStaleReason, type Executor, staleMessage } from "./binding";
-import { readAgentPolicy, readEnvironment } from "./context";
+import { readAgentPolicy, readApprovalTarget } from "./context";
 import { DECISION_REASON_MAX, resolveApproveBlock } from "./decidable";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
+import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
 
 /**
@@ -34,7 +35,10 @@ export interface Decider {
 	sessionCreatedAt: Date;
 }
 
-/** The decision, and for a destroy the environment name the person typed to confirm it. */
+/**
+ * The decision, and for a destroy the environment name (for a project delete, the project name) the
+ * person typed to confirm it.
+ */
 export interface DecisionInput {
 	decision: "approve" | "reject";
 	confirmEnvironmentName?: string | null;
@@ -81,9 +85,10 @@ export async function decideApproval(
 	if (!approval || approval.org_id !== actor.orgId) {
 		throw new ApprovalError("not_found", "That approval was not found in this organization.");
 	}
-	// The operation IS the verb a decider needs: deploy, destroy, or release (#6927).
-	const verb = approval.operation;
-	const allowed = await getPdp().can(actor, verb, { type: "project", id: approval.project_id });
+	// The verb a decider needs: the operation itself (deploy, destroy, release), or `destroy` for a
+	// project delete (#8877). A project-delete approval whose project is gone decides nothing.
+	if (!approval.project_id) throw new ApprovalError("not_found", "That approval was not found in this organization.");
+	const allowed = await getPdp().can(actor, approvalVerb(approval.operation), { type: "project", id: approval.project_id });
 	if (!allowed.allowed) throw new ApprovalError("not_found", "That approval was not found in this organization.");
 
 	if (approval.status !== "pending") {
@@ -100,18 +105,23 @@ export async function decideApproval(
 		// off, while agents were kept off production, or (enterprise) while its app left the allow-list
 		// can only be denied; the enterprise different-approver rule is asked here too.
 		const policy = await readAgentPolicy(db, approval.org_id);
-		const environment = await readEnvironment(db, approval.project_id, approval.environment_id);
+		const target = await readApprovalTarget(db, approval);
 		const block = await resolveApproveBlock(
 			approval,
-			{ policy, stage: environment?.stage ?? "production", deciderUserId: actor.userId },
+			{ policy, stage: target?.stage ?? "production", deciderUserId: actor.userId },
 			await enterpriseAgentPolicy(),
 		);
 		if (block) {
 			throw new ApprovalError(block.reason === "self_approval" ? "self_approval" : "policy_refused", block.message);
 		}
 		if (approval.operation === "destroy") {
-			if (!environment || input.confirmEnvironmentName?.trim() !== environment.name) {
+			if (!target || input.confirmEnvironmentName?.trim() !== target.name) {
 				throw new ApprovalError("confirmation_mismatch", "Type the environment's name to approve its destroy.");
+			}
+		}
+		if (approval.operation === "delete_project") {
+			if (!target || input.confirmEnvironmentName?.trim() !== target.name) {
+				throw new ApprovalError("confirmation_mismatch", "Type the project's name to approve deleting it.");
 			}
 		}
 	}

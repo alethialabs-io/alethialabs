@@ -82,6 +82,7 @@ function deps(over: Partial<HandlerDeps> = {}): HandlerDeps {
 		cancelJob: unexpected("cancelJob"),
 		queueScan: unexpected("queueScan"),
 		requestRelease: unexpected("requestRelease"),
+		requestProjectDelete: unexpected("requestProjectDelete"),
 		sendFeedback: unexpected("sendFeedback"),
 		sleep: vi.fn(async () => {}),
 		now: () => 0,
@@ -548,5 +549,81 @@ describe("request_release (#6927)", () => {
 		await expect(tool.call({ ...INPUT, reason: "" }, CTX)).rejects.toThrow();
 		await expect(tool.call({ ...INPUT, confirm: "" }, CTX)).rejects.toThrow();
 		expect(requestRelease).not.toHaveBeenCalled();
+	});
+});
+
+describe("request_project_delete (#8877)", () => {
+	const INPUT = { project_id: "proj-1", confirm: "acme/shop", reason: "moved to another org" };
+
+	it("asks the shared project-delete path with the caller, and answers the pending approval", async () => {
+		const requestProjectDelete = vi.fn<HandlerDeps["requestProjectDelete"]>(async () => ({
+			status: "approval_required" as const,
+			approval: approval("pending", { operation: "delete_project", environment_id: null, plan_job_id: null }),
+		}));
+		const result = await createHandlers(deps({ requestProjectDelete })).request_project_delete.call(INPUT, CTX);
+
+		expect(requestProjectDelete).toHaveBeenCalledWith(ACTOR, {
+			projectId: "proj-1",
+			confirmRef: "acme/shop",
+			reason: "moved to another org",
+		});
+		expect(result).toMatchObject({
+			approval_id: "apr-1",
+			status: "pending",
+			approve_url: "https://console.example/acme/~/approvals?selected=apr-1",
+			expires_at: "2026-11-24T12:00:00.000Z",
+			deleted: false,
+		});
+	});
+
+	it("reports the delete once the approved request was consumed", async () => {
+		const requestProjectDelete = vi.fn<HandlerDeps["requestProjectDelete"]>(async () => ({
+			status: "deleted" as const,
+			projectName: "shop",
+			approvalId: "apr-1",
+			digestPrefix: "bbbbbbbb",
+		}));
+		const result = await createHandlers(deps({ requestProjectDelete })).request_project_delete.call(INPUT, CTX);
+
+		expect(result).toEqual({
+			approval_id: "apr-1",
+			status: "consumed",
+			approve_url: null,
+			digest_prefix: "bbbbbbbb",
+			expires_at: null,
+			deleted: true,
+		});
+	});
+
+	it("answers a caller without project:destroy with a forbidden refusal, not a delete", async () => {
+		const { ForbiddenError } = await import("@/lib/authz/types");
+		const requestProjectDelete = vi.fn<HandlerDeps["requestProjectDelete"]>(async () => {
+			throw new ForbiddenError("destroy", { type: "project", id: "proj-1" }, "project:destroy");
+		});
+		await expect(createHandlers(deps({ requestProjectDelete })).request_project_delete.call(INPUT, CTX)).rejects.toMatchObject({
+			name: "McpToolRefusal",
+			code: "forbidden",
+		});
+	});
+
+	it("passes a not-found project and a blocked delete through as they are", async () => {
+		const { DeleteBlockedError } = await import("@/lib/deletion/blockers");
+		for (const refusal of [
+			new ApprovalError("not_found", "That project was not found in this organization."),
+			new DeleteBlockedError("project", []),
+		]) {
+			const requestProjectDelete = vi.fn<HandlerDeps["requestProjectDelete"]>(async () => {
+				throw refusal;
+			});
+			await expect(createHandlers(deps({ requestProjectDelete })).request_project_delete.call(INPUT, CTX)).rejects.toBe(refusal);
+		}
+	});
+
+	it("refuses an input without a reason or a confirmation before asking anything", async () => {
+		const requestProjectDelete = vi.fn<HandlerDeps["requestProjectDelete"]>();
+		for (const bad of [{ ...INPUT, reason: "" }, { ...INPUT, confirm: "" }]) {
+			await expect(createHandlers(deps({ requestProjectDelete })).request_project_delete.call(bad, CTX)).rejects.toThrow();
+		}
+		expect(requestProjectDelete).not.toHaveBeenCalled();
 	});
 });

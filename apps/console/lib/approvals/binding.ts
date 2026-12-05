@@ -16,10 +16,16 @@
 //
 // Read by the queue gate (gate.ts) when an approval is consumed, by request.ts when one is created and
 // by decide.ts / read.ts when one is shown or decided, so all four agree on "still current".
+//
+// A PROJECT DELETE (#8877) names no environment and no job: it is bound to the digest of the project's
+// identity and blocker list (lib/deletion/project-delete.ts), and is current while the project, as it
+// stands now, still hashes to it. An environment-bound row missing its environment or its job (which
+// `apply_approvals_target_shape` refuses in the database) is never current.
 
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
+import { currentProjectDelete } from "@/lib/deletion/project-delete";
 import { createdAfterPlan, planDigestOf } from "./plan-binding";
 import type { ApprovalOperation } from "./types";
 
@@ -29,12 +35,34 @@ export type Executor = Db | Tx;
 /** The job types whose queueing moves the environment past a plan or an applied state. */
 const RUN_JOB_TYPES = ["BUILD", "DEPLOY", "DESTROY"] as const;
 
-/** The fields of an approval its binding is checked from. */
+/**
+ * The fields of an approval its binding is checked from. `environment_id` and `plan_job_id` are null
+ * only for a `delete_project`, which is checked from `project_id` instead.
+ */
 export interface ApprovalBinding {
-	environment_id: string;
+	project_id?: string | null;
+	environment_id: string | null;
 	operation: ApprovalOperation;
-	plan_job_id: string;
+	plan_job_id: string | null;
 	plan_sha256: string;
+}
+
+/** An environment-bound approval's target, narrowed: its environment and the job it names. */
+export interface EnvironmentBinding {
+	environmentId: string;
+	planJobId: string;
+}
+
+/**
+ * The environment and job `approval` is bound to, or null for a `delete_project` (which names
+ * neither) and for a row missing either. Every reader that needs an environment narrows through this.
+ */
+export function environmentBindingOf(
+	approval: Pick<ApprovalBinding, "operation" | "environment_id" | "plan_job_id">,
+): EnvironmentBinding | null {
+	if (approval.operation === "delete_project") return null;
+	if (!approval.environment_id || !approval.plan_job_id) return null;
+	return { environmentId: approval.environment_id, planJobId: approval.plan_job_id };
 }
 
 /** Why a binding no longer holds. Every value makes the approval `superseded`. */
@@ -48,6 +76,10 @@ export type BindingStaleReason =
 
 /** The sentence each {@link BindingStaleReason} is shown as, for the operation the approval is for. */
 export function staleMessage(reason: BindingStaleReason, operation: ApprovalOperation = "deploy"): string {
+	if (operation === "delete_project") {
+		// A project delete binds the project's identity and blocker list (#8877).
+		return "The project changed since this delete was requested: it was renamed, removed, or something now blocks deleting it. Request the delete again.";
+	}
 	if (operation === "release") {
 		// A release binds the environment's last state-writing job, not a plan (#6927).
 		return reason === "plan_changed"
@@ -114,7 +146,11 @@ export async function bindingStaleReason(
 	approval: ApprovalBinding,
 	excludeJobId?: string,
 ): Promise<BindingStaleReason | null> {
-	if (approval.operation === "release") return releaseBindingStaleReason(db, approval, excludeJobId);
+	if (approval.operation === "delete_project") return projectDeleteStaleReason(db, approval);
+	const bound = environmentBindingOf(approval);
+	if (!bound) return "plan_changed";
+	if (approval.operation === "release") return releaseBindingStaleReason(db, bound, excludeJobId);
+	const { environmentId, planJobId } = bound;
 	const destroyPlan = approval.operation === "destroy";
 	const [plan] = await db
 		.select({
@@ -126,9 +162,9 @@ export async function bindingStaleReason(
 		.from(jobs)
 		.where(
 			and(
-				eq(jobs.id, approval.plan_job_id),
+				eq(jobs.id, planJobId),
 				eq(jobs.job_type, "PLAN"),
-				eq(jobs.environment_id, approval.environment_id),
+				eq(jobs.environment_id, environmentId),
 			),
 		)
 		.limit(1);
@@ -140,18 +176,18 @@ export async function bindingStaleReason(
 	) {
 		return "plan_changed";
 	}
-	if (await runQueuedSince(db, approval.environment_id, approval.plan_job_id, excludeJobId)) return "run_since_plan";
+	if (await runQueuedSince(db, environmentId, planJobId, excludeJobId)) return "run_since_plan";
 	const [newer] = await db
 		.select({ id: jobs.id })
 		.from(jobs)
 		.where(
 			and(
-				eq(jobs.environment_id, approval.environment_id),
+				eq(jobs.environment_id, environmentId),
 				eq(jobs.job_type, "PLAN"),
 				eq(jobs.destroy_plan, destroyPlan),
 				eq(jobs.status, "SUCCESS"),
-				ne(jobs.id, approval.plan_job_id),
-				createdAfterPlan(approval.plan_job_id),
+				ne(jobs.id, planJobId),
+				createdAfterPlan(planJobId),
 			),
 		)
 		.limit(1);
@@ -208,7 +244,7 @@ export async function lastStateWritingJob(db: Executor, environmentId: string): 
  */
 async function releaseBindingStaleReason(
 	db: Executor,
-	approval: ApprovalBinding,
+	approval: EnvironmentBinding,
 	excludeJobId?: string,
 ): Promise<BindingStaleReason | null> {
 	const [bound] = await db
@@ -216,13 +252,24 @@ async function releaseBindingStaleReason(
 		.from(jobs)
 		.where(
 			and(
-				eq(jobs.id, approval.plan_job_id),
-				eq(jobs.environment_id, approval.environment_id),
+				eq(jobs.id, approval.planJobId),
+				eq(jobs.environment_id, approval.environmentId),
 				inArray(jobs.job_type, [...STATE_WRITING_JOB_TYPES]),
 			),
 		)
 		.limit(1);
 	if (!bound) return "plan_changed";
-	if (await runQueuedSince(db, approval.environment_id, approval.plan_job_id, excludeJobId)) return "run_since_plan";
+	if (await runQueuedSince(db, approval.environmentId, approval.planJobId, excludeJobId)) return "run_since_plan";
+	return null;
+}
+
+/**
+ * Why a project-delete approval's binding no longer holds, or null: `plan_changed` when the project is
+ * gone or, as it stands now (its name, its blockers), no longer hashes to the approved digest.
+ */
+async function projectDeleteStaleReason(db: Executor, approval: ApprovalBinding): Promise<BindingStaleReason | null> {
+	if (!approval.project_id) return "plan_changed";
+	const current = await currentProjectDelete(db, approval.project_id);
+	if (!current || current.digest !== approval.plan_sha256) return "plan_changed";
 	return null;
 }

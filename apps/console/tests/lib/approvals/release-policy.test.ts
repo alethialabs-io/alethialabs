@@ -110,3 +110,43 @@ function releaseInput(credential: CredentialKind, stage: EnvironmentStage) {
 		tokenAutoApprovesEnvironment: false,
 	};
 }
+
+// A project delete (#8877) is answered by the same row, founder ruling 2026-12-05 ("same rules as
+// release"): every credential kind on every stage, written out from the RULING table above rather
+// than from the code, and the two agent refusals.
+describe("a project delete is answered by the release row", () => {
+	/** The project-delete requirement for one credential and stage. */
+	function askDelete(
+		credential: CredentialKind,
+		stage: EnvironmentStage,
+		opts: { agentsMayNotApplyToProduction?: boolean; onBehalfOfAgent?: boolean; tokenAuto?: boolean } = {},
+	): Requirement {
+		return applyRequirement({
+			...releaseInput(credential, stage),
+			operation: "delete_project",
+			policy: { agentAccessEnabled: true, agentsMayNotApplyToProduction: opts.agentsMayNotApplyToProduction ?? false },
+			tokenAutoApprovesEnvironment: opts.tokenAuto ?? false,
+			onBehalfOfAgent: opts.onBehalfOfAgent,
+		});
+	}
+
+	it.each(CREDENTIAL_KINDS.flatMap((credential) => STAGES.map((stage) => ({ credential, stage }))))(
+		"$credential on $stage answers the release ruling",
+		({ credential, stage }) => {
+			expect(askDelete(credential, stage)).toEqual(RULING[credential]);
+		},
+	);
+
+	it("a CLI request marked as made for an agent waits; a service token never deletes on its own", () => {
+		for (const stage of STAGES) {
+			expect(askDelete("cli_session", stage, { onBehalfOfAgent: true })).toEqual(APPROVAL);
+			expect(askDelete("service_token", stage, { tokenAuto: true })).toEqual(APPROVAL);
+		}
+	});
+
+	it("'no agents on production' refuses an agent's delete of a production project, never a person's", () => {
+		const off = { agentsMayNotApplyToProduction: true };
+		expect(askDelete("agent_oauth", "production", off)).toEqual({ kind: "refused", reason: "agents_not_on_production" });
+		expect(askDelete("cli_session", "production", off)).toEqual(NONE);
+	});
+});

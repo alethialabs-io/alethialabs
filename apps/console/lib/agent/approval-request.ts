@@ -42,6 +42,11 @@ export interface InAppDestroyInput {
 
 /** The output for an approval that was recorded (or was already live for this conversation). */
 function requested(view: ApprovalView): InAppApprovalOutput {
+	// The in-product agent requests only deploys and destroys, which always name their environment
+	// and plan; a view without them (a project delete's, #8877) is not one of its requests.
+	if (!view.project_id || !view.environment_id || !view.plan_job_id) {
+		return { status: "refused", code: "not_found", reason: "That approval names no environment to deploy or destroy." };
+	}
 	return {
 		status: "requested",
 		approval_id: view.id,

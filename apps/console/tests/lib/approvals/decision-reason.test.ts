@@ -51,6 +51,7 @@ describe("decideApproval writes the reason", () => {
 			id: "00000000-0000-4000-8000-000000000050",
 			org_id: ORG,
 			project_id: "project",
+			project_name: null,
 			environment_id: "env",
 			operation: "deploy",
 			plan_job_id: "plan",
