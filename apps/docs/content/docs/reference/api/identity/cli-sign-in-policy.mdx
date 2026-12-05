@@ -31,6 +31,19 @@ Returns `policy`:
 | `second_factor_entitled` | Whether the plan includes the second-factor settings. |
 | `session_policy_entitled` | Whether the plan includes the session lifetimes. |
 | `can_edit` | Whether the caller can change the policy: an owner of the organization. |
+| `would_step_up` | The members that requiring a second factor would step up. `null` unless the caller can manage members. |
+
+`would_step_up` has `count`, the number of members it would step up, and `members`, the first 50
+of them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
+`reason`:
+
+- `no_second_factor`: the member has no authenticator app and no passkey.
+- `not_phishing_resistant`: only a passkey or security key counts, and the member has only an
+  authenticator app.
+
+The list is for the current policy, as if a second factor were required. It counts only which
+factors a member has. It never returns a factor's secret or a passkey's credential ID. Owners are
+listed too: an owner without a second factor can't require one. Suspended members are not counted.
 
 ## `PUT /api/cli/sign-in-policy`
 
