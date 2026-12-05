@@ -31,6 +31,18 @@ Returns `policy`:
 | `owner_email_code_bypass` | Always `true`. Owners keep their email-code entry while single sign-on is enforced. |
 | `verified_providers` | How many identity providers have a verified domain. Turning it on needs one. |
 | `verified_domains` | The verified domains, in lower case. |
+| `would_lock_out` | The members that turning it on would lock out. `null` unless the caller can manage members. |
+
+`would_lock_out` has `count`, the number of members it would lock out, and `members`, the first 50
+of them by name. Each member has `user_id`, `name` (`null` when the member has no name), `email`, and
+`reason`:
+
+- `outside_verified_domains`: the member's email is not in a verified domain.
+- `no_sso_identity`: the member's email is in a verified domain, but the member has never signed in
+  through one of the organization's verified identity providers.
+
+Owners are never listed, because they keep their email-code entry. Suspended members are not
+counted.
 
 ## `PUT /api/cli/sso-policy`
 
