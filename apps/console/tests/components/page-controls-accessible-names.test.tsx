@@ -184,6 +184,9 @@ const SWEPT: Record<string, string> = {
 	"components/enterprise/talk-to-sales-sheet.tsx": "tests/components/enterprise/talk-to-sales-sheet.test.tsx",
 	// The audit-stream destination sheet's Datadog site (#8655): found by its name, "Site".
 	"components/settings/audit-stream/destination-sheet.tsx": "tests/components/settings/audit-stream/audit-stream-section.test.tsx",
+	// The sign-in policy's lifetimes (#8656): found by their names, "Session lifetime" and "Idle timeout".
+	"components/settings/sign-in-policy/sign-in-requirements-section.tsx":
+		"tests/components/settings/sign-in-policy/sign-in-requirements.test.tsx",
 };
 
 /**
