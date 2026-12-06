@@ -74,9 +74,11 @@ was `dev` — restarted ~9 workflows on every queue merge (220 cancelled runs in
   **0 required approvals** (solo repo — you can't approve your own PR); bump
   `required_approving_review_count` in `infra/github` when a second reviewer exists.
 - **`dev` uses a merge queue — Mergify, not GitHub's native one.** Just open a **non-draft**
-  PR into `dev`. Mergify (`.mergify.yml`) auto-queues every non-draft, conflict-free dev PR and
-  squash-merges it in order once the **required checks** pass, validating each PR on its own
-  branch (it rebases candidates itself). The list itself is not written down here on purpose — a
+  PR into `dev`. Mergify (`.mergify.yml`) auto-queues every non-draft, conflict-free dev PR opened
+  from a branch of this repository and squash-merges it in order once the **required checks** pass.
+  Outside contributions (PRs from forks) merge after maintainer review: a maintainer applies the
+  `maintainer-approved` label, and from then on the PR queues the same way. Mergify validates each
+  PR on its own branch (it rebases candidates itself). The list itself is not written down here on purpose — a
   count in prose is the fifth place it can go stale, and `.mergify.yml` had already been a month
   out of step with `infra/github/variables.tf` twice. `scripts/ci/check-required-checks.mjs`
   compares the two in-tree lists on every PR, and `workflow-health.yml` reports nightly when the
