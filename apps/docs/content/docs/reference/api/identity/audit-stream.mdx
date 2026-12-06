@@ -112,6 +112,8 @@ The role needs `s3:PutObject` on the bucket and prefix. Keep the `sub` condition
 
 Returns the addresses that stream deliveries leave from, for a firewall rule. The endpoint is public and needs no authentication.
 
+On the hosted service it is `https://alethialabs.io/api/meta/egress-ips`, and it answers `published: true`. The guide [Stream the activity log](/guides/access/audit-streaming#allow-the-delivery-addresses) lists the same addresses.
+
 ```json
 {
   "schema_version": 1,
