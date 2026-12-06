@@ -1815,9 +1815,10 @@ export const LIST_LEDGER_DIR = "apps/console/list-standard";
  * providers, alert policies, alert channels, classification dimensions, the connectors catalog,
  * evidence's per-environment roll-up) plus the agent suggestion carousel measured here. Evidence's
  * roll-up left the set when its posture table moved onto the keyset contract (#7755), and the
- * ceiling came down with it. An EIGHTH bounded list is a reviewed line here.
+ * ceiling came down with it. SSO Group mapping's claim groups and mappings (#8905, #8651 Q9, capped at
+ * 200 server-side) took it to eight beside SCIM's connections (#8904). A NINTH is a reviewed line here.
  */
-export const LIST_STANDARD_CEILINGS = /** @type {const} */ ({ bounded: 7 });
+export const LIST_STANDARD_CEILINGS = /** @type {const} */ ({ bounded: 8 });
 
 /** The paging primitives themselves — they implement the machinery the census bans elsewhere. */
 const LIST_PRIMITIVES = new Set([
