@@ -19,13 +19,23 @@ import { withCliIdempotency } from "@/lib/cli/idempotency";
 /**
  * `alethia sign-in-policy get`: the organization's second-factor and session-lifetime policy, what
  * its plan includes, and whether the caller may change it. The console settings' own read
- * (`readSignInPolicy`), gated on `member:view`.
+ * (`readSignInPolicy`), gated on `member:view`. `?proposed_phishing_resistant_only=` counts the
+ * step-up list under a proposed passkeys-only setting, as the console's confirmation does; `set`
+ * passes it before a change that flips that setting.
  */
 export async function GET(req: Request) {
 	const auth = await authorizeCli(req, "view", { type: "member" });
 	if ("error" in auth) return auth.error;
+	const proposed = new URL(req.url).searchParams.get("proposed_phishing_resistant_only");
+	if (proposed !== null && proposed !== "true" && proposed !== "false") {
+		return NextResponse.json(
+			{ error: "proposed_phishing_resistant_only: Expected true or false", code: "invalid_input" },
+			{ status: 400 },
+		);
+	}
+	const input = proposed === null ? {} : { proposedPhishingResistantOnly: proposed === "true" };
 	try {
-		const policy = await runWithActor(auth.actor, () => readSignInPolicy());
+		const policy = await runWithActor(auth.actor, () => readSignInPolicy(input));
 		return cliJson(cliSignInPolicyResponse, { policy: signInPolicyWireOf(policy) });
 	} catch (err: unknown) {
 		return thrownResponse(err, "get");

@@ -5,7 +5,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, Mail, Shield, User } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -28,6 +28,13 @@ import {
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { SectionHeading } from "@repo/ui/section-heading";
+import {
+	SecurityStepView,
+	SIGN_IN_SECURITY_ANCHOR,
+	SignInSecuritySection,
+	useSecurityFlow,
+} from "@/components/account/security/sign-in-security";
+import { LEAVE_CODES_DESCRIPTION, LEAVE_CODES_TITLE } from "@/components/account/security/security-copy";
 import { ReleaseEmailsSetting } from "./release-emails-setting";
 
 /** Friendly labels for the auth providers surfaced as badges. */
@@ -68,22 +75,50 @@ function linkedProvidersKey(userId: string) {
 interface AccountSettingsDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/**
+	 * A section to bring into view when the dialog opens: the sign-in policy's "Add a passkey" and
+	 * "Set up a second factor" open the dialog at Sign-in security (EDN-E9-UI, #8656).
+	 */
+	focus?: "sign-in-security";
 }
 
 /**
  * The account/profile settings dialog opened from the sidebar account menu's gear. Shows
  * the user's account overview (avatar, name, email, linked auth providers, member-since),
- * lets them edit their display name (persisted via Better Auth `updateUser`), turn release emails
- * on or off on the hosted service (`ReleaseEmailsSetting`), and exposes
+ * lets them edit their display name (persisted via Better Auth `updateUser`), manage their second
+ * factors (`SignInSecuritySection`, EDN-E9-UI #8656 — whose set-up steps replace the dialog's body
+ * while they run, and whose recovery codes are never dismissed unsaved without asking), turn release
+ * emails on or off on the hosted service (`ReleaseEmailsSetting`), and exposes
  * the account danger zone, whose "Request deletion" button opens an erasure privacy case
  * about the signed-in user (`requestMyErasure`) behind a confirmation — a request a person
  * fulfils, not a deletion (#4273).
  */
 export function AccountSettingsDialog({
 	open,
-	onOpenChange,
+	onOpenChange: setOpen,
+	focus,
 }: AccountSettingsDialogProps) {
 	const { viewer: user } = useViewer();
+	// A Sign-in security step in place of the body; closing over unsaved recovery codes asks first.
+	const security = useSecurityFlow();
+	const [leaveOpen, setLeaveOpen] = useState(false);
+	/** Closes the dialog, or asks first while unsaved recovery codes are on screen. */
+	const onOpenChange = (next: boolean) => {
+		if (!next && security.unsavedCodes()) {
+			setLeaveOpen(true);
+			return;
+		}
+		if (!next) security.setStep(null);
+		setOpen(next);
+	};
+	// Opened at Sign-in security: bring it into view once its rows are drawn.
+	useEffect(() => {
+		if (!open || focus !== "sign-in-security") return;
+		const timer = window.setTimeout(() => {
+			document.getElementById(SIGN_IN_SECURITY_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
+		}, 150);
+		return () => window.clearTimeout(timer);
+	}, [open, focus]);
 	// Fetched once, and only when the dialog is first OPENED (#6114, F003): the dialog is mounted up
 	// to three times by the shell, and each copy used to fetch on mount — three requests on every
 	// page load for badges nobody had opened. The linked providers do not change while a page is
@@ -170,6 +205,16 @@ export function AccountSettingsDialog({
 						</DialogDescription>
 					</DialogHeader>
 
+					{security.step && user ? (
+						<SecurityStepView
+							step={security.step}
+							userId={user.id}
+							email={user.email}
+							onStep={security.setStep}
+							onCodesSaved={security.setCodesSaved}
+						/>
+					) : (
+					<>
 					{/* Account overview */}
 					<div className="flex items-start gap-4">
 						<Avatar className="h-16 w-16 border border-border/50">
@@ -273,6 +318,8 @@ export function AccountSettingsDialog({
 						</Button>
 					</form>
 
+					{user ? <SignInSecuritySection userId={user.id} open={open} onStep={security.setStep} /> : null}
+
 					{user ? <ReleaseEmailsSetting open={open} /> : null}
 
 					<div className="h-px bg-border" />
@@ -316,8 +363,23 @@ export function AccountSettingsDialog({
 							}
 						/>
 					</div>
+					</>
+					)}
 				</DialogContent>
 			</Dialog>
+			<ConfirmAction
+				open={leaveOpen}
+				onOpenChange={setLeaveOpen}
+				title={LEAVE_CODES_TITLE}
+				description={LEAVE_CODES_DESCRIPTION}
+				confirmLabel="Leave"
+				severity={{ level: "confirm" }}
+				run={() => {
+					security.setCodesSaved(true);
+					security.setStep(null);
+					setOpen(false);
+				}}
+			/>
 			<ConfirmAction
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}

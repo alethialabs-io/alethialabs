@@ -61,9 +61,9 @@ them, with the reason for each:
 - Only a passkey or security key counts, and the member has only an authenticator app.
 
 Owners are listed too, because an owner without a second factor can't require one. Suspended
-members are not counted. The list is for the current policy. If the change also turns
-`--phishing-resistant-only` on or off, the warning says that the list was counted against the
-current policy.
+members are not counted. If the change also turns `--phishing-resistant-only` on or off, the
+command counts the members under the new setting, so the list names exactly who the change steps
+up. The console's confirmation counts the same way.
 
 ```bash
 alethia sign-in-policy set
@@ -98,8 +98,9 @@ person who approves, so only an owner's approval can change it.
 | `request_sign_in_policy_change` | `apply` | Asks a person to approve a change to the second-factor settings or the session lifetimes. |
 
 For a caller who can manage members, `get_sign_in_policy` returns `would_step_up`: the number of
-members that requiring a second factor would step up, and the name and reason of the first 50. It
-doesn't return their emails. To see the emails, use `alethia sign-in-policy get --output json` or
+members that requiring a second factor would step up, and the name and reason of the first 50. Pass
+`proposed_phishing_resistant_only` to count them under a passkeys-only setting that a change
+proposes, as `alethia sign-in-policy set` does. It doesn't return their emails. To see the emails, use `alethia sign-in-policy get --output json` or
 the console. For anyone else, `would_step_up` is `null`.
 
 ## Related
