@@ -142,6 +142,7 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 				>
 					<input
 						id={ids.name}
+						aria-label="Name"
 						className={cn(settingsControl, settingsControlSize)}
 						placeholder="e.g. Okta"
 						autoComplete="off"

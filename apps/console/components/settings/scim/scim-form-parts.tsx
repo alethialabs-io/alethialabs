@@ -102,6 +102,9 @@ export function DaysInput({
 		<div className="flex items-center gap-2">
 			<input
 				id={id}
+				// Its visible label is the FormField's <label htmlFor>; named here too, so the control
+				// carries its name wherever it is rendered.
+				aria-label="Expires after, in days"
 				type="number"
 				inputMode="numeric"
 				min={1}
