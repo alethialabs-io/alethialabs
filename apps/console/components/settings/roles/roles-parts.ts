@@ -137,6 +137,7 @@ const RESOURCE_LABEL: Record<Resource, string> = {
 	fleet: "Fleet",
 	support_case: "Support",
 	cluster: "Cluster access",
+	license: "License",
 };
 
 /** One section of the matrix: a resource and the permissions on it. */

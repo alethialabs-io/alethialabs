@@ -16,16 +16,42 @@
 
 import type { InstanceEdition } from "@/types/edition.types";
 
-/** What the shell knows about the instance: where it runs, which build it is, and what a person would call it. */
-export type ShellEdition = Pick<InstanceEdition, "deployment" | "edition" | "offering">;
+/**
+ * What the shell knows about the instance: where it runs, which build it is, what a person would
+ * call it, and whether it sells plans (a billing provider is configured: `isBillingConfigured()`,
+ * the same answer Billing's own summary gives as `hosted`). Absent reads as "does not sell".
+ */
+export type ShellEdition = Pick<InstanceEdition, "deployment" | "edition" | "offering"> & { sellsPlans?: boolean };
 
 /** The slice of the instance edition the shell is given. */
-export function shellEditionOf(edition: InstanceEdition): ShellEdition {
+export function shellEditionOf(edition: InstanceEdition, sellsPlans: boolean): ShellEdition {
 	return {
 		deployment: edition.deployment,
 		edition: edition.edition,
 		offering: edition.offering,
+		sellsPlans,
 	};
+}
+
+/**
+ * Whether this instance offers a plan PURCHASE (#6939): the Pro upgrade sheet, Talk to sales, and
+ * Billing in the settings nav. The hosted service does; so does any instance with a billing
+ * provider configured, which is how the release gate's e2e legs run the hosted purchase flow on a
+ * console that is not `ALETHIA_DEPLOYMENT_MODE=hosted`. A self-managed instance with no billing
+ * provider does not: there the instance license is the only thing that unlocks a gated feature,
+ * and the upsell points at the License page instead. An edition that is not known offers nothing.
+ */
+export function offersPlanPurchase(edition: ShellEdition | null): boolean {
+	return isHostedService(edition) || edition?.sellsPlans === true;
+}
+
+/**
+ * Which of the two plan surfaces the settings nav shows in Billing's slot: Billing where plans are
+ * sold, License on a self-managed instance that sells none, and neither for an unknown edition.
+ */
+export function settingsPlanSlot(edition: ShellEdition | null): "billing" | "license" | null {
+	if (offersPlanPurchase(edition)) return "billing";
+	return isSelfManaged(edition) ? "license" : null;
 }
 
 /**

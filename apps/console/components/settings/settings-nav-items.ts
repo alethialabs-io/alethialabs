@@ -6,6 +6,7 @@
 // list without dragging a "use client" component module into their graph.
 
 import {
+	BadgeCheck,
 	Bot,
 	CreditCard,
 	GitPullRequest,
@@ -22,6 +23,9 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 
+/** Which of Billing and License fills the plan slot on this instance. */
+export type SettingsPlanSlot = "billing" | "license";
+
 /** Which scope(s) a settings section appears in: the org (`~`) and/or inside a project. */
 export type SettingsScopeKind = "org" | "project";
 
@@ -33,6 +37,12 @@ export interface SettingsNavItem {
 	icon: LucideIcon;
 	/** Scopes this section is shown in. Org-only surfaces (billing, SSO, …) omit "project". */
 	scopes: SettingsScopeKind[];
+	/**
+	 * The plan slot this section fills, or absent for a section every instance has. Billing where
+	 * plans are sold; License on a self-managed instance that sells none (#6939), in Billing's slot.
+	 * Decided by `settingsPlanSlot` (components/shell/shell-edition.ts).
+	 */
+	slot?: SettingsPlanSlot;
 }
 
 // One flat list, in display order. Every section is always visible within its scope —
@@ -45,6 +55,10 @@ export interface SettingsNavItem {
 // Access · Activity. The three agent surfaces (AGT-L2) sit together after Access: Agents (the org's
 // policy), Service tokens and Connected agents. Each is visible to anyone with `org:view`; each page
 // decides editability from the PDP's answer, never the nav.
+//
+// ONE instance filter (#6939, design signed off 2026-12-06): Billing where plans are sold and License
+// on a self-managed instance, in the same slot. That is a fact about the instance, not a lock state,
+// so it is the only thing besides scope that hides an entry.
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 	{ label: "General", sub: "general", icon: Settings2, scopes: ["org", "project"] },
 	{
@@ -53,7 +67,8 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 		icon: GitPullRequest,
 		scopes: ["project"],
 	},
-	{ label: "Billing", sub: "billing", icon: CreditCard, scopes: ["org"] },
+	{ label: "Billing", sub: "billing", icon: CreditCard, scopes: ["org"], slot: "billing" },
+	{ label: "License", sub: "license", icon: BadgeCheck, scopes: ["org"], slot: "license" },
 	{ label: "Members", sub: "members", icon: Users, scopes: ["org"] },
 	{ label: "Teams", sub: "teams", icon: UsersRound, scopes: ["org"] },
 	{ label: "Roles", sub: "roles", icon: ShieldCheck, scopes: ["org"] },
@@ -66,9 +81,16 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 	{ label: "Activity", sub: "activity", icon: ScrollText, scopes: ["org", "project"] },
 ];
 
-/** The sections visible in a given scope, in display order. */
+/**
+ * The sections visible in a given scope, with the given plan slot, in display order. No slot
+ * (`null`: an edition that is not known) shows neither Billing nor License: neither is offered on a
+ * guess.
+ */
 export function settingsNavItemsForScope(
 	scope: SettingsScopeKind,
+	slot: SettingsPlanSlot | null,
 ): SettingsNavItem[] {
-	return SETTINGS_NAV_ITEMS.filter((item) => item.scopes.includes(scope));
+	return SETTINGS_NAV_ITEMS.filter(
+		(item) => item.scopes.includes(scope) && (item.slot === undefined || item.slot === slot),
+	);
 }
