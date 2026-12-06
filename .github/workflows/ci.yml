@@ -3447,9 +3447,9 @@ jobs:
       - name: The deploy rebuilds a stale image group and never retags one (self-test)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci/deploy-console-image-groups.sh --self-test
-      # The deploy's ssh route to the box (tunnel or direct) is chosen only on `main`, against the
-      # live vault. The self-test runs the choice on fixtures: the flag forces either route, a
-      # missing key refuses, and nothing printed carries the token or the hostname.
+      # The deploy's ssh route to the box (the tunnel, the only one) is set up only on `main`,
+      # against the live vault. The self-test runs it on fixtures: the tunnel keys route through
+      # the tunnel, a missing key refuses, and nothing printed carries the token or the hostname.
       - name: The deploy picks its ssh route and refuses what it should (self-test)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci/deploy-ssh-route.sh --self-test

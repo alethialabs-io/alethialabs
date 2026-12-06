@@ -18,8 +18,11 @@
 # A key that is merely *nice to have* does NOT belong here — an absent key that the app has a
 # documented default for is not a deploy blocker. Only list what genuinely must not be empty.
 
-# The box to deploy to. Written by infra-cp-hetzner on provision.
-DEPLOY_HOST
+# The route to the box: the Cloudflare Tunnel hostname and the Access service token the deploy's
+# ssh goes through (scripts/ci/deploy-ssh-route.sh). The tunnel is the only deploy route.
+DEPLOY_SSH_TUNNEL_HOST
+DEPLOY_SSH_ACCESS_CLIENT_ID
+DEPLOY_SSH_ACCESS_CLIENT_SECRET
 
 # Public company phone. Legally required on the Bulgarian company-information surface (#2375).
 ALETHIA_PUBLIC_PHONE
