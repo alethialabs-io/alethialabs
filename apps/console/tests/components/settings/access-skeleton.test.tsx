@@ -17,6 +17,11 @@ import { isValidElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/org/upgrade-sheet-provider", () => ({ useUpgradeSheet: () => ({ openUpgrade: vi.fn() }) }));
+// The upsell's View license link (#6939) is built from the org the route names.
+vi.mock("@/lib/stores/use-workspace-store", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/stores/use-workspace-store")>()),
+	useActiveOrgSlug: () => "acme",
+}));
 
 import OrgAccessLoading from "@/app/(private)/[org]/~/settings/access/loading";
 import ProjectAccessLoading from "@/app/(private)/[org]/[project]/settings/access/loading";

@@ -368,6 +368,10 @@ entries:
     phrase: "team"
     count: 1
     reason: "an owning team as a classification axis: the customer's own org chart"
+  - file: apps/console/components/settings/license/license-copy.ts
+    phrase: "team"
+    count: 4
+    reason: "the Teams object a license unlocks: a feature name, not tenancy"
   - file: apps/console/components/settings/members/members-table.tsx
     phrase: "team"
     count: 3

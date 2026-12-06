@@ -37,6 +37,7 @@ flowchart TD
 | `fleet` | Managed warm-pool settings, which create real VMs | `view`, `create`, `edit`, `destroy` |
 | `support_case` | A support case | `view`, `create`, `reply`, `manage_support` |
 | `cluster` | A provisioned cluster you can get a kubeconfig for | `access_readonly`, `access_admin` |
+| `license` | The Enterprise license of a self-managed instance | `manage` |
 
 `plan`, `deploy` and `destroy` queue those jobs. `audit` queues an Elench audit. `test` checks a cloud
 connection again. `manage_tokens` manages service-account tokens. `manage_agents` changes the
@@ -46,13 +47,16 @@ without destroying anything: its resources keep running in your cloud, and it ca
 agent that asks to release an environment always waits for a person who holds `release` to approve it.
 Who may see a cluster is still
 `project:view`; the `cluster` actions are the two [cluster access](/concepts/cluster-access) tiers.
+`license:manage` shows who the instance's license is issued to, checks a license and shows how to
+install one. A role grants it only on an instance with one organization; see
+[Manage the license](/self-host/manage-the-license).
 
 ### The built-in roles
 
 | Role | Holds |
 | --- | --- |
 | `owner` | Every permission. The creator of an organization, and every Community user in their personal organization, is an owner. |
-| `admin` | Everything except billing, `org:manage_agents`, `project:leave_git_mode` and `project:release`. |
+| `admin` | Everything except billing, `org:manage_agents`, `license:manage`, `project:leave_git_mode` and `project:release`. |
 | `operator` | `view`, `create`, `edit`, `plan`, `deploy`, `destroy` and `audit` on projects, runners, jobs and the organization's settings, `view` on connectors, read access to alerts, the Activity log with export, read-only cluster access, and their own support cases. Not cloud identities, members, billing, the fleet or tokens. |
 | `viewer` | `view` on everything, alerts and the Activity log (no export), and their own support cases. |
 

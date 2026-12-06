@@ -34,6 +34,7 @@ import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useCommandPalette } from "@/lib/stores/use-command-palette";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
+import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { useProjectsQuery } from "@/lib/query/use-projects-query";
 
 /** The palette's four groups, in the order they list for an empty search. */
@@ -85,6 +86,8 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 	const router = useRouter();
 	const pathname = usePathname();
 	const orgSlug = useActiveOrgSlug();
+	// Billing on the hosted service, License on a self-managed instance (#6939), as the settings nav.
+	const deployment = useShellEdition()?.deployment ?? null;
 	const open = useCommandPalette((s) => s.open);
 	const setOpen = useCommandPalette((s) => s.setOpen);
 	const toggle = useCommandPalette((s) => s.toggle);
@@ -117,7 +120,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 			}
 		}
 
-		for (const item of settingsNavItemsForScope("org")) {
+		for (const item of settingsNavItemsForScope("org", deployment)) {
 			push(
 				`Settings / ${item.label}`,
 				globalHref(orgSlug, `settings/${item.sub}`),
@@ -127,7 +130,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 
 		const project = projectScope(pathname);
 		if (project) {
-			for (const item of settingsNavItemsForScope("project")) {
+			for (const item of settingsNavItemsForScope("project", deployment)) {
 				push(
 					`Project settings / ${item.label}`,
 					projectSettingsHref(orgSlug, project.projectSlug, item.sub),
@@ -137,7 +140,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 		}
 
 		return out;
-	}, [orgSlug, pathname, selfRunners]);
+	}, [orgSlug, pathname, selfRunners, deployment]);
 
 	// Live projects (projects), flat under the org.
 	const projectEntries = useMemo<PaletteEntry[]>(() => {

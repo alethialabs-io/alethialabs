@@ -30,8 +30,8 @@ describe("settingsScope", () => {
 });
 
 describe("settingsNavItemsForScope", () => {
-	it("shows the full section list at the org scope", () => {
-		const subs = settingsNavItemsForScope("org").map((i) => i.sub);
+	it("shows the full section list at the org scope on the hosted service, with Billing", () => {
+		const subs = settingsNavItemsForScope("org", "hosted").map((i) => i.sub);
 		expect(subs).toEqual([
 			"general",
 			"billing",
@@ -48,8 +48,20 @@ describe("settingsNavItemsForScope", () => {
 		]);
 	});
 
+	it("shows License in Billing's slot on a self-managed instance, and no Billing (#6939)", () => {
+		const subs = settingsNavItemsForScope("org", "self-managed").map((i) => i.sub);
+		expect(subs.slice(0, 3)).toEqual(["general", "license", "members"]);
+		expect(subs).not.toContain("billing");
+	});
+
+	it("shows neither Billing nor License when the deployment is not known", () => {
+		const subs = settingsNavItemsForScope("org", null).map((i) => i.sub);
+		expect(subs).not.toContain("billing");
+		expect(subs).not.toContain("license");
+	});
+
 	it("shows the project-scopable sections inside a project", () => {
-		const subs = settingsNavItemsForScope("project").map((i) => i.sub);
+		const subs = settingsNavItemsForScope("project", "self-managed").map((i) => i.sub);
 		expect(subs).toEqual(["general", "preview", "access", "activity"]);
 		// Org-only surfaces never leak into project scope.
 		expect(subs).not.toContain("billing");

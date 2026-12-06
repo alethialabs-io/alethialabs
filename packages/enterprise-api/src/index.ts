@@ -237,6 +237,67 @@ export function parseEnterpriseEditionReport(
   return { license, capabilities, features };
 }
 
+// ── Checking a license ───────────────────────────────────────────────────────────────────────
+//
+// An operator pastes a license into the console to see what it would do before installing it
+// (EDN-E4, #6939). The extension verifies it exactly as it verifies the installed one, stores
+// nothing, and answers with one of three outcomes. Why a license did not verify is never part of
+// the answer: the extension writes it to the instance log, and the console shows one sentence.
+
+/**
+ * What checking a pasted license came to.
+ *
+ * - `not-a-license`: the text is not in the shape of a license at all.
+ * - `unusable`: it is shaped like a license and cannot be used on this instance, for any reason.
+ * - `verified`: it can be used; `license` is its state at the moment it was checked, and
+ *   `capabilities` what it would grant then (empty when that state grants nothing). `installed`
+ *   says whether it is the license the instance is running now.
+ */
+export type LicenseCheckReport =
+  | { outcome: "not-a-license" }
+  | { outcome: "unusable" }
+  | {
+      outcome: "verified";
+      installed: boolean;
+      license: InstanceLicenseReport;
+      capabilities: readonly string[];
+    };
+
+/** The optional member a registered extension module carries to check a pasted license. */
+export interface EnterpriseLicenseChecker {
+  checkLicense?: (token: string) => Promise<LicenseCheckReport>;
+}
+
+/** Whether an unknown registered module carries the {@link EnterpriseLicenseChecker} member. */
+export function hasLicenseChecker(
+  value: unknown,
+): value is Required<EnterpriseLicenseChecker> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "checkLicense" in value &&
+    typeof value.checkLicense === "function"
+  );
+}
+
+/**
+ * Validates what an extension module returned from `checkLicense()`. Returns the report, or null
+ * for any shape it does not recognise; the caller then answers that the check failed.
+ */
+export function parseLicenseCheckReport(value: unknown): LicenseCheckReport | null {
+  if (typeof value !== "object" || value === null || !("outcome" in value)) return null;
+  if (value.outcome === "not-a-license") return { outcome: "not-a-license" };
+  if (value.outcome === "unusable") return { outcome: "unusable" };
+  if (value.outcome !== "verified") return null;
+  if (!("installed" in value) || typeof value.installed !== "boolean") return null;
+  const license = parseLicenseReport("license" in value ? value.license : null);
+  const capabilities = parseCapabilityNames(
+    "capabilities" in value ? value.capabilities : null,
+  );
+  if (license === null || capabilities === null) return null;
+  return { outcome: "verified", installed: value.installed, license, capabilities };
+}
+
 // ── Capability ports ─────────────────────────────────────────────────────────────────────────
 //
 // A capability port is the typed seam between a Community surface and the extension package that

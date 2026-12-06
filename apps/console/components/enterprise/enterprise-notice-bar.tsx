@@ -32,7 +32,7 @@ function dismissKey(notice: EnterpriseNotice): string | null {
 }
 
 /** Whether `key` was dismissed within the window. A storage that throws reads as never dismissed. */
-function wasDismissed(key: string): boolean {
+export function wasDismissed(key: string): boolean {
 	try {
 		const at = Number(window.localStorage.getItem(key));
 		return Number.isFinite(at) && at > 0 && Date.now() - at < DISMISS_MS;
@@ -42,7 +42,7 @@ function wasDismissed(key: string): boolean {
 }
 
 /** Records a dismissal of `key` now; a storage that throws only means the bar shows again. */
-function recordDismissal(key: string): void {
+export function recordDismissal(key: string): void {
 	try {
 		window.localStorage.setItem(key, String(Date.now()));
 	} catch {
@@ -51,10 +51,13 @@ function recordDismissal(key: string): void {
 }
 
 /** Nothing to subscribe to: a dismissal elsewhere does not need to reach this tab. */
-const subscribeNever = () => () => {};
+export const subscribeNever = () => () => {};
 
-/** One bar: the sentence, then its actions. `ink` is the strong weight. */
-function Bar({ ink, title, children, actions }: { ink: boolean; title: string; children: ReactNode; actions?: ReactNode }) {
+/**
+ * One bar: the sentence, then its actions. `ink` is the strong weight. Exported for the license notice
+ * bar (components/settings/license/license-notice-bar.tsx), which draws in the same slot and weights.
+ */
+export function Bar({ ink, title, children, actions }: { ink: boolean; title: string; children: ReactNode; actions?: ReactNode }) {
 	return (
 		<div
 			role="status"
@@ -74,7 +77,7 @@ function Bar({ ink, title, children, actions }: { ink: boolean; title: string; c
 }
 
 /** A text link in the bar, in the bar's own ink. */
-function BarLink({ href, ink, children }: { href: string; ink: boolean; children: ReactNode }) {
+export function BarLink({ href, ink, children }: { href: string; ink: boolean; children: ReactNode }) {
 	const className = cn("font-medium underline underline-offset-[3px]", ink ? "text-ink-foreground" : "text-text-primary");
 	return href.startsWith("mailto:") ? (
 		<a href={href} className={className}>

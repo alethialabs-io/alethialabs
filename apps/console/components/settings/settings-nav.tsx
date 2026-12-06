@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { settingsScope } from "@/components/shell/nav-config";
+import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { globalHref, projectSettingsHref } from "@/lib/routing";
 import { settingsNavItemsForScope } from "./settings-nav-items";
@@ -12,12 +13,14 @@ import { cn } from "@repo/ui/utils";
 
 /** Left section-nav for the settings drill — context-aware: at the org (`~`) it lists the
  * org sections; inside a project (`/{org}/{project}/settings`) it lists only the
- * project-scoped sections and links to the project's settings paths. */
+ * project-scoped sections and links to the project's settings paths. Billing or License, by the
+ * instance's deployment (`useShellEdition`). */
 export function SettingsNav() {
 	const pathname = usePathname();
 	const orgSlug = useActiveOrgSlug();
 	const scope = settingsScope(pathname) ?? { kind: "org" as const };
-	const items = settingsNavItemsForScope(scope.kind);
+	const deployment = useShellEdition()?.deployment ?? null;
+	const items = settingsNavItemsForScope(scope.kind, deployment);
 
 	return (
 		<nav className="space-y-1">
