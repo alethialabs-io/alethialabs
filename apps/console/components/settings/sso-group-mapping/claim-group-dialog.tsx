@@ -156,6 +156,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 			>
 				<input
 					id={valueId}
+					aria-label="Value your IdP sends"
 					className={cn(settingsControl, settingsControlSize, "font-mono")}
 					autoComplete="off"
 					spellCheck={false}
@@ -186,6 +187,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 			<Field id={labelId} label="Name" error={errors.label?.message} help="For this page only. It is never matched.">
 				<input
 					id={labelId}
+					aria-label="Name"
 					className={cn(settingsControl, settingsControlSize)}
 					autoComplete="off"
 					aria-invalid={errors.label ? true : undefined}
@@ -233,6 +235,7 @@ function RenameForm({ group, onDone }: { group: ClaimGroupRow; onDone: () => voi
 			<Field id={labelId} label="Name" error={form.formState.errors.label?.message}>
 				<input
 					id={labelId}
+					aria-label="Name"
 					className={cn(settingsControl, settingsControlSize)}
 					autoComplete="off"
 					disabled={rename.isPending}
