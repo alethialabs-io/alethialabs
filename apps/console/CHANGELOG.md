@@ -1,5 +1,13 @@
 # console
 
+## 0.2.17
+
+### Patch Changes
+
+- Updated dependencies [01c2e22]
+  - @repo/brand@0.4.5
+  - @repo/ui@0.4.5
+
 ## 0.2.16
 
 ### Patch Changes
