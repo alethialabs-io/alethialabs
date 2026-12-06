@@ -31,7 +31,8 @@ like #530). You already built and debugged this for provisioning — this reuses
   - `claimed` — set when an instance holds it; carries a **lease comment**.
   - `blocked` — maintained by `coordinate.sh`: present while any `blocked-by` is still open.
   - `mutex:migration` — this unit generates a drizzle migration (serialized; see below).
-  - `needs:design` / `needs:human` — a UI unit awaiting the human/Claude-Design pipeline.
+  - `needs:design` / `needs:human` — a unit awaiting the Claude-Design build or a human decision.
+    `claim-work.sh` skips both in autonomous picking (`READY_JQ`); `--issue <n>` still claims one by name.
   - `epic` — an umbrella/tracking issue. **Never directly built or claimed**: it is decomposed
     into sub-issues, and claiming it would collide with every one of them.
 - **A LABEL IS THE PROTECTION. A SENTENCE SAYING SO IS NOT.** `claim-work.sh` filters on labels and
@@ -156,6 +157,13 @@ scripts/claim-work.sh --class backend      # loop
   verify on one named unit; it refuses if the unit is closed, already claimed, or already has a closing PR
   — unless the unit is genuinely STALLED and `--takeover` is passed, the one documented override, which
   is described under **stalled units** below.
+- **Giving a claim back unfinished: `scripts/claim-work.sh --release <n> [--reason <text>]`.** It does what
+  the reclaim below does, without waiting out the lease TTL: removes `claimed` and your assignee, and posts a
+  `released:` comment naming the instance and the reason. Use it when you stop on a unit you did not finish
+  (it needs a maintainer decision, it was offered wrongly, the work already landed elsewhere). If the unit
+  should stay out of autonomous picking, add the label first (`gh issue edit <n> --add-label needs:human`).
+  It warns, and does not refuse, when a PR still references the unit: that PR keeps every instance off it
+  until it is closed. It does not touch the worktree lease (`pnpm wt:release`).
 - **A worktree is leased too, separately from the issue.** `pnpm wt:who` shows holders; another instance cannot
   write in, remove, or commit from a worktree you hold. See CLAUDE.md → "One worktree per instance". The two
   leases answer different questions — the issue lease says *who is building this unit*, the worktree lease says
