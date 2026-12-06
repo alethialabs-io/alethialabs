@@ -1,5 +1,11 @@
 # @repo/legal
 
+## 0.9.2
+
+### Patch Changes
+
+- 2dc5fc7: Dependency update from Dependabot (#8928).
+
 ## 0.9.1
 
 ### Patch Changes

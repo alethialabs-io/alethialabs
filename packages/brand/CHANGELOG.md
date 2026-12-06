@@ -1,5 +1,14 @@
 # @repo/brand
 
+## 0.4.6
+
+### Patch Changes
+
+- 2dc5fc7: Dependency update from Dependabot (#8928).
+- Updated dependencies [2dc5fc7]
+  - @repo/legal@0.9.2
+  - @repo/ui@0.4.6
+
 ## 0.4.5
 
 ### Patch Changes
