@@ -91,20 +91,14 @@ Splunk and Datadog authenticate with the token or key you entered. An S3 deliver
 The **Delivery addresses** card under the destinations lists the addresses deliveries come from. The
 same list is at `GET /api/meta/egress-ips`.
 
-On the hosted service, deliveries come from these addresses:
+The hosted service delivers from:
 
 | Family | Address |
 | --- | --- |
 | IPv4 | `91.99.15.217/32` |
 | IPv6 | `2a01:4f8:c015:7a3e::/64` |
 
-Allow both. Deliveries use IPv4 today, and the IPv6 range is in the list so that the list stays the same
-if that changes. Read the list from `https://alethialabs.io/api/meta/egress-ips` to keep a firewall rule
-in sync:
-
-```json
-{ "schema_version": 1, "published": true, "addresses": ["2a01:4f8:c015:7a3e::/64", "91.99.15.217/32"] }
-```
+Allow both: deliveries use IPv4 today, and IPv6 is listed in case that changes. To keep a firewall rule in sync, read `https://alethialabs.io/api/meta/egress-ips`.
 
 A change to the published addresses is announced at least 30 days before it takes effect. Until the
 list is published (`"published": false`), deliveries can come from addresses that change: don't
