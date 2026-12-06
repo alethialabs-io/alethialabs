@@ -8,7 +8,8 @@
 # `merge_group` event, where the `merge_group`-only "Provisioning E2E (T1)" job fails on missing auth env and
 # wedged EVERY queued PR. Mergify validates each PR on its own branch (no `merge_group`), so that wedge is gone.
 #
-# Behaviour: every NON-DRAFT PR into `dev` is AUTO-queued (merge_protections_settings.auto_merge_conditions —
+# Behaviour: every NON-DRAFT PR into `dev` from a branch of this repository (or from a fork a maintainer
+# has labelled `maintainer-approved`) is AUTO-queued (merge_protections_settings.auto_merge_conditions —
 # the current replacement for the deprecated `autoqueue`) and SQUASH-merged once the two required
 # contexts below pass: `CI required` and `contribution-legal`. No `@mergifyio queue`, no `gh pr merge` —
 # just open a non-draft PR; keep WIP as a draft.
@@ -73,6 +74,15 @@ queue_rules:
     queue_conditions:
       - base = dev
       - "-draft"
+      # OUTSIDE CONTRIBUTIONS MERGE AFTER MAINTAINER REVIEW. The queue accepts a PR whose head branch
+      # lives in this repository, or a PR from a fork once a maintainer applies `maintainer-approved`.
+      # The same condition sits in auto_merge_conditions and in the auto-queue pull_request_rule
+      # below. Same-repo branches cover feature PRs, Dependabot, the Version packages PR and
+      # Mergify's own `mergify/merge-queue/*` drafts (merge_conditions, evaluated on those drafts,
+      # do not carry this condition anyway).
+      - or:
+          - head-repo-full-name = alethialabs-io/alethialabs
+          - label = maintainer-approved
       # UNRESOLVED CODE-REVIEW FINDINGS KEEP A PR OUT OF THE QUEUE (#3498).
       #
       # There is no required human approval here and there should not be — the maintainer is the
@@ -185,6 +195,10 @@ merge_protections_settings:
   auto_merge_conditions:
     - base = dev
     - "-draft"
+    # Same-repo PRs, or maintainer-approved forks — see queue_conditions above.
+    - or:
+        - head-repo-full-name = alethialabs-io/alethialabs
+        - label = maintainer-approved
     # The outer half of the review-thread gate — same condition, same reason, see the long note in
     # queue_conditions above. This one stops the auto-queue being ATTEMPTED on a PR with open
     # findings; queue_conditions is the documented one that EVICTS a PR whose findings arrive after
@@ -208,6 +222,10 @@ pull_request_rules:
     conditions:
       - base = dev
       - "-draft"
+      # Same-repo PRs, or maintainer-approved forks — see queue_conditions above.
+      - or:
+          - head-repo-full-name = alethialabs-io/alethialabs
+          - label = maintainer-approved
       - "#review-threads-unresolved = 0"
     actions:
       queue:
