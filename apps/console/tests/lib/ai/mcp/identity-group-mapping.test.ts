@@ -21,6 +21,9 @@ const h = vi.hoisted(() => ({
 		readGroupMappings: vi.fn(),
 		readScimGroups: vi.fn(),
 		readLinkTeamPreview: vi.fn(),
+		readGroupSourceSwitchPreview: vi.fn(),
+		readGroupClaimMissing: vi.fn(),
+		readClaimValuesSeen: vi.fn(),
 	},
 	actions: {
 		updateGroupMappingSettings: vi.fn(),
@@ -59,7 +62,16 @@ const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: nul
 const GROUP = "33333333-3333-4333-8333-333333333333";
 const TEAM = "44444444-4444-4444-8444-444444444444";
 const USER = "55555555-5555-4555-8555-555555555555";
-const READS = ["get_group_mapping_settings", "list_claim_groups", "list_group_mappings", "list_group_mapping_scim_groups", "preview_team_link"];
+const READS = [
+	"get_group_mapping_settings",
+	"list_claim_groups",
+	"list_group_mappings",
+	"list_group_mapping_scim_groups",
+	"preview_team_link",
+	"preview_group_source_switch",
+	"get_group_claim_missing",
+	"list_claim_values_seen",
+];
 
 /** A store stand-in that records what it was asked to record. */
 function recordingDeps(): { deps: AccessHandlerDeps; requests: AccessChangeRequest[] } {
@@ -121,16 +133,46 @@ describe("the reads", () => {
 	});
 
 	it("previews a link for exactly one group, and refuses two", async () => {
-		h.reads.readLinkTeamPreview.mockResolvedValue({ teamId: TEAM, alreadyLinked: false, wouldRemove: [{ userId: USER, name: null, email: "ex@acme.test" }], wouldAdd: [] });
+		h.reads.readLinkTeamPreview.mockResolvedValue({ teamId: TEAM, alreadyLinked: false, wouldRemove: [{ userId: USER, name: null, email: "ex@acme.test" }], wouldAdd: [], groupMembers: 4 });
 		const handlers = createGroupMappingHandlers(recordingDeps().deps);
 		await expect(handlers.preview_team_link.call({ team_id: TEAM, scim_group_id: GROUP }, CTX)).resolves.toEqual({
 			team_id: TEAM,
 			already_linked: false,
 			would_remove: [{ user_id: USER, name: null, email: "ex@acme.test" }],
 			would_add: [],
+			group_members: 4,
 		});
 		expect(h.reads.readLinkTeamPreview).toHaveBeenCalledWith({ teamId: TEAM, source: { kind: "scim", scimGroupId: GROUP } });
 		await expect(handlers.preview_team_link.call({ team_id: TEAM, scim_group_id: GROUP, claim_group_id: GROUP }, CTX)).rejects.toBeInstanceOf(McpToolRefusal);
+	});
+
+	it("previews a source switch, counts sign-ins without the claim, and lists values seen (#8651)", async () => {
+		h.reads.readGroupSourceSwitchPreview.mockResolvedValue({
+			from: "sso_claim",
+			to: "none",
+			stopping: { teams: [], roles: [{ mappingId: GROUP, role: "admin", group: "Admins", sourceKind: "claim", people: 3 }] },
+			starting: { teams: [], roles: [] },
+			peopleTakenOff: 0,
+			teamsLosingPeople: 0,
+			rolesRestored: 3,
+			rolesSet: 0,
+		});
+		h.reads.readGroupClaimMissing.mockResolvedValue({ count: 1, lastAt: null, days: 7 });
+		h.reads.readClaimValuesSeen.mockResolvedValue([
+			{ ssoProviderId: "p1", providerId: "okta", claimValue: "eng", firstSeenAt: "a", lastSeenAt: "b", mapped: true },
+		]);
+		const handlers = createGroupMappingHandlers(recordingDeps().deps);
+		await expect(handlers.preview_group_source_switch.call({ group_source: "none" }, CTX)).resolves.toMatchObject({
+			from: "sso_claim",
+			to: "none",
+			stopping: { roles: [{ mapping_id: GROUP, role: "admin", group: "Admins", source_kind: "claim", people: 3 }] },
+			roles_restored: 3,
+		});
+		expect(h.reads.readGroupSourceSwitchPreview).toHaveBeenCalledWith({ groupSource: "none" });
+		await expect(handlers.get_group_claim_missing.call({}, CTX)).resolves.toEqual({ count: 1, last_at: null, days: 7 });
+		await expect(handlers.list_claim_values_seen.call({}, CTX)).resolves.toEqual({
+			claim_values: [{ sso_provider_id: "p1", provider_id: "okta", claim_value: "eng", first_seen_at: "a", last_seen_at: "b", mapped: true }],
+		});
 	});
 
 	it("passes the read's own refusal through", async () => {

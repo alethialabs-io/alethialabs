@@ -13,9 +13,15 @@
 //    route is the only place the rule can run for it.
 // 3. A caller whose member row in the org is not `active` may not change the org's SSO providers
 //    (#5484). @better-auth/sso authorizes those from `member.role` alone too.
+// 4. `/organization/update-member-role` is refused for a member whose role an identity-provider
+//    group mapping sets (#8651 Q4), as a linked team's hand edit is: the reconcile would set it back
+//    at the next sign-in or the daily sync, so accepting it would be a change that silently undoes
+//    itself. The refusal names the group (lib/queries/idp-managed.ts).
 
 import { and, eq } from "drizzle-orm";
 import { removalOwnerRefusal } from "@/lib/authz/active-owner";
+import { getEnterprise } from "@/lib/enterprise";
+import { mappedRoleChangeRefusal, ROLE_MANAGED_BY_IDP_CODE } from "@/lib/queries/idp-managed";
 import { getServiceDb } from "@/lib/db";
 import { invitation, member, ssoProvider } from "@/lib/db/schema";
 
@@ -211,6 +217,21 @@ export async function orgActionRefusal(
 	const orgId = await targetOrgId(action, body, activeOrgId);
 	if (!orgId) return null;
 	const row = await callerMember(orgId, userId);
-	if (!row || row.status === "active") return null;
-	return memberNotActive();
+	if (row && row.status !== "active") return memberNotActive();
+	if (action === "update-member-role") return mappedRoleRefusal(orgId, body);
+	return null;
+}
+
+/** Whether org `orgId` holds the `groupMapping` entitlement, by the enterprise module's resolver. */
+async function groupMappingEntitled(orgId: string): Promise<boolean> {
+	const resolve = getEnterprise()?.resolveEntitlements;
+	return resolve ? (await resolve(orgId)).groupMapping === true : false;
+}
+
+/** The 403 for a hand change of a role a group mapping sets, or null when the change may go on. */
+async function mappedRoleRefusal(orgId: string, body: unknown): Promise<Response | null> {
+	const memberId = stringField(body, "memberId");
+	if (!memberId) return null;
+	const message = await mappedRoleChangeRefusal(orgId, memberId, groupMappingEntitled);
+	return message ? Response.json({ code: ROLE_MANAGED_BY_IDP_CODE, message }, { status: 403 }) : null;
 }

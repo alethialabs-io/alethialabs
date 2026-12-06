@@ -11,9 +11,11 @@ token is scoped to.
 Each endpoint runs the same read or write as the console's group-mapping settings, as the caller:
 
 - The reads need permission to view the organization's members.
-- The writes, and the link-team preview, need permission to manage members: an owner or an admin.
+- The writes, the two previews and the claim values seen need permission to manage members: an
+  owner or an admin.
 - A write needs the Enterprise plan. Without it, or after the licence lapses, every write is refused
-  with `402` and the reads keep answering.
+  with `402` and the reads keep answering. Removing a team link is the exception: it works after
+  the licence lapses, because it is the only way to edit that team by hand again.
 - A refusal carries the console's sentence in `error`, and a `code` where the CLI acts on one.
 
 ## Settings
@@ -36,6 +38,24 @@ provider's attribute mapping. Every active member is then reconciled.
 Returns the saved `settings`, `saml_providers_updated`, and `reconciled`: what applying the mappings
 changed.
 
+### `POST /api/cli/group-mapping/source-switch/preview`
+
+Returns `preview`: what saving a different group source would change at once. `stopping` and
+`starting` list the mappings that would stop and start applying. Each team shows how many people
+are taken off (`would_remove`) and put on (`would_add`), and whether only owners are left
+(`emptied`). Each role mapping shows how many people it reaches (`people`). The totals are
+`people_taken_off`, `teams_losing_people`, `roles_restored` and `roles_set`. Owners are never moved.
+Changes nothing.
+
+```json
+{ "group_source": "scim" }
+```
+
+### `GET /api/cli/group-mapping/claim-missing`
+
+Returns `claim_missing`: how many sign-ins in the last `days` days carried no groups claim
+(`count`), and when the latest was (`last_at`). It never says who.
+
 ## Claim groups
 
 ### `GET /api/cli/group-mapping/claim-groups`
@@ -45,7 +65,8 @@ Returns `claim_groups`: each value an SSO provider sends in its group claim that
 ### `POST /api/cli/group-mapping/claim-groups`
 
 Adds a claim group. The value is matched exactly as the identity provider sends it. Returns `201` with
-the `claim_group`. A value the provider already has is refused with `409`.
+the `claim_group`. A value the provider already has is refused with `409`, and so is a group past
+the organization's limit of 200 claim groups.
 
 ```json
 { "sso_provider_id": "6f1c2a4e-1b2c-4d3e-8f90-123456789abc", "claim_value": "engineering", "label": "Engineering" }
@@ -54,6 +75,12 @@ the `claim_group`. A value the provider already has is refused with `409`.
 ### `PATCH /api/cli/group-mapping/claim-groups/{id}`
 
 Changes the group's `label`. Its value never changes. Returns the `claim_group`.
+
+### `GET /api/cli/group-mapping/claim-values`
+
+Returns `claim_values`: the group-claim values the SSO providers sent in sign-ins, newest first, at
+most 200. Each one shows its provider, when it was first and last seen, and whether a claim group
+already reads it (`mapped`). It never says who sent a value.
 
 ### `DELETE /api/cli/group-mapping/claim-groups/{id}`
 
@@ -66,7 +93,8 @@ Deletes the group after deleting and undoing every mapping that reads it. Return
 
 Returns `mappings`, oldest first. Each one names its group (`source_kind`, `source_id`,
 `source_name`, `claim_value`) and what it gives (`target_kind`, then `team_id` and `team_name`, or
-`role`). A field that does not apply is `null`.
+`role`). A field that does not apply is `null`. `people` is how many people removing it would move.
+An organization can have at most 200 mappings.
 
 ### `POST /api/cli/group-mapping/mappings`
 
@@ -80,14 +108,17 @@ Gives the members of a group a member role, `admin` or `member`. Name exactly on
 
 ### `DELETE /api/cli/group-mapping/mappings/{id}`
 
-Deletes the mapping and undoes what it gave. Returns `deleted` and `undone`.
+Deletes the mapping and undoes what it gave. Returns `deleted` and `undone`. A team link can be
+deleted after the licence lapses; a role mapping can't.
 
 ## Team links
 
 ### `POST /api/cli/group-mapping/team-links/preview`
 
 Returns `preview`: whether the team is already linked, who linking it would take off the team
-(`would_remove`) and who it would put on it (`would_add`). Owners are never moved. Changes nothing.
+(`would_remove`) and who it would put on it (`would_add`), and how many people are in the group
+(`group_members`). When `group_members` is `0`, linking takes everyone but owners off the team.
+Owners are never moved. Changes nothing.
 
 ```json
 { "team_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "claim_group_id": "0b7d2c1e-3f4a-4b5c-9d6e-7f8091a2b3c4" }

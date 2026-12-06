@@ -500,3 +500,47 @@ entries:
     phrase: "identity"
     count: 3
     reason: "an AWS IAM identity provider and a role for web identity (AWS's own terms, which the reader types into the AWS console), not a cloud account"
+  - file: apps/console/components/settings/sso-group-mapping/approval-preview.tsx
+    phrase: "team"
+    count: 5
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/components/settings/sso-group-mapping/claim-group-dialog.tsx
+    phrase: "identity"
+    count: 3
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-group-mapping/group-mapping-copy.ts
+    phrase: "identity"
+    count: 4
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-group-mapping/group-mapping-copy.ts
+    phrase: "team"
+    count: 6
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    phrase: "Apply"
+    count: 1
+    reason: "re-applies the identity-provider group mappings to every member, not a queued plan/apply"
+  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    phrase: "identity"
+    count: 2
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx
+    phrase: "team"
+    count: 10
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/components/settings/sso-group-mapping/link-preview-lists.tsx
+    phrase: "team"
+    count: 2
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
+    phrase: "team"
+    count: 10
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"
+  - file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
+    phrase: "identity"
+    count: 1
+    reason: "an identity provider (SSO), not a cloud account"
+  - file: apps/console/components/settings/sso-group-mapping/role-mapping-dialog.tsx
+    phrase: "team"
+    count: 2
+    reason: "the Teams object inside an organization (a team an identity-provider group links), not the tenancy boundary"

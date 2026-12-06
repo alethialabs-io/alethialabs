@@ -14,6 +14,9 @@ type fakeGroupMapping struct {
 	gmScimGroups  []api.GroupMappingScimGroup
 	gmMappings    []api.GroupMapping
 	gmPreview     *api.TeamLinkPreview
+	gmSwitch      *api.GroupSourceSwitchPreview
+	gmMissing     *api.GroupClaimMissing
+	gmSeen        []api.ClaimValueSeen
 
 	// recorded calls
 	gmSetSource    [2]string
@@ -25,6 +28,7 @@ type fakeGroupMapping struct {
 	gmUnmapped     string
 	gmLinked       *gmLinkCall
 	gmReconciled   int
+	gmSwitchAsked  string
 }
 
 // gmLinkCall is one recorded LinkTeamToGroup.
@@ -119,3 +123,30 @@ func (f *fakeClient) ReconcileGroupMappings() (*api.GroupMappingReconcile, error
 	}
 	return &api.GroupMappingReconcile{Members: 4}, nil
 }
+
+func (f *fakeClient) PreviewGroupSourceSwitch(source string) (*api.GroupSourceSwitchPreview, error) {
+	f.gmSwitchAsked = source
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.gmSwitch != nil {
+		return f.gmSwitch, nil
+	}
+	from := source
+	if f.gmSettings != nil {
+		from = f.gmSettings.GroupSource
+	}
+	return &api.GroupSourceSwitchPreview{From: from, To: source}, nil
+}
+
+func (f *fakeClient) GetGroupClaimMissing() (*api.GroupClaimMissing, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.gmMissing != nil {
+		return f.gmMissing, nil
+	}
+	return &api.GroupClaimMissing{Days: 7}, nil
+}
+
+func (f *fakeClient) ListClaimValuesSeen() ([]api.ClaimValueSeen, error) { return f.gmSeen, f.err }

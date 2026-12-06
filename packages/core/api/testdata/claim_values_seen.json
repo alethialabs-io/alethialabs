@@ -1,0 +1,12 @@
+{
+	"claim_values": [
+		{
+			"sso_provider_id": "string",
+			"provider_id": "string",
+			"claim_value": "string",
+			"first_seen_at": "string",
+			"last_seen_at": "string",
+			"mapped": false
+		}
+	]
+}

@@ -6,7 +6,10 @@
 			"email": "string",
 			"name": "string",
 			"role": "string",
-			"status": "string"
+			"status": "string",
+			"role_set_by": [
+				"string"
+			]
 		}
 	]
 }

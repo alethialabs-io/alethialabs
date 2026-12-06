@@ -1358,6 +1358,9 @@ type Member struct {
 	Name   string `json:"name"`
 	Role   string `json:"role"`
 	Status string `json:"status"`
+	// RoleSetBy names the identity-provider groups whose role mapping sets this member's role; nil
+	// when no mapping sets it. A hand change of such a role is refused.
+	RoleSetBy []string `json:"role_set_by"`
 }
 
 // Invitation is a pending invitation created by InviteMember.
@@ -1373,6 +1376,19 @@ type Team struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	MemberCount int    `json:"member_count"`
+	// ManagedBy is the identity-provider group the team follows, or nil. A linked team's roster is
+	// the group's: a hand add or removal is refused, an owner's aside.
+	ManagedBy *TeamManagedBy `json:"managed_by"`
+}
+
+// TeamManagedBy is the group a linked team follows.
+type TeamManagedBy struct {
+	MappingID string `json:"mapping_id"`
+	// Group is the group's name; nil for a SCIM group the identity provider has since deleted.
+	Group      *string `json:"group"`
+	SourceKind string  `json:"source_kind"`
+	// ProviderID is the SSO provider's slug for a claim group; nil for a SCIM group.
+	ProviderID *string `json:"provider_id"`
 }
 
 // TeamMember is one person on a team. UserID is the USER id (what a grant's principal and the team

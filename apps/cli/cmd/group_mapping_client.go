@@ -25,4 +25,7 @@ type groupMappingClient interface {
 	LinkTeamToGroup(teamID string, source api.GroupMappingSource, confirmRemovals []string) (*api.TeamLinkResult, error)
 	ListGroupMappingScimGroups() ([]api.GroupMappingScimGroup, error)
 	ReconcileGroupMappings() (*api.GroupMappingReconcile, error)
+	PreviewGroupSourceSwitch(source string) (*api.GroupSourceSwitchPreview, error)
+	GetGroupClaimMissing() (*api.GroupClaimMissing, error)
+	ListClaimValuesSeen() ([]api.ClaimValueSeen, error)
 }

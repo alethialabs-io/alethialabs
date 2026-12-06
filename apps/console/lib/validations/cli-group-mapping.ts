@@ -23,10 +23,15 @@ import type { ReconcileSummary } from "@/app/server/actions/sso-group-mapping";
 import { IDP_GROUP_SOURCES, IDP_MAPPED_MEMBER_ROLES } from "@/lib/db/schema/enterprise-identity";
 import type {
 	ClaimGroupRow,
+	ClaimValueSeenRow,
+	GroupClaimMissing,
 	GroupMappingBootstrap,
 	GroupMappingRow,
+	GroupSourceSwitchPreview,
 	LinkTeamPreview,
 	ScimGroupRow,
+	SourceSwitchRole,
+	SourceSwitchTeam,
 } from "@/lib/rpc/procedures/sso-group-mapping";
 
 /** A count of members or rows. */
@@ -81,6 +86,11 @@ export const groupMappingWire = z.object({
 	team_id: z.string().nullable(),
 	team_name: z.string().nullable(),
 	role: z.enum(IDP_MAPPED_MEMBER_ROLES).nullable(),
+	/**
+	 * Who removing it would move: a team link's people on the team who are not owners; a role
+	 * mapping's active members, owners aside, in its group by the current group source.
+	 */
+	people: count,
 	created_at: z.string(),
 });
 
@@ -107,7 +117,81 @@ export const teamLinkPreviewWire = z.object({
 	would_remove: z.array(teamLinkPersonWire),
 	/** The active members who would be put on the team: in the group, and not on it. */
 	would_add: z.array(teamLinkPersonWire),
+	/** How many people the group source places in the group; 0 means linking empties the team (owners aside). */
+	group_members: count,
 });
+
+/** One linked team in the source-switch preview. */
+export const sourceSwitchTeamWire = z.object({
+	mapping_id: z.string(),
+	team_id: z.string(),
+	team_name: z.string(),
+	/** The group the team follows, by name; null for a SCIM group that is gone. */
+	group: z.string().nullable(),
+	source_kind: z.enum(["claim", "scim"]),
+	/** People taken off the team: on it, not owners, and not in the group by the new source. */
+	would_remove: count,
+	/** Active members put on it: in the group by the new source, not owners, and not on it. */
+	would_add: count,
+	/** Whether nobody but owners is left on it afterwards. */
+	emptied: z.boolean(),
+});
+
+/** One role mapping in the source-switch preview. */
+export const sourceSwitchRoleWire = z.object({
+	mapping_id: z.string(),
+	role: z.enum(IDP_MAPPED_MEMBER_ROLES),
+	group: z.string().nullable(),
+	source_kind: z.enum(["claim", "scim"]),
+	/** Active members, owners aside, in its group: by the current source if it stops, the new if it starts. */
+	people: count,
+});
+
+/** What saving a different group source would change, at once, for every member. */
+export const sourceSwitchPreviewWire = z.object({
+	from: z.enum(IDP_GROUP_SOURCES),
+	to: z.enum(IDP_GROUP_SOURCES),
+	/** The mappings that apply now and would stop. */
+	stopping: z.object({ teams: z.array(sourceSwitchTeamWire), roles: z.array(sourceSwitchRoleWire) }),
+	/** The mappings that would start applying. */
+	starting: z.object({ teams: z.array(sourceSwitchTeamWire), roles: z.array(sourceSwitchRoleWire) }),
+	/** Distinct people taken off at least one team. */
+	people_taken_off: count,
+	/** Teams that lose at least one person. */
+	teams_losing_people: count,
+	/** People whose role goes back to the one they held before a mapping set it. */
+	roles_restored: count,
+	/** People whose role a mapping would set to a different one. */
+	roles_set: count,
+});
+
+/** Recent sign-ins that carried no groups claim: a count and the latest time, never who. */
+export const groupClaimMissingWire = z.object({
+	count: count,
+	last_at: z.string().nullable(),
+	/** The window counted, in days. */
+	days: count,
+});
+
+/** A group-claim value one of the organization's SSO providers has sent: the value only. */
+export const claimValueSeenWire = z.object({
+	sso_provider_id: z.string(),
+	provider_id: z.string(),
+	claim_value: z.string(),
+	first_seen_at: z.string(),
+	last_seen_at: z.string(),
+	/** Whether a claim group of that provider already reads this value. */
+	mapped: z.boolean(),
+});
+
+/** POST /api/cli/group-mapping/source-switch/preview result. */
+export const cliSourceSwitchPreviewResponse = z.object({ preview: sourceSwitchPreviewWire });
+
+/** GET /api/cli/group-mapping/claim-missing result. */
+export const cliGroupClaimMissingResponse = z.object({ claim_missing: groupClaimMissingWire });
+
+/** GET /api/cli/group-mapping/claim-values result. */
+export const cliClaimValuesSeenResponse = z.object({ claim_values: z.array(claimValueSeenWire) });
 
 /** GET /api/cli/group-mapping result. */
 export const cliGroupMappingSettingsResponse = z.object({ settings: groupMappingSettingsWire });
@@ -203,7 +287,57 @@ export function mappingWireOf(m: GroupMappingRow): z.input<typeof groupMappingWi
 		m.target.kind === "team"
 			? { target_kind: "team" as const, team_id: m.target.teamId, team_name: m.target.teamName, role: null }
 			: { target_kind: "role" as const, team_id: null, team_name: null, role: m.target.role };
-	return { id: m.id, ...source, ...target, created_at: m.createdAt };
+	return { id: m.id, ...source, ...target, people: m.people, created_at: m.createdAt };
+}
+
+/** A source-switch team as the wire carries it. */
+function switchTeamWireOf(t: SourceSwitchTeam): z.input<typeof sourceSwitchTeamWire> {
+	return {
+		mapping_id: t.mappingId,
+		team_id: t.teamId,
+		team_name: t.teamName,
+		group: t.group,
+		source_kind: t.sourceKind,
+		would_remove: t.wouldRemove,
+		would_add: t.wouldAdd,
+		emptied: t.emptied,
+	};
+}
+
+/** A source-switch role mapping as the wire carries it. */
+function switchRoleWireOf(r: SourceSwitchRole): z.input<typeof sourceSwitchRoleWire> {
+	return { mapping_id: r.mappingId, role: r.role, group: r.group, source_kind: r.sourceKind, people: r.people };
+}
+
+/** The source-switch preview as the wire carries it. */
+export function sourceSwitchPreviewWireOf(p: GroupSourceSwitchPreview): z.input<typeof sourceSwitchPreviewWire> {
+	return {
+		from: p.from,
+		to: p.to,
+		stopping: { teams: p.stopping.teams.map(switchTeamWireOf), roles: p.stopping.roles.map(switchRoleWireOf) },
+		starting: { teams: p.starting.teams.map(switchTeamWireOf), roles: p.starting.roles.map(switchRoleWireOf) },
+		people_taken_off: p.peopleTakenOff,
+		teams_losing_people: p.teamsLosingPeople,
+		roles_restored: p.rolesRestored,
+		roles_set: p.rolesSet,
+	};
+}
+
+/** The missing-groups-claim notice as the wire carries it. */
+export function claimMissingWireOf(m: GroupClaimMissing): z.input<typeof groupClaimMissingWire> {
+	return { count: m.count, last_at: m.lastAt, days: m.days };
+}
+
+/** A claim value seen as the wire carries it. */
+export function claimValueSeenWireOf(v: ClaimValueSeenRow): z.input<typeof claimValueSeenWire> {
+	return {
+		sso_provider_id: v.ssoProviderId,
+		provider_id: v.providerId,
+		claim_value: v.claimValue,
+		first_seen_at: v.firstSeenAt,
+		last_seen_at: v.lastSeenAt,
+		mapped: v.mapped,
+	};
 }
 
 /** A SCIM group as the wire carries it. */
@@ -224,6 +358,7 @@ export function previewWireOf(p: LinkTeamPreview): z.input<typeof teamLinkPrevie
 		already_linked: p.alreadyLinked,
 		would_remove: p.wouldRemove.map(person),
 		would_add: p.wouldAdd.map(person),
+		group_members: p.groupMembers,
 	};
 }
 
@@ -234,6 +369,9 @@ export const groupMappingSettingsBody = z.object({
 	group_source: z.enum(IDP_GROUP_SOURCES),
 	group_claim: z.string(),
 });
+
+/** POST /api/cli/group-mapping/source-switch/preview body: the source a save would switch to. */
+export const sourceSwitchPreviewBody = z.object({ group_source: z.enum(IDP_GROUP_SOURCES) });
 
 /** POST /api/cli/group-mapping/claim-groups body. */
 export const createClaimGroupBody = z.object({
@@ -291,6 +429,9 @@ export const groupMappingCliContract = {
 	TeamLinkResponse: cliTeamLinkResponse,
 	GroupMappingScimGroupsResponse: cliGroupMappingScimGroupsResponse,
 	GroupMappingReconcileResponse: cliGroupMappingReconcileResponse,
+	SourceSwitchPreviewResponse: cliSourceSwitchPreviewResponse,
+	GroupClaimMissingResponse: cliGroupClaimMissingResponse,
+	ClaimValuesSeenResponse: cliClaimValuesSeenResponse,
 } as const;
 
 /** The fixture file in packages/core/api/testdata/ that each entry above is generated into. */
@@ -307,4 +448,7 @@ export const groupMappingCliFixtures: Record<keyof typeof groupMappingCliContrac
 	TeamLinkResponse: "team_link.json",
 	GroupMappingScimGroupsResponse: "group_mapping_scim_groups.json",
 	GroupMappingReconcileResponse: "group_mapping_reconcile.json",
+	SourceSwitchPreviewResponse: "group_source_switch_preview.json",
+	GroupClaimMissingResponse: "group_claim_missing.json",
+	ClaimValuesSeenResponse: "claim_values_seen.json",
 };

@@ -84,3 +84,19 @@ export const groupMappingSettingsSchema = z.object({
 		.max(128, "A claim name is at most 128 characters")
 		.refine((name) => !RESERVED_GROUP_CLAIM_NAMES.includes(name), "That name is reserved for the user's own details"),
 });
+
+/** The source-switch preview's input: the group source a save would switch to (#8651 Q1). */
+export const groupSourceSwitchPreviewSchema = z.object({ groupSource: z.enum(IDP_GROUP_SOURCES) });
+
+/**
+ * The most claim groups, and the most mappings, an organization can hold (#8651 Q9). Both lists are
+ * read whole (a `bounded` list-standard decision, apps/console/list-standard/sso-group-mapping.json),
+ * so the bound is enforced on every write that adds a row.
+ */
+export const GROUP_MAPPING_LIST_CAP = 200;
+
+/** How far back the missing-groups-claim notice looks (#8651 Q6). */
+export const GROUP_CLAIM_MISSING_WINDOW_DAYS = 7;
+
+/** The most claim values seen the picker offers, newest first (#8651 Q7). */
+export const CLAIM_VALUES_SEEN_CAP = 200;

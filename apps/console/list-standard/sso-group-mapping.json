@@ -1,0 +1,11 @@
+{
+	"kind": "bounded",
+	"decided": "#8651 Q9, the maintainer's sign-off of 2026-12-05 on the group-mapping design: the claim-group and mapping lists are bounded decisions with a server-side cap of about 200",
+	"decision": "Settings › Single sign-on › Group mapping lists the organization's claim groups and its group mappings, each as one client-mode table: configuration an administrator writes one row at a time (a value the identity provider sends, or one group mapped to one team or one role), a handful to a few dozen per organization. Each is read whole in one `ssoGroupMapping.claimGroups` / `ssoGroupMapping.mappings` read and does not page.",
+	"bound": "`GROUP_MAPPING_LIST_CAP` (200) in `apps/console/lib/validations/sso-group-mapping.ts`, enforced on every write that adds a row in `apps/console/app/server/actions/sso-group-mapping.ts`: `createClaimGroup` refuses an organization already holding 200 claim groups, and `createRoleMapping` and `linkTeamToGroup` one already holding 200 mappings. Both reads also `limit` to the cap. The agent's `request_group_mapping_change` and the CLI routes reach the same actions. In the community build nothing writes either table.",
+	"findings": {
+		"apps/console/components/settings/sso-group-mapping/group-mapping-section.tsx": {
+			"client-table": 2
+		}
+	}
+}

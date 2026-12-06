@@ -48,7 +48,7 @@ import { seedAuthz } from "@/lib/authz/seed";
 import {
 	addTeamMembership,
 	removeTeamMembership,
-	TEAM_MANAGED_BY_IDP,
+	teamManagedByIdpRefusal,
 	teamMembershipKey,
 } from "@/lib/authz/team-membership";
 import type { Actor, Entitlements } from "@/lib/authz/types";
@@ -256,11 +256,24 @@ describeIfDb("identity-provider group mapping (enterprise edition)", () => {
 		if (!linked.ok) throw new Error(`linkTeamToGroup refused: ${JSON.stringify(linked.error)}`);
 		expect(await roster()).toEqual([U.owner, U.inGroup].sort());
 
-		// A person's hand edit of the linked team is refused, adding and removing alike.
+		// A person's hand edit of the linked team is refused, adding and removing alike, naming the
+		// group it follows (#8651 Q5).
+		const refusal = teamManagedByIdpRefusal("Engineering");
+		expect(refusal.message).toContain('through the group "Engineering"');
 		const add = await addTeamMembership({ actorUserId: U.admin, orgId: ORG, teamId: TEAM, userId: U.outsider });
-		expect(add).toEqual({ ok: false, refusal: TEAM_MANAGED_BY_IDP });
+		expect(add).toEqual({ ok: false, refusal });
 		const remove = await removeTeamMembership({ actorUserId: U.admin, orgId: ORG, teamId: TEAM, userId: U.inGroup });
-		expect(remove).toEqual({ ok: false, refusal: TEAM_MANAGED_BY_IDP });
+		expect(remove).toEqual({ ok: false, refusal });
+		expect(await roster()).toEqual([U.owner, U.inGroup].sort());
+
+		// An owner is the exception (#8651 Q11): the identity provider never moves an owner, so an
+		// owner may leave a linked team and join it again by hand, and the reconcile leaves it be.
+		const ownerLeaves = await removeTeamMembership({ actorUserId: U.admin, orgId: ORG, teamId: TEAM, userId: U.owner });
+		expect(ownerLeaves).toEqual({ ok: true, value: { removed: true } });
+		expect(await roster()).toEqual([U.inGroup]);
+		const ownerJoins = await addTeamMembership({ actorUserId: U.admin, orgId: ORG, teamId: TEAM, userId: U.owner });
+		expect(ownerJoins.ok).toBe(true);
+		await port().reconcileGroups({ organizationId: ORG, userId: U.owner });
 		expect(await roster()).toEqual([U.owner, U.inGroup].sort());
 
 		// Leaving the group takes the member off the linked team at the next reconcile.

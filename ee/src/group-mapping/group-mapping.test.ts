@@ -14,11 +14,16 @@ import type { MemberLifecycleOutcome } from "@/lib/authz/member-lifecycle";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import type { ObservedSsoSignIn } from "../feature";
 import type { ScopeQueryRunner } from "../scope";
-import { claimCaptureListener, GROUP_CLAIM_MISSING_ACTION, groupClaimMissingReason } from "./claims";
+import {
+  CLAIM_VALUES_RECORDED_PER_SIGN_IN,
+  claimCaptureListener,
+  GROUP_CLAIM_MISSING_ACTION,
+  groupClaimMissingReason,
+} from "./claims";
 import { groupMappingPort } from "./index";
 import { desiredRole, type MappingForMember, reconcileMember } from "./reconcile";
 import type { GroupMappingDeps } from "./store";
-import { startSweep, sweepGroupMappings, withGroupAttribute } from "./sweep";
+import { CLAIM_VALUE_RETENTION_DAYS, startSweep, sweepGroupMappings, withGroupAttribute } from "./sweep";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const USER = "00000000-0000-4000-8000-000000000002";
@@ -309,6 +314,34 @@ describe("claim capture", () => {
     expect(reconcile).toHaveBeenCalledWith({ organizationId: ORG, userId: USER });
   });
 
+  it("records each value the sign-in carried as seen, values only and before the memberships (#8651 Q7)", async () => {
+    const { deps, ran } = depsWith([on("select group_source", [{ group_source: "sso_claim" }])]);
+    await claimCaptureListener(deps, vi.fn(async () => undefined))(signIn(["Eng-OID", "Eng-OID", "unmapped-value"]));
+    const seen = ran.findIndex((r) => r.text.startsWith("insert into idp_claim_value_seen"));
+    const members = ran.findIndex((r) => r.text.startsWith("insert into idp_claim_group_member"));
+    expect(seen).toBeGreaterThanOrEqual(0);
+    expect(members).toBeGreaterThan(seen);
+    // A value no claim group reads is recorded too: that is the point, the admin picks from it.
+    expect(ran[seen]?.params).toEqual([ORG, PROVIDER_ROW, "Eng-OID", "unmapped-value"]);
+    // No user, no count of users: the statement names only the org, the provider and the values.
+    expect(ran[seen]?.params).not.toContain(USER);
+    expect(ran[seen]?.text).toContain("on conflict (sso_provider_id, claim_value) do update set last_seen_at = now()");
+  });
+
+  it("records at most CLAIM_VALUES_RECORDED_PER_SIGN_IN values of one sign-in, and none without the claim", async () => {
+    const many = Array.from({ length: CLAIM_VALUES_RECORDED_PER_SIGN_IN + 50 }, (_, i) => `g-${i}`);
+    const first = depsWith([on("select group_source", [{ group_source: "sso_claim" }])]);
+    await claimCaptureListener(first.deps, vi.fn(async () => undefined))(signIn(many));
+    const seen = first.ran.find((r) => r.text.startsWith("insert into idp_claim_value_seen"));
+    expect(seen?.params).toHaveLength(2 + CLAIM_VALUES_RECORDED_PER_SIGN_IN);
+
+    const second = depsWith([on("select group_source", [{ group_source: "sso_claim" }])]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await claimCaptureListener(second.deps, vi.fn(async () => undefined))(signIn(null));
+    warn.mockRestore();
+    expect(second.ran.some((r) => r.text.startsWith("insert into idp_claim_value_seen"))).toBe(false);
+  });
+
   it("records a sign-in without the claim (Entra overage) and clears the rows instead of guessing", async () => {
     const { deps, ran, recordActivity } = depsWith([on("select group_source", [{ group_source: "sso_claim" }])]);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -344,6 +377,14 @@ describe("withGroupAttribute", () => {
 });
 
 describe("the sweep", () => {
+  it("forgets claim values no sign-in has carried for the retention window (#8651 Q7)", async () => {
+    const { deps, ran } = depsWith([on("pg_try_advisory_xact_lock", [{ locked: true }]), on("union", [])]);
+    await sweepGroupMappings(deps, vi.fn(async () => undefined));
+    const prune = ran.find((r) => r.text.startsWith("delete from idp_claim_value_seen"));
+    expect(prune?.text).toContain("last_seen_at < now() - make_interval(days =>");
+    expect(prune?.params).toEqual([CLAIM_VALUE_RETENTION_DAYS]);
+  });
+
   it("skips its turn when another process holds the sweep", async () => {
     const { deps } = depsWith([on("pg_try_advisory_xact_lock", [{ locked: false }])]);
     const reconcile = vi.fn(async () => undefined);
