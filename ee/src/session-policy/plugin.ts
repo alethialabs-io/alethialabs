@@ -8,6 +8,11 @@
 // endpoints through `auth.handler` with the caller's cookies, as the SSO actions do for the SSO
 // plugin's own endpoints. Every endpoint takes the caller from their session; none takes a user id.
 //
+// A passkey registered on a session also counts as that session's proof (EDN-E9-UI #8656, Q10):
+// registering one takes a user-verifying ceremony (./index asks the authenticator for a PIN or a
+// biometric), which is the same proof a passkey sign-in gives. So a person asked to set up a passkey
+// by `/step-up/enrol` continues once it is added, without a second browser prompt to use it.
+//
 // The endpoints, all under the auth base path:
 //
 //   GET  /alethia/second-factor/status                 the caller's factors, without any secret
@@ -46,6 +51,9 @@ export const PASSKEY_CHANGE_PATHS: readonly string[] = [
   "/passkey/verify-registration",
   "/passkey/delete-passkey",
 ];
+
+/** The passkey plugin's endpoint that stores a new passkey; a success counts as a proof on the session. */
+export const PASSKEY_REGISTERED_PATH = "/passkey/verify-registration";
 
 /** The HTTP status each refusal answers with. */
 const REFUSAL_STATUS: Record<FactorRefusalCode | PolicyRefusalCode, "BAD_REQUEST" | "FORBIDDEN" | "CONFLICT" | "TOO_MANY_REQUESTS" | "PAYMENT_REQUIRED"> = {
@@ -149,7 +157,24 @@ async function callerOf(
 }
 
 /**
- * The plugin: the endpoints above, and the guard on adding or removing a passkey. Typed as this
+ * After a passkey was registered: records the registering session as having proved a factor, of
+ * kind `passkey`. Nothing for a refused registration (`returned` is the endpoint's error) or for a
+ * registration with no session behind it (the passkey plugin's pre-auth registration, which this
+ * instance does not enable).
+ */
+export async function recordPasskeyRegistration(
+  store: SecondFactorDeps["store"],
+  returned: unknown,
+  signedIn: { session: { id: string }; user: { id: string } } | null,
+): Promise<boolean> {
+  if (returned instanceof APIError || returned instanceof Error || !signedIn) return false;
+  await store.markSessionVerified(signedIn.session.id, signedIn.user.id, "passkey");
+  return true;
+}
+
+/**
+ * The plugin: the endpoints above, the guard on adding or removing a passkey, and the proof a new
+ * passkey records on its session. Typed as this
  * package's own Better Auth plugin, as `sso()` and `passkey()` are where ./index mounts them.
  */
 export function sessionPolicyPlugin(deps: SessionPolicyPluginDeps): BetterAuthPlugin {
@@ -236,6 +261,15 @@ export function sessionPolicyPlugin(deps: SessionPolicyPluginDeps): BetterAuthPl
                 message: FACTOR_REFUSALS.SECOND_FACTOR_REQUIRED,
               });
             }
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (context) => context.path === PASSKEY_REGISTERED_PATH,
+          handler: createAuthMiddleware(async (ctx) => {
+            const signedIn = await getSessionFromCtx(ctx, { disableRefresh: true });
+            await recordPasskeyRegistration(deps.factors.store, ctx.context.returned, signedIn);
           }),
         },
       ],

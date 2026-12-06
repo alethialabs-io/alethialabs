@@ -520,7 +520,9 @@ test.describe("RBAC — Single Sign-On", () => {
 	test("Hobby: SSO surface shows the Enterprise upsell", async ({ owner }) => {
 		await owner.page.goto(ssoUrl(owner.orgSlug));
 		await expect(owner.page).not.toHaveURL(/\/login/);
-		await expect(owner.page.getByRole("heading", { name: "Single Sign-On" })).toBeVisible({
+		// `exact`: the upsell's own title. Where Sign-in requirements is drawn above it (#8656), the
+		// upsell sits under a "Single sign-on" section heading, which a substring match also resolves.
+		await expect(owner.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
 		await expect(owner.page.getByText("Available on the Enterprise plan.")).toBeVisible();
@@ -530,7 +532,7 @@ test.describe("RBAC — Single Sign-On", () => {
 
 	test("Pro: SSO stays Enterprise-gated (no provider registration)", async ({ team }) => {
 		await team.page.goto(ssoUrl(team.orgSlug));
-		await expect(team.page.getByRole("heading", { name: "Single Sign-On" })).toBeVisible({
+		await expect(team.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
 	});

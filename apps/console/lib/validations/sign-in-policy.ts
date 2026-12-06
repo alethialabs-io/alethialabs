@@ -94,3 +94,16 @@ export type SignInStepUpReason = z.infer<typeof signInStepUpReason>;
 
 /** How many members the read names at most; `count` is always the full total. */
 export const SIGN_IN_STEP_UP_LIST_CAP = 50;
+
+/**
+ * What the policy read takes (#8656 Q11): optionally, the passkeys-only setting a change proposes,
+ * so the members it would step up are counted under the policy as it would be. Left out, they are
+ * counted under the current one.
+ */
+export const signInPolicyReadInput = z
+	.object({ proposedPhishingResistantOnly: z.boolean().optional() })
+	.strict()
+	.optional();
+
+/** What the policy read takes. */
+export type SignInPolicyReadInput = NonNullable<z.input<typeof signInPolicyReadInput>>;

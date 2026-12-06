@@ -102,6 +102,21 @@ describe("GET /api/cli/sign-in-policy", () => {
 		expect(h.injected).toEqual([ACTOR]);
 	});
 
+	it("counts the step-up list under a proposed passkeys-only setting, and refuses any other value (#8656 Q11)", async () => {
+		const at = (query: string) => new Request(`https://console.local/api/cli/sign-in-policy?${query}`, { method: "GET" });
+		expect((await GET(at("proposed_phishing_resistant_only=true"))).status).toBe(200);
+		expect(h.readSignInPolicy).toHaveBeenLastCalledWith({ proposedPhishingResistantOnly: true });
+		expect((await GET(at("proposed_phishing_resistant_only=false"))).status).toBe(200);
+		expect(h.readSignInPolicy).toHaveBeenLastCalledWith({ proposedPhishingResistantOnly: false });
+		await GET(request("GET"));
+		expect(h.readSignInPolicy).toHaveBeenLastCalledWith({});
+		h.readSignInPolicy.mockClear();
+		const refused = await GET(at("proposed_phishing_resistant_only=yes"));
+		expect(refused.status).toBe(400);
+		await expect(refused.json()).resolves.toMatchObject({ code: "invalid_input" });
+		expect(h.readSignInPolicy).not.toHaveBeenCalled();
+	});
+
 	it("keeps answering for an organization without the plan, with what it set still in force", async () => {
 		h.readSignInPolicy.mockResolvedValue({ ...STATE, entitlements: { requireSecondFactor: false, sessionPolicy: false }, canEdit: false });
 		const res = await GET(request("GET"));

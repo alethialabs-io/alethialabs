@@ -41,7 +41,10 @@ of them by name. Each member has `user_id`, `name` (`null` when the member has n
 - `not_phishing_resistant`: only a passkey or security key counts, and the member has only an
   authenticator app.
 
-The list is for the current policy, as if a second factor were required. It counts only which
+The list is counted as if a second factor were required, under the current policy's passkeys-only
+setting. To count it under a setting that a change proposes, send
+`?proposed_phishing_resistant_only=true` or `=false`. The policy in the answer is still the current
+one. Any other value is refused with `400`. It counts only which
 factors a member has. It never returns a factor's secret or a passkey's credential ID. Owners are
 listed too: an owner without a second factor can't require one. Suspended members are not counted.
 
