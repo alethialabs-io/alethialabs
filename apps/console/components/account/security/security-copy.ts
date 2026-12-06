@@ -9,6 +9,8 @@
 // is shown in its own words: the action hands the sentence through, and nothing here restates it.
 // What is here is the console's own copy around it.
 
+import { slugifyOrEmpty } from "@/lib/utils/slugify";
+
 /** How many recovery codes left counts as "running low": the same line the step-up toast uses. */
 export const RECOVERY_CODES_LOW = 3;
 
@@ -122,7 +124,7 @@ export function recoveryCodesText(codes: readonly string[], email: string): stri
 
 /** The downloaded file's name, from the local part of the address. */
 export function recoveryCodesFileName(email: string): string {
-	const local = (email.split("@")[0] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+	const local = slugifyOrEmpty(email.split("@")[0] ?? "");
 	return local ? `alethia-recovery-codes-${local}.txt` : "alethia-recovery-codes.txt";
 }
 
