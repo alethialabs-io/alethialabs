@@ -1,5 +1,11 @@
 # @repo/platform
 
+## 1.0.1
+
+### Patch Changes
+
+- 2dc5fc7: Dependency update from Dependabot (#8928).
+
 ## 1.0.0
 
 ### Major Changes

@@ -1,5 +1,18 @@
 # console
 
+## 0.2.18
+
+### Patch Changes
+
+- Updated dependencies [2dc5fc7]
+  - @repo/brand@0.4.6
+  - @repo/email@0.3.1
+  - @repo/legal@0.9.2
+  - @repo/platform@1.0.1
+  - @repo/ui@0.4.6
+  - @repo/support@0.3.1
+  - @repo/nra@0.0.18
+
 ## 0.2.17
 
 ### Patch Changes
