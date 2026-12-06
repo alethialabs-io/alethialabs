@@ -31,6 +31,8 @@ const ORG_LEVEL: ReadonlySet<Resource> = new Set<Resource>([
 	// this member mint a kubeconfig in this org". The mint route binds the id to the actor's org by
 	// resolving the project_cluster row with `org_id = actor.orgId` before it asks.
 	"cluster",
+	// The instance license (#6939) has no object of its own: `license:manage` is asked on the org.
+	"license",
 ]);
 
 export interface FgaCheck {

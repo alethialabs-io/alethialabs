@@ -30,6 +30,7 @@ const NOUNS: Record<string, string> = {
 	role: "role",
 	grant: "grant",
 	billing: "billing",
+	license: "license",
 	alert: "alert",
 	activity: "activity log",
 	// The identity features (ee/src/{enforced-sso,group-mapping,scim,audit-stream,session-policy} and

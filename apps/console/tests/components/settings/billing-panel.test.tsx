@@ -354,12 +354,12 @@ describe("BillingPanel", () => {
 		expect(container.textContent).toMatch(/\$20\.00\/seat · 1 seat/);
 	});
 
-	// CON-PB2, R6 F-38: "see the docs" with no link.
-	it("a self-managed deployment links to the licensing docs", async () => {
+	// CON-PB2, R6 F-38: "see the docs" with no link. Since #6939 the License page is that place.
+	it("a self-managed deployment links to the License page", async () => {
 		reads.summary.mockResolvedValue(summary({ hosted: false }));
 		renderWithReads(<BillingPanel />);
-		const link = await screen.findByRole("link", { name: /self-managed licensing/i });
-		expect(link).toHaveAttribute("href", "/docs/editions/licensing");
+		const link = await screen.findByRole("link", { name: "View license" });
+		expect(link).toHaveAttribute("href", "/acme/~/settings/license");
 	});
 
 	it("Keep Pro on a gift-held plan opens the dialog with the first charge, then the upgrade sheet (#8019)", async () => {

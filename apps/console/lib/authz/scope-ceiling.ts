@@ -96,6 +96,7 @@ export function requiredScopes(action: Action, resource: Resource): readonly Age
 		case "manage_agents":
 		case "leave_git_mode":
 		case "access_admin":
+		case "manage":
 			return AGENT_SCOPES;
 		default: {
 			const unhandled: never = action;
@@ -135,6 +136,7 @@ const PROJECT_RELATION: Record<Resource, ProjectRelation> = {
 	alert: "org",
 	fleet: "org",
 	support_case: "org",
+	license: "org",
 };
 
 /** A refusal for the given reason. */

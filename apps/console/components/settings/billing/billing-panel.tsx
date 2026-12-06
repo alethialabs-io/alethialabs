@@ -103,9 +103,6 @@ const STATE_TIER: Record<BillingSummary["state"], StatusTier> = {
 	canceled: "disabled",
 };
 
-/** Where the self-managed licensing mechanism is documented (R6 F-38). */
-const SELF_MANAGED_LICENSING_DOCS = "/docs/editions/licensing";
-
 /**
  * The plan card's lifecycle button label (R6 F-36). It is derived from `cancelAtPeriodEnd`, the
  * same field that decides what the click does, so a `past_due` subscription already set to cancel
@@ -122,6 +119,7 @@ export const PAYMENT_METHODS_ANCHOR = "payment-methods";
 export function BillingPanel() {
 	const summary = useQuery(orpc.billing.summary.queryOptions({ retry: retryUnlessRefused }));
 	const [createOpen, setCreateOpen] = useState(false);
+	const orgSlug = useActiveOrgSlug();
 
 	if (summary.data === undefined) {
 		if (summary.isError) {
@@ -140,24 +138,21 @@ export function BillingPanel() {
 	}
 
 	// Self-managed / community: no Stripe → entitlements come from the license. This is the edition
-	// gate, unchanged by #6127: the summary decides it.
+	// gate, unchanged by #6127: the summary decides it. The nav shows License, not Billing, on a
+	// self-managed instance (#6939), so this card is only reached by its address: it points there.
 	if (!summary.data.hosted) {
 		return (
 			<Card className="p-6">
 				<SectionHeading
 					title="Self-managed deployment"
-					description="This instance is not connected to hosted billing. Enterprise features are unlocked by your license key."
+					description="This instance is not connected to hosted billing. Its Enterprise features come from the instance license."
 				/>
-				<a
-					href={SELF_MANAGED_LICENSING_DOCS}
-					target="_blank"
-					rel="noopener noreferrer"
+				<Link
+					href={globalHref(orgSlug, "settings/license")}
 					className="mt-3 inline-flex items-center gap-1 text-ui-sm font-medium text-text-primary underline underline-offset-4"
 				>
-					Read how self-managed licensing works
-					<ArrowUpRight size={13} aria-hidden />
-					<span className="sr-only">(opens in a new tab)</span>
-				</a>
+					View license
+				</Link>
 			</Card>
 		);
 	}
