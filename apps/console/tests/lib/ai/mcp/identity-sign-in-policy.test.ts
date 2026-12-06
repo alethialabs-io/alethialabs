@@ -165,6 +165,28 @@ describe("get_sign_in_policy", () => {
 		expect(JSON.stringify(answer)).not.toMatch(/acme\.test|u-1|u-2/);
 	});
 
+	it("counts under a proposed passkeys-only setting when the agent passes one, as the CLI does (#8656 Q11)", async () => {
+		h.readSignInPolicy.mockResolvedValue({
+			organizationId: ACTOR.orgId,
+			policy: {
+				requireSecondFactor: true,
+				secondFactorPhishingResistantOnly: false,
+				requireIdpMfaClaim: false,
+				sessionMaxAgeMinutes: null,
+				sessionIdleMinutes: null,
+			},
+			entitlements: { requireSecondFactor: true, sessionPolicy: false },
+			canEdit: true,
+			wouldStepUp: { count: 0, members: [] },
+			instanceSessionMaxAgeMinutes: 10080,
+		});
+		const handlers = createSignInPolicyHandlers(recordingDeps().deps);
+		await handlers.get_sign_in_policy.call({ proposed_phishing_resistant_only: true }, CTX);
+		expect(h.readSignInPolicy).toHaveBeenLastCalledWith({ proposedPhishingResistantOnly: true });
+		await handlers.get_sign_in_policy.call({}, CTX);
+		expect(h.readSignInPolicy).toHaveBeenLastCalledWith({});
+	});
+
 	it("passes the read's own refusal through", async () => {
 		h.readSignInPolicy.mockRejectedValue(new Error("Forbidden: view on member"));
 		const handlers = createSignInPolicyHandlers(recordingDeps().deps);

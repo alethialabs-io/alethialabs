@@ -4,6 +4,7 @@
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { auth } from "@/lib/auth";
 import { getOwner } from "@/lib/auth/owner";
 import { safeNext } from "@/lib/auth/safe-next";
 
@@ -11,6 +12,16 @@ interface LoginPageProps {
 	searchParams: Promise<{ next?: string; email?: string }>;
 }
 
+/**
+ * Whether this instance offers passkey sign-in: the passkey plugin is mounted on the auth server,
+ * which the enterprise session-policy module does (EDN-E9-UI, #8656). Asked of the running server,
+ * so the form never offers a button whose endpoints would answer 404.
+ */
+function passkeysOffered(): boolean {
+	return (auth.options.plugins ?? []).some((plugin) => plugin.id === "passkey");
+}
+
+/** `/login`: the sign-in form, or `next` for someone already signed in. */
 export default async function LoginPage({ searchParams }: LoginPageProps) {
 	const { next, email } = await searchParams;
 
@@ -30,7 +41,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 			switchHref={switchHref}
 			switchLabel="Create an account"
 		>
-			<AuthForm mode="login" />
+			<AuthForm mode="login" passkeys={passkeysOffered()} />
 		</AuthShell>
 	);
 }
