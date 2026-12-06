@@ -1,0 +1,108 @@
+---
+title: Set up a second factor
+description: Add a passkey or security key, or set up an authenticator app with recovery codes. Sign in with a passkey, and confirm a factor when an organization asks for one.
+---
+
+A second factor protects your account if someone gets into your email or your GitHub account. It is
+yours, not an organization's: you set it up once, and it counts in every organization you belong to.
+An organization can require one. See [Set the sign-in policy](/guides/access/sign-in-policy).
+
+You can use these factors:
+
+| Factor | What it is |
+| --- | --- |
+| Passkey or security key | Your fingerprint, face or screen lock, or a hardware key. It also signs you in without an email code, and it counts everywhere. |
+| Authenticator app | Six-digit codes from an app on your phone, such as 1Password, Google Authenticator, Microsoft Authenticator or Authy. It comes with ten recovery codes. |
+
+Alethia doesn't send codes by text message or email.
+
+## Before you begin
+
+- You are signed in to the console.
+- To add a passkey, you use a current Chrome, Safari, Edge or Firefox.
+
+## Add a passkey or security key
+
+<Steps>
+
+### Open Sign-in security
+Open the account menu, then **Account settings**. Scroll to **Sign-in security**.
+
+### Add it
+Select **Add a passkey**. Give it a name so you can tell your keys apart, then select **Continue**.
+
+### Follow your browser's prompt
+Use your fingerprint, face or screen lock, or touch your security key. The passkey appears in the
+list.
+
+</Steps>
+
+If you already have a second factor, Alethia first asks you to **Confirm it is you** with it.
+
+Add a second passkey on another device, so that losing one device doesn't lock you out.
+
+## Set up an authenticator app
+
+<Steps>
+
+### Start
+In **Sign-in security**, select **Set up an authenticator app**.
+
+### Scan the code
+Scan the QR code with your app. If you can't scan it, type the key into the app. The code and the key
+are shown only while you set up.
+
+### Confirm a code
+Enter the six-digit code that the app shows, then select **Confirm**.
+
+### Save your recovery codes
+Alethia shows ten recovery codes once. Copy them or download them as a `.txt` file, and keep them in
+a password manager. Select **I have saved these codes somewhere safe**, then **Done**.
+
+</Steps>
+
+Each recovery code signs you in once in place of a code from the app.
+
+## Sign in with a passkey
+
+On the sign-in page, select **Sign in with a passkey**. You don't need to enter your email first. If
+your browser saves passkeys, it can also offer one when you select the email field.
+
+## Confirm a factor when an organization asks
+
+If an organization requires a second factor, it asks you on your next request there:
+
+- **Confirm it is you**: use your passkey, or enter a code from your app. To use a recovery code,
+  select **Use a recovery code instead**.
+- **Set up a second factor**: you have none that the organization accepts. Add one on that screen,
+  and you continue to the organization.
+- **Sign in again**: your session is older or has been idle longer than the organization allows.
+
+Your personal organization never asks.
+
+## Change your factors
+
+- **Regenerate recovery codes**: select **Regenerate**, then enter a code from your app. The old
+  codes stop working, and you see ten new ones once.
+- **Remove the authenticator app**: select **Remove**, then enter a code from the app or a recovery
+  code. Its recovery codes stop working too.
+- **Rename or remove a passkey**: select **Rename** or **Remove** in its row. Also remove it from the
+  device or password manager that holds it.
+
+Before you remove your last factor, Sign-in security says which organizations will ask you for a
+new one.
+
+## If something goes wrong
+
+- **That code is not valid.** Codes change every 30 seconds. Check that the time on your phone is
+  set automatically.
+- **Too many wrong codes. Try again in 15 minutes.** After five wrong codes, your app and your
+  recovery codes are locked for 15 minutes. A passkey still works.
+- **No passkey was added.** The browser prompt was closed or timed out. Try again.
+- You lost every factor: ask an owner of the organization to turn the requirement off. Owners can't
+  see or reset your factors.
+
+## Related
+
+- [Set the sign-in policy](/guides/access/sign-in-policy)
+- [Require single sign-on](/guides/access/enforced-sso)
