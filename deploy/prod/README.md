@@ -39,11 +39,10 @@ rather than shipping a default.
   apply job and no AWS credential.
 - **`.github/workflows/deploy-console.yml`** — on `main`/manual: builds `console`,
   `console-migrate`, `docs`, `blog`, `marketing`, `runner` + per-cloud `runner-{aws,gcp,azure}`
-  (arm64) → **public GHCR**, then SSHes to the box — over the Cloudflare Tunnel with an Access
-  service token when the vault holds `DEPLOY_SSH_TUNNEL_HOST`, `DEPLOY_SSH_ACCESS_CLIENT_ID` and
-  `DEPLOY_SSH_ACCESS_CLIENT_SECRET`, else directly to `DEPLOY_HOST`
-  (`scripts/ci/deploy-ssh-route.sh`; the repository variable `DEPLOY_SSH_TRANSPORT=direct` forces
-  the direct route) — and runs `compose pull && up -d` with
+  (arm64) → **public GHCR**, then SSHes to the box over the Cloudflare Tunnel, the only deploy
+  route, with an Access service token: the vault must hold `DEPLOY_SSH_TUNNEL_HOST`,
+  `DEPLOY_SSH_ACCESS_CLIENT_ID` and `DEPLOY_SSH_ACCESS_CLIENT_SECRET`
+  (`scripts/ci/deploy-ssh-route.sh`) — and runs `compose pull && up -d` with
   `docker-compose.yml` + `deploy/prod/docker-compose.prod.yml` + `deploy/prod/docker-compose.tunnel.yml`.
 - **`deploy/prod/`** — `docker-compose.prod.yml` (GHCR images), `docker-compose.tunnel.yml`
   (**Cloudflare Tunnel + plain-HTTP Caddy + marketing on**), `Caddyfile` (direct-TLS path),
