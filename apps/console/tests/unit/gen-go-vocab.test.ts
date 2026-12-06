@@ -52,7 +52,7 @@ const FAKE_ENUMS: PgEnum[] = [
 ];
 
 /** The tier list, hand-written, so a change to STATUS_TIERS does not silently change the fixtures. */
-const FAKE_TIERS: StatusTier[] = ["active", "pending", "idle", "failed", "disabled", "live"];
+const FAKE_TIERS: StatusTier[] = ["active", "pending", "idle", "failed", "disabled", "live", "caution"];
 
 /** A glyph table with no collisions, for the cases that are not about collisions. */
 const FAKE_GLYPHS: Record<StatusTier, TierProjection> = {
@@ -62,6 +62,7 @@ const FAKE_GLYPHS: Record<StatusTier, TierProjection> = {
 	failed: { glyph: "F", why: "f" },
 	disabled: { glyph: "D", why: "d" },
 	live: { glyph: "L", why: "l" },
+	caution: { glyph: "C", why: "c" },
 };
 
 describe("deriving the enums from the schema, by shape", () => {

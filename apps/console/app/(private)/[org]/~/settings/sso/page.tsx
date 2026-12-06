@@ -5,6 +5,8 @@ import { PageToolbar } from "@repo/ui/page-toolbar";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { settledReadOf } from "@/components/settings/members/people-reads";
+import { SCIM_ANCHOR } from "@/components/settings/scim/scim-copy";
+import { ScimSection } from "@/components/settings/scim/scim-section";
 import { EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
 import { ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
@@ -40,9 +42,15 @@ export const metadata = pageMetadata({
  *
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
  * manager, unchanged) and Enforcement (enforced single sign-on, whose read is prefetched with the
- * provider list). Group mapping, Provisioning and Sign-in requirements join it as their units ship
- * (E6-UI, E7-UI, E9-UI); none is rendered before then (#8650 Q10). A personal workspace has no
- * sign-in policy, so it gets no Enforcement section.
+ * provider list), then SCIM provisioning (EDN-E7-UI, #8652), whose bootstrap and connections are
+ * prefetched with them. Group mapping and Sign-in requirements join it as their units ship (E6-UI,
+ * E9-UI); neither is rendered before then (#8650 Q10). A personal workspace has no sign-in policy
+ * and no members to provision, so it gets neither Enforcement nor SCIM.
+ *
+ * SCIM OUTLIVES THE PLAN GATE (#8652 Q10). An organization whose plan lost `sso` still gets the
+ * upsell as the page's body — and, under it, the SCIM section whenever it has connections, so a
+ * connection that is still provisioning can be revoked and disconnected (Q20). Without connections
+ * the upsell stays the whole body.
  */
 export default async function SsoPage({
 	params,
@@ -62,9 +70,32 @@ export default async function SsoPage({
 	// page, and no longer the route's error boundary, which only SSO used to reach (R6 E-21).
 	if (!bootstrap) return <SsoReadFailed />;
 
-	if (!bootstrap.sso) return <FeatureUpsell feature="sso" />;
-
 	const personal = (await params).org === PERSONAL_ORG_SLUG;
+	const scimReads = personal
+		? Promise.resolve()
+		: Promise.all([
+				queryClient.prefetchQuery(rpc.scim.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+				queryClient.prefetchQuery(rpc.scim.connections.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+			]);
+
+	if (!bootstrap.sso) {
+		await scimReads;
+		const scimConnections = personal
+			? undefined
+			: queryClient.getQueryData(rpc.scim.connections.queryOptions({ input: undefined }).queryKey);
+		if (!scimConnections || scimConnections.length === 0) return <FeatureUpsell feature="sso" />;
+		return (
+			<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("scim") })}>
+				<div className="space-y-8">
+					<FeatureUpsell feature="sso" />
+					<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
+						<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+					</section>
+				</div>
+			</HydrationBoundary>
+		);
+	}
+
 	const filtered = ssoQueryFromUrl(paramReader(await searchParams));
 	await Promise.all([
 		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: {}, retry: retryUnlessRefused })),
@@ -72,10 +103,11 @@ export default async function SsoPage({
 		personal
 			? Promise.resolve()
 			: queryClient.prefetchQuery(rpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused })),
+		scimReads,
 	]);
 
 	return (
-		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement") })}>
+		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("sso", "ssoEnforcement", "scim") })}>
 			<div className="space-y-8">
 				<PageToolbar description="Let your members sign in through your identity provider, and decide whether they must." />
 				<section aria-label="Identity providers" className="space-y-3">
@@ -86,6 +118,11 @@ export default async function SsoPage({
 					<section id={ENFORCEMENT_ANCHOR} aria-label="Enforcement" className="scroll-mt-4 space-y-3">
 						<SectionHeading title="Enforcement" />
 						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+					</section>
+				)}
+				{personal ? null : (
+					<section id={SCIM_ANCHOR} aria-label="SCIM provisioning" className="scroll-mt-4">
+						<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 			</div>

@@ -1182,6 +1182,15 @@ async function seedClassification(owner: Owner): Promise<void> {
  */
 export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 	[
+		"scim-connection",
+		"a SCIM connection is `@better-auth/scim`'s own rows — `scim_managed_connection` and a credential whose `token_digest` " +
+			"and `active_slot_key` the plugin derives with the instance's `SCIM_CREDENTIAL_HASH_SECRET` — and only the plugin writes " +
+			"them. The audit stack sets no such secret, so the plugin is not mounted there and nothing can create one; rows written " +
+			"by hand would assert a shape the plugin owns, which the next plugin bump could change under the spec without a failure. " +
+			"⚠ The registry's `confirmed` for `scim.credential.revoke` and `scim.connection.decommission` rests on the section's " +
+			"component tests (tests/components/settings/scim/), not on a run this gate performs.",
+	],
+	[
 		"sso-enforced",
 		"the row is one `org_sign_in_policy` line (`sso_enforced = true`), and writing it would enforce single sign-on on the " +
 			"audit org every other entry runs in: the sign-in policy gate would send the team and member personas' sessions, " +

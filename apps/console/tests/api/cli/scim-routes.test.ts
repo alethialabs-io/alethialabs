@@ -79,6 +79,8 @@ const BOOTSTRAP = {
 };
 const ISSUED = {
 	connectionId: CONNECTION,
+	name: "Okta",
+	authMode: "bearer",
 	credentialId: CREDENTIAL,
 	expiresAt: "2027-12-04T00:00:00.000Z",
 	scopes: ["scim.users.read", "scim.users.write"],
@@ -87,6 +89,8 @@ const ISSUED = {
 };
 const ISSUED_WIRE = {
 	connection_id: CONNECTION,
+	name: "Okta",
+	auth_mode: "bearer",
 	credential_id: CREDENTIAL,
 	expires_at: "2027-12-04T00:00:00.000Z",
 	scopes: ["scim.users.read", "scim.users.write"],
@@ -100,7 +104,7 @@ const UPSELL = { ok: false, error: { kind: "entitlement", message: "SCIM provisi
 
 /** The writes that issue a credential, and so need the entitlement. */
 const ISSUING: { name: string; action: keyof typeof h.actions; call: () => Promise<Response> }[] = [
-	{ name: "connect", action: "createScimConnection", call: () => connectRoute(request("POST", "/connections", { expires_in_days: 90 })) },
+	{ name: "connect", action: "createScimConnection", call: () => connectRoute(request("POST", "/connections", { name: "Okta", expires_in_days: 90 })) },
 	{ name: "rotate", action: "issueScimCredential", call: () => rotateRoute(request("POST", `/connections/${CONNECTION}/credentials`, {}), connection(CONNECTION)) },
 ];
 
@@ -132,8 +136,12 @@ beforeEach(() => {
 	h.reads.readScimConnections.mockResolvedValue([
 		{
 			connectionId: CONNECTION,
+			name: "Okta",
+			authMode: "bearer",
 			status: "active",
 			createdAt: "2026-12-01T00:00:00.000Z",
+			createdByName: "Maya Petrova",
+			provisionedMembers: 214,
 			decommissionedAt: null,
 			credentials: [
 				{
@@ -150,7 +158,7 @@ beforeEach(() => {
 		},
 	]);
 	h.reads.readScimConnectionEvents.mockResolvedValue([
-		{ sequence: 1, type: "connection.created", actorId: ACTOR.userId, credentialId: null, createdAt: "2026-12-01T00:00:00.000Z" },
+		{ sequence: 1, type: "connection.created", actorId: ACTOR.userId, actorName: "Maya Petrova", credentialId: null, createdAt: "2026-12-01T00:00:00.000Z" },
 	]);
 	h.actions.createScimConnection.mockResolvedValue({ ok: true, data: ISSUED });
 	h.actions.issueScimCredential.mockResolvedValue({ ok: true, data: ISSUED });
@@ -172,14 +180,30 @@ describe("the reads", () => {
 	it("list carries each credential's metadata and never a token", async () => {
 		const res = await listRoute(request("GET", "/connections"));
 		const body = await res.json();
-		expect(body.connections[0]).toMatchObject({ connection_id: CONNECTION, credentials: [{ credential_id: CREDENTIAL, live: true }] });
+		expect(body.connections[0]).toMatchObject({
+			connection_id: CONNECTION,
+			name: "Okta",
+			auth_mode: "bearer",
+			created_by_name: "Maya Petrova",
+			provisioned_members: 214,
+			credentials: [{ credential_id: CREDENTIAL, live: true }],
+		});
 		expect(JSON.stringify(body)).not.toContain("token");
 	});
 
 	it("events reads the connection in the path", async () => {
 		const res = await eventsRoute(request("GET", `/connections/${CONNECTION}/events`), connection(CONNECTION));
 		expect(await res.json()).toEqual({
-			events: [{ sequence: 1, type: "connection.created", actor_id: ACTOR.userId, credential_id: null, created_at: "2026-12-01T00:00:00.000Z" }],
+			events: [
+				{
+					sequence: 1,
+					type: "connection.created",
+					actor_id: ACTOR.userId,
+					actor_name: "Maya Petrova",
+					credential_id: null,
+					created_at: "2026-12-01T00:00:00.000Z",
+				},
+			],
 		});
 		expect(h.reads.readScimConnectionEvents).toHaveBeenCalledWith(CONNECTION);
 	});
@@ -198,19 +222,37 @@ describe("the reads", () => {
 
 describe("issuing a credential: connect and rotate", () => {
 	it("connect sends the body field for field and answers the token once, uncached", async () => {
-		const res = await connectRoute(request("POST", "/connections", { expires_in_days: 90, scopes: ["scim.users.read", "scim.users.write"] }));
+		const res = await connectRoute(
+			request("POST", "/connections", {
+				name: "Entra ID",
+				auth_mode: "oauth",
+				expires_in_days: 90,
+				scopes: ["scim.users.read", "scim.users.write"],
+			}),
+		);
 		expect(res.status).toBe(201);
 		expect(res.headers.get("cache-control")).toBe("no-store");
 		expect(await res.json()).toEqual({ credential: ISSUED_WIRE });
-		expect(h.actions.createScimConnection).toHaveBeenCalledWith({ expiresInDays: 90, scopes: ["scim.users.read", "scim.users.write"] });
+		expect(h.actions.createScimConnection).toHaveBeenCalledWith({
+			name: "Entra ID",
+			authMode: "oauth",
+			expiresInDays: 90,
+			scopes: ["scim.users.read", "scim.users.write"],
+		});
 		expect(h.authorizeCli).toHaveBeenCalledWith(expect.any(Request), "manage_members", { type: "member" });
 		expect(h.injected).toEqual([ACTOR]);
 	});
 
-	it("connect with no body leaves the defaults to the console", async () => {
-		const res = await connectRoute(new Request("https://console.local/api/cli/scim/connections", { method: "POST" }));
+	it("connect with only a name leaves the mode, lifetime and scopes to the console", async () => {
+		const res = await connectRoute(request("POST", "/connections", { name: "Okta" }));
 		expect(res.status).toBe(201);
-		expect(h.actions.createScimConnection).toHaveBeenCalledWith({});
+		expect(h.actions.createScimConnection).toHaveBeenCalledWith({ name: "Okta" });
+	});
+
+	it("connect with no name is refused before anything is called", async () => {
+		const res = await connectRoute(new Request("https://console.local/api/cli/scim/connections", { method: "POST" }));
+		expect(res.status).toBe(400);
+		expect(h.actions.createScimConnection).not.toHaveBeenCalled();
 	});
 
 	it("rotate issues for the connection in the path", async () => {
@@ -221,7 +263,7 @@ describe("issuing a credential: connect and rotate", () => {
 	});
 
 	it("refuses a body the wire does not take, before anything is called", async () => {
-		const res = await connectRoute(request("POST", "/connections", { scopes: ["scim.admin"] }));
+		const res = await connectRoute(request("POST", "/connections", { name: "Okta", scopes: ["scim.admin"] }));
 		expect(res.status).toBe(400);
 		expect(h.actions.createScimConnection).not.toHaveBeenCalled();
 	});

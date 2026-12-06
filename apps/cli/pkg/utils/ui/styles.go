@@ -264,6 +264,8 @@ var statusInk = map[types.StatusTier]lipgloss.Style{
 	types.StatusTierFailed:   StrongStyle,
 	types.StatusTierDisabled: FaintStyle,
 	types.StatusTierLive:     StrongStyle,
+	// Still working and about to stop: as strong as active, and told apart from it by shape (◉ vs ●).
+	types.StatusTierCaution: StrongStyle,
 }
 
 // PlainGlyph returns the unstyled glyph for a status of any casing — safe inside bubbles/huh

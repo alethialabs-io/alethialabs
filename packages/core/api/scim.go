@@ -37,27 +37,39 @@ type ScimCredential struct {
 
 // ScimConnection is one SCIM connection of the organization, with its credentials, newest first.
 // Its id is also the OAuth client id of the client-credentials mode.
+//
+// Name and AuthMode are nil for a connection made before the console stored them; ProvisionedMembers
+// is how many active members its identity provider added, who stay members if it is disconnected.
 type ScimConnection struct {
-	ConnectionID     string           `json:"connection_id"`
-	Status           string           `json:"status"`
-	CreatedAt        string           `json:"created_at"`
-	DecommissionedAt *string          `json:"decommissioned_at"`
-	Credentials      []ScimCredential `json:"credentials"`
+	ConnectionID       string           `json:"connection_id"`
+	Name               *string          `json:"name"`
+	AuthMode           *string          `json:"auth_mode"`
+	Status             string           `json:"status"`
+	CreatedAt          string           `json:"created_at"`
+	CreatedByName      *string          `json:"created_by_name"`
+	ProvisionedMembers int              `json:"provisioned_members"`
+	DecommissionedAt   *string          `json:"decommissioned_at"`
+	Credentials        []ScimCredential `json:"credentials"`
 }
 
 // ScimConnectionEvent is one event of a connection's audit record.
+// ActorName is who did it, by name or email; nil when they are gone.
 type ScimConnectionEvent struct {
 	Sequence     int     `json:"sequence"`
 	Type         string  `json:"type"`
 	ActorID      string  `json:"actor_id"`
+	ActorName    *string `json:"actor_name"`
 	CredentialID *string `json:"credential_id"`
 	CreatedAt    string  `json:"created_at"`
 }
 
 // ScimIssuedCredential is a credential the control plane has just issued. Token is the bearer token
 // and the OAuth client secret: it is in this answer only, and is never readable again.
+// Name and AuthMode are the connection's; AuthMode decides which values the identity provider is given.
 type ScimIssuedCredential struct {
 	ConnectionID string   `json:"connection_id"`
+	Name         *string  `json:"name"`
+	AuthMode     *string  `json:"auth_mode"`
 	CredentialID string   `json:"credential_id"`
 	ExpiresAt    string   `json:"expires_at"`
 	Scopes       []string `json:"scopes"`
@@ -72,6 +84,14 @@ type ScimIssuedCredential struct {
 type ScimCredentialRequest struct {
 	ExpiresInDays int      `json:"expires_in_days,omitempty"`
 	Scopes        []string `json:"scopes,omitempty"`
+}
+
+// ScimConnectRequest is a new connection: its name (required), its auth mode ("bearer", the default
+// when empty, or "oauth" for the Microsoft Entra ID gallery app), and its first credential.
+type ScimConnectRequest struct {
+	Name     string `json:"name"`
+	AuthMode string `json:"auth_mode,omitempty"`
+	ScimCredentialRequest
 }
 
 // scimURL is the SCIM route at path below the API base.
@@ -120,7 +140,7 @@ func (c *Client) ListScimConnectionEvents(connectionID string) ([]ScimConnection
 
 // CreateScimConnection connects an identity provider: a new connection with its first credential.
 // The answer carries the token, once.
-func (c *Client) CreateScimConnection(req ScimCredentialRequest) (*ScimIssuedCredential, error) {
+func (c *Client) CreateScimConnection(req ScimConnectRequest) (*ScimIssuedCredential, error) {
 	var resp struct {
 		Credential *ScimIssuedCredential `json:"credential"`
 	}
