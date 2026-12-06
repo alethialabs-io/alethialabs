@@ -2,8 +2,8 @@ name: Deploy Console
 
 # Continuous deploy of the alethialabs.io self-host bundle to the control-plane
 # VM (Hetzner or AWS): build the images → push to GHCR (public) → SSH in and
-# `compose pull && up -d`. The deploy goes over the tunnel when the vault holds its keys, else
-# directly to DEPLOY_HOST (scripts/ci/deploy-ssh-route.sh; vars.DEPLOY_SSH_TRANSPORT=direct forces it).
+# `compose pull && up -d`. The deploy goes over the Cloudflare Tunnel, the only deploy route
+# (scripts/ci/deploy-ssh-route.sh).
 
 on:
   push:
@@ -1108,8 +1108,6 @@ jobs:
       APPS_BUILT: ${{ needs.changes.outputs.apps_build }}
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
-      # Empty (the tunnel when the vault holds its keys, else direct), `tunnel` or `direct`.
-      DEPLOY_SSH_TRANSPORT: ${{ vars.DEPLOY_SSH_TRANSPORT }}
     steps:
       # Only the deploy script, its ssh route and the one check it calls — nothing else in the tree is read here,
       # and no token is left in .git/config in the one job that holds the production host key.
@@ -1275,7 +1273,6 @@ jobs:
       GHCR_PULL_TOKEN: ${{ github.token }}
       ASM_SECRET_ID: alethia/prod/env
       ASM_REGION: eu-central-1
-      DEPLOY_SSH_TRANSPORT: ${{ vars.DEPLOY_SSH_TRANSPORT }}
     steps:
       - uses: actions/checkout@v7
         with:

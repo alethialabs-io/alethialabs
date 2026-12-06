@@ -215,8 +215,7 @@ runner_main() {
 
   local json host
   json="$(aws secretsmanager get-secret-value --secret-id "$ASM_SECRET_ID" --region "$ASM_REGION" --query SecretString --output text)"
-  # The same ssh route as the deploy (scripts/ci/deploy-ssh-route.sh): the tunnel when the vault
-  # holds its keys, else DEPLOY_HOST.
+  # The same ssh route as the deploy (scripts/ci/deploy-ssh-route.sh): the tunnel, the only one.
   # shellcheck source=scripts/ci/deploy-ssh-route.sh
   source "$(dirname "${BASH_SOURCE[0]}")/deploy-ssh-route.sh"
   deploy_ssh_route "$json" || { echo "::error::no ssh route to the box from $ASM_SECRET_ID."; output outcome failed; exit 1; }
