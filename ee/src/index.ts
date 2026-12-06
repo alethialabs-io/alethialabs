@@ -9,6 +9,7 @@
 
 import {
   type EnterpriseEditionReport,
+  type LicenseCheckReport,
   type EnterpriseEntrypoint,
   GROUP_RECONCILE_UNCHANGED,
   type IdentityGroupsPort,
@@ -50,6 +51,7 @@ import {
   licenseState,
   resolveInstanceLicense,
 } from "./license";
+import { checkLicenseToken } from "./license-check";
 import { OpenFgaPdp } from "./openfga-pdp";
 import { newOrgSetupHooks } from "./new-org-setup-hooks";
 import { orgSlugHooks } from "./org-slug-hooks";
@@ -718,6 +720,18 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
         (process.env.ALETHIA_LICENSE_KEY ?? "") !== "",
         core.plans,
       ),
+
+    // Checking a license an operator pasted into the console (EDN-E4, #6939): verified as the
+    // installed one is, stored nowhere, and answered without a reason (./license-check).
+    checkLicense: (token: string): Promise<LicenseCheckReport> =>
+      checkLicenseToken(token, {
+        now: new Date(),
+        installedToken: process.env.ALETHIA_LICENSE_KEY,
+        capabilitiesOf: (instance, now) => {
+          const granted = licensedEntitlements(instance, now, core.plans);
+          return granted === null ? [] : capabilityNames(granted);
+        },
+      }),
 
     // The identity group port (group mapping), when a module provides it: core's team roster asks it
     // whether a team is managed by the identity provider. Absent ⇒ no team is.

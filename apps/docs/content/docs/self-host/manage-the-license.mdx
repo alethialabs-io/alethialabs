@@ -1,0 +1,76 @@
+---
+title: Manage the license
+description: See the license a self-hosted Alethia runs under, check a new license in the console before you install it, and choose who can manage it.
+---
+
+<Enterprise />
+
+A self-hosted instance runs its Enterprise features under one license. The license applies to every
+organization on the instance. The console shows it in **Settings → License**. On the hosted service
+there is no license, and that page opens **Billing** instead.
+
+## Before you begin
+
+- A self-hosted instance that runs the published images. See [Install on a VM](/self-host/install).
+- A license from Alethia Labs, to check or install.
+
+## See the license
+
+Open **Settings → License**. Everyone in an organization sees the status, the tier, the end date and
+the features the license turns on.
+
+| Status | What it means |
+| --- | --- |
+| Active | The license is in use. |
+| Expires soon | The license ends in 30 days or fewer. |
+| Ended · grace period | The license has ended. Everything keeps working until the grace period ends. |
+| Expired | The grace period is over. Enterprise settings still work, but you can't change them. |
+| Not valid | The license can't be used on this instance. Enterprise features are off. |
+| Unknown | The console couldn't read the status. Restart the console. If it stays, read the console log. |
+
+When a license can't be used, the page does not say why. The console log has the reason.
+
+## Choose who can manage it
+
+Only a person who can manage the license sees who it is issued to, can check a license, and sees the
+install steps. Two kinds of person can:
+
+- An **instance admin**. Set `ALETHIA_INSTANCE_ADMINS` in `.env` to a comma-separated list of email
+  addresses, then restart the console. A person counts only after they verify that email address.
+- On an instance with **one organization**, anyone in it whose role has `license:manage`. The
+  `owner` role has it.
+
+On an instance with more than one organization, an organization role is not enough: only instance
+admins can manage the license.
+
+## Check a license
+
+1. In **Settings → License**, choose **Check a license**.
+2. Paste the license you received, and choose **Check**.
+
+The console checks the license on this instance and saves nothing. Checking a license sends nothing to
+Alethia Labs. The answer is one of these:
+
+- **Valid for this instance**: who it is issued to, when it ends, and how many features it turns on
+  compared with now.
+- **Already installed**: the instance runs this license now.
+- **Already expired**: installing it would turn nothing on.
+- **This license can't be used on this instance**: ask Alethia Labs for a new one.
+
+## Install it
+
+1. Set the license in `/opt/alethia/.env`:
+
+   ```bash
+   ALETHIA_LICENSE_KEY=<the license you received>
+   ```
+
+2. Restart the console, as in [Enterprise setup](/self-host/enterprise-setup#restart-the-console).
+
+**Settings → License** shows the new license once the console runs again.
+
+## Related
+
+- [Enterprise setup](/self-host/enterprise-setup): turn on the Enterprise edition.
+- [Licensing](/editions/licensing): what a license turns on.
+- [Roles and permissions](/concepts/access-control/roles-and-permissions)

@@ -6,14 +6,16 @@
 // it sits where a gated feature's empty state / primary action would, while the rest of
 // the surface stays visible (read-only). Shown when an Enterprise/Pro feature is locked.
 
-import { planMeta } from "@repo/plan-catalog";
 import { EmptyState } from "@repo/ui/empty";
 import { cn } from "@repo/ui/utils";
+import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { FEATURE_UPSELLS, type GatedFeature } from "./feature-catalog";
 import { UpsellActions } from "./upsell-actions";
+import { upsellModeOf } from "./upsell-requirement";
 
 /**
- * A polished "available on {plan}" panel for a gated feature.
+ * A polished "available on {plan}" panel for a gated feature (on a self-managed instance, "requires
+ * an Enterprise license").
  *
  * Composed from `EmptyState`, not hand-rolled, and the two are genuinely the same thing: this
  * panel stands exactly where a locked feature's rows would have been, which is the definition
@@ -32,7 +34,9 @@ export function FeatureUpsell({
 }) {
 	const meta = FEATURE_UPSELLS[feature];
 	const Icon = meta.icon;
-	const planName = planMeta(meta.requiredPlan).name;
+	// "Available on the {plan} plan." on the hosted service; "Requires an Enterprise license." on a
+	// self-managed instance (#6939, Q6). One answer, shared with UpsellActions and UpgradeDialog.
+	const requirement = upsellModeOf(meta, useShellEdition()).requirement;
 
 	return (
 		<EmptyState
@@ -47,7 +51,7 @@ export function FeatureUpsell({
 				<>
 					{meta.blurb}
 					<span className="mt-2 block text-ui-sm font-medium text-text-secondary">
-						Available on the {planName} plan.
+						{requirement}
 					</span>
 				</>
 			}
