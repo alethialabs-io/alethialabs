@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { settingsScope } from "@/components/shell/nav-config";
 import { settingsNavItemsForScope } from "@/components/settings/settings-nav-items";
+import { settingsPlanSlot } from "@/components/shell/shell-edition";
 
 describe("settingsScope", () => {
 	it("detects the org scope under the reserved ~ segment", () => {
@@ -30,8 +31,8 @@ describe("settingsScope", () => {
 });
 
 describe("settingsNavItemsForScope", () => {
-	it("shows the full section list at the org scope on the hosted service, with Billing", () => {
-		const subs = settingsNavItemsForScope("org", "hosted").map((i) => i.sub);
+	it("shows the full section list at the org scope where plans are sold, with Billing", () => {
+		const subs = settingsNavItemsForScope("org", "billing").map((i) => i.sub);
 		expect(subs).toEqual([
 			"general",
 			"billing",
@@ -49,22 +50,32 @@ describe("settingsNavItemsForScope", () => {
 	});
 
 	it("shows License in Billing's slot on a self-managed instance, and no Billing (#6939)", () => {
-		const subs = settingsNavItemsForScope("org", "self-managed").map((i) => i.sub);
+		const subs = settingsNavItemsForScope("org", "license").map((i) => i.sub);
 		expect(subs.slice(0, 3)).toEqual(["general", "license", "members"]);
 		expect(subs).not.toContain("billing");
 	});
 
-	it("shows neither Billing nor License when the deployment is not known", () => {
+	it("shows neither Billing nor License when the edition is not known", () => {
 		const subs = settingsNavItemsForScope("org", null).map((i) => i.sub);
 		expect(subs).not.toContain("billing");
 		expect(subs).not.toContain("license");
 	});
 
 	it("shows the project-scopable sections inside a project", () => {
-		const subs = settingsNavItemsForScope("project", "self-managed").map((i) => i.sub);
+		const subs = settingsNavItemsForScope("project", "license").map((i) => i.sub);
 		expect(subs).toEqual(["general", "preview", "access", "activity"]);
 		// Org-only surfaces never leak into project scope.
 		expect(subs).not.toContain("billing");
 		expect(subs).not.toContain("sso");
+	});
+});
+
+describe("settingsPlanSlot (#6939)", () => {
+	it("Billing where plans are sold, License on a self-managed instance that sells none, nothing when unknown", () => {
+		expect(settingsPlanSlot({ deployment: "hosted", edition: "enterprise", offering: "hosted" })).toBe("billing");
+		expect(settingsPlanSlot({ deployment: "self-managed", edition: "enterprise", offering: "self-hosted", sellsPlans: true })).toBe("billing");
+		expect(settingsPlanSlot({ deployment: "self-managed", edition: "enterprise", offering: "enterprise", sellsPlans: false })).toBe("license");
+		expect(settingsPlanSlot({ deployment: "self-managed", edition: "community", offering: "self-hosted" })).toBe("license");
+		expect(settingsPlanSlot(null)).toBeNull();
 	});
 });

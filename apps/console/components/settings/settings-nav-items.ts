@@ -5,7 +5,6 @@
 // (settings-nav.tsx) so non-UI consumers — e.g. the command palette — can import the
 // list without dragging a "use client" component module into their graph.
 
-import type { DeploymentMode } from "@alethia/enterprise-api";
 import {
 	BadgeCheck,
 	Bot,
@@ -24,6 +23,9 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 
+/** Which of Billing and License fills the plan slot on this instance. */
+export type SettingsPlanSlot = "billing" | "license";
+
 /** Which scope(s) a settings section appears in: the org (`~`) and/or inside a project. */
 export type SettingsScopeKind = "org" | "project";
 
@@ -36,10 +38,11 @@ export interface SettingsNavItem {
 	/** Scopes this section is shown in. Org-only surfaces (billing, SSO, …) omit "project". */
 	scopes: SettingsScopeKind[];
 	/**
-	 * The one deployment this section exists on, or absent for every deployment. Billing is the
-	 * hosted service's (Stripe); License is a self-managed instance's (#6939), in Billing's slot.
+	 * The plan slot this section fills, or absent for a section every instance has. Billing where
+	 * plans are sold; License on a self-managed instance that sells none (#6939), in Billing's slot.
+	 * Decided by `settingsPlanSlot` (components/shell/shell-edition.ts).
 	 */
-	deployment?: DeploymentMode;
+	slot?: SettingsPlanSlot;
 }
 
 // One flat list, in display order. Every section is always visible within its scope —
@@ -53,9 +56,9 @@ export interface SettingsNavItem {
 // policy), Service tokens and Connected agents. Each is visible to anyone with `org:view`; each page
 // decides editability from the PDP's answer, never the nav.
 //
-// ONE deployment filter (#6939, design signed off 2026-12-06): Billing exists on the hosted service
-// and License on a self-managed instance, in the same slot. That is a fact about the instance, not a
-// lock state, so it is the only thing besides scope that hides an entry.
+// ONE instance filter (#6939, design signed off 2026-12-06): Billing where plans are sold and License
+// on a self-managed instance, in the same slot. That is a fact about the instance, not a lock state,
+// so it is the only thing besides scope that hides an entry.
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 	{ label: "General", sub: "general", icon: Settings2, scopes: ["org", "project"] },
 	{
@@ -64,8 +67,8 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 		icon: GitPullRequest,
 		scopes: ["project"],
 	},
-	{ label: "Billing", sub: "billing", icon: CreditCard, scopes: ["org"], deployment: "hosted" },
-	{ label: "License", sub: "license", icon: BadgeCheck, scopes: ["org"], deployment: "self-managed" },
+	{ label: "Billing", sub: "billing", icon: CreditCard, scopes: ["org"], slot: "billing" },
+	{ label: "License", sub: "license", icon: BadgeCheck, scopes: ["org"], slot: "license" },
 	{ label: "Members", sub: "members", icon: Users, scopes: ["org"] },
 	{ label: "Teams", sub: "teams", icon: UsersRound, scopes: ["org"] },
 	{ label: "Roles", sub: "roles", icon: ShieldCheck, scopes: ["org"] },
@@ -79,15 +82,15 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 ];
 
 /**
- * The sections visible in a given scope on a given deployment, in display order. A deployment that
- * is not known (`null`: rendered outside the shell) shows neither Billing nor License: neither is
- * offered on a guess.
+ * The sections visible in a given scope, with the given plan slot, in display order. No slot
+ * (`null`: an edition that is not known) shows neither Billing nor License: neither is offered on a
+ * guess.
  */
 export function settingsNavItemsForScope(
 	scope: SettingsScopeKind,
-	deployment: DeploymentMode | null,
+	slot: SettingsPlanSlot | null,
 ): SettingsNavItem[] {
 	return SETTINGS_NAV_ITEMS.filter(
-		(item) => item.scopes.includes(scope) && (item.deployment === undefined || item.deployment === deployment),
+		(item) => item.scopes.includes(scope) && (item.slot === undefined || item.slot === slot),
 	);
 }

@@ -36,6 +36,8 @@ import { ShellEditionProvider } from "@/components/shell/shell-edition-provider"
 const HOSTED: ShellEdition = { deployment: "hosted", edition: "enterprise", offering: "hosted" };
 const SELF_MANAGED: ShellEdition = { deployment: "self-managed", edition: "enterprise", offering: "self-hosted" };
 const LICENSED: ShellEdition = { deployment: "self-managed", edition: "enterprise", offering: "enterprise" };
+/** A console with a billing provider that is not the hosted deployment: the release gate's e2e legs. */
+const SELLING: ShellEdition = { deployment: "self-managed", edition: "enterprise", offering: "self-hosted", sellsPlans: true };
 
 /** Renders `ui` inside the shell's edition. */
 function renderOn(edition: ShellEdition, ui: ReactNode) {
@@ -92,6 +94,12 @@ describe("UpsellActions on a self-managed instance (#6939)", () => {
 		expect(screen.getByText(/Requires an Enterprise license\./)).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "View license" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Talk to sales" })).toBeNull();
+	});
+
+	it("an instance that sells plans keeps the purchase, whatever its deployment flag", () => {
+		renderOn(SELLING, <UpsellActions feature="invite" />);
+		expect(screen.getByRole("button", { name: /^Upgrade to / })).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "View license" })).toBeNull();
 	});
 
 	it("outside the shell (edition not known) nothing hosted is offered", () => {

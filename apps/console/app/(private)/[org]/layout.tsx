@@ -18,7 +18,7 @@ import { getQueryClient } from "@/lib/query/client";
 import { orgHasSelfRunners } from "@/lib/queries/runner-capabilities";
 import { serverOrpc } from "@/lib/rpc/server";
 import { AppShell } from "@/components/shell/app-shell";
-import { isSelfManaged, shellEditionOf } from "@/components/shell/shell-edition";
+import { offersPlanPurchase, shellEditionOf } from "@/components/shell/shell-edition";
 import { UpgradeSheetProvider } from "@/components/org/upgrade-sheet-provider";
 import { StaffTestOrgToolbar } from "@/components/test-org/staff-test-org-toolbar";
 import { GiftNoticeBar } from "@/components/gifts/banners/gift-notice-bar";
@@ -29,7 +29,7 @@ import { type LicenseNotice, licenseNoticeFor } from "@/lib/license/notice";
 import type { InstanceEdition } from "@/types/edition.types";
 import { type EnterpriseNotice, enterpriseNoticeFor } from "@/lib/enterprise-plan/notice";
 import { readEnterpriseStanding } from "@/lib/enterprise-plan/standing";
-import { deploymentMode } from "@/lib/billing/config";
+import { deploymentMode, isBillingConfigured } from "@/lib/billing/config";
 import { type GiftNotice, readGiftNotice } from "@/lib/gifts/banner";
 
 /**
@@ -169,7 +169,7 @@ export default async function OrgLayout({
 	// offer, a self-managed instance's own links) it decides from the instance edition contract,
 	// read here once and handed down. The reader never throws.
 	const instanceEdition = await getInstanceEdition();
-	const edition = shellEditionOf(instanceEdition);
+	const edition = shellEditionOf(instanceEdition, isBillingConfigured());
 	// The license's own bar takes the notice slot on a self-managed instance; the hosted notices above
 	// are hosted-only, so the two never compete.
 	const licenseNotice = await licenseNoticeOf(actor, instanceEdition);
@@ -200,7 +200,7 @@ export default async function OrgLayout({
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isShellRead })}>
-			<UpgradeSheetProvider selfManaged={isSelfManaged(edition)}>
+			<UpgradeSheetProvider sellsPlans={offersPlanPurchase(edition)}>
 				<AppShell
 					edition={edition}
 					selfRunners={selfRunners}
