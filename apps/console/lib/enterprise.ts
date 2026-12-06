@@ -15,6 +15,7 @@ import {
   type ActivityExportPort,
   type ActivityExportPortProvider,
   type EnterpriseEditionReporter,
+  type EnterpriseLicenseChecker,
   type EnterpriseEntrypoint,
   type EnterprisePackage,
   type CustomRolesPort,
@@ -287,7 +288,8 @@ export interface CoreContext {
  * What the enterprise package registers. It extends the edition reporter, so the module may carry
  * the optional `instanceEdition()` member: its report of the instance licence, the capabilities
  * that licence grants and its own modules, which `lib/edition/instance-edition.ts` reads and
- * validates. A module without the member reports nothing.
+ * validates. A module without the member reports nothing. It may also carry `checkLicense()`, which
+ * verifies a license an operator pasted into the console and stores nothing (lib/license/check.ts).
  *
  * It also extends the capability ports of `@alethia/enterprise-api`: `sso` is the single sign-on
  * administration port, whose every operation decides the `sso` entitlement inside the module, and
@@ -296,6 +298,7 @@ export interface CoreContext {
  */
 export interface EnterpriseModule
   extends EnterpriseEditionReporter,
+    EnterpriseLicenseChecker,
     SsoPortProvider,
     ActivityExportPortProvider,
     IdentityGroupsPortProvider,

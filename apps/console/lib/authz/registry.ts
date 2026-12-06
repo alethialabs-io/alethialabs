@@ -34,6 +34,12 @@ export const RESOURCES = [
 	// ORG_LEVEL): clusters are never individually shared, and the mint route resolves the cluster
 	// row with `project_cluster.org_id = actor.orgId` before it asks.
 	"cluster",
+	// The instance license (EDN-E4, #6939): the Enterprise license a self-managed instance runs under.
+	// ONE per instance, shared by every organization on it, so its one action is decided at INSTANCE
+	// scope (lib/license/manage.ts): held through a role only on a single-organization instance, and
+	// by the instance admins (`ALETHIA_INSTANCE_ADMINS`) everywhere. Resolved org-wide in FGA
+	// (lib/authz/fga-mapping.ts ORG_LEVEL): a license has no object of its own.
+	"license",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 
@@ -144,6 +150,14 @@ export const ACTIONS = [
 	// A PROJECT action, so a grant scoped to one project can carry it. An agent's release never runs
 	// on its own: it is answered `approval_required`, and a person holding this verb approves it.
 	"release",
+	// Managing the instance license (EDN-E4, #6939, design signed off 2026-12-06): seeing who the
+	// license is issued to, checking a pasted license, and the install steps. Reading the license's
+	// status, tier and expiry needs only `org:view`.
+	//
+	// OWNER-ONLY by default, like `org:manage_agents`: admin does not carry it. A custom role can.
+	// A role grant is ONE of the two ways to hold it, and only on an instance with one organization;
+	// see lib/license/manage.ts for why an org role cannot stand for the instance on a multi-org one.
+	"manage",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -173,6 +187,7 @@ const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	fleet: ["view", "create", "edit", "destroy"],
 	support_case: ["view", "create", "reply", "manage_support"],
 	cluster: ["access_readonly", "access_admin"],
+	license: ["manage"],
 };
 
 /** Customer-facing support actions every org member holds on their own cases. */
@@ -195,6 +210,8 @@ const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
 		"Switch a project from git back to the console, so edits no longer go through a pull request",
 	"project:release":
 		"Release a project's environments: Alethia stops managing them and destroys nothing, so their resources keep running in your cloud",
+	"license:manage":
+		"See who this instance's license is issued to, check a license and read how to install it",
 };
 
 /** The full permission registry, derived from the matrix. */
@@ -214,6 +231,7 @@ const OWNER_ONLY_KEYS: readonly PermissionKey[] = [
 	"org:manage_agents",
 	"project:leave_git_mode",
 	"project:release",
+	"license:manage",
 ];
 
 /** Built-in role templates (org_id NULL, is_builtin=true). Custom roles (ee/) are
@@ -232,7 +250,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
  *  CLI roles route and the roles-manager UI). Seeded onto the built-in `role` rows. */
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
-	admin: "Everything except billing, agent policy, taking a project out of git and releasing environments.",
+	admin: "Everything except billing, agent policy, the license, taking a project out of git and releasing environments.",
 	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
 	viewer: "Read-only access.",
 };
