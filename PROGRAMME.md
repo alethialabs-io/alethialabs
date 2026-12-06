@@ -275,7 +275,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**1 of 9 beta predicates are met.** 6 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-05T17:32:20Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-06T17:30:02Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **2**.
 
@@ -287,7 +287,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 | B4 | A full-bar real-apply proof | ❌ not met |
 | B5 | Paid plans are open, with live evidence | ❌ not met |
 | B6 | Legal set published at sealed versions, including beta terms | ? not measured |
-| B7 | Operations: backup, restore drill, public hosts | ❌ not met |
+| B7 | Operations: backup, restore drill, public hosts | ✅ met |
 | B8 | Editions meet their own predicates | ❌ not met |
 | B9 | Nothing left standing; nightly green | ? not measured |
 
@@ -327,19 +327,19 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 - **B6** ? not measured
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
-- **B7** ❌ not met
-  - off-box backup: ❌ not met — newest complete copy `20261203T023908Z` finished 2026-12-03T02:39:12Z, 62.8 h before 2026-12-05T17:32:20Z — not less than 26 h (backup-status.yml run 47061902192 at 2026-12-03T07:55:27Z)
+- **B7** ✅ met
+  - off-box backup: ✅ met — newest complete copy `20261206T023647Z` finished 2026-12-06T02:36:50Z, 14.8 h before 2026-12-06T17:30:02Z (backup-status.yml run 47669164273 at 2026-12-06T15:48:57Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-11-30-restore-drill.md` (2026-11-30T19:44:26Z) · 165s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-05T13:53:50.623Z, 0.1 d before 2026-12-05T17:32:20Z (deploy-console.yml run 47526077471 at 2026-12-05T13:53:55Z, 5ff2849)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-06T13:23:11.937Z, 0.1 d before 2026-12-06T17:30:02Z (deploy-console.yml run 47653132097 at 2026-12-06T13:23:27Z, 5ff2849)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
   - enterprise: ❌ not met — no B8 record
   - self-hosted: ❌ not met — no B8 record
 - **B9** ? not measured
-  - aws reaper: ✅ met — run 47541523492 at 2026-12-05T16:33:10Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 47541523492 at 2026-12-05T16:33:10Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 47541523492 at 2026-12-05T16:33:10Z found no orphan runs and verified clean
-  - hetzner reaper: ? not measured — run 47541523492 at 2026-12-05T16:33:10Z found 1 unattributable resource(s)
+  - aws reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
+  - gcp reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean
+  - hetzner reaper: ? not measured — run 47672566146 at 2026-12-06T16:33:25Z found 1 unattributable resource(s)
   - nightly 6 of 7: ? not measured — the snapshot does not record the scheduled nightly's per-cloud verdicts, so 6 green of the last 7 cannot be counted
 
 </details>
@@ -432,10 +432,10 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 47516777892 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 47516777892 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 47520371062 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 47516777892 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 47645949719 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 47645949719 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 47645949719 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 47645949719 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -464,14 +464,13 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 47541523492 at 2026-12-05T16:33:10Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 47541523492 at 2026-12-05T16:33:10Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 47541523492 at 2026-12-05T16:33:10Z found no orphan runs and verified clean |
-| **hetzner** | ? indeterminate | run 47541523492 at 2026-12-05T16:33:10Z found 1 unattributable resource(s) |
+| **aws** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
+| **gcp** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean |
+| **hetzner** | ? indeterminate | run 47672566146 at 2026-12-06T16:33:25Z found 1 unattributable resource(s) |
 
 ### Blocked on a human
 
-- #8799 — feat(azure): MySQL keyless needs a server identity with Microsoft Graph read (CREATE AADUSER fails 9127)
 - #8788 — Self-hosted Alethia on the Azure, AWS and Google Cloud marketplaces: spec
 - #8781 — Azure Marketplace SaaS listing: spec, then build
 - #8778 — Microsoft ISV Success: apply now that Partner Center is verified
@@ -487,6 +486,7 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 - #7971 — design: the hosted prod deploy (deploy/prod, cp-hetzner, deploy-console) out of the public checkout
 - #7223 — Name three data recipients configured outside the repo: off-box backup store, inbound mailbox, Slack support notifications
 - #7148 — Public status page at status.alethialabs.io (Cloudflare Worker, like tovr.eu/status)
+- #6947 — EA-8 Open the paid Early Access cells (maintainer's switch)
 - #6946 — EDN-H12 Nightly release-install run
 - #6945 — EDN-H11 Decoupled per-cloud control-plane stacks
 - #6944 — EDN-H10 Tested one-click templates
@@ -533,7 +533,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-05T17:32:20Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-06T17:30:02Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
