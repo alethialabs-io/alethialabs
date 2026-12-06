@@ -89,11 +89,16 @@ Splunk and Datadog authenticate with the token or key you entered. An S3 deliver
 ## Allow the delivery addresses
 
 The **Delivery addresses** card under the destinations lists the addresses deliveries come from. The
-same list is at `GET /api/meta/egress-ips`:
+same list is at `GET /api/meta/egress-ips`.
 
-```json
-{ "schema_version": 1, "published": true, "addresses": ["203.0.113.24", "2001:db8:4a::/48"] }
-```
+The hosted service delivers from:
+
+| Family | Address |
+| --- | --- |
+| IPv4 | `91.99.15.217/32` |
+| IPv6 | `2a01:4f8:c015:7a3e::/64` |
+
+Allow both: deliveries use IPv4 today, and IPv6 is listed in case that changes. To keep a firewall rule in sync, read `https://alethialabs.io/api/meta/egress-ips`.
 
 A change to the published addresses is announced at least 30 days before it takes effect. Until the
 list is published (`"published": false`), deliveries can come from addresses that change: don't
