@@ -21,12 +21,12 @@
 		"scoredHere": 24,
 		"live": 19,
 		"notInstrumented": 1,
-		"findings": 21,
-		"findingFiles": 14,
+		"findings": 22,
+		"findingFiles": 15,
 		"liveNotMeasured": 216
 	},
 	"ledgers": {
-		"baseline": 15,
+		"baseline": 16,
 		"debt": 0
 	},
 	"live": {
@@ -14401,14 +14401,14 @@
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
-				"total": 16,
-				"decision": 16,
+				"total": 17,
+				"decision": 17,
 				"debt": 0,
 				"unlisted": 0,
 				"inPageClosure": 6,
 				"chromeOnly": 1,
 				"sharedPackage": 0,
-				"offTree": 9,
+				"offTree": 10,
 				"predicate": "H1",
 				"owner": null
 			},
@@ -14544,6 +14544,10 @@
 			{
 				"file": "apps/console/components/auth/step-up-sso.tsx",
 				"hits": 2
+			},
+			{
+				"file": "apps/console/components/account/security/step-up/step-up-card.tsx",
+				"hits": 1
 			},
 			{
 				"file": "apps/console/components/auth/consent/consent-heading.tsx",
