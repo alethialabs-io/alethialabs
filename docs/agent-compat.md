@@ -26,7 +26,7 @@ connect, OAuth with CIMD, list tools, a read call, `request_apply`, `wait_for_jo
 | Client | Version | Connect | OAuth (CIMD) | List tools | Read call | `request_apply` | `wait_for_job` |
 |---|---|---|---|---|---|---|---|
 | Claude Code | 2.1.332 (Claude Code) (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2026-07-28 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
-| claude.ai / Claude Desktop | | | | | | | |
+| claude.ai / Claude Desktop | claude.ai web, custom connector (hand run by the maintainer, 2026-12-05) | passed, Streamable HTTP to `https://alethialabs.io/api/mcp` | not tested: claude.ai registered through Dynamic Client Registration (#8783), not CIMD; sign-in and consent passed | passed: the connector listed the server's tools | passed: read calls answered in chat | not tested | not tested |
 | Cursor | | | | | | | |
 | VS Code Copilot | | | | | | | |
 | Codex CLI | codex-cli 0.154.0 (`pnpm mcp:matrix`, 2026-11-28) | passed, revision 2025-06-18 | not tested: the script's relay sends a bearer | passed: 16 tools | passed: 13 projects | refused: {"error":"plan_not_approvable","message":"Something was built, deployed or destroyed on this environment after the approved plan. Run a new plan and request a new approval."} | n/a: request_apply returned no job or approval id |
