@@ -174,7 +174,7 @@ var scimEveryCommand = []struct {
 	{[]string{"scim", "list"}, "", "/api/cli/scim/connections"},
 	{[]string{"scim", "show", "ba_scim_connection_c1"}, "", "/api/cli/scim/connections"},
 	{[]string{"scim", "events", "ba_scim_connection_c1"}, "", "/api/cli/scim/connections/ba_scim_connection_c1/events"},
-	{[]string{"scim", "connect", "--expires-in-days", "90", "--scope", "scim.users.read"}, "POST /api/cli/scim/connections", ""},
+	{[]string{"scim", "connect", "--name", "Okta", "--expires-in-days", "90", "--scope", "scim.users.read"}, "POST /api/cli/scim/connections", ""},
 	{[]string{"scim", "rotate", "ba_scim_connection_c1", "--expires-in-days", "30"}, "POST /api/cli/scim/connections/ba_scim_connection_c1/credentials", ""},
 	{[]string{"scim", "revoke", "ba_scim_credential_k2", "--yes"}, "DELETE /api/cli/scim/connections/ba_scim_connection_c1/credentials/ba_scim_credential_k2", ""},
 	{[]string{"scim", "disconnect", "ba_scim_connection_c1", "--yes"}, "DELETE /api/cli/scim/connections/ba_scim_connection_c1", ""},
@@ -209,10 +209,10 @@ func TestScimE2E_EveryCommandSendsItsRequest(t *testing.T) {
 
 func TestScimE2E_ConnectSendsTheFlagsAsTheBody(t *testing.T) {
 	s, run := scimEnv(t, "--no-input")
-	if code, out, errOut := run("scim", "connect", "--expires-in-days", "90", "--scope", "scim.users.read,SCIM.Groups.Read", "--output", "json"); code != 0 {
+	if code, out, errOut := run("scim", "connect", "--name", "Entra ID", "--mode", "OAuth", "--expires-in-days", "90", "--scope", "scim.users.read,SCIM.Groups.Read", "--output", "json"); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, out, errOut)
 	}
-	if got := s.bodies["POST /api/cli/scim/connections"]; got != `{"expires_in_days":90,"scopes":["scim.users.read","scim.groups.read"]}` {
+	if got := s.bodies["POST /api/cli/scim/connections"]; got != `{"name":"Entra ID","auth_mode":"oauth","expires_in_days":90,"scopes":["scim.users.read","scim.groups.read"]}` {
 		t.Errorf("body = %s", got)
 	}
 }
@@ -282,7 +282,8 @@ func TestScimE2E_ScriptedWithoutATargetRefusesAndSendsNothing(t *testing.T) {
 		{[]string{"scim", "disconnect", "ba_scim_connection_c1"}, "--yes"},
 		{[]string{"scim", "revoke", "ba_scim_credential_gone"}, "no active SCIM credential"},
 		{[]string{"scim", "show", "ba_scim_connection_gone"}, "no SCIM connection"},
-		{[]string{"scim", "connect", "--expires-in-days", "400"}, "out of range"},
+		{[]string{"scim", "connect", "--name", "Okta", "--expires-in-days", "400"}, "out of range"},
+		{[]string{"scim", "connect"}, "--name"},
 	} {
 		t.Run(strings.Join(tc.args[1:], " "), func(t *testing.T) {
 			s, run := scimEnv(t, "--no-input")
@@ -307,7 +308,7 @@ func TestScimE2E_OnATerminalEveryTargetIsPicked(t *testing.T) {
 	}{
 		{[]string{"scim", "show"}, ""},
 		{[]string{"scim", "events"}, ""},
-		{[]string{"scim", "connect"}, "POST /api/cli/scim/connections"},
+		{[]string{"scim", "connect", "--name", "Okta"}, "POST /api/cli/scim/connections"},
 		{[]string{"scim", "rotate"}, "POST /api/cli/scim/connections/ba_scim_connection_c1/credentials"},
 		{[]string{"scim", "revoke", "--yes"}, "DELETE /api/cli/scim/connections/ba_scim_connection_c1/credentials/ba_scim_credential_k2"},
 		{[]string{"scim", "disconnect", "--yes"}, "DELETE /api/cli/scim/connections/ba_scim_connection_c1"},

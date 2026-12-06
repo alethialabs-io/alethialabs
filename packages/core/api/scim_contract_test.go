@@ -90,7 +90,7 @@ func TestScim_ClientCallsTheRoutes(t *testing.T) {
 	if _, err := c.ListScimConnections(); err != nil {
 		t.Fatalf("ListScimConnections: %v", err)
 	}
-	issued, err := c.CreateScimConnection(ScimCredentialRequest{})
+	issued, err := c.CreateScimConnection(ScimConnectRequest{Name: "Okta"})
 	if err != nil || issued == nil || issued.Token == "" {
 		t.Fatalf("CreateScimConnection = %+v, %v; want the issued credential with its token", issued, err)
 	}
@@ -110,8 +110,8 @@ func TestScim_ClientCallsTheRoutes(t *testing.T) {
 	want := []call{
 		{"GET", "/api/cli/scim", ""},
 		{"GET", "/api/cli/scim/connections", ""},
-		// The defaults are left to the control plane: an empty request sends no field.
-		{"POST", "/api/cli/scim/connections", "{}"},
+		// The defaults are left to the control plane: only the required name is sent.
+		{"POST", "/api/cli/scim/connections", `{"name":"Okta"}`},
 		{"GET", "/api/cli/scim/connections/c1/events", ""},
 		{"POST", "/api/cli/scim/connections/c1/credentials", `{"expires_in_days":90,"scopes":["scim.users.read"]}`},
 		{"DELETE", "/api/cli/scim/connections/c1/credentials/k1", ""},
@@ -140,7 +140,7 @@ func TestScim_ClientWrapsEveryRefusal(t *testing.T) {
 	_, errs["status"] = c.GetScimStatus()
 	_, errs["list"] = c.ListScimConnections()
 	_, errs["events"] = c.ListScimConnectionEvents("c1")
-	_, errs["connect"] = c.CreateScimConnection(ScimCredentialRequest{})
+	_, errs["connect"] = c.CreateScimConnection(ScimConnectRequest{Name: "Okta"})
 	_, errs["rotate"] = c.IssueScimCredential("c1", ScimCredentialRequest{})
 	errs["revoke"] = c.RevokeScimCredential("c1", "k1")
 	errs["disconnect"] = c.DecommissionScimConnection("c1")

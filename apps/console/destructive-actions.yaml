@@ -98,7 +98,7 @@
 # that a script could count all along. Nothing compared them, which is exactly why it went unnoticed
 # — it is prose, and prose is not measured. Now it is.
 #
-#   census: 61 controls — 61 confirmed
+#   census: 63 controls — 63 confirmed
 
 version: 1
 
@@ -781,6 +781,34 @@ controls:
     status: confirmed
     prod-qa: skip
     reason: a paused destination on production is a hole in a customer's SIEM feed
+
+  - id: scim.credential.revoke
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/scim/revoke-credential-dialog.tsx
+    mutation: revokeScimCredential
+    reach: [{ select: "<name>" }]
+    control: { role: button, name: "Revoke <credential>" }
+    confirm: alert-dialog
+    confirm_action: "Revoke credential"
+    dialog_title: "Revoke this credential?"
+    fixture: scim-connection
+    persona: owner
+    status: confirmed
+    prod-qa: open-cancel
+
+  - id: scim.connection.decommission
+    route: /[org]/~/settings/sso
+    surface: apps/console/components/settings/scim/connection-sheet.tsx
+    mutation: decommissionScimConnection
+    reach: [{ select: "<name>" }]
+    control: { role: button, name: "Disconnect" }
+    confirm: typed
+    confirm_action: "Disconnect"
+    dialog_title: "Disconnect <name>?"
+    fixture: scim-connection
+    persona: owner
+    status: confirmed
+    prod-qa: open-cancel
 
   - id: settings.connected-agent.disconnect
     route: /[org]/~/settings/connected

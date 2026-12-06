@@ -3271,6 +3271,9 @@ ALTER TABLE public.scim_user ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.scim_projection_grant ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.scim_group ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.scim_group_member ENABLE ROW LEVEL SECURITY;
+-- scim_connection_profile (EDN-E7-UI, #8652 Q1): a SCIM connection's name and auth mode, written by
+-- the console's create action and read by the SCIM reads, both through getServiceDb(). Same idiom.
+ALTER TABLE public.scim_connection_profile ENABLE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE ALL ON public.org_sign_in_policy, public.user_second_factor, public.idp_claim_group,'
@@ -3278,7 +3281,7 @@ DO $$ BEGIN
       ' public.audit_stream_destination, public.passkey, public.scim_managed_connection,'
       ' public.scim_managed_credential, public.scim_managed_connection_event, public.scim_connection_binding,'
       ' public.scim_identity_tombstone, public.scim_subject, public.scim_user, public.scim_projection_grant,'
-      ' public.scim_group, public.scim_group_member FROM alethia_app';
+      ' public.scim_group, public.scim_group_member, public.scim_connection_profile FROM alethia_app';
   END IF;
 END $$;
 

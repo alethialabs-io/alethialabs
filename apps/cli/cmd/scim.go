@@ -162,9 +162,9 @@ func scimStatusRows(s *api.ScimStatus, outFmt string) [][]string {
 var scimListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List SCIM connections",
-	Long: `List the organization's SCIM connections: each one's id (also its OAuth client id), its
-status, how many of its credentials are live, and when the first of them expires. A credential's
-token is never listed.`,
+	Long: `List the organization's SCIM connections: each one's name, how its identity provider signs in
+(bearer or oauth), its id (also its OAuth client id), its status, how many of its credentials are
+live, and when the first of them expires. A credential's token is never listed.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		client, err := scimClientFor()
@@ -182,17 +182,30 @@ var scimConnectionListView = listView[api.ScimConnection]{
 	Spinner: "Fetching SCIM connections...",
 	Title:   "SCIM connections",
 	Empty:   "No SCIM connections. Connect an identity provider with `alethia scim connect`.",
-	Columns: []string{"Connection", "Status", "Live credentials", "Next expiry", "Created"},
+	Columns: []string{"Name", "Mode", "Connection", "Status", "Live credentials", "Next expiry", "Created"},
 	Rows: func(conns []api.ScimConnection, outFmt string) [][]string {
 		rows := make([][]string, len(conns))
 		for i, c := range conns {
 			next := scimNextExpiry(c)
-			rows[i] = []string{c.ConnectionID, c.Status, strconv.Itoa(scimLiveCount(c)),
+			name, mode := scimOptional(c.Name), scimOptional(c.AuthMode)
+			rows[i] = []string{ui.Cell(outFmt, name, ui.OrDash(name)), ui.Cell(outFmt, mode, ui.OrDash(mode)),
+				c.ConnectionID, c.Status, strconv.Itoa(scimLiveCount(c)),
 				ui.Cell(outFmt, next, ui.OrDash(scimDateOrEmpty(next))), ui.Cell(outFmt, c.CreatedAt, scimDate(c.CreatedAt))}
 		}
 		return rows
 	},
 }
+
+// scimOptional is a value the wire may leave null, or "".
+func scimOptional(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+// scimFormerMember is who an event or a connection names when the person is gone.
+const scimFormerMember = "a former member"
 
 // scimDateOrEmpty is scimDate for an instant that may be absent.
 func scimDateOrEmpty(instant string) string {
@@ -214,17 +227,19 @@ func scimConnectionPickSpec(command string) orgPickSpec {
 	}
 }
 
-// scimConnectionLabel renders one connection for a picker: its id, its live credentials, its age.
+// scimConnectionLabel renders one connection for a picker: its name, its id, its live credentials,
+// its age.
 func scimConnectionLabel(c api.ScimConnection) string {
-	return strings.Join([]string{
-		c.ConnectionID,
-		fmt.Sprintf("%d live credential(s)", scimLiveCount(c)),
-		"since " + scimDate(c.CreatedAt),
-	}, " "+ui.SymbolBullet+" ")
+	parts := []string{c.ConnectionID}
+	if name := scimOptional(c.Name); name != "" {
+		parts = []string{name, c.ConnectionID}
+	}
+	parts = append(parts, fmt.Sprintf("%d live credential(s)", scimLiveCount(c)), "since "+scimDate(c.CreatedAt))
+	return strings.Join(parts, " "+ui.SymbolBullet+" ")
 }
 
-// scimConnectionChoices lists the organization's connections for a picker. A connection has no
-// name, so it is chosen from the list or by its id.
+// scimConnectionChoices lists the organization's connections for a picker. A connection is chosen
+// from the list (by its name) or by its id.
 func scimConnectionChoices(c scimClient) func() ([]orgChoice, error) {
 	return func() ([]orgChoice, error) {
 		conns, err := c.ListScimConnections()
@@ -249,9 +264,10 @@ func resolveScimConnection(c scimClient, command, id string) (orgRef, error) {
 var scimShowCmd = &cobra.Command{
 	Use:   "show [connection]",
 	Short: "Show a SCIM connection and its credentials",
-	Long: `Show one SCIM connection: its OAuth client id (the connection id), the SCIM base URL and OAuth
-token URL to configure, and each credential's status, scopes, expiry and last use. A credential's
-token is never shown here. Pass the connection's id, or pick it on a terminal.`,
+	Long: `Show one SCIM connection: its name and mode, who connected it, how many members its identity
+provider added, its OAuth client id (the connection id), the SCIM base URL and OAuth token URL to
+configure, and each credential's status, scopes, expiry and last use. A credential's token is never
+shown here. Pass the connection's id, or pick it on a terminal.`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		client, err := scimClientFor()
@@ -303,10 +319,17 @@ func runScimShow(c scimClient, out io.Writer, format, id string) error {
 
 // scimDetailRows are a connection's fields, then one row per credential.
 func scimDetailRows(d scimConnectionDetail, outFmt string) [][]string {
+	name, mode, by := scimOptional(d.Name), scimOptional(d.AuthMode), scimOptional(d.CreatedByName)
+	if by == "" {
+		by = scimFormerMember
+	}
 	rows := [][]string{
+		{"Name", ui.Cell(outFmt, name, ui.OrDash(name))},
+		{"Mode", ui.Cell(outFmt, mode, ui.OrDash(mode))},
 		{"Connection", d.ConnectionID},
 		{"Status", d.Status},
-		{"Created", scimDate(d.CreatedAt)},
+		{"Created", scimDate(d.CreatedAt) + " by " + by},
+		{"Members it added", strconv.Itoa(d.ProvisionedMembers)},
 		{"SCIM base URL", ui.Cell(outFmt, d.BaseURL, ui.OrDash(d.BaseURL))},
 		{"OAuth token URL", ui.Cell(outFmt, d.TokenURL, ui.OrDash(d.TokenURL))},
 		{"OAuth client ID", d.OAuthClientID},
@@ -370,7 +393,12 @@ var scimEventListView = listView[api.ScimConnectionEvent]{
 			if e.CredentialID != nil {
 				credential = *e.CredentialID
 			}
-			rows[i] = []string{strconv.Itoa(e.Sequence), e.Type, ui.Cell(outFmt, credential, ui.OrDash(credential)), e.ActorID, e.CreatedAt}
+			by := scimOptional(e.ActorName)
+			if by == "" {
+				by = scimFormerMember
+			}
+			rows[i] = []string{strconv.Itoa(e.Sequence), e.Type, ui.Cell(outFmt, credential, ui.OrDash(credential)),
+				ui.Cell(outFmt, e.ActorID, by), e.CreatedAt}
 		}
 		return rows
 	},

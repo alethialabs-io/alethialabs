@@ -110,6 +110,8 @@ vi.mock("@/lib/rpc/client", () => {
 			sso: proc("sso"),
 			// The SSO page's Enforcement read, which the access topic also invalidates (#8650).
 			ssoEnforcement: proc("ssoEnforcement"),
+			// The SSO page's SCIM reads, which the access topic also invalidates (#8652).
+			scim: proc("scim"),
 			classification: proc("classification"),
 			activity: { page: proc("activity.page") },
 			// The audit-stream destinations, which the activity topic also invalidates (#8655).

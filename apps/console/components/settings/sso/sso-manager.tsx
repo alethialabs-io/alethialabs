@@ -5,8 +5,8 @@
 // Settings · Single Sign-On. A REAL multi-provider list (the old page rendered providers[0] only,
 // silently hiding every other IdP), with server-side search + type/status facets, a working domain
 // -verification card, a real connection test, and edit/delete. The fake "Require SSO" toggle and the
-// fake SCIM card (which advertised a /scim/v2 URL that never existed) are gone — SCIM is an honest
-// "talk to us" note instead.
+// fake SCIM card (which advertised a /scim/v2 URL that never existed) are gone; SCIM is its own
+// section of the page now (components/settings/scim/, EDN-E7-UI #8652).
 
 import { formatDate } from "@repo/format";
 import { useQuery } from "@tanstack/react-query";
@@ -27,7 +27,6 @@ import { manageReason } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
 import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
-import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys, useSsoProvidersQuery } from "@/lib/query/use-sso-query";
 import { orpc } from "@/lib/rpc/client";
@@ -98,8 +97,6 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 	// One answer to "you can't do this", on every write control (R6 E-09): disabled WITH the reason.
 	const writeReason = manageReason({ canManage });
 	const [sheetOpen, setSheetOpen] = useState(false);
-	// "Talk to us" about SCIM opens the in-app Talk to sales sheet (#8255).
-	const [salesOpen, setSalesOpen] = useState(false);
 	const [editing, setEditing] = useState<SsoProviderRow | null>(null);
 	const [deleting, setDeleting] = useState<SsoProviderRow | null>(null);
 	// The name the confirmation is RENDERING, which outlives `deleting` by one close.
@@ -302,26 +299,6 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 					)}
 				</div>
 			)}
-
-			{/* SCIM — honest. The old page advertised a /scim/v2/<tenant> URL that did not exist. */}
-			<div className="rounded-lg border border-border bg-surface px-5 py-4 shadow-sm">
-				<p className="text-ui-md font-medium text-text-primary">SCIM provisioning</p>
-				<p className="mt-1 text-ui-sm text-text-secondary">
-					Automatic user provisioning/deprovisioning from your IdP isn&apos;t available
-					yet — SSO users are provisioned just-in-time on first sign-in. If SCIM is a
-					requirement,{" "}
-					<button
-						type="button"
-						onClick={() => setSalesOpen(true)}
-						className="underline underline-offset-2 hover:text-text-primary"
-					>
-						talk to us
-					</button>
-					.
-				</p>
-			</div>
-
-			<TalkToSalesSheet open={salesOpen} onOpenChange={setSalesOpen} />
 
 			<ProviderSheet
 				open={sheetOpen}

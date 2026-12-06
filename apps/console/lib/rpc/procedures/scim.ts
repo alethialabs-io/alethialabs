@@ -3,7 +3,7 @@
 
 import "server-only";
 
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getPdp } from "@/lib/authz";
@@ -11,8 +11,17 @@ import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
-import { scimManagedConnection, scimManagedConnectionEvent, scimManagedCredential } from "@/lib/db/schema";
+import {
+	scimConnectionProfile,
+	scimManagedConnection,
+	scimManagedConnectionEvent,
+	scimManagedCredential,
+	scimUser,
+	user,
+} from "@/lib/db/schema";
+import type { ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
 import { query } from "@/lib/rpc/base";
+import { SCIM_CONNECTION_CAP, SCIM_CREDENTIAL_CAP, SCIM_EVENT_CAP } from "@/lib/validations/scim";
 
 // THE READS FOR SCIM provisioning (EDN-E7): connections, credentials and their events.
 //
@@ -82,9 +91,23 @@ export interface ScimCredentialRow {
 export interface ScimConnectionRow {
 	/** The public connection id (`ba_scim_connection_…`); also the OAuth client id. */
 	connectionId: string;
+	/**
+	 * What the admin called it (`scim_connection_profile`, #8652 Q1). Null for a connection made
+	 * before names were stored: the page then shows its id.
+	 */
+	name: string | null;
+	/** How its identity provider authenticates; null for a connection made before modes were stored. */
+	authMode: ScimAuthMode | null;
 	/** `active`, `decommissioning` or `decommissioned`. */
 	status: string;
 	createdAt: string;
+	/** Who connected it, by name (or email), resolved here (#8652 Q5); null when they are gone. */
+	createdByName: string | null;
+	/**
+	 * How many active members this connection's identity provider provisioned (its active SCIM users
+	 * in this org), so Disconnect's confirm can say how many stay (#8652 Q11).
+	 */
+	provisionedMembers: number;
 	decommissionedAt: string | null;
 	credentials: ScimCredentialRow[];
 }
@@ -94,15 +117,11 @@ export interface ScimConnectionEventRow {
 	sequence: number;
 	type: string;
 	actorId: string;
+	/** Who did it, by name (or email), resolved here (#8652 Q5); null when they are gone. */
+	actorName: string | null;
 	credentialId: string | null;
 	createdAt: string;
 }
-
-/** The most connections the list answers: an org has one per identity provider. */
-const CONNECTION_CAP = 50;
-
-/** The most events one read answers. */
-const EVENT_CAP = 100;
 
 /** The scopes a credential row stores (a JSON array of strings). */
 function storedScopes(serialized: string): string[] {
@@ -112,6 +131,37 @@ function storedScopes(serialized: string): string[] {
 	} catch {
 		return [];
 	}
+}
+
+/** A Better Auth user id: the shape the plugin's `actorId` / `createdBy` text holds for a person. */
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The display name of each of `ids` that is a user: their name, else their email. An id that is not
+ * a user's (or a user since deleted) is absent, and the page says "A former member".
+ */
+async function userNames(ids: readonly string[]): Promise<Map<string, string>> {
+	const wanted = [...new Set(ids.filter((id) => USER_ID.test(id)))];
+	if (wanted.length === 0) return new Map();
+	const rows = await getServiceDb()
+		.select({ id: user.id, name: user.name, email: user.email })
+		.from(user)
+		.where(inArray(user.id, wanted));
+	return new Map(rows.map((row) => [row.id, row.name?.trim() || row.email]));
+}
+
+/**
+ * A connection's credentials as the read answers them (newest first): every live one, then the newest
+ * of the rest, SCIM_CREDENTIAL_CAP in all. A live credential is never dropped for an older record.
+ */
+function capCredentials<T extends { status: string; expiresAt: Date }>(rows: readonly T[], now: number): T[] {
+	const live = (row: T) => row.status === "active" && row.expiresAt.getTime() > now;
+	const kept = new Set(rows.filter(live));
+	for (const row of rows) {
+		if (kept.size >= SCIM_CREDENTIAL_CAP) break;
+		kept.add(row);
+	}
+	return rows.filter((row) => kept.has(row));
 }
 
 /** The SCIM page's bootstrap. `member:view`. */
@@ -139,9 +189,20 @@ export async function readScimConnections(): Promise<ScimConnectionRow[]> {
 			connectionId: scimManagedConnection.connectionId,
 			status: scimManagedConnection.status,
 			createdAt: scimManagedConnection.createdAt,
+			createdBy: scimManagedConnection.createdBy,
 			decommissionedAt: scimManagedConnection.decommissionedAt,
+			name: scimConnectionProfile.name,
+			authMode: scimConnectionProfile.auth_mode,
 		})
 		.from(scimManagedConnection)
+		// The profile is the addressed org's own row for this connection, or none.
+		.leftJoin(
+			scimConnectionProfile,
+			and(
+				eq(scimConnectionProfile.connection_id, scimManagedConnection.connectionId),
+				eq(scimConnectionProfile.org_id, actor.orgId),
+			),
+		)
 		.where(
 			and(
 				eq(scimManagedConnection.provisioningDomainId, actor.orgId),
@@ -149,7 +210,7 @@ export async function readScimConnections(): Promise<ScimConnectionRow[]> {
 			),
 		)
 		.orderBy(scimManagedConnection.createdAt, scimManagedConnection.connectionId)
-		.limit(CONNECTION_CAP);
+		.limit(SCIM_CONNECTION_CAP);
 	if (connections.length === 0) return [];
 
 	const credentials = await db
@@ -172,14 +233,35 @@ export async function readScimConnections(): Promise<ScimConnectionRow[]> {
 		)
 		.orderBy(desc(scimManagedCredential.createdAt), scimManagedCredential.credentialId);
 
+	// Each connection's active SCIM users in this org: the members its identity provider added.
+	const provisioned = await db
+		.select({ connectionId: scimUser.connectionId, members: count() })
+		.from(scimUser)
+		.where(
+			and(
+				eq(scimUser.provisioningDomainId, actor.orgId),
+				eq(scimUser.active, true),
+				inArray(
+					scimUser.connectionId,
+					connections.map((connection) => connection.connectionId),
+				),
+			),
+		)
+		.groupBy(scimUser.connectionId);
+	const membersOf = new Map(provisioned.map((row) => [row.connectionId, row.members]));
+	const names = await userNames(connections.map((connection) => connection.createdBy));
+
 	const now = Date.now();
 	return connections.map((connection) => ({
 		connectionId: connection.connectionId,
+		name: connection.name,
+		authMode: connection.authMode,
 		status: connection.status,
 		createdAt: connection.createdAt.toISOString(),
+		createdByName: names.get(connection.createdBy) ?? null,
+		provisionedMembers: membersOf.get(connection.connectionId) ?? 0,
 		decommissionedAt: connection.decommissionedAt?.toISOString() ?? null,
-		credentials: credentials
-			.filter((credential) => credential.connectionRecordId === connection.id)
+		credentials: capCredentials(credentials.filter((credential) => credential.connectionRecordId === connection.id), now)
 			.map((credential) => ({
 				credentialId: credential.credentialId,
 				status: credential.status,
@@ -217,8 +299,9 @@ export async function readScimConnectionEvents(connectionId: string): Promise<Sc
 			),
 		)
 		.orderBy(desc(scimManagedConnectionEvent.sequence))
-		.limit(EVENT_CAP);
-	return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+		.limit(SCIM_EVENT_CAP);
+	const names = await userNames(rows.map((row) => row.actorId));
+	return rows.map((row) => ({ ...row, actorName: names.get(row.actorId) ?? null, createdAt: row.createdAt.toISOString() }));
 }
 
 /** The events read's input: one connection id of the addressed org. */
