@@ -117,6 +117,11 @@ func runClaimGroupCreate(c groupMappingClient, p *Printer, d claimGroupDraft, dr
 	if err != nil {
 		return err
 	}
+	if d.Value == "" {
+		if d.Value, err = pickSeenClaimValue(c, provider.ID); err != nil {
+			return err
+		}
+	}
 	if d.Value == "" || d.Label == "" {
 		if d, err = askClaimGroup(d); err != nil {
 			return err
@@ -139,6 +144,39 @@ func runClaimGroupCreate(c groupMappingClient, p *Printer, d claimGroupDraft, dr
 	return printChange(p, MutationResult{ID: group.ID, Kind: govKindClaimGroup, Action: ResultCreated, Object: group},
 		fmt.Sprintf("Added claim group %s (%q) for provider %s. Map it with `alethia sso groups mappings add-role` or `link-team`.",
 			group.Label, group.ClaimValue, group.ProviderID))
+}
+
+// typeAnotherValue is the picker's option for a value no sign-in has carried yet.
+const typeAnotherValue = ""
+
+// pickSeenClaimValue offers the values provider providerID has sent in sign-ins that no claim group
+// reads yet, newest first, so a value is picked rather than typed; "" when nothing was picked (the
+// value is then typed). The list is a convenience: when it cannot be read, the value is typed.
+func pickSeenClaimValue(c groupMappingClient, providerID string) (string, error) {
+	seen, err := c.ListClaimValuesSeen()
+	if err != nil {
+		return "", nil
+	}
+	var options []huh.Option[string]
+	for _, v := range seen {
+		if v.SsoProviderID != providerID || v.Mapped {
+			continue
+		}
+		options = append(options, huh.NewOption(v.ClaimValue+" "+ui.SymbolBullet+" last seen "+v.LastSeenAt, v.ClaimValue))
+	}
+	if len(options) == 0 {
+		return "", nil
+	}
+	options = append(options, huh.NewOption("Type a value no sign-in has carried yet", typeAnotherValue))
+	f := mustOrgField(gmCmdCreate, gmKeyValue)
+	value := options[0].Value
+	if err := runHuhForm(huh.NewGroup(
+		huh.NewSelect[string]().Title(f.Title).Description("Values your identity provider sent in recent sign-ins. " + f.Description).
+			Options(options...).Value(&value),
+	)); err != nil {
+		return "", err
+	}
+	return value, nil
 }
 
 // askClaimGroup asks for the value and the label the flags did not give.
@@ -189,6 +227,41 @@ func claimGroupPickSpec(command string) orgPickSpec {
 		ListCmd: "alethia sso groups list",
 		Empty:   "this organization has no claim groups; add one with `alethia sso groups create`",
 	}
+}
+
+// ── seen ────────────────────────────────────────────────────────────────────────────────────────
+
+var ssoGroupsSeenCmd = &cobra.Command{
+	Use:   "seen",
+	Short: "List the group values your SSO providers have sent",
+	Long: `List the group-claim values the organization's SSO providers have sent in sign-ins, newest
+first, at most 200, and whether a claim group already reads each one. Add one with
+` + "`alethia sso groups create <value>`" + `. Only the values are kept: never who sent them.`,
+	Args: cobra.NoArgs,
+	Run: func(cmd *cobra.Command, args []string) {
+		client, err := groupMappingClientFor()
+		if err != nil {
+			fail(err)
+		}
+		if err := runListCommand(cmd, claimValueSeenListView, client.ListClaimValuesSeen); err != nil {
+			fail(groupMappingError(err))
+		}
+	},
+}
+
+// claimValueSeenListView is how `sso groups seen` is drawn.
+var claimValueSeenListView = listView[api.ClaimValueSeen]{
+	Spinner: "Fetching the values seen...",
+	Title:   "group values seen",
+	Empty:   "No group values seen yet. They appear once people sign in while the group source is sso_claim.",
+	Columns: []string{"Value", "Provider", "Last seen", "Mapped"},
+	Rows: func(values []api.ClaimValueSeen, outFmt string) [][]string {
+		rows := make([][]string, len(values))
+		for i, v := range values {
+			rows[i] = []string{v.ClaimValue, v.ProviderID, v.LastSeenAt, ui.Cell(outFmt, ui.WireBool(v.Mapped), ui.YesNo(v.Mapped))}
+		}
+		return rows
+	},
 }
 
 // ── rename ──────────────────────────────────────────────────────────────────────────────────────
@@ -332,5 +405,5 @@ func init() {
 	ssoGroupsDeleteCmd.Flags().StringVar(&gmDeleteFlags.Group, "group", "",
 		"Delete the claim group with this label or value, instead of naming its id")
 	addYesFlag(ssoGroupsDeleteCmd, &gmDeleteFlags.Yes)
-	ssoGroupsCmd.AddCommand(ssoGroupsCreateCmd, ssoGroupsRenameCmd, ssoGroupsDeleteCmd)
+	ssoGroupsCmd.AddCommand(ssoGroupsCreateCmd, ssoGroupsRenameCmd, ssoGroupsDeleteCmd, ssoGroupsSeenCmd)
 }

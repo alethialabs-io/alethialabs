@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+// Which teams an identity-provider group links is its own read (#8651); no team is linked here.
+vi.mock("@/lib/queries/idp-managed", () => ({ teamsManagedBy: vi.fn(async () => new Map()) }));
 
 import { getTeams } from "@/app/server/actions/teams";
 import { currentActor } from "@/lib/authz/guard";

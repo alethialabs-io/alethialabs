@@ -342,6 +342,12 @@ export const memberWire = z.object({
 	name: z.string(),
 	role: z.string(),
 	status: z.string(),
+	/**
+	 * The identity-provider groups whose role mapping sets this member's role, by name; null when no
+	 * mapping sets it (or the organization's group-mapping licence has lapsed, when a hand change
+	 * stands). A hand change of a mapped role is refused (#8651 Q4).
+	 */
+	role_set_by: z.array(z.string()).nullable(),
 });
 
 /** A pending invitation (POST /api/cli/orgs/:id/members). */
@@ -357,6 +363,20 @@ export const teamWire = z.object({
 	id: z.uuid(),
 	name: z.string(),
 	member_count: z.number().int(),
+	/**
+	 * The identity-provider group the team follows, or null (#8651 Q3). A linked team's roster is the
+	 * group's: a hand add or removal is refused, an owner's aside.
+	 */
+	managed_by: z
+		.object({
+			mapping_id: z.string(),
+			/** The group's name; null for a SCIM group the identity provider has since deleted. */
+			group: z.string().nullable(),
+			source_kind: z.enum(["claim", "scim"]),
+			/** The SSO provider's slug for a claim group; null for a SCIM group. */
+			provider_id: z.string().nullable(),
+		})
+		.nullable(),
 });
 
 /** One person on a team (GET/POST /api/cli/orgs/:id/teams/:teamId/members). `user_id` is the

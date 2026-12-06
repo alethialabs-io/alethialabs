@@ -52,7 +52,7 @@ import { TEAM_WRITE_DENIED, TeamsList } from "@/components/settings/teams/teams-
 import { useTeamsFilters } from "@/lib/stores/use-settings-filters";
 
 const PAGE: TeamsPage = {
-	rows: [{ id: "t1", name: "Networking", memberCount: 0, members: [] }],
+	rows: [{ id: "t1", name: "Networking", memberCount: 0, members: [], managedBy: null }],
 	nextCursor: null,
 	facets: { sizes: [] },
 	universeEmpty: false,

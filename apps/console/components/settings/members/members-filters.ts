@@ -41,6 +41,13 @@ export interface MemberRowView {
 	 * 3 days" or, once past, "expired 2 days ago". Absent on member rows.
 	 */
 	expiry?: { label: string; expired: boolean };
+	/**
+	 * The groups whose role mapping sets this member's role (#8651 Q4): the role select is disabled
+	 * with them named, because the server refuses a hand change. Absent when no mapping sets it.
+	 */
+	roleManagedBy?: readonly string[];
+	/** The member's linked teams, by name, with the group each follows (#8651 Q3). */
+	managedTeams?: ReadonlyMap<string, string | null>;
 }
 
 /** The members list's filter state (a type alias, for the store's `Record` constraint). */

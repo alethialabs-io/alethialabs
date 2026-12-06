@@ -56,7 +56,7 @@ const UPSELL = "Teams are an Enterprise feature";
 const EMPTY: TeamsPage = { rows: [], nextCursor: null, facets: { sizes: [] }, universeEmpty: true };
 
 /** One team, as the teams read returns it. */
-const TEAM = { id: "t-1", name: "Platform", memberCount: 0, members: [] };
+const TEAM = { id: "t-1", name: "Platform", memberCount: 0, members: [], managedBy: null };
 
 /**
  * A viewer whose role may make every team write. The entitlement is what this file is about; the

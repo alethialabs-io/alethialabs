@@ -51,7 +51,7 @@ import {
 	keysetPageInput,
 	keysetTextPageInput,
 } from "@/lib/queries/keyset";
-import { type MembersPage, queryMembersPage } from "@/lib/queries/members";
+import { type MembersPage, queryMembersPage, withIdpManagement } from "@/lib/queries/members";
 import { grantCountsByRole, permissionKeysByRole, queryRolesPage, type RolesPage } from "@/lib/queries/roles";
 import { queryTeamsPage, type TeamsPage } from "@/lib/queries/teams";
 import { query } from "@/lib/rpc/base";
@@ -242,7 +242,8 @@ export async function readMembersPage(
 	request?: KeysetTextPageRequest,
 ): Promise<MembersPage> {
 	const actor = await currentActor();
-	return queryMembersPage(actor.orgId, actor.userId, filters, request);
+	const page = await queryMembersPage(actor.orgId, actor.userId, filters, request);
+	return withIdpManagement(actor.orgId, page, getEntitlements(actor).groupMapping);
 }
 
 /**

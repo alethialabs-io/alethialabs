@@ -1,0 +1,124 @@
+---
+title: Map identity provider groups
+description: Let your identity provider's groups decide who is on a team and who is an admin, see what a change moves before you save it, and know what members see afterwards.
+---
+
+Let the groups in your identity provider (IdP) decide two things in an organization: who is on a
+team, and who holds the Admin or Member role. A team that is linked to a group always has exactly
+the group's members. A role mapping gives everyone in a group a role. Owners are never changed.
+
+## Before you begin
+
+- The organization is on the Enterprise plan.
+- You are an owner or an admin of the organization. Members can see what maps to what, but they
+  can't change it.
+- Your IdP is connected. To read groups from the sign-in, set up [single sign-on](/guides/access/sso).
+  To read groups that your IdP pushes, connect SCIM provisioning.
+
+## Steps
+
+<Steps>
+
+### Open the setting
+Open **Settings → Single Sign-On**. The **Group mapping** section is below **Enforcement**.
+
+### Choose where groups come from
+Under **Where groups come from**, select one source:
+
+| Source | Where the groups come from | When changes apply |
+| --- | --- | --- |
+| **None** | Groups are not read. Teams and roles are set by hand. | Not applicable |
+| **SCIM** | The groups your IdP pushes through SCIM provisioning. | When the IdP pushes. |
+| **SSO sign-in claim** | The groups in each sign-in. | At the person's next sign-in, or at the daily sync. |
+
+For the SSO sign-in claim, enter the claim or attribute that carries the groups, such as `groups`.
+For a SAML provider, saving adds the claim to the provider's attribute mapping.
+
+Select **Save**. If the change would move anyone, a confirmation lists each team and role it
+changes. See [Switch the source](#switch-the-source).
+
+### Add claim groups
+This step is only for the SSO sign-in claim. Under **Claim groups**, select **Add claim group**.
+Enter the value your IdP sends for the group and a name for it. Values that recent sign-ins sent
+are listed under the field, so you can select one instead of typing it.
+
+The value is matched exactly. Microsoft Entra ID sends the group's object ID. You can't change the
+value later, only the name.
+
+### Map a group to a role
+Under **Mappings**, select **Map to a role**. Select a group and **Admin** or **Member**, then
+select **Map to Admin** or **Map to Member**. The mapping applies to every member at once.
+
+If a person is in groups that map to both roles, Admin wins. When they leave every mapped group,
+the role they had before comes back.
+
+### Link a team to a group
+Select **Link a team**, then select a team and a group. Before anything changes, the dialog shows a
+preview:
+
+- **Put on the team**: people in the group who are not on the team.
+- **Taken off the team**: people on the team who are not in the group.
+
+If anyone would be taken off, select the check box that confirms it. Then select
+**Link and take N off**, or **Link team** if nobody is taken off.
+
+If the team changed after the preview, the link is refused and the dialog shows the new preview.
+
+</Steps>
+
+## Switch the source
+
+When you change the source, the mappings on the old kind of group stop applying, and the mappings
+on the new kind start. This happens at once, for every member. A team linked to a claim group has
+nobody in it when the source is SCIM, so the team is emptied. Owners stay.
+
+Before it saves, the confirmation lists:
+
+- each linked team, and how many people are taken off or put on;
+- each role mapping, and how many people go back to their earlier role.
+
+If anyone would be taken off a team, select the check box that confirms it. The mappings are kept,
+so if you switch back they apply again.
+
+## Remove a mapping
+
+Select **Remove link** or **Remove** on a mapping.
+
+- When you remove a team link, everyone on the team except owners is taken off the team. After
+  that, you edit the team by hand.
+- When you remove a role mapping, the people it gave the role go back to their earlier role, unless
+  another mapping still applies to them.
+
+Deleting a claim group also removes, and undoes, every mapping that reads it.
+
+## What members see
+
+- On **Settings → Teams**, a linked team shows **Managed by IdP** and the group it follows. You
+  can't add or remove people by hand. An owner can still join or leave a linked team by hand.
+- On **Settings → Members**, a role that a mapping sets shows the group under it, and you can't
+  change it by hand. A team chip with a ringed dot is a linked team.
+- The CLI and the API refuse the same edits, and name the group.
+
+## If the Enterprise plan ends
+
+Group mapping is paused. The mappings are kept, but nothing is applied: nobody is put on or taken
+off a team, and no role changes. Linked teams stay locked to their groups. To edit a linked team by
+hand, remove its link. You can remove a link after the plan ends.
+
+## Check that it worked
+
+Each mapping shows **Applies** when its group is the source's kind of group. Select **Apply now** to
+apply every mapping to every member at once.
+
+If sign-ins carried no groups claim in the last 7 days, a notice above **Claim groups** says how
+many. Those people got no groups, so the mappings took away the teams and roles they gave. Microsoft
+Entra ID leaves the claim out when a user is in more than 150 groups (SAML) or 200 groups (OIDC).
+Assign only the groups you map to the application, or filter the claim. To see the sign-ins, select
+**Show the sign-ins**.
+
+## Related
+
+- [Set up single sign-on](/guides/access/sso)
+- [Require single sign-on](/guides/access/enforced-sso)
+- [Teams](/guides/access/teams)
+- [Group mapping CLI and MCP](/reference/cli/identity/group-mapping)

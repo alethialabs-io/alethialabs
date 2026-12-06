@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({ asked: [] as unknown[] }));
 
 /** A team row named `name`. */
 function team(id: string, name: string): TeamRow {
-	return { id, name, memberCount: 0, members: [] };
+	return { id, name, memberCount: 0, members: [], managedBy: null };
 }
 
 /** Three pages of two teams; the linked team is the LAST row of page three. */

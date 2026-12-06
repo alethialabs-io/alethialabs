@@ -41,6 +41,11 @@
 // `removeTeamMembership`: they come through `addTeamMemberAsSystem` / `removeTeamMemberAsSystem`
 // (lib/authz/member-lifecycle.ts), which make the same checks except the caller's role and this one.
 //
+// The refusal NAMES the group the team follows (#8651 Q5), read from core's own rows
+// (lib/queries/idp-managed.ts) once the port has said the team is managed. And an OWNER is the
+// exception (#8651 Q11): the identity provider never adds, removes or re-roles an owner, so an
+// owner may join or leave a linked team by hand — the reconcile never takes them off again.
+//
 // The tuple is written AFTER the transaction commits, through `getTupleSync()` — ee's FgaTupleSync
 // when the enterprise module is loaded, a no-op in the community build (which runs the Postgres PDP
 // and resolves `team_member` at query time). As at every other mirror site, Postgres is the source of
@@ -48,7 +53,7 @@
 
 import { createHash } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
-import { membershipMayChangeTeamRoster, type TeamRosterChange } from "@/lib/authz/org-access-control";
+import { membershipMayChangeTeamRoster, type TeamRosterChange, toPdpRole } from "@/lib/authz/org-access-control";
 import { getTupleSync, type TupleSync } from "@/lib/authz/tuple-sync";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { member, team, teamMember, user } from "@/lib/db/schema";
@@ -95,12 +100,30 @@ const ROLE_REFUSAL: { readonly [C in TeamRosterChange]: string } = {
 
 const TEAM_NOT_FOUND: TeamRosterRefusal = { kind: "not-found", message: "Team not found." };
 
-/** The refusal of a hand edit to a team whose roster the identity provider manages. */
+/** The refusal of a hand edit to a team whose roster the identity provider manages, when its group has no name. */
 export const TEAM_MANAGED_BY_IDP: TeamRosterRefusal = {
 	kind: "forbidden",
 	message:
 		"This team's members are managed by your identity provider. Change the group in your identity provider instead.",
 };
+
+/**
+ * The refusal of a hand edit to a team that follows `group` (#8651 Q5): the generic sentence when the
+ * group has no name (a SCIM group the identity provider has since deleted).
+ */
+export function teamManagedByIdpRefusal(group: string | null): TeamRosterRefusal {
+	if (!group) return TEAM_MANAGED_BY_IDP;
+	return {
+		kind: "forbidden",
+		message: `This team's members are managed by your identity provider through the group "${group}". Change the group in your identity provider instead.`,
+	};
+}
+
+/** The name of the group team `teamId` of org `orgId` follows, or null. */
+async function managedTeamGroup(orgId: string, teamId: string): Promise<string | null> {
+	const { teamsManagedBy } = await import("@/lib/queries/idp-managed");
+	return (await teamsManagedBy(orgId, [teamId])).get(teamId)?.group ?? null;
+}
 
 /** Answers whether team `teamId` of org `orgId` has its roster managed by the identity provider. */
 export type TeamManagedReader = (orgId: string, teamId: string) => Promise<boolean>;
@@ -130,6 +153,11 @@ export async function activeMembershipRole(userId: string, orgId: string): Promi
 		)
 		.limit(1);
 	return row?.role ?? null;
+}
+
+/** Whether a stored member role is an owner's, read as the PDP reads it; false for no membership. */
+function isOwnerRole(role: string | null): boolean {
+	return role !== null && toPdpRole(role) === "owner";
 }
 
 /** Whether team `teamId` exists and belongs to org `orgId`. */
@@ -247,7 +275,8 @@ async function putOnTeam(
 	sync: TeamRosterSync,
 	managed: TeamManagedReader | null,
 ): Promise<TeamRosterOutcome<{ added: boolean }>> {
-	if ((await activeMembershipRole(userId, orgId)) === null) {
+	const role = await activeMembershipRole(userId, orgId);
+	if (role === null) {
 		return {
 			ok: false,
 			refusal: {
@@ -257,7 +286,9 @@ async function putOnTeam(
 		};
 	}
 	if (!(await teamInOrg(teamId, orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
-	if (managed && (await managed(orgId, teamId))) return { ok: false, refusal: TEAM_MANAGED_BY_IDP };
+	if (managed && (await managed(orgId, teamId)) && !isOwnerRole(role)) {
+		return { ok: false, refusal: teamManagedByIdpRefusal(await managedTeamGroup(orgId, teamId)) };
+	}
 
 	const added = await getServiceDb().transaction(async (tx) => {
 		// A row the plugin wrote before membership keys existed carries no key, so the pair is the
@@ -335,7 +366,10 @@ async function takeOffTeam(
 	managed: TeamManagedReader | null,
 ): Promise<TeamRosterOutcome<{ removed: true }>> {
 	if (!(await teamInOrg(teamId, orgId))) return { ok: false, refusal: TEAM_NOT_FOUND };
-	if (managed && (await managed(orgId, teamId))) return { ok: false, refusal: TEAM_MANAGED_BY_IDP };
+	// The role is read only for a managed team: an owner may leave it by hand (#8651 Q11).
+	if (managed && (await managed(orgId, teamId)) && !isOwnerRole(await activeMembershipRole(userId, orgId))) {
+		return { ok: false, refusal: teamManagedByIdpRefusal(await managedTeamGroup(orgId, teamId)) };
+	}
 
 	const removed = await getServiceDb().transaction(async (tx) => {
 		const rows = await tx
