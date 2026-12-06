@@ -34,9 +34,10 @@ export const signInStepUpMemberWire = z.object({
 });
 
 /**
- * Who requiring a second factor would step up, against the current policy: active members, owners
- * included. `count` is all of them; `members` names the first 50, by name. Null unless the caller may
- * manage members.
+ * Who requiring a second factor would step up: active members, owners included, counted under the
+ * passkeys-only setting the request proposed (`?proposed_phishing_resistant_only=`), else under the
+ * current policy's. `count` is all of them; `members` names the first 50, by name. Null unless the
+ * caller may manage members.
  */
 export const signInStepUpWire = z
 	.object({ count: z.number().int().nonnegative(), members: z.array(signInStepUpMemberWire) })

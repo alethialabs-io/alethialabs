@@ -120,7 +120,7 @@
 #                      the thing review stops. The floors sit a few percent under the live count
 #                      so an ordinary refactor need not touch them.
 
-baseline: 15
+baseline: 16
 debt: 0
 
 scanned:
@@ -175,6 +175,9 @@ page_title:
   - path: apps/console/components/auth/step-up-sso.tsx
     hits: 2
     reason: The single sign-on step-up is a stop between you and an organization, outside the console shell with no sidebar or breadcrumb — the heading is the only thing that says what it asks of you, as sign-in's does.
+  - path: apps/console/components/account/security/step-up/step-up-card.tsx
+    hits: 1
+    reason: The second-factor and sign-in-again step-ups are stops between you and an organization, outside the console shell with no sidebar or breadcrumb — the heading is the only thing that says what each asks of you, as the single sign-on step-up's does.
   - path: apps/console/app/(private)/cli/login/page.tsx
     hits: 1
     reason: The CLI hand-off is a single-purpose full-screen page in the same shell-less frame as sign-in, arrived at from a terminal rather than from the console, so nothing above it says what it is.

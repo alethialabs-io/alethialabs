@@ -21,7 +21,11 @@ const h = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({ auth: { handler: vi.fn() } }));
+// The auth server's resolved session lifetime: 7 days in seconds, Better Auth's own default, which is
+// what this instance runs with (lib/auth/index.ts sets no `session.expiresIn`).
+vi.mock("@/lib/auth", () => ({
+	auth: { handler: vi.fn(), $context: Promise.resolve({ sessionConfig: { expiresIn: 604800 } }) },
+}));
 vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.example" }) }));
 vi.mock("@/lib/authz/guard", () => ({
 	authorizeQuiet: vi.fn(async () => ({
@@ -128,6 +132,25 @@ describe("readSignInPolicy: who a second factor would step up", () => {
 			count: 1,
 			members: [{ userId: "u-001", name: "Olga Owner", email: "owner@acme.test", reason: "no_second_factor" }],
 		});
+	});
+
+	it("counts under a PROPOSED passkeys-only setting when the caller gives one (#8656 Q11)", async () => {
+		// Turning passkeys-only ON: the member with only an app is listed, though the policy says off.
+		h.rows.org_sign_in_policy = [policyRow(false)];
+		expect((await readSignInPolicy({ proposedPhishingResistantOnly: true })).wouldStepUp?.members.map((m) => m.reason)).toEqual([
+			"no_second_factor",
+			"not_phishing_resistant",
+		]);
+		// Turning it OFF: the same member is no longer listed, though the policy says on.
+		h.rows.org_sign_in_policy = [policyRow(true)];
+		const off = await readSignInPolicy({ proposedPhishingResistantOnly: false });
+		expect(off.wouldStepUp?.count).toBe(1);
+		// The policy itself is still the stored one: the proposal changes only the count.
+		expect(off.policy.secondFactorPhishingResistantOnly).toBe(true);
+	});
+
+	it("answers the instance's own session lifetime, in minutes (#8656 Q7)", async () => {
+		expect((await readSignInPolicy()).instanceSessionMaxAgeMinutes).toBe(10080);
 	});
 
 	it("reads a missing policy row as the defaults, and an empty organization as nobody", async () => {

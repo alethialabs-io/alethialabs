@@ -506,17 +506,56 @@ func TestSignInPolicyStepUpList(t *testing.T) {
 		current := list(1, api.SignInStepUpMember{UserID: "u", Name: "Ana", Email: "a@acme.test", Reason: "not_phishing_resistant"})
 		current.RequireSecondFactor = true
 		got := signInPolicyStepUpList(api.SignInPolicyChange{PhishingResistantOnly: sipBool(true)}, current)
-		if !strings.HasPrefix(got, " 1 member would be stepped up: Ana <a@acme.test> (only an authenticator app, no passkey).") ||
-			!strings.Contains(got, "Counted against the current policy, which also accepts an authenticator app") {
+		if got != " 1 member would be stepped up: Ana <a@acme.test> (only an authenticator app, no passkey)." {
 			t.Errorf("list = %q", got)
 		}
 	})
-	t.Run("turning passkeys-only off says the list was the current policy's", func(t *testing.T) {
-		current := list(1, member(1, "not_phishing_resistant"))
-		current.PhishingResistantOnly = true
-		got := signInPolicyStepUpList(api.SignInPolicyChange{RequireSecondFactor: sipBool(true), PhishingResistantOnly: sipBool(false)}, current)
-		if !strings.Contains(got, "which counts only a passkey or security key") {
-			t.Errorf("list = %q", got)
+}
+
+// TestSignInPolicySet_CountsUnderTheProposedSetting holds `set` to naming who the change itself steps
+// up when it flips passkeys-only (#8656 Q11): the list is read again under the proposed setting, as
+// the console's confirmation reads it, and a change that leaves the setting alone reads nothing more.
+func TestSignInPolicySet_CountsUnderTheProposedSetting(t *testing.T) {
+	appOnly := api.SignInStepUpMember{UserID: "u1", Name: "Ana", Email: "ana@acme.test", Reason: "not_phishing_resistant"}
+	none := api.SignInStepUpMember{UserID: "u2", Email: "bo@acme.test", Reason: "no_second_factor"}
+	t.Run("turning passkeys-only on names who holds only an app", func(t *testing.T) {
+		asked := sipConfirm(t, false)
+		c := sipClient(api.SignInPolicy{RequireSecondFactor: true})
+		c.sipPolicy.WouldStepUp = &api.SignInStepUp{Count: 1, Members: []api.SignInStepUpMember{none}}
+		c.sipProposed = map[bool]*api.SignInStepUp{true: {Count: 2, Members: []api.SignInStepUpMember{appOnly, none}}}
+		p, _, errOut := newTestPrinter("json", Mode{})
+		if err := runSignInPolicySet(c, p, sipInput{PasskeyOnly: "on"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		want := "2 members would be stepped up: Ana <ana@acme.test> (only an authenticator app, no passkey), bo@acme.test (no second factor)."
+		if *asked != 1 || len(c.sipProposes) != 1 || !c.sipProposes[0] || !strings.Contains(errOut.String(), want) {
+			t.Errorf("asked %d, proposed %v, warning = %q", *asked, c.sipProposes, errOut.String())
+		}
+		if strings.Contains(errOut.String(), "Counted against") {
+			t.Errorf("the warning still hedges about the current policy: %q", errOut.String())
+		}
+	})
+	t.Run("requiring a factor without touching passkeys-only reads the list once", func(t *testing.T) {
+		sipConfirm(t, false)
+		c := sipClient(api.SignInPolicy{})
+		c.sipPolicy.WouldStepUp = &api.SignInStepUp{Count: 1, Members: []api.SignInStepUpMember{none}}
+		p, _, _ := newTestPrinter("json", Mode{})
+		if err := runSignInPolicySet(c, p, sipInput{SecondFactor: "on"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.sipProposes) != 0 {
+			t.Errorf("read the proposed list %v for a change that leaves passkeys-only alone", c.sipProposes)
+		}
+	})
+	t.Run("a caller told no names is not asked for them again", func(t *testing.T) {
+		sipConfirm(t, false)
+		c := sipClient(api.SignInPolicy{RequireSecondFactor: true})
+		p, _, _ := newTestPrinter("json", Mode{})
+		if err := runSignInPolicySet(c, p, sipInput{PasskeyOnly: "on"}, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.sipProposes) != 0 {
+			t.Errorf("read the proposed list %v though the read carried none", c.sipProposes)
 		}
 	})
 }
