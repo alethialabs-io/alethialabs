@@ -51,13 +51,13 @@ locals {
 resource "azuread_application" "e2e" {
   display_name = "${var.name_prefix}-nightly"
   description  = "Alethia T2 real-cloud nightly: provisions + tears down an ephemeral AKS estate. Federated to GitHub OIDC (ref-bound). Subscription-scoped. See infra/azure-e2e."
-  owners       = [data.azuread_client_config.current.object_id]
+  owners       = var.entra_owner_object_ids
 }
 
 resource "azuread_service_principal" "e2e" {
   client_id                    = azuread_application.e2e.client_id
   app_role_assignment_required = false
-  owners                       = [data.azuread_client_config.current.object_id]
+  owners                       = var.entra_owner_object_ids
 }
 
 # ── Federated identity credential(s): GitHub OIDC, subject-bound, keyless ─────────────────────
