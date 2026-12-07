@@ -27,7 +27,6 @@ import (
 // secret for its own database user", and its ExternalSecret is not applied.
 func TestByoDBUserStore_CoversEveryKeyTheResolverLooksUp(t *testing.T) {
 	t.Setenv("ALETHIA_BYO_DB_USERS_ENABLED", "true")
-	t.Setenv("ALETHIA_KEYLESS_DB_AUTH_ENABLED", "true")
 
 	keyless := true
 	bind := func(target, facet string) types.ServiceBinding {
@@ -85,7 +84,7 @@ func TestByoDBUserStore_CoversEveryKeyTheResolverLooksUp(t *testing.T) {
 	// The BYO users Job's declared set (read after the move) is exactly the store half's: a user the
 	// Job declares with no key would make every run skip revocation, and a key with no declared user
 	// would never be provisioned.
-	declared := declaredByoDBUsers(vc, true, byo.Refused)
+	declared := declaredByoDBUsers(vc, byo.Refused)
 	if len(declared) != len(store) {
 		t.Errorf("the Job declares %d users, the store half %d: %+v vs %+v", len(declared), len(store), declared, store)
 	}

@@ -29,7 +29,7 @@ func TestByoDBUsers_MySQLRunsTheMySQLDialect(t *testing.T) {
 	api, worker := usersFor()
 	c.message = resultOf(api, worker)
 	vc := mysqlUsersConfig("8.0")
-	if got := declaredByoDBUsers(vc, false, nil); len(got) != 2 {
+	if got := declaredByoDBUsers(vc, nil); len(got) != 2 {
 		t.Fatalf("declared %+v, want both charts' users on a MySQL database", got)
 	}
 	out, log := runUsers(vc, usersOutputs(vc), nil)
