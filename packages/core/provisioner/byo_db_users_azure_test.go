@@ -15,7 +15,7 @@ import (
 // azureUsersOutputs are the Azure keyless admin outputs plus every declared user's stored password.
 func azureUsersOutputs(vc *types.ProjectConfig) map[string]interface{} {
 	names := map[string]interface{}{}
-	for _, d := range declaredByoDBUsers(vc, false, nil) {
+	for _, d := range declaredByoDBUsers(vc, nil) {
 		names[d.Key] = "store/" + d.Key
 	}
 	return map[string]interface{}{
@@ -61,19 +61,23 @@ func TestByoDBUsers_AzurePasswordModeRefusesWithAReason(t *testing.T) {
 }
 
 // TestByoDBUsers_AzureEntraModeRunsAsTheFederatedServiceAccount is the other side: with Entra
-// authentication on, the refusal does not fire, the run provisions the declared users, and the
-// admin credential it applies and then deletes is the ServiceAccount the template federates.
-// Without this half the refusal above would also pass if every Azure run were refused.
+// authentication on, the refusal above does not fire and the run goes ahead as the ServiceAccount the
+// template federates, which it applies and then deletes. Because keyless is unconditional for an
+// iam_auth database (#1513), the primary is a keyless target, so the run declares no per-binding
+// user: it still runs, for its revocation half, and provisions nothing. Without this half the refusal
+// above would also pass if every Azure run were refused.
 func TestByoDBUsers_AzureEntraModeRunsAsTheFederatedServiceAccount(t *testing.T) {
 	t.Setenv("ALETHIA_BYO_DB_USERS_ENABLED", "true")
 	c := newUsersCluster(t)
-	api, worker := usersFor()
-	c.message = resultOf(api, worker)
+	c.message = resultOf()
 	vc := usersConfig()
 	on := true
 	vc.Databases[0].IamAuth = &on
+	if d := declaredByoDBUsers(vc, nil); len(d) != 0 {
+		t.Fatalf("a keyless primary declared per-binding users: %+v", d)
+	}
 	out, log := runAzureUsers(vc, azureUsersOutputs(vc))
-	if out.Refusal != "" || out.Failed || !out.Provisioned[api] || !out.Provisioned[worker] {
+	if out.Refusal != "" || out.Failed || len(out.Provisioned) != 0 {
 		t.Fatalf("outcome %+v\n%s", out, log)
 	}
 	calls := strings.Join(c.calls, "\n")

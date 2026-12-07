@@ -28,7 +28,7 @@ The table below was read from the code, not inferred from the issue.
 | AWS, password mode, Postgres or MySQL | the RDS **master** secret — `chartCredentialSecretOutputKey("database")` returns `rds_master_credentials_secret_name`, the same key the first-class lane's `credentialSecretOutputKey` uses |
 | GCP, password mode | **unsatisfied**: the GCP template exports no `rds_master_credentials_secret_name`, so the resolver reports the facet and writes nothing |
 | Azure, password mode | **unsatisfied**, for the same reason |
-| any cloud, keyless (`ALETHIA_KEYLESS_DB_AUTH_ENABLED` and an `iam_auth` database) | **refused** with a stated reason; no password Secret exists (#6436) |
+| any cloud, keyless (an `iam_auth` database; keyless is unconditional since #1513) | **refused** with a stated reason; no password Secret exists (#6436) |
 
 So the administrative credential reaches a BYO chart in exactly one cell today, AWS password mode, for
 both engines. On GCP and Azure this design adds a capability, not a restriction.

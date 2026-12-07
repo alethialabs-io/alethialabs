@@ -257,7 +257,7 @@ func usersFor() (api, worker string) {
 // usersOutputs carry the admin connection and every declared user's stored password.
 func usersOutputs(vc *types.ProjectConfig) map[string]interface{} {
 	names := map[string]interface{}{}
-	for _, d := range declaredByoDBUsers(vc, false, nil) {
+	for _, d := range declaredByoDBUsers(vc, nil) {
 		names[d.Key] = "store/" + d.Key
 	}
 	return map[string]interface{}{
@@ -906,7 +906,7 @@ func TestByoDBUsers_OnlyThePrimaryDatabaseGetsUsers(t *testing.T) {
 	vc.AddOns[1].Workloads[0].Bindings[0].Target = types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "analytics"}
 	vc.AddOns[1].Workloads[0].ValuePaths = map[string]string{"bind:database:analytics:password": "worker.existingSecret"}
 	api, _ := usersFor()
-	declared := declaredByoDBUsers(vc, false, nil)
+	declared := declaredByoDBUsers(vc, nil)
 	if len(declared) != 1 || declared[0].User != api {
 		t.Fatalf("declared %+v, want only the primary-database binding's user %s", declared, api)
 	}

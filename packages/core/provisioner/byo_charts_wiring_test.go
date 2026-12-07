@@ -415,27 +415,25 @@ func keylessConfig(iam map[string]bool, dbs ...string) *types.ProjectConfig {
 	}
 }
 
-// TestByoBindingKeyless covers BYO bindings following the service lane's keyless decision: with the
-// flag on, a keyless database target gets no password secret (no ExternalSecret, no value-path patch,
-// a reported reason, and not declared); with it off, the same target keeps the password path; a mixed
-// config splits per database.
+// TestByoBindingKeyless covers BYO bindings following the service lane's keyless decision: a keyless
+// database target gets no password secret (no ExternalSecret, no value-path patch, a reported reason,
+// and not declared); a target with iam_auth off keeps the password path; a mixed config splits per
+// database. There is no flag: keyless is unconditional for an iam_auth target (#1513).
 func TestByoBindingKeyless(t *testing.T) {
 	cases := []struct {
 		name        string
-		flag        string
 		iam         map[string]bool
 		dbs         []string
 		wantApplied []string
 		wantRefused []string
 	}{
-		{name: "keyless on", flag: "true", iam: map[string]bool{"primary": true}, dbs: []string{"primary"}, wantRefused: []string{"primary"}},
-		{name: "keyless off", flag: "", iam: map[string]bool{"primary": true}, dbs: []string{"primary"}, wantApplied: []string{"primary"}},
-		{name: "mixed", flag: "true", iam: map[string]bool{"primary": true}, dbs: []string{"primary", "reports"},
+		{name: "keyless", iam: map[string]bool{"primary": true}, dbs: []string{"primary"}, wantRefused: []string{"primary"}},
+		{name: "password", iam: map[string]bool{}, dbs: []string{"primary"}, wantApplied: []string{"primary"}},
+		{name: "mixed", iam: map[string]bool{"primary": true}, dbs: []string{"primary", "reports"},
 			wantApplied: []string{"reports"}, wantRefused: []string{"primary"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("ALETHIA_KEYLESS_DB_AUTH_ENABLED", tc.flag)
 			c := newBindingCluster(t, `{"items":[]}`, 0)
 			vc := keylessConfig(tc.iam, tc.dbs...)
 			var log strings.Builder

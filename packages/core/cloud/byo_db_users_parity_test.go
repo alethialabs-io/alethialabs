@@ -100,8 +100,9 @@ func TestByoDBUserSecrets_NativeGateMatchesCompose(t *testing.T) {
 	}
 }
 
-// TestByoDBUserSecrets_FlagNamesMatchProvisioner: the provisioner reads the per-binding and keyless
-// flags under the same names the cloud half reads them by. The provisioner's readers are unexported,
+// TestByoDBUserSecrets_FlagNamesMatchProvisioner: the provisioner reads the per-binding flag under
+// the same name the cloud half reads it by, and a keyless database never gets an entry (there is no
+// keyless flag any more, #1513). The provisioner's readers are unexported,
 // so their source is read; the cloud half is checked by behaviour.
 func TestByoDBUserSecrets_FlagNamesMatchProvisioner(t *testing.T) {
 	_, here, _, _ := runtime.Caller(0)
@@ -109,7 +110,7 @@ func TestByoDBUserSecrets_FlagNamesMatchProvisioner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"ALETHIA_BYO_DB_USERS_ENABLED", "ALETHIA_KEYLESS_DB_AUTH_ENABLED"} {
+	for _, flag := range []string{"ALETHIA_BYO_DB_USERS_ENABLED"} {
 		if !strings.Contains(string(src), `os.Getenv("`+flag+`") == "true"`) {
 			t.Errorf("provisioner/byo_charts.go no longer reads %s", flag)
 		}
@@ -135,8 +136,7 @@ func TestByoDBUserSecrets_FlagNamesMatchProvisioner(t *testing.T) {
 	cfg := parityConfig("acme-api", "apps")
 	on := true
 	cfg.Databases = []types.ProjectDatabaseConfig{{Name: "primary", IamAuth: &on}}
-	t.Setenv("ALETHIA_KEYLESS_DB_AUTH_ENABLED", "true")
 	if got := cloud.ByoDBUserSecrets(cfg); len(got) != 0 {
-		t.Errorf("ALETHIA_KEYLESS_DB_AUTH_ENABLED=true did not exclude a keyless database: %v", got)
+		t.Errorf("a keyless database got a per-binding user entry: %v", got)
 	}
 }

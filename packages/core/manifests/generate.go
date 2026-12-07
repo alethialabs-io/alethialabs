@@ -781,9 +781,9 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 	proxied := map[string]bool{} // one auth proxy per keyless target (dedup across bindings)
 	for _, b := range bindings {
 		// A binding uses keyless auth whenever the operator marked the bound database `iam_auth`
-		// (unconditional since #1513 — there is no flag). Whether this cloud × engine cell CAN honor that is a separate question, asked by
-		// keylessDBSidecar below — it fails the binding closed with the cell's reason rather than
-		// falling back to a password the operator never asked for.
+		// (unconditional since #1513 — there is no flag). Whether this cloud × engine cell CAN honor
+		// that is a separate question, asked by keylessDBSidecar below — it fails the binding closed
+		// with the cell's reason rather than falling back to a password the operator never asked for.
 		keyless := KeylessDBTarget(b.Target, opts.Databases)
 		if keyless {
 			// The workload connects to a LOCAL auth proxy sidecar. Build it first: if it can't be

@@ -52,12 +52,6 @@ func byoBindingOwner(vc *types.ProjectConfig) string {
 	return cloud.ClassificationLabels(vc)[argocd.ByoBindingOwnerLabel]
 }
 
-// keylessDBAuthEnabled is the keyless per-cloud DB auth flag (#722), dark by default. The service
-// lane (generateAppManifests) and the BYO binding lane both read it here, so they cannot disagree.
-func keylessDBAuthEnabled() bool {
-	return os.Getenv("ALETHIA_KEYLESS_DB_AUTH_ENABLED") == "true"
-}
-
 // byoDBUsersEnabled is the per-binding database user flag (docs/adr/byo-binding-db-users.md), dark by
 // default. With it on, each deploy runs the BYO users Job (runByoDBUsers), every BYO database
 // credential facet reads its binding's own user, and only once the Job has provisioned that user,
@@ -107,8 +101,8 @@ func serviceBindingSecretNames(vc *types.ProjectConfig) map[string]bool {
 
 // byoBindingPolicy is the resolver policy for one add-on in namespace ns (already defaulted). dbUsers
 // is the per-binding-user state, nil when that mode is off.
-func byoBindingPolicy(vc *types.ProjectConfig, ns, owner string, keylessOn bool, dbUsers *manifests.ByoDBUsers) manifests.ChartBindingPolicy {
-	p := manifests.ChartBindingPolicy{KeylessDBAuth: keylessOn, DBUsers: dbUsers}
+func byoBindingPolicy(vc *types.ProjectConfig, ns, owner string, dbUsers *manifests.ByoDBUsers) manifests.ChartBindingPolicy {
+	p := manifests.ChartBindingPolicy{DBUsers: dbUsers}
 	if owner == "" {
 		p.CredentialRefusal = "the environment has no ID, so its binding ExternalSecret could not carry an owner label and could never be pruned — not applied"
 	}
@@ -121,7 +115,7 @@ func byoBindingPolicy(vc *types.ProjectConfig, ns, owner string, keylessOn bool,
 // declaredByoBindings returns the binding ExternalSecrets vc declares and the namespaces the prune
 // should look in, read from the configuration alone — no tofu output, render or apply result enters it, so a
 // binding that failed on this run is still declared and still kept. A binding to a keyless database
-// (keylessOn) declares no ExternalSecret: it gets no password secret, so any earlier one is not kept.
+// (manifests.KeylessDBTarget) declares no ExternalSecret: it gets no password secret, so any earlier one is not kept.
 //
 // A BYO chart in refused (#6439) declares NO binding, so a refused chart's binding secrets are
 // withdrawn with it: its namespace is still LOOKED IN, and the owner-scoped prune finds and removes
@@ -135,7 +129,7 @@ func byoBindingPolicy(vc *types.ProjectConfig, ns, owner string, keylessOn bool,
 // object only when that object reads the binding's own user, so one an earlier deploy pointed at the
 // administrative credential is withdrawn even though the binding is still declared. The source is a
 // function of the configuration and the flag, so this is still read from the configuration alone.
-func declaredByoBindings(vc *types.ProjectConfig, keylessOn, dbUsersOn bool, refused []byoRefusal) ([]argocd.BindingSecretRef, []string) {
+func declaredByoBindings(vc *types.ProjectConfig, dbUsersOn bool, refused []byoRefusal) ([]argocd.BindingSecretRef, []string) {
 	skip := byoRefusedIDs(refused)
 	var refs []argocd.BindingSecretRef
 	var namespaces []string
@@ -162,7 +156,7 @@ func declaredByoBindings(vc *types.ProjectConfig, keylessOn, dbUsersOn bool, ref
 				if len(manifests.CredentialFacetNames(b)) == 0 {
 					continue
 				}
-				if keylessOn && manifests.KeylessDBTarget(b.Target, vc.Databases) {
+				if manifests.KeylessDBTarget(b.Target, vc.Databases) {
 					continue
 				}
 				ref := argocd.BindingSecretRef{Namespace: ns, Name: manifests.BindingSecretName(w.Name, b.Target)}
@@ -202,10 +196,9 @@ func applyByoChartBindings(vc *types.ProjectConfig, outputs map[string]interface
 // it provisioned, the reason the others are not, and whether it failed — a failed run is a binding
 // failure, so the prune is skipped.
 func applyByoChartBindingsExcept(vc *types.ProjectConfig, outputs map[string]interface{}, provider string, refused []byoRefusal, users byoDBUsersOutcome, stdout, stderr io.Writer) byoBindingState {
-	keylessOn := keylessDBAuthEnabled()
 	dbUsersOn := byoDBUsersEnabled()
 	st := byoBindingState{Owner: byoBindingOwner(vc), Rendered: map[argocd.BindingSecretRef]string{}}
-	st.Declared, st.Namespaces = declaredByoBindings(vc, keylessOn, dbUsersOn, refused)
+	st.Declared, st.Namespaces = declaredByoBindings(vc, dbUsersOn, refused)
 	st.DBUsersFailed = dbUsersOn && users.Failed
 
 	docs, failures := renderByoChartBindings(vc, outputs, provider, refused, users.Provisioned, users.Refusal, true, stdout, stderr)
@@ -250,7 +243,6 @@ func byoBindingRenderFailures(vc *types.ProjectConfig, outputs map[string]interf
 // transient BYO users Job failure, that is an availability cost to a chart already running, not only
 // a binding not made (see runByoDBUsers' fail).
 func renderByoChartBindings(vc *types.ProjectConfig, outputs map[string]interface{}, provider string, refused []byoRefusal, provisioned map[string]bool, dbRefusal string, write bool, stdout, stderr io.Writer) ([]byoRenderedBinding, int) {
-	keylessOn := keylessDBAuthEnabled()
 	skip := byoRefusedIDs(refused)
 	owner := byoBindingOwner(vc)
 	var dbUsers *manifests.ByoDBUsers
@@ -283,7 +275,7 @@ func renderByoChartBindings(vc *types.ProjectConfig, outputs map[string]interfac
 		if ns == "" {
 			ns = "default" // the renderer's default
 		}
-		policy := byoBindingPolicy(vc, ns, owner, keylessOn, dbUsers)
+		policy := byoBindingPolicy(vc, ns, owner, dbUsers)
 		for _, w := range a.Workloads {
 			res := manifests.ResolveChartWorkloadBindings(
 				w.Name, w.Bindings, w.ValuePaths, strOutputs, provider, a.Namespace, vc.Databases, policy,
