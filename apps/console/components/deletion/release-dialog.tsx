@@ -36,6 +36,7 @@ import {
 } from "@/app/server/actions/deletion";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
+import { saveBundle } from "./released-environment";
 
 /** The release form: why, the acknowledgement, and the typed `project/environment`. */
 function releaseSchema(environmentRef: string) {
@@ -44,17 +45,6 @@ function releaseSchema(environmentRef: string) {
 		acknowledged: z.boolean().refine((v) => v, "Confirm that it keeps running and billing."),
 		confirmation: z.string().refine((v) => v.trim() === environmentRef, `Type ${environmentRef} exactly to confirm`),
 	});
-}
-
-/** Saves `download`'s bytes as a file in the browser. */
-function saveBundle(download: HandoverDownload): void {
-	const bytes = Uint8Array.from(atob(download.base64), (c) => c.charCodeAt(0));
-	const url = URL.createObjectURL(new Blob([bytes], { type: "application/gzip" }));
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = download.fileName;
-	a.click();
-	URL.revokeObjectURL(url);
 }
 
 /** The props: the environment to release, as the blocker row named it. */
