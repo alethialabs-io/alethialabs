@@ -56,12 +56,15 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 		name: "Cloudflare, Inc.",
 		purposes: [
 			{
-				name: "DNS, edge security, TLS, traffic delivery, and inbound email routing",
+				name: "DNS, edge security, TLS, and traffic delivery",
 				lawfulBasis: "legitimate-interests",
 				consentRequired: false,
 			},
 		],
 		role: "subprocessor",
+		// "Inbound email routing" was removed from this purpose (#7223): Cloudflare Email Routing for the
+		// zone was disabled on 2026-11-22 and its Terraform deleted (infra/cp-hetzner/README.md). Mail to
+		// the published addresses is received by Google Workspace (the entry below), not forwarded here.
 		status: "active",
 		region: "EEA and global edge network",
 		evidenceId: "ops:edge:2026-08-12",
@@ -141,6 +144,22 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 				lawfulBasis: "consent",
 				consentRequired: true,
 			},
+			// Inbound support mail (#7249, live 2026-12-04): a copy of each message to the support address
+			// is delivered to SES receiving in the same eu-central-1 account, stored there and handed to
+			// the console's support queue (infra/cp-hetzner/inbound-mail.tf).
+			{
+				name: "Receiving email sent to the support address and passing it to the support queue",
+				lawfulBasis: "legitimate-interests",
+				consentRequired: false,
+			},
+			// The nightly off-box backup (deploy/prod/backup/backup.sh): the database, the object storage
+			// and the erasure tombstones, each encrypted on the box before upload, to Amazon S3 in a
+			// dedicated account in eu-central-1 (#7223). A deliberately different provider from Hetzner.
+			{
+				name: "Off-box backup copies of the Service's database and object storage, encrypted before upload",
+				lawfulBasis: "legitimate-interests",
+				consentRequired: false,
+			},
 		],
 		role: "subprocessor",
 		// ACTIVE since hosted production moved to Amazon SES in the dedicated alethia-email account
@@ -152,6 +171,28 @@ export const PROCESSING_PARTIES: readonly ProcessingParty[] = [
 		region: "Germany (eu-central-1, Frankfurt)",
 		evidenceId: "ops:email:ses-alethia-email:2026-11-21",
 	},
+	{
+		id: "google-workspace",
+		name: "Google Cloud EMEA Limited (Google Workspace)",
+		purposes: [
+			{
+				name: "Company mailbox: email sent to the published addresses (support, sales, legal, privacy and security), including privacy requests, and our replies",
+				lawfulBasis: "legitimate-interests",
+				consentRequired: false,
+			},
+		],
+		role: "subprocessor",
+		// ACTIVE since 2026-11-22: the apex MX is Google's (infra/cp-hetzner/mail.tf), so every message
+		// to a published address lands in the company's Google Workspace mailbox (#7223). It was
+		// unregistered while the register still named Cloudflare Email Routing, which was disabled
+		// that day.
+		status: "active",
+		region: "Ireland (EEA contracting entity), with Google's global data centres",
+		evidenceId: "ops:mail:google-workspace-mx:2026-11-22",
+	},
+	// Slack is NOT listed: SUPPORT_SLACK_WEBHOOK_URL is not set in the production vault (checked
+	// 2026-12-07), so apps/console/lib/support/slack-notify.ts posts nothing. Setting it makes Slack a
+	// recipient of case subjects, severities and organization ids: register Slack here before setting it.
 	{
 		id: "anthropic",
 		name: "Anthropic",

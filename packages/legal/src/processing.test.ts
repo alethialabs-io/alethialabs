@@ -16,6 +16,7 @@ describe("processing registry", () => {
 			"posthog",
 			"stripe",
 			"aws-ses",
+			"google-workspace",
 			"anthropic",
 			"customer-cloud",
 			"customer-git",
@@ -69,6 +70,27 @@ describe("processing registry", () => {
 		expect(stripe?.status).toBe("active");
 		expect(stripe?.purposes.some((p) => p.lawfulBasis === "contract")).toBe(true);
 		expect(stripe?.purposes.every((p) => p.consentRequired === false)).toBe(true);
+	});
+
+	// #7223: three recipients were configured outside the repository. Mail to the published addresses
+	// lands in Google Workspace (the apex MX is Google's), support mail is also received by SES, and the
+	// off-box backup goes to Amazon S3 in eu-central-1. Cloudflare Email Routing was disabled on
+	// 2026-11-22, so Cloudflare must not be named for inbound mail.
+	it("names the mailbox provider, SES inbound support mail and the off-box backup store", () => {
+		const google = PROCESSING_PARTIES.find((p) => p.id === "google-workspace");
+		expect(google?.status).toBe("active");
+		expect(google?.purposes.map((p) => p.name).join(" ")).toMatch(/published addresses/);
+		const ses = PROCESSING_PARTIES.find((p) => p.id === "aws-ses");
+		const sesPurposes = ses?.purposes.map((p) => p.name).join(" ") ?? "";
+		expect(sesPurposes).toMatch(/support address/);
+		expect(sesPurposes).toMatch(/[Oo]ff-box backup/);
+		const cloudflare = PROCESSING_PARTIES.find((p) => p.id === "cloudflare");
+		expect(cloudflare?.purposes.map((p) => p.name).join(" ")).not.toMatch(/email/i);
+	});
+
+	// SUPPORT_SLACK_WEBHOOK_URL is not set in production (2026-12-07), so Slack receives nothing.
+	it("does not register Slack, which receives nothing while the webhook is unset", () => {
+		expect(PROCESSING_PARTIES.some((party) => /slack/i.test(`${party.id} ${party.name}`))).toBe(false);
 	});
 
 	// Paddle was stopped on 2026-12-01 (Alethia sells card purchases directly through Stripe), so it

@@ -100,8 +100,8 @@
 			"source": "packages/legal/src/pages/subprocessors.tsx",
 			"status": "current",
 			"sealed": false,
-			"version": "2026-12-03",
-			"displayedDate": "2026-12-03",
+			"version": "2026-12-07",
+			"displayedDate": "2026-12-07",
 			"contentHash": null,
 			"owner": "LEG-L1"
 		},
@@ -2023,9 +2023,9 @@
 					"shows": "The assistant stays off until the provider's evidence is recorded."
 				}
 			],
-			"requires": "Whether ALETHIA_AI_ANTHROPIC_DPA, _TRANSFER, _RETENTION and _NO_TRAINING are set in the production vault. Until they are, the assistant is off and Anthropic receives nothing; the register lists it as the provider the feature uses (#7223).",
+			"requires": "Whether ALETHIA_AI_ANTHROPIC_DPA, _TRANSFER, _RETENTION and _NO_TRAINING are set in the production vault. Until they are, the assistant is off and Anthropic receives nothing. On 2026-12-07 all four were present (presence checked, values not read), so the assistant is on and Anthropic receives prompts (#7223).",
 			"owner": "LEG-L1",
-			"verifiedOn": "2026-11-22"
+			"verifiedOn": "2026-12-07"
 		},
 		{
 			"id": "subprocessors.hetzner-backups",
@@ -2042,6 +2042,82 @@
 			],
 			"owner": "LEG-L1",
 			"verifiedOn": "2026-11-22"
+		},
+		{
+			"id": "subprocessors.google-workspace-mailbox",
+			"document": "module-processing",
+			"kind": "subprocessor",
+			"status": "tied",
+			"quote": "Company mailbox: email sent to the published addresses (support, sales, legal, privacy and security), including privacy requests, and our replies",
+			"evidence": [
+				{
+					"path": "infra/cp-hetzner/mail.tf",
+					"pattern": "content  = \"smtp\\.google\\.com\"",
+					"shows": "The apex MX, which receives mail for every published address, is Google's."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-07"
+		},
+		{
+			"id": "subprocessors.ses-inbound-support-mail",
+			"document": "module-processing",
+			"kind": "subprocessor",
+			"status": "tied",
+			"quote": "Receiving email sent to the support address and passing it to the support queue",
+			"evidence": [
+				{
+					"path": "infra/cp-hetzner/inbound-mail.tf",
+					"pattern": "content  = \"inbound-smtp\\.eu-central-1\\.amazonaws\\.com\"",
+					"shows": "Support mail's receiving host is SES receiving in eu-central-1."
+				}
+			],
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-07"
+		},
+		{
+			"id": "subprocessors.aws-off-box-backups",
+			"document": "module-processing",
+			"kind": "subprocessor",
+			"status": "outside-repo",
+			"quote": "Off-box backup copies of the Service's database and object storage, encrypted before upload",
+			"evidence": [
+				{
+					"path": "deploy/prod/backup/backup.env.example",
+					"pattern": "BACKUP_S3_ENDPOINT=https://s3\\.eu-central-1\\.amazonaws\\.com",
+					"shows": "The documented off-box store is Amazon S3 in eu-central-1."
+				},
+				{
+					"path": "deploy/prod/backup/backup.env.example",
+					"pattern": "BACKUP_S3_PROVIDER=AWS",
+					"shows": "The provider is AWS."
+				}
+			],
+			"requires": "The production box's backup environment, written by the ops repository's backup-box-setup workflow (provider AWS, region eu-central-1, a dedicated account). On 2026-12-07 the ops backup-status check had last passed on 2026-12-06, so production writes there (#7223).",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-07"
+		},
+		{
+			"id": "subprocessors.slack-not-configured",
+			"document": "module-processing",
+			"kind": "subprocessor",
+			"status": "outside-repo",
+			"quote": "Slack is NOT listed: SUPPORT_SLACK_WEBHOOK_URL is not set in the production vault",
+			"evidence": [
+				{
+					"path": "apps/console/lib/support/slack-notify.ts",
+					"pattern": "const webhook = process\\.env\\.SUPPORT_SLACK_WEBHOOK_URL;",
+					"shows": "Slack is posted to only when the webhook is set."
+				},
+				{
+					"path": "scripts/ci/deploy-console-assemble-env.sh",
+					"pattern": "emit SUPPORT_SLACK_WEBHOOK_URL",
+					"shows": "The hosted deploy takes the webhook from the vault."
+				}
+			],
+			"requires": "Whether SUPPORT_SLACK_WEBHOOK_URL is set in the production vault. It was absent on 2026-12-07 (presence checked, with a control key that was present). If it is ever set, Slack must be registered first (#7223).",
+			"owner": "LEG-L1",
+			"verifiedOn": "2026-12-07"
 		},
 		{
 			"id": "dpa.processing-in-germany",
@@ -2881,74 +2957,6 @@
 			],
 			"owner": "REL-L4",
 			"foundOn": "2026-11-17"
-		},
-		{
-			"id": "module-processing.backup-store-unregistered",
-			"document": "module-processing",
-			"quote": null,
-			"says": "The processing register lists Hetzner for backups and no other backup recipient.",
-			"actually": "The nightly off-box copy is written to an S3-compatible store at a provider that is deliberately not Hetzner. The copy is encrypted before upload, but the provider is still a recipient. Its name is set on the production box, not in the repository, so it cannot be registered here until the maintainer names it (#7223).",
-			"evidence": [
-				{
-					"path": "deploy/prod/backup/backup.env.example",
-					"pattern": "S3-compatible, at a provider that is NOT Hetzner",
-					"shows": "The off-box store is at another provider."
-				},
-				{
-					"path": "packages/legal/src/processing.ts",
-					"absent": "off-box|backup store",
-					"shows": "The register names no such provider."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-11-22"
-		},
-		{
-			"id": "module-processing.inbound-mailbox-unregistered",
-			"document": "module-processing",
-			"quote": null,
-			"says": "The processing register lists Cloudflare for inbound email routing.",
-			"actually": "Since 2026-11-22 the published addresses (support, sales, legal, privacy, security) are received by Google Workspace (Google Cloud), which hosts the company mailbox. Cloudflare no longer forwards them (#7261). Google receives every privacy request and support email and is not registered (#7223).",
-			"evidence": [
-				{
-					"path": "infra/cp-hetzner/mail.tf",
-					"pattern": "content  = \"smtp\\.google\\.com\"",
-					"shows": "The apex MX, which receives mail for every published address, is Google's."
-				},
-				{
-					"path": "packages/legal/src/processing.ts",
-					"absent": "[Mm]ailbox provider",
-					"shows": "The register names no mailbox provider."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-11-22"
-		},
-		{
-			"id": "module-processing.slack-unregistered",
-			"document": "module-processing",
-			"quote": null,
-			"says": "The processing register does not list Slack.",
-			"actually": "When SUPPORT_SLACK_WEBHOOK_URL is set, each new support case and reply posts its subject, severity and organization id to a Slack webhook. Whether it is set in production is a vault fact (#7223).",
-			"evidence": [
-				{
-					"path": "apps/console/lib/support/slack-notify.ts",
-					"pattern": "text: `\\*\\$\\{payload\\.text\\}\\*\\\\n\\$\\{payload\\.subject\\}`",
-					"shows": "The case subject is posted."
-				},
-				{
-					"path": "scripts/ci/deploy-console-assemble-env.sh",
-					"pattern": "emit SUPPORT_SLACK_WEBHOOK_URL",
-					"shows": "The hosted deploy passes the webhook from the vault."
-				},
-				{
-					"path": "packages/legal/src/processing.ts",
-					"absent": "[Ss]lack",
-					"shows": "The register does not list Slack."
-				}
-			],
-			"owner": "LEG-L1",
-			"foundOn": "2026-11-22"
 		}
 	]
 }
