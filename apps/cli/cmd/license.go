@@ -89,13 +89,10 @@ func licenseError(err error, check bool) error {
 		return nil
 	}
 	e := clierr.From(governanceError(err))
-	switch e.Class {
-	case clierr.ClassNotFound:
+	if e.Class == clierr.ClassNotFound {
 		e.Hint = "the hosted service has no instance license: `alethia license` reads a self-managed instance's"
-	case clierr.ClassForbidden:
-		if !check {
-			break
-		}
+	}
+	if e.Class == clierr.ClassForbidden && check {
 		e.Hint = "an instance admin (ALETHIA_INSTANCE_ADMINS), or on an instance with one organization its owners, " +
 			"can check a license; `alethia license status` shows the installed one"
 	}
@@ -345,7 +342,7 @@ func licenseFilePath(path string) (string, error) {
 // readLicenseFile reads the license text from path, or from stdin for "-". It reads at most
 // licenseMaxRead bytes, which is already past anything the control plane accepts as a license.
 func readLicenseFile(path string, stdin io.Reader) (string, error) {
-	var src io.Reader = stdin
+	src := stdin
 	if path != "-" {
 		f, err := os.Open(path)
 		if err != nil {
