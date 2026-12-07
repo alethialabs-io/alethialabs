@@ -129,6 +129,9 @@ allow:
   - mutation: deleteProjectIn
     surface: apps/console/lib/deletion/project-delete-request.ts
     reason: the project delete the CLI (`alethia project delete`) and the MCP `request_project_delete` tool share, not a control a person clicks. It is the console's own delete (the Danger Zone's `project.delete` entry), reached after `project:destroy`, the typed org/project and an empty blocker list; an agent's or a service token's request runs only once a person approved it in the console (#8877)
+  - mutation: removeStateCopies
+    surface: apps/console/lib/deletion/project-delete-request.ts
+    reason: not a control of its own. It is the clean-up step of the project delete above (`deleteProjectIn`), run only after that delete committed, and it removes only the state objects of the environments and Fabrics the delete just removed. The blocker list guarantees each is empty of managed resources or a RELEASED environment's read-only copy, whose handover bundle the person already downloaded (#6927)
   - mutation: cancelJob
     surface: apps/console/lib/ai/mcp/handlers.ts
     reason: the MCP `cancel_job` tool, not a control a person clicks. It runs as the person under the token's plan scope, and cancelJob applies the same authorization the job page's Cancel does

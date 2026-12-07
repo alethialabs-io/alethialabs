@@ -25,6 +25,11 @@ vi.mock("@/lib/promotions/org-binding", () => ({ assertProjectInActorOrg: vi.fn(
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), withScope: vi.fn(), getServiceDb: vi.fn() }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn() }));
+// The keys are the real rule; only the storage removal is a spy (tests/lib/deletion/state-copies.test.ts).
+vi.mock("@/lib/deletion/state-copies", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/deletion/state-copies")>()),
+	removeStateCopies: vi.fn(async () => undefined),
+}));
 // The modules below are not this file's subject; they would otherwise load Better Auth here.
 vi.mock("@/lib/auth", () => ({ auth: { api: {} } }));
 vi.mock("@/lib/jobs/visibility", () => ({ jobVisibleTo: vi.fn() }));
@@ -38,10 +43,13 @@ import { authorize, authorizeDeferred, currentActor } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
 import type { DeleteBlocker } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
+import { removeStateCopies } from "@/lib/deletion/state-copies";
 import { projectEnvironments, projects } from "@/lib/db/schema";
 
 /** Wires a transaction whose environment read answers `rows`; returns the delete spy. */
-function seedEnvironment(rows: { id: string; name: string; is_default: boolean }[]) {
+function seedEnvironment(
+	rows: { id: string; name: string; is_default: boolean; project_id?: string; placement_mode?: string }[],
+) {
 	const deleteSpy = vi.fn<(table: unknown) => void>();
 	const chain: Record<string, unknown> = {};
 	Object.assign(chain, {
@@ -102,6 +110,7 @@ describe("deleteEnvironment asks the blocker list on confirm", () => {
 		});
 		expect(listDeleteBlockers).toHaveBeenCalledWith(tx, { kind: "environment", projectId: "p1", environmentId: "env-2" });
 		expect(deleteSpy).not.toHaveBeenCalled();
+		expect(removeStateCopies).not.toHaveBeenCalled();
 	});
 
 	it("nothing blocks → the environment is deleted", async () => {
@@ -112,6 +121,20 @@ describe("deleteEnvironment asks the blocker list on confirm", () => {
 			data: { name: "qa" },
 		});
 		expect(deleteSpy).toHaveBeenCalledWith(projectEnvironments);
+	});
+
+	it("a deleted dedicated environment's own state copy is removed after the commit (#6927)", async () => {
+		seedEnvironment([{ id: "env-2", name: "qa", is_default: false, project_id: "p1", placement_mode: "dedicated" }]);
+		vi.mocked(listDeleteBlockers).mockResolvedValue([]);
+		expect(await deleteEnvironment({ projectId: "p1", environmentId: "env-2" })).toEqual({ ok: true, data: { name: "qa" } });
+		expect(removeStateCopies).toHaveBeenCalledWith(["projects/p1/env-2/tofu.tfstate"]);
+	});
+
+	it("a deleted tenant leaves its Fabric's shared state alone", async () => {
+		seedEnvironment([{ id: "env-2", name: "qa", is_default: false, project_id: "p1", placement_mode: "namespace" }]);
+		vi.mocked(listDeleteBlockers).mockResolvedValue([]);
+		expect(await deleteEnvironment({ projectId: "p1", environmentId: "env-2" })).toEqual({ ok: true, data: { name: "qa" } });
+		expect(removeStateCopies).not.toHaveBeenCalled();
 	});
 
 	it("the default environment is refused as the default, before the list is asked", async () => {
@@ -137,13 +160,16 @@ describe("deleteProject asks the blocker list on confirm", () => {
 		expect(listDeleteBlockers).toHaveBeenCalledWith(tx, { kind: "project", projectId: "p1" });
 		expect(deleteSpy).not.toHaveBeenCalled();
 		expect(recordAllowed).not.toHaveBeenCalled();
+		expect(removeStateCopies).not.toHaveBeenCalled();
 	});
 
 	it("nothing blocks → the project is deleted and the deletion recorded", async () => {
-		const { deleteSpy } = seedEnvironment([]);
+		const { deleteSpy } = seedEnvironment([{ id: "env-2", name: "qa", is_default: false, project_id: "p1", placement_mode: "dedicated" }]);
 		vi.mocked(listDeleteBlockers).mockResolvedValue([]);
 		expect(await deleteProject("p1")).toEqual({ ok: true });
 		expect(deleteSpy).toHaveBeenCalledWith(projects);
 		expect(recordAllowed).toHaveBeenCalledTimes(1);
+		// The project's state objects, read before the cascade, go once it committed (#6927).
+		expect(removeStateCopies).toHaveBeenCalledWith(["projects/p1/env-2/tofu.tfstate"]);
 	});
 });

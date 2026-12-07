@@ -778,7 +778,9 @@ environment. Adding an environment creates its record only. Deploy it with
 `env release` ends Alethia's management of an environment and **destroys nothing**: its resources
 keep running, and billing, in your cloud, and you manage them yourself from then on. Use it to
 delete a project or disconnect a cloud account while keeping what runs there. A release cannot be
-undone. The environment then reads `RELEASED`, and its state is kept read-only.
+undone. The environment then reads `RELEASED`, and its state is kept read-only: you can download
+the bundle again (`--download-only`) until the environment or its project is deleted, which removes
+the state.
 
 The command first downloads the **handover bundle** and writes it to `--out` (default: the file
 name the control plane suggests, in the current directory). The bundle holds the environment's

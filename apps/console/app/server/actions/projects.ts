@@ -28,6 +28,7 @@ import { signedJob } from "@/lib/db/signed-job";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
 import { deleteProjectIn } from "@/lib/deletion/project-delete";
+import { environmentStateKey, removeStateCopies } from "@/lib/deletion/state-copies";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordAllowed } from "@/lib/authz/activity";
@@ -3300,6 +3301,8 @@ export async function deleteProject(
 	const outcome = await withActorScope(actor, (tx) => deleteProjectIn(tx, projectId));
 	if (!outcome.ok) return { ok: false, error: deleteBlockedMessage("project", outcome.blockers) };
 	recordAllowed(actor, "destroy", { type: "project", id: projectId }, { resourceName: outcome.name ?? null });
+	// After the commit: a released environment's read-only state goes with its project (#6927).
+	await removeStateCopies(outcome.stateKeys);
 	return { ok: true };
 }
 
@@ -4032,7 +4035,8 @@ const deleteEnvironmentInput = z.object({
  * Deletes a non-default environment (the default is the project's anchor) and answers with its
  * name. Like `deleteProject`, this removes the row and runs no destroy job, so it refuses while the
  * environment blocks its own delete (#6752, #6927): live, in flight, or FAILED with resources still
- * in its state. It is destroyed or released first, then deleted.
+ * in its state. It is destroyed or released first, then deleted. Its own state object (a released
+ * environment's read-only copy, or a destroyed one's empty state) is removed after the commit.
  *
  * On the mutation contract (#6800): every refusal is RETURNED. A project outside the addressed
  * organization and an environment that is not this project's are `not-found`; a refused `edit` is
@@ -4049,7 +4053,7 @@ export async function deleteEnvironment(
 			// alone would let a team-org address reach the caller's personal-workspace project.
 			await assertProjectInActorOrg(await currentActor(), projectId);
 			const actor = await authorize("edit", { type: "project", id: projectId });
-			return withActorScope(actor, async (tx) => {
+			const deleted = await withActorScope(actor, async (tx) => {
 				const [env] = await tx
 					.select()
 					.from(projectEnvironments)
@@ -4069,8 +4073,12 @@ export async function deleteEnvironment(
 				await tx
 					.delete(projectEnvironments)
 					.where(eq(projectEnvironments.id, environmentId));
-				return { name: env.name };
+				return { name: env.name, stateKey: environmentStateKey(env) };
 			});
+			// After the commit: a released environment's read-only state goes with it (#6927); a
+			// tenant's state is its Fabric's and has no key here.
+			if (deleted.stateKey) await removeStateCopies([deleted.stateKey]);
+			return { name: deleted.name };
 		},
 	})(raw);
 }
