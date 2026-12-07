@@ -4,7 +4,7 @@ description: Provision the control-plane VM on a Hetzner Cloud x86 server with O
 ---
 
 Provision a Hetzner Cloud server for the control plane with `infra/cp-hetzner`. Web traffic comes
-through a Cloudflare Tunnel, and the firewall allows only SSH. Read
+through a Cloudflare Tunnel, and the firewall has no inbound rule unless you add one for SSH. Read
 [OpenTofu per cloud](/self-host/terraform) first.
 
 <Callout type="warn">
@@ -17,7 +17,8 @@ through a Cloudflare Tunnel, and the firewall allows only SSH. Read
 - A `cx33` server (x86, 4 vCPU, 8 GB) and a 25 GB volume. Docker's data, so Postgres and the object
   store, live on the volume.
 - Delete and rebuild protection on the server and the volume, and `prevent_destroy` in OpenTofu.
-- A firewall that allows only SSH (port 22).
+- A firewall with no inbound rule. When `ssh_allowed_cidrs` is set, it allows SSH (port 22) from
+  those addresses only.
 - The Cloudflare Tunnel, and proxied CNAME records for the apex and `www`.
 
 At Hetzner's list price this costs about €14 a month: the server €13.10 and the volume €1.19.
@@ -40,12 +41,16 @@ tofu apply tfplan
 ```
 
 Variables you may change: `server_type` (`cx43` for a busier instance), `data_volume_size`,
-`location` (default `fsn1`), `ssh_allowed_cidrs`.
+`location` (default `fsn1`), `ssh_allowed_cidrs`. `ssh_allowed_cidrs` is empty by default, so the
+server takes no inbound SSH. To reach it over SSH, set it to your own address, for example
+`["203.0.113.4/32"]`.
 
 To remove the server later, first apply a change that turns the protections off, then destroy. See
 `infra/cp-hetzner/README.md`.
 
 ## Check that it worked
+
+With `ssh_allowed_cidrs` set to your address:
 
 ```bash
 ssh root@<server ip> ls /opt/alethia
