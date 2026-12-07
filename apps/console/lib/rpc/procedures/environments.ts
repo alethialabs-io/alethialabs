@@ -96,6 +96,8 @@ export interface EnvFacts {
 	/** The environment's provisioning lifecycle (`project_environments.status`). */
 	status: string;
 	updated_at: string;
+	/** When a RELEASED environment was released (ISO), else null (#6927). */
+	released_at: string | null;
 	/** The BYO admission setting (#6541): every BYO namespace of this environment in `enforce`. */
 	byo_admission_enforce: boolean;
 	/** The environment has an enabled BYO chart, so the setting means something. */
@@ -252,6 +254,7 @@ const selectProjectEnvironments = cache(async (userId: string, orgId: string, pr
 				stage: projectEnvironments.stage,
 				is_default: projectEnvironments.is_default,
 				status: projectEnvironments.status,
+				released_at: projectEnvironments.released_at,
 				byo_admission_enforce: projectEnvironments.byo_admission_enforce,
 				// The reconcile badges' columns (`getEnvReconcileStates`, #7895): it reads this list too.
 				auto_heal: projectEnvironments.auto_heal,
@@ -627,6 +630,7 @@ export async function readEnvironmentsOverview(slug: string): Promise<Environmen
 				{
 					status: e.status,
 					updated_at: e.updated_at.toISOString(),
+					released_at: e.released_at?.toISOString() ?? null,
 					byo_admission_enforce: e.byo_admission_enforce,
 					byo_admission_has_charts: byoAdmission.get(e.id)?.hasByoCharts ?? true,
 					byo_admission_pending: byoAdmission.get(e.id)?.pending ?? false,

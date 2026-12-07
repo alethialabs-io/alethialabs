@@ -3734,6 +3734,7 @@ describe("getEnvConsistency", () => {
 		return {
 			project_id: "p1",
 			status: "ACTIVE",
+			released_at: null,
 			byo_admission_enforce: false,
 			auto_heal: false,
 			deployed_config_hash: null,
