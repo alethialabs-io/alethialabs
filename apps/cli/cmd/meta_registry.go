@@ -54,6 +54,8 @@ func commandRegistry() *cmdmeta.Registry {
 		metaScim,
 		metaAuditStream,
 		metaSignInPolicy,
+		// The instance license (#8937).
+		metaLicense,
 	)
 }
 

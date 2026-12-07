@@ -107,6 +107,8 @@ type apiClient interface {
 	scimClient
 	auditStreamClient
 	signInPolicyClient
+	// The instance license (#8937), declared in license_client.go the same way.
+	licenseClient
 }
 
 // Ensure the concrete client satisfies the interface at compile time.
