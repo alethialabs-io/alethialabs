@@ -8,7 +8,8 @@
 // the caller.
 //
 // A delete removes the project record; child rows (environments, components, promotions, drift)
-// cascade and jobs keep their history with a null project. It destroys NO cloud infrastructure, so it
+// cascade and jobs keep their history with a null project; the state objects they named are removed
+// after the commit (./state-copies.ts). It destroys NO cloud infrastructure, so it
 // refuses while anything blocks it (`listDeleteBlockers`, lib/deletion/list.ts — the same list the
 // dialog, the CLI and MCP show before the person confirms).
 //
@@ -23,6 +24,7 @@ import type { Tx } from "@/lib/db";
 import { organization, projects } from "@/lib/db/schema";
 import type { DeleteBlocker } from "./blockers";
 import { type BlockerDb, listDeleteBlockers, type StateReader } from "./list";
+import { projectStateKeys } from "./state-copies";
 import { stateResources } from "./state-resources";
 
 /** The project a delete is about, as its confirmation and its approval name it. */
@@ -99,18 +101,26 @@ export async function currentProjectDelete(
 	return { subject, blockers, digest: projectDeleteDigest(subject, blockers) };
 }
 
-/** What deleting answered: the project's name as it was, or the blockers that refused it. */
-export type ProjectDeleteOutcome = { ok: true; name: string | undefined } | { ok: false; blockers: DeleteBlocker[] };
+/**
+ * What deleting answered: the project's name as it was and the state objects it orphaned (for the
+ * caller to remove once the transaction commits, ./state-copies.ts), or the blockers that refused it.
+ */
+export type ProjectDeleteOutcome =
+	| { ok: true; name: string | undefined; stateKeys: string[] }
+	| { ok: false; blockers: DeleteBlocker[] };
 
 /**
  * Deletes project `projectId` in transaction `tx`, after asking the blocker list again: the dialog's
  * (or the CLI's) list is a courtesy, this is the rule. Refusal is RETURNED with the blockers, never
- * thrown (#4644). The caller has authorized the delete and records it in Activity once this returns.
+ * thrown (#4644). The caller has authorized the delete and records it in Activity once this returns,
+ * and removes `stateKeys` after the commit (`removeStateCopies`).
  */
 export async function deleteProjectIn(tx: Tx, projectId: string): Promise<ProjectDeleteOutcome> {
 	const blockers = await listDeleteBlockers(tx, { kind: "project", projectId });
 	if (blockers.length > 0) return { ok: false, blockers };
+	// Read before the delete: the environment and Fabric rows that name the state objects cascade.
+	const stateKeys = await projectStateKeys(tx, projectId);
 	// CASCADE handles all component tables. `returning` is the name as it was at the delete.
 	const [gone] = await tx.delete(projects).where(eq(projects.id, projectId)).returning({ name: projects.project_name });
-	return { ok: true, name: gone?.name };
+	return { ok: true, name: gone?.name, stateKeys };
 }

@@ -22,6 +22,7 @@ export function envRow(over: Partial<EnvRow> & Pick<EnvRow, "id" | "name">): Env
 		is_default: false,
 		status: "ACTIVE",
 		updated_at: "2026-10-01T00:00:00.000Z",
+		released_at: null,
 		byo_admission_enforce: false,
 		byo_admission_has_charts: false,
 		byo_admission_pending: false,

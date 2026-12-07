@@ -147,6 +147,11 @@ export function ActivityFeed({
 										{e.denied && e.detail && (
 											<span className="text-ui-sm text-text-tertiary">{e.detail}</span>
 										)}
+										{/* What a release handed over and why (#6927): the record is the
+										    audit, so it is on the row, not behind a hover. */}
+										{e.record && (
+											<span className="text-ui-sm whitespace-normal break-words text-text-tertiary">{e.record}</span>
+										)}
 									</div>
 									{/* "3 hours ago" reads the clock, and the title the browser's zone: both
 									    wait for hydration (#418), in a slot that already has the text's

@@ -46,6 +46,32 @@ describe("ActivityFeed", () => {
 		expect(screen.queryByText("borislav@tovr.eu")).toBeNull();
 	});
 
+	it("shows a release's record on its row (#6927)", () => {
+		render(
+			<ActivityFeed
+				rows={[
+					row({
+						action: "release",
+						resourceType: "project",
+						resourceName: "shop/prod",
+						details: {
+							kind: "release",
+							reason: "Moving to our own pipeline",
+							resources: 47,
+							cloud_identity_id: null,
+							bundle_sha256: "9c1e" + "0".repeat(56) + "a07b",
+							approval_id: null,
+						},
+					}),
+				]}
+				ctx={ctx}
+			/>,
+		);
+		expect(screen.getByText("shop/prod").tagName).toBe("STRONG");
+		expect(screen.getByText(/47 resources handed over · bundle sha256 9c1e…a07b/)).toBeInTheDocument();
+		expect(screen.getByText(/reason: Moving to our own pipeline/)).toBeInTheDocument();
+	});
+
 	it("renders the resolved resource name in the target", () => {
 		render(
 			<ActivityFeed

@@ -45,6 +45,7 @@ import {
 	projectDeleteRef,
 	readProjectDeleteSubject,
 } from "./project-delete";
+import { removeStateCopies } from "./state-copies";
 
 /** What a caller outside the console sends to delete a project. */
 export interface ProjectDeleteCall {
@@ -154,6 +155,7 @@ export async function requestProjectDelete(actor: Actor, call: ProjectDeleteCall
 			const done = await withActorScope(actor, (tx) => deleteProjectIn(tx, subject.projectId));
 			if (!done.ok) throw new DeleteBlockedError("project", done.blockers);
 			recordAllowed(actor, "destroy", { type: "project", id: subject.projectId }, { resourceName: done.name ?? subject.projectName });
+			await removeStateCopies(done.stateKeys);
 			return {
 				status: "deleted",
 				projectName: done.name ?? subject.projectName,
@@ -162,9 +164,10 @@ export async function requestProjectDelete(actor: Actor, call: ProjectDeleteCall
 			};
 		}
 		case "approval": {
-			const outcome = await deleteUnderApproval(actor, subject, reason, projectDeleteDigest(subject, []));
+			const { outcome, stateKeys } = await deleteUnderApproval(actor, subject, reason, projectDeleteDigest(subject, []));
 			if (outcome.status === "deleted") {
 				recordAllowed(actor, "destroy", { type: "project", id: subject.projectId }, { resourceName: outcome.projectName });
+				await removeStateCopies(stateKeys);
 			}
 			return outcome;
 		}
@@ -187,15 +190,16 @@ function ownLiveDelete(actor: Actor, projectId: string) {
  * The approval path of a project delete, in one transaction: the caller's own approval of exactly
  * this project (as `digest` names it) is consumed and the project deleted when a person approved it;
  * otherwise the pending request is recorded (or the live one returned) and nothing is deleted.
+ * `stateKeys` are the state objects a delete orphaned, removed by the caller after the commit.
  */
 async function deleteUnderApproval(
 	actor: Actor,
 	subject: ProjectDeleteSubject,
 	reason: string | null,
 	digest: string,
-): Promise<ProjectDeleteRequestOutcome> {
+): Promise<UnderApproval> {
 	const enterprise = await enterpriseAgentPolicy();
-	return getServiceDb().transaction(async (tx): Promise<ProjectDeleteRequestOutcome> => {
+	return getServiceDb().transaction(async (tx): Promise<UnderApproval> => {
 		const policy = await readAgentPolicy(tx, actor.orgId);
 		// An agent's OAuth client outside the org's allow-list may not ask (enterprise-policy.ts).
 		if (enterprise && actor.credential === "agent_oauth") {
@@ -234,7 +238,7 @@ async function deleteUnderApproval(
 			}
 			return consumeAndDelete(tx, subject, live);
 		}
-		if (live) return { status: "approval_required", approval: await viewOf(tx, live) };
+		if (live) return { outcome: { status: "approval_required", approval: await viewOf(tx, live) }, stateKeys: [] };
 
 		const [created] = await tx
 			.insert(applyApprovals)
@@ -254,8 +258,14 @@ async function deleteUnderApproval(
 			})
 			.returning();
 		if (!created) throw new Error("apply_approvals: the project-delete request was not readable after insert");
-		return { status: "approval_required", approval: await viewOf(tx, created) };
+		return { outcome: { status: "approval_required", approval: await viewOf(tx, created) }, stateKeys: [] };
 	});
+}
+
+/** What the approval path answered, with the state objects a delete under it orphaned. */
+interface UnderApproval {
+	outcome: ProjectDeleteRequestOutcome;
+	stateKeys: string[];
 }
 
 /**
@@ -263,7 +273,7 @@ async function deleteUnderApproval(
  * unexpired) and deletes the project under it, in transaction `tx`. A blocker that appeared since is
  * refused by `deleteProjectIn`, and the throw rolls the consume back with it.
  */
-async function consumeAndDelete(tx: Tx, subject: ProjectDeleteSubject, approval: ApplyApproval): Promise<ProjectDeleteRequestOutcome> {
+async function consumeAndDelete(tx: Tx, subject: ProjectDeleteSubject, approval: ApplyApproval): Promise<UnderApproval> {
 	if (!approval.approver_user_id) throw new Error("apply_approvals: an approved project delete names no approver");
 	const consumed = await tx
 		.update(applyApprovals)
@@ -283,9 +293,12 @@ async function consumeAndDelete(tx: Tx, subject: ProjectDeleteSubject, approval:
 	const done = await deleteProjectIn(tx, subject.projectId);
 	if (!done.ok) throw new DeleteBlockedError("project", done.blockers);
 	return {
-		status: "deleted",
-		projectName: done.name ?? subject.projectName,
-		approvalId: approval.id,
-		digestPrefix: approval.plan_sha256.slice(0, 8),
+		outcome: {
+			status: "deleted",
+			projectName: done.name ?? subject.projectName,
+			approvalId: approval.id,
+			digestPrefix: approval.plan_sha256.slice(0, 8),
+		},
+		stateKeys: done.stateKeys,
 	};
 }
