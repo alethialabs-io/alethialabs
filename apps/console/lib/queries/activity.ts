@@ -101,6 +101,7 @@ export function activitySelect() {
 		resourceName: authzActivityLog.resource_name,
 		decision: authzActivityLog.decision,
 		reason: authzActivityLog.reason,
+		details: authzActivityLog.details,
 		ts: authzActivityLog.ts,
 	};
 }

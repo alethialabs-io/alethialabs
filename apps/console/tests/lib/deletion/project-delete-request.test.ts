@@ -26,6 +26,7 @@ vi.mock("@/lib/approvals/context", async (importOriginal) => {
 	return { ...real, readProjectTarget: vi.fn() };
 });
 vi.mock("@/lib/deletion/list", () => ({ listDeleteBlockers: vi.fn() }));
+vi.mock("@/lib/deletion/state-copies", () => ({ removeStateCopies: vi.fn(async () => undefined) }));
 vi.mock("@/lib/deletion/project-delete", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/deletion/project-delete")>();
 	return { ...real, readProjectDeleteSubject: vi.fn(), deleteProjectIn: vi.fn() };
@@ -48,6 +49,7 @@ import {
 	readProjectDeleteSubject,
 } from "@/lib/deletion/project-delete";
 import { requestProjectDelete } from "@/lib/deletion/project-delete-request";
+import { removeStateCopies } from "@/lib/deletion/state-copies";
 import { fakeExecutor, type FakeExecutor } from "../approvals/fake-executor";
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -55,6 +57,7 @@ const APPROVAL = "44444444-4444-4444-8444-444444444444";
 const SUBJECT: ProjectDeleteSubject = { projectId: P, orgId: "org-1", projectName: "shop", orgSlug: "acme" };
 const DIGEST = projectDeleteDigest(SUBJECT, []);
 const CALL = { projectId: P, confirmRef: "acme/shop", reason: "Moved to another org" };
+const STATE_KEY = `projects/${P}/env-1/tofu.tfstate`;
 
 const PERSON_CLI: Actor = { userId: "user-1", orgId: "org-1", credential: "cli_session" };
 const AGENT_VIA_CLI: Actor = { ...PERSON_CLI, onBehalfOfAgent: true };
@@ -113,7 +116,7 @@ beforeEach(() => {
 	vi.mocked(readProjectDeleteSubject).mockResolvedValue(SUBJECT);
 	vi.mocked(readProjectTarget).mockResolvedValue({ stage: "staging", name: "shop" });
 	vi.mocked(listDeleteBlockers).mockResolvedValue([]);
-	vi.mocked(deleteProjectIn).mockResolvedValue({ ok: true, name: "shop" });
+	vi.mocked(deleteProjectIn).mockResolvedValue({ ok: true, name: "shop", stateKeys: [STATE_KEY] });
 	seed();
 });
 
@@ -134,6 +137,8 @@ describe("a person's own CLI login deletes directly", () => {
 		expect(withActorScope).toHaveBeenCalledWith(PERSON_CLI, expect.any(Function));
 		expect(recordAllowed).toHaveBeenCalledWith(PERSON_CLI, "destroy", { type: "project", id: P }, { resourceName: "shop" });
 		expect(approvalInserts()).toEqual([]);
+		// The project's state objects go once the delete committed (#6927).
+		expect(removeStateCopies).toHaveBeenCalledWith([STATE_KEY]);
 		// The console's project-delete permission is the one asked.
 		expect(pdpAsked).toEqual(["destroy"]);
 	});
@@ -199,6 +204,8 @@ describe("an agent or a service token waits for a person", () => {
 		expect(consumed).toBe(true);
 		expect(deleteProjectIn).toHaveBeenCalledWith(fake.db, P);
 		expect(withActorScope).not.toHaveBeenCalled();
+		// Removed after the approval transaction returned, not inside it.
+		expect(removeStateCopies).toHaveBeenCalledWith([STATE_KEY]);
 	});
 
 	it("an approval that expired or was used between the read and the consume deletes nothing", async () => {
@@ -218,6 +225,7 @@ describe("an agent or a service token waits for a person", () => {
 		vi.mocked(deleteProjectIn).mockResolvedValue({ ok: false, blockers: [BLOCKER] });
 		await expect(requestProjectDelete(SERVICE_TOKEN, CALL)).rejects.toBeInstanceOf(DeleteBlockedError);
 		expect(recordAllowed).not.toHaveBeenCalled();
+		expect(removeStateCopies).not.toHaveBeenCalled();
 	});
 
 	it("an agent is refused outright on a production project while the org keeps agents off production", async () => {
