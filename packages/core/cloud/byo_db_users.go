@@ -37,9 +37,6 @@ const (
 	// byoDBUsersFlag is the per-binding database user flag. provisioner.byoDBUsersEnabled reads the
 	// same variable; TestByoDBUserSecrets_FlagNamesMatchProvisioner keeps the two spellings equal.
 	byoDBUsersFlag = "ALETHIA_BYO_DB_USERS_ENABLED"
-	// keylessDBAuthFlag is the keyless per-cloud database auth flag (#722). A binding to a keyless
-	// database gets no password, so it gets no entry — the same rule declaredByoBindings applies.
-	keylessDBAuthFlag = "ALETHIA_KEYLESS_DB_AUTH_ENABLED"
 	// byoDBUserPasswordLength is the generated password's length. The charset is alphanumeric
 	// (special characters off): the BYO users Job's SQL renderer refuses any other character.
 	byoDBUserPasswordLength = 32
@@ -68,9 +65,6 @@ type ByoDBUserSecret struct {
 // byoDBUsersEnabled reports whether the per-binding database user flag is on.
 func byoDBUsersEnabled() bool { return os.Getenv(byoDBUsersFlag) == "true" }
 
-// keylessDBAuthEnabled reports whether the keyless per-cloud database auth flag is on.
-func keylessDBAuthEnabled() bool { return os.Getenv(keylessDBAuthFlag) == "true" }
-
 // byoChartNamespace is argocd.ByoChartNamespace: the namespace of its own a BYO chart stored with no
 // namespace (or the legacy "default") is moved to at deploy time. The move happens in the deploy's
 // add-on stage, AFTER tofu, so the key must be derived from the namespace the binding WILL live in.
@@ -91,8 +85,8 @@ func byoChartNamespace(chartID string) string {
 // drop a live binding's secret. Sorted by key, one entry per key.
 //
 // It is the database-target half of provisioner.declaredByoBindings: every add-on workload's binding
-// to a database that asks for a credential facet, a keyless database excluded while the keyless flag
-// is on, in the namespace the binding's ExternalSecret will live in (a BYO chart with no namespace of
+// to a database that asks for a credential facet, a keyless database excluded (it gets no password, the
+// same rule declaredByoBindings applies), in the namespace the binding's ExternalSecret will live in (a BYO chart with no namespace of
 // its own moves to argocd.ByoChartNamespace, as the add-on stage moves it).
 //
 // One difference, stated: a REFUSED BYO chart (#6439) is not excluded. Its refusal is decided by
@@ -114,7 +108,6 @@ func ByoDBUserSecrets(config *types.ProjectConfig) []ByoDBUserSecret {
 	if env == "" {
 		return nil
 	}
-	keylessOn := keylessDBAuthEnabled()
 	seen := map[string]bool{}
 	var out []ByoDBUserSecret
 	for _, a := range config.AddOns {
@@ -129,7 +122,7 @@ func ByoDBUserSecrets(config *types.ProjectConfig) []ByoDBUserSecret {
 				if b.Target.Kind != types.ServiceBindingKindDatabase || len(manifests.CredentialFacetNames(b)) == 0 {
 					continue
 				}
-				if keylessOn && manifests.KeylessDBTarget(b.Target, config.Databases) {
+				if manifests.KeylessDBTarget(b.Target, config.Databases) {
 					continue
 				}
 				key := manifests.ByoBindingDBSecretKey(env, ns, w.Name, b.Target)

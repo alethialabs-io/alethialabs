@@ -221,17 +221,16 @@ func TestByoDBUserSecrets_DeclaredSet(t *testing.T) {
 			t.Errorf("got %v, want none", got)
 		}
 	})
-	t.Run("keyless database excluded only with the keyless flag", func(t *testing.T) {
-		on := true
+	t.Run("keyless database excluded, password database kept", func(t *testing.T) {
+		on, off := true, false
 		cfg := byoDBConfig("env-1", byoDBBinding(byoDBTarget, "password"))
 		cfg.Databases[0].IamAuth = &on
-		t.Setenv(keylessDBAuthFlag, "true")
 		if got := ByoDBUserSecrets(cfg); len(got) != 0 {
-			t.Errorf("keyless on: got %v, want none", got)
+			t.Errorf("iam_auth on: got %v, want none", got)
 		}
-		t.Setenv(keylessDBAuthFlag, "")
+		cfg.Databases[0].IamAuth = &off
 		if got := ByoDBUserSecrets(cfg); len(got) != 1 {
-			t.Errorf("keyless off: got %v, want one", got)
+			t.Errorf("iam_auth off: got %v, want one", got)
 		}
 	})
 	t.Run("a BYO chart with no namespace keys on its own namespace", func(t *testing.T) {

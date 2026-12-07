@@ -64,10 +64,6 @@ type ChartBindingResult struct {
 // ChartBindingPolicy carries the deploy-wide decisions the resolver must honour for credential
 // facets. The zero value refuses nothing.
 type ChartBindingPolicy struct {
-	// KeylessDBAuth is the service lane's keyless-DB flag (manifests.Options.KeylessDBAuth). When it
-	// is on, a credential facet on a database KeylessDBTarget reports as keyless is UNSATISFIED: BYO
-	// bindings follow the service lane, and a keyless database target gets no password secret.
-	KeylessDBAuth bool
 	// CredentialRefusal, when non-empty, refuses every credential facet with this reason. The caller
 	// sets it when the binding ExternalSecret could not be applied safely at all.
 	CredentialRefusal string
@@ -217,9 +213,10 @@ func ResolveChartWorkloadBindings(
 			}
 			if IsCredentialFacet(string(inj.From)) {
 				// Policy refusals come first: none of them may produce a patch or an ExternalSecret.
-				// The keyless check is the service lane's own predicate (writeBindingExternalSecrets:
-				// `keylessOn && KeylessDBTarget`), so the two lanes never disagree.
-				if policy.KeylessDBAuth && KeylessDBTarget(b.Target, dbs) {
+				// A credential facet on a database KeylessDBTarget reports as keyless is UNSATISFIED: a
+				// keyless target gets no password secret. This is the service lane's own predicate
+				// (writeBindingExternalSecrets skips KeylessDBTarget), so the two lanes never disagree.
+				if KeylessDBTarget(b.Target, dbs) {
 					refuse(knob, keylessReason)
 					continue
 				}
@@ -300,7 +297,7 @@ func ResolveChartWorkloadBindings(
 				// case — the administrative path, a keyless target, a per-binding Postgres user (which
 				// works in its own schema of the environment's database) — uses the environment's
 				// database. The keyless check is the credential branch's, so the two cannot disagree.
-				perBindingMySQL := policy.DBUsers != nil && (!policy.KeylessDBAuth || !KeylessDBTarget(b.Target, dbs)) &&
+				perBindingMySQL := policy.DBUsers != nil && !KeylessDBTarget(b.Target, dbs) &&
 					dbEngineForName(dbs, b.Target.Name) == engineMySQL
 				if !perBindingMySQL {
 					value = outputs[databaseNameOutputKey(provider)]

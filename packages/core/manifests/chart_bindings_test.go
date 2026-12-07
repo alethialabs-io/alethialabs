@@ -218,9 +218,8 @@ func TestResolveChartWorkloadBindings_PolicyRefusals(t *testing.T) {
 		wantReason string // "" → the password facet resolves
 	}{
 		{name: "no policy", policy: ChartBindingPolicy{}},
-		{name: "keyless flag on, keyless target", dbs: keylessDB, policy: ChartBindingPolicy{KeylessDBAuth: true}, wantReason: "keyless database"},
-		{name: "keyless flag off, keyless target", dbs: keylessDB, policy: ChartBindingPolicy{}},
-		{name: "keyless flag on, password target", policy: ChartBindingPolicy{KeylessDBAuth: true}},
+		{name: "keyless target", dbs: keylessDB, policy: ChartBindingPolicy{}, wantReason: "keyless database"},
+		{name: "password target", dbs: []types.ProjectDatabaseConfig{{Name: "orders"}}, policy: ChartBindingPolicy{}},
 		{name: "credential refusal", policy: ChartBindingPolicy{CredentialRefusal: "no owner"}, wantReason: "no owner"},
 		{name: "taken name", policy: ChartBindingPolicy{TakenSecretNames: map[string]bool{"web-database-orders": true}}, wantReason: "already rendered by a first-class service"},
 		{name: "other name taken", policy: ChartBindingPolicy{TakenSecretNames: map[string]bool{"other": true}}},
@@ -484,7 +483,7 @@ func TestResolveChartWorkloadBindings_DatabaseFacet(t *testing.T) {
 		{"azure administrative", "azure", map[string]string{"azure_db_name": "app-az"}, nil, ChartBindingPolicy{}, "app-az"},
 		{"mysql administrative", "aws", map[string]string{"rds_database_name": "app"}, []types.ProjectDatabaseConfig{{Name: "orders", EngineFamily: "mysql"}}, ChartBindingPolicy{}, "app"},
 		{"postgres per-binding", "aws", map[string]string{"rds_database_name": "app"}, nil, ChartBindingPolicy{DBUsers: users}, "app"},
-		{"mysql keyless", "aws", map[string]string{"rds_database_name": "app"}, []types.ProjectDatabaseConfig{{Name: "orders", EngineFamily: "mysql", IamAuth: &iam}}, ChartBindingPolicy{KeylessDBAuth: true, DBUsers: users}, "app"},
+		{"mysql keyless", "aws", map[string]string{"rds_database_name": "app"}, []types.ProjectDatabaseConfig{{Name: "orders", EngineFamily: "mysql", IamAuth: &iam}}, ChartBindingPolicy{DBUsers: users}, "app"},
 		{"no output", "hetzner", map[string]string{"rds_database_name": "app"}, nil, ChartBindingPolicy{}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -521,7 +520,7 @@ func TestResolveChartWorkloadBindings_DBUsersKeylessStillWins(t *testing.T) {
 	binding, valuePaths, outputs, users := dbUserFixture()
 	iam := true
 	res := ResolveChartWorkloadBindings("web", []types.ServiceBinding{binding}, valuePaths, outputs, "aws", "apps",
-		[]types.ProjectDatabaseConfig{{Name: "orders", IamAuth: &iam}}, ChartBindingPolicy{KeylessDBAuth: true, DBUsers: users})
+		[]types.ProjectDatabaseConfig{{Name: "orders", IamAuth: &iam}}, ChartBindingPolicy{DBUsers: users})
 	if len(res.DBUserSecrets) != 0 || !strings.Contains(res.UnsatisfiedReasons[ChartBindingKnob("database", "orders", "password")], "keyless database") {
 		t.Fatalf("es=%v reasons=%v", res.DBUserSecrets, res.UnsatisfiedReasons)
 	}
