@@ -92,8 +92,8 @@ grant requests (`early_access_request`, with the VIES result) today.
 | Data subjects | Users and anyone who writes to a published address |
 | Personal data | Contact details, messages, internal notes, attachments (`support_cases` and children); privacy cases and their append-only ledger (`privacy_case`, `privacy_case_event`); erasure tombstones, which hold a SHA-256 and no personal data (`privacy_erasure_tombstone`) |
 | Lawful basis | Contract; legitimate interests; legal obligation (`GDPR_ACCOUNTABILITY.md`) |
-| Recipients | Amazon SES for outbound mail; Cloudflare Email Routing for inbound mail to a destination mailbox. **Open: maintainer to confirm** the mailbox provider. It is supplied from the vault, not the repository (finding `module-processing.inbound-mailbox-unregistered`). Slack receives case number, subject, severity and organization id only if `SUPPORT_SLACK_WEBHOOK_URL` is set (finding `module-processing.slack-unregistered`) |
-| Transfers | Cloudflare: "EEA and global edge network" (`processing.ts`). **Open: maintainer to confirm** the mechanism |
+| Recipients | Amazon SES for outbound mail. Google Workspace (Google Cloud EMEA Limited) hosts the company mailbox that receives every published address, since the apex MX moved to Google on 2026-11-22 (claim `subprocessors.google-workspace-mailbox`). A copy of each message to the support address is also received by Amazon SES in `eu-central-1` and passed to the support queue (claim `subprocessors.ses-inbound-support-mail`). Slack would receive case number, subject, severity and organization id only if `SUPPORT_SLACK_WEBHOOK_URL` were set; it was not set in production on 2026-12-07 (claim `subprocessors.slack-not-configured`) |
+| Transfers | Google Workspace: "Ireland (EEA contracting entity), with Google's global data centres" (`processing.ts`). **Open: maintainer to confirm** whether a Workspace data-region policy applies, and the transfer mechanism |
 | Retention | `RETENTION_SCHEDULE.md` §1 (`support-cases`, 3 years after the matter closes, after #7388); §4 (privacy cases, tombstones) |
 
 ### A5. Security, operations and diagnostics
@@ -151,7 +151,7 @@ Test and throwaway addresses are not added by default (`apps/console/lib/release
 | Data subjects | Everyone in A1 to A6 and Part B |
 | Personal data | A copy of the database, the object-store buckets and the erasure tombstones, encrypted with `age` on the box before upload (`deploy/prod/backup/backup.sh`) |
 | Lawful basis | Legitimate interests |
-| Recipients | Hetzner (server backups, `infra/cp-hetzner/main.tf`; claim `subprocessors.hetzner-backups`); an off-box S3 store. The repository's IaC puts that store in a dedicated AWS account in `eu-central-1` (`infra/backup-account/`). **Open: maintainer to confirm** that production writes there, and register the provider (finding `module-processing.backup-store-unregistered`) |
+| Recipients | Hetzner (server backups, `infra/cp-hetzner/main.tf`; claim `subprocessors.hetzner-backups`); the off-box copy goes to Amazon S3 in a dedicated AWS account in `eu-central-1`, written by `deploy/prod/backup/backup.sh` (claim `subprocessors.aws-off-box-backups`; the ops repository's backup-status check passed on 2026-12-06) |
 | Transfers | None if the store is `eu-central-1` |
 | Retention | `RETENTION_SCHEDULE.md` §3, "Off-box backups": at most 76 days, after #7388 |
 

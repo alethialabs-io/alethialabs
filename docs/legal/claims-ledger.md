@@ -88,16 +88,16 @@ code calls:
 | Service | Called by | Register |
 | --- | --- | --- |
 | Hetzner | control plane, runners, server backups | listed (claim `subprocessors.hetzner-backups`) |
-| Cloudflare | tunnel, DNS, email routing, admin access | listed |
+| Cloudflare | tunnel, DNS, admin access | listed; "inbound email routing" removed (disabled 2026-11-22, #7223) |
 | PostHog EU | consented analytics; operational logs | listed |
 | Stripe | billing | listed |
-| Amazon SES | transactional email | listed |
+| Amazon SES | transactional email; inbound support mail; off-box backups (S3) | listed; the two later purposes **added** (claims `subprocessors.ses-inbound-support-mail`, `subprocessors.aws-off-box-backups`, #7223) |
 | **Anthropic** | the assistant's default models, on Alethia's own key | **added** (claim `subprocessors.anthropic-default-provider`, outside-repo: whether the assistant is on) |
 | "The AI model endpoint you configure" | nothing: the hosted product offers no such choice | **removed** |
 | OpenAI | only an operator's `openai/*` model override | not listed; no default resolves to it |
-| Off-box backup store | `deploy/prod/backup/backup.sh` | finding `module-processing.backup-store-unregistered` (#7223) |
-| Inbound mailbox | Cloudflare Email Routing destination | finding `module-processing.inbound-mailbox-unregistered` (#7223) |
-| Slack | support-case notifications, if configured | finding `module-processing.slack-unregistered` (#7223) |
+| Off-box backup store | `deploy/prod/backup/backup.sh` | Amazon S3, `eu-central-1`: listed under Amazon SES's entry (#7223) |
+| Inbound mailbox | the apex MX | **added**: Google Workspace (claim `subprocessors.google-workspace-mailbox`, #7223) |
+| Slack | support-case notifications, if configured | not listed: the webhook is not set in production (claim `subprocessors.slack-not-configured`, outside-repo, #7223) |
 | Odoo | invoice of record, if configured | not listed: self-hosted on Hetzner, so covered by Hetzner |
 | Rekor (Sigstore) | evidence-receipt anchoring, if enabled | not listed: receives a hash only, no personal data |
 | GitHub, GitLab, Bitbucket, Google | sign-in and repositories | customer-directed categories and independent controllers for sign-in |
