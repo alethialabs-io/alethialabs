@@ -67,6 +67,34 @@ variable "e2e_budget_alert_emails" {
   type        = list(string)
 }
 
+variable "entra_owner_object_ids" {
+  description = <<-EOT
+    Entra object ids set as `owners` on the five directory objects this stack creates: both
+    applications, both service principals and the AKS admin group (#4903).
+
+    A FIXED list, not "whoever runs the plan". The stack used to write
+    `owners = [data.azuread_client_config.current.object_id]`, so a plan run as the agent service
+    principal planned to replace the maintainer with that principal on all five objects. On
+    2026-12-03 a `-refresh=false` plan as `alethia-agent-ops` showed exactly that: 5 to change, every
+    one an owner swap. Applying it would have removed the maintainer as owner of the identities the
+    nightly runs as.
+
+    REQUIRED, with no default, for the same reason as `e2e_budget_alert_emails`: these are personal
+    object ids and this repo is public, so they come from the gitignored `owners.auto.tfvars` (see
+    README). Without it a plan exits 1 with "No value for required variable" instead of choosing an
+    owner. Nothing here checks that the list is the RIGHT one; the plan shows any owner change.
+  EOT
+  type        = list(string)
+
+  validation {
+    condition = length(var.entra_owner_object_ids) > 0 && alltrue([
+      for id in var.entra_owner_object_ids :
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))
+    ])
+    error_message = "entra_owner_object_ids must name at least one owner, each a lowercase Entra object id GUID. An object with no owner can be managed only by a directory admin."
+  }
+}
+
 variable "name_prefix" {
   description = "Prefix for the stack's Entra/Azure object names — keeps them grouped + auditable."
   type        = string

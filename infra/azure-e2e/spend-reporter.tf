@@ -21,13 +21,13 @@ locals {
 resource "azuread_application" "spend_reporter" {
   display_name = "${var.name_prefix}-spend-reporter"
   description  = "Alethia weekly spend report (spend-report.yml): Cost Management Reader on the e2e subscription, nothing else. Federated to GitHub OIDC (spend-report environment). See infra/azure-e2e/spend-reporter.tf."
-  owners       = [data.azuread_client_config.current.object_id]
+  owners       = var.entra_owner_object_ids
 }
 
 resource "azuread_service_principal" "spend_reporter" {
   client_id                    = azuread_application.spend_reporter.client_id
   app_role_assignment_required = false
-  owners                       = [data.azuread_client_config.current.object_id]
+  owners                       = var.entra_owner_object_ids
 }
 
 resource "azuread_application_federated_identity_credential" "spend_reporter" {
