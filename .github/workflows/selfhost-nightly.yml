@@ -1,0 +1,292 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Self-host install CI, leg L3 on Hetzner: the RELEASED artefacts, installed on a disposable VM
+# (EDN-H12, #6946; editions spec section 7).
+#
+# selfhost-release.yml already installs each platform tag, but on a GitHub-hosted runner that comes
+# with Docker, plenty of tooling and a clean IP. This is the operator's path instead: a fresh Ubuntu
+# server at Hetzner with nothing on it, the installer `curl | sh` at the release tag (it installs
+# Docker itself), and the published images pulled anonymously from GHCR. Never the branch build.
+#
+#   install   VM 1: install the release; health, runner online, MCP discovery, at most one restart
+#             per container; then backup, the refusals, the VM lost, a fresh clone of the tag,
+#             restore, the data back (scripts/ci/selfhost-backup-restore.sh)
+#   upgrade   VM 2: install the previous release, write data, re-run the installer at this tag;
+#             healthy, every image at the new version, the data kept (selfhost-upgrade.sh). With no
+#             earlier release whose images are published, the job says so and creates nothing.
+#   report    on a scheduled or per-release run: one tracking issue (label tracker:selfhost-l3),
+#             opened or reopened and updated when the run is red, closed when it is green.
+#
+# Each VM job tears its VM down in an `always()` step (scripts/ci/selfhost-hcloud-vm.sh down), which
+# also sweeps any selfhost-l3 resource older than four hours, and goes red if anything it created is
+# still standing or could not be listed.
+#
+# WHEN IT RUNS, AND WHY WEEKLY. The issue's title says nightly; the founder's ruling of 2026-12-04
+# approved about EUR 12 a month of Hetzner spend for a WEEKLY install run plus one run per release
+# tag, and the spec (section 7) priced L3 per release and proposed no nightly. The ruling is what was
+# approved, so the schedule is weekly. The file keeps the name the issue's scope gives it.
+#   · weekly, Monday 04:23 UTC: the newest release with published images. The release does not
+#     change between Mondays, but what an operator's install depends on does — get.docker.com, the
+#     Ubuntu image, GHCR, the pinned base images — so the same tag can stop installing.
+#   · per release: when "Release platform" (release-platform.yml) finishes green for a v* tag. Not
+#     on the tag push itself, which races the image publication this run pulls.
+#   · workflow_dispatch: any tag, by hand. A dispatch does not touch the tracking issue.
+# `schedule:` and `workflow_run:` fire the DEFAULT branch's copy of this file, so neither trigger runs
+# until a promotion carries it to main; a dispatch against dev exercises it before then.
+#
+# WHAT RUNS. The checkout is unpinned (the default branch's reviewed tree on schedule and
+# workflow_run), and its scripts/ci/selfhost-*.sh drive the VM; the installer and everything it
+# installs are the release's own. scripts/check-scheduled-measurements.mjs records this file as NOT
+# a measurement: its outputs are the run's conclusion and the tracking issue, not an artifact a
+# repo file reads.
+#
+# COST. Two VMs (cx33: 4 vCPU, 8 GB, EUR 0.0136 an hour; cpx32 as the capacity fallback, EUR 0.0569)
+# for one to two hours each: under EUR 0.10 a run on cx33, under EUR 0.25 on the fallback. About six
+# runs a month (four or five weekly, plus releases) is under EUR 2, inside the approved EUR 12.
+# ../harness/hooks/guard-spend.sh prices an agent's dispatch at EUR 1.00 (C-SELFHOST), above it on
+# purpose. Scheduled runs are real spend the maintainer owns, not charged to the agent ledger.
+#
+# CREDENTIALS. HCLOUD_TOKEN, the same scoped token e2e-nightly.yml uses, for the alethia-e2e
+# project. That account is shared with production, so every resource carries alethia-ci=selfhost-l3
+# and ci-vm=<this job's name>, and every delete is scoped to those labels. Without the secret the run
+# green-skips with a warning, never a false red. No pull_request trigger reaches this credential.
+#
+# WHAT THIS DOES NOT DO YET. The spec's L3 also signs in, connects Hetzner from the instance, brings
+# one small cluster to Ready and destroys it. That needs a DNS zone for test instances and a public
+# origin (spec section 11, maintainer actions); until then the instance's origin is http://localhost
+# on the VM, as on the GitHub-hosted legs, and its ports other than SSH are closed by a firewall.
+#
+# The legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 selfhost-release.yml (GitHub-hosted)
+# and this file (Hetzner) · L4 selfhost-helm.yml.
+name: Self-host install (L3 weekly, Hetzner)
+
+on:
+  schedule:
+    - cron: "23 4 * * 1" # Mondays 04:23 UTC, off the hour
+  workflow_run:
+    workflows: ["Release platform"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A platform release tag, with the v (e.g. v1.0.0-alpha.4). Empty: the newest release with published images."
+        required: false
+        default: ""
+      previous:
+        description: "The release to upgrade from, with the v. Empty: the highest lower tag with published images."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One run per release at a time; a second one for the same tag waits rather than cancelling the
+# first, whose teardown must finish. Scheduled runs share one group.
+concurrency:
+  group: selfhost-nightly-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || inputs.tag || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    name: Which release
+    # A release-platform run that failed, or was dispatched for a version rather than pushed for a
+    # tag (its head_branch is then a branch), is not a release this can install.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      previous: ${{ steps.v.outputs.previous }}
+      previous_version: ${{ steps.v.outputs.previous_version }}
+    steps:
+      - id: gate
+        env:
+          HAS_TOKEN: ${{ secrets.HCLOUD_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::HCLOUD_TOKEN is not set, so no VM can be created. Skipped; set the repo secret to run L3 on Hetzner."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          TAG: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || inputs.tag }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          set -euo pipefail
+          for t in "${TAG:-}" "${PREVIOUS:-}"; do
+            case "$t" in *[!A-Za-z0-9._-]*) echo "::error::not a release tag: $t"; exit 1 ;; esac
+          done
+          if [ -n "${TAG:-}" ]; then
+            bash scripts/ci/selfhost-release-versions.sh tag "$TAG" "${PREVIOUS:-}" | tee -a "$GITHUB_OUTPUT"
+          else
+            bash scripts/ci/selfhost-release-versions.sh latest | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  install:
+    name: Release install, backup and restore on Hetzner (${{ needs.versions.outputs.tag }})
+    needs: versions
+    # A skipped `versions` (not a release) skips this too: nothing to install.
+    if: success() && (needs.versions.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      SELFHOST_VM_NAME: selfhost-l3-${{ github.run_id }}-${{ github.run_attempt }}-install
+      TAG: ${{ needs.versions.outputs.tag }}
+      VERSION: ${{ needs.versions.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the hcloud CLI
+        run: bash scripts/ci/selfhost-hcloud-vm.sh install-cli
+      - name: Create the VM
+        run: bash scripts/ci/selfhost-hcloud-vm.sh up
+      - name: Install with curl | sh at the tag
+        run: >-
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia "ALETHIA_VERSION=$VERSION"
+          -- scripts/ci/selfhost-install.sh tag "$TAG"
+      - name: Assert health, runner online, MCP discovery, at most one restart
+        run: >-
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia
+          -- scripts/ci/selfhost-assert.sh --max-restarts 1
+      - name: Backup and restore onto a fresh clone of the tag
+        run: >-
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia RESTORE_DIR=/opt/alethia-restored MAX_RESTARTS=1
+          -- scripts/ci/selfhost-backup-restore.sh "https://github.com/$GITHUB_REPOSITORY.git" "$TAG"
+      - name: Tear the VM down (always)
+        if: always()
+        run: bash scripts/ci/selfhost-hcloud-vm.sh down
+
+  upgrade:
+    name: Upgrade from ${{ needs.versions.outputs.previous || 'the previous release' }} on Hetzner
+    needs: versions
+    # A skipped `versions` (not a release) skips this too: nothing to install.
+    if: success() && (needs.versions.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      SELFHOST_VM_NAME: selfhost-l3-${{ github.run_id }}-${{ github.run_attempt }}-upgrade
+      PREV_TAG: ${{ needs.versions.outputs.previous }}
+      PREV_VERSION: ${{ needs.versions.outputs.previous_version }}
+      TAG: ${{ needs.versions.outputs.tag }}
+      VERSION: ${{ needs.versions.outputs.version }}
+    steps:
+      - name: No previous release
+        if: needs.versions.outputs.previous == ''
+        run: echo "::notice::No lower v* tag has published images, so there is nothing to upgrade from. Skipped; no VM was created."
+      - uses: actions/checkout@v7
+        if: needs.versions.outputs.previous != ''
+      - name: Install the hcloud CLI
+        if: needs.versions.outputs.previous != ''
+        run: bash scripts/ci/selfhost-hcloud-vm.sh install-cli
+      - name: Create the VM
+        if: needs.versions.outputs.previous != ''
+        run: bash scripts/ci/selfhost-hcloud-vm.sh up
+      - name: Install the previous release, then upgrade with this tag's installer
+        if: needs.versions.outputs.previous != ''
+        run: >-
+          bash scripts/ci/selfhost-hcloud-vm.sh run ALETHIA_DIR=/opt/alethia
+          -- scripts/ci/selfhost-upgrade.sh "$PREV_TAG" "$PREV_VERSION" "$TAG" "$VERSION"
+      - name: Tear the VM down (always)
+        if: always() && needs.versions.outputs.previous != ''
+        run: bash scripts/ci/selfhost-hcloud-vm.sh down
+
+  report:
+    name: Upsert the self-host L3 tracker
+    needs: [versions, install, upgrade]
+    # A dispatch is somebody watching; only the unattended runs report. A skipped run (no token, or a
+    # release-platform run that was not a release) measured nothing and reports nothing.
+    if: >-
+      always() && github.event_name != 'workflow_dispatch' &&
+      needs.versions.result != 'skipped' && needs.versions.outputs.run != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # the ONLY write this workflow holds
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: tracker:selfhost-l3
+      TITLE: "selfhost: the L3 release install on Hetzner is red"
+      VERSIONS: ${{ needs.versions.result }}
+      INSTALL: ${{ needs.install.result }}
+      UPGRADE: ${{ needs.upgrade.result }}
+      TAG: ${{ needs.versions.outputs.tag }}
+      PREV_TAG: ${{ needs.versions.outputs.previous }}
+      EVENT: ${{ github.event_name }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # ONE tracker for the life of the leg, keyed on the LABEL, never the title (workflow-health.yml,
+      # #3252): open → edit it; none open → reopen the most recently updated closed one; none ever →
+      # create it. More than one open is reported, not absorbed. Green → close the open one.
+      - name: Open, reopen, update or close the tracking issue
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --state open --label "$LABEL" --limit 100 --json number -q '.[].number')"
+          count="$(printf '%s' "$open" | grep -c . || true)"
+          if [ "${count:-0}" -gt 1 ]; then
+            echo "::error title=duplicate tracking issues::more than one open issue carries \`$LABEL\`: $(printf '%s' "$open" | tr '\n' ' ')— close all but one."
+            exit 1
+          fi
+          existing="$(printf '%s' "$open" | head -1)"
+          now="$(date -u +%Y-%m-%dT%H:%MZ)"
+          green=false
+          if [ "$VERSIONS" = success ] && [ "$INSTALL" = success ] && [ "$UPGRADE" = success ]; then green=true; fi
+          {
+            echo "## Self-host L3 on Hetzner"
+            echo
+            echo "| job | result |"
+            echo "|---|---|"
+            echo "| which release | \`$VERSIONS\` (${TAG:-none resolved}) |"
+            echo "| install, backup and restore | \`$INSTALL\` |"
+            echo "| upgrade from ${PREV_TAG:-the previous release} | \`$UPGRADE\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$green" = true ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "The L3 install of \`$TAG\` on Hetzner is green as of $now ($RUN_URL). Closing; the next red run reopens this issue."
+              echo "closed #$existing"
+            fi
+            exit 0
+          fi
+
+          cat > body.md <<EOF
+          The self-host L3 install on a disposable Hetzner VM failed (\`.github/workflows/selfhost-nightly.yml\`, $EVENT run).
+
+          | job | result |
+          |---|---|
+          | which release | \`$VERSIONS\` (${TAG:-none resolved}) |
+          | install, backup and restore | \`$INSTALL\` |
+          | upgrade from ${PREV_TAG:-the previous release} | \`$UPGRADE\` |
+
+          Run: $RUN_URL
+
+          An operator following the docs at this release would hit the same failure, unless the run's own teardown is what failed: then the Hetzner project may still hold resources labelled \`alethia-ci=selfhost-l3\` (the next run's sweep deletes any older than four hours).
+
+          _Refreshed by \`.github/workflows/selfhost-nightly.yml\` on $now. It closes itself on the next green run, and this same issue is reopened if the leg goes red again._
+          EOF
+          if [ -z "$existing" ]; then
+            # Most recently UPDATED closed tracker, from the REST API rather than `gh issue list`, which
+            # orders by creation.
+            existing="$(gh api "repos/$GH_REPO/issues?state=closed&labels=$LABEL&sort=updated&direction=desc&per_page=1" --jq '.[0].number // ""')"
+            if [ -n "$existing" ]; then
+              gh issue reopen "$existing" --comment "Reopened by selfhost-nightly.yml at $now: the L3 install is red again ($RUN_URL)."
+              echo "reopened #$existing"
+            fi
+          fi
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file body.md
+            echo "updated #$existing"
+          else
+            # `gh issue create --label` refuses an unknown label; create it on first use.
+            gh label create "$LABEL" --description "Upserted by selfhost-nightly.yml" --color BFD4F2 2>/dev/null || true
+            gh issue create --title "$TITLE" --label "wave:hygiene,class:backend,lane:tests,$LABEL" --body-file body.md
+          fi
