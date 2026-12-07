@@ -358,3 +358,39 @@ func TestLicenseWords(t *testing.T) {
 		t.Errorf("an instant that does not parse became %q", got)
 	}
 }
+
+func TestLicenseEdges(t *testing.T) {
+	t.Run("a check with no record is an error", func(t *testing.T) {
+		p, _, _ := newTestPrinter(ui.FormatJSON, Mode{})
+		if err := runLicenseCheck(&fakeClient{}, p, "a.b.c"); err == nil {
+			t.Error("printed a result that was never sent")
+		}
+	})
+	t.Run("a directory cannot be read as a license", func(t *testing.T) {
+		if _, err := readLicenseFile(t.TempDir(), nil); licAsClierr(t, err).Exit != clierr.ExitUsage {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a file that cannot be opened is refused", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "locked.txt")
+		if err := os.WriteFile(path, []byte("a.b.c"), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Open(path); err == nil {
+			t.Skip("running as a user that reads any file")
+		}
+		_, err := readLicenseFile(path, nil)
+		if e := licAsClierr(t, err); e.Exit != clierr.ExitUsage || !strings.Contains(e.Message, "could not read") {
+			t.Errorf("exit %d, %q", e.Exit, e.Message)
+		}
+	})
+	t.Run("no credentials builds no client", func(t *testing.T) {
+		isolatedHome(t)
+		prev := noInputMode
+		noInputMode = true
+		t.Cleanup(func() { noInputMode = prev })
+		if _, err := licenseClientFor(); err == nil {
+			t.Error("a client was built with no credentials")
+		}
+	})
+}
