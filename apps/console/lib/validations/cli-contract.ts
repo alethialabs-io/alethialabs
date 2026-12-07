@@ -31,6 +31,7 @@ import { groupMappingCliContract, groupMappingCliFixtures } from "@/lib/validati
 import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
 import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
 import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
+import { licenseCliContract, licenseCliFixtures } from "@/lib/validations/cli-license";
 import { proposalsCliContract } from "@/lib/validations/cli-proposals";
 
 // The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
@@ -43,6 +44,8 @@ export * from "@/lib/validations/cli-sign-in-policy";
 export * from "@/lib/validations/cli-sso-policy";
 // Repository proposals (#8730) keep theirs beside them the same way.
 export * from "@/lib/validations/cli-proposals";
+// The instance license (#8937) the same way.
+export * from "@/lib/validations/cli-license";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -1655,6 +1658,8 @@ export const cliContract = {
 	...signInPolicyCliContract,
 	// Repository proposals (#8730).
 	...proposalsCliContract,
+	// The instance license (#8937).
+	...licenseCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
@@ -1670,4 +1675,6 @@ export const identityCliFixtures = {
 	...scimCliFixtures,
 	...auditStreamCliFixtures,
 	...signInPolicyCliFixtures,
+	// The instance license (#8937) is not an identity feature, but names its fixtures the same way.
+	...licenseCliFixtures,
 };

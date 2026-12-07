@@ -35,6 +35,7 @@
 		"access",
 		"classification",
 		"billing",
+		"license",
 		"errors"
 	]
 }
