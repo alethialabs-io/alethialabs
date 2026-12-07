@@ -86,6 +86,8 @@ var docsGroups = map[string]string{
 	"provider":       "providers",
 	// Repository proposals (#8730): read, accept, reject and place.
 	"proposal": "proposal",
+	// The instance license of a self-managed instance (#8937): status and check.
+	"license": "license",
 }
 
 // docsRepoRoot is the repo root as seen from apps/cli/cmd.

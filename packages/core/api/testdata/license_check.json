@@ -1,0 +1,16 @@
+{
+	"result": {
+		"kind": "valid",
+		"licensed_to": "string",
+		"tier": "string",
+		"expires_at": "string",
+		"grace_ends_at": "string",
+		"capabilities": [
+			"string"
+		],
+		"capability_delta": 0,
+		"replaces": {
+			"expires_at": "string"
+		}
+	}
+}
