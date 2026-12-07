@@ -1,0 +1,14 @@
+{
+	"license": {
+		"build": "enterprise",
+		"state": "active",
+		"licensed_to": "string",
+		"tier": "string",
+		"expires_at": "string",
+		"grace_ends_at": "string",
+		"capabilities": [
+			"string"
+		],
+		"can_manage": false
+	}
+}
