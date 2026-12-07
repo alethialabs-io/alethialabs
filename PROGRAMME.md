@@ -275,7 +275,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-06T17:30:02Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+**2 of 9 beta predicates are met.** 5 not met · 2 not measured. Evaluated on this tree at the snapshot instant **2026-12-07T22:10:25Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
 
 The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **3**.
 
@@ -328,18 +328,18 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ? not measured — nothing in the register records which `terms` version carries the beta and no-SLA wording (LEG-L2 writes it)
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261206T023647Z` finished 2026-12-06T02:36:50Z, 14.8 h before 2026-12-06T17:30:02Z (backup-status.yml run 47669164273 at 2026-12-06T15:48:57Z)
+  - off-box backup: ✅ met — newest complete copy `20261207T023548Z` finished 2026-12-07T02:35:51Z, 19.5 h before 2026-12-07T22:10:25Z (backup-status.yml run 47905051123 at 2026-12-07T19:55:07Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-07-restore-drill.md` (2026-12-07T20:13:19Z) · 216s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-06T13:23:11.937Z, 0.1 d before 2026-12-06T17:30:02Z (deploy-console.yml run 47653132097 at 2026-12-06T13:23:27Z, 5ff2849)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-06T13:23:11.937Z, 1.3 d before 2026-12-07T22:10:25Z (deploy-console.yml run 47653132097 at 2026-12-06T13:23:27Z, 5ff2849)
 - **B8** ❌ not met
   - hosted: ❌ not met — no B8 record
   - enterprise: ❌ not met — no B8 record
   - self-hosted: ❌ not met — no B8 record
 - **B9** ? not measured
-  - aws reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean
-  - hetzner reaper: ? not measured — run 47672566146 at 2026-12-06T16:33:25Z found 1 unattributable resource(s)
+  - aws reaper: ✅ met — run 47915094341 at 2026-12-07T20:48:10Z reclaimed 2 orphan run(s) / 2 resource(s), then verified clean
+  - gcp reaper: ✅ met — run 47915094341 at 2026-12-07T20:48:10Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 47915094341 at 2026-12-07T20:48:10Z found no orphan runs and verified clean
+  - hetzner reaper: ? not measured — run 47915094341 at 2026-12-07T20:48:10Z found 1 unattributable resource(s)
   - nightly 6 of 7: ? not measured — the snapshot does not record the scheduled nightly's per-cloud verdicts, so 6 green of the last 7 cannot be counted
 
 </details>
@@ -432,10 +432,10 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 47645949719 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 47645949719 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 47645949719 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 47645949719 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 47851517981 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 47829090611 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 47829090611 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 47829090611 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -464,10 +464,10 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 47672566146 at 2026-12-06T16:33:25Z found no orphan runs and verified clean |
-| **hetzner** | ? indeterminate | run 47672566146 at 2026-12-06T16:33:25Z found 1 unattributable resource(s) |
+| **aws** | ✅ clean | run 47915094341 at 2026-12-07T20:48:10Z reclaimed 2 orphan run(s) / 2 resource(s), then verified clean |
+| **gcp** | ✅ clean | run 47915094341 at 2026-12-07T20:48:10Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 47915094341 at 2026-12-07T20:48:10Z found no orphan runs and verified clean |
+| **hetzner** | ? indeterminate | run 47915094341 at 2026-12-07T20:48:10Z found 1 unattributable resource(s) |
 
 ### Blocked on a human
 
@@ -482,17 +482,10 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 - #8059 — delete the sandbox-box tooling from public: env.sh, scripts/box, the env libs and bootstrap-secrets; env:* become harness.sh shims
 - #8057 — delete the private hooks and skills from public; settings.json registers only the public hooks; allowlist .gitignore for .claude/ and .agents/
 - #8056 — delete the company-ops docs and the board, programme and credential tooling from public; pnpm entries become harness.sh shims
-- #7972 — design + build: finance code out behind a billing/invoice interface (factura, NRA, legal facts → private package)
-- #7971 — design: the hosted prod deploy (deploy/prod, cp-hetzner, deploy-console) out of the public checkout
-- #7223 — Name three data recipients configured outside the repo: off-box backup store, inbound mailbox, Slack support notifications
-- #7148 — Public status page at status.alethialabs.io (Cloudflare Worker, like tovr.eu/status)
 - #6947 — EA-8 Open the paid Early Access cells (maintainer's switch)
-- #6946 — EDN-H12 Nightly release-install run
 - #6945 — EDN-H11 Decoupled per-cloud control-plane stacks
 - #6944 — EDN-H10 Tested one-click templates
 - #6943 — EDN-H9 Helm at parity with the compose install
-- #6938 — EDN-E2 SSO e2e against a real IdP; SSO docs
-- #6927 — CON-L14 Delete blockers: blocker list and audited release on account, organization, project, environment and cloud account
 - #6916 — REL-L14 Full-bar proof refresh
 - #6915 — REL-L18 Managed-runner proof on the four launch clouds in production
 - #6863 — AGT-L6 Client matrix and conformance
@@ -501,8 +494,6 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 - #4903 — infra(e2e): all three e2e IAM stacks have NO remote state — one laptop holds the only copy, and their declared backends do not exist
 - #2384 — e2e nightly: alibaba RED (full-bar)
 - #2283 — probe(alibaba-cr): does an AUTO scan rule fire with no VPC endpoint? (#2265 shipped the wiring, not the proof)
-- #1513 — feat(keyless): GA — default-on rollout and delete ALETHIA_KEYLESS_DB_AUTH_ENABLED
-- #1450 — test(e2e): azure-mysql keyless real-apply on Azure (main-gated)
 - #1268 — test(e2e): cross-account keyless cloud-SM in-cluster read — AWS/GCP/Azure/Alibaba (main-gated)
 
 ### Debt ratchets
@@ -533,7 +524,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-06T17:30:02Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-07T22:10:25Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
