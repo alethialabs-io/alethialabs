@@ -186,6 +186,8 @@ type fakeClient struct {
 	fakeScim
 	fakeAuditStream
 	fakeSignInPolicy
+	// The instance license (#8937), in license_fake_test.go.
+	fakeLicense
 }
 
 // The family fakes are embedded before their units fill them, so nothing reads them yet; these

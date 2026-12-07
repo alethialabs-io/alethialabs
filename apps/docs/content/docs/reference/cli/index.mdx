@@ -8,7 +8,7 @@ alethia organizes its commands into groups (`connector`, `project`, `runner`, `j
 `classification`, `ops`, `changes`, `proposal`), a set of read-only inspection groups (`repo`, `cloud`, `agent`, `addon`,
 `chart`, `iac`, `cost`, `drift`, `staged`, `verify`, `probes`, `protection`, `promotion`), plus top-level
 auth (`login`/`logout`/`init`), identity
-(`whoami`/`config`/`open`), `billing`, `usage`, `activity`, and utility commands. All commands
+(`whoami`/`config`/`open`), `billing`, `license`, `usage`, `activity`, and utility commands. All commands
 communicate with the Alethia [Console](/reference/glossary) API — they never run
 [OpenTofu](/reference/glossary) (the `tofu` binary) locally. Provisioning (`tofu plan`/`apply`/
 `destroy`) happens on a [Runner](/concepts/runner); the CLI only queues and observes it.
@@ -196,6 +196,9 @@ alethia
 │   ├── get
 │   └── set [--require-second-factor on|off] [--phishing-resistant-only on|off] [--require-idp-mfa on|off] [--session-max-age <d>] [--session-idle <d>] [-y/--yes]   # warns: steps members up
 ├── billing                           # active org plan, status, seats, period
+├── license                           # the instance license (self-managed only)
+│   ├── status
+│   └── check [file]                  # verifies a license file; stores nothing — asks for the path when omitted
 ├── usage                             # seats, runner-minutes, projects, AI credits
 ├── fleet                             # managed warm pools (self-managed only)
 │   ├── list
@@ -387,6 +390,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia grants add` | Assign an access grant | Changes, `--dry-run` |
 | `alethia grants list` | List access grants | Reads only |
 | `alethia grants remove` | Revoke an access grant | Removes, `--dry-run` |
+| `alethia license check` | Check a license before you install it | Reads only |
+| `alethia license status` | Show the instance license | Reads only |
 | `alethia members add` | Invite a member to the active organization | Changes, `--dry-run` |
 | `alethia members list` | List members of the active organization | Reads only |
 | `alethia members remove` | Remove a member from the active organization | Removes, `--dry-run` |
