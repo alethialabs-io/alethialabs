@@ -116,6 +116,10 @@ async function orphanJobs(limit: number): Promise<OrphanJob[]> {
 				// is the queue — leaving it set would re-sweep forever.
 				sql`${jobs.execution_metadata}->>'orphan_swept_at' IS NULL`,
 				isNotNull(jobs.cloud_identity_id),
+				// A RELEASED environment is no longer Alethia's (#6927): what runs under its label now
+				// belongs to the customer, so nothing there is an orphan to reclaim, whatever its state
+				// tracks. The job stays flagged and is simply never swept.
+				sql`${projectEnvironments.status} IS DISTINCT FROM 'RELEASED'`,
 			),
 		)
 		.limit(limit);

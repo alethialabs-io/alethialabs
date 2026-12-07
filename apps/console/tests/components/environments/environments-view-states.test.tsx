@@ -192,6 +192,23 @@ describe("EnvironmentsView — the data (F010)", () => {
 		expect(shown[0]).toHaveTextContent("BYO admission: Refuse · Redeploy to apply");
 	});
 
+	it("a RELEASED environment (#6927) says when and what it means, and nothing heals it", () => {
+		renderView(
+			seeded(
+				overviewOf({
+					envs: [DEV, { ...PROD, status: "RELEASED", released_at: "2026-12-04T10:44:00.000Z" }],
+				}),
+			),
+		);
+		const row = screen.getByRole("row", { name: /production/ });
+		expect(within(row).getByText("Released")).toBeInTheDocument();
+		expect(within(row).getByText("Released 4 Dec 2026 · Alethia no longer manages it")).toBeInTheDocument();
+		expect(within(row).getByText("Off: released")).toBeInTheDocument();
+		// The live environment keeps its own drift line and its switch.
+		const dev = screen.getByRole("row", { name: /development/ });
+		expect(within(dev).queryByText("Off: released")).toBeNull();
+	});
+
 	it("an empty project is empty, and offers the action that makes an environment", () => {
 		renderView(seeded(overviewOf({ envs: [] })));
 		expect(screen.getByText("No environments")).toBeInTheDocument();

@@ -24,6 +24,7 @@ import { authzActivityLog, user } from "@/lib/db/schema";
 import { getActivityExportPort } from "@/lib/enterprise";
 import { type ActivityFacets, activitySelect } from "@/lib/queries/activity";
 import type { KeysetListPage } from "@/lib/queries/keyset";
+import type { ActivityDetails } from "@/types/jsonb.types";
 
 export interface ActivityRow {
 	id: string;
@@ -40,6 +41,8 @@ export interface ActivityRow {
 	resourceName: string | null;
 	decision: boolean;
 	reason: string | null;
+	/** The structured record some actions carry (a release's, #6927); absent or null on the rest. */
+	details?: ActivityDetails | null;
 	ts: string;
 }
 

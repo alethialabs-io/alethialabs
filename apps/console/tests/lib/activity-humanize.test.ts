@@ -12,6 +12,7 @@ import {
 	describeEvent,
 } from "@/components/settings/activity/humanize-event";
 import { SYSTEM_ACTOR_ID } from "@/lib/authz/system-actor";
+import type { ReleaseActivityDetails } from "@/types/jsonb.types";
 
 /** A context that resolves a single known project, nothing else. */
 const ctx: ActivityContext = {
@@ -174,6 +175,7 @@ describe("describeEvent — a missing cluster (#6736)", () => {
 			target: "environment shop / production",
 			denied: false,
 			detail: evidence,
+			record: null,
 		});
 	});
 
@@ -189,5 +191,42 @@ describe("describeEvent — a missing cluster (#6736)", () => {
 			"environment shop / production",
 			reason,
 		]);
+	});
+});
+
+describe("describeEvent — a release (#6927)", () => {
+	const SHA = "9c1e" + "0".repeat(56) + "a07b";
+	const details: ReleaseActivityDetails = {
+		kind: "release",
+		reason: "Moving prod to our own Terraform pipeline.",
+		resources: 47,
+		cloud_identity_id: "ci-1",
+		bundle_sha256: SHA,
+		approval_id: null,
+	};
+
+	it("reads as the design's entry: who released which environment, and the record on the row", () => {
+		const e = describeEvent(row({ action: "release", resourceName: "shop/prod", details }), ctx);
+		expect(e).toMatchObject({ lead: "released environment", target: "shop/prod", denied: false });
+		expect(e.record).toBe(
+			"47 resources handed over · bundle sha256 9c1e…a07b · released by a person, no approval · reason: Moving prod to our own Terraform pipeline.",
+		);
+	});
+
+	it("says when the release ran under an agent's approval", () => {
+		const e = describeEvent(row({ action: "release", resourceName: "shop/prod", details: { ...details, resources: 1, approval_id: "a-1" } }), ctx);
+		expect(e.record).toContain("1 resource handed over");
+		expect(e.record).toContain("ran under an approval");
+	});
+
+	it("names the bundle download, which carries no record", () => {
+		const e = describeEvent(row({ action: "download_handover", resourceName: "shop/prod" }), ctx);
+		expect(e).toMatchObject({ lead: "downloaded the handover bundle of", target: "shop/prod", record: null });
+	});
+
+	it("a denied release shows its refusal, not a record", () => {
+		const e = describeEvent(row({ action: "release", decision: false, reason: "no", details }), ctx);
+		expect(e.denied).toBe(true);
+		expect(e.record).toBeNull();
 	});
 });
