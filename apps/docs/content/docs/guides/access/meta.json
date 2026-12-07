@@ -12,6 +12,7 @@
 		"enforced-sso",
 		"group-mapping",
 		"scim",
+		"scim-entra",
 		"sign-in-policy",
 		"activity-log",
 		"audit-streaming"
