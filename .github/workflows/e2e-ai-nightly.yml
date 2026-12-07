@@ -10,8 +10,8 @@
 # #7840 — one file rather than two because the spend guard prices every workflow file by name, and
 # this one is already priced). Skips cleanly (green, no-op) when the ANTHROPIC_API_KEY
 # secret is absent, so a fork or an unconfigured repo never sees a red X. A key that is
-# set but rejected (or out of credit) fails in `preflight`, naming the secret. Pinned to
-# Haiku (the cheapest tool-capable model) — a full run is a few cents.
+# set but rejected (or out of credit, or over its workspace usage limit) fails in `preflight`,
+# naming the secret. Pinned to Haiku (the cheapest tool-capable model) — a full run is a few cents.
 
 name: E2E (real model · nightly)
 
@@ -126,6 +126,14 @@ jobs:
               exit 1
               ;;
             400)
+              # Two account-side 400s: an empty credit balance, and the workspace's own spend cap
+              # ("You have reached your specified workspace API usage limits. You will regain access
+              # on <date>") — #8908, where the second read as "not about the key" and every eval case
+              # then failed as `No output generated`.
+              if printf '%s' "$detail" | grep -qi 'usage limit'; then
+                echo "::error title=Anthropic workspace usage limit reached::The workspace behind ANTHROPIC_API_KEY hit its configured spend limit ($detail). Not a product failure: raise the workspace limit in the Anthropic Console, or wait for the date it names."
+                exit 1
+              fi
               if printf '%s' "$detail" | grep -qi 'credit'; then
                 echo "::error title=Anthropic account out of credit::The account behind ANTHROPIC_API_KEY has no credit ($detail). Not a product failure: top up the account or replace the key."
                 exit 1
@@ -387,6 +395,10 @@ jobs:
               exit 1
               ;;
             400)
+              if printf '%s' "$detail" | grep -qi 'usage limit'; then
+                echo "::error title=Anthropic workspace usage limit reached::$detail. Not a product failure: raise the workspace limit in the Anthropic Console."
+                exit 1
+              fi
               if printf '%s' "$detail" | grep -qi 'credit'; then
                 echo "::error title=Anthropic account out of credit::$detail. Not a product failure."
                 exit 1

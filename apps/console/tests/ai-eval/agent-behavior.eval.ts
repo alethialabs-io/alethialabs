@@ -119,17 +119,26 @@ async function toolTrace(
 	prompt: string,
 	mode: AgentMode = "ask",
 ): Promise<Array<{ toolName: string; input: unknown }>> {
+	// streamText does not throw a provider error: it hands it to `onError` and then rejects `steps`
+	// with `NoOutputGeneratedError: No output generated`, which names nothing. #8908 failed all 13
+	// cases that way for days while the real answer ("workspace API usage limits") sat in stderr.
+	// Keep the first stream error and throw IT, so the case's failure message is the cause.
+	let streamError: unknown;
 	const result = streamText({
 		model: resolveModel(MODEL).model,
 		system: systemPrompt(mode),
 		prompt,
 		tools: evalTools(mode),
 		stopWhen: stepCountIs(4),
+		onError: ({ error }) => {
+			streamError ??= error;
+		},
 	});
 	// Drain the stream so the run completes.
 	for await (const _ of result.textStream) {
 		// no-op
 	}
+	if (streamError !== undefined) throw providerError(streamError);
 	const steps = await result.steps;
 	const u = steps.reduce(
 		(acc, s) => ({
@@ -143,6 +152,17 @@ async function toolTrace(
 	return steps.flatMap((s) =>
 		s.toolCalls.map((c) => ({ toolName: c.toolName, input: c.input })),
 	);
+}
+
+/**
+ * The stream's error as an `Error` whose message leads with the provider's own words, so the
+ * vitest failure line (and the tracking issue the report files) states the cause, not a symptom.
+ */
+function providerError(error: unknown): Error {
+	if (!(error instanceof Error)) return new Error(`model stream failed: ${String(error)}`);
+	const status = Object.getOwnPropertyDescriptor(error, "statusCode")?.value;
+	const prefix = typeof status === "number" ? `provider HTTP ${status}` : error.name;
+	return new Error(`model stream failed (${prefix}): ${error.message}`, { cause: error });
 }
 
 /** The tool names of a trace. */
@@ -160,7 +180,9 @@ function inputField(input: unknown, key: string): unknown {
 
 afterAll(async () => {
 	const file = process.env.AI_EVAL_USAGE_FILE;
-	if (!file || usage.length === 0) return;
+	// Written even when no case recorded usage: a run where every call failed still knows which
+	// model it asked, and without this file the report and the tracking issue say "unknown".
+	if (!file) return;
 	const totalCostUsd = Number(usage.reduce((s, c) => s + c.costUsd, 0).toFixed(4));
 	await writeFile(file, JSON.stringify({ model: MODEL, cases: usage, totalCostUsd }, null, 2));
 });
