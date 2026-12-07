@@ -23,7 +23,7 @@ resource "azuread_group" "aks_admins" {
   display_name     = "${var.name_prefix}-aks-admins"
   description      = "Alethia e2e AKS cluster-admin group. Members' AAD tokens are authorized as cluster-admin on e2e AKS clusters via admin_group_object_ids. Wire its object id into the azure nightly cluster JSON."
   security_enabled = true
-  owners           = [data.azuread_client_config.current.object_id]
+  owners           = var.entra_owner_object_ids
 }
 
 # Add the e2e service principal (the runner's identity) as a member, so its AAD token is authorized.

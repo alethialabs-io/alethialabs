@@ -34,6 +34,9 @@ mock_provider "azuread" {
 variables {
   subscription_id         = "00000000-0000-0000-0000-000000000000"
   e2e_budget_alert_emails = []
+  # Deliberately NOT the mocked azuread_client_config object id (1111…), so the owners run below can
+  # tell a fixed list from "whoever runs the plan" (#4903).
+  entra_owner_object_ids = ["77777777-7777-7777-7777-777777777777"]
   # Overrides terraform.tfvars' "e2e-dev" so the `env` credential is NOT planned here. This was
   # forced while imports.tf adopted that credential with an import block — OpenTofu (verified on
   # 1.12.3) CRASHES when a test plan reaches an import: "Importing is not supported in testing
@@ -98,4 +101,31 @@ run "committed_posture_trusts_the_custom_domain" {
     condition     = azuread_application_federated_identity_credential.e2e_broker[0].issuer == "https://e2e-issuer.alethialabs.io"
     error_message = "the committed issuer must be https://e2e-issuer.alethialabs.io — the host infra/e2e-issuer serves."
   }
+}
+
+# #4903: owners are the fixed list, never the identity running the plan. The mocked client config
+# object id is 1111…, so a regression to data.azuread_client_config.current.object_id fails here.
+run "owners_are_the_fixed_list_not_the_caller" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for o in [
+        azuread_application.e2e.owners,
+        azuread_service_principal.e2e.owners,
+        azuread_application.spend_reporter.owners,
+        azuread_service_principal.spend_reporter.owners,
+        azuread_group.aks_admins.owners,
+      ] : toset(o) == toset(["77777777-7777-7777-7777-777777777777"])
+    ])
+    error_message = "every Entra object's owners must equal var.entra_owner_object_ids, not the identity running the plan."
+  }
+}
+
+run "an_empty_owner_list_is_refused" {
+  command = plan
+  variables {
+    entra_owner_object_ids = []
+  }
+  expect_failures = [var.entra_owner_object_ids]
 }

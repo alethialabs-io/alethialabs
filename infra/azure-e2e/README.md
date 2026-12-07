@@ -71,6 +71,7 @@ cd infra/azure-e2e
 # Two inputs are still yours:
 printf 'subscription_id = "…"\n' >> terraform.tfvars           # the DEDICATED e2e subscription
 printf 'e2e_budget_alert_emails = ["you@…"]\n' > emails.auto.tfvars   # gitignored; REQUIRED
+printf 'entra_owner_object_ids = ["<your Entra object id>"]\n' > owners.auto.tfvars   # gitignored; REQUIRED
 cp backend.hcl.example backend.hcl               # same account/container, key azure-e2e.tfstate
 tofu init -backend-config=backend.hcl
 tofu apply
@@ -81,6 +82,12 @@ twin: it feeds the action group's email receivers *and* `contact_emails` on ever
 so `[]` rendered a budget in the portal while silently unsubscribing the maintainer from their own
 cost alerts. Without it `tofu plan` exits **1** with *"No value for required variable"*. Pass `[]`
 explicitly to opt out.
+
+`entra_owner_object_ids` has **no default** either (#4903). It is the `owners` list of the five Entra
+objects (both applications, both service principals, the AKS admin group). These owners used to be
+`data.azuread_client_config.current.object_id`, so whoever ran the plan became the only owner. A plan
+as the agent service principal then planned to remove the maintainer from all five. A fixed list
+makes the owners the same whoever plans, and a missing `owners.auto.tfvars` stops the plan.
 
 ## Remote state
 
