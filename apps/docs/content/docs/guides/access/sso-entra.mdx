@@ -13,8 +13,9 @@ Members then sign in to Alethia with their Entra accounts, from Alethia or from 
 - Just-in-time user creation: the first SSO sign-in adds the person to your organization.
 
 Alethia refuses IdP-initiated SAML responses: every response must answer a request that Alethia sent.
-Automatic user provisioning (SCIM) is not available yet. For OpenID Connect (OIDC) instead of SAML,
-use [Set up single sign-on](/guides/access/sso).
+To have Entra add and remove members automatically over SCIM, see
+[Provision members from Microsoft Entra ID](/guides/access/scim-entra). For OpenID Connect (OIDC)
+instead of SAML, use [Set up single sign-on](/guides/access/sso).
 
 ## Before you begin
 
@@ -135,5 +136,6 @@ For help, open **Support** in the console, or use the [contact page](https://ale
 ## Related
 
 - [Set up single sign-on](/guides/access/sso)
+- [Provision members from Microsoft Entra ID](/guides/access/scim-entra)
 - [SAML and SCIM](/reference/standards/scim-saml)
 - [Invite members](/guides/access/members-and-invitations)
