@@ -18,13 +18,13 @@
 #
 # A container that restarts more than once fails either job.
 #
-# WHAT THIS DOES NOT DO YET. The spec's L3 also signs in, connects Hetzner, brings one small cluster
-# to Ready and destroys it, on disposable Hetzner VMs. That half spends money and needs an hcloud
-# token for a dedicated project, a DNS zone for test instances, and a price row in the spend guard,
-# all maintainer actions. Until they exist L3 runs on GitHub-hosted runners only and costs nothing.
+# ON A REAL VM. The same install, backup/restore and upgrade on disposable Hetzner VMs, weekly and
+# per release, is selfhost-nightly.yml (EDN-H12, #6946); this file stays free on GitHub-hosted
+# runners. Neither yet signs in, connects Hetzner and brings one small cluster to Ready: that needs a
+# DNS zone for test instances and a public origin (spec section 11, maintainer actions).
 #
-# The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 this file · L4
-# selfhost-helm.yml.
+# The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 this file and
+# selfhost-nightly.yml (Hetzner) · L4 selfhost-helm.yml.
 name: Self-host install (L3 release)
 
 on:
