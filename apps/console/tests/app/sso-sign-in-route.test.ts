@@ -162,4 +162,17 @@ describe("/sso/<slug> behind the tunnel (request URL on the bind address)", () =
 		if (!(request instanceof Request)) throw new Error("auth.handler was not given a Request");
 		expect(new URL(request.url).origin).toBe(PUBLIC_ORIGIN);
 	});
+
+	it("hands the sign-in's cookies to the browser with the redirect to the IdP (#9008)", async () => {
+		const headers = new Headers({ "content-type": "application/json" });
+		headers.append("set-cookie", "better-auth.state=abc; Path=/; HttpOnly; SameSite=Lax");
+		headers.append("set-cookie", "better-auth.oauth_ctx=def; Path=/; HttpOnly");
+		h.handler.mockResolvedValue(new Response(JSON.stringify({ url: "https://idp.example.com/authorize?x=1", redirect: true }), { headers }));
+		const res = await call("");
+		expect(res.headers.get("location")).toBe("https://idp.example.com/authorize?x=1");
+		expect(res.headers.getSetCookie()).toEqual([
+			"better-auth.state=abc; Path=/; HttpOnly; SameSite=Lax",
+			"better-auth.oauth_ctx=def; Path=/; HttpOnly",
+		]);
+	});
 });
