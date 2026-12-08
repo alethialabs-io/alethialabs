@@ -8,7 +8,10 @@
 #   resolve       the digest of every image the chart runs: the Alethia images at :<VERSION>, the
 #                 third-party ones at the tag values.yaml names. Writes $WORK/digests.tsv.
 #   scan          the vulnerability gate: Trivy over every image BY DIGEST. With GATE=1 a HIGH or
-#                 CRITICAL finding in any image fails the step; GATE=0 reports only (pull requests).
+#                 CRITICAL finding that has a fixed version fails the step; unfixed ones are reported.
+#                 Entries of the reviewed ignore file apply, and an expired or unreasoned one fails.
+#                 GATE=0 reports only (pull requests).
+#   check-ignores the ignore file alone (scan runs it first).
 #   mirror        copy each third-party image by digest to $MIRROR_PREFIX/<name>, digest preserved,
 #                 and re-read the copy's digest. A copy whose digest differs fails.
 #   stamp         a copy of the chart at $WORK/chart/alethia with version = appVersion = VERSION and
@@ -35,7 +38,8 @@
 #   MIRROR_PREFIX  where third-party images go (default: ghcr.io/alethialabs-io/third-party)
 #   CHART_REPO     the OCI repository the chart is pushed under (default: oci://ghcr.io/alethialabs-io/charts)
 #   PLAIN_HTTP     1 when MIRROR_PREFIX and CHART_REPO are a local plain-HTTP registry (the PR dry run)
-#   GATE           1 fails scan on a HIGH/CRITICAL finding; 0 reports only (default: 1)
+#   GATE           1 fails scan on a fixable HIGH/CRITICAL finding; 0 reports only (default: 1)
+#   IGNORE_FILE    the reviewed ignore list (default: scripts/release/chart-trivy-ignore.yaml)
 #   GITHUB_STEP_SUMMARY  optional; receives the tables
 set -euo pipefail
 
@@ -50,6 +54,9 @@ MIRROR_PREFIX="${MIRROR_PREFIX:-ghcr.io/alethialabs-io/third-party}"
 CHART_REPO="${CHART_REPO:-oci://ghcr.io/alethialabs-io/charts}"
 PLAIN_HTTP="${PLAIN_HTTP:-0}"
 GATE="${GATE:-1}"
+# The reviewed ignore list (Trivy's .trivyignore.yaml format) and the longest an entry may live.
+IGNORE_FILE="${IGNORE_FILE:-scripts/release/chart-trivy-ignore.yaml}"
+IGNORE_MAX_DAYS="${IGNORE_MAX_DAYS:-90}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SEMVER_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
@@ -128,43 +135,71 @@ resolve() {
   echo "resolved $(wc -l <"$out" | tr -d ' ') images into $out"
 }
 
-# scan: Trivy over each source image by digest, linux/amd64 (the only platform the chart schedules).
-# Counts HIGH and CRITICAL findings; GATE=1 fails when any image has one.
+# check_ignores: the reviewed ignore file is well-formed. Every entry, in every list of it, has an `id`,
+# a `statement` (the reason) and an `expired_at` date that is in the future and at most
+# IGNORE_MAX_DAYS away. An expired entry FAILS here: Trivy itself would only stop applying it, and the
+# finding coming back unannounced is not a review. Runs before any scan, on pull requests too.
+check_ignores() {
+  [ -f "$IGNORE_FILE" ] || die "$IGNORE_FILE is missing (it may be empty, but it must exist)."
+  local bad
+  bad="$(yq -o=json '.' "$IGNORE_FILE" | jq -r --argjson max "$IGNORE_MAX_DAYS" --argjson now "${IGNORE_NOW:-$(date -u +%s)}" '
+    def day: strptime("%Y-%m-%d") | mktime;
+    (. // {}) | to_entries[] | .key as $k | (.value // [])[] |
+    ("\($k) \(.id // "<no id>")") as $who |
+    if (.id // "") == "" then "\($who): no id"
+    elif (.statement // "") == "" then "\($who): no statement (the reason it is ignored)"
+    elif ((.expired_at // "") | tostring | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") | not) then "\($who): expired_at must be a YYYY-MM-DD date"
+    elif (.expired_at | tostring | day) <= $now then "\($who): expired on \(.expired_at); re-review it or remove it"
+    elif (.expired_at | tostring | day) > ($now + $max * 86400) then "\($who): expired_at \(.expired_at) is more than \($max) days away"
+    else empty end')" || die "$IGNORE_FILE does not parse."
+  if [ -n "$bad" ]; then
+    printf '::error::%s\n' "$bad" >&2
+    return 1
+  fi
+  echo "check-ignores: $IGNORE_FILE holds $(yq -o=json '.' "$IGNORE_FILE" | jq '[(. // {}) | .[]? | (. // [])[]] | length') reviewed entr(ies), none expired"
+}
+
+# scan: Trivy over each source image by digest, linux/amd64 (the only platform the chart schedules),
+# with the reviewed ignore file applied. A HIGH or CRITICAL finding that HAS a fixed version is
+# blocking (GATE=1 fails); one with no fix yet is reported, never blocking (Trivy's --ignore-unfixed
+# rule, read from one scan so the unfixed ones are still listed). The JSON per image stays in
+# $WORK/scan for the workflow to attach.
 scan() {
-  local tsv="$WORK/digests.tsv" name kind src tag digest json n total=0 rc=0
+  local tsv="$WORK/digests.tsv" name kind src tag digest json total=0 rc=0
   [ -s "$tsv" ] || die "$tsv is missing; run resolve first."
+  check_ignores
   mkdir -p "$WORK/scan"
   {
-    echo "### Vulnerability gate (HIGH and CRITICAL; $([ "$GATE" = 1 ] && echo enforced || echo report only))"
+    echo "### Vulnerability gate ($([ "$GATE" = 1 ] && echo enforced || echo report only)): HIGH and CRITICAL with a fix available block; unfixed are reported"
     echo
-    echo "| image | HIGH | CRITICAL |"
-    echo "|---|---|---|"
+    echo "| image | fixable HIGH | fixable CRITICAL | unfixed HIGH | unfixed CRITICAL |"
+    echo "|---|---|---|---|---|"
   } >>"$SUMMARY"
   while IFS=$'\t' read -r name kind src tag digest; do
     json="$WORK/scan/$name.json"
     if ! trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --platform linux/amd64 \
-      --image-src remote --timeout 20m --format json --output "$json" "$src@$digest" </dev/null; then
+      --image-src remote --timeout 20m --ignorefile "$IGNORE_FILE" --format json --output "$json" "$src@$digest" </dev/null; then
       echo "::error::Trivy could not scan $src@$digest." >&2
-      echo "| \`$name\` | scan failed | scan failed |" >>"$SUMMARY"
+      echo "| \`$name\` | scan failed | scan failed | scan failed | scan failed |" >>"$SUMMARY"
       rc=1
       continue
     fi
-    local high crit
-    high="$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' "$json")"
-    crit="$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' "$json")"
-    n=$((high + crit))
-    total=$((total + n))
-    echo "| \`$name\` | $high | $crit |" >>"$SUMMARY"
-    if [ "$n" -gt 0 ]; then
-      jq -r '.Results[]?.Vulnerabilities[]? | "  \(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "no fix")"' "$json" | sort -u | head -50
+    local counts fh fc uh uc
+    counts="$(jq -r '[.Results[]?.Vulnerabilities[]?] as $v |
+      def n(s; f): [$v[] | select(.Severity == s and (((.FixedVersion // "") != "") == f))] | length;
+      "\(n("HIGH"; true)) \(n("CRITICAL"; true)) \(n("HIGH"; false)) \(n("CRITICAL"; false))"' "$json")"
+    read -r fh fc uh uc <<<"$counts"
+    total=$((total + fh + fc))
+    echo "| \`$name\` | $fh | $fc | $uh | $uc |" >>"$SUMMARY"
+    if [ $((fh + fc)) -gt 0 ]; then
       if [ "$GATE" = 1 ]; then
-        echo "::error::$name ($src@$digest): $high HIGH and $crit CRITICAL findings. The chart is not published with them." >&2
+        echo "::error::$name ($src@$digest): $fh HIGH and $fc CRITICAL findings with a fix available. The chart is not published with them; the scan JSON is attached to this run." >&2
       else
-        echo "::warning::$name ($src@$digest): $high HIGH and $crit CRITICAL findings (report only on this run)." >&2
+        echo "::warning::$name ($src@$digest): $fh HIGH and $fc CRITICAL findings with a fix available (report only on this run)." >&2
       fi
     fi
   done <"$tsv"
-  echo "scan: $total HIGH/CRITICAL findings across all images"
+  echo "scan: $total fixable HIGH/CRITICAL findings across all images"
   [ "$rc" = 0 ] || return 1
   if [ "$GATE" = 1 ] && [ "$total" -gt 0 ]; then return 1; fi
   return 0
@@ -315,7 +350,8 @@ self_test() {
   trap 'rm -rf "$tmp"' RETURN
   mkdir -p "$tmp/bin"
   cp -R "$CHART_DIR" "$tmp/chart"
-  local tree_chart_sum
+  local tree_chart_sum self_dir_ignore
+  self_dir_ignore="$(cd "$SELF_DIR" && pwd)/chart-trivy-ignore.yaml"
   tree_chart_sum="$(cat "$CHART_DIR/Chart.yaml" "$CHART_DIR/values.yaml" | shasum | cut -d' ' -f1)"
 
   cat >"$tmp/bin/docker" <<'STUB'
@@ -353,16 +389,21 @@ esac
 STUB
   cat >"$tmp/bin/trivy" <<'STUB'
 #!/usr/bin/env bash
-# image ... --output <file> <ref>: findings for refs listed in $STUB_FINDINGS ("<ref> <SEVERITY>").
-out=""; prev=""
-for a in "$@"; do [ "$prev" = --output ] && out="$a"; prev="$a"; done
+# image ... --ignorefile <f> --output <file> <ref>: findings for refs listed in $STUB_FINDINGS
+# ("<ref> <SEVERITY> fixed|unfixed <id>"), minus any id the ignore file names (as Trivy applies it).
+out=""; ign=""; prev=""
+for a in "$@"; do
+  [ "$prev" = --output ] && out="$a"
+  [ "$prev" = --ignorefile ] && ign="$a"
+  prev="$a"
+done
 ref="${*: -1}"
-sev="$(awk -v r="$ref" '$1==r {print $2}' "$STUB_FINDINGS")"
-if [ -n "$sev" ]; then
-  printf '{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-0000-0001","PkgName":"p","InstalledVersion":"1","Severity":"%s"}]}]}\n' "$sev" >"$out"
-else
-  printf '{"Results":[{"Vulnerabilities":null}]}\n' >"$out"
-fi
+vulns="$(awk -v r="$ref" '$1==r {print $2, $3, $4}' "$STUB_FINDINGS" | while read -r sev fix id; do
+  if [ -n "$ign" ] && yq -r '.vulnerabilities[]?.id' "$ign" | grep -qx "$id"; then continue; fi
+  fv=""; [ "$fix" = fixed ] && fv="2"
+  printf '{"VulnerabilityID":"%s","PkgName":"p","InstalledVersion":"1","FixedVersion":"%s","Severity":"%s"}\n' "$id" "$fv" "$sev"
+done | jq -s -c .)"
+printf '{"Results":[{"Vulnerabilities":%s}]}\n' "${vulns:-[]}" >"$out"
 STUB
   chmod +x "$tmp/bin/docker" "$tmp/bin/skopeo" "$tmp/bin/trivy"
 
@@ -396,9 +437,11 @@ STUB
     env PATH="$tmp/bin:$PATH" STUB_REGISTRY="$tmp/registry" STUB_MIRROR="$tmp/mirror" STUB_BODIES="$tmp/bodies" \
       STUB_FINDINGS="$tmp/findings" WORK="$tmp/work" CHART_DIR="$tmp/chart" VERSION="$V" \
       MIRROR_PREFIX=m.example/third-party GITHUB_STEP_SUMMARY= GATE=1 PLAIN_HTTP=0 CHART_REPO=oci://c.example/charts \
+      IGNORE_FILE="$tmp/ignore.yaml" IGNORE_MAX_DAYS=90 IGNORE_NOW=1798761600 \
       "$@" bash "$self" "$mode" >"$tmp/out" 2>&1 || rc=$?
   }
   printf '%b' "$reg" >"$tmp/registry"
+  echo 'vulnerabilities: []' >"$tmp/ignore.yaml"
   : >"$tmp/mirror"
   : >"$tmp/findings"
 
@@ -418,22 +461,54 @@ STUB
   ok "resolve: an unclassified image refused" "$rc" 1
   run resolve # restore digests.tsv
 
-  # 2. scan: clean passes; a HIGH fails under GATE=1 and passes (reported) under GATE=0; MEDIUM is not
-  #    a finding (Trivy is asked for HIGH,CRITICAL only, and the count reads only those).
+  # 2. scan: clean passes; a FIXABLE HIGH or CRITICAL fails under GATE=1 and is reported under GATE=0;
+  #    an UNFIXED one never blocks; MEDIUM is not a finding. The ignore file (IGNORE_NOW = 2027-01-01):
+  #    a valid entry takes its finding out of the gate; an entry that is expired, too far out, or has no
+  #    reason or id fails the gate even with no finding at all.
   run scan
   ok "scan: clean images pass" "$rc" 0
-  echo "$pg_src@$pg_digest HIGH" >"$tmp/findings"
+  echo "$pg_src@$pg_digest HIGH fixed CVE-1" >"$tmp/findings"
   run scan
-  ok "scan: a HIGH finding fails the gate" "$rc" 1
+  ok "scan: a fixable HIGH fails the gate" "$rc" 1
   run scan GATE=0
   ok "scan: report-only mode does not fail" "$rc" 0
-  echo "$pg_src@$pg_digest CRITICAL" >"$tmp/findings"
+  echo "$pg_src@$pg_digest CRITICAL fixed CVE-1" >"$tmp/findings"
   run scan
-  ok "scan: a CRITICAL finding fails the gate" "$rc" 1
-  echo "$pg_src@$pg_digest MEDIUM" >"$tmp/findings"
+  ok "scan: a fixable CRITICAL fails the gate" "$rc" 1
+  echo "$pg_src@$pg_digest CRITICAL unfixed CVE-1" >"$tmp/findings"
+  run scan GITHUB_STEP_SUMMARY="$tmp/summary"
+  ok "scan: an unfixed CRITICAL is reported, not blocking" "$rc" 0
+  # shellcheck disable=SC2016 # the backticks are literal Markdown
+  ok "scan: the report counts it as unfixed CRITICAL" "$(grep -c '^| `postgres` | 0 | 0 | 0 | 1 |$' "$tmp/summary")" 1
+  echo "$pg_src@$pg_digest MEDIUM fixed CVE-1" >"$tmp/findings"
   run scan
-  ok "scan: a MEDIUM finding is not gated" "$rc" 0
+  ok "scan: a fixable MEDIUM is not gated" "$rc" 0
+  echo "$pg_src@$pg_digest HIGH fixed CVE-1" >"$tmp/findings"
+  printf 'vulnerabilities:\n  - id: CVE-1\n    statement: not reachable\n    expired_at: 2027-02-01\n' >"$tmp/ignore.yaml"
+  run scan
+  ok "scan: a reviewed, unexpired ignore entry takes its finding out of the gate" "$rc" 0
   : >"$tmp/findings"
+  printf 'vulnerabilities:\n  - id: CVE-1\n    statement: not reachable\n    expired_at: 2026-12-31\n' >"$tmp/ignore.yaml"
+  run scan
+  ok "scan: an EXPIRED ignore entry fails the gate" "$rc" 1
+  ok "scan: ... and says why (expired on)" "$(grep -c 'expired on' "$tmp/out")" 1
+  printf 'vulnerabilities:\n  - id: CVE-1\n    statement: not reachable\n    expired_at: 2027-06-01\n' >"$tmp/ignore.yaml"
+  run scan
+  ok "scan: an entry more than 90 days out fails" "$rc" 1
+  ok "scan: ... and says why (more than 90 days)" "$(grep -c 'more than 90 days' "$tmp/out")" 1
+  printf 'vulnerabilities:\n  - id: CVE-1\n    expired_at: 2027-02-01\n' >"$tmp/ignore.yaml"
+  run scan
+  ok "scan: an entry with no statement fails" "$rc" 1
+  ok "scan: ... and says why (no statement)" "$(grep -c 'no statement' "$tmp/out")" 1
+  printf 'vulnerabilities:\n  - statement: x\n    expired_at: 2027-02-01\n' >"$tmp/ignore.yaml"
+  run scan
+  ok "scan: an entry with no id fails" "$rc" 1
+  ok "scan: ... and says why (no id)" "$(grep -c 'no id' "$tmp/out")" 1
+  run scan IGNORE_FILE="$tmp/absent.yaml"
+  ok "scan: a missing ignore file fails" "$rc" 1
+  run check-ignores IGNORE_FILE="$self_dir_ignore"
+  ok "check-ignores: the repository's own ignore file is valid" "$rc" 0
+  echo 'vulnerabilities: []' >"$tmp/ignore.yaml"
 
   # 3. mirror: digests preserved and verified; a copy that changed the digest fails.
   run mirror
@@ -476,11 +551,12 @@ STUB
 case "${1:-}" in
   resolve) resolve ;;
   scan) scan ;;
+  check-ignores) check_ignores ;;
   mirror) mirror ;;
   stamp) stamp ;;
   check-render) shift; check_render "$@" ;;
   publish) publish ;;
   verify) verify ;;
   --self-test) self_test ;;
-  *) echo "usage: $0 resolve|scan|mirror|stamp|check-render|publish|verify|--self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 resolve|scan|check-ignores|mirror|stamp|check-render|publish|verify|--self-test" >&2; exit 2 ;;
 esac

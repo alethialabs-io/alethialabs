@@ -12,7 +12,11 @@ name: Release chart
 # tagged `:<version>`, and the three third-party images (postgres, seaweedfs, kubectl) mirrored BY
 # DIGEST to ghcr.io/alethialabs-io/third-party/<name>, so an install pulls nothing from Docker Hub or
 # registry.k8s.io. A vulnerability gate (Trivy, HIGH and CRITICAL) over every image runs before anything
-# is pushed: one finding in any image and neither the mirror nor the chart is published.
+# is pushed: one HIGH or CRITICAL finding WITH A FIX AVAILABLE in any image, and neither the mirror nor
+# the chart is published. Unfixed findings are reported and attached, not blocking (Trivy's
+# --ignore-unfixed rule; AWS Marketplace asks for fixable CVEs to be fixed). A finding can be taken out
+# of the gate only by a reviewed entry in scripts/release/chart-trivy-ignore.yaml, with a reason and an
+# expiry at most 90 days out; an expired entry fails the gate.
 #
 # WHEN. After release-platform.yml finishes green for a `v*` tag (workflow_run), so every `:<version>`
 # image exists and its digest is final (that workflow never moves a released tag). A dispatch re-runs
@@ -42,7 +46,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-chart.yml"
-      - "scripts/release/chart-*.sh"
+      - "scripts/release/chart-*"
       - "deploy/helm/alethia/**"
 
 concurrency:
@@ -78,6 +82,7 @@ jobs:
       GATE: "0"
     steps:
       - uses: actions/checkout@v7
+        id: checkout
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -100,6 +105,13 @@ jobs:
         run: bash scripts/release/chart-release.sh resolve
       - name: Vulnerability scan (report only on a pull request; the release enforces it)
         run: bash scripts/release/chart-release.sh scan
+      - name: Attach the scan results (every finding, fixed or not)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && hashFiles('.chart-release/scan/*.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: chart-vulnerability-scan-${{ github.run_id }}
+          path: .chart-release/scan/*.json
+          retention-days: 90
       - name: Mirror third-party images by digest (to the local registry)
         run: bash scripts/release/chart-release.sh mirror
       - name: Stamp the chart
@@ -185,8 +197,15 @@ jobs:
         run: printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
       - name: Resolve every image digest
         run: bash scripts/release/chart-release.sh resolve
-      - name: Vulnerability gate (HIGH or CRITICAL in any image fails the release)
+      - name: Vulnerability gate (a fixable HIGH or CRITICAL in any image fails the release)
         run: bash scripts/release/chart-release.sh scan
+      - name: Attach the scan results (every finding, fixed or not)
+        if: ${{ !cancelled() && hashFiles('.chart-release/scan/*.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: chart-vulnerability-scan-${{ github.run_id }}
+          path: .chart-release/scan/*.json
+          retention-days: 90
       - name: Mirror third-party images by digest to ghcr.io/alethialabs-io/third-party
         run: bash scripts/release/chart-release.sh mirror
       - name: Stamp the chart
