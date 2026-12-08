@@ -1,11 +1,11 @@
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "20.31.6"
+  version = "21.30.2"
 
   iam_role_use_name_prefix = !var.allow_long_names
 
-  cluster_name    = var.eks_cluster_name
-  cluster_version = var.eks_cluster_version
+  name               = var.eks_cluster_name
+  kubernetes_version = var.eks_cluster_version
 
   # Pin the auth mode explicitly rather than inheriting the upstream module default. Access
   # entries — the keyless cluster-access model that the runner's creator-admin grant rides on —
@@ -14,11 +14,11 @@ module "eks" {
   # server after a green apply. Pinning fails that closed.
   authentication_mode = "API_AND_CONFIG_MAP"
 
-  cluster_endpoint_private_access      = true
-  cluster_endpoint_public_access       = true
-  cluster_endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
-  cluster_security_group_name          = "${var.eks_cluster_name}-sg"
-  enable_irsa                          = true
+  endpoint_private_access      = true
+  endpoint_public_access       = true
+  endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
+  security_group_name          = "${var.eks_cluster_name}-sg"
+  enable_irsa                  = true
 
   access_entries = local.merged_access_entries
 
@@ -34,18 +34,25 @@ module "eks" {
 
   ## Control plane logging
   create_cloudwatch_log_group            = true
-  cluster_enabled_log_types              = var.cluster_enabled_log_types
+  enabled_log_types                      = var.cluster_enabled_log_types
   cloudwatch_log_group_retention_in_days = var.cluster_log_retention_in_days
 
-  cluster_addons = {
+  # `resolve_conflicts_on_create = "OVERWRITE"` on every add-on: module v20 derived that value
+  # (bootstrap_self_managed_addons unset ⇒ OVERWRITE) and module v21 defaults it to "NONE". Stated
+  # here so an existing cluster plans no change to its add-ons, and so a fresh one still takes over
+  # any self-managed copy of the add-on it finds instead of failing the create on a conflict.
+  addons = {
     coredns = {
-      most_recent = true
+      most_recent                 = true
+      resolve_conflicts_on_create = "OVERWRITE"
     }
     kube-proxy = {
-      most_recent = true
+      most_recent                 = true
+      resolve_conflicts_on_create = "OVERWRITE"
     }
     vpc-cni = {
-      most_recent = true
+      most_recent                 = true
+      resolve_conflicts_on_create = "OVERWRITE"
       # Configure the CNI BEFORE the managed node group so nodes get the IRSA-backed
       # vpc-cni at join time. Without this, the node group can come up before the CNI is
       # reconciled and the vpc-cni/coredns add-ons never reach ACTIVE (20m timeout on a
@@ -63,7 +70,7 @@ module "eks" {
     }
   }
 
-  cluster_security_group_additional_rules = {
+  security_group_additional_rules = {
     egress_nodes_ephemeral_ports_tcp = {
       description                = "To node 1025-65535"
       protocol                   = "tcp"
@@ -101,7 +108,7 @@ module "eks" {
     } : {},
   )
 
-  cluster_ip_family          = "ipv4"
+  ip_family                  = "ipv4"
   create_cni_ipv6_iam_policy = false
 
   vpc_id                   = var.vpc_id
@@ -110,31 +117,11 @@ module "eks" {
 
 
   # EKS Managed Node Group(s)
-
-  eks_managed_node_group_defaults = {
-    ami_type       = var.eks_ami_type
-    disk_size      = var.eks_disk_size
-    instance_types = var.eks_instance_types
-
-    iam_role_attach_cni_policy = true
-
-    iam_role_additional_policies = var.eks_node_additional_policies
-
-    block_device_mappings = {
-      xvda = {
-        device_name = "/dev/xvda"
-        ebs = {
-          volume_size           = var.eks_disk_size
-          volume_type           = var.eks_volume_type
-          iops                  = var.eks_volume_iops
-          throughput            = 150
-          encrypted             = true
-          delete_on_termination = true
-        }
-      }
-    }
-  }
-
+  #
+  # Module v21 has no `eks_managed_node_group_defaults`: what that map gave every group (AMI type,
+  # instance types, the encrypted gp3 root volume, the IAM policy attachments) is now part of each
+  # group's own input, built from one local in node_groups.tf, together with the v20 defaults v21
+  # changed and the template relied on.
   # eks_workers and the extra node groups (#5534) are built in node_groups.tf, which says why each
   # extra group carries every isolation control eks_workers has.
   eks_managed_node_groups = local.eks_managed_node_groups
@@ -159,15 +146,16 @@ module "eks" {
   # terraform-aws-modules/terraform-aws-eks#3441 (closed unreproduced — same error, same key).
   # It reddened the aws full-bar nightly (#2098) and can fail a real customer apply at random.
   #
-  # Dropping these tags costs nothing: the two SGs OpenTofu creates (`-sg`, `-ng-sg`) carry the
+  # Dropping these tags costs nothing: the two SGs OpenTofu creates (`-sg`, `-node`) carry the
   # full set — including the `alethia:project-id` sweep handle — via the provider `default_tags`
   # in main.tf, and no check block, cost guard, sweeper path or E2E assertion reads a tag off the
   # primary SG. It also removes a false-RED: that SG can outlive `eks wait cluster-deleted` and
   # be reported as a network leak by scripts/e2e/aws-cleanup.sh.
   #
-  # A bump to module v21 renames this to `create_primary_security_group_tags`; an unknown module
-  # input is a hard error, so the rename cannot silently turn this back on.
-  create_cluster_primary_security_group_tags = false
+  # Module v21 named this input `create_primary_security_group_tags` (it was
+  # `create_cluster_primary_security_group_tags` in v20). An unknown module input is a hard error,
+  # so a future rename cannot silently turn the tagging back on.
+  create_primary_security_group_tags = false
 }
 
 data "aws_eks_addon_version" "ebs_csi" {

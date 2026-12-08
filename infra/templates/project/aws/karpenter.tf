@@ -11,7 +11,7 @@ module "karpenter" {
   # is a node autoscaler for a cluster — without one there is nothing for it to scale.
   count   = var.enable_karpenter && var.provision_eks ? 1 : 0
   source  = "terraform-aws-modules/eks/aws//modules/karpenter"
-  version = "20.31.6"
+  version = "21.30.2"
 
   cluster_name              = try(module.eks[0].eks_cluster_id, null) != null ? module.eks[0].eks_cluster_id : ""
   queue_name                = local.karpenter_queue_name
@@ -20,9 +20,18 @@ module "karpenter" {
   node_iam_role_arn    = try(module.eks[0].node_iam_role_arn, null) != null ? module.eks[0].node_iam_role_arn : ""
   create_node_iam_role = false
 
-  irsa_oidc_provider_arn          = try(module.eks[0].oidc_provider_arn, null) != null ? module.eks[0].oidc_provider_arn : ""
-  irsa_namespace_service_accounts = ["${local.karpenter_namespace}:karpenter"]
+  # This submodule builds NO controller role. The Karpenter controller's identity is the template's
+  # own IRSA role, module.irsa_karpenter in irsa.tf (trusted for karpenter:karpenter through the
+  # cluster's OIDC provider), which the Karpenter Application annotates onto its service account.
+  # Module v21 dropped the submodule's IRSA inputs (`irsa_oidc_provider_arn`,
+  # `irsa_namespace_service_accounts`) and made EKS Pod Identity its default, with
+  # `create_pod_identity_association = true`. That association is only built alongside a
+  # submodule-created role, so with `create_iam_role = false` it is not built either way; it is set
+  # false here so the controller's identity stays IRSA by statement, not by a coupling inside the
+  # module. Moving Karpenter to Pod Identity is a separate change: it needs the eks-pod-identity-agent
+  # add-on and a role trusting pods.eks.amazonaws.com.
   create_iam_role                 = false
+  create_pod_identity_association = false
   iam_role_use_name_prefix        = false
 
   # Error: creating EKS Access Entry ResourceInUseException: The specified access entry resource is already in use on this cluster.

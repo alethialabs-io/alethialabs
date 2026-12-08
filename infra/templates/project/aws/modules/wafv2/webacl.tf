@@ -53,6 +53,9 @@ resource "aws_wafv2_web_acl" "wafv2_web_acl" {
             content {
               aws_managed_rules_bot_control_rule_set {
                 inspection_level = managed_rule_group_configs.value
+                # hashicorp/aws 6 changed this argument's default from true to false. Stated so the
+                # rule group keeps the machine-learning detection it had under aws 5 (#9052).
+                enable_machine_learning = true
               }
             }
           }
