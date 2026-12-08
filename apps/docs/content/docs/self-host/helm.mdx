@@ -188,37 +188,6 @@ Bring your own Secret with `secrets.existingSecret`. In it, `ALETHIA_DB_PASSWORD
 `postgres.user`, which owns the schema. `ALETHIA_STORAGE_ACCESS_KEY_ID` and
 `ALETHIA_STORAGE_SECRET_ACCESS_KEY` are the object store's credentials.
 
-## Optional: use OpenFGA
-
-The Enterprise edition runs on the built-in Postgres authorization engine. To use the
-[OpenFGA engine](/concepts/access-control/openfga) instead, turn it on in your values file:
-
-```yaml title="alethia-values.yaml"
-url: https://alethia.example.com
-edition: enterprise
-openfga:
-  enabled: true
-```
-
-1. Upgrade the release with that file. The chart starts OpenFGA on its own Postgres, separate from
-   the console's database.
-2. Create a store, and note the `id` in the answer:
-
-   ```bash
-   kubectl -n alethia port-forward svc/alethia-alethia-openfga 8080:8080
-   curl -X POST http://localhost:8080/stores -H 'content-type: application/json' -d '{"name":"alethia"}'
-   ```
-
-3. Set `openfga.storeId` to that `id` in your values file, and upgrade again.
-
-On start, the console writes the authorization model and copies your existing grants into OpenFGA.
-With `openfga.storeId` empty, the Postgres engine stays in use. The chart refuses `openfga.enabled`
-with the `community` edition.
-
-The secrets Job generates `OPENFGA_DB_PASSWORD`. With `secrets.existingSecret`, add it to your Secret.
-To use your own Postgres for OpenFGA, set `openfga.postgres.enabled` to `false` and
-`openfga.postgres.host`. The backup scripts do not back up OpenFGA's database.
-
 ## Key values
 
 | Value | Default | What it does |
@@ -230,7 +199,6 @@ To use your own Postgres for OpenFGA, set `openfga.postgres.enabled` to `false` 
 | `console.trustedIpHeader` | `x-real-ip` | The client-IP header your Ingress or load balancer overwrites. |
 | `podLabels`, `podAnnotations` | `{}` | Added to every pod template. |
 | `backup.schedule` | none | Run backups in the cluster. |
-| `openfga.enabled` | `false` | Run the OpenFGA engine. Needs `edition: enterprise`. |
 
 In production, sign-in answers `503` when the header in `console.trustedIpHeader` is missing or
 invalid.
