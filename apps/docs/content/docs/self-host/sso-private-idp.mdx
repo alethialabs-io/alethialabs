@@ -1,0 +1,63 @@
+---
+title: Use an IdP on a private network
+description: Let a self-hosted console use an OIDC identity provider on your own network, such as an internal Keycloak, by listing its exact origin in ALETHIA_SSO_PRIVATE_ISSUERS.
+---
+
+By default, the console accepts an OIDC issuer only at a public `https://` address. The console's
+server reads the issuer's discovery document, and at sign-in it calls the token, userinfo and keys
+endpoints. It refuses private, loopback and link-local addresses for all of them. To use an IdP on
+your own network, such as Keycloak on an internal subnet, list the IdP's origin.
+
+## Before you begin
+
+- You run a self-hosted console with the [enterprise setup](/self-host/enterprise-setup) done. A
+  hosted console ignores this key.
+- The IdP serves OIDC at an `https://` address with a certificate the console trusts.
+- The IdP's origin serves the IdP and nothing else. An organization admin who registers a provider
+  chooses the path on a listed origin that the console calls.
+
+## Steps
+
+<Steps>
+
+### List the origin
+In `/opt/alethia/.env`, set `ALETHIA_SSO_PRIVATE_ISSUERS` to the IdP's origin. Separate two or more
+origins with commas.
+
+```bash
+ALETHIA_SSO_PRIVATE_ISSUERS=https://keycloak.corp.example,https://adfs.corp.example:8443
+```
+
+### Trust a private certificate authority (optional)
+If a private certificate authority signed the IdP's certificate, set `NODE_EXTRA_CA_CERTS` on the
+`app` service to a file of that authority's certificates.
+
+### Apply the change
+Recreate the services from `/opt/alethia`:
+
+```bash
+docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml up -d
+```
+
+### Register the provider
+An organization admin registers the IdP as an OIDC provider. See
+[Set up single sign-on](/guides/access/sso).
+
+</Steps>
+
+## Rules for each entry
+
+| Rule | What it means |
+| --- | --- |
+| Exact origin | `https://host` or `https://host:port`, with no path. The issuer `https://keycloak.corp.example/realms/acme` matches the entry `https://keycloak.corp.example`. |
+| No patterns | No wildcards and no suffix match. Another port or a subdomain of a listed host is not listed. |
+| `https://` only | An `http://` entry is refused. |
+| Only the address check | For a listed origin, the console still refuses link-local addresses, such as the cloud metadata address. Every other OIDC check still applies. |
+
+## Check that it worked
+
+After a start, the console's log lists the origins it allows. When an entry is not an exact
+`https://` origin, the console does not start, and its log names the entry.
+
+SAML does not need this key when you enter the IdP's details by hand, because only your members'
+browsers contact the IdP.

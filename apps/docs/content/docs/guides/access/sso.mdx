@@ -16,8 +16,10 @@ can use different IdPs.
 - Your role can manage SSO.
 - You can create an OIDC or SAML application in your IdP, and add a DNS record for your email domain.
 - For OIDC, Alethia's server must reach your IdP at a public `https://` address. Alethia refuses an
-  issuer on a private network. An IdP on a private network can use SAML with its details entered by
-  hand, because only your members' browsers contact it.
+  issuer on a private network. On a self-hosted console, the operator can allow one by its exact
+  origin: see [Use an IdP on a private network](/self-host/sso-private-idp).
+  An IdP on a private network can also use SAML with its details entered by hand, because only your
+  members' browsers contact it.
 - A self-hosted console has the enterprise setup done. See [Enterprise setup](/self-host/enterprise-setup).
 
 ## Steps
