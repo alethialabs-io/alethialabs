@@ -122,6 +122,12 @@ test.describe("SSO · OIDC against Keycloak on a private address", () => {
 		const person = await browser.newContext({ ignoreHTTPSErrors: true });
 		const personPage = await person.newPage();
 		await rejectTelemetryWhenAsked(personPage);
+		// Every console URL the sign-in passes through: a refused callback redirects with `error` and
+		// `error_description`, and the page it lands on may drop them, so a failure names them here.
+		const visited: string[] = [];
+		personPage.on("framenavigated", (frame) => {
+			if (frame === personPage.mainFrame()) visited.push(frame.url());
+		});
 		await personPage.goto(`/sso/${orgSlug}`);
 		await personPage.waitForURL((url) => url.origin === IDP_HTTPS_ORIGIN, { timeout: 30_000 });
 		await personPage.locator("#username").fill(OIDC_USER.username);
@@ -132,7 +138,8 @@ test.describe("SSO · OIDC against Keycloak on a private address", () => {
 		await personPage.waitForURL((url) => url.origin === ORIGIN && !url.pathname.startsWith("/sso") && !url.pathname.startsWith("/api/auth"), {
 			timeout: 60_000,
 		});
-		expect(new URL(personPage.url()).searchParams.get("error"), "the callback did not refuse the sign-in").toBeNull();
+		const refused = visited.find((url) => url.startsWith(ORIGIN) && new URL(url).searchParams.has("error"));
+		expect(refused, `the callback did not refuse the sign-in; console URLs visited: ${visited.join(" → ")}`).toBeUndefined();
 		if (new URL(personPage.url()).pathname === "/accept-terms") {
 			await personPage.getByRole("checkbox", { name: new RegExp(ACCEPTANCE_LABELS.checkboxPrefix, "i") }).click();
 			await personPage.getByRole("button", { name: ACCEPTANCE_LABELS.submit }).click();
