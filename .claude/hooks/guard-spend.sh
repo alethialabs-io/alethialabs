@@ -178,6 +178,7 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #            (selfhost-release.yml: L3 install at a tag, backup/restore, upgrade; GitHub-hosted, no cloud; its Hetzner
 #             leg is the separate selfhost-nightly.yml, class selfhost)
 #            (selfhost-helm.yml: L4 the chart on kind; GitHub-hosted, no cloud, no secrets)
+#            (selfhost-helm-lint.yml: check.sh and ct lint on Helm 3.19 and 4; GitHub-hosted, no cloud, no secrets)
 #   prod    ships or changes production — free (0); kept as its own class so the table still says
 #            which workflows touch production
 #   nightly  priced from its inputs (C-NIGHTLY)
@@ -200,7 +201,8 @@ wf_class() {
 		branch-flow-guard.yml | cla.yml | close-on-dev-merge.yml | byo-admission-kind.yml | \
 		spend-report.yml | backup-status.yml | stripe-setup.yml | version-packages.yml | \
 		ui-conformance-scoreboard.yml | agent-evals.yml | dependabot-overrides-sync.yml | restore-drill-selftest.yml | \
-		actions-cache-prune.yml | selfhost-static.yml | selfhost-compose.yml | selfhost-release.yml | selfhost-helm.yml)
+		actions-cache-prune.yml | selfhost-static.yml | selfhost-compose.yml | selfhost-release.yml | selfhost-helm.yml | \
+		selfhost-helm-lint.yml)
 		echo free
 		;;
 	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-please.yml | publish-cli-release-metadata.yml | \
