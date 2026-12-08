@@ -1,56 +1,100 @@
 ---
 title: Azure
-description: Provision the control-plane VM on an x86 Gen2 Azure VM with OpenTofu, behind a Cloudflare Tunnel, with admin access through run-command.
+description: Run Alethia on one Linux VM in your own Azure subscription with OpenTofu. The VM installs a pinned release, with encryption at host and admin access through run-command.
 ---
 
-Provision an Azure VM for the control plane with `infra/cp-azure`. It has no inbound rule: web
-traffic comes through a Cloudflare Tunnel, and you run commands through the Azure control plane.
-Read [OpenTofu per cloud](/self-host/terraform) first.
+Run Alethia on one Azure VM with `infra/selfhost/azure`. The VM installs the release you pin, and
+you run commands on it through the Azure control plane, with no SSH port. Read
+[OpenTofu per cloud](/self-host/terraform) first.
 
 ## What it creates
 
-- A `Standard_D2s_v5` (2 vCPU, 8 GB, x86 Gen2) running Ubuntu 24.04, with a 30 GB StandardSSD OS
-  disk, Trusted Launch (secure boot and vTPM), a system-assigned managed identity, and boot
-  diagnostics for the Serial Console.
-- A resource group, a virtual network and a subnet.
-- A network security group with no inbound rules.
-- A Standard public IP, for outbound traffic only.
-- The Cloudflare Tunnel, and proxied CNAME records for the apex and `www`.
+Everything is in one new resource group, named by `name` (default `alethia-selfhost`).
 
-At the default location `westeurope`, on demand, this costs about $90 a month (Infracost).
+- A `Standard_D2s_v5` (2 vCPU, 8 GB) running Ubuntu 24.04 x86_64 Gen2, with Trusted Launch,
+  encryption at host and password sign-in turned off.
+- A 64 GiB StandardSSD OS disk. It holds Postgres and the object store.
+- A network security group. Direct mode allows ports 80 and 443. Tunnel mode has no inbound allow
+  rule. Port 22 is never open.
+- A Standard static public IP, a virtual network `10.20.0.0/16` and one `/24` subnet.
+- An Azure DNS A record, only when you pass `dns_zone`.
+- In tunnel mode: the Cloudflare tunnel, its proxied CNAME record, a Key Vault that holds the tunnel
+  token, and a user-assigned identity with `Key Vault Secrets User` on that vault only.
+
+In direct mode the VM has no managed identity, because nothing on it calls an Azure API.
+
+## Cost
+
+At the default location `westeurope`, on demand, before tax, this costs about USD 80 a month:
+
+- the `Standard_D2s_v5`, about USD 70;
+- the 64 GiB StandardSSD disk, about USD 5;
+- the static public IP, about USD 4.
+
+Encryption at host has no extra charge. In tunnel mode, the Key Vault costs a few cents a month.
 
 ## Before you begin
 
-- An Azure subscription, and Contributor on it. Sign in with `az login` instead of a
-  service-principal secret.
-- The Cloudflare token, zone ID and account ID.
+- An Azure subscription, and the permission to create resources in it. Sign in with `az login`
+  instead of a service-principal secret.
+- A storage account and container for the state.
+- The `EncryptionAtHost` feature, registered once per subscription. The registration is free:
+
+  ```bash
+  az feature register --namespace Microsoft.Compute --name EncryptionAtHost
+  az provider register --namespace Microsoft.Compute
+  ```
+
+  If you cannot register it, set `encryption_at_host = false`. The platform still encrypts managed
+  disks at rest.
+- In tunnel mode, permission to create role assignments on the resource group: Owner, or User
+  Access Administrator with Contributor. The stack gives the identity that applies it
+  `Key Vault Secrets Officer` on the new vault, so it can write the token.
+- In tunnel mode, the Cloudflare account ID, zone ID and API token.
 
 ## Apply
 
 ```bash
-cd infra/cp-azure
-cp backend.hcl.example backend.hcl
-cp terraform.tfvars.example terraform.tfvars   # location, cloudflare_*
-az login
+cd infra/selfhost/azure
+cp backend.hcl.example backend.hcl            # your storage account; key alethia-selfhost/azure.tfstate
+cp terraform.tfvars.example terraform.tfvars  # alethia_version, domain, dns_zone, ssh_public_key
 export ARM_SUBSCRIPTION_ID=<subscription id>
 tofu init -backend-config=backend.hcl
 tofu plan -out=tfplan
 tofu apply tfplan
 ```
 
-Variables you may change: `vm_size` (must be x86 Gen2, for Trusted Launch), `os_disk_size`,
-`location`.
+`alethia_version`, `domain`, `dns_zone` and `ssh_public_key` are required. Azure refuses a Linux VM
+with no key and no password. No rule opens port 22, so the key works only from the Serial Console.
+Pass `dns_zone = null` to point DNS yourself. Variables you may change: `location`, `vm_size` (must
+be x86 Gen2), `os_disk_size`, `encryption_at_host`, `ingress_mode`.
 
 ## Check that it worked
 
-Run a command on the VM, or open its Serial Console:
+The boot takes about ten minutes. Then:
 
 ```bash
-az vm run-command invoke -g <resource group> -n alethia-cp --command-id RunShellScript --scripts 'ls /opt/alethia'
-az serial-console connect -g <resource group> -n alethia-cp
+$(tofu output -raw boot_status_command)
 ```
+
+It prints `healthy`, or `failed: <reason>`. Read the full boot log,
+`/var/log/cloud-init-output.log`, with `az vm run-command invoke` or from the Serial Console.
+
+## Upgrade
+
+Run the installer on the VM through run-command:
+
+```bash
+az vm run-command invoke -g "$(tofu output -raw resource_group_name)" -n "$(tofu output -raw vm_name)" \
+  --command-id RunShellScript \
+  --scripts 'cd /opt/alethia && REF=v<new version> ALETHIA_VERSION=<new version> sh deploy/install.sh'
+```
+
+Then set `alethia_version` to the same value. A new value alone does not replace the VM, because
+that would destroy the OS disk and its data.
 
 ## Related
 
-- [OpenTofu per cloud](/self-host/terraform)
-- [One-click deploy](/self-host/one-click): an Azure VM that starts Alethia on its own.
+- [OpenTofu per cloud](/self-host/terraform): ingress, state and the tunnel token.
+- [One-click deploy](/self-host/one-click): an Azure template instead of OpenTofu.
+- [Upgrading](/self-host/upgrading): back up before you upgrade.

@@ -1,4 +1,4 @@
 {
   "title": "OpenTofu per cloud",
-  "pages": ["index", "hetzner", "aws", "gcp", "azure"]
+  "pages": ["index", "aws", "azure", "gcp", "hetzner"]
 }

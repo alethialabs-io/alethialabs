@@ -1,42 +1,28 @@
 ---
 title: Alibaba
-description: Provision the Alethia control plane on an x86 ECS instance, closed-origin behind a Cloudflare Tunnel, admin via Session Manager.
+description: Draft, not supported. infra/cp-alibaba is an old Alibaba Cloud stack kept for a later port to the self-host stacks.
 availability: hidden
 ---
 
-A single x86 **`ecs.g7.large`** (2 vCPU / 8 GB) ECS instance fronted by a Cloudflare Tunnel.
-**≈ $75–95/mo pay-as-you-go** (Alibaba list price, region-dependent; markedly cheaper on a monthly
-subscription — not priced by Infracost).
+`infra/cp-alibaba` is a **draft stack, not a supported self-host path**. Use one of the supported
+stacks in [OpenTofu per cloud](/self-host/terraform) instead.
+
+<Callout type="warn">
+  This stack prepares Docker and a clone of the repository and stops: it does not install or start
+  Alethia. It requires a Cloudflare Tunnel, leaves every instance secret empty, and no test or proof
+  has applied it. It stays in the repository until it moves onto the shared bootstrap module as
+  `infra/selfhost/alibaba`.
+</Callout>
 
 ## What it creates
-- `alicloud_instance` (`ecs.g7.large`, Ubuntu 24.04 x86_64) with a 40 GB **encrypted** `cloud_essd`
-  system disk
-- `alicloud_vpc` + `alicloud_vswitch` (AZ auto-picked to one that has the x86 type)
-- `alicloud_security_group` with **no ingress rules** — web is the tunnel, admin is Session Manager
-- `cloudflare_zero_trust_tunnel_cloudflared` (+ config) and **proxied** CNAMEs (apex + `www`)
-- cloud-init via `user_data` (installs Docker, clones the repo)
 
-## Access — Session Manager / Cloud Assistant (no open port)
-The Cloud Assistant agent (preinstalled on the Ubuntu image) dials out:
-- **Interactive:** ECS Session Manager (Alibaba console → ECS → the instance → *Connect*).
-- **Automation:** `aliyun ecs RunCommand`.
+- An `ecs.g7.large` ECS instance (2 vCPU, 8 GB, x86) running Ubuntu 24.04, with an encrypted 40 GB
+  `cloud_essd` system disk.
+- A VPC and a vSwitch, in a zone that offers the instance type.
+- A security group with no inbound rules. Admin access is ECS Session Manager.
+- A Cloudflare Tunnel and proxied CNAME records for the apex and `www`.
 
-## Prerequisites
-- Alibaba Cloud credentials with ECS + VPC permissions. Use short-lived STS credentials, such as an
-  `aliyun` CLI profile that assumes a RAM role, instead of a RAM user's long-lived AccessKey.
-- A Cloudflare **API token** (DNS edit + Zero Trust), the **zone id**, and the **account id**.
+## Related
 
-## Apply
-```bash
-cd infra/cp-alibaba
-cp backend.hcl.example backend.hcl
-cp terraform.tfvars.example terraform.tfvars  # region, cloudflare_* (token/zone/account)
-export ALICLOUD_PROFILE=<profile>   # an `aliyun configure` profile that assumes a RAM role
-tofu init -backend-config=backend.hcl
-tofu plan && tofu apply
-export TUNNEL_TOKEN="$(tofu output -raw tunnel_token)"
-```
-
-## Tuning
-`instance_type` (`ecs.g7.large` default — **must be x86**), `system_disk_size`, `region`, `zone_id`
-(leave empty to auto-pick). An auto-assigned public IP handles egress.
+- [OpenTofu per cloud](/self-host/terraform): the supported stacks.
+- `infra/cp-alibaba/README.md`: the stack's status note.
