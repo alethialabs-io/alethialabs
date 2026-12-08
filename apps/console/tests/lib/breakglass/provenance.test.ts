@@ -11,6 +11,9 @@ vi.mock("@/lib/config/auth", () => ({
 	getAuthConfig: () => ({ trustedIpHeader: "cf-connecting-ip" }),
 	getAuthRateLimit: () => ({ enabled: true }),
 }));
+// The guard's operator resolution loads the whole auth stack; provenance needs none of it.
+vi.mock("@/lib/breakglass/auth", () => ({ resolveBreakglassOperator: vi.fn() }));
+vi.mock("@/lib/breakglass/config", () => ({ isBreakglassEnabled: vi.fn() }));
 
 import { requestProvenance } from "@/lib/breakglass/guard";
 
