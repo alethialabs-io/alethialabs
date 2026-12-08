@@ -27,6 +27,11 @@
 #
 # Running it again with --force restores the same state again. Nothing here prints a secret value.
 #
+# --verify-only runs step 1 alone and exits: it needs no docker and changes nothing. It is the one
+# definition of the archive format: deploy/helm/restore.sh verifies an archive with it before a
+# restore into a cluster, and deploy/helm/backup.sh checks every archive it writes with it, so a
+# compose archive and a chart archive are refused for the same reasons.
+#
 # Exit codes: 0 restored · 2 the archive failed verification · 3 the target already has an
 # instance and --force was not given · 64 usage · 1 anything else.
 #
@@ -53,17 +58,19 @@ DATA_VOLUMES="postgres-data seaweedfs-data openfga-data"
 READY_TIMEOUT="${ALETHIA_RESTORE_TIMEOUT:-180}"
 
 usage() {
-	printf 'Usage: sh %s [--force] [--no-start] <archive.tar>\n' "$0" >&2
+	printf 'Usage: sh %s [--force] [--no-start] [--verify-only] <archive.tar>\n' "$0" >&2
 	exit 64
 }
 
 FORCE=0
 START=1
+VERIFY_ONLY=0
 ARCHIVE=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--force) FORCE=1; shift ;;
 		--no-start) START=0; shift ;;
+		--verify-only) VERIFY_ONLY=1; shift ;;
 		-h | --help) usage ;;
 		-*) usage ;;
 		*) [ -z "$ARCHIVE" ] || usage; ARCHIVE="$1"; shift ;;
@@ -72,7 +79,7 @@ done
 [ -n "$ARCHIVE" ] || usage
 [ -f "$ARCHIVE" ] || die "no such archive: $ARCHIVE" 64
 ARCHIVE="$(cd "$(dirname "$ARCHIVE")" && pwd)/$(basename "$ARCHIVE")"
-command -v docker >/dev/null 2>&1 || die "docker is required"
+[ "$VERIFY_ONLY" -eq 1 ] || command -v docker >/dev/null 2>&1 || die "docker is required"
 
 # sha256_of FILE — the hex SHA-256 of FILE.
 sha256_of() {
@@ -136,6 +143,7 @@ PROJECT="${PROJECT:-alethia}"
 env_version="$(sed -n 's/^ALETHIA_VERSION=//p' "$WORK/b/env" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")"
 [ "$env_version" = "$VERSION" ] || die "the backup's .env pins ALETHIA_VERSION=$env_version but its MANIFEST records $VERSION." 2
 log "Archive verified: ALETHIA_VERSION $VERSION, taken $(manifest created), files: $FILES"
+[ "$VERIFY_ONLY" -eq 0 ] || exit 0
 
 # compose ARGS… — docker compose with the stack's files, this backup's project and, when the backup
 # has OpenFGA, the `enterprise` profile. COMPOSE_FILES is split on purpose.
