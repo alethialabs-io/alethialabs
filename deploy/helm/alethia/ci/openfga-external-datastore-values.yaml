@@ -1,0 +1,10 @@
+# The optional OpenFGA engine on a managed Postgres instead of its bundled datastore, before a store
+# exists (the console keeps the Postgres engine until openfga.storeId is set).
+url: https://alethia.example.com
+edition: enterprise
+openfga:
+  enabled: true
+  postgres:
+    enabled: false
+    host: openfga-db.internal
+    sslMode: require

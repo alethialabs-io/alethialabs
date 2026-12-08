@@ -17,7 +17,8 @@
 #   stamp         a copy of the chart at $WORK/chart/alethia with version = appVersion = VERSION and
 #                 every digest in values.yaml; third-party images point at the mirror. The tree's own
 #                 chart is never written, so on dev the chart keeps its own `version`.
-#   check-render  render the stamped chart (both editions) and require that every image is a digest
+#   check-render  render the stamped chart (community; enterprise with the optional OpenFGA on) and
+#                 require that every image is a digest
 #                 reference, and that the set rendered is exactly the set resolved.
 #   publish       helm package + helm push to $CHART_REPO. A version that already exists is left alone
 #                 when it carries the same digests (a re-run) and refused when it does not.
@@ -46,7 +47,7 @@ set -euo pipefail
 # Every key of `images:` in values.yaml is exactly one of these. resolve refuses an image in neither list,
 # so a new image cannot be published unscanned and unpinned because nobody told this script about it.
 ALETHIA_IMAGES="console consoleCommunity migrate runner docs"
-THIRD_PARTY_IMAGES="postgres seaweedfs kubectl"
+THIRD_PARTY_IMAGES="postgres seaweedfs kubectl openfga"
 
 WORK="${WORK:-.chart-release}"
 CHART_DIR="${CHART_DIR:-deploy/helm/alethia}"
@@ -271,14 +272,16 @@ expected_refs() {
   done <"$WORK/digests.tsv" | sort -u
 }
 
-# rendered_refs <chart> [helm flags...]: every image reference both editions of <chart> render.
+# rendered_refs <chart> [helm flags...]: every image reference <chart> renders: the community edition,
+# and the enterprise edition with every optional component on (openfga.enabled, which only enterprise
+# accepts), so an optional image is in the set check-render compares with what was resolved.
 rendered_refs() {
-  local chart="$1" ed
+  local chart="$1"
   shift
-  for ed in community enterprise; do
-    helm template ci "$chart" "$@" --set url=https://alethia.example.com --set edition="$ed" |
-      sed -nE 's/^[[:space:]]*(- )?image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\2/p'
-  done | sort -u
+  {
+    helm template ci "$chart" "$@" --set url=https://alethia.example.com --set edition=community
+    helm template ci "$chart" "$@" --set url=https://alethia.example.com --set edition=enterprise --set openfga.enabled=true
+  } | sed -nE 's/^[[:space:]]*(- )?image:[[:space:]]*"?([^"[:space:]]+)"?.*$/\2/p' | sort -u
 }
 
 # check_render <chart> [helm flags...]: every rendered image is a digest reference, and the rendered
@@ -448,7 +451,7 @@ STUB
   # 1. resolve: every image, in order; a missing image, an unclassified one and a bad version refused.
   run resolve
   ok "resolve: succeeds" "$rc" 0
-  ok "resolve: one row per image" "$(wc -l <"$tmp/work/digests.tsv" | tr -d ' ')" 8
+  ok "resolve: one row per image" "$(wc -l <"$tmp/work/digests.tsv" | tr -d ' ')" 9
   ok "resolve: postgres digest" "$(awk -F'\t' '$1=="postgres" {print $5}' "$tmp/work/digests.tsv")" "$pg_digest"
   run resolve VERSION=next
   ok "resolve: non-SemVer version refused" "$rc" 1
@@ -514,7 +517,7 @@ STUB
   run mirror
   ok "mirror: succeeds" "$rc" 0
   ok "mirror: postgres under the mirror" "$(awk '$1=="m.example/third-party/postgres" {print $2}' "$tmp/mirror" | sort -u)" "$pg_digest"
-  ok "mirror: two tags per image (upstream + per-release)" "$(wc -l <"$tmp/mirror" | tr -d ' ')" 6
+  ok "mirror: two tags per image (upstream + per-release)" "$(wc -l <"$tmp/mirror" | tr -d ' ')" 8
   : >"$tmp/mirror"
   run mirror STUB_MIRROR_DIGEST="$(mkd changed)"
   ok "mirror: a copy with another digest fails" "$rc" 1
@@ -536,6 +539,10 @@ STUB
   yq -i '.images.docs.digest = ""' "$tmp/work/chart/alethia/values.yaml"
   run check-render
   ok "check-render: an undigested image fails" "$rc" 1
+  run stamp
+  yq -i '.images.openfga.digest = ""' "$tmp/work/chart/alethia/values.yaml"
+  run check-render
+  ok "check-render: an undigested OPTIONAL image (openfga, off by default) fails" "$rc" 1
   run stamp
   awk -F'\t' -v OFS='\t' '$1=="seaweedfs" {$5="sha256:0000"} {print}' "$tmp/work/digests.tsv" >"$tmp/d" && mv "$tmp/d" "$tmp/work/digests.tsv"
   run check-render

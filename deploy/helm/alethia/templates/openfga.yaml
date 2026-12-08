@@ -1,0 +1,97 @@
+{{- if include "alethia.openfgaEnabled" . }}
+# OpenFGA, the optional Enterprise authorization engine: the compose bundle's `enterprise` profile
+# (openfga-migrate + openfga), at the pinned images.openfga instead of compose's openfga:latest. The
+# console reaches it at alethia.openfgaApiUrl (templates/console.yaml) and uses it once openfga.storeId
+# names a store. The playground is off and nothing is exposed outside the cluster.
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "openfga") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "alethia.fullname" . }}-openfga
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "alethia.selectorLabels" (dict "ctx" . "component" "openfga") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "alethia.fullname" . }}-openfga
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openfga
+spec:
+  replicas: {{ .Values.openfga.replicas }}
+  selector:
+    matchLabels:
+      {{- include "alethia.selectorLabels" (dict "ctx" . "component" "openfga") | nindent 6 }}
+  template:
+    metadata:
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "openfga") | nindent 6 }}
+    spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-openfga
+      automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "openfga") | nindent 6 }}
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
+      initContainers:
+        {{- include "alethia.waitForTcp" (dict "ctx" . "name" "wait-for-datastore" "host" (include "alethia.openfgaPgHost" .) "port" .Values.openfga.postgres.port) | nindent 8 }}
+        # Create or upgrade the datastore schema to this image's version, then exit: compose's
+        # openfga-migrate, run before every start so an image upgrade migrates first.
+        - name: migrate
+          image: {{ include "alethia.image" (dict "ctx" . "name" "openfga") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "openfga") | nindent 10 }}
+          args: ["migrate"]
+          env:
+            {{- include "alethia.openfgaDatastoreEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.initResources | nindent 12 }}
+      containers:
+        - name: openfga
+          image: {{ include "alethia.image" (dict "ctx" . "name" "openfga") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "openfga") | nindent 10 }}
+          args: ["run"]
+          env:
+            {{- include "alethia.openfgaDatastoreEnv" . | nindent 12 }}
+            - name: OPENFGA_HTTP_ADDR
+              value: 0.0.0.0:8080
+            - name: OPENFGA_GRPC_ADDR
+              value: 0.0.0.0:8081
+            - name: OPENFGA_PLAYGROUND_ENABLED
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: grpc
+              containerPort: 8081
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.openfga.resources | nindent 12 }}
+{{- end }}

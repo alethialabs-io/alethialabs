@@ -15,7 +15,9 @@
 #     (the same files `ct lint` reads);
 #   - the chart renders no Secret and no secret value: every instance secret is a secretKeyRef;
 #   - the secrets it reads are exactly the `required` entries of deploy/selfhost/secrets.manifest
-#     whose consumers are services the chart runs;
+#     whose consumers are services the chart runs, with OpenFGA off (the default) and on;
+#   - OpenFGA (H9-F1) is off by default, refused without edition=enterprise, and when on points the
+#     console at it as compose does;
 #   - the secrets Job (D1) generates every manifest generator's shape, is rendered only without
 #     secrets.existingSecret, and its Role reaches no Secret but its own;
 #   - images (D2): no image string outside the `alethia.image` helper, and every rendered image comes
@@ -38,6 +40,8 @@ JOB_SCRIPT="$CHART/files/secrets-job.mjs"
 HELM="${HELM:-helm}"
 # Services in the self-host bundle that this chart runs (secrets.manifest's consumer names).
 CHART_SERVICES="postgres migrate app runner seaweedfs"
+# The compose `enterprise` profile's services, which the chart runs only with openfga.enabled.
+OPENFGA_SERVICES="openfga-db openfga-migrate openfga"
 # Components allowed to miss the `restricted` Pod Security Standard, each with its reason. None today:
 # every component runs as its image's own non-root user. Add "component" here only with a reason.
 RESTRICTED_EXCEPTIONS=""
@@ -182,20 +186,64 @@ refuse "an unknown top-level value" "${BASE[@]}" --set busyboxImage=busybox:1.36
 refuse "external Postgres without a host" "${BASE[@]}" --set postgres.enabled=false
 refuse "external object store without an endpoint" "${BASE[@]}" --set objectStore.enabled=false
 refuse "rbac.create=false with no existingSecret (the secrets Job needs its Role)" "${BASE[@]}" --set rbac.create=false
+refuse "openfga.enabled with the community edition (its image has no OpenFGA engine)" "${BASE[@]}" --set openfga.enabled=true
+refuse "an OpenFGA datastore outside the chart without a host" "${BASE[@]}" --set edition=enterprise --set openfga.enabled=true --set openfga.postgres.enabled=false
+refuse "an openfga.storeId that is not a ULID" "${BASE[@]}" --set edition=enterprise --set openfga.enabled=true --set openfga.storeId=alethia
+
+# ── OpenFGA (H9-F1) ─────────────────────────────────────────────────────────────────────────────
+render --set edition=enterprise --set openfga.enabled=true --set openfga.storeId=01HVMMBCMGZNT3SED4Z17ECXCA >"$TMP/openfga.yaml"
+to_json "$TMP/openfga.yaml" >"$TMP/openfga.json"
+# console_env JSON NAME — the console container's literal value of NAME, or "<unset>".
+console_env() {
+	jq -r --arg n "$2" '[.items[] | select(.kind == "Deployment" and .metadata.labels["app.kubernetes.io/component"] == "console")
+		| .spec.template.spec.containers[] | select(.name == "console") | .env[] | select(.name == $n) | .value][0] // "<unset>"' "$1"
+}
+if jq -e '[.items[] | select((.metadata.labels["app.kubernetes.io/component"] // "") | startswith("openfga"))] | length == 0' "$TMP/default.json" >/dev/null &&
+	[ "$(console_env "$TMP/default.json" OPENFGA_API_URL)" = "<unset>" ]; then
+	ok "OpenFGA is off by default: nothing rendered, the console not pointed at it"
+else
+	fail "the default render runs OpenFGA or points the console at it; openfga.enabled defaults to false"
+fi
+# openfga_wiring_ok CHART_DIR — with openfga.enabled the console gets OPENFGA_API_URL (the openfga
+# Service), and OPENFGA_STORE_ID exactly when openfga.storeId is set.
+openfga_wiring_ok() {
+	local on="$TMP/ow-on" off="$TMP/ow-nostore"
+	"$HELM" template t "$1" "${BASE[@]}" --set edition=enterprise --set openfga.enabled=true --set openfga.storeId=01HVMMBCMGZNT3SED4Z17ECXCA >"$on.yaml" || return 1
+	"$HELM" template t "$1" "${BASE[@]}" --set edition=enterprise --set openfga.enabled=true >"$off.yaml" || return 1
+	to_json "$on.yaml" >"$on.json" && to_json "$off.yaml" >"$off.json" || return 1
+	[ "$(console_env "$on.json" OPENFGA_API_URL)" = "http://t-alethia-openfga:8080" ] &&
+		[ "$(console_env "$on.json" OPENFGA_STORE_ID)" = "01HVMMBCMGZNT3SED4Z17ECXCA" ] &&
+		[ "$(console_env "$off.json" OPENFGA_API_URL)" = "http://t-alethia-openfga:8080" ] &&
+		[ "$(console_env "$off.json" OPENFGA_STORE_ID)" = "<unset>" ] &&
+		jq -e '[.items[] | select(.kind == "Service") | .metadata.name] | index("t-alethia-openfga") != null' "$on.json" >/dev/null
+}
+if openfga_wiring_ok "$CHART"; then
+	ok "openfga.enabled points the console at the in-cluster OpenFGA, and at openfga.storeId once set"
+else
+	fail "with openfga.enabled the console must get OPENFGA_API_URL (the openfga Service) and OPENFGA_STORE_ID from openfga.storeId"
+fi
+rm -rf "$TMP/m-openfga"; cp -R "$CHART" "$TMP/m-openfga"
+sed -i.bak 's|{{- with .Values.openfga.storeId }}|{{- with .Values.openfga.modelId }}|' "$TMP/m-openfga/templates/_helpers.tpl" && rm -f "$TMP/m-openfga/templates/_helpers.tpl.bak"
+if openfga_wiring_ok "$TMP/m-openfga" >/dev/null 2>&1; then
+	fail "self-test: the OpenFGA wiring check accepted a chart that never passes openfga.storeId to the console"
+else
+	ok "self-test: the OpenFGA wiring check catches a console that never gets openfga.storeId"
+fi
 
 # ── The manifest's secret set ───────────────────────────────────────────────────────────────────
-# chart_secrets_ok MANIFEST — the chart's preflight list equals the manifest's required entries
-# consumed by a service the chart runs, and every secretKeyRef names a manifest entry.
+# chart_secrets_ok MANIFEST [RENDER SERVICES] — the chart's preflight list in RENDER (default: the
+# default render) equals the manifest's required entries consumed by one of SERVICES (default:
+# CHART_SERVICES), and every secretKeyRef names a manifest entry.
 chart_secrets_ok() {
-	local manifest="$1" want have refs unknown
-	want="$(awk -v svcs="$CHART_SERVICES" '
+	local manifest="$1" render="${2:-$TMP/default}" services="${3:-$CHART_SERVICES}" want have refs unknown
+	want="$(awk -v svcs="$services" '
 		BEGIN { n = split(svcs, s, " "); for (i = 1; i <= n; i++) run[s[i]] = 1 }
 		/^[[:space:]]*#/ { next }
 		$1 == "secret" && $4 == "required" {
 			m = split($6, c, ","); for (i = 1; i <= m; i++) if (c[i] in run) { print $2; break }
 		}' "$manifest" | sort -u)"
-	have="$(sed -n 's/^ *for n in \(.*\); do$/\1/p' "$TMP/default.yaml" | tr ' ' '\n' | sed '/^$/d' | sort -u)"
-	refs="$(jq -r '.items[] | .. | objects | select(has("secretKeyRef")) | .secretKeyRef.key' "$TMP/default.json" | sort -u)"
+	have="$(sed -n 's/^ *for n in \(.*\); do$/\1/p' "$render.yaml" | tr ' ' '\n' | sed '/^$/d' | sort -u)"
+	refs="$(jq -r '.items[] | .. | objects | select(has("secretKeyRef")) | .secretKeyRef.key' "$render.json" | sort -u)"
 	if [ "$want" != "$have" ]; then
 		echo "  manifest wants: $(tr "\n" " " <<<"$want")"
 		echo "  chart checks:   $(tr "\n" " " <<<"$have")"
@@ -212,6 +260,16 @@ if chart_secrets_ok "$MANIFEST"; then
 	ok "the chart reads exactly the manifest's required secrets for its services"
 else
 	fail "the chart's instance secrets differ from deploy/selfhost/secrets.manifest (alethia.instanceSecrets in _helpers.tpl)"
+fi
+if chart_secrets_ok "$MANIFEST" "$TMP/openfga" "$CHART_SERVICES $OPENFGA_SERVICES"; then
+	ok "with openfga.enabled the chart reads exactly the manifest's required secrets for its services and OpenFGA's"
+else
+	fail "with openfga.enabled the chart's instance secrets differ from deploy/selfhost/secrets.manifest (alethia.instanceSecrets in _helpers.tpl)"
+fi
+if chart_secrets_ok "$MANIFEST" "$TMP/default" "$CHART_SERVICES $OPENFGA_SERVICES" >/dev/null; then
+	fail "self-test: the secret-set comparison accepted a default render that checks no OPENFGA_DB_PASSWORD against OpenFGA's services"
+else
+	ok "self-test: a render missing OpenFGA's secret is caught when OpenFGA runs"
 fi
 cp "$MANIFEST" "$TMP/mutated.manifest"
 echo "secret ALETHIA_CHECK_MUTANT hex32 required yes app" >>"$TMP/mutated.manifest"
