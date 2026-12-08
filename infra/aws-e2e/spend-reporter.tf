@@ -6,7 +6,10 @@
 # points here (README step 6) the platform account's reporter (infra/aws-oidc/spend-reporter.tf) no
 # longer sees a dollar of AWS e2e spend. This is the second reader the report assumes, as
 # vars.SPEND_REPORTER_E2E_ROLE_ARN. The organization's consolidated bill would see both accounts, but
-# it lives in the management account, which this repository does not grant from.
+# it lives in the management account. Until the transfer that is TOVR's, and this repository does not
+# grant from it. After the transfer (ops repo, infra/alethia-org/TRANSFER-RUNBOOK.md) the platform
+# account IS the payer: its reporter then sees e2e spend too, and summing both readings double-counts
+# it. The report has to be changed in the same week.
 #
 # Assumed by .github/workflows/spend-report.yml and by nothing else. It READS Cost Explorer (this
 # account's spend) and the tagging API (the e2e leak list). It writes nothing, and — unlike the
