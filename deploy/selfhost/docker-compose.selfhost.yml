@@ -118,6 +118,10 @@ services:
       # site block with no address and it refused the file. Compose's `:-` covers empty and unset.
       ALETHIA_DOMAIN: "${ALETHIA_DOMAIN:-:80}"
       ALETHIA_ACME_EMAIL: "${ALETHIA_ACME_EMAIL:-}"
+      # Empty (the default) trusts no proxy: the client IP is always the connection's own address.
+      # infra/selfhost's cloudflare_tunnel bootstrap sets it to the bridge gateway the host cloudflared
+      # connects from (deploy/selfhost/Caddyfile, "Client IP").
+      ALETHIA_TRUSTED_PROXIES: "${ALETHIA_TRUSTED_PROXIES:-}"
     volumes: !override
       # The self-host ingress; the hosted service keeps its own Caddyfile in deploy/prod/.
       - ./deploy/selfhost/Caddyfile:/etc/caddy/Caddyfile:ro

@@ -9,8 +9,24 @@
 # ALETHIA_ACME_EMAIL is optional. It is quoted so that an empty value is one empty argument, which
 # Caddy reads as "no ACME account email"; unquoted, an empty value leaves `email` with no argument
 # and Caddy refuses the whole file, so an install without ACME_EMAIL never served.
+#
+# Client IP. The console keys auth throttling and audit records on `cf-connecting-ip`, which this
+# file always OVERWRITES before the request reaches the app, with Caddy's `{client_ip}`:
+#   · Direct mode (ALETHIA_TRUSTED_PROXIES empty, the default): no proxy is trusted, so `{client_ip}`
+#     is the connection's own address and a header the client sent is never read.
+#   · Behind a cloudflared on the same host (infra/selfhost's cloudflare_tunnel mode): every connection
+#     arrives from the Docker bridge gateway, so the connection's address is the same for every visitor.
+#     The bootstrap sets ALETHIA_TRUSTED_PROXIES to exactly that gateway address, and only a connection
+#     from it may supply the client IP, through CF-Connecting-IP (which Cloudflare's edge overwrites).
+#     A connection from anywhere else is treated as in direct mode.
+# The value is one or more space-separated IPs or CIDRs. Leave it empty unless a proxy you run on this
+# host is the only thing that can connect from the addresses you list.
 {
 	email "{$ALETHIA_ACME_EMAIL}"
+	servers {
+		trusted_proxies static {$ALETHIA_TRUSTED_PROXIES}
+		client_ip_headers CF-Connecting-IP
+	}
 }
 
 {$ALETHIA_DOMAIN::80} {
@@ -23,8 +39,9 @@
 	handle {
 		reverse_proxy app:3000 {
 			# The app trusts only this single-value client-IP header for auth throttling.
-			# Overwrite it so a public client cannot select its own rate-limit bucket.
-			header_up cf-connecting-ip {remote_host}
+			# Overwrite it so a public client cannot select its own rate-limit bucket: {client_ip} is the
+			# connection's address unless it came from ALETHIA_TRUSTED_PROXIES (see the top of the file).
+			header_up cf-connecting-ip {client_ip}
 		}
 	}
 }
