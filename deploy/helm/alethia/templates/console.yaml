@@ -1,17 +1,12 @@
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ include "alethia.fullname" . }}-console
-  labels:
-    {{- include "alethia.labels" . | nindent 4 }}
-automountServiceAccountToken: {{ .Values.rbac.create }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "console") }}
 {{- if .Values.rbac.create }}
 ---
-# The console's init container waits for this revision's migrate Job, so it may read Jobs here.
+# The wait-for-Job init containers (the console's and the migrate Job's) read Jobs here, and nothing
+# else. Their token is mounted into those init containers only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "alethia.fullname" . }}-console
+  name: {{ include "alethia.fullname" . }}-wait-for-jobs
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
 rules:
@@ -22,16 +17,19 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "alethia.fullname" . }}-console
+  name: {{ include "alethia.fullname" . }}-wait-for-jobs
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "alethia.fullname" . }}-console
+  name: {{ include "alethia.fullname" . }}-wait-for-jobs
 subjects:
   - kind: ServiceAccount
     name: {{ include "alethia.fullname" . }}-console
+    namespace: {{ .Release.Namespace }}
+  - kind: ServiceAccount
+    name: {{ include "alethia.fullname" . }}-migrate
     namespace: {{ .Release.Namespace }}
 {{- end }}
 ---
@@ -41,7 +39,16 @@ metadata:
   name: {{ include "alethia.fullname" . }}-console
   labels:
     {{- include "alethia.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
+  type: {{ .Values.service.type }}
+  {{- if and (eq .Values.service.type "LoadBalancer") .Values.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml .Values.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
   selector:
     {{- include "alethia.selectorLabels" (dict "ctx" . "component" "console") | nindent 4 }}
   ports:
@@ -63,27 +70,25 @@ spec:
       {{- include "alethia.selectorLabels" (dict "ctx" . "component" "console") | nindent 6 }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "console") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "console") | nindent 6 }}
     spec:
       serviceAccountName: {{ include "alethia.fullname" . }}-console
+      automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "console") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       {{- if .Values.rbac.create }}
       initContainers:
         # Schema first: start only once this revision's migrate Job has completed. Until the Job
         # exists this exits non-zero and the kubelet retries it.
-        - name: wait-for-migrate
-          image: {{ .Values.migrate.waitImage | quote }}
-          args:
-            - wait
-            - --for=condition=complete
-            - --timeout=15m
-            - job/{{ include "alethia.migrateJob" . }}
+        {{- include "alethia.waitForJob" (dict "ctx" . "name" "wait-for-migrate" "job" (include "alethia.migrateJob" .)) | nindent 8 }}
+      volumes:
+        {{- include "alethia.apiTokenVolume" . | nindent 8 }}
       {{- end }}
       containers:
         - name: console
           image: {{ include "alethia.image" (dict "ctx" . "name" (include "alethia.consoleImageName" .)) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "console") | nindent 10 }}
           envFrom:
             # Every instance secret, plus any optional entry or third-party credential the operator
             # keeps in the same Secret.

@@ -1,0 +1,10 @@
+# An Ingress with TLS from a Secret (for example one cert-manager issues).
+url: https://alethia.example.com
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+    secretName: alethia-tls

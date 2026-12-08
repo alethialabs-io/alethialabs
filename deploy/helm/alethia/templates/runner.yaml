@@ -1,4 +1,6 @@
 {{- if .Values.runner.enabled }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "runner") }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,16 +15,21 @@ spec:
       {{- include "alethia.selectorLabels" (dict "ctx" . "component" "runner") | nindent 6 }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "runner") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "runner") | nindent 6 }}
     spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-runner
       automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "runner") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       initContainers:
         # The runner registers with the console on boot and exits if it cannot, so wait for the
         # console to serve first rather than crash-looping through its start-up.
         - name: wait-for-console
-          image: {{ .Values.busyboxImage | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "migrate") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "migrate") | nindent 10 }}
+          resources:
+            {{- toYaml .Values.initResources | nindent 12 }}
           command:
             - sh
             - -c
@@ -31,6 +38,7 @@ spec:
         - name: runner
           image: {{ include "alethia.image" (dict "ctx" . "name" "runner") | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "runner") | nindent 10 }}
           {{- with .Values.runner.extraEnvFrom }}
           envFrom:
             {{- toYaml . | nindent 12 }}

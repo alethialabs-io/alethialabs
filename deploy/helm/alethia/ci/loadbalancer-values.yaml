@@ -1,0 +1,13 @@
+# The console on a cloud load balancer, for a cluster without an ingress controller, with every
+# image pinned by digest and the labels a marketplace billing layer injects.
+url: https://alethia.example.com
+service:
+  type: LoadBalancer
+  loadBalancerSourceRanges: ["203.0.113.0/24"]
+podLabels:
+  azure-extensions-usage-release-identifier: example
+podAnnotations:
+  example.com/annotation: example
+images:
+  postgres:
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

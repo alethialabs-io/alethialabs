@@ -4,7 +4,15 @@ Release:   {{ .Release.Name }}
 Namespace: {{ .Release.Namespace }}
 URL:       {{ include "alethia.url" . }}
 
-1. Watch the rollout. The migrate Job runs first; the console starts once it has completed, and the
+{{- if include "alethia.generatesSecret" . }}
+
+The instance Secret is {{ include "alethia.secretName" . }}, generated in the cluster by the secrets Job.
+It is not managed by Helm: `helm uninstall` leaves it in place, because it holds
+ALETHIA_CRED_ENCRYPTION_KEY, and without that key no stored credential can be read. Back it up:
+     kubectl -n {{ .Release.Namespace }} get secret {{ include "alethia.secretName" . }} -o yaml > alethia-instance-secret.yaml
+{{- end }}
+
+1. Watch the rollout.{{ if include "alethia.generatesSecret" . }} The secrets Job runs first, then the migrate Job;{{ else }} The migrate Job runs first;{{ end }} the console starts once it has completed, and the
    runner registers itself once the console serves:
      kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
 
