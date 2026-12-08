@@ -60,7 +60,10 @@ probe_rows() {
 }
 
 ci_log "1. seed the probe data"
-marker="$(openssl rand -hex 8)"
+# The leading 0 sorts the marker ahead of 'after-backup' (step 4), so probe_rows' ORDER BY gives
+# "$marker,after-backup" whatever hex digits openssl draws. A bare hex marker starting b-f sorted
+# after it and failed step 4 on 5 runs in 16.
+marker="0$(openssl rand -hex 8)"
 psql_query "$ALETHIA_DIR" "CREATE TABLE IF NOT EXISTS ci_restore_probe (v text PRIMARY KEY); INSERT INTO ci_restore_probe VALUES ('$marker')" >/dev/null
 s3 "$ALETHIA_DIR" s3 mb "s3://$BUCKET" >/dev/null
 printf '%s' "$marker" | s3 "$ALETHIA_DIR" s3 cp - "s3://$BUCKET/$KEY" >/dev/null
