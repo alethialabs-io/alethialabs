@@ -1,0 +1,82 @@
+name: Console image hygiene report
+
+# A REPORT-ONLY vulnerability scan of the console images a pull request builds (#9026): `console`,
+# `console-migrate` and `console-community`, under the release chart gate's rule (#9020) — HIGH and
+# CRITICAL, linux/amd64, and only findings with a fixed version count. The gate scans the RELEASED
+# images when a chart is published; this scans what the PR would release, beside the released image
+# of the same name, and puts both counts in the job summary. The runner's counterpart is a step in
+# validate-runner.yml, which already builds the full runner.
+#
+# Why its own workflow: ci.yml's `Build console images (no push)` runs only in the queue's batch
+# (the full lane), so a PR that changes an image would never see its own scan. This one runs on the
+# PR, and only when something that decides what lands in a console image changed.
+#
+# It never fails on a finding: the release gate is the enforcement, this is the evidence. It fails
+# only when an image does not build or Trivy cannot be installed.
+
+on:
+  pull_request:
+    paths:
+      - 'apps/console/Dockerfile'
+      - 'apps/console/Dockerfile.community'
+      - 'pnpm-lock.yaml'
+      - 'scripts/ci/image-vuln-report.sh'
+      - '.github/workflows/image-hygiene.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: image-hygiene-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Console images — vulnerability report (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+
+      - name: Install Trivy
+        run: bash scripts/ci/image-vuln-report.sh install
+
+      # Built the way deploy-console.yml builds them, without the PostHog secret (the source-map
+      # upload is non-fatal without one). One target at a time, scanned and removed, because several
+      # Next.js images do not fit on a hosted runner at once; the shared `build` stage stays in the
+      # builder cache between the two targets of one Dockerfile.
+      - name: Build and scan
+        env:
+          VERSION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          app_version="$(yq -r '.appVersion' deploy/helm/alethia/Chart.yaml)"
+          scan() {
+            local label="$1" file="$2" target="$3"
+            echo "::group::build ${label}"
+            docker build -f "$file" --target "$target" --build-arg VERSION="$VERSION" -t "hygiene-${label}:pr" .
+            echo "::endgroup::"
+            bash scripts/ci/image-vuln-report.sh image "$label" "hygiene-${label}:pr" "ghcr.io/alethialabs-io/${label}:${app_version}"
+            docker image rm "hygiene-${label}:pr" >/dev/null
+          }
+          scan console           apps/console/Dockerfile           runner
+          scan console-migrate   apps/console/Dockerfile           migrate
+          docker builder prune -af >/dev/null
+          scan console-community apps/console/Dockerfile.community runner
+
+      - name: Upload the vulnerability report
+        uses: actions/upload-artifact@v7
+        with:
+          name: console-image-vuln-report
+          path: ${{ runner.temp }}/image-vuln/
+          retention-days: 7
+          if-no-files-found: error
