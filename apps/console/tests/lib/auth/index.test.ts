@@ -358,6 +358,29 @@ describe("databaseHooks.user.create.after", () => {
 		expect(provisionPrimaryOrg).toHaveBeenCalledTimes(1);
 	});
 
+	it.each([
+		["the per-provider OIDC callback", { path: "/sso/callback/:providerId", params: { providerId: "corp-oidc" } }],
+		["the shared OIDC callback", { path: "/sso/callback" }],
+		["the SAML assertion consumer", { path: "/sso/saml2/sp/acs/:providerId", params: { providerId: "corp-saml" } }],
+	])(
+		"creates no primary org for an account SSO just-in-time provisioning creates through %s (#8978)",
+		async (_label, ctx) => {
+			await afterCreate()({ id: "sso-1", email: "ada@corp.test", name: "Ada" }, ctx);
+			expect(provisionPrimaryOrg).not.toHaveBeenCalled();
+			// Like SCIM: the personal scope is still granted, and the rest of sign-up still runs.
+			expect(ensureMemberGrant).toHaveBeenCalledWith("sso-1", "sso-1", "owner");
+			expect(sendWelcomeEmail).toHaveBeenCalledWith("ada@corp.test");
+		},
+	);
+
+	it("still creates a primary org for a social or passkey sign-up, and for a non-sign-in SSO route", async () => {
+		await afterCreate()({ id: "g1", email: "g1@test.io" }, { path: "/callback/:id", params: { id: "github" } });
+		await afterCreate()({ id: "p1", email: "p1@test.io" }, { path: "/passkey/verify-authentication" });
+		// An /sso/* route that is not a sign-in (provider management) is not SSO provisioning.
+		await afterCreate()({ id: "r1", email: "r1@test.io" }, { path: "/sso/register" });
+		expect(provisionPrimaryOrg).toHaveBeenCalledTimes(3);
+	});
+
 	it("passes username:null when the created user has no username field", async () => {
 		await afterCreate()({ id: "u2", email: "u2@test.io" });
 		expect(provisionPrimaryOrg).toHaveBeenCalledWith({
