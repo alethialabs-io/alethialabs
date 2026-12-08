@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars (gitignored). Azure credentials come from `az login` or a service
+# principal; the subscription from ARM_SUBSCRIPTION_ID.
+
+# The release to install (no leading v). Required.
+alethia_version = "1.0.0"
+
+# Required. "" serves plain HTTP on the public IP, for a first look.
+domain     = "alethia.example.com"
+acme_email = "ops@example.com"
+
+# Required. Your own Azure DNS zone for the A record, or null to point DNS yourself.
+dns_zone = null
+# dns_zone = { name = "example.com", resource_group_name = "dns" }
+
+# Required by Azure; used only from the Serial Console (no port is open for SSH).
+ssh_public_key = "ssh-ed25519 AAAA... you@example.com"
+
+# location     = "westeurope"
+# vm_size      = "Standard_D2s_v5"
+# os_disk_size = 64
+
+# Tunnel mode instead of direct (no inbound port at all). Export CLOUDFLARE_API_TOKEN first.
+# ingress_mode = "cloudflare_tunnel"
+# cloudflare   = { account_id = "YOUR_ACCOUNT_ID", zone_id = "YOUR_ZONE_ID" }
