@@ -17,7 +17,8 @@
 //      standing in for the DNS TXT read).
 //   4. A person new to Alethia signs in at the Start URL through Keycloak's login page. The callback's
 //      token and JWKS fetches go to the same loopback origin, admitted for that route only. They land
-//      with an account linked to the provider and the least-privileged membership.
+//      with an account linked to the provider and the least-privileged membership, /dashboard opens
+//      the IdP's organization, and they own no organization of their own (#8978).
 
 import { ACCEPTANCE_LABELS } from "@repo/legal/documents";
 import { CONSENT_LABELS } from "@repo/privacy/consent";
@@ -150,8 +151,11 @@ test.describe("SSO · OIDC against Keycloak on a private address", () => {
 			timeout: 60_000,
 		});
 		await waitForShell(personPage, 30_000);
-		await personPage.goto(`/${orgSlug}`);
-		await personPage.waitForURL((url) => url.pathname === `/${orgSlug}`, { timeout: 30_000 });
+
+		// /dashboard opens the IdP's organization, not an organization of their own (#8978).
+		await personPage.goto("/dashboard");
+		await personPage.waitForURL((url) => url.pathname !== "/dashboard", { timeout: 30_000 });
+		expect(new URL(personPage.url()).pathname, "/dashboard lands in the IdP's organization").toBe(`/${orgSlug}`);
 		await waitForShell(personPage, 30_000);
 
 		// The account, the link to the provider, and the least-privileged membership.
@@ -164,6 +168,19 @@ test.describe("SSO · OIDC against Keycloak on a private address", () => {
 		expect(rows, "one membership and one account linked to the provider").toHaveLength(1);
 		expect(rows[0].role, "SSO provisions the least-privileged role").toBe("member");
 		expect(rows[0].status).toBe("active");
+
+		// No organization of their own: just-in-time sign-up makes no personal org (#8978), so the
+		// person owns nothing and the IdP's organization is among their memberships.
+		const memberships = await db()<{ organization_id: string; role: string }[]>`
+			select m.organization_id, m.role
+			from member m
+			join "user" u on u.id = m.user_id
+			where u.email = ${OIDC_USER.email}`;
+		expect(memberships.map((m) => m.organization_id), "a member of the IdP's organization").toContain(orgId);
+		expect(
+			memberships.filter((m) => m.role === "owner"),
+			"the SSO user owns no organization (no personal org)",
+		).toEqual([]);
 
 		await person.close();
 	});
