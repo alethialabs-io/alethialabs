@@ -152,6 +152,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # The OpenTofu the runner image bakes. COUPLED: packages/core/compat/matrix.json
+  # `static_couplings[tofu].value` is the SSOT, and couplings_drift_test.go reads this env. It also
+  # keys the provider plugin cache, so an engine bump starts a fresh cache.
+  TOFU_VERSION: "1.13.11"
+
 jobs:
   # ── Which dimension is this, resolved ONCE, before anything is built or bought. ──
   #
@@ -1047,7 +1053,7 @@ jobs:
       - uses: opentofu/setup-opentofu@v2
         if: steps.gate.outputs.run == 'true'
         with:
-          tofu_version: "1.9.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
 
       # Provider plugin cache. Unlike production — where the runner IMAGE bakes a pre-initialized
       # .terraform tree and copyDir carries it into each job workdir — this harness drives a natively
@@ -1062,9 +1068,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.terraform.d/plugin-cache
-          key: tofu-plugins-1.9.0-${{ runner.os }}-${{ hashFiles('infra/templates/project/*/.terraform.lock.hcl') }}
+          key: tofu-plugins-${{ env.TOFU_VERSION }}-${{ runner.os }}-${{ hashFiles('infra/templates/project/*/.terraform.lock.hcl') }}
           restore-keys: |
-            tofu-plugins-1.9.0-${{ runner.os }}-
+            tofu-plugins-${{ env.TOFU_VERSION }}-${{ runner.os }}-
       - name: Point OpenTofu at the plugin cache
         if: steps.gate.outputs.run == 'true'
         run: |

@@ -115,7 +115,8 @@ jobs:
           # `slug` names the artifact (an artifact name may not contain `/`). `helm` and `tofu`
           # mirror ci.yml's `go` job per module — an empty value means "this leg installs none",
           # which for apps/cli is deliberate: its floors record `tofu: false`, and installing tofu
-          # here would silently move its numbers.
+          # here would silently move its numbers. A non-empty `tofu` is ci.yml's env TOFU_VERSION
+          # written out (a matrix cannot read `env`), which is the matrix.json `tofu` coupling.
           #
           # apps/cli carries EXPLICIT empty strings rather than omitting the keys. A missing matrix
           # key is `null`, and `null != ''` is answered by Actions' type coercion rather than by
@@ -131,17 +132,17 @@ jobs:
             slug: apps-runner
             gowork: auto
             helm: v3.16.3
-            tofu: "1.9.0"
+            tofu: "1.13.11"
           - module: packages/core
             slug: packages-core
             gowork: auto
             helm: v3.21.4
-            tofu: "1.9.0"
+            tofu: "1.13.11"
           - module: test/e2e
             slug: test-e2e
             gowork: "off"
             helm: v3.21.4
-            tofu: "1.9.0"
+            tofu: "1.13.11"
     steps:
       # PINNED TO `dev`, and it must be — the `open-pr` job checks out `dev` and commits these
       # numbers onto it. Left unpinned this takes GITHUB_REF, whatever branch the dispatcher
