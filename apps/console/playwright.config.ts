@@ -64,6 +64,9 @@ const RUN_POSTURE: Record<string, string | null> = {
 	canvas: "release-gate.yml · Release gate (canvas)",
 	console: "release-gate.yml · Release gate (console)",
 	qa: "release-gate.yml · Release gate (qa)",
+	// SAML sign-in through a real IdP (EDN-E2, #6938). Its own workflow, because it needs a Keycloak
+	// container beside the console that no other leg starts; it runs on every PR touching SSO.
+	sso: "e2e-sso.yml · E2E (browser · SSO against Keycloak)",
 	// The one audit project that DRIVES the console rather than reading it. Separate leg because it
 	// needs the stripe promise (billing's controls must render to be opened) and 0 retries: a
 	// destructive control that only sometimes confirms is a finding, and a retry would hide it.
@@ -353,7 +356,19 @@ const projects = [
 	{
 		name: "qa",
 		testMatch: /flows\/.*\.spec\.ts/,
+		// The SSO flows need their IdP, which the qa leg does not start; they are the `sso` project's.
+		testIgnore: /flows\/sso[^/]*\.spec\.ts$/,
 		use: { ...devices["Desktop Chrome"] },
+	},
+
+	// SSO against a real IdP (EDN-E2, #6938): Keycloak, started by e2e/fixtures/idp/start-keycloak.sh.
+	// The IdP serves its sign-in page behind a throwaway self-signed certificate, which only this
+	// project's browser is told to accept. Fresh contexts throughout: the spec signs its own people in.
+	{
+		name: "sso",
+		testMatch: /flows\/sso[^/]*\.spec\.ts$/,
+		retries: 0,
+		use: { ...devices["Desktop Chrome"], ignoreHTTPSErrors: true },
 	},
 
 	// The destructive-action spec (#4266). It opens every control the registry records, asserts the
