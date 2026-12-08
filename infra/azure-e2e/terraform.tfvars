@@ -26,3 +26,9 @@ e2e_github_environment = "e2e-dev"
 # here on creates the broker trust, so an unrelated apply must wait for the issuer too, or set this
 # back to null in the same reviewed PR. See docs/testing/e2e-federation-apply-runbook.md.
 e2e_broker_issuer_url = "https://e2e-issuer.alethialabs.io"
+
+# ---- One-click CI identity owners (#8988, oneclick-ci.tf) ----
+# alethia-agent-ops, the agent service principal. Its Graph grant is Application.ReadWrite.OwnedBy, so it
+# can finish and later maintain the one-click application and service principal only if it owns them.
+# Applies to those two objects only; every other owner list here stays entra_owner_object_ids.
+oneclick_extra_owner_object_ids = ["affa5ba7-8b65-4767-99a4-66fb67137546"]
