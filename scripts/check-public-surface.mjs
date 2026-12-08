@@ -139,9 +139,7 @@ export const CLASSES = [
 		// Their prefixes stay, so a copy added back is new company content and fails rather than an
 		// unclassed path. The agents' sandbox box went the same way in #8567, to the private harness
 		// repo (alethialabs-io/harness) rather than ops: infra/sandbox, its workflow, scripts/box,
-		// scripts/env.sh and the env libs. `pnpm env:*` survives as a scripts/harness.sh shim. The
-		// prod-vault bootstrap, scripts/bootstrap-secrets.sh, followed it to the harness in #8059 (it
-		// had no pnpm entry, so none survives); the externals template stays in deploy/prod/.
+		// scripts/env.sh and the env libs. `pnpm env:*` survives as a scripts/harness.sh shim.
 		//
 		// NOT in this class, by decision (maintainer rulings 2026-12-03 on #7970). The self-test holds
 		// each one out, so taking a path back in is a reviewed change to the test as well:
@@ -167,7 +165,6 @@ export const CLASSES = [
 			"infra/sandbox/",
 			"scripts/box/",
 			"scripts/env.sh",
-			"scripts/bootstrap-secrets.sh",
 			"scripts/lib/env-",
 			"scripts/spend-report/",
 			"scripts/gmail-inbox/",
