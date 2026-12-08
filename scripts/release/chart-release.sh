@@ -386,14 +386,16 @@ STUB
   pg_digest="$(mkd postgres)"
 
   ok() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1 (got '$2', want '$3')"; sed 's/^/       | /' "$tmp/out"; failed=$((failed + 1)); fi; }
-  # run <mode> [VAR=value ...]
+  # run <mode> [VAR=value ...] — every knob is pinned here, so the job env that runs the self-test (the
+  # PR dry run sets GATE=0 and a local registry) cannot change what a case asserts.
   run() {
     local mode="$1"
     shift
     rc=0
     env PATH="$tmp/bin:$PATH" STUB_REGISTRY="$tmp/registry" STUB_MIRROR="$tmp/mirror" STUB_BODIES="$tmp/bodies" \
       STUB_FINDINGS="$tmp/findings" WORK="$tmp/work" CHART_DIR="$tmp/chart" VERSION="$V" \
-      MIRROR_PREFIX=m.example/third-party GITHUB_STEP_SUMMARY= "$@" bash "$self" "$mode" >"$tmp/out" 2>&1 || rc=$?
+      MIRROR_PREFIX=m.example/third-party GITHUB_STEP_SUMMARY= GATE=1 PLAIN_HTTP=0 CHART_REPO=oci://c.example/charts \
+      "$@" bash "$self" "$mode" >"$tmp/out" 2>&1 || rc=$?
   }
   printf '%b' "$reg" >"$tmp/registry"
   : >"$tmp/mirror"
