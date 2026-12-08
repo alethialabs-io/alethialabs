@@ -101,12 +101,17 @@ override_data {
         architecture = "x86"
         created      = "2026-10-01T00:00:00+00:00"
         deprecated   = ""
-        description  = "alethia-talos-v1.13.6-amd64-830041721bf1bd49d6070de145372388"
-        name         = ""
-        os_flavor    = "unknown"
-        os_version   = ""
-        rapid_deploy = false
-        type         = "snapshot"
+        # deprecation_announced, is_deprecated and unavailable_after: element fields in hcloud
+        # 1.71.0 (#9048), which an override must carry. Not deprecated, so all empty or false.
+        deprecation_announced = ""
+        is_deprecated         = false
+        unavailable_after     = ""
+        description           = "alethia-talos-v1.13.6-amd64-830041721bf1bd49d6070de145372388"
+        name                  = ""
+        os_flavor             = "unknown"
+        os_version            = ""
+        rapid_deploy          = false
+        type                  = "snapshot"
         labels = {
           "alethia.io/cache"           = "talos-image"
           "alethia.io/talos-version"   = "v1.13.6"
@@ -129,13 +134,18 @@ override_data {
         architecture = "x86"
         created      = "2026-10-01T00:00:00+00:00"
         deprecated   = ""
-        description  = "Debian 12"
-        name         = ""
-        os_flavor    = "debian"
-        os_version   = "12"
-        rapid_deploy = false
-        type         = "system"
-        labels       = {}
+        # deprecation_announced, is_deprecated and unavailable_after: element fields in hcloud
+        # 1.71.0 (#9048), which an override must carry. Not deprecated, so all empty or false.
+        deprecation_announced = ""
+        is_deprecated         = false
+        unavailable_after     = ""
+        description           = "Debian 12"
+        name                  = ""
+        os_flavor             = "debian"
+        os_version            = "12"
+        rapid_deploy          = false
+        type                  = "system"
+        labels                = {}
       },
     ]
   }
