@@ -108,6 +108,13 @@ jobs:
           list=$(pnpm -F console exec playwright test --project=sso --list 2>&1) || { echo "$list"; exit 1; }
           echo "$list"
           echo "$list" | grep -qE "Total: [1-9][0-9]* test" || { echo "::error::--project=sso matched 0 tests"; exit 1; }
+      # The OIDC flow stores the new account's IdP tokens encrypted, so the console needs a credential
+      # key (SAML stores none). A throwaway one per run, generated here and masked, never committed.
+      - name: Generate a throwaway credential encryption key
+        run: |
+          key="$(openssl rand -base64 32)"
+          echo "::add-mask::$key"
+          echo "ALETHIA_CRED_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - name: Run the SSO flows
         id: flows
         env:
