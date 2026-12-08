@@ -108,7 +108,7 @@ Everything else is generated / chained / applied automatically. **No GitHub App.
        -var "deploy_reader_role_arn=$(cd ../aws-oidc && tofu output -raw deploy_reader_role_arn)" && cd -
    # c) generate internal secrets (incl. the deploy SSH keypair) + merge your externals
    cp deploy/prod/secrets.local.env.example deploy/prod/secrets.local.env   # fill EXTERNALS only
-   ./scripts/bootstrap-secrets.sh
+   bash ../harness/scripts/bootstrap-secrets.sh   # maintainer-only: the private harness (#8059)
    ```
 3. **Provision + deploy** (steady state): merge `staging → main`. `infra-cp-hetzner`
    applies via OIDC and **writes `DEPLOY_HOST` + `TUNNEL_TOKEN` into the vault**;
@@ -120,7 +120,7 @@ Everything else is generated / chained / applied automatically. **No GitHub App.
 > passwords, storage creds, the **deploy SSH keypair** — is minted by
 > `bootstrap-secrets.sh` **only-if-absent** and lives in the `alethia/prod/env` vault.
 > If the vault/box is destroyed or you move clouds: `tofu apply` the two modules + one
-> `./scripts/bootstrap-secrets.sh` (re-supplying only the third-party externals in
+> `bash ../harness/scripts/bootstrap-secrets.sh` (re-supplying only the third-party externals in
 > `secrets.local.env`) → back up. Nothing generatable is ever typed.
 
 ## Runner fleet (managed autoscaling)
