@@ -36,6 +36,9 @@
           "value": "sso-e2e-not-a-secret",
           "temporary": false
         }
+      ],
+      "realmRoles": [
+        "offline_access"
       ]
     }
   ],

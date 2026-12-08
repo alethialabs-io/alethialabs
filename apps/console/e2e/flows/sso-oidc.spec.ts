@@ -125,8 +125,10 @@ test.describe("SSO · OIDC against Keycloak on a private address", () => {
 		// Every console URL the sign-in passes through: a refused callback redirects with `error` and
 		// `error_description`, and the page it lands on may drop them, so a failure names them here.
 		const visited: string[] = [];
-		personPage.on("framenavigated", (frame) => {
-			if (frame === personPage.mainFrame()) visited.push(frame.url());
+		// Every hop of a redirect chain is its own navigation request, so the callback's redirect is seen
+		// even when it is never committed as a page.
+		personPage.on("request", (request) => {
+			if (request.isNavigationRequest() && request.frame() === personPage.mainFrame()) visited.push(request.url());
 		});
 		await personPage.goto(`/sso/${orgSlug}`);
 		await personPage.waitForURL((url) => url.origin === IDP_HTTPS_ORIGIN, { timeout: 30_000 });

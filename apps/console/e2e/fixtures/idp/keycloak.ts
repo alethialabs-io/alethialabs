@@ -34,7 +34,11 @@ export const OIDC_PROVIDER_ID = "keycloak-oidc";
 /** The email domain of the realm's OIDC user: another domain, so the two specs never share a person. */
 export const OIDC_DOMAIN = "oidc-e2e.test";
 
-/** The realm's OIDC user. The password is a fixture value, not a secret: the IdP dies with the run. */
+/**
+ * The realm's OIDC user. The password is a fixture value, not a secret: the IdP dies with the run. The
+ * realm grants it Keycloak's `offline_access` role, because the SSO plugin asks for the
+ * `offline_access` scope and Keycloak refuses the code exchange for a user without that role.
+ */
 export const OIDC_USER = {
 	username: "grace",
 	password: "sso-e2e-not-a-secret",
