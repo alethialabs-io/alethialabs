@@ -11,7 +11,7 @@ layout in `deploy/prod/`; nothing here inherits from it.
 | File | What it is |
 |---|---|
 | `docker-compose.selfhost.yml` | The production overlay, layered on the repository's `docker-compose.yml` |
-| `Caddyfile` | The ingress the overlay mounts: automatic TLS for `ALETHIA_DOMAIN` and `/docs` routing |
+| `Caddyfile` | The ingress the overlay mounts: automatic TLS for `ALETHIA_DOMAIN`, `/docs` routing, and the client IP the console sees (`ALETHIA_TRUSTED_PROXIES`, empty by default) |
 | `secrets.manifest` | Every secret the instance generates for itself: name, generator, presence, consumers |
 | `secrets.sh` | POSIX `sh` helpers that read the manifest: list, generate, fill missing, recognise a template placeholder |
 | `preflight.sh` | The check the `preflight` service runs before `migrate`: every instance secret set and not a placeholder |
