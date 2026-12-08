@@ -27,7 +27,6 @@ import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@repo/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@repo/ui/sheet";
 import { cn } from "@repo/ui/utils";
-import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -619,9 +618,9 @@ function SignatureNote() {
 			<pre className="overflow-x-auto rounded-md bg-surface-sunken px-3 py-2 font-mono text-ui-xs text-text-primary">
 				{"X-Alethia-Signature: t=<unix seconds>,v1=<hex>\nv1 = hex(HMAC-SHA256(secret, t + \".\" + body))"}
 			</pre>
-			<Link href={VERIFY_SIGNATURE_DOCS} className="underline underline-offset-2 hover:text-text-primary">
+			<a href={VERIFY_SIGNATURE_DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-text-primary">
 				Verify the signature (guide, with code)
-			</Link>
+			</a>
 		</div>
 	);
 }

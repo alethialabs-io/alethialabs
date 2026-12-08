@@ -337,7 +337,17 @@ export function SignInRequirementsEditor({
 				}
 				control={
 					<DisabledReason reason={!on && sub ? secondFactorReason : null}>
-						<Button size="sm" variant="outline" onClick={() => setIntent({ key, on: !on })}>
+						{/* The visible label stays "Turn on…"; the ACCESSIBLE name carries the row's title. This
+						    section shares a page with SSO enforcement's own "Turn on…" and holds three of
+						    its own, so without it a screen reader hears four identical buttons — and the
+						    destructive-control audit could not tell `sso.enforcement.on` from them
+						    (release gate run 47915717461: "matches 4 controls"). */}
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`${on ? "Turn off" : "Turn on"} ${copy.title}…`}
+							onClick={() => setIntent({ key, on: !on })}
+						>
 							{on ? "Turn off…" : "Turn on…"}
 						</Button>
 					</DisabledReason>

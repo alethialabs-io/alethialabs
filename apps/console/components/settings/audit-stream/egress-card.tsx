@@ -10,7 +10,6 @@
 
 import { StatusBadge } from "@repo/ui/status-badge";
 import { CopyButton } from "@repo/ui/copy-button";
-import Link from "next/link";
 import type { AuditStreamBootstrap } from "@/lib/rpc/procedures/audit-stream";
 import { ALLOW_LISTING_DOCS } from "./audit-stream-copy";
 
@@ -55,9 +54,9 @@ export function EgressCard({ bootstrap }: { bootstrap: AuditStreamBootstrap }) {
 							Copy all
 							<CopyButton text={egress.addresses.join("\n")} />
 						</span>
-						<Link href={ALLOW_LISTING_DOCS} className="underline underline-offset-2 hover:text-text-primary">
+						<a href={ALLOW_LISTING_DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-text-primary">
 							Allow-listing guide
-						</Link>
+						</a>
 					</div>
 				</>
 			) : (
