@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { AGENT_SCOPES, APPLY_OPERATIONS } from "@/lib/approvals/types";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import {
 	addonMode,
 	alertChannelType,
@@ -31,9 +32,6 @@ import { environmentMatrixSchema } from "@/lib/validations/project-form.schema";
  */
 
 // ── Projects ───────────────────────────────────────────────────────────────────────────────────
-
-/** Default OpenTofu version when the caller doesn't pin one (matches the console form). */
-const DEFAULT_IAC_VERSION = "1.11.4";
 
 /** Body of POST /api/cli/projects — create a project (+ its default environment).
  *

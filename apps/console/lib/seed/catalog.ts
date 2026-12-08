@@ -12,6 +12,7 @@ import type {
 	VerifyReceiptBody,
 	VerifyStatus,
 } from "@/types/jsonb.types";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import { signReceipt } from "./receipt-sign";
 
 /**
@@ -274,7 +275,7 @@ export function receipt(report: VerifyReport, provider: CloudProvider, key: stri
 	const body: VerifyReceiptBody = {
 		version: "1",
 		plan_sha256: planSha(key),
-		tofu_version: "1.8.3",
+		tofu_version: DEFAULT_IAC_VERSION,
 		provider_versions: providerVersions(provider),
 		catalog_version: CATALOG_VERSION,
 		provider,
