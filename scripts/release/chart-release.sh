@@ -64,8 +64,9 @@ need_version() {
 
 # helm_flags: the flags every helm registry call takes (plain HTTP for the local dry-run registry).
 helm_flags() { if [ "$PLAIN_HTTP" = 1 ]; then echo "--plain-http"; fi; }
-# skopeo_tls: skopeo's equivalent for a destination or source on the mirror.
-skopeo_tls() { if [ "$PLAIN_HTTP" = 1 ]; then echo "--$1-tls-verify=false"; fi; }
+# skopeo_tls <flag>: skopeo's equivalent, by its full flag name (dest-tls-verify for copy, tls-verify for
+# inspect).
+skopeo_tls() { if [ "$PLAIN_HTTP" = 1 ]; then echo "--$1=false"; fi; }
 
 # digest_of <ref>: the manifest digest of <ref> as the registry serves it, or nothing.
 digest_of() {
@@ -181,11 +182,11 @@ mirror() {
     dst="$MIRROR_PREFIX/${src##*/}"
     for t in "$tag" "$tag-alethia-$VERSION"; do
       # shellcheck disable=SC2046 # skopeo_tls is empty or one flag
-      skopeo copy --all --preserve-digests --retry-times 3 $(skopeo_tls dest) \
+      skopeo copy --all --preserve-digests --retry-times 3 $(skopeo_tls dest-tls-verify) \
         "docker://$src@$digest" "docker://$dst:$t"
     done
     # shellcheck disable=SC2046
-    got="sha256:$(skopeo inspect --raw $(skopeo_tls tls) "docker://$dst@$digest" | sha256sum | cut -d' ' -f1)"
+    got="sha256:$(skopeo inspect --raw $(skopeo_tls tls-verify) "docker://$dst@$digest" | sha256sum | cut -d' ' -f1)"
     if [ "$got" != "$digest" ]; then
       echo "::error::$dst@$digest reads back as $got: the mirror did not preserve the digest." >&2
       rc=1
