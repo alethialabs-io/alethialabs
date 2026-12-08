@@ -137,6 +137,42 @@ jobs:
           tofu init -backend=false
           tofu validate
 
+      # THE COMMITTED LOCK MUST BE THE ONE `init` RESOLVES (#9052). The runner image bakes the
+      # providers each template's lock pins (apps/runner/Dockerfile*, `tofu init` without
+      # `-upgrade`), so a lock that does not cover the template's constraints ships a different
+      # provider set from the one this job validated, or none. `init` above rewrites a tracked lock
+      # only when it is incomplete: a provider it does not pin, a pinned version outside a changed
+      # constraint, or a constraint string that moved. When that happens this step regenerates the
+      # lock for the three platforms the image and the developers' Macs use, uploads it as the
+      # artifact `terraform-lock-<cloud>`, and the job fails until that file is committed. A lock
+      # that already covers the constraints is left alone, so a new provider release on the
+      # registry never turns this red by itself. A cloud with no tracked lock is not judged.
+      - name: Provider lock is complete (regenerated as an artifact when it is not)
+        id: lock
+        working-directory: infra/templates/project/${{ matrix.cloud }}
+        run: |
+          if ! git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1; then
+            echo "::notice::no tracked .terraform.lock.hcl for ${{ matrix.cloud }}; not judged"
+            exit 0
+          fi
+          if git diff --quiet -- .terraform.lock.hcl; then
+            echo "lock covers every constraint; unchanged by init"
+            exit 0
+          fi
+          git --no-pager diff --stat -- .terraform.lock.hcl
+          tofu providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64
+          mkdir -p "$RUNNER_TEMP/lock"
+          cp .terraform.lock.hcl "$RUNNER_TEMP/lock/.terraform.lock.hcl"
+          echo "stale=true" >> "$GITHUB_OUTPUT"
+      - name: Upload the regenerated lock
+        if: steps.lock.outputs.stale == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: terraform-lock-${{ matrix.cloud }}
+          path: ${{ runner.temp }}/lock/.terraform.lock.hcl
+          include-hidden-files: true
+          if-no-files-found: error
+
       # The hetzner exclusion, applied. It sits HERE, after `validate` and before both `tofu test`
       # invocations, because ./.github/actions/iac-checks runs a second `tofu test` of its own at the
       # end — so a swap placed any later would still hand hetzner's suite to 1.9.0 and crash. The
@@ -192,3 +228,11 @@ jobs:
         uses: ./.github/actions/iac-checks
         with:
           working-directory: infra/templates/project/${{ matrix.cloud }}
+
+      # Last, so a stale lock does not hide what validate, test and the IaC checks say about the
+      # same change: they all ran on the lock `init` resolved, which is the one in the artifact.
+      - name: Fail on an incomplete provider lock
+        if: steps.lock.outputs.stale == 'true'
+        run: |
+          echo "::error title=Incomplete provider lock (${{ matrix.cloud }})::infra/templates/project/${{ matrix.cloud }}/.terraform.lock.hcl does not cover the template's provider constraints. Commit the regenerated lock from the artifact terraform-lock-${{ matrix.cloud }} (gh run download ${{ github.run_id }} -n terraform-lock-${{ matrix.cloud }})."
+          exit 1
