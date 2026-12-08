@@ -56,8 +56,8 @@ Without a mapping, an SSO user lands as a least-privileged member.
 owner registers Keycloak as a SAML provider in the console, with its details entered by hand. The
 Start URL refuses to sign anyone in while the domain is unverified. The domain is then marked
 verified directly in the database, because a CI runner cannot publish a DNS record. A person new to
-Alethia signs in through Keycloak's login page, lands in the organization as a `member`, and the
-organization's overview renders.
+Alethia signs in through Keycloak's login page, becomes a `member` of the organization, and the
+organization's overview renders for them.
 
 OIDC sign-in is not part of that run. Alethia reads an OIDC issuer only at a public `https://`
 address, and an IdP beside the console on a CI runner is on a private one, so the console refuses it
