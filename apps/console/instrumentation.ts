@@ -63,6 +63,16 @@ export async function register() {
 		component: "edition",
 		edition: edition.kind === "community" ? `community (${edition.reason})` : "enterprise",
 	});
+	// The operator allowlist of OIDC issuers on a private network (#9008, lib/sso/private-issuers.ts):
+	// a malformed value refuses to start, naming the entry, rather than leaving an origin the operator
+	// listed silently refused; set on a hosted deployment, it is ignored with a warning.
+	const { decidePrivateIssuersAtBoot } = await import("@/lib/sso/private-issuers");
+	try {
+		decidePrivateIssuersAtBoot();
+	} catch (err) {
+		startupLog.error("ALETHIA_SSO_PRIVATE_ISSUERS is not usable — refusing to start", { component: "sso", err });
+		throw err;
+	}
 	// The enterprise modules' background loops (the audit-stream delivery worker, EDN-E8), started
 	// once per process. The community edition has none, and neither has an enterprise build whose
 	// modules start none — so until one is built this starts nothing.

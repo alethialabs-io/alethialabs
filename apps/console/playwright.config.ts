@@ -64,7 +64,7 @@ const RUN_POSTURE: Record<string, string | null> = {
 	canvas: "release-gate.yml · Release gate (canvas)",
 	console: "release-gate.yml · Release gate (console)",
 	qa: "release-gate.yml · Release gate (qa)",
-	// SAML sign-in through a real IdP (EDN-E2, #6938). Its own workflow, because it needs a Keycloak
+	// SAML and OIDC sign-in through a real IdP (EDN-E2, #6938; OIDC via the private-issuer allowlist, #9008). Its own workflow, because it needs a Keycloak
 	// container beside the console that no other leg starts; it runs on every PR touching SSO.
 	sso: "e2e-sso.yml · E2E (browser · SSO against Keycloak)",
 	// The one audit project that DRIVES the console rather than reading it. Separate leg because it
