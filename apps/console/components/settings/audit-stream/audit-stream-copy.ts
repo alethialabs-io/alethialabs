@@ -76,7 +76,7 @@ export const DATADOG_NOTICE =
 /**
  * The docs page this section links to.
  *
- * Rendered with a plain `<a>`, never `next/link`: `/docs` is not a console route but a rewrite to
+ * Rendered with a plain `<a target="_blank">` (the console's docs-link convention), never `next/link`: `/docs` is not a console route but a rewrite to
  * the separate docs app (`next.config` → `DOCS_URL`), so the client router's viewport prefetch asks
  * the console for `/docs/…?_rsc=…` and gets a 404 (release gate run 47915717461, R6 on
  * `/[org]/~/settings/activity`).

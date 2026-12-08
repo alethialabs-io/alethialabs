@@ -54,7 +54,7 @@ export function EgressCard({ bootstrap }: { bootstrap: AuditStreamBootstrap }) {
 							Copy all
 							<CopyButton text={egress.addresses.join("\n")} />
 						</span>
-						<a href={ALLOW_LISTING_DOCS} className="underline underline-offset-2 hover:text-text-primary">
+						<a href={ALLOW_LISTING_DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-text-primary">
 							Allow-listing guide
 						</a>
 					</div>

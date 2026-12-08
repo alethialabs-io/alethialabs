@@ -235,7 +235,7 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 								<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
 									Talk to sales
 								</Button>
-								<a href="/docs/guides/access/scim" className="text-ui-sm underline underline-offset-2">
+								<a href="/docs/guides/access/scim" target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2">
 									Read the guide
 								</a>
 							</div>
@@ -260,7 +260,7 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 							</>
 						}
 						action={
-							<a href="/docs/self-host/configuration#instance-secrets" className="text-ui-sm underline underline-offset-2">
+							<a href="/docs/self-host/configuration#instance-secrets" target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2">
 								Self-hosting: instance secrets
 							</a>
 						}
