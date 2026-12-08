@@ -44,14 +44,19 @@ run "source" {
     error_message = "the hosted stack's mail and access resources must not appear here."
   }
 
-  # One SSM attachment and no other policy, inline or managed: a second would widen the instance
-  # identity.
+  # The SSM attachment, plus the tunnel-mode inline policy that reads the token parameter, and no
+  # other policy, inline or managed: a third would widen the instance identity. What the inline policy
+  # grants is asserted in posture.tftest.hcl.
   assert {
     condition = alltrue([
       for f, body in output.files :
-      length(regexall("resource \"aws_iam_(role_policy|policy|role_policy_attachment|policy_attachment)\"", body)) == (f == "main.tf" ? 1 : 0)
+      length(regexall("resource \"aws_iam_(role_policy|policy|role_policy_attachment|policy_attachment)\"", body)) == (f == "main.tf" ? 2 : 0)
     ])
-    error_message = "the instance identity must stay least-privilege: one SSM attachment, no other policy."
+    error_message = "the instance identity must stay least-privilege: one SSM attachment and the tunnel-token read policy, no other policy."
+  }
+  assert {
+    condition     = length(regexall("resource \"aws_iam_role_policy\" \"tunnel_token\"", output.files["main.tf"])) == 1
+    error_message = "the only inline policy is the tunnel-token read policy."
   }
 
   assert {

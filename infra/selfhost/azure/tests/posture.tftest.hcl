@@ -22,9 +22,34 @@ mock_provider "azurerm" {
   mock_resource "azurerm_network_security_group" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-selfhost/providers/Microsoft.Network/networkSecurityGroups/alethia-selfhost" }
   }
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-selfhost/providers/Microsoft.ManagedIdentity/userAssignedIdentities/alethia-selfhost-vm"
+      client_id    = "11111111-1111-1111-1111-111111111111"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+  mock_resource "azurerm_key_vault" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-selfhost/providers/Microsoft.KeyVault/vaults/alethia-selfhost-abc123" }
+  }
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id = "33333333-3333-3333-3333-333333333333"
+      object_id = "44444444-4444-4444-4444-444444444444"
+    }
+  }
 }
-mock_provider "cloudflare" {}
-mock_provider "random" {}
+mock_provider "cloudflare" {
+  mock_data "cloudflare_zero_trust_tunnel_cloudflared_token" {
+    defaults = { token = "mock-tunnel-token" }
+  }
+}
+mock_provider "random" {
+  mock_resource "random_string" {
+    defaults = { result = "abc123" }
+  }
+}
+mock_provider "time" {}
 
 variables {
   alethia_version = "1.2.3"
@@ -75,7 +100,11 @@ run "posture_invariants" {
   }
   assert {
     condition     = length(azurerm_linux_virtual_machine.alethia.identity) == 0
-    error_message = "the VM carries no managed identity: nothing on it calls an Azure API."
+    error_message = "in direct mode the VM carries no managed identity: nothing on it calls an Azure API."
+  }
+  assert {
+    condition     = length(azurerm_key_vault.alethia) == 0 && length(azurerm_role_assignment.vm_secrets_user) == 0 && length(azurerm_role_assignment.deployer_secrets_officer) == 0
+    error_message = "direct mode creates no vault and no role assignment."
   }
 }
 
@@ -143,6 +172,42 @@ run "tunnel_allows_nothing" {
   assert {
     condition     = strcontains(base64decode(azurerm_linux_virtual_machine.alethia.custom_data), "cloudflared-alethia.service")
     error_message = "tunnel mode runs cloudflared as a host service."
+  }
+
+  # The token: in Key Vault, never in the custom data.
+  assert {
+    condition     = !strcontains(base64decode(azurerm_linux_virtual_machine.alethia.custom_data), "mock-tunnel-token")
+    error_message = "the tunnel token must not be in the custom data."
+  }
+  assert {
+    condition     = azurerm_key_vault_secret.tunnel_token[0].value == "mock-tunnel-token" && azurerm_key_vault_secret.tunnel_token[0].key_vault_id == azurerm_key_vault.alethia[0].id
+    error_message = "the token must be a secret in the stack's vault."
+  }
+  assert {
+    condition     = azurerm_key_vault.alethia[0].rbac_authorization_enabled && azurerm_key_vault.alethia[0].purge_protection_enabled
+    error_message = "the vault must use Azure RBAC and purge protection."
+  }
+  assert {
+    condition     = azurerm_key_vault.alethia[0].name == "alethia-selfhost-abc123"
+    error_message = "the vault name is the stack name plus the random suffix."
+  }
+  assert {
+    condition     = strcontains(base64decode(azurerm_linux_virtual_machine.alethia.custom_data), "VAULT = \"alethia-selfhost-abc123\"") && strcontains(base64decode(azurerm_linux_virtual_machine.alethia.custom_data), "CLIENT_ID = \"11111111-1111-1111-1111-111111111111\"")
+    error_message = "the VM must fetch the token from the stack's vault with its own identity."
+  }
+
+  # The VM's one identity reads the secrets of that vault only.
+  assert {
+    condition     = one(azurerm_linux_virtual_machine.alethia.identity).type == "UserAssigned" && length(one(azurerm_linux_virtual_machine.alethia.identity).identity_ids) == 1 && contains(one(azurerm_linux_virtual_machine.alethia.identity).identity_ids, azurerm_user_assigned_identity.vm[0].id)
+    error_message = "in tunnel mode the VM carries exactly the one user-assigned identity."
+  }
+  assert {
+    condition     = azurerm_role_assignment.vm_secrets_user[0].role_definition_name == "Key Vault Secrets User" && azurerm_role_assignment.vm_secrets_user[0].scope == azurerm_key_vault.alethia[0].id && azurerm_role_assignment.vm_secrets_user[0].principal_id == azurerm_user_assigned_identity.vm[0].principal_id
+    error_message = "the VM identity holds Key Vault Secrets User on the token's vault only."
+  }
+  assert {
+    condition     = azurerm_role_assignment.deployer_secrets_officer[0].scope == azurerm_key_vault.alethia[0].id && azurerm_role_assignment.deployer_secrets_officer[0].principal_id == "44444444-4444-4444-4444-444444444444"
+    error_message = "the deployer's write access is scoped to the token's vault."
   }
 }
 

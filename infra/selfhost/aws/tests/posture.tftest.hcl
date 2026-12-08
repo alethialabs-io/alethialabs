@@ -19,7 +19,11 @@ mock_provider "aws" {
     defaults = { id = "ami-0123456789abcdef0" }
   }
 }
-mock_provider "cloudflare" {}
+mock_provider "cloudflare" {
+  mock_data "cloudflare_zero_trust_tunnel_cloudflared_token" {
+    defaults = { token = "mock-tunnel-token" }
+  }
+}
 mock_provider "random" {}
 
 variables {
@@ -66,7 +70,11 @@ run "posture_invariants" {
   }
   assert {
     condition     = aws_iam_role_policy_attachment.ssm_core.policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-    error_message = "the instance role holds AmazonSSMManagedInstanceCore and nothing else."
+    error_message = "the instance role holds AmazonSSMManagedInstanceCore."
+  }
+  assert {
+    condition     = length(aws_iam_role_policy.tunnel_token) == 0 && length(aws_ssm_parameter.tunnel_token) == 0 && length(aws_kms_key.tunnel_token) == 0
+    error_message = "direct mode grants nothing beyond Session Manager and stores no tunnel token."
   }
 }
 
@@ -120,6 +128,53 @@ run "tunnel_opens_nothing" {
   assert {
     condition     = strcontains(aws_instance.alethia.user_data, "cloudflared-alethia.service")
     error_message = "tunnel mode runs cloudflared as a host service."
+  }
+
+  # The token: in SSM, encrypted with the stack's own key, and never in the user data.
+  assert {
+    condition     = !strcontains(aws_instance.alethia.user_data, "mock-tunnel-token")
+    error_message = "the tunnel token must not be in the user data."
+  }
+  assert {
+    condition     = aws_ssm_parameter.tunnel_token[0].type == "SecureString" && aws_ssm_parameter.tunnel_token[0].value == "mock-tunnel-token" && aws_ssm_parameter.tunnel_token[0].key_id == aws_kms_key.tunnel_token[0].arn
+    error_message = "the token must be a SecureString parameter under the stack's KMS key."
+  }
+  assert {
+    condition     = aws_kms_key.tunnel_token[0].enable_key_rotation
+    error_message = "the token's KMS key must rotate."
+  }
+  assert {
+    condition     = strcontains(aws_instance.alethia.user_data, "PARAMETER = \"/alethia-selfhost/cloudflare-tunnel-token\"") && strcontains(aws_instance.alethia.user_data, "ExecStartPre=+/usr/local/sbin/alethia-tunnel-token")
+    error_message = "the instance must fetch the token from the parameter before cloudflared starts."
+  }
+
+  # The role reads exactly that parameter, and decrypts with exactly that key, only through SSM.
+  assert {
+    condition = jsondecode(aws_iam_role_policy.tunnel_token[0].policy).Statement == [
+      {
+        Sid      = "ReadTunnelToken"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = aws_ssm_parameter.tunnel_token[0].arn
+      },
+      {
+        Sid      = "DecryptTunnelToken"
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = aws_kms_key.tunnel_token[0].arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.eu-central-1.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = aws_ssm_parameter.tunnel_token[0].arn
+          }
+        }
+      },
+    ]
+    error_message = "the instance role may only GetParameter on the token parameter, and Decrypt with its key only when SSM decrypts that parameter."
+  }
+  assert {
+    condition     = aws_iam_role_policy.tunnel_token[0].role == aws_iam_role.instance.id
+    error_message = "the read policy belongs to the instance role."
   }
 }
 

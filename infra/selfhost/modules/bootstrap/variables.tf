@@ -48,9 +48,55 @@ variable "ingress_mode" {
 }
 
 variable "tunnel_token" {
-  description = "Connector token of the Cloudflare tunnel. Must be set when ingress_mode is cloudflare_tunnel, and null in direct mode."
+  description = "Connector token of the Cloudflare tunnel, written into the user data. For a cloud with no secret store the VM can read at boot; a stack on AWS or Azure passes tunnel_token_source instead and leaves this null. In cloudflare_tunnel mode exactly one of the two is set; in direct mode both are null."
   type        = string
   sensitive   = true
+}
+
+variable "tunnel_token_source" {
+  description = <<-EOT
+    Where the VM reads the tunnel token at boot, with its own cloud identity, so the token is never in
+    the user data. Exactly one key is set:
+      aws_ssm         = { parameter_name, region }: an SSM Parameter Store SecureString, read with the
+                        instance role's credentials from IMDSv2;
+      azure_key_vault = { vault_name, secret_name, identity_client_id }: a Key Vault secret, read with
+                        the user-assigned managed identity whose client ID is given.
+    The cloudflared service fetches it before every start, so a restart picks up a rotated value.
+    Null (the default) means tunnel_token carries the token, or direct mode.
+  EOT
+  type = object({
+    aws_ssm = optional(object({
+      parameter_name = string
+      region         = string
+    }))
+    azure_key_vault = optional(object({
+      vault_name         = string
+      secret_name        = string
+      identity_client_id = string
+    }))
+  })
+  default = null
+
+  validation {
+    condition     = var.tunnel_token_source == null || ((try(var.tunnel_token_source.aws_ssm, null) != null) != (try(var.tunnel_token_source.azure_key_vault, null) != null))
+    error_message = "tunnel_token_source sets exactly one of aws_ssm or azure_key_vault."
+  }
+  # The values are rendered into the fetch script; none may carry a quote, a space or a shell character.
+  validation {
+    condition = try(var.tunnel_token_source.aws_ssm, null) == null || (
+      can(regex("^/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$", var.tunnel_token_source.aws_ssm.parameter_name)) &&
+      can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]$", var.tunnel_token_source.aws_ssm.region))
+    )
+    error_message = "aws_ssm.parameter_name must be an SSM parameter name (letters, digits, _ . - and /), and region an AWS region such as eu-central-1."
+  }
+  validation {
+    condition = try(var.tunnel_token_source.azure_key_vault, null) == null || (
+      can(regex("^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$", var.tunnel_token_source.azure_key_vault.vault_name)) &&
+      can(regex("^[A-Za-z0-9-]{1,127}$", var.tunnel_token_source.azure_key_vault.secret_name)) &&
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.tunnel_token_source.azure_key_vault.identity_client_id))
+    )
+    error_message = "azure_key_vault needs a Key Vault name (3-24 letters, digits and hyphens), a secret name (letters, digits and hyphens) and the identity's client ID (a GUID)."
+  }
 }
 
 variable "repo_url" {

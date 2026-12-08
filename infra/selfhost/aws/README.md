@@ -19,7 +19,8 @@ for the bundled runner.
 |---|---|
 | EC2 instance, Ubuntu 24.04 x86_64, `t3.large` | Runs the compose bundle. IMDSv2 is required. |
 | Encrypted gp3 root volume, 40 GiB | Holds Postgres and the object store. |
-| IAM role and instance profile | `AmazonSSMManagedInstanceCore` only, for Session Manager. |
+| IAM role and instance profile | `AmazonSSMManagedInstanceCore`, for Session Manager. In tunnel mode also `ssm:GetParameter` on the tunnel token parameter and `kms:Decrypt` on its key, nothing else. |
+| SSM SecureString parameter and KMS key (tunnel mode) | The tunnel token, at `/<name>/cloudflare-tunnel-token`. The key costs about USD 1 a month. |
 | Security group | Direct mode: 80 and 443. Tunnel mode: no inbound rule. Never 22. |
 | Elastic IP, attached before boot | Direct mode: the address your DNS record points at. Both modes: egress. |
 | Route 53 A record (optional) | Only when you pass `route53_zone_id`. |
@@ -49,8 +50,13 @@ look over plain HTTP on the Elastic IP, and `route53_zone_id = null` to point DN
   `cloudflare = { account_id, zone_id }` and export `CLOUDFLARE_API_TOKEN` (Tunnel edit and DNS
   edit). The stack creates the tunnel and a proxied CNAME for `domain`.
 
-The tunnel token is in the instance's user data, so anyone who can read the user data
-(`ec2:DescribeInstanceAttribute`) can run a connector for the tunnel.
+The tunnel token is not in the user data. It is an SSM Parameter Store `SecureString`, encrypted
+with a KMS key the stack creates. The instance role may read that one parameter
+(`ssm:GetParameter`) and decrypt it with that key, only through SSM (`kms:Decrypt` with
+`kms:ViaService` and the parameter's encryption context). Before cloudflared starts, the service
+`cloudflared-alethia` reads the parameter with the instance role and writes it to
+`/etc/cloudflared/alethia.env`, which only root can read. To rotate the token, change the parameter
+and restart the service. The token is also in the OpenTofu state, so protect the state backend.
 
 ## Did it work?
 
