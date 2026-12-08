@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.16.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.15.0...runner-v0.16.0) (2026-12-08)
+
+
+### Features
+
+* **runner:** the DESIGN_FILE job renders and plans alethia.yaml from reads frozen at enqueue ([#8229](https://github.com/alethialabs-io/alethialabs/issues/8229)) ([e3804cd](https://github.com/alethialabs-io/alethialabs/commit/e3804cd406e7dad74ebc0903b553bb5bdf59202a)), closes [#6877](https://github.com/alethialabs-io/alethialabs/issues/6877)
+
+
+### Bug Fixes
+
+* **runner:** db-authproxy names the server's default plugin upstream, so MySQL asks for the token ([#8799](https://github.com/alethialabs-io/alethialabs/issues/8799)) ([#8907](https://github.com/alethialabs-io/alethialabs/issues/8907)) ([9e3d73e](https://github.com/alethialabs-io/alethialabs/commit/9e3d73e17bb174d86e43fc5b572e4e1aca8db960))
+* **runner:** retry release-asset downloads in the runner-base image build ([#8394](https://github.com/alethialabs-io/alethialabs/issues/8394)) ([e406a6c](https://github.com/alethialabs-io/alethialabs/commit/e406a6c3efa639caa564f0e78ed0f5b9dd1ea44a))
+
 ## [0.15.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.14.0...runner-v0.15.0) (2026-11-29)
 
 
