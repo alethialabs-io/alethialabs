@@ -2,79 +2,183 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
   "metadata": {
-    "description": "Alethia self-host control plane — a single Ampere (ARM) Linux VM running the docker-compose bundle behind Caddy with automatic HTTPS. One-click via 'Deploy to Azure'."
+    "description": "Alethia self-host control plane: one x86 Linux VM running the docker-compose bundle behind Caddy with automatic HTTPS, pinned to one Alethia release. The deployment succeeds only when the install is healthy. One-click via 'Deploy to Azure'.",
+    "comments": "Spec: management repo, spec/features/beta-2027-01-31/editions-selfhost-h9-h11.md, section 2.3 D1, D4, D5. D1: alethiaVersion (written by release-please, release-please-config.json) picks the installer's git tag v<version> and the image tag every service runs. D4: the alethia-install run command installs that release and waits for /api/health and an online bundled runner, synchronously, with treatFailureAsDeploymentFailure, so a failed install fails the deployment; the NSG opens 22 only for allowedSshCidr; admin access without SSH is az vm run-command. D5: an optional Azure DNS A record, created before the install so Caddy gets a certificate on first boot."
   },
   "parameters": {
+    "alethiaVersion": {
+      "type": "string",
+      "defaultValue": "1.0.0-alpha.4",
+      "metadata": {
+        "description": "The Alethia platform release to install, such as 1.0.0 (no leading v). The installer runs from git tag v<version> and every service runs image tag <version>. The default is the release this template was published with."
+      }
+    },
     "domain": {
       "type": "string",
       "defaultValue": "",
-      "metadata": { "description": "Domain served by the control plane (blank = HTTP on the public IP)." }
+      "metadata": {
+        "description": "Domain served by the control plane, such as alethia.example.com. Leave blank to serve plain HTTP on the public IP."
+      }
+    },
+    "dnsZoneName": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "An Azure DNS zone that contains the domain, such as example.com. When set (with a domain), the deployment creates the domain's A record before the install, so HTTPS works on first boot. Leave blank to create the record yourself."
+      }
+    },
+    "dnsZoneResourceGroup": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().name]",
+      "metadata": {
+        "description": "The resource group that holds dnsZoneName. Defaults to this deployment's."
+      }
     },
     "acmeEmail": {
       "type": "string",
       "defaultValue": "",
-      "metadata": { "description": "Contact email for Let's Encrypt certificates." }
+      "metadata": {
+        "description": "Contact email for Let's Encrypt certificates."
+      }
     },
     "adminUsername": {
       "type": "string",
       "defaultValue": "alethia",
-      "metadata": { "description": "Linux admin user." }
+      "metadata": {
+        "description": "Linux admin user."
+      }
     },
     "sshPublicKey": {
       "type": "string",
-      "metadata": { "description": "SSH public key for the admin user." }
+      "metadata": {
+        "description": "SSH public key for the admin user. Azure requires a key or a password on a Linux VM; port 22 stays closed unless allowedSshCidr is set."
+      }
+    },
+    "allowedSshCidr": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "A CIDR allowed to reach port 22, such as 203.0.113.7/32. Leave blank for no SSH rule: admin access is az vm run-command."
+      }
     },
     "vmSize": {
       "type": "string",
       "defaultValue": "Standard_D2s_v5",
-      "allowedValues": ["Standard_D2s_v5", "Standard_D4s_v5", "Standard_D8s_v5"],
-      "metadata": { "description": "x86 VM size (Dsv5 — matches the linux/amd64 images)." }
+      "allowedValues": [
+        "Standard_D2s_v5",
+        "Standard_D4s_v5",
+        "Standard_D8s_v5"
+      ],
+      "metadata": {
+        "description": "x86 VM size (Dsv5, 8 GiB or more; the images are linux/amd64)."
+      }
     },
     "location": {
       "type": "string",
       "defaultValue": "[resourceGroup().location]",
-      "metadata": { "description": "Region (must offer Dsv5)." }
+      "metadata": {
+        "description": "Region (must offer Dsv5)."
+      }
     }
   },
   "variables": {
     "prefix": "alethia-cp",
-    "cloudInit": "[base64(concat('#cloud-config\nruncmd:\n  - export DOMAIN=\"', parameters('domain'), '\"\n  - export ACME_EMAIL=\"', parameters('acmeEmail'), '\"\n  - apt-get update && apt-get install -y git\n  - curl -fsSL https://raw.githubusercontent.com/alethialabs-io/alethialabs/main/deploy/install.sh | DOMAIN=\"$DOMAIN\" ACME_EMAIL=\"$ACME_EMAIL\" sh\n'))]"
+    "hasZone": "[and(not(empty(parameters('domain'))), not(empty(parameters('dnsZoneName'))))]",
+    "dnsRecordName": "[if(equals(parameters('domain'), parameters('dnsZoneName')), '@', replace(parameters('domain'), concat('.', parameters('dnsZoneName')), ''))]",
+    "webRules": [
+      {
+        "name": "web",
+        "properties": {
+          "description": "Caddy: 80 for the ACME HTTP challenge and the redirect, 443 for HTTPS.",
+          "priority": 110,
+          "direction": "Inbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourcePortRange": "*",
+          "destinationPortRanges": [
+            "80",
+            "443"
+          ],
+          "sourceAddressPrefix": "*",
+          "destinationAddressPrefix": "*"
+        }
+      }
+    ],
+    "sshRules": [
+      {
+        "name": "ssh",
+        "properties": {
+          "description": "SSH, only from allowedSshCidr.",
+          "priority": 100,
+          "direction": "Inbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourcePortRange": "*",
+          "destinationPortRange": "22",
+          "sourceAddressPrefix": "[parameters('allowedSshCidr')]",
+          "destinationAddressPrefix": "*"
+        }
+      }
+    ],
+    "installScriptBody": "# The ARM template prepends the pinned values (VERSION, DOMAIN, ACME_EMAIL, each decoded from base64 so\n# no operator input is ever parsed by the shell) to this body. POSIX sh on purpose: it must not depend\n# on which shell the VM agent hands the script to. No `-x`: tracing would copy the run into the agent's\n# output, which the deployment shows.\nset -eu\n\nALETHIA_DIR=/opt/alethia\nHEALTH_TIMEOUT=900\n\nlog() { printf '[alethia-oneclick] %s\\n' \"$1\"; }\nfail() {\n\tprintf '[alethia-oneclick] FAILED: %s\\n' \"$1\" >&2\n\texit 1\n}\nnow() { date +%s; }\n\ncase \"$VERSION\" in\n\t'' | v* | *[!0-9A-Za-z.-]*) fail \"alethiaVersion '$VERSION' is not a platform release version, such as 1.0.0 or 1.0.0-alpha.4 (no leading v)\" ;;\nesac\n\n# The run command can start while cloud-init still holds the package lock on first boot.\nlog \"waiting for first boot to finish\"\ncloud-init status --wait >/dev/null 2>&1 || true\n\nlog \"installing prerequisites\"\nexport DEBIAN_FRONTEND=noninteractive\napt-get update -q || fail \"apt-get update failed\"\napt-get install -y -q git openssl curl ca-certificates || fail \"installing git, openssl and curl failed\"\n\nlog \"running deploy/install.sh from tag v$VERSION\"\ncurl -fsSL \"https://raw.githubusercontent.com/alethialabs-io/alethialabs/v$VERSION/deploy/install.sh\" -o /root/alethia-install.sh ||\n\tfail \"could not download deploy/install.sh at tag v$VERSION (is $VERSION a published release?)\"\nREF=\"v$VERSION\" ALETHIA_DIR=\"$ALETHIA_DIR\" ALETHIA_VERSION=\"$VERSION\" DOMAIN=\"$DOMAIN\" ACME_EMAIL=\"$ACME_EMAIL\" \\\n\tsh /root/alethia-install.sh || fail \"deploy/install.sh at v$VERSION exited non-zero (its output is above)\"\n\n# The same two checks as scripts/ci/selfhost-assert.sh steps 1 and 2, made straight to the containers:\n# with a domain set, Caddy answers only for that hostname, and its certificate may still be on its way.\ncd \"$ALETHIA_DIR\"\n. deploy/selfhost/secrets.sh\ncompose() {\n\tdocker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml \"$@\"\n}\nlog \"waiting for /api/health\"\ndeadline=$(($(now) + HEALTH_TIMEOUT))\nuntil compose exec -T app wget -q -O /dev/null http://127.0.0.1:3000/api/health; do\n\t[ \"$(now)\" -lt \"$deadline\" ] || fail \"/api/health did not answer 200 within $HEALTH_TIMEOUT s of the install\"\n\tsleep 5\ndone\n\nlog \"waiting for the bundled runner to come online\"\ndb_user=\"$(env_get ALETHIA_DB_USER .env)\"\ndb_name=\"$(env_get ALETHIA_DB_NAME .env)\"\n[ -n \"$db_user\" ] || db_user=alethia\n[ -n \"$db_name\" ] || db_name=alethia\nonline_sql=\"SELECT count(*) FROM runners WHERE status = 'ONLINE' AND last_heartbeat > now() - interval '2 minutes'\"\nuntil [ \"$(compose exec -T postgres psql -X -q -tA -U \"$db_user\" -d \"$db_name\" -c \"$online_sql\" 2>/dev/null || echo 0)\" -ge 1 ]; do\n\t[ \"$(now)\" -lt \"$deadline\" ] || fail \"no runner came online within $HEALTH_TIMEOUT s of the install\"\n\tsleep 5\ndone\n\nlog \"Alethia $VERSION is healthy\"\n",
+    "installScript": "[concat('#!/bin/sh\nVERSION=\"$(printf %s ''', base64(parameters('alethiaVersion')), ''' | base64 -d)\"\nDOMAIN=\"$(printf %s ''', base64(parameters('domain')), ''' | base64 -d)\"\nACME_EMAIL=\"$(printf %s ''', base64(parameters('acmeEmail')), ''' | base64 -d)\"\n', variables('installScriptBody'))]"
   },
   "resources": [
     {
       "type": "Microsoft.Network/publicIPAddresses",
-      "apiVersion": "2023-09-01",
+      "apiVersion": "2024-05-01",
       "name": "[concat(variables('prefix'), '-pip')]",
       "location": "[parameters('location')]",
-      "sku": { "name": "Standard" },
-      "properties": { "publicIPAllocationMethod": "Static" }
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
+      "sku": {
+        "name": "Standard"
+      },
+      "properties": {
+        "publicIPAllocationMethod": "Static"
+      }
     },
     {
       "type": "Microsoft.Network/networkSecurityGroups",
-      "apiVersion": "2023-09-01",
+      "apiVersion": "2024-05-01",
       "name": "[concat(variables('prefix'), '-nsg')]",
       "location": "[parameters('location')]",
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
       "properties": {
-        "securityRules": [
-          { "name": "ssh", "properties": { "priority": 100, "direction": "Inbound", "access": "Allow", "protocol": "Tcp", "sourcePortRange": "*", "destinationPortRange": "22", "sourceAddressPrefix": "*", "destinationAddressPrefix": "*" } },
-          { "name": "web", "properties": { "priority": 110, "direction": "Inbound", "access": "Allow", "protocol": "Tcp", "sourcePortRange": "*", "destinationPortRanges": ["80", "443"], "sourceAddressPrefix": "*", "destinationAddressPrefix": "*" } }
-        ]
+        "securityRules": "[if(empty(parameters('allowedSshCidr')), variables('webRules'), concat(variables('sshRules'), variables('webRules')))]"
       }
     },
     {
       "type": "Microsoft.Network/virtualNetworks",
-      "apiVersion": "2023-09-01",
+      "apiVersion": "2024-05-01",
       "name": "[concat(variables('prefix'), '-vnet')]",
       "location": "[parameters('location')]",
-      "dependsOn": ["[resourceId('Microsoft.Network/networkSecurityGroups', concat(variables('prefix'), '-nsg'))]"],
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkSecurityGroups', concat(variables('prefix'), '-nsg'))]"
+      ],
       "properties": {
-        "addressSpace": { "addressPrefixes": ["10.20.0.0/16"] },
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.20.0.0/16"
+          ]
+        },
         "subnets": [
           {
             "name": "default",
             "properties": {
               "addressPrefix": "10.20.1.0/24",
-              "networkSecurityGroup": { "id": "[resourceId('Microsoft.Network/networkSecurityGroups', concat(variables('prefix'), '-nsg'))]" }
+              "networkSecurityGroup": {
+                "id": "[resourceId('Microsoft.Network/networkSecurityGroups', concat(variables('prefix'), '-nsg'))]"
+              }
             }
           }
         ]
@@ -82,9 +186,13 @@
     },
     {
       "type": "Microsoft.Network/networkInterfaces",
-      "apiVersion": "2023-09-01",
+      "apiVersion": "2024-05-01",
       "name": "[concat(variables('prefix'), '-nic')]",
       "location": "[parameters('location')]",
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
       "dependsOn": [
         "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip'))]",
         "[resourceId('Microsoft.Network/virtualNetworks', concat(variables('prefix'), '-vnet'))]"
@@ -95,25 +203,93 @@
             "name": "primary",
             "properties": {
               "privateIPAllocationMethod": "Dynamic",
-              "publicIPAddress": { "id": "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip'))]" },
-              "subnet": { "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', concat(variables('prefix'), '-vnet'), 'default')]" }
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip'))]"
+              },
+              "subnet": {
+                "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', concat(variables('prefix'), '-vnet'), 'default')]"
+              }
             }
           }
         ]
       }
     },
     {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2024-03-01",
+      "name": "alethia-cp-dns",
+      "condition": "[variables('hasZone')]",
+      "resourceGroup": "[parameters('dnsZoneResourceGroup')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip'))]"
+      ],
+      "properties": {
+        "mode": "Incremental",
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "parameters": {
+          "zoneName": {
+            "value": "[parameters('dnsZoneName')]"
+          },
+          "recordName": {
+            "value": "[variables('dnsRecordName')]"
+          },
+          "ipAddress": {
+            "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip')), '2024-05-01').ipAddress]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "zoneName": {
+              "type": "string"
+            },
+            "recordName": {
+              "type": "string"
+            },
+            "ipAddress": {
+              "type": "string"
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/dnsZones/A",
+              "apiVersion": "2018-05-01",
+              "name": "[concat(parameters('zoneName'), '/', parameters('recordName'))]",
+              "properties": {
+                "TTL": 60,
+                "ARecords": [
+                  {
+                    "ipv4Address": "[parameters('ipAddress')]"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
       "type": "Microsoft.Compute/virtualMachines",
-      "apiVersion": "2023-09-01",
+      "apiVersion": "2024-07-01",
       "name": "[variables('prefix')]",
       "location": "[parameters('location')]",
-      "dependsOn": ["[resourceId('Microsoft.Network/networkInterfaces', concat(variables('prefix'), '-nic'))]"],
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkInterfaces', concat(variables('prefix'), '-nic'))]"
+      ],
       "properties": {
-        "hardwareProfile": { "vmSize": "[parameters('vmSize')]" },
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
         "osProfile": {
           "computerName": "[variables('prefix')]",
           "adminUsername": "[parameters('adminUsername')]",
-          "customData": "[variables('cloudInit')]",
           "linuxConfiguration": {
             "disablePasswordAuthentication": true,
             "ssh": {
@@ -136,21 +312,59 @@
           "osDisk": {
             "createOption": "FromImage",
             "diskSizeGB": 30,
-            "managedDisk": { "storageAccountType": "StandardSSD_LRS" }
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            }
           }
         },
         "networkProfile": {
           "networkInterfaces": [
-            { "id": "[resourceId('Microsoft.Network/networkInterfaces', concat(variables('prefix'), '-nic'))]" }
+            {
+              "id": "[resourceId('Microsoft.Network/networkInterfaces', concat(variables('prefix'), '-nic'))]"
+            }
           ]
         }
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines/runCommands",
+      "apiVersion": "2024-07-01",
+      "name": "[concat(variables('prefix'), '/alethia-install')]",
+      "location": "[parameters('location')]",
+      "tags": {
+        "project": "alethia",
+        "role": "control-plane"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Compute/virtualMachines', variables('prefix'))]",
+        "alethia-cp-dns"
+      ],
+      "properties": {
+        "source": {
+          "script": "[variables('installScript')]"
+        },
+        "asyncExecution": false,
+        "timeoutInSeconds": 1800,
+        "treatFailureAsDeploymentFailure": true
       }
     }
   ],
   "outputs": {
+    "alethiaVersion": {
+      "type": "string",
+      "value": "[parameters('alethiaVersion')]"
+    },
     "publicIp": {
       "type": "string",
-      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip'))).ipAddress]"
+      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip')), '2024-05-01').ipAddress]"
+    },
+    "url": {
+      "type": "string",
+      "value": "[if(empty(parameters('domain')), concat('http://', reference(resourceId('Microsoft.Network/publicIPAddresses', concat(variables('prefix'), '-pip')), '2024-05-01').ipAddress), concat('https://', parameters('domain')))]"
+    },
+    "adminAccess": {
+      "type": "string",
+      "value": "[concat('az vm run-command invoke -g ', resourceGroup().name, ' -n ', variables('prefix'), ' --command-id RunShellScript --scripts <command>')]"
     }
   }
 }
