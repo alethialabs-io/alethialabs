@@ -1,0 +1,9 @@
+# Your own GCS bucket for this stack's state. Copy to backend.hcl (gitignored), then:
+#   tofu init -backend-config=backend.hcl
+#
+# The gcs backend takes a prefix, not a key, and stores the state at <prefix>/default.tfstate:
+# here alethia-selfhost/gcp/default.tfstate. Keep the prefix: it names this stack, and no other
+# Alethia stack writes under it. GCS locks the state natively and encrypts it at rest.
+
+bucket = "YOUR_STATE_BUCKET"
+prefix = "alethia-selfhost/gcp"
