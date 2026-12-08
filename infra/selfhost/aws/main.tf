@@ -7,14 +7,20 @@
 #   · the instance (IMDSv2 required, encrypted gp3 root volume);
 #   · the security group: 80 and 443 in direct mode, nothing at all in tunnel mode, never SSH;
 #   · an Elastic IP, attached before boot: the DNS target in direct mode, egress in both;
-#   · admin access through SSM Session Manager, with an instance role that holds only
-#     AmazonSSMManagedInstanceCore (the agent dials out, so no port and no key pair);
+#   · admin access through SSM Session Manager, with an instance role that holds
+#     AmazonSSMManagedInstanceCore (the agent dials out, so no port and no key pair) and, in tunnel
+#     mode only, read access to exactly one parameter: the tunnel token;
+#   · tunnel mode: the tunnel token as an SSM Parameter Store SecureString under its own KMS key, read
+#     by the instance at boot, never written into the user data;
 #   · optional DNS: an A record in your own Route 53 zone.
 # The default VPC is used. No NAT gateway and no managed service: the root volume holds Postgres and
 # the object store, which is the cheapest correct shape for one instance.
 
 locals {
   tunnel = var.ingress_mode == "cloudflare_tunnel"
+
+  # Named from var.name alone, so the boot script knows it at plan time.
+  tunnel_token_parameter = "/${var.name}/cloudflare-tunnel-token"
 
   tags = {
     project = "alethia"
@@ -81,7 +87,63 @@ module "bootstrap" {
   domain          = var.domain
   acme_email      = var.acme_email
   ingress_mode    = var.ingress_mode
-  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : null
+  # The token is never in the user data: the instance reads the parameter below with its own role.
+  tunnel_token = null
+  tunnel_token_source = local.tunnel ? {
+    aws_ssm = { parameter_name = local.tunnel_token_parameter, region = var.aws_region }
+  } : null
+}
+
+# ── Tunnel token (tunnel mode only): SSM Parameter Store, read by the instance role ──────────────
+# A customer-managed key rather than aws/ssm, so the role's kms:Decrypt names one key the stack owns
+# (aws/ssm exists only after an account's first SecureString, so it cannot be looked up at plan).
+resource "aws_kms_key" "tunnel_token" {
+  count = local.tunnel ? 1 : 0
+
+  description             = "${var.name}: encrypts the Cloudflare tunnel token parameter"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+}
+
+resource "aws_ssm_parameter" "tunnel_token" {
+  count = local.tunnel ? 1 : 0
+
+  name        = local.tunnel_token_parameter
+  description = "Cloudflare tunnel connector token for ${var.name}; read by the instance at boot."
+  type        = "SecureString"
+  key_id      = aws_kms_key.tunnel_token[0].arn
+  value       = module.tunnel[0].tunnel_token
+}
+
+resource "aws_iam_role_policy" "tunnel_token" {
+  count = local.tunnel ? 1 : 0
+
+  name = "${var.name}-tunnel-token"
+  role = aws_iam_role.instance.id
+  # Exactly this parameter, and the key only when SSM decrypts this parameter with it.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadTunnelToken"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = aws_ssm_parameter.tunnel_token[0].arn
+      },
+      {
+        Sid      = "DecryptTunnelToken"
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = aws_kms_key.tunnel_token[0].arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.${var.aws_region}.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = aws_ssm_parameter.tunnel_token[0].arn
+          }
+        }
+      },
+    ]
+  })
 }
 
 # ── Admin access: SSM Session Manager ─────────────────────────────────────────
@@ -201,8 +263,9 @@ resource "aws_instance" "alethia" {
     ignore_changes = [ami, user_data]
   }
 
-  # The address must be on the interface before first boot (see aws_network_interface above).
-  depends_on = [aws_eip.alethia]
+  # The address must be on the interface before first boot (see aws_network_interface above). In
+  # tunnel mode the token and the role's read access exist before the instance first asks for them.
+  depends_on = [aws_eip.alethia, aws_ssm_parameter.tunnel_token, aws_iam_role_policy.tunnel_token]
 }
 
 resource "aws_route53_record" "alethia" {

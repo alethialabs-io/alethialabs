@@ -26,8 +26,10 @@ Everything is in one new resource group, named by `name` (default `alethia-selfh
 | Virtual network and subnet | `10.20.0.0/16`, one `/24`. |
 | Azure DNS A record (optional) | Only when you pass `dns_zone`. |
 | Cloudflare tunnel and CNAME (tunnel mode) | Through [`../modules/cloudflare-tunnel`](../modules/cloudflare-tunnel). |
+| Key Vault, user-assigned identity (tunnel mode) | The tunnel token is a Key Vault secret. The VM reads it with the identity, which holds `Key Vault Secrets User` on that vault only. |
 
-The VM has no managed identity and no role assignment: nothing on it calls an Azure API.
+In direct mode the VM has no managed identity and no role assignment: nothing on it calls an Azure
+API. In tunnel mode its one identity can read the secrets of one vault, and nothing else.
 
 ## Before the first apply
 
@@ -38,8 +40,13 @@ az feature register --namespace Microsoft.Compute --name EncryptionAtHost
 az provider register --namespace Microsoft.Compute
 ```
 
-If you cannot register it, set `encryption_at_host = false`. Managed disks stay encrypted at rest
-by the platform either way.
+The registration is free and is done once per subscription, so the subscription you prove the
+stack in needs it too. If you cannot register it, set `encryption_at_host = false`. Managed disks
+stay encrypted at rest by the platform either way.
+
+In tunnel mode, the identity that runs `tofu apply` needs to create role assignments on the resource
+group (Owner, or User Access Administrator with Contributor). The stack gives that identity
+`Key Vault Secrets Officer` on the new vault, so it can write the token.
 
 ## Apply
 
@@ -66,8 +73,13 @@ it is usable only from the Serial Console.
   `cloudflare = { account_id, zone_id }` and export `CLOUDFLARE_API_TOKEN` (Tunnel edit and DNS
   edit). The stack creates the tunnel and a proxied CNAME for `domain`.
 
-The tunnel token is in the VM's custom data, so anyone who can read the VM's model can run a
-connector for the tunnel.
+The tunnel token is not in the custom data. It is a secret in a Key Vault the stack creates, with
+Azure RBAC, purge protection and a 7-day soft-delete window. The VM has a user-assigned identity with
+`Key Vault Secrets User` on that vault only. Before cloudflared starts, the service
+`cloudflared-alethia` gets a Key Vault token for that identity from the instance metadata service,
+reads the secret and writes it to `/etc/cloudflared/alethia.env`, which only root can read. To rotate
+the token, set a new secret version and restart the service. The token is also in the OpenTofu state,
+so protect the state backend.
 
 ## Did it work?
 
