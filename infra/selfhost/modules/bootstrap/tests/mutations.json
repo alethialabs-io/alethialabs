@@ -1,0 +1,382 @@
+{
+  "about": "One mutated counterpart for every assertion and expect_failures run in this directory's tests. Read and run by scripts/ci/selfhost-mutations.py, which fails if an assertion is unclaimed, a find string does not occur exactly once, or a mutation leaves a claimed assertion passing.",
+  "mutations": [
+    {
+      "id": "install-ref-untagged",
+      "why": "The VM would check out a branch-shaped ref, not the release tag.",
+      "file": "main.tf",
+      "find": "install_ref = \"v${var.alethia_version}\"",
+      "replace": "install_ref = \"${var.alethia_version}\"",
+      "kills": [
+        "the install ref must be the release tag v<alethia_version>.",
+        "the boot script must carry the tag ref and ALETHIA_VERSION.",
+        "a prerelease version must be accepted as is."
+      ]
+    },
+    {
+      "id": "clone-floats-on-main",
+      "why": "The clone ignores the pinned ref.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "--branch \"$INSTALL_REF\"",
+      "replace": "--branch main",
+      "kills": [
+        "the clone and the installer must both use the pinned ref and version.",
+        "the cloud-init must not reference main or latest."
+      ]
+    },
+    {
+      "id": "installer-not-run",
+      "why": "No secrets generated, no preflight.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "sh deploy/install.sh || fail",
+      "replace": "true || fail",
+      "kills": [
+        "the boot script must run deploy/install.sh (secrets generated, preflight run)."
+      ]
+    },
+    {
+      "id": "direct-installs-without-domain",
+      "why": "Caddy would never ask for a certificate in direct mode.",
+      "file": "main.tf",
+      "find": "install_domain = local.tunnel ? \"\" : var.domain",
+      "replace": "install_domain = \"\"",
+      "kills": [
+        "direct mode passes the domain to the installer, so Caddy obtains the certificate."
+      ]
+    },
+    {
+      "id": "tunnel-installs-with-domain",
+      "why": "Caddy would ask for a certificate no challenge can reach behind the tunnel.",
+      "file": "main.tf",
+      "find": "install_domain = local.tunnel ? \"\" : var.domain",
+      "replace": "install_domain = var.domain",
+      "kills": [
+        "tunnel mode installs with no domain (plain HTTP behind the tunnel) and sets the public URL afterwards."
+      ]
+    },
+    {
+      "id": "cloudflared-installed-in-direct-mode",
+      "why": "The first tunnel block of the boot script renders in every mode.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "%{ if tunnel ~}\n\n# Tunnel mode.",
+      "replace": "%{ if true ~}\n\n# Tunnel mode.",
+      "kills": [
+        "direct mode must not install or mention cloudflared."
+      ]
+    },
+    {
+      "id": "tunnel-files-in-direct-mode",
+      "why": "The cloudflared unit is written whatever the ingress mode.",
+      "file": "main.tf",
+      "find": "tunnel_files = local.tunnel ? concat(",
+      "replace": "tunnel_files = true ? concat(",
+      "kills": [
+        "direct mode must write no tunnel file."
+      ]
+    },
+    {
+      "id": "runner-wait-dropped",
+      "why": "Health would be declared without the bundled runner online.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "status = 'ONLINE'",
+      "replace": "status IS NOT NULL",
+      "kills": [
+        "the boot script must wait for health and for the bundled runner."
+      ]
+    },
+    {
+      "id": "user-data-not-cloud-config",
+      "why": "cloud-init would not read the document as #cloud-config.",
+      "file": "main.tf",
+      "find": "\"#cloud-config\\n${yamlencode(local.cloud_config)}\"",
+      "replace": "yamlencode(local.cloud_config)",
+      "kills": [
+        "the user data must be a #cloud-config document."
+      ]
+    },
+    {
+      "id": "hosted-domain-in-cloud-init",
+      "why": "The VM would talk to a host of the hosted service.",
+      "file": "variables.tf",
+      "find": "default     = \"https://github.com/alethialabs-io/alethialabs.git\"",
+      "replace": "default     = \"https://get.alethialabs.io/alethialabs.git\"",
+      "kills": [
+        "the cloud-init must not name a hosted Alethia domain."
+      ]
+    },
+    {
+      "id": "cloudflared-not-enabled",
+      "why": "The connector would not survive a reboot.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "systemctl enable --now cloudflared-alethia.service",
+      "replace": "systemctl start cloudflared-alethia.service",
+      "kills": [
+        "tunnel mode must install cloudflared as a host systemd service."
+      ]
+    },
+    {
+      "id": "inline-token-not-written",
+      "why": "The connector would start with no token.",
+      "file": "main.tf",
+      "find": "content     = \"TUNNEL_TOKEN=${coalesce(var.tunnel_token, \"unset\")}\\n\"",
+      "replace": "content     = \"TUNNEL_TOKEN=\\n\"",
+      "kills": [
+        "tunnel mode must write the token into the root-only environment file.",
+        "with no token source the token is written from the user data, and no fetch step runs."
+      ]
+    },
+    {
+      "id": "token-leaks-into-boot-script",
+      "why": "The token would sit in a file that is not root-only.",
+      "file": "main.tf",
+      "find": "    domain                 = var.domain\n",
+      "replace": "    domain                 = nonsensitive(var.tunnel_token != null ? var.tunnel_token : var.domain)\n",
+      "kills": [
+        "the token must not be in the boot script, which is not a secret file."
+      ]
+    },
+    {
+      "id": "compose-bundle-changed",
+      "why": "Tunnel mode must leave the compose bundle as the installer ships it.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "-f deploy/selfhost/docker-compose.selfhost.yml \"$@\"",
+      "replace": "-f deploy/selfhost/docker-compose.selfhost.yml -f deploy/selfhost/cloudflared.yml \"$@\"",
+      "kills": [
+        "tunnel mode must not change the compose bundle."
+      ]
+    },
+    {
+      "id": "version-validation-admits-latest",
+      "why": "latest would be accepted, so two applies could install two products.",
+      "file": "variables.tf",
+      "find": "can(regex(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$\", var.alethia_version))",
+      "replace": "can(regex(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?|latest)$\", var.alethia_version))",
+      "kills": [
+        "run:refuses_latest"
+      ]
+    },
+    {
+      "id": "version-validation-admits-main",
+      "why": "A branch name would be accepted as a release.",
+      "file": "variables.tf",
+      "find": "can(regex(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$\", var.alethia_version))",
+      "replace": "can(regex(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?|main)$\", var.alethia_version))",
+      "kills": [
+        "run:refuses_main"
+      ]
+    },
+    {
+      "id": "version-validation-admits-a-leading-v",
+      "why": "v1.2.3 would render the ref vv1.2.3.",
+      "file": "variables.tf",
+      "find": "can(regex(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$\", var.alethia_version))",
+      "replace": "can(regex(\"^v?[0-9]+\\\\.[0-9]+\\\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$\", var.alethia_version))",
+      "kills": [
+        "run:refuses_a_leading_v"
+      ]
+    },
+    {
+      "id": "acme-email-validation-removed",
+      "why": "A quote in the address would reach the boot script.",
+      "file": "variables.tf",
+      "find": "condition     = var.acme_email == \"\" || can(regex(",
+      "replace": "condition     = true || can(regex(",
+      "kills": [
+        "run:refuses_a_shell_character_in_acme_email"
+      ]
+    },
+    {
+      "id": "tunnel-precondition-removed",
+      "why": "Tunnel mode with no token, or with two, would plan.",
+      "file": "outputs.tf",
+      "find": "condition     = !local.tunnel || ((var.tunnel_token != null) != (var.tunnel_token_source != null) && var.domain != \"\")",
+      "replace": "condition     = var.domain == var.domain",
+      "kills": [
+        "run:tunnel_without_token_is_refused",
+        "run:token_and_source_together_are_refused"
+      ]
+    },
+    {
+      "id": "direct-precondition-removed",
+      "why": "A token nothing uses would be accepted in direct mode.",
+      "file": "outputs.tf",
+      "find": "condition     = local.tunnel || (var.tunnel_token == null && var.tunnel_token_source == null)",
+      "replace": "condition     = var.domain == var.domain",
+      "kills": [
+        "run:token_in_direct_mode_is_refused",
+        "run:source_in_direct_mode_is_refused"
+      ]
+    },
+    {
+      "id": "one-store-validation-removed",
+      "why": "Both stores at once would be accepted and one silently ignored.",
+      "file": "variables.tf",
+      "find": "condition     = var.tunnel_token_source == null || ((try(var.tunnel_token_source.aws_ssm, null) != null) != (try(var.tunnel_token_source.azure_key_vault, null) != null))",
+      "replace": "condition     = var.tunnel_token_source == null || var.tunnel_token_source != null",
+      "kills": [
+        "run:both_stores_at_once_are_refused"
+      ]
+    },
+    {
+      "id": "parameter-name-validation-removed",
+      "why": "A quote in the parameter name would be rendered into the fetch script.",
+      "file": "variables.tf",
+      "find": "can(regex(\"^/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$\", var.tunnel_token_source.aws_ssm.parameter_name))",
+      "replace": "can(regex(\"^.+$\", var.tunnel_token_source.aws_ssm.parameter_name))",
+      "kills": [
+        "run:a_quote_in_the_parameter_name_is_refused"
+      ]
+    },
+    {
+      "id": "inline-token-file-with-a-source",
+      "why": "The token file would be written into the user data even with a secret store.",
+      "file": "main.tf",
+      "find": "token_files = !local.tunnel ? [] : local.token_source_kind == null ? [",
+      "replace": "token_files = !local.tunnel ? [] : true ? [",
+      "kills": [
+        "with a token source the user data must write no token file.",
+        "with a token source the custom data must write no token file."
+      ]
+    },
+    {
+      "id": "fetch-not-run-as-root",
+      "why": "Without +, the fetch would run as the dynamic user and could not write the root-only file.",
+      "file": "main.tf",
+      "find": "ExecStartPre=+${local.token_fetch_path}",
+      "replace": "ExecStartPre=${local.token_fetch_path}",
+      "kills": [
+        "the fetch script must be installed and run, as root, before cloudflared starts."
+      ]
+    },
+    {
+      "id": "environment-file-required",
+      "why": "systemd would refuse to start before the fetch step wrote the file.",
+      "file": "main.tf",
+      "find": "EnvironmentFile=-/etc/cloudflared/alethia.env",
+      "replace": "EnvironmentFile=/etc/cloudflared/alethia.env",
+      "kills": [
+        "the environment file must be optional, so the fetch step can run before it exists."
+      ]
+    },
+    {
+      "id": "ssm-region-hardcoded",
+      "why": "The fetch would read another region's parameter.",
+      "file": "templates/tunnel-token-aws-ssm.py.tftpl",
+      "find": "REGION = \"${region}\"",
+      "replace": "REGION = \"us-east-1\"",
+      "kills": [
+        "the fetch script must read the named parameter in the named region."
+      ]
+    },
+    {
+      "id": "ssm-not-decrypted",
+      "why": "A SecureString read without decryption returns ciphertext.",
+      "file": "templates/tunnel-token-aws-ssm.py.tftpl",
+      "find": "\"WithDecryption\": True",
+      "replace": "\"WithDecryption\": False",
+      "kills": [
+        "the fetch must decrypt the SecureString with the instance role's IMDSv2 credentials."
+      ]
+    },
+    {
+      "id": "ssm-env-file-world-readable",
+      "why": "The token file would be readable by every user on the VM.",
+      "file": "templates/tunnel-token-aws-ssm.py.tftpl",
+      "find": "0o600",
+      "replace": "0o644",
+      "kills": [
+        "the environment file must be written root-only."
+      ]
+    },
+    {
+      "id": "key-vault-identity-dropped",
+      "why": "IMDS would pick an identity of its own choosing.",
+      "file": "templates/tunnel-token-azure-key-vault.py.tftpl",
+      "find": "CLIENT_ID = \"${identity_client_id}\"",
+      "replace": "CLIENT_ID = \"\"",
+      "kills": [
+        "the fetch script must read the named vault with the named identity."
+      ]
+    },
+    {
+      "id": "key-vault-token-broadened",
+      "why": "An ARM token would reach far more than one secret.",
+      "file": "templates/tunnel-token-azure-key-vault.py.tftpl",
+      "find": "\"resource\": \"https://vault.azure.net\",",
+      "replace": "\"resource\": \"https://management.azure.com/\",",
+      "kills": [
+        "the IMDS token must be for Key Vault, nothing broader."
+      ]
+    },
+    {
+      "id": "fetch-script-without-a-source",
+      "why": "An inline-token VM would carry a fetch script it never runs.",
+      "file": "main.tf",
+      "find": "token_fetch_script = local.token_source_kind == null ? null : templatefile(",
+      "replace": "token_fetch_script = local.token_source_kind == null ? \"\" : templatefile(",
+      "kills": [
+        "no fetch script without a token source."
+      ]
+    },
+    {
+      "id": "direct-trusts-a-proxy",
+      "why": "Direct mode would read a client-supplied CF-Connecting-IP, so any visitor could forge the address the console logs.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "%{ if tunnel ~}\n\n# Tunnel mode.",
+      "replace": "env_set ALETHIA_TRUSTED_PROXIES \"127.0.0.1/32\" .env\n%{ if tunnel ~}\n\n# Tunnel mode.",
+      "kills": [
+        "direct mode must not set ALETHIA_TRUSTED_PROXIES: a client-supplied CF-Connecting-IP must never be read."
+      ]
+    },
+    {
+      "id": "trusted-proxies-not-written",
+      "why": "Caddy would never trust the local cloudflared, so every request would carry the bridge gateway as its client IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "env_set ALETHIA_TRUSTED_PROXIES \"$trusted_proxies\" .env",
+      "replace": "env_set TRUSTED_PROXIES \"$trusted_proxies\" .env",
+      "kills": [
+        "tunnel mode must write ALETHIA_TRUSTED_PROXIES for Caddy."
+      ]
+    },
+    {
+      "id": "trusted-range-widened",
+      "why": "A /16 would trust every container on the bridge network to supply the client IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "$gateway/32\"",
+      "replace": "$gateway/16\"",
+      "kills": [
+        "the trusted range must be the caddy container's bridge gateway as a single /32, nothing broader."
+      ]
+    },
+    {
+      "id": "trust-everything",
+      "why": "Any client could supply its own CF-Connecting-IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "[ -n \"$trusted_proxies\" ] || fail \"could not read",
+      "replace": "trusted_proxies=\"$trusted_proxies 0.0.0.0/0\"\n[ -n \"$trusted_proxies\" ] || fail \"could not read",
+      "kills": [
+        "tunnel mode must not trust a broad range."
+      ]
+    },
+    {
+      "id": "shell-expansion-lost",
+      "why": "With several networks only the last gateway would be trusted.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "$${trusted_proxies:+$trusted_proxies }",
+      "replace": "$trusted_proxies ",
+      "kills": [
+        "the rendered script must keep the shell expansion intact (the template escape must render as a single dollar sign)."
+      ]
+    },
+    {
+      "id": "caddy-not-recreated",
+      "why": "Caddy would keep running with the old environment and never trust the new address.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": ".env\ncompose up -d caddy\n",
+      "replace": ".env\n",
+      "kills": [
+        "Caddy must be recreated so it reads the new trusted address."
+      ]
+    }
+  ]
+}
