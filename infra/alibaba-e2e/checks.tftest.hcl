@@ -12,7 +12,7 @@
 mock_provider "alicloud" {
   # terraform.tfvars pins account_id; a random mock id would fire e2e_applies_in_expected_account.
   mock_data "alicloud_caller_identity" {
-    defaults = { account_id = "5767983785483306" }
+    defaults = { account_id = "5978387662820704" }
   }
 }
 mock_provider "tls" {}
@@ -22,7 +22,7 @@ mock_provider "tls" {}
 override_resource {
   target = alicloud_ims_oidc_provider.e2e_broker
   values = {
-    arn = "acs:ram::5767983785483306:oidc-provider/alethia-e2e-broker"
+    arn = "acs:ram::5978387662820704:oidc-provider/alethia-e2e-broker"
   }
 }
 
@@ -110,7 +110,7 @@ run "set_appends_an_exact_second_statement" {
     # A literal built from the MOCKED DATA SOURCE (account id) and the provider name — not from the
     # provider resource's computed `arn`. A principal read off `arn` would make the whole document
     # unknown on a real enabling plan; this is the value a maintainer reads there.
-    condition     = jsondecode(alicloud_ram_role.e2e.assume_role_policy_document).Statement[1].Principal.Federated == ["acs:ram::5767983785483306:oidc-provider/alethia-e2e-broker"]
+    condition     = jsondecode(alicloud_ram_role.e2e.assume_role_policy_document).Statement[1].Principal.Federated == ["acs:ram::5978387662820704:oidc-provider/alethia-e2e-broker"]
     error_message = "the broker statement must federate the broker provider by an ARN built from plan-time values."
   }
   assert {
@@ -143,7 +143,7 @@ run "sharing_the_github_provider_name_is_reported" {
   override_resource {
     target = alicloud_ims_oidc_provider.e2e_broker
     values = {
-      arn = "acs:ram::5767983785483306:oidc-provider/alethia-github-e2e"
+      arn = "acs:ram::5978387662820704:oidc-provider/alethia-github-e2e"
     }
   }
   expect_failures = [check.e2e_broker_trust_is_additive]
@@ -167,7 +167,7 @@ run "a_built_provider_arn_that_drifts_is_reported" {
   # is `(known after apply)` on a real enabling plan. (In the run above both values agree, so it
   # cannot tell them apart; here they differ.)
   assert {
-    condition     = jsondecode(alicloud_ram_role.e2e.assume_role_policy_document).Statement[1].Principal.Federated == ["acs:ram::5767983785483306:oidc-provider/alethia-e2e-broker"]
+    condition     = jsondecode(alicloud_ram_role.e2e.assume_role_policy_document).Statement[1].Principal.Federated == ["acs:ram::5978387662820704:oidc-provider/alethia-e2e-broker"]
     error_message = "the broker statement must name the provider by the ARN built from plan-time values, not by the resource's computed arn."
   }
   expect_failures = [check.e2e_broker_provider_arn_matches]
