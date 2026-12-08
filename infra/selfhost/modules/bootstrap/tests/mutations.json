@@ -317,6 +317,66 @@
       "kills": [
         "no fetch script without a token source."
       ]
+    },
+    {
+      "id": "direct-trusts-a-proxy",
+      "why": "Direct mode would read a client-supplied CF-Connecting-IP, so any visitor could forge the address the console logs.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "%{ if tunnel ~}\n\n# Tunnel mode.",
+      "replace": "env_set ALETHIA_TRUSTED_PROXIES \"127.0.0.1/32\" .env\n%{ if tunnel ~}\n\n# Tunnel mode.",
+      "kills": [
+        "direct mode must not set ALETHIA_TRUSTED_PROXIES: a client-supplied CF-Connecting-IP must never be read."
+      ]
+    },
+    {
+      "id": "trusted-proxies-not-written",
+      "why": "Caddy would never trust the local cloudflared, so every request would carry the bridge gateway as its client IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "env_set ALETHIA_TRUSTED_PROXIES \"$trusted_proxies\" .env",
+      "replace": "env_set TRUSTED_PROXIES \"$trusted_proxies\" .env",
+      "kills": [
+        "tunnel mode must write ALETHIA_TRUSTED_PROXIES for Caddy."
+      ]
+    },
+    {
+      "id": "trusted-range-widened",
+      "why": "A /16 would trust every container on the bridge network to supply the client IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "$gateway/32\"",
+      "replace": "$gateway/16\"",
+      "kills": [
+        "the trusted range must be the caddy container's bridge gateway as a single /32, nothing broader."
+      ]
+    },
+    {
+      "id": "trust-everything",
+      "why": "Any client could supply its own CF-Connecting-IP.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "[ -n \"$trusted_proxies\" ] || fail \"could not read",
+      "replace": "trusted_proxies=\"$trusted_proxies 0.0.0.0/0\"\n[ -n \"$trusted_proxies\" ] || fail \"could not read",
+      "kills": [
+        "tunnel mode must not trust a broad range."
+      ]
+    },
+    {
+      "id": "shell-expansion-lost",
+      "why": "With several networks only the last gateway would be trusted.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": "$${trusted_proxies:+$trusted_proxies }",
+      "replace": "$trusted_proxies ",
+      "kills": [
+        "the rendered script must keep the shell expansion intact (the template escape must render as a single dollar sign)."
+      ]
+    },
+    {
+      "id": "caddy-not-recreated",
+      "why": "Caddy would keep running with the old environment and never trust the new address.",
+      "file": "templates/alethia-bootstrap.sh.tftpl",
+      "find": ".env\ncompose up -d caddy\n",
+      "replace": ".env\n",
+      "kills": [
+        "Caddy must be recreated so it reads the new trusted address."
+      ]
     }
   ]
 }
