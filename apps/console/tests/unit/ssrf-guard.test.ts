@@ -11,6 +11,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	assertSafeUrl,
+	isNeverReachableIp,
 	isPublicUnicastIp,
 	isRedirectStatus,
 	SsrfError,
@@ -87,6 +88,60 @@ describe("assertSafeUrl", () => {
 		await expect(assertSafeUrl("https://[fc00::1]/hook")).rejects.toBeInstanceOf(
 			SsrfError,
 		);
+	});
+});
+
+// #9008 — the operator's allowlist of private IdP origins, opted into per call by OIDC discovery.
+describe("assertSafeUrl with privateOrigins", () => {
+	const listed: ReadonlySet<string> = new Set(["https://127.0.0.1:8443", "https://10.0.0.5"]);
+
+	it("accepts a private or loopback address on a listed origin, and pins to it", async () => {
+		const { addresses } = await assertSafeUrl("https://127.0.0.1:8443/realms/x", { privateOrigins: listed });
+		expect(addresses.map((a) => a.address)).toEqual(["127.0.0.1"]);
+		await expect(assertSafeUrl("https://10.0.0.5/x", { privateOrigins: listed })).resolves.toBeTruthy();
+	});
+
+	it("matches the exact origin: another port or scheme of a listed host is still refused", async () => {
+		await expect(assertSafeUrl("https://127.0.0.1/x", { privateOrigins: listed })).rejects.toBeInstanceOf(SsrfError);
+		await expect(assertSafeUrl("https://10.0.0.5:444/x", { privateOrigins: listed })).rejects.toBeInstanceOf(SsrfError);
+		await expect(assertSafeUrl("http://10.0.0.5/x", { privateOrigins: listed })).rejects.toBeInstanceOf(SsrfError);
+	});
+
+	it("still refuses the metadata address, even when its origin is listed", async () => {
+		await expect(
+			assertSafeUrl("https://169.254.169.254/latest/meta-data/", { privateOrigins: new Set(["https://169.254.169.254"]) }),
+		).rejects.toBeInstanceOf(SsrfError);
+	});
+
+	it("is the plain guard when nothing is listed", async () => {
+		await expect(assertSafeUrl("https://10.0.0.5/x", { privateOrigins: new Set() })).rejects.toBeInstanceOf(SsrfError);
+	});
+});
+
+describe("isNeverReachableIp", () => {
+	it.each([
+		["169.254.169.254", "cloud metadata (link-local)"],
+		["0.0.0.0", "unspecified"],
+		["224.0.0.1", "multicast"],
+		["255.255.255.255", "broadcast"],
+		["::", "IPv6 unspecified"],
+		["fe80::1", "IPv6 link-local"],
+		["ff02::1", "IPv6 multicast"],
+		["::ffff:169.254.169.254", "IPv4-mapped metadata"],
+		["not-an-ip", "unparseable"],
+	])("refuses %s (%s)", (ip) => {
+		expect(isNeverReachableIp(ip)).toBe(true);
+	});
+
+	it.each([
+		["127.0.0.1", "loopback"],
+		["10.0.4.7", "RFC1918"],
+		["192.168.1.20", "RFC1918"],
+		["fd00::1", "IPv6 unique-local"],
+		["::1", "IPv6 loopback"],
+		["93.184.216.34", "public"],
+	])("allows %s (%s), where an internal IdP can live", (ip) => {
+		expect(isNeverReachableIp(ip)).toBe(false);
 	});
 });
 
