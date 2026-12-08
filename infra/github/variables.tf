@@ -106,3 +106,30 @@ variable "public_app_url" {
   type        = string
   default     = "https://alethialabs.io"
 }
+
+# ── The `oneclick` environment's identifiers (environments.tf) ──
+# REQUIRED, with no default, and committed in terraform.tfvars: an empty default is what made the
+# deployer-role variables above plan their own destruction on a bare apply (#3108).
+variable "oneclick_aws_role_arn" {
+  description = "alethia-oneclick-ci in the e2e account (alethialabs-io/ops infra/aws-oidc, output oneclick_ci_role_arn) → oneclick environment variable AWS_ROLE_ARN."
+  type        = string
+  validation {
+    condition     = can(regex("^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", var.oneclick_aws_role_arn))
+    error_message = "oneclick_aws_role_arn must be an IAM role ARN."
+  }
+}
+
+variable "oneclick_azure_client_id" {
+  description = "The one-click app registration's client id (infra/azure-e2e, output oneclick_azure_client_id) → oneclick environment variable AZURE_CLIENT_ID."
+  type        = string
+}
+
+variable "oneclick_azure_tenant_id" {
+  description = "The e2e Entra tenant (the repo variable E2E_AZURE_TENANT_ID) → oneclick environment variable AZURE_TENANT_ID."
+  type        = string
+}
+
+variable "oneclick_azure_subscription_id" {
+  description = "The e2e subscription (the repo variable E2E_AZURE_SUBSCRIPTION_ID) → oneclick environment variable AZURE_SUBSCRIPTION_ID."
+  type        = string
+}
