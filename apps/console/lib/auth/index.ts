@@ -470,7 +470,14 @@ export const auth = betterAuth({
 					// (EDN-E7): like an Enterprise Managed User, that account exists to be a member of
 					// the provisioning organization, which SCIM gives it right after; an organization of
 					// its own would be a second tenant nobody asked for.
-					if (!isScimProvisioning(ctx)) {
+					//
+					// Nor for an account SSO just-in-time provisioning creates (#8978): the SSO plugin
+					// makes that person a member of the provider's organization in the same request, and
+					// /dashboard opens the earliest membership, so an organization of their own would be
+					// where they landed instead of the identity provider's. Should that membership not be
+					// written (a provider with no organization, or JIT withdrawn for an organization that
+					// requires SCIM), the person has no organization and /onboarding repairs that in place.
+					if (!isScimProvisioning(ctx) && !isSsoSignUp(ctx)) {
 						await provisionPrimaryOrg({
 							id: u.id,
 							email: u.email,
@@ -549,6 +556,15 @@ async function upsertProfile(u: {
  */
 function isScimProvisioning(ctx: { path?: string } | null | undefined): boolean {
 	return ctx?.path?.startsWith("/scim/v2/") === true;
+}
+
+/**
+ * Whether a database hook runs inside a sign-in through an organization's identity provider (the
+ * `@better-auth/sso` OIDC callbacks and SAML assertion consumer, as {@link signInPathOf} names them):
+ * a user created here is created by SSO just-in-time provisioning.
+ */
+function isSsoSignUp(ctx: SignInEndpoint | null | undefined): boolean {
+	return signInPathOf(ctx)?.method === "sso";
 }
 
 /** Reads the optional `username` additional field off the created user, if present. */
