@@ -9,6 +9,38 @@
       "description": "Accepted and ignored by the chart: read by a marketplace packaging step (for example global.azure.*).",
       "type": "object"
     },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schedule": { "description": "A cron expression for the in-cluster backup CronJob. Empty renders none.", "type": "string" },
+        "timeZone": { "type": "string" },
+        "target": { "type": "string", "enum": ["pvc", "s3"] },
+        "keep": { "type": "integer", "minimum": 0 },
+        "pvc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingClaim": { "type": "string" },
+            "size": { "type": "string", "minLength": 1 },
+            "storageClass": { "type": "string" }
+          }
+        },
+        "s3": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint": { "type": "string" },
+            "region": { "type": "string", "minLength": 1 },
+            "bucket": { "type": "string" },
+            "prefix": { "type": "string" },
+            "existingSecret": { "description": "A Secret holding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for the bucket; never the keys themselves.", "type": "string" }
+          }
+        },
+        "timeoutSeconds": { "type": "integer", "minimum": 30 },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "url": {
