@@ -1,0 +1,5 @@
+# chart-testing and deploy/helm/check.sh: the scheduled backup to the chart's own claim.
+url: https://alethia.example.com
+backup:
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC

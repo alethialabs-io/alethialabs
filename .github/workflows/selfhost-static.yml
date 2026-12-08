@@ -63,8 +63,8 @@ jobs:
           version: v3.16.3
       - name: Self-host layout (scripts/validate-selfhost.sh, static)
         run: bash scripts/validate-selfhost.sh
-      - name: shellcheck backup, restore and the install-CI scripts
-        run: shellcheck -x deploy/selfhost/backup.sh deploy/selfhost/restore.sh scripts/ci/selfhost-*.sh
+      - name: shellcheck backup, restore (compose and Helm) and the install-CI scripts
+        run: shellcheck -x deploy/selfhost/backup.sh deploy/selfhost/restore.sh deploy/helm/backup.sh deploy/helm/restore.sh deploy/helm/backup-lib.sh scripts/ci/selfhost-*.sh
       - name: restore.sh refuses before it changes anything (hermetic)
         run: bash scripts/ci/selfhost-restore-refusals-test.sh
       - name: helm lint and helm template
