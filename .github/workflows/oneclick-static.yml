@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# One-click CI, the static leg (EDN-H10b, #8990; editions spec §2.3 D6, management:
+# spec/features/beta-2027-01-31/editions-selfhost-h9-h11.md). Everything about the two "Launch Stack"
+# templates that can be checked without deploying them, on every change to them. Free: one
+# GitHub-hosted runner, no cloud, no secrets.
+#
+#   - cfn-lint on deploy/oneclick/aws-cloudformation.yaml.
+#   - arm-ttk, the Microsoft test toolkit Partner Center runs on solution templates, on
+#     deploy/oneclick/azure-arm.json (the skipped tests are named, each with its reason, below).
+#   - scripts/ci/oneclick-policy.sh: the properties the spec signed off (D1-D4: pinned to a release
+#     tag, no world-open port 22, IMDSv2, encryption, a CreationPolicy, a synchronous runCommands),
+#     then its --self-test, which mutates each property in a copy and requires the policy to fail.
+#   - shellcheck of the one-click CI scripts.
+#
+# The real deploys are oneclick-aws.yml and oneclick-azure.yml (release tags and dispatch only; they
+# spend). NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
+name: One-click templates (static)
+
+on:
+  pull_request:
+    paths:
+      - "deploy/oneclick/**"
+      - "release-please-config.json"
+      - "scripts/ci/oneclick-*"
+      - ".github/workflows/oneclick-*.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "deploy/oneclick/**"
+      - "release-please-config.json"
+      - "scripts/ci/oneclick-*"
+      - ".github/workflows/oneclick-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oneclick-static-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: One-click static checks (cfn-lint, arm-ttk, policy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install cfn-lint
+        run: python -m pip install --disable-pip-version-check -q "cfn-lint==1.61.0"
+      - name: cfn-lint (AWS template)
+        run: cfn-lint deploy/oneclick/aws-cloudformation.yaml
+      - name: Policy (D1-D4)
+        run: bash scripts/ci/oneclick-policy.sh
+      - name: Policy self-test (each asserted property, mutated, must fail)
+        run: bash scripts/ci/oneclick-policy.sh --self-test
+      - name: shellcheck the one-click CI scripts
+        run: shellcheck -x scripts/ci/oneclick-*.sh
+      - name: arm-ttk (Azure template)
+        env:
+          # A dated release of github.com/Azure/arm-ttk, pinned with its archive digest.
+          ARM_TTK_VERSION: "20260213"
+          ARM_TTK_SHA256: "2a2d21f17cc31299ba2c78caf97def3c1f9f37eb3a7bab7900cda18c95d4c657"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'arm-ttk.zip'
+          Invoke-WebRequest "https://github.com/Azure/arm-ttk/releases/download/$env:ARM_TTK_VERSION/arm-ttk.zip" -OutFile $zip
+          $digest = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($digest -ne $env:ARM_TTK_SHA256) { Write-Host "::error::arm-ttk.zip digest $digest is not the pinned $env:ARM_TTK_SHA256"; exit 1 }
+          $dest = Join-Path $env:RUNNER_TEMP 'arm-ttk'
+          Expand-Archive $zip -DestinationPath $dest
+          Import-Module (Join-Path $dest 'arm-ttk/arm-ttk/arm-ttk.psd1')
+          # Skipped, each for a stated reason:
+          #   apiVersions Should Be Recent - fails a template by the calendar (an apiVersion older than
+          #     two years), so it would turn red on a date with no change here. API currency is
+          #     reviewed when the template changes, not by a clock.
+          $skip = @('apiVersions Should Be Recent')
+          $results = Test-AzTemplate -TemplatePath deploy/oneclick/azure-arm.json -Skip $skip
+          $results | Format-Table -AutoSize Group, Name, Passed | Out-String -Width 200 | Write-Host
+          $failed = @($results | Where-Object { -not $_.Passed })
+          foreach ($f in $failed) {
+            Write-Host "::error::arm-ttk: $($f.Name): $(($f.Errors | ForEach-Object { $_.Exception.Message }) -join '; ')"
+          }
+          if ($failed.Count -gt 0) { exit 1 }
+          if (@($results).Count -eq 0) { Write-Host '::error::arm-ttk ran no test (the module or the path is wrong)'; exit 1 }
+          Write-Host "arm-ttk: $(@($results).Count) tests passed"

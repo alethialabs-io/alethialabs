@@ -204,7 +204,7 @@ OPS_REPO_WORKFLOWS="backup-status.yml restore-drill.yml spend-report.yml"
 # Workflows PRICED BEFORE THEY EXIST: the spec puts the price row ahead of the workflow (H10-0c before
 # H10b and H11), so the first dispatch is never an unpriced one. --self-test accepts each as absent OR
 # present; once a file has landed, its entry here is inert and may be dropped in any later edit.
-PLANNED_WORKFLOWS="oneclick-aws.yml oneclick-azure.yml selfhost-stack-proof.yml"
+PLANNED_WORKFLOWS="selfhost-stack-proof.yml"
 wf_class() {
 	case "$1" in
 	ci.yml | release-gate.yml | release-gate-label.yml | codeql.yml | validate-runner.yml | workflow-health.yml | \
@@ -215,7 +215,7 @@ wf_class() {
 		spend-report.yml | backup-status.yml | stripe-setup.yml | version-packages.yml | \
 		ui-conformance-scoreboard.yml | agent-evals.yml | dependabot-overrides-sync.yml | restore-drill-selftest.yml | \
 		actions-cache-prune.yml | selfhost-static.yml | selfhost-compose.yml | selfhost-release.yml | selfhost-helm.yml | \
-		e2e-sso.yml)
+		e2e-sso.yml | oneclick-static.yml)
 		echo free
 		;;
 	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-please.yml | publish-cli-release-metadata.yml | \

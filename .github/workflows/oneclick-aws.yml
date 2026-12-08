@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# One-click CI, AWS (EDN-H10b, #8990; editions spec §2.3 D7, management:
+# spec/features/beta-2027-01-31/editions-selfhost-h9-h11.md). Deploys
+# deploy/oneclick/aws-cloudformation.yaml for real in eu-central-1, proves it, and ALWAYS tears it
+# down:
+#
+#   1. GitHub OIDC into the `oneclick` environment's role (vars.AWS_ROLE_ARN, alethialabs-io/ops#50,
+#      in the account the e2e nightly uses). No stored cloud key.
+#   2. Sweep: delete any CI stack a previous run left.
+#   3. Create the stack from THIS tree's template, at the release (a tag push) or the dispatched
+#      version, with no domain, named alethia-oneclick-ci-<run>-<attempt> and tagged alethia-ci=oneclick.
+#   4. Wait for CREATE_COMPLETE, which by the template's CreationPolicy (D3) already means healthy
+#      with the runner online.
+#   5. scripts/ci/selfhost-assert.sh on the VM by SSM Run Command (no SSH), and the MCP discovery
+#      chain from this runner over the public IP.
+#   6. Collect cloud-init and the containers on failure, delete the stack, and assert that nothing
+#      tagged alethia-ci=oneclick is left.
+#
+# expect_failure (dispatch only) inverts step 4: with a version that does not exist, the stack must
+# FAIL with the boot script's signal (spec §2.4 item 3, the proof that D3 can fail).
+#
+# SPEND. It bills a t3.large for about 45 minutes. A release-tag run is the founder's approved
+# scheduled spend (spec §5 Q2, 2026-12-08), outside the agent ledger; an agent's dispatch or rerun is
+# charged C-ONECLICK on it by guard-spend before it runs. Never on a pull request: the free static leg
+# is oneclick-static.yml.
+name: One-click (AWS)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Alethia release to install (no leading v). Empty: the template's default, the release it was published with."
+        required: false
+        default: ""
+      expect_failure:
+        description: "Prove the stack can FAIL: pass a version that does not exist, and the run is green only when the stack fails on the boot script's signal."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time, never cancelled: a cancelled run would skip nothing (teardown is always()), but
+# the sweep relies on no other run being live.
+concurrency:
+  group: oneclick-aws
+  cancel-in-progress: false
+
+jobs:
+  oneclick:
+    name: One-click AWS (CloudFormation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: oneclick
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-central-1
+      STACK: alethia-oneclick-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECT_FAILURE: ${{ github.event_name == 'workflow_dispatch' && inputs.expect_failure && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Which release
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${REF_NAME#v}"
+          elif [ -n "$INPUT" ]; then
+            version="$INPUT"
+          else
+            version="$(sed -n 's/^ *Default: "\([^"]*\)" # x-release-please-version$/\1/p' deploy/oneclick/aws-cloudformation.yaml)"
+          fi
+          case "$version" in ''|*[!0-9A-Za-z.-]*) echo "::error::not a release version: '$version'"; exit 1 ;; esac
+          if [ "$EXPECT_FAILURE" = true ] && [ -z "$INPUT" ]; then
+            echo "::error::expect_failure needs a version input that does not exist (for example 0.0.0-oneclick-broken)"; exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Alethia $version · stack $STACK · expect_failure=$EXPECT_FAILURE"
+
+      - name: The oneclick environment carries the role
+        env:
+          ROLE: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::the oneclick environment has no AWS_ROLE_ARN variable. The role is alethialabs-io/ops#50 (H10-0a); set the variable once it is applied."
+            exit 1
+          fi
+
+      - name: Wait for the release's images
+        if: env.EXPECT_FAILURE != 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          . scripts/ci/oneclick-lib.sh
+          oc_wait_for_images "$VERSION" 3600
+
+      - name: AWS credentials (OIDC)
+        id: creds
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: alethia-oneclick-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          # Create (up to 30 min of signal wait), assert and delete outlast the 1 h default.
+          role-duration-seconds: 7200
+
+      - name: Sweep leftovers
+        run: bash scripts/ci/oneclick-aws.sh sweep
+
+      - name: Deploy the stack
+        id: deploy
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: bash scripts/ci/oneclick-aws.sh deploy "$STACK" "$VERSION"
+
+      - name: Judge the stack
+        env:
+          RESULT: ${{ steps.deploy.outputs.result }}
+          REASON: ${{ steps.deploy.outputs.reason }}
+        run: |
+          if [ "$EXPECT_FAILURE" = true ]; then
+            [ "$RESULT" = failure ] || { echo "::error::the stack succeeded with a version that does not exist: it cannot fail, so D3 does not hold"; exit 1; }
+            [ -n "$REASON" ] || { echo "::error::the stack failed, but not on BootComplete's signal (see the events above)"; exit 1; }
+            echo "✓ the stack failed as it must, on the boot script's signal: $REASON"
+          else
+            [ "$RESULT" = success ] || { echo "::error::the stack failed: ${REASON:-see the events above}"; exit 1; }
+          fi
+
+      - name: Assert on the VM and from outside
+        if: env.EXPECT_FAILURE != 'true'
+        run: bash scripts/ci/oneclick-aws.sh assert "$STACK"
+
+      - name: Collect why it failed
+        if: always() && steps.creds.outcome == 'success' && (failure() || steps.deploy.outputs.result == 'failure')
+        run: bash scripts/ci/oneclick-aws.sh collect "$STACK"
+
+      - name: Tear down
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/oneclick-aws.sh teardown "$STACK"
+
+      - name: Teardown left nothing
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/oneclick-aws.sh verify-empty
