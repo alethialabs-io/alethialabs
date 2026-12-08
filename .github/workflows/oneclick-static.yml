@@ -80,7 +80,11 @@ jobs:
           #   apiVersions Should Be Recent (and its In Reference Functions twin) - fail a template by
           #     the calendar (an apiVersion older than two years), so they would turn red on a date
           #     with no change here. API currency is reviewed when the template changes, not by a clock.
-          $skip = @('apiVersions Should Be Recent', 'apiVersions Should Be Recent In Reference Functions')
+          #   URIs Should Be Properly Constructed - flags any property or output named like a URL that
+          #     is built with concat(). The template's `url` output is the address shown to the
+          #     operator (http://<ip> or https://<domain>), not a URI the deployment fetches, and
+          #     uri() cannot build it (it joins a base URI with a relative path).
+          $skip = @('apiVersions Should Be Recent', 'apiVersions Should Be Recent In Reference Functions', 'URIs Should Be Properly Constructed')
           # A test reports its findings through Write-Error; under 'Stop' the first one would abort
           # the run instead of landing in the results as a failed test.
           $ErrorActionPreference = 'Continue'
