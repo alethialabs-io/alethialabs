@@ -45,6 +45,11 @@ type Receipt struct {
 	// EvaluatedAt is an RFC3339 timestamp supplied by the caller (kept out of the
 	// pure evaluation path so signing stays deterministic in tests).
 	EvaluatedAt string `json:"evaluated_at,omitempty"`
+
+	// wire is the document this receipt was decoded from, kept ONLY when it carries fields this
+	// build does not model (#9069). Those fields stay part of the canonical bytes, so a receipt
+	// signed by a newer runner still verifies here. Never set by hand; see canonical.go.
+	wire json.RawMessage
 }
 
 // RecordedException is an override as it appears in the sealed receipt.
@@ -128,9 +133,10 @@ func PlanSHA256(planBytes []byte) string {
 }
 
 // canonicalBytes produces the deterministic byte representation a signature is
-// computed over. encoding/json is deterministic here: struct fields serialize in
-// declaration order and map keys are sorted, so the same Receipt always yields the
-// same bytes.
+// computed over: the canonical receipt form defined in canonical.go (Receipt.MarshalJSON).
+// For every receipt-1 receipt it is byte-identical to plain encoding/json; a field added
+// later, or one carried from a decoded document this build does not model, is placed by
+// the canonical rule rather than by struct declaration order.
 func canonicalBytes(r Receipt) ([]byte, error) {
 	return json.Marshal(r)
 }

@@ -369,6 +369,12 @@ func receiptRows(sr *verify.SignedReceipt, v signatureVerdict, outFmt string) []
 	if sr.Rekor != nil && sr.Rekor.LogURL != "" {
 		rows = append(rows, []string{"Transparency log", sr.Rekor.LogURL})
 	}
+	// A receipt from a newer runner can carry fields this CLI has no row for. They are covered
+	// by the signature check above (#9069) — name them, so a verified card never implies it
+	// showed everything that was signed. `-o json` emits them in the receipt itself.
+	if unknown := sr.Receipt.UnknownFields(); len(unknown) > 0 {
+		rows = append(rows, []string{"Other signed fields", strings.Join(unknown, ", ")})
+	}
 	return rows
 }
 
