@@ -222,6 +222,14 @@ type PlanResult struct {
 	// plan hash + tool versions. Signed when a signing key is configured
 	// (Algorithm "ed25519"); otherwise attached unsigned (Algorithm "none").
 	VerifyReceipt *verify.SignedReceipt
+	// Engine is the OpenTofu engine this run resolved: the version it was asked for (the
+	// project's `iac_version`), the version that actually ran, and why they differ (#9053).
+	// Until per-version selection exists the runner runs its baked engine whatever was
+	// requested, so this is how the mismatch is recorded rather than dropped. The runner
+	// persists it UNSIGNED as execution_metadata.iac_engine. It is not in VerifyReceipt on
+	// purpose: older receipt verifiers would reject a receipt with fields they do not know.
+	// The receipt's own TofuVersion still records the engine that ran.
+	Engine *tofu.Engine
 	// CompatReport is the version-compatibility gate's result for this config
 	// (the cluster K8s minor × enabled add-ons/components against the matrix).
 	// Always attached (the engine is pure — an unrecorded version yields honest
@@ -815,6 +823,10 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	}
 
 	var result PlanResult
+	// Record which engine ran against which was requested (#9053) — unsigned, for the job's
+	// metadata; NewTofuCLI already wrote the same fact to the job log.
+	engine := tf.Engine()
+	result.Engine = &engine
 
 	planJSON, showErr := tf.ShowPlanJSON(ctx, planFile)
 	planJSONFile := ""
