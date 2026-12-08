@@ -285,3 +285,50 @@ ingress:
     enabled: false
     # The TLS Secret, for example one cert-manager issues from an annotation above.
     secretName: ""
+
+# ---------------------------------------------------------------------------------------------------
+# Scheduled backups. deploy/helm/backup.sh and restore.sh back up and restore on demand, from a
+# machine with kubectl; this runs the same backup in the cluster on a schedule. Both write the compose
+# install's archive format, so deploy/helm/restore.sh restores any of them, and a compose backup too.
+#
+# Each run dumps the database while it runs, then scales the object store to zero for the copy of its
+# volume and back to one (a short storage outage the console and runner retry through), and writes
+# alethia-backup-<UTC time>-<version>.tar with its .sha256 to the target. The archive holds every
+# instance secret: protect the target as you protect them.
+#
+# Only for an instance whose Postgres and object store the chart runs. With postgres.enabled=false or
+# objectStore.enabled=false, backing those services up is the operator's job, and setting a schedule
+# fails the render.
+# ---------------------------------------------------------------------------------------------------
+backup:
+  # A cron expression, for example "0 3 * * *". Empty renders no CronJob.
+  schedule: ""
+  # The schedule's time zone (an IANA name, for example Europe/Berlin). Empty: the cluster's.
+  timeZone: ""
+  # Where archives go: pvc or s3.
+  target: pvc
+  # pvc: how many archives to keep; older ones are deleted after a successful run. 0 keeps all.
+  keep: 7
+  pvc:
+    # Use this claim instead of creating <release>-alethia-backups. The chart's own claim is kept on
+    # `helm uninstall` (helm.sh/resource-policy: keep), with the backups on it.
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+  s3:
+    # The S3 API endpoint, for example https://s3.eu-central-1.amazonaws.com. Requests are
+    # path-style, one PUT per file (so an archive is at most 5 GiB), signed with AWS Signature V4.
+    endpoint: ""
+    region: us-east-1
+    bucket: ""
+    # Prepended to each object's name.
+    prefix: alethia-backups/
+    # A Secret holding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (and optionally
+    # AWS_SESSION_TOKEN) for that bucket. Retention is the bucket's lifecycle rules.
+    existingSecret: ""
+  # How long to wait for the store to stop and to serve again.
+  timeoutSeconds: 180
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
