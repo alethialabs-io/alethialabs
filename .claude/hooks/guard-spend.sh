@@ -216,7 +216,7 @@ wf_class() {
 		spend-report.yml | backup-status.yml | stripe-setup.yml | version-packages.yml | \
 		ui-conformance-scoreboard.yml | agent-evals.yml | dependabot-overrides-sync.yml | restore-drill-selftest.yml | \
 		actions-cache-prune.yml | selfhost-static.yml | selfhost-compose.yml | selfhost-release.yml | selfhost-helm.yml | \
-		e2e-sso.yml | oneclick-static.yml)
+		e2e-sso.yml | oneclick-static.yml | image-hygiene.yml)
 		echo free
 		;;
 	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-chart.yml | release-please.yml | publish-cli-release-metadata.yml | \

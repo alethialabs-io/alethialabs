@@ -31,9 +31,9 @@ const (
 	//
 	// SSOT: packages/core/compat/matrix.json → static_couplings[infracost].value. This const, the
 	// Dockerfile ARG, and the matrix value must all agree; the compat couplings drift test asserts
-	// it modulo a leading "v" — the matrix + ARG record bare "0.10.39", this const carries the "v"
+	// it modulo a leading "v" — the matrix + ARG record bare "0.10.54", this const carries the "v"
 	// (#1214).
-	DefaultInfracostVersion = "v0.10.39"
+	DefaultInfracostVersion = "v0.10.54"
 	// InfracostVersionEnv overrides DefaultInfracostVersion (mirrors ALETHIA_IAC_VERSION for tofu).
 	InfracostVersionEnv = "ALETHIA_INFRACOST_VERSION"
 )

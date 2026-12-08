@@ -74,7 +74,7 @@ runner that already finished.
 
 Each image starts from a shared base (Alpine 3.21, non-root `runner` user) and adds one cloud's
 template, already initialized so no provider downloads happen at job time. The base holds the runner
-binary, OpenTofu 1.9.0 (checksum-verified), `kubectl`, Helm, Infracost 0.10.39, and a rootless
+binary, OpenTofu 1.9.0 (checksum-verified), `kubectl`, Helm, Infracost 0.10.54, and a rootless
 container runtime that stays unused unless the sandbox is turned on. It holds no `aws`, `gcloud` or
 `az` CLI: cluster tokens are minted inside the runner process.
 

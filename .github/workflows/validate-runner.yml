@@ -14,6 +14,7 @@ on:
       - 'go.work'
       # Re-run when the workflow itself changes, so an edit to the build steps self-tests.
       - '.github/workflows/validate-runner.yml'
+      - 'scripts/ci/image-vuln-report.sh'
   workflow_dispatch:
 
 # A superseded run is not evidence about the head of the branch, and while it keeps a runner it is
@@ -89,8 +90,29 @@ jobs:
             sleep $((attempt * 20))
           done
           [ -n "$ok" ] || { echo "::error::full runner build failed after 3 attempts"; exit 1; }
-          # Free the 16GB full image before building the lean variant.
-          docker image rm runner:pr
+
+      # IMAGE HYGIENE REPORT (#9026), report only. The release chart's gate (#9020) refuses a release
+      # on any HIGH/CRITICAL finding with a fixed version, but it scans the RELEASED images; this scans
+      # the full runner this PR built, beside the released one, and puts the counts in the job summary.
+      # The full image (what the chart ships as `runner`) is scanned in place (`rootfs`): there is no
+      # room on this runner to export a second 16GB copy. Never fails the job on a finding.
+      - name: Vulnerability report — full runner (report only)
+        run: |
+          app_version="$(yq -r '.appVersion' deploy/helm/alethia/Chart.yaml)"
+          bash scripts/ci/image-vuln-report.sh install
+          bash scripts/ci/image-vuln-report.sh rootfs runner runner:pr "ghcr.io/alethialabs-io/runner:${app_version}"
+
+      - name: Upload the vulnerability report
+        uses: actions/upload-artifact@v7
+        with:
+          name: runner-image-vuln-report
+          path: ${{ runner.temp }}/image-vuln/
+          retention-days: 7
+          if-no-files-found: error
+
+      # Free the 16GB full image before building the lean variant.
+      - name: Remove the full runner image
+        run: docker image rm runner:pr
 
       # A per-cloud (fleet) variant — validates the lean FROM-base path the fleet actually ships.
       - name: Build runner-aws (FROM runner-base)
