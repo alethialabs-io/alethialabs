@@ -6,8 +6,8 @@ terraform {
   required_providers {
     alicloud = {
       source = "aliyun/alicloud"
-      # >= 1.283 for `alicloud_cr_ee_repo.tag_immutability`. The root lockfile already resolves
-      # 1.286.0; the floor exists so a fresh init that picked a 1.23x–1.28x provider fails with a
+      # >= 1.283 for `alicloud_cr_ee_repo.tag_immutability`. The root lockfile resolves a 2.x
+      # build (#9048); the floor exists so a fresh init that picked a 1.23x–1.28x provider fails with a
       # version error instead of "Unsupported argument" — or, worse, silently building mutable
       # repositories on a provider that predates the argument.
       version = ">= 1.283"

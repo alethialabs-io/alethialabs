@@ -50,12 +50,15 @@ func TestByoDBUsers_AzureServiceAccountMatchesTheTemplate(t *testing.T) {
 	if res == nil {
 		t.Fatalf("no db_admin_byo_users federated credential in %s", byoUsersAzureTemplate)
 	}
-	for _, want := range []string{
-		`subject             = "system:serviceaccount:${local.azure_byo_db_users_ksa_namespace}:${local.azure_byo_db_users_ksa_name}"`,
-		`parent_id           = one(azurerm_user_assigned_identity.db_admin[*].id)`,
+	// Matched as `<attribute> = <value>` with any run of alignment spaces between: `tofu fmt` realigns
+	// every `=` in the block when its longest attribute name changes, as it did when azurerm 5 renamed
+	// `parent_id` to `user_assigned_identity_id` (#9048).
+	for _, want := range [][2]string{
+		{"subject", `"system:serviceaccount:${local.azure_byo_db_users_ksa_namespace}:${local.azure_byo_db_users_ksa_name}"`},
+		{"user_assigned_identity_id", `one(azurerm_user_assigned_identity.db_admin[*].id)`},
 	} {
-		if !regexp.MustCompile(regexp.QuoteMeta(want)).MatchString(res[1]) {
-			t.Errorf("db_admin_byo_users lacks %s", want)
+		if !regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(want[0]) + `\s+=\s+` + regexp.QuoteMeta(want[1]) + `\s*$`).MatchString(res[1]) {
+			t.Errorf("db_admin_byo_users lacks %s = %s", want[0], want[1])
 		}
 	}
 }

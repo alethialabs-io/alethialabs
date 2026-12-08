@@ -43,16 +43,6 @@ data "helm_template" "hcloud_csi" {
   version      = local.hcloud_csi_version
   kube_version = local.render_kube_version
 
-  # Reuse the existing `hcloud` secret (delivered as an inline manifest).
-  set {
-    name  = "controller.hcloudToken.existingSecret.name"
-    value = "hcloud"
-  }
-  set {
-    name  = "controller.hcloudToken.existingSecret.key"
-    value = "token"
-  }
-
   # ── Stamp the platform + classification labels on every DYNAMICALLY-provisioned volume. ──
   # A PVC-created hcloud Volume (`pvc-<uuid>`) is created by the CSI CONTROLLER at
   # runtime, not by this template — so it carries none of our labels, and `tofu destroy`
@@ -79,19 +69,31 @@ data "helm_template" "hcloud_csi" {
     }
   })]
 
-  # Make hcloud-volumes the default StorageClass.
-  set {
-    name  = "storageClasses[0].name"
-    value = "hcloud-volumes"
-  }
-  set {
-    name  = "storageClasses[0].defaultStorageClass"
-    value = "true"
-  }
-  set {
-    name  = "storageClasses[0].reclaimPolicy"
-    value = "Delete"
-  }
+  set = [
+    # Reuse the existing `hcloud` secret (delivered as an inline manifest).
+    {
+      name  = "controller.hcloudToken.existingSecret.name"
+      value = "hcloud"
+    },
+    {
+      name  = "controller.hcloudToken.existingSecret.key"
+      value = "token"
+    },
+
+    # Make hcloud-volumes the default StorageClass.
+    {
+      name  = "storageClasses[0].name"
+      value = "hcloud-volumes"
+    },
+    {
+      name  = "storageClasses[0].defaultStorageClass"
+      value = "true"
+    },
+    {
+      name  = "storageClasses[0].reclaimPolicy"
+      value = "Delete"
+    },
+  ]
 }
 
 locals {

@@ -79,7 +79,7 @@ locals {
 }
 
 # The node subnet is created on BOTH paths. Servers draw their private IP from a subnet, and the
-# hcloud provider ships no `hcloud_network_subnet` DATA source (checked against 1.67.0's schema),
+# hcloud provider ships no `hcloud_network_subnet` DATA source (checked against 1.67.0's schema and again at 1.71.0, #9048),
 # so on a brought network there is nothing to look up — we add our own /24 inside it.
 resource "hcloud_network_subnet" "nodes" {
   network_id   = local.network_id

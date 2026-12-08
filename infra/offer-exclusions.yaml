@@ -118,7 +118,7 @@ exclusions:
   #
   # CORRECTED AGAIN by #1816, and the correction matters because a `reason:` prints VERBATIM into
   # the public matrix. The previous text opened "Hetzner sells no managed certificate", which is
-  # not true and is checkable: `hcloud_managed_certificate` is in the pinned provider (1.67.0),
+  # not true and is checkable: `hcloud_managed_certificate` is in the pinned provider (1.67.0 then, 1.71.0 since #9048),
   # alongside `hcloud_uploaded_certificate`. What it is, is a LOAD BALANCER certificate — the only
   # thing that can present one is an `hcloud_load_balancer`, and this template provisions none.
   # A Talos cluster on Hetzner takes traffic at the nodes; there is no Hetzner-managed listener to
@@ -252,8 +252,17 @@ exclusions:
   # ── Alibaba managed TLS certificate — settled by #1824 ──────────────────────────────
   # This was BASELINE on the reading that the build was merely unfinished — the entry said it "needs
   # a CAS free-DV request plus the AliDNS validation record". That request resource does not exist.
-  # Checked against the PINNED provider, aliyun/alicloud 1.286.0 (the version
-  # infra/templates/project/alibaba/.terraform.lock.hcl resolves), by reading its own schema: every
+  #
+  # ⚠ RE-OPENED by #9048, and NOT YET RE-DECIDED (#9051). The lock moved to aliyun/alicloud 2.x, and
+  # from 1.288.0 the provider DOES have a request path: `alicloud_ssl_certificates_service_instance`,
+  # `alicloud_ssl_certificates_service_certificate_apply` (`instance_id`, `domain`,
+  # `validation_method`, computed `domain_validation_list`) and
+  # `alicloud_ssl_certificates_service_certificate_validation`. The analysis below was true of
+  # 1.286.0 and is no longer true of the pinned provider; the revisit condition at its end is met.
+  # #9051 owns building it or restating the reason (which is copied into the catalog and console).
+  #
+  # Checked against the then-pinned provider, aliyun/alicloud 1.286.0 (the version
+  # infra/templates/project/alibaba/.terraform.lock.hcl resolved until #9048), by reading its own schema: every
   # resource whose name mentions `cert`, `ssl` or `cas`, plus a sweep of all 1169 resource schemas
   # for a validation or challenge attribute.
   #
@@ -350,7 +359,7 @@ exclusions:
   # ── Ordered delivery on Alibaba — an argument with nothing behind it ─────────────────
   # The other three clouds are built (#1812). Alibaba is not, and the reason is NOT that the
   # argument is missing — that would make this baseline debt, and it is deliberately not filed as
-  # such. `alicloud_message_service_queue.queue_type` exists in the pinned provider 1.286.0 (read
+  # such. `alicloud_message_service_queue.queue_type` exists in the provider (1.286.0, and 2.5.0 since #9048; read
   # out of `tofu providers schema` against the real lockfile, not off a docs page), and Alibaba's
   # CreateQueue reference documents `QueueType` with exactly two values, verbatim:
   #   "The type of the queue. Valid values: normal: standard queue. fifo: FIFO queue." — default normal

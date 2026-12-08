@@ -20,12 +20,14 @@ terraform {
     talos = {
       source = "siderolabs/talos"
       # Floor 0.11: v0.11.0 is the first release that vendors Talos v1.13 machinery, so it is
-      # the minimum that can generate valid v1.13.6 machine config. Ceiling < 0.13 keeps Terraform
-      # on the 0.11.x line (0.12.x-alpha vendors Talos 1.14 machinery — not what we pin).
-      # Talos-provider↔Talos coupling: this range is chosen to vendor the machinery for
-      # var.talos_version (v1.13.6), whose SSOT is packages/core/compat/matrix.json → components[talos].
-      # The matrix records no provider version (it is not a k8s-windowed component); bump this range
-      # only when moving talos_version, keeping the two in lockstep (#1214).
+      # the minimum that can generate valid v1.13.6 machine config. The lock resolves 0.12.0
+      # (#9048), which vendors the Talos 1.14 SDK: every talos_machine_secrets /
+      # talos_machine_configuration here passes `talos_version = var.talos_version`, which is what
+      # tells the newer SDK to generate config for the v1.13 contract rather than its own. The 0.11
+      # line has no newer build. Ceiling < 0.13 keeps the next minor (0.13) a deliberate move.
+      # Talos-provider↔Talos coupling: var.talos_version (v1.13.6) has its SSOT in
+      # packages/core/compat/matrix.json → components[talos]. The matrix records no provider version
+      # (it is not a k8s-windowed component); move this range with talos_version in mind (#1214).
       version = ">= 0.11, < 0.13"
     }
     # Uploads the Talos disk image (raw.xz) into Hetzner and snapshots it.
@@ -36,9 +38,11 @@ terraform {
     }
     # Used only to render Cilium / hcloud-CCM Helm charts to plain manifests
     # (helm_template data source); no tiller/cluster connection needed at plan.
+    # v3, like the aws/gcp/azure templates: v3 takes `set` as a LIST attribute
+    # (`set = [{ name, value }]`), not repeated blocks (#9048).
     helm = {
       source  = "hashicorp/helm"
-      version = ">= 2.12, < 3.0"
+      version = ">= 3.0, < 4.0"
     }
     # Hetzner-docs-endorsed provider for Object Storage (S3-compatible) buckets. The
     # provider + resources live in buckets.tf; it is only exercised when var.buckets is

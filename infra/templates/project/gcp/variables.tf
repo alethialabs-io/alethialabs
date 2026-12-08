@@ -354,7 +354,7 @@ variable "cloud_sql_database_flags" {
 # not do was turn on per-query latency and plan insight.
 #
 # `cloud_sql_query_insights_enabled` is deliberately NULLABLE, because `insights_config` is
-# Optional+Computed in hashicorp/google 6.50.0: a plan with no block keeps whatever the state holds,
+# Optional+Computed in hashicorp/google (6.50.0 and 8.12.0): a plan with no block keeps whatever the state holds,
 # so "absent" cannot mean "off". Unset (null, the default) renders NO `insights_config` block, so an
 # instance whose project never sets it plans exactly as it did before and keeps its current setting;
 # false renders the block with query_insights_enabled = false, which is what turns it off. The two
