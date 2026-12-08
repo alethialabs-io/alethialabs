@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# SSO against a real identity provider (EDN-E2, #6938; editions spec, goal 1).
+#
+# Builds the console exactly as the hero job in ci.yml does (real Postgres, ee/dist built, `next
+# start` booted by Playwright's webServer, email-OTP read from the teed log), starts Keycloak beside
+# it (apps/console/e2e/fixtures/idp/start-keycloak.sh), and drives the `sso` Playwright project: an
+# owner registers Keycloak as a SAML provider, and a person new to Alethia signs in through it and
+# lands in the organization with the least-privileged role.
+#
+# Free: public images, no cloud, no secret, no sandbox slot. NOT a required check: `CI required` is
+# what gates the queue. It runs on every PR that touches the SSO path, and on demand.
+name: E2E SSO
+
+on:
+  pull_request:
+    paths:
+      - "ee/src/index.ts"
+      - "ee/src/sso-*"
+      - "ee/src/sso-*/**"
+      - "ee/src/enforced-sso/**"
+      - "ee/package.json"
+      - "apps/console/lib/sso/**"
+      - "apps/console/lib/auth/**"
+      - "apps/console/lib/validations/sso.ts"
+      - "apps/console/components/settings/sso/**"
+      - "apps/console/app/(private)/**/settings/sso/**"
+      - "apps/console/app/(public)/sso/**"
+      - "apps/console/app/server/actions/sso.ts"
+      - "apps/console/e2e/flows/sso*.spec.ts"
+      - "apps/console/e2e/fixtures/idp/**"
+      - "apps/console/playwright.config.ts"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/e2e-sso.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-sso-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sso:
+    name: E2E (browser · SSO against Keycloak)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: alethia
+          POSTGRES_PASSWORD: alethia-dev-secret
+          POSTGRES_DB: alethia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alethia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
+      ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
+      BETTER_AUTH_SECRET: e2e-sso-placeholder-secret
+      # The realm's SAML client is configured for this origin (fixtures/idp/keycloak-realm.json).
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      ALETHIA_AUTH_RATE_LIMIT: "0"
+      ALETHIA_STORAGE_ENDPOINT: http://localhost:8333
+      ALETHIA_STORAGE_ACCESS_KEY_ID: e2e
+      ALETHIA_STORAGE_SECRET_ACCESS_KEY: e2e
+      DEV_CONSOLE_LOG: /tmp/alethia-e2e-console.log
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # Started first: it pulls and boots while the console builds.
+      - name: Start the IdP (Keycloak, realm alethia-e2e)
+        run: bash apps/console/e2e/fixtures/idp/start-keycloak.sh
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the test database
+        run: pnpm -C apps/console run db:migrate
+      # Without ee/dist the console runs community scope, which has no SSO plugin at all.
+      - name: Build @alethia/ee
+        run: pnpm -F @alethia/ee build
+      - name: Guard — ee/dist must exist, or there is no SSO to test
+        run: test -f ee/dist/index.js || { echo "::error::ee/dist/index.js missing"; exit 1; }
+      - name: Build the console
+        run: pnpm -C apps/console run build
+      - name: Install Playwright (Chromium + OS deps)
+        run: bash scripts/ci/playwright-install.sh
+      - name: Guard — sso project must match at least one test
+        run: |
+          list=$(pnpm -F console exec playwright test --project=sso --list 2>&1) || { echo "$list"; exit 1; }
+          echo "$list"
+          echo "$list" | grep -qE "Total: [1-9][0-9]* test" || { echo "::error::--project=sso matched 0 tests"; exit 1; }
+      - name: Run the SSO flows
+        id: flows
+        run: pnpm -F console exec playwright test --project=sso
+      - name: Keycloak log
+        if: ${{ failure() }}
+        run: docker logs alethia-sso-e2e-keycloak 2>&1 | tail -n 300
+      # Only when Playwright ran: then the html reporter always writes the report, so a missing one
+      # is a defect and fails the step.
+      - name: Upload Playwright report
+        if: ${{ !cancelled() && (steps.flows.outcome == 'success' || steps.flows.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-sso
+          path: apps/console/playwright-report/
+          if-no-files-found: error
+          retention-days: 7
