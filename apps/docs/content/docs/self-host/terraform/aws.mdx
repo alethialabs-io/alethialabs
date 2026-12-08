@@ -1,54 +1,88 @@
 ---
 title: AWS
-description: Provision the control-plane VM on an x86 EC2 instance with OpenTofu, behind a Cloudflare Tunnel, with admin access through SSM.
+description: Run Alethia on one EC2 instance in your own AWS account with OpenTofu. The instance installs a pinned release, and you reach a shell through SSM Session Manager.
 ---
 
-Provision an EC2 instance for the control plane with `infra/cp-aws`. It has no open port: web
-traffic comes through a Cloudflare Tunnel, and you reach a shell through SSM Session Manager. Read
+Run Alethia on one EC2 instance with `infra/selfhost/aws`. The instance installs the release you
+pin, and you reach a shell through SSM Session Manager, with no SSH port. Read
 [OpenTofu per cloud](/self-host/terraform) first.
 
 ## What it creates
 
-- An EC2 `t3.large` (2 vCPU, 8 GB) running Ubuntu 24.04, with an encrypted 60 GB gp3 root volume and
-  IMDSv2 required. It runs in the account's default VPC, with a public IP for outbound traffic only.
-- A security group with no inbound rules.
-- An IAM role and instance profile with only `AmazonSSMManagedInstanceCore`.
-- The Cloudflare Tunnel, and proxied CNAME records for the apex and `www`.
+- An EC2 `t3.large` (2 vCPU, 8 GB) running Ubuntu 24.04 x86_64, with IMDSv2 required, in the
+  account's default VPC.
+- An encrypted 40 GiB gp3 root volume. It holds Postgres and the object store.
+- An IAM role and instance profile with `AmazonSSMManagedInstanceCore`. In tunnel mode the role can
+  also read the one tunnel token parameter and decrypt it with its key, and nothing else.
+- A security group. Direct mode allows ports 80 and 443. Tunnel mode allows no inbound traffic.
+  Port 22 is never open.
+- An Elastic IP. In direct mode your DNS record points at it.
+- A Route 53 A record, only when you pass `route53_zone_id`.
+- In tunnel mode: the Cloudflare tunnel, its proxied CNAME record, an SSM Parameter Store
+  `SecureString` at `/<name>/cloudflare-tunnel-token`, and the KMS key that encrypts it.
 
-At the default region `eu-west-1`, on demand, this costs about $72 a month (Infracost). A
-`t3.medium` costs about half, with 4 GB of memory.
+## Cost
+
+At the default region `eu-central-1`, on demand, before tax, this costs about USD 78 a month:
+
+- the `t3.large`, about USD 70;
+- the 40 GiB gp3 volume, about USD 4;
+- the Elastic IP's public IPv4 address, about USD 4.
+
+Tunnel mode adds about USD 1 a month for the KMS key.
 
 ## Before you begin
 
 - AWS credentials for the target account. Use a short-lived source, such as
   `aws sso login --profile <profile>`, instead of an access key.
-- The Cloudflare token, zone ID and account ID.
+- An S3 bucket for the state.
+- In tunnel mode, the Cloudflare account ID, zone ID and API token.
 
 ## Apply
 
 ```bash
-cd infra/cp-aws
-cp backend.hcl.example backend.hcl
-cp terraform.tfvars.example terraform.tfvars   # cloudflare_*, domain, aws_region
+cd infra/selfhost/aws
+cp backend.hcl.example backend.hcl            # your bucket; key alethia-selfhost/aws.tfstate
+cp terraform.tfvars.example terraform.tfvars  # alethia_version, domain, route53_zone_id
 export AWS_PROFILE=<profile>
 tofu init -backend-config=backend.hcl
 tofu plan -out=tfplan
 tofu apply tfplan
 ```
 
-Variables you may change: `instance_type` (must be x86), `root_volume_size`, `aws_region`.
+`alethia_version`, `domain` and `route53_zone_id` are required. Pass `route53_zone_id = null` to
+point DNS yourself. Variables you may change: `aws_region`, `instance_type` (must be x86),
+`root_volume_size`, `ingress_mode`.
 
 ## Check that it worked
 
-Open a shell on the instance. No SSH port is needed:
+The boot takes about ten minutes. Then send the status command, and read its output with
+`aws ssm get-command-invocation`:
 
 ```bash
-aws ssm start-session --target <instance id>
+$(tofu output -raw boot_status_command)
 ```
 
-`/opt/alethia` holds the repository.
+The output is `healthy`, or `failed: <reason>`. To open a shell and read the boot log:
+
+```bash
+aws ssm start-session --target "$(tofu output -raw instance_id)"
+sudo tail -n 100 /var/log/cloud-init-output.log
+```
+
+## Upgrade
+
+Run the installer on the instance from a Session Manager shell:
+
+```bash
+cd /opt/alethia && sudo REF=v<new version> ALETHIA_VERSION=<new version> sh deploy/install.sh
+```
+
+Then set `alethia_version` to the same value. A new value alone does not replace the instance,
+because that would destroy the root volume and its data.
 
 ## Related
 
-- [OpenTofu per cloud](/self-host/terraform)
-- [One-click deploy](/self-host/one-click): an AWS VM that starts Alethia on its own.
+- [OpenTofu per cloud](/self-host/terraform): ingress, state and the tunnel token.
+- [One-click deploy](/self-host/one-click): an AWS template instead of OpenTofu.
+- [Upgrading](/self-host/upgrading): back up before you upgrade.

@@ -1,61 +1,86 @@
 ---
 title: Hetzner
-description: Provision the control-plane VM on a Hetzner Cloud x86 server with OpenTofu, behind a Cloudflare Tunnel, with a data volume for Postgres and object storage.
+description: Run Alethia on one Hetzner Cloud server in your own project with OpenTofu. The server installs a pinned release; its disk is not encrypted at rest.
 ---
 
-Provision a Hetzner Cloud server for the control plane with `infra/cp-hetzner`. Web traffic comes
-through a Cloudflare Tunnel, and the firewall has no inbound rule unless you add one for SSH. Read
+Run Alethia on one Hetzner Cloud server with `infra/selfhost/hetzner`. The server installs the
+release you pin, and you reach it over SSH with your own key. Read
 [OpenTofu per cloud](/self-host/terraform) first.
 
 <Callout type="warn">
-  This stack is also the one the hosted service runs on. `mail.tf` declares the hosted service's
-  own mail records. Remove `mail.tf` before you apply the stack to your zone.
+  Hetzner Cloud does not encrypt server disks at rest, and this stack adds no disk encryption: the
+  key would have to live on the same host to boot unattended. If your data needs encryption at rest,
+  use the [AWS](/self-host/terraform/aws), [Azure](/self-host/terraform/azure) or
+  [GCP](/self-host/terraform/gcp) stack.
 </Callout>
 
 ## What it creates
 
-- A `cx33` server (x86, 4 vCPU, 8 GB) and a 25 GB volume. Docker's data, so Postgres and the object
-  store, live on the volume.
-- Delete and rebuild protection on the server and the volume, and `prevent_destroy` in OpenTofu.
-- A firewall with no inbound rule. When `ssh_allowed_cidrs` is set, it allows SSH (port 22) from
-  those addresses only.
-- The Cloudflare Tunnel, and proxied CNAME records for the apex and `www`.
+- A `cx33` server (4 vCPU, 8 GB) running Ubuntu 24.04 x86_64. Its local disk holds Postgres and the
+  object store. Hetzner's daily backups are on (`backups`, seven kept).
+- Your SSH key, for admin access.
+- A firewall, attached when the server is created. Direct mode allows ports 80 and 443. Port 22 is
+  open only from `ssh_allowed_cidrs`, each no wider than a `/16` (IPv4) or `/32` (IPv6). In tunnel
+  mode with no ranges, no inbound port is open.
+- A Hetzner DNS A record, only when you pass `hetzner_dns_zone`.
+- In tunnel mode: the Cloudflare tunnel and its proxied CNAME record. The token is in the server's
+  user data.
 
-At Hetzner's list price this costs about €14 a month: the server €13.10 and the volume €1.19.
+## Cost
+
+At Hetzner's list price in Germany, before tax, this costs about EUR 11 a month. The server with
+its IPv4 address is about EUR 9, and the daily backups add 20% of the server price. Turn `backups` off
+only if you run `deploy/selfhost/backup.sh` to storage of your own.
 
 ## Before you begin
 
-- A Hetzner Cloud project and an API token for it.
-- An SSH public key. SSH is the admin channel on Hetzner.
-- The Cloudflare token, zone ID and account ID.
+- A Hetzner Cloud project and a Read & Write API token for it.
+- An SSH public key.
+- An S3-compatible bucket for the state, such as Hetzner Object Storage.
+- In tunnel mode, the Cloudflare account ID, zone ID and API token.
 
 ## Apply
 
 ```bash
-cd infra/cp-hetzner
-cp backend.hcl.example backend.hcl
-cp terraform.tfvars.example terraform.tfvars   # hcloud_token, cloudflare_*, ssh_public_key, domain
+cd infra/selfhost/hetzner
+export HCLOUD_TOKEN=<token>                   # the project's API token
+cp backend.hcl.example backend.hcl            # your bucket; key alethia-selfhost/hetzner.tfstate
+cp terraform.tfvars.example terraform.tfvars  # alethia_version, domain, ssh_public_key, ssh_allowed_cidrs, hetzner_dns_zone
 tofu init -backend-config=backend.hcl
 tofu plan -out=tfplan
 tofu apply tfplan
 ```
 
-Variables you may change: `server_type` (`cx43` for a busier instance), `data_volume_size`,
-`location` (default `fsn1`), `ssh_allowed_cidrs`. `ssh_allowed_cidrs` is empty by default, so the
-server takes no inbound SSH. To reach it over SSH, set it to your own address, for example
-`["203.0.113.4/32"]`.
-
-To remove the server later, first apply a change that turns the protections off, then destroy. See
-`infra/cp-hetzner/README.md`.
+`alethia_version`, `domain`, `ssh_public_key`, `ssh_allowed_cidrs` and `hetzner_dns_zone` are
+required. Pass `ssh_allowed_cidrs = []` to open no SSH port, and `hetzner_dns_zone = null` to point
+DNS yourself. Variables you may change: `location` (default `nbg1`), `server_type` (x86 only, at
+least 8 GB), `backups`, `ingress_mode`.
 
 ## Check that it worked
 
-With `ssh_allowed_cidrs` set to your address:
+The boot takes about ten minutes. With your address in `ssh_allowed_cidrs`:
 
 ```bash
-ssh root@<server ip> ls /opt/alethia
+$(tofu output -raw boot_status_command)
 ```
+
+It prints `healthy`, or `failed: <reason>`. With no SSH range, reset the root password with
+`hcloud server reset-password "$(tofu output -raw server_name)"`, open the server's console in the Cloud Console and run
+`cat /var/lib/alethia-bootstrap/status`.
+
+## Upgrade
+
+Run the installer on the server, as root:
+
+```bash
+cd /opt/alethia && REF=v<new version> ALETHIA_VERSION=<new version> sh deploy/install.sh
+```
+
+Then set `alethia_version` to the same value. The stack ignores changes to the user data, the image
+and the SSH keys, because on Hetzner each of them replaces the server and the data on its disk. Add
+a new SSH key to `/root/.ssh/authorized_keys` on the server.
 
 ## Related
 
-- [OpenTofu per cloud](/self-host/terraform)
+- [OpenTofu per cloud](/self-host/terraform): ingress, state and the tunnel token.
+- [Upgrading](/self-host/upgrading): back up before you upgrade.
