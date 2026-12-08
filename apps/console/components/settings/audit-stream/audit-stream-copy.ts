@@ -73,7 +73,14 @@ export const DATADOG_NOTICE_TITLE = "Datadog accepts events from the last 18 hou
 export const DATADOG_NOTICE =
 	"If this destination is failing or paused for longer, the older events cannot be sent. They are skipped and recorded as a gap in the activity log, and you can export them from there as CSV.";
 
-/** The docs page this section links to. */
+/**
+ * The docs page this section links to.
+ *
+ * Rendered with a plain `<a>`, never `next/link`: `/docs` is not a console route but a rewrite to
+ * the separate docs app (`next.config` → `DOCS_URL`), so the client router's viewport prefetch asks
+ * the console for `/docs/…?_rsc=…` and gets a 404 (release gate run 47915717461, R6 on
+ * `/[org]/~/settings/activity`).
+ */
 export const AUDIT_STREAMING_DOCS = "/docs/guides/access/audit-streaming";
 
 /** The docs page's signature-verification section. */

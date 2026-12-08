@@ -105,15 +105,27 @@ describe("the switches, as E5-UI's rows", () => {
 	it("each says Off with one Turn on… button; the two that refine the first wait for it", () => {
 		renderEditor(boot());
 		expect(within(row("Require a second factor")).getByText("Off")).toBeInTheDocument();
-		expect(within(row("Require a second factor")).getByRole("button", { name: "Turn on…" })).toBeEnabled();
-		expect(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on…" })).toBeDisabled();
+		expect(within(row("Require a second factor")).getByRole("button", { name: "Turn on Require a second factor…" })).toBeEnabled();
+		expect(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on Accept only passkeys and security keys…" })).toBeDisabled();
 		expect(screen.getAllByText("Turn on Require a second factor first.").length).toBeGreaterThan(0);
+	});
+
+	it("no switch's accessible name is SSO enforcement's bare Turn on… / Turn off…", () => {
+		// The section shares Settings › SSO with `enforcement-section.tsx`, whose button is named
+		// exactly "Turn on…". The destructive-control audit matches `sso.enforcement.on` by that name
+		// as a substring, page-wide, so a switch here named the same made it ambiguous (release gate
+		// run 47915717461, "matches 4 controls"). The match below is the audit's own shape.
+		const on = boot();
+		on.policy.requireSecondFactor = true;
+		renderEditor(on);
+		expect(screen.queryAllByRole("button", { name: /Turn on…/i })).toHaveLength(0);
+		expect(screen.queryAllByRole("button", { name: /Turn off…/i })).toHaveLength(0);
 	});
 
 	it("turning on confirms first, naming who it steps up, and saves only that switch", async () => {
 		h.updateSignInPolicy.mockResolvedValue({ ok: true, data: boot().policy });
 		renderEditor(boot());
-		await userEvent.click(within(row("Require a second factor")).getByRole("button", { name: "Turn on…" }));
+		await userEvent.click(within(row("Require a second factor")).getByRole("button", { name: "Turn on Require a second factor…" }));
 		const dialog = screen.getByRole("alertdialog", { name: "Tighten acme's sign-in policy?" });
 		expect(within(dialog).getByText("Ana Petrova")).toBeInTheDocument();
 		expect(within(dialog).getByText("(no name)")).toBeInTheDocument();
@@ -135,7 +147,7 @@ describe("the switches, as E5-UI's rows", () => {
 		const on = boot();
 		on.policy.requireSecondFactor = true;
 		renderEditor(on);
-		await userEvent.click(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on…" }));
+		await userEvent.click(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on Accept only passkeys and security keys…" }));
 		const dialog = screen.getByRole("alertdialog");
 		expect(await within(dialog).findByText("Boris Dimitrov")).toBeInTheDocument();
 		expect(within(dialog).getByText("App only, needs a passkey")).toBeInTheDocument();
@@ -156,7 +168,7 @@ describe("the switches, as E5-UI's rows", () => {
 		const on = boot();
 		on.policy.requireSecondFactor = true;
 		renderEditor(on);
-		await userEvent.click(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on…" }));
+		await userEvent.click(within(row("Accept only passkeys and security keys")).getByRole("button", { name: "Turn on Accept only passkeys and security keys…" }));
 		const dialog = screen.getByRole("alertdialog");
 		await within(dialog).findByText("Ana Petrova");
 		await userEvent.click(within(dialog).getByRole("button", { name: "Save and apply" }));
@@ -171,7 +183,7 @@ describe("the switches, as E5-UI's rows", () => {
 		on.policy.requireSecondFactor = true;
 		renderEditor(on);
 		expect(within(row("Require a second factor")).getByText("On")).toBeInTheDocument();
-		await userEvent.click(within(row("Require a second factor")).getByRole("button", { name: "Turn off…" }));
+		await userEvent.click(within(row("Require a second factor")).getByRole("button", { name: "Turn off Require a second factor…" }));
 		await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
 		await waitFor(() => expect(h.updateSignInPolicy).toHaveBeenCalledWith({ requireSecondFactor: false }));
 	});
@@ -192,7 +204,7 @@ describe("by plan", () => {
 		h.updateSignInPolicy.mockResolvedValue({ ok: true, data: boot().policy });
 		renderEditor(lapsed);
 		expect(within(row("Require a second factor")).getByText(/Your plan no longer includes this/)).toBeInTheDocument();
-		expect(within(row("Require a second factor")).getByRole("button", { name: "Turn off…" })).toBeInTheDocument();
+		expect(within(row("Require a second factor")).getByRole("button", { name: "Turn off Require a second factor…" })).toBeInTheDocument();
 		expect(screen.getByText(/Not in your plan. You can set it back to the instance default. Now: 12 hours./)).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "Set back to the defaults" }));
 		await waitFor(() =>

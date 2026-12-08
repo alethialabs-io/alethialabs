@@ -27,7 +27,6 @@ import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { useQuery } from "@tanstack/react-query";
 import { RadioTower } from "lucide-react";
-import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
@@ -200,9 +199,9 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 /** The three empty states: community build, not entitled, and entitled with nothing added yet. */
 function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootstrap; onUpgrade: () => void }) {
 	const howItWorks = (
-		<Link href={AUDIT_STREAMING_DOCS} className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
+		<a href={AUDIT_STREAMING_DOCS} className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
 			How streaming works
-		</Link>
+		</a>
 	);
 	if (bootstrap.instance === "community") {
 		return (
@@ -212,9 +211,9 @@ function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootst
 				title="Audit-log streaming is part of Alethia Enterprise"
 				description="This instance runs the community edition. Export the log as CSV instead, or ask your operator about an Enterprise licence."
 				action={
-					<Link href="/docs/editions" className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
+					<a href="/docs/editions" className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
 						Editions
-					</Link>
+					</a>
 				}
 			/>
 		);

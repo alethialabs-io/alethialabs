@@ -33,7 +33,6 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useQuery } from "@tanstack/react-query";
 import { MonitorCog, Plus, UserPlus } from "lucide-react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -236,9 +235,9 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 								<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
 									Talk to sales
 								</Button>
-								<Link href="/docs/guides/access/scim" className="text-ui-sm underline underline-offset-2">
+								<a href="/docs/guides/access/scim" className="text-ui-sm underline underline-offset-2">
 									Read the guide
-								</Link>
+								</a>
 							</div>
 						}
 					/>
@@ -261,9 +260,9 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 							</>
 						}
 						action={
-							<Link href="/docs/self-host/configuration#instance-secrets" className="text-ui-sm underline underline-offset-2">
+							<a href="/docs/self-host/configuration#instance-secrets" className="text-ui-sm underline underline-offset-2">
 								Self-hosting: instance secrets
-							</Link>
+							</a>
 						}
 					/>
 				</div>
