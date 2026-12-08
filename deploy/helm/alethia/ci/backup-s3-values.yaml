@@ -1,0 +1,13 @@
+# chart-testing and deploy/helm/check.sh: the scheduled backup to an S3 bucket, with the operator's
+# own instance Secret.
+url: https://alethia.example.com
+secrets:
+  existingSecret: alethia-instance
+backup:
+  schedule: "15 2 * * *"
+  target: s3
+  s3:
+    endpoint: https://s3.eu-central-1.amazonaws.com
+    region: eu-central-1
+    bucket: alethia-backups-example
+    existingSecret: alethia-backup-s3

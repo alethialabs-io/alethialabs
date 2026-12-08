@@ -1,0 +1,269 @@
+{{- if .Values.backup.schedule }}
+{{- if not (and .Values.postgres.enabled .Values.objectStore.enabled) }}
+{{- fail "backup.schedule backs up the Postgres and object store the chart runs. With postgres.enabled=false or objectStore.enabled=false, backing those services up is the operator's job: leave backup.schedule empty" }}
+{{- end }}
+{{- if not .Values.rbac.create }}
+{{- fail "backup.schedule needs rbac.create=true: the backup scales the object store to zero for the copy" }}
+{{- end }}
+{{- $target := .Values.backup.target }}
+{{- if eq $target "s3" }}
+{{- $_ := required "backup.s3.endpoint is required when backup.target=s3" .Values.backup.s3.endpoint }}
+{{- $_ := required "backup.s3.bucket is required when backup.target=s3" .Values.backup.s3.bucket }}
+{{- $_ := required "backup.s3.existingSecret is required when backup.target=s3 (a Secret holding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)" .Values.backup.s3.existingSecret }}
+{{- end }}
+{{- $full := include "alethia.fullname" . }}
+{{- $store := printf "%s-seaweedfs" $full }}
+{{- $claim := .Values.backup.pvc.existingClaim | default (printf "%s-backups" $full) }}
+# The scheduled backup (editions spec H9 §1.3 D6): the same archive deploy/helm/backup.sh writes, in
+# the compose install's format. The `dump` init container dumps the database in the chart's Postgres
+# image; files/backup-job.mjs, in the console-migrate image, scales the object store to zero, copies
+# its volume, scales it back to one and writes the archive to the target.
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "backup") }}
+---
+# The backup may scale the object store's StatefulSet and read its pod: nothing else, on nothing else.
+# The instance Secret reaches it as a mounted volume, so it needs no Secret permission.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $full }}-backup
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    resourceNames: [{{ $store | quote }}]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: [{{ printf "%s-0" $store | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $full }}-backup
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $full }}-backup
+subjects:
+  - kind: ServiceAccount
+    name: {{ $full }}-backup
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-backup-job
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+data:
+  backup-job.mjs: |
+    {{- .Files.Get "files/backup-job.mjs" | nindent 4 }}
+{{- if and (eq $target "pvc") (not .Values.backup.pvc.existingClaim) }}
+---
+# The backups' claim. Kept on `helm uninstall`, because the backups on it are what a restore after an
+# uninstall needs. Delete it by hand, on purpose: kubectl -n <namespace> delete pvc {{ $claim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.backup.pvc.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.pvc.size | quote }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $full }}-backup
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  {{- with .Values.backup.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  # Two runs at once would scale the store under each other.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A retry would stop the store again; a failed run waits for the next schedule.
+      backoffLimit: 0
+      template:
+        metadata:
+          {{- include "alethia.podMetadata" (dict "ctx" . "component" "backup") | nindent 10 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ $full }}-backup
+          automountServiceAccountToken: false
+          {{- include "alethia.podSecurity" (dict "ctx" . "as" "seaweedfs") | nindent 10 }}
+          {{- include "alethia.podCommon" . | trim | nindent 10 }}
+          # On the store's node, so the pod can mount the store's ReadWriteOnce volume beside it.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- include "alethia.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 22 }}
+          initContainers:
+            # The database, dumped while it runs (pg_dump takes a consistent snapshot), by the
+            # Postgres image's own client, over the network as the superuser.
+            - name: dump
+              image: {{ include "alethia.image" (dict "ctx" . "name" "postgres") | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              {{- include "alethia.containerSecurity" (dict "ctx" . "as" "postgres") | nindent 14 }}
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              env:
+                - name: PGHOST
+                  value: {{ include "alethia.pgHost" . | quote }}
+                - name: PGPORT
+                  value: {{ .Values.postgres.port | quote }}
+                - name: PGUSER
+                  value: {{ .Values.postgres.user | quote }}
+                - name: PGDATABASE
+                  value: {{ .Values.postgres.database | quote }}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "alethia.secretName" . }}
+                      key: ALETHIA_DB_PASSWORD
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  umask 022
+                  # The backup container runs as the store's user, so it gets the directory's group.
+                  mkdir -p /work/b
+                  chgrp {{ .Values.securityContext.seaweedfs.runAsGroup }} /work/b
+                  chmod 0770 /work/b
+                  pg_dumpall --roles-only >/work/b/roles.sql
+                  pg_dump --format=custom >/work/b/postgres.dump
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          containers:
+            - name: backup
+              image: {{ include "alethia.image" (dict "ctx" . "name" "migrate") | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              {{- include "alethia.containerSecurity" (dict "ctx" . "as" "seaweedfs") | nindent 14 }}
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              command: ["node", "/job/backup-job.mjs"]
+              env:
+                - name: ALETHIA_VERSION
+                  value: {{ include "alethia.tag" . | quote }}
+                - name: RELEASE
+                  value: {{ .Release.Name | quote }}
+                - name: NAMESPACE
+                  value: {{ .Release.Namespace | quote }}
+                - name: DB_USER
+                  value: {{ .Values.postgres.user | quote }}
+                - name: DB_NAME
+                  value: {{ .Values.postgres.database | quote }}
+                - name: STORE_STS
+                  value: {{ $store | quote }}
+                - name: STORE_DIR
+                  value: /store
+                - name: SECRET_DIR
+                  value: /secret
+                - name: WORK_DIR
+                  value: /work
+                - name: TIMEOUT_SECONDS
+                  value: {{ .Values.backup.timeoutSeconds | quote }}
+                - name: TARGET
+                  value: {{ $target | quote }}
+                {{- if eq $target "s3" }}
+                - name: S3_ENDPOINT
+                  value: {{ .Values.backup.s3.endpoint | quote }}
+                - name: S3_REGION
+                  value: {{ .Values.backup.s3.region | quote }}
+                - name: S3_BUCKET
+                  value: {{ .Values.backup.s3.bucket | quote }}
+                - name: S3_PREFIX
+                  value: {{ .Values.backup.s3.prefix | quote }}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.s3.existingSecret | quote }}
+                      key: AWS_ACCESS_KEY_ID
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.s3.existingSecret | quote }}
+                      key: AWS_SECRET_ACCESS_KEY
+                - name: AWS_SESSION_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.s3.existingSecret | quote }}
+                      key: AWS_SESSION_TOKEN
+                      optional: true
+                {{- else }}
+                - name: TARGET_DIR
+                  value: /target
+                - name: KEEP
+                  value: {{ .Values.backup.keep | quote }}
+                {{- end }}
+              volumeMounts:
+                - name: job
+                  mountPath: /job
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+                - name: store
+                  mountPath: /store
+                  readOnly: true
+                - name: secret
+                  mountPath: /secret
+                  readOnly: true
+                - name: api-token
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                {{- if eq $target "pvc" }}
+                - name: target
+                  mountPath: /target
+                {{- end }}
+          volumes:
+            {{- include "alethia.apiTokenVolume" . | nindent 12 }}
+            - name: job
+              configMap:
+                name: {{ $full }}-backup-job
+            - name: work
+              emptyDir: {}
+            - name: store
+              persistentVolumeClaim:
+                claimName: {{ printf "data-%s-0" $store }}
+                readOnly: true
+            - name: secret
+              secret:
+                secretName: {{ include "alethia.secretName" . }}
+                defaultMode: 0440
+            {{- if eq $target "pvc" }}
+            - name: target
+              persistentVolumeClaim:
+                claimName: {{ $claim }}
+            {{- end }}
+{{- end }}
