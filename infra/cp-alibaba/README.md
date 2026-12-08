@@ -5,6 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # cp-alibaba
 
+> **Draft stack. Not a supported self-host path.** It is kept, not maintained: it still carries the
+> hosted service's old design (it prepares Docker and a clone of an unpinned branch and does not
+> start Alethia; Cloudflare Tunnel is required; `.env.example` is copied with every secret empty),
+> it is not decoupled from it, and no proof has ever applied it. The supported stacks are
+> [`infra/selfhost/`](../selfhost) (AWS, Azure, GCP, Hetzner). Porting this one onto
+> `infra/selfhost/modules/bootstrap` as `infra/selfhost/alibaba` is follow-up H11-F1, once the new
+> Alibaba account exists (EDN-H11 spec, section 5 Q5). Until then its validate-only workflow
+> `infra-cp-alibaba.yml` stays as it is, and the `cp-aws` and `cp-gcp` siblings this page compares it
+> with have been deleted (#8994).
+
 Alibaba Cloud control-plane box (single x86 ECS instance) running the Alethia control
 plane. One of the per-cloud `cp-*` siblings — see [`infra/README.md`](../README.md). It ports the
 working [`cp-hetzner`](../cp-hetzner) design (Cloudflare Tunnel ingress) to Alibaba Cloud, shaped for

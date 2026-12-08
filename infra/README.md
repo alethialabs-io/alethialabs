@@ -20,7 +20,8 @@ push to `main`). PR jobs run **no cloud/state credentials** (static checks only:
 | `email-ses-account/` | Hosted transactional email in the dedicated `alethia-email` account (**604925221417**). **Moved to the private `alethialabs-io/ops` repo (#7970)**, same path, same state | none — applied by hand there | `alethia-tofu-state-270587882865` · `email-ses-account/` | in ops |
 | `connector-assets/` | Public S3 bucket serving cloud-connector setup artifacts (acct **270587882865**) | **GitHub OIDC** (`alethia-connector-assets-deployer`) | `…270587882865` · `connector-assets/` | `connector-assets/bootstrap/` — adopts the OIDC provider + state bucket |
 | `cp-hetzner` | The hosted control-plane box (prod) | **GitHub OIDC** (`alethia-cp-deployer`); Hetzner + Cloudflare tokens from AWS Secrets Manager | `…270587882865` · `hetzner/` | — |
-| `cp-aws` / `cp-gcp` / `cp-azure` / `cp-alibaba` | Self-host options: the control-plane box on another cloud. Not deployment targets of ours | **None** — CI is validate-only (no backend, no secrets); a self-hoster applies it locally | S3-compatible, the self-hoster's own (`backend.hcl`) | — |
+| `selfhost/{aws,azure,gcp,hetzner}` | **The supported self-host stacks**: one VM on the customer's own cloud that installs a pinned Alethia release (`selfhost/modules/bootstrap`) and serves it directly (Caddy, ports 80/443) or behind a Cloudflare Tunnel. Not deployment targets of ours | **None** — `infra-selfhost.yml` runs validate, fmt, tflint, Trivy and `tofu test` with mock providers only, plus a mutation run proving every assertion can fail; a self-hoster applies it locally | the self-hoster's own (`backend.hcl`); key defaults to `alethia-selfhost/<cloud>.tfstate` | — |
+| `cp-alibaba` | **Draft, not supported.** The old Alibaba control-plane box, kept for a later port to `selfhost/alibaba` (H11-F1). Not decoupled from the hosted design and never proven; see its README | **None** — CI is validate-only (no backend, no secrets) | S3-compatible, the self-hoster's own (`backend.hcl`) | — |
 | `books-archive/` | The immutable books archive in the `alethia-backup` account (**450956683176**). **Moved to the private `alethialabs-io/ops` repo (#7970)**, same path, same state | none — applied by hand there | `alethia-tofu-state-270587882865` · `books-archive/` | in ops |
 
 ### The e2e federation stacks
@@ -134,7 +135,7 @@ that stops describing anything fails too.
 ## Auth parity (known gap)
 
 `connector-assets` uses **GitHub OIDC** (no stored keys); `email-ses` did until its apply job
-was removed on 2026-11-15. The five `cp-*` stacks
+was removed on 2026-11-15. The `cp-*` stacks
 still use **static cloud keys** in CI secrets (`status` no longer applies from CI at all, #7148). Full OIDC parity is deferred: it
 needs per-cloud federation (GCP Workload Identity Federation, Azure federated credentials,
 Alibaba `AssumeRoleWithOIDC` — the console already federates into all three keyless; Hetzner has
