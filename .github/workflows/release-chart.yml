@@ -1,0 +1,220 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: Release chart
+
+# Publishes the Helm chart of one PLATFORM release as an OCI artefact (EDN-H9c, #8982; editions spec
+# H9 §1.3 D4, D5 and §1.4 item 4):
+#
+#   oci://ghcr.io/alethialabs-io/charts/alethia   version = appVersion = the platform version
+#
+# with every image pinned by digest in its values.yaml: the five Alethia images release-platform.yml
+# tagged `:<version>`, and the three third-party images (postgres, seaweedfs, kubectl) mirrored BY
+# DIGEST to ghcr.io/alethialabs-io/third-party/<name>, so an install pulls nothing from Docker Hub or
+# registry.k8s.io. A vulnerability gate (Trivy, HIGH and CRITICAL) over every image runs before anything
+# is pushed: one finding in any image and neither the mirror nor the chart is published.
+#
+# WHEN. After release-platform.yml finishes green for a `v*` tag (workflow_run), so every `:<version>`
+# image exists and its digest is final (that workflow never moves a released tag). A dispatch re-runs
+# it for an existing release, e.g. once an image is rebuilt past a CVE the gate refused. A release-
+# platform run that was itself dispatched carries no tag to read here; dispatch this workflow for it.
+#
+# ON A PULL REQUEST it is a dry run of the same path that pushes NOTHING to GHCR: the script's hermetic
+# self-test, then resolve -> scan (report only) -> mirror -> stamp -> package -> push -> read back by
+# version, with the mirror and the chart repository being a throwaway registry container on the runner.
+#
+# ON DEV the chart keeps its own `version` (deploy/helm/alethia/Chart.yaml): only a copy is stamped.
+#
+# WARNING: `workflow_run:` fires the DEFAULT branch's copy of this file, so an edit takes effect for
+# releases once it reaches main. Free: GitHub-hosted runners, public GHCR packages, no cloud.
+# guard-spend class `prod` (it publishes a release artefact), like release-platform.yml.
+
+on:
+  workflow_run:
+    workflows: ["Release platform"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'An existing platform release, without the v (e.g. 1.0.0-alpha.4)'
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/release-chart.yml"
+      - "scripts/release/chart-*.sh"
+      - "deploy/helm/alethia/**"
+
+concurrency:
+  group: release-chart-${{ github.event_name == 'pull_request' && github.ref || inputs.version || github.event.workflow_run.head_branch }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v3.19.5
+  # The stages' shared scratch directory (scripts/release/chart-release.sh), inside the workspace.
+  WORK: .chart-release
+
+jobs:
+  dry-run:
+    name: Chart publish dry run (local registry, nothing pushed to GHCR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    env:
+      MIRROR_PREFIX: localhost:5000/third-party
+      CHART_REPO: oci://localhost:5000/charts
+      PLAIN_HTTP: "1"
+      GATE: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install Trivy and skopeo
+        run: bash scripts/release/chart-tools.sh
+      - name: shellcheck the release scripts
+        run: shellcheck -x scripts/release/chart-*.sh
+      - name: chart-release.sh self-test (hermetic)
+        run: bash scripts/release/chart-release.sh --self-test
+      # Reads only: the images are public, and console-community may not be yet.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The tree's appVersion: the last platform release, whose images exist on GHCR.
+      - name: Version under test
+        run: echo "VERSION=$(yq -r .appVersion deploy/helm/alethia/Chart.yaml)" >> "$GITHUB_ENV"
+      - name: Resolve every image digest
+        run: bash scripts/release/chart-release.sh resolve
+      - name: Vulnerability scan (report only on a pull request; the release enforces it)
+        run: bash scripts/release/chart-release.sh scan
+      - name: Mirror third-party images by digest (to the local registry)
+        run: bash scripts/release/chart-release.sh mirror
+      - name: Stamp the chart
+        run: bash scripts/release/chart-release.sh stamp
+      - name: Every rendered image is the resolved digest
+        run: bash scripts/release/chart-release.sh check-render
+      - name: helm lint the stamped chart
+        run: helm lint --strict "$WORK/chart/alethia" --set url=https://alethia.example.com
+      - name: Package and push (to the local registry)
+        run: bash scripts/release/chart-release.sh publish
+      - name: A re-run over the same version is a no-op
+        run: bash scripts/release/chart-release.sh publish
+      - name: Read the chart back by version from OCI
+        run: bash scripts/release/chart-release.sh verify
+      - name: The tree's chart was not stamped (dev keeps its own version)
+        run: git diff --exit-code -- deploy/helm/alethia
+
+  release:
+    name: Publish chart ${{ inputs.version || github.event.workflow_run.head_branch }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GATE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tag and main, for the ancestry check
+      - name: Resolve the version and its commit
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then version="$INPUT_VERSION"; else version="${RUN_TAG#v}"; fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' is not a platform version (X.Y.Z or X.Y.Z-pre)."
+            exit 1
+          fi
+          sha="$(git rev-parse --verify "refs/tags/v${version}^{commit}")" || {
+            echo "::error::tag v${version} does not exist."
+            exit 1
+          }
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::v${version} (${sha}) is not on main."
+            exit 1
+          fi
+          git checkout -q "$sha"
+          # release-please writes the chart's appVersion with the platform version; a tag where it
+          # does not is a release whose chart was cut from something else.
+          app="$(yq -r .appVersion deploy/helm/alethia/Chart.yaml)"
+          if [ "$app" != "$version" ]; then
+            echo "::error::deploy/helm/alethia/Chart.yaml at v${version} has appVersion '${app}'."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Chart release ${version} at ${sha}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install Trivy and skopeo
+        run: bash scripts/release/chart-tools.sh
+      - name: chart-release.sh self-test (hermetic)
+        run: bash scripts/release/chart-release.sh --self-test
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: helm registry login
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Resolve every image digest
+        run: bash scripts/release/chart-release.sh resolve
+      - name: Vulnerability gate (HIGH or CRITICAL in any image fails the release)
+        run: bash scripts/release/chart-release.sh scan
+      - name: Mirror third-party images by digest to ghcr.io/alethialabs-io/third-party
+        run: bash scripts/release/chart-release.sh mirror
+      - name: Stamp the chart
+        run: bash scripts/release/chart-release.sh stamp
+      - name: Every rendered image is the resolved digest
+        run: bash scripts/release/chart-release.sh check-render
+      - name: helm lint the stamped chart
+        run: helm lint --strict "$WORK/chart/alethia" --set url=https://alethia.example.com
+      - name: Package and push oci://ghcr.io/alethialabs-io/charts/alethia
+        run: bash scripts/release/chart-release.sh publish
+      - name: Read the chart back by version from OCI
+        run: bash scripts/release/chart-release.sh verify
+      # A new GHCR package is private until a person changes it (the API cannot), as with
+      # console-community in release-platform.yml. Name the step rather than fail on it.
+      - name: Who can pull the chart and the mirrors
+        run: |
+          set -euo pipefail
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json'
+          for pkg in charts/alethia third-party/postgres third-party/seaweedfs third-party/kubectl; do
+            tag="$VERSION"
+            [ "$pkg" = charts/alethia ] || tag="$(yq -r ".images.${pkg#third-party/}.tag" "$WORK/chart/alethia/values.yaml")-alethia-${VERSION}"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:alethialabs-io/${pkg}:pull" | jq -r '.token // empty' || true)"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H "Accept: ${accept}" \
+              "https://ghcr.io/v2/alethialabs-io/${pkg}/manifests/${tag}" || echo 000)"
+            if [ "$code" = 200 ]; then
+              echo "| \`$pkg\` | public |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::ghcr.io/alethialabs-io/${pkg} is not anonymously pullable (HTTP $code). A person makes it public once: https://github.com/orgs/alethialabs-io/packages → ${pkg} → Package settings → Change visibility → Public."
+              echo "| \`$pkg\` | not public (HTTP $code) |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

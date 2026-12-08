@@ -189,6 +189,7 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #            (e2e-sso.yml: the console and a Keycloak container on a GitHub-hosted runner; no cloud, no secrets)
 #   prod    ships or changes production — free (0); kept as its own class so the table still says
 #            which workflows touch production
+#            (release-chart.yml: publishes the release chart and third-party mirrors to GHCR; a pull request runs it as a dry run against a local registry. GitHub-hosted, free)
 #   nightly  priced from its inputs (C-NIGHTLY)
 #   ai       C-AI
 #   byomysql C-BYOMYSQL
@@ -218,7 +219,7 @@ wf_class() {
 		e2e-sso.yml)
 		echo free
 		;;
-	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-please.yml | publish-cli-release-metadata.yml | \
+	deploy-*.yml | release-cli.yml | release-runner.yml | release-platform.yml | release-chart.yml | release-please.yml | publish-cli-release-metadata.yml | \
 		mirror-cli.yml | mirror-skills.yml | infra-*.yml | promote.yml | backup-box-setup.yml | release-packages.yml | \
 		publish-mcp-registry.yml)
 		echo prod
