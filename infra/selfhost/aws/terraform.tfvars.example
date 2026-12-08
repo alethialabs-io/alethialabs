@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars (gitignored). AWS credentials come from your profile, SSO session or
+# environment.
+
+# The release to install (no leading v). Required.
+alethia_version = "1.0.0"
+
+# Required. "" serves plain HTTP on the Elastic IP, for a first look.
+domain     = "alethia.example.com"
+acme_email = "ops@example.com"
+
+# Required. Your own Route 53 hosted zone for the A record, or null to point DNS yourself.
+route53_zone_id = null
+# route53_zone_id = "Z0123456789ABCDEFGHIJ"
+
+# aws_region       = "eu-central-1"
+# instance_type    = "t3.large"
+# root_volume_size = 40
+
+# Tunnel mode instead of direct (no inbound port at all). Export CLOUDFLARE_API_TOKEN first.
+# ingress_mode = "cloudflare_tunnel"
+# cloudflare   = { account_id = "YOUR_ACCOUNT_ID", zone_id = "YOUR_ZONE_ID" }
