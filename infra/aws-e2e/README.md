@@ -5,8 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # aws-e2e
 
-The AWS e2e estate, moved into its own AWS account: **`alethia-e2e` (556074788436)**, a member of
-the same AWS Organization as the Alethia platform account (270587882865).
+The AWS e2e estate, moved into its own AWS account: **`alethia-e2e` (556074788436)**. The account
+is still a member of TOVR's AWS Organization. The Alethia platform account (270587882865) left that
+organization on 2026-12-05 and now manages Alethia's own, `o-6cmzyqfdo3`. `alethia-e2e` moves there
+no earlier than 2026-12-12. The runbook is in the ops repo, `infra/alethia-org/TRANSFER-RUNBOOK.md`.
 
 Before this stack, the T2 nightly's provisioning role `alethia-e2e-nightly` lived in the platform
 account, beside the prod vault (`alethia/prod/env`), the OpenTofu state bucket, ECR, SES and the
@@ -30,14 +32,21 @@ account.
 ## Design decisions
 
 **Account access: a bootstrap role, not `OrganizationAccountAccessRole` on every apply.** The
-management account belongs to the organization, not to Alethia. If every apply needed its
-credentials, every change to the e2e account would need another organization's identity. The
-bootstrap uses those credentials once, to create `alethia-e2e-admin`. That role trusts only exact
-principal ARNs in the platform account (`ArnEquals` on `aws:PrincipalArn` under the account root,
-so a re-provisioned SSO permission set keeps working). After the bootstrap, the maintainer's
-ordinary `alethia-sso` session does everything: the backend directly, and the provider through the
-role. The management account's id is not written anywhere in this repository. The bootstrap reads
-a local profile name from `TF_VAR_management_profile`.
+bootstrap was written while the management account was TOVR's, not Alethia's. If every apply had
+needed its credentials, every change to the e2e account would have needed another organization's
+identity. The bootstrap uses management-account credentials once, to create `alethia-e2e-admin`.
+That role trusts only exact principal ARNs in the platform account (`ArnEquals` on
+`aws:PrincipalArn` under the account root, so deleting and re-creating the same role keeps working).
+After the bootstrap, the maintainer's ordinary `alethia-sso` session does everything: the backend
+directly, and the provider through the role. The management account's id is not written anywhere in
+this repository. The bootstrap reads a local profile name from `TF_VAR_management_profile`.
+
+A NEW Identity Center instance is a different matter. It provisions `AWSReservedSSO_*` roles with a
+new suffix, so the trusted ARN no longer matches. That happened on 2026-12-05, when the platform
+account moved to Alethia's own Identity Center. The bootstrap's `admin_principal_arns` has to be
+re-applied with the new ARN (transfer runbook step P7) before the ordinary path works again. After
+the transfer, the management account is the platform account itself, and `TF_VAR_management_profile`
+can be `alethia-sso`.
 
 **Trust runs one way only.** The e2e account trusts the platform account. The platform account
 trusts nothing in the e2e account. A full compromise of the e2e account, which is the threat this
@@ -292,4 +301,5 @@ account at zero.
   target registry that is not the e2e account.
 - **An organization SCP** on `alethia-e2e`, for example a region lock or a deny on
   `organizations:LeaveOrganization`, would be stronger than any policy inside the account. It can
-  only be attached from the management account, so it is not in this repository.
+  only be attached from the management account. Once `alethia-e2e` is in `o-6cmzyqfdo3`, that is the
+  platform account, and the SCP belongs in the ops repo's `infra/alethia-org`, not here.
