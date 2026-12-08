@@ -22,8 +22,9 @@
 # `aws_iam_role` resource and no module call whose source is anything but
 # iam-role-for-service-accounts-eks. A role built some other way belongs in another file, with its own
 # subject test. Also, (2) reads irsa.tf only. The other IRSA
-# roles in this template — registry-pull.tf, helm-repo-pull.tf, karpenter.tf's module inputs and
-# modules/eks/irsa.tf — are not routed through the map. Run (3) still refuses a wildcard in any of
+# roles in this template — registry-pull.tf, helm-repo-pull.tf and modules/eks/irsa.tf — are not
+# routed through the map. (karpenter.tf's submodule takes no IRSA subjects since EKS module v21
+# removed its IRSA inputs, #9052; the Karpenter controller's role is irsa.tf's irsa_karpenter.) Run (3) still refuses a wildcard in any of
 # their literal subject lists, but it reads source text, so a wildcard arriving through a variable
 # or local in one of those files is not seen.
 
@@ -171,8 +172,8 @@ run "every_irsa_module_in_irsa_tf_reads_the_pinned_map" {
 }
 
 # 3. No literal wildcard subject anywhere in the template's IRSA inputs, including the roles outside
-#    irsa.tf. Matches both `namespace_service_accounts` and karpenter's
-#    `irsa_namespace_service_accounts`.
+#    irsa.tf. The pattern also matches an `irsa_namespace_service_accounts` input, which the
+#    karpenter submodule took until EKS module v21 (#9052).
 run "no_irsa_subject_list_in_the_template_is_a_pattern" {
   command = plan
 
@@ -186,16 +187,17 @@ run "no_irsa_subject_list_in_the_template_is_a_pattern" {
     error_message = "An IRSA subject list in the AWS template contains `*` or `?`; name the exact namespace:serviceaccount instead."
   }
 
-  # The scan above passes vacuously if its regex stops matching. EXACTLY eight literal lists exist
-  # today: registry-pull.tf, helm-repo-pull.tf, karpenter.tf, and five in modules/eks/irsa.tf. The
+  # The scan above passes vacuously if its regex stops matching. EXACTLY seven literal lists exist
+  # today: registry-pull.tf, helm-repo-pull.tf, and five in modules/eks/irsa.tf (karpenter.tf's left
+  # with EKS module v21, #9052). The
   # count is exact, not a floor, so a list that turns non-literal (and drops out of the scan) cannot
-  # hide behind a newly added one. When you add, remove or route a list through a local, update the 8
+  # hide behind a newly added one. When you add, remove or route a list through a local, update the 7
   # here AND the inventory in this comment, in the same change.
   assert {
     condition = length(flatten([
       for f in concat(tolist(fileset(path.module, "*.tf")), tolist(fileset(path.module, "modules/*/*.tf"))) :
       regexall("namespace_service_accounts\\s*=\\s*\\[([^\\]]*)\\]", file("${path.module}/${f}"))
-    ])) == 8
-    error_message = "The wildcard scan did not match exactly the eight literal IRSA subject lists this file inventories. Either the template's lists changed (update the count and the inventory) or the scan went blind."
+    ])) == 7
+    error_message = "The wildcard scan did not match exactly the seven literal IRSA subject lists this file inventories. Either the template's lists changed (update the count and the inventory) or the scan went blind."
   }
 }
