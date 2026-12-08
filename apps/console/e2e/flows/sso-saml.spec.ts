@@ -15,9 +15,9 @@
 //      reads a DNS TXT record, which a CI runner cannot publish; the seam stands in for that one read
 //      and nothing else.
 //   5. A person who has never used Alethia signs in at the Start URL through Keycloak's own login
-//      page, and the org's overview at /{org} renders for them. Their membership is the
-//      least-privileged role, `member`, which the PDP maps to the viewer bundle. Where /dashboard
-//      lands them first is #8978, recorded below as a fixme.
+//      page, and /dashboard lands them in the org's overview at /{org}: the IdP's organization, not
+//      one of their own (#8978). Their membership is the least-privileged role, `member`, which the
+//      PDP maps to the viewer bundle, and they own no organization.
 //
 // OIDC is not driven here; fixtures/idp/keycloak.ts says why.
 
@@ -144,14 +144,16 @@ test.describe("SSO · SAML against Keycloak", () => {
 			await personPage.getByRole("checkbox", { name: new RegExp(ACCEPTANCE_LABELS.checkboxPrefix, "i") }).click();
 			await personPage.getByRole("button", { name: ACCEPTANCE_LABELS.submit }).click();
 		}
-		// Signed in: /dashboard has resolved to an organization. Which one is #8978 (below); the IdP's
-		// organization must open for them either way.
 		await personPage.waitForURL((url) => url.pathname !== "/accept-terms" && url.pathname !== "/dashboard", {
 			timeout: 60_000,
 		});
 		await waitForShell(personPage, 30_000);
-		await personPage.goto(`/${orgSlug}`);
-		await personPage.waitForURL((url) => url.pathname === `/${orgSlug}`, { timeout: 30_000 });
+
+		// The landing the editions spec promises (goal 1): /dashboard opens the IdP's organization,
+		// not an organization of their own (#8978).
+		await personPage.goto("/dashboard");
+		await personPage.waitForURL((url) => url.pathname !== "/dashboard", { timeout: 30_000 });
+		expect(new URL(personPage.url()).pathname, "/dashboard lands in the IdP's organization").toBe(`/${orgSlug}`);
 		await waitForShell(personPage, 30_000);
 
 		// The account, the link to the provider, and the least-privileged membership.
@@ -165,12 +167,19 @@ test.describe("SSO · SAML against Keycloak", () => {
 		expect(rows[0].role, "SSO provisions the least-privileged role").toBe("member");
 		expect(rows[0].status).toBe("active");
 
-		await person.close();
-	});
+		// No organization of their own: just-in-time sign-up makes no personal org (#8978), so the
+		// person owns nothing and the IdP's organization is among their memberships.
+		const memberships = await db()<{ organization_id: string; role: string }[]>`
+			select m.organization_id, m.role
+			from member m
+			join "user" u on u.id = m.user_id
+			where u.email = ${SSO_USER.email}`;
+		expect(memberships.map((m) => m.organization_id), "a member of the IdP's organization").toContain(orgId);
+		expect(
+			memberships.filter((m) => m.role === "owner"),
+			"the SSO user owns no organization (no personal org)",
+		).toEqual([]);
 
-	// The landing the editions spec promises (goal 1): straight into the IdP's organization. Today the
-	// sign-up hook also gives an SSO account an organization of its own, and /dashboard lands there.
-	test("a new IdP user lands in the IdP's organization by default", () => {
-		test.fixme(true, "BUG: SSO just-in-time sign-up also creates a personal org and lands there #8978");
+		await person.close();
 	});
 });
