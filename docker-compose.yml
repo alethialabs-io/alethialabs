@@ -24,7 +24,9 @@ services:
   # Terraform/OpenTofu state + plan artifacts. Swappable for AWS S3 / R2 / Garage
   # by pointing ALETHIA_STORAGE_* at another endpoint.
   seaweedfs:
-    image: chrislusf/seaweedfs:latest
+    # seaweedfs and postgres run at the same tags as in the self-host Helm chart
+    # (deploy/helm/alethia/values.yaml images.*): bump both files together.
+    image: chrislusf/seaweedfs:4.57
     # -ip.bind=0.0.0.0 makes master + S3 listen on all interfaces (default binds
     # only the container IP), so the localhost healthcheck below can reach them.
     command: >-
@@ -55,7 +57,7 @@ services:
   # directly; the console auto-runs migrations on boot. Self-host default — point
   # ALETHIA_DATABASE_URL at a managed Postgres to swap.
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: "${ALETHIA_DB_USER:-alethia}"
       POSTGRES_PASSWORD: "${ALETHIA_DB_PASSWORD:?ALETHIA_DB_PASSWORD is not set in .env. Every instance secret is generated per install (deploy/install.sh; for local development, scripts/dev-env.sh); see deploy/selfhost/secrets.manifest}"
@@ -118,7 +120,7 @@ services:
   # then create a store + load the model at standup (sets OPENFGA_STORE_ID).
   # Backed by its own Postgres so it never touches the app schema.
   openfga-db:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     profiles: ["enterprise"]
     environment:
       POSTGRES_USER: openfga
