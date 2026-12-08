@@ -77,10 +77,13 @@ jobs:
           Expand-Archive $zip -DestinationPath $dest
           Import-Module (Join-Path $dest 'arm-ttk/arm-ttk/arm-ttk.psd1')
           # Skipped, each for a stated reason:
-          #   apiVersions Should Be Recent - fails a template by the calendar (an apiVersion older than
-          #     two years), so it would turn red on a date with no change here. API currency is
-          #     reviewed when the template changes, not by a clock.
-          $skip = @('apiVersions Should Be Recent')
+          #   apiVersions Should Be Recent (and its In Reference Functions twin) - fail a template by
+          #     the calendar (an apiVersion older than two years), so they would turn red on a date
+          #     with no change here. API currency is reviewed when the template changes, not by a clock.
+          $skip = @('apiVersions Should Be Recent', 'apiVersions Should Be Recent In Reference Functions')
+          # A test reports its findings through Write-Error; under 'Stop' the first one would abort
+          # the run instead of landing in the results as a failed test.
+          $ErrorActionPreference = 'Continue'
           $results = Test-AzTemplate -TemplatePath deploy/oneclick/azure-arm.json -Skip $skip
           $results | Format-Table -AutoSize Group, Name, Passed | Out-String -Width 200 | Write-Host
           $failed = @($results | Where-Object { -not $_.Passed })
