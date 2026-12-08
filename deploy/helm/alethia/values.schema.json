@@ -2,8 +2,13 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "Alethia chart values",
   "type": "object",
-  "required": ["url", "edition", "image", "secrets", "console", "migrate", "postgres", "objectStore"],
+  "required": ["url", "edition", "image", "images", "secrets", "securityContext", "console", "migrate", "postgres", "objectStore"],
+  "additionalProperties": false,
   "properties": {
+    "global": {
+      "description": "Accepted and ignored by the chart: read by a marketplace packaging step (for example global.azure.*).",
+      "type": "object"
+    },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "url": {
@@ -12,37 +17,84 @@
       "pattern": "^(|https?://[^/\\s]+/?)$"
     },
     "edition": {
-      "description": "community runs console-community (no ee/); enterprise runs console (needs an agreement and a licence).",
+      "description": "community runs images.consoleCommunity (no ee/); enterprise runs images.console (needs an agreement and a licence).",
       "type": "string",
       "enum": ["community", "enterprise"]
     },
     "image": {
       "type": "object",
-      "required": ["registry", "tag", "pullPolicy"],
+      "required": ["tag", "pullPolicy"],
       "additionalProperties": false,
       "properties": {
-        "registry": { "type": "string", "minLength": 1 },
         "tag": {
-          "description": "One tag for every Alethia image; empty means the chart's appVersion. latest is refused.",
-          "type": "string",
-          "pattern": "^(|[A-Za-z0-9_][A-Za-z0-9._-]{0,127})$",
-          "not": { "const": "latest" }
+          "description": "The tag of every image whose own tag is empty; empty means the chart's appVersion. latest is refused.",
+          "$ref": "#/definitions/tag"
         },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "images": {
+      "description": "Every image the chart runs. Templates render images only through the alethia.image helper.",
+      "type": "object",
+      "required": ["console", "consoleCommunity", "migrate", "runner", "docs", "postgres", "seaweedfs", "kubectl"],
+      "additionalProperties": false,
+      "properties": {
+        "console": { "$ref": "#/definitions/image" },
+        "consoleCommunity": { "$ref": "#/definitions/image" },
+        "migrate": { "$ref": "#/definitions/image" },
+        "runner": { "$ref": "#/definitions/image" },
+        "docs": { "$ref": "#/definitions/image" },
+        "postgres": { "$ref": "#/definitions/image" },
+        "seaweedfs": { "$ref": "#/definitions/image" },
+        "kubectl": { "$ref": "#/definitions/image" }
       }
     },
     "imagePullSecrets": { "type": "array", "items": { "type": "object" } },
     "nodeSelector": { "type": ["object", "null"] },
     "tolerations": { "type": "array" },
+    "podLabels": {
+      "description": "Added to every pod template.",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "podAnnotations": {
+      "description": "Added to every pod template.",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "initResources": { "$ref": "#/definitions/resources" },
     "secrets": {
       "type": "object",
       "required": ["existingSecret"],
       "additionalProperties": false,
       "properties": {
         "existingSecret": {
-          "description": "The Secret holding every required entry of deploy/selfhost/secrets.manifest. The chart never creates one.",
+          "description": "Bring your own instance Secret, holding every required entry of deploy/selfhost/secrets.manifest. Empty: the chart's secrets Job creates <release>-instance.",
           "type": "string"
+        },
+        "job": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "backoffLimit": { "type": "integer", "minimum": 0 },
+            "resources": { "$ref": "#/definitions/resources" }
+          }
         }
+      }
+    },
+    "securityContext": {
+      "description": "The user each component runs as, by number. Every pod runs at the restricted Pod Security Standard.",
+      "type": "object",
+      "required": ["console", "docs", "migrate", "runner", "postgres", "seaweedfs", "kubectl"],
+      "additionalProperties": false,
+      "properties": {
+        "console": { "$ref": "#/definitions/runAs" },
+        "docs": { "$ref": "#/definitions/runAs" },
+        "migrate": { "$ref": "#/definitions/runAs" },
+        "runner": { "$ref": "#/definitions/runAs" },
+        "postgres": { "$ref": "#/definitions/runAs" },
+        "seaweedfs": { "$ref": "#/definitions/runAs" },
+        "kubectl": { "$ref": "#/definitions/runAs" }
       }
     },
     "console": {
@@ -53,7 +105,17 @@
         "env": { "$ref": "#/definitions/plainEnv" },
         "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
         "trustedIpHeader": { "type": "string", "minLength": 1 },
-        "resources": { "type": "object" }
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "service": {
+      "description": "The console Service.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } }
       }
     },
     "migrate": {
@@ -61,12 +123,12 @@
       "additionalProperties": false,
       "properties": {
         "backoffLimit": { "type": "integer", "minimum": 0 },
-        "resources": { "type": "object" },
-        "waitImage": { "type": "string", "minLength": 1 }
+        "resources": { "$ref": "#/definitions/resources" }
       }
     },
     "rbac": {
       "type": "object",
+      "additionalProperties": false,
       "properties": { "create": { "type": "boolean" } }
     },
     "docs": {
@@ -75,7 +137,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "replicas": { "type": "integer", "minimum": 0 },
-        "resources": { "type": "object" }
+        "resources": { "$ref": "#/definitions/resources" }
       }
     },
     "runner": {
@@ -86,7 +148,7 @@
         "replicas": { "type": "integer", "minimum": 0 },
         "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
         "env": { "$ref": "#/definitions/plainEnv" },
-        "resources": { "type": "object" }
+        "resources": { "$ref": "#/definitions/resources" }
       }
     },
     "postgres": {
@@ -94,11 +156,11 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "image": { "type": "string", "minLength": 1 },
         "host": { "type": "string" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "user": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
         "database": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+        "resources": { "$ref": "#/definitions/resources" },
         "persistence": { "$ref": "#/definitions/persistence" }
       }
     },
@@ -107,13 +169,12 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "image": { "type": "string", "minLength": 1 },
         "endpoint": { "type": "string" },
         "region": { "type": "string", "minLength": 1 },
+        "resources": { "$ref": "#/definitions/resources" },
         "persistence": { "$ref": "#/definitions/persistence" }
       }
     },
-    "busyboxImage": { "type": "string", "minLength": 1 },
     "ingress": {
       "type": "object",
       "additionalProperties": false,
@@ -133,6 +194,45 @@
     }
   },
   "definitions": {
+    "tag": {
+      "type": "string",
+      "pattern": "^(|[A-Za-z0-9_][A-Za-z0-9._-]{0,127})$",
+      "not": { "const": "latest" }
+    },
+    "image": {
+      "type": "object",
+      "required": ["registry", "repository", "tag", "digest"],
+      "additionalProperties": false,
+      "properties": {
+        "registry": { "type": "string", "minLength": 1, "pattern": "^[^/\\s]+(/[^/\\s]+)*$" },
+        "repository": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]+([._/-][a-z0-9]+)*$" },
+        "tag": { "$ref": "#/definitions/tag" },
+        "digest": {
+          "description": "sha256:<64 hex>. When set, the reference is registry/repository@digest and the tag is ignored.",
+          "type": "string",
+          "pattern": "^(|sha256:[a-f0-9]{64})$"
+        }
+      }
+    },
+    "runAs": {
+      "type": "object",
+      "required": ["runAsUser", "runAsGroup"],
+      "additionalProperties": false,
+      "properties": {
+        "runAsUser": { "type": "integer", "minimum": 1 },
+        "runAsGroup": { "type": "integer", "minimum": 1 },
+        "fsGroup": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "resources": {
+      "description": "Container resources. requests.cpu is required: every container carries a CPU request.",
+      "type": "object",
+      "required": ["requests"],
+      "properties": {
+        "requests": { "type": "object", "required": ["cpu"] },
+        "limits": { "type": "object" }
+      }
+    },
     "plainEnv": {
       "description": "Non-secret configuration as NAME: value. Secrets belong in the instance Secret or an extraEnvFrom Secret.",
       "type": "object",

@@ -1,4 +1,6 @@
 {{- if .Values.docs.enabled }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "docs") }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -27,15 +29,17 @@ spec:
       {{- include "alethia.selectorLabels" (dict "ctx" . "component" "docs") | nindent 6 }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "docs") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "docs") | nindent 6 }}
     spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-docs
       automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "docs") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       containers:
         - name: docs
           image: {{ include "alethia.image" (dict "ctx" . "name" "docs") | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "docs") | nindent 10 }}
           env:
             - name: NODE_ENV
               value: production

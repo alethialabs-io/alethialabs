@@ -1,4 +1,6 @@
 {{- if .Values.objectStore.enabled }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "seaweedfs") }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -29,23 +31,24 @@ spec:
       {{- include "alethia.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 6 }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "seaweedfs") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "seaweedfs") | nindent 6 }}
     spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-seaweedfs
       automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "seaweedfs") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       initContainers:
         # The S3 identity, rendered from the instance Secret into a memory-backed volume, so the key
-        # pair never appears in a ConfigMap or in the chart's values. It is written as the image's
-        # `seaweed` user (uid/gid 1000): the seaweedfs entrypoint drops to that user with su-exec, and
-        # the file is mode 0600, so a root-owned copy is unreadable and the server exits with
+        # pair never appears in a ConfigMap or in the chart's values. It is written as the user the
+        # server runs as (securityContext.seaweedfs, the image's `seaweed` user): the file is mode
+        # 0600, so a copy owned by anyone else is unreadable and the server exits with
         # "fail to load config file /config/s3.json: permission denied" (EDN-H4 leg L4 caught it).
         - name: s3-identity
-          image: {{ .Values.busyboxImage | quote }}
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
+          image: {{ include "alethia.image" (dict "ctx" . "name" "migrate") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "seaweedfs") | nindent 10 }}
+          resources:
+            {{- toYaml .Values.initResources | nindent 12 }}
           env:
             {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_STORAGE_ACCESS_KEY_ID") | nindent 12 }}
             {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_STORAGE_SECRET_ACCESS_KEY") | nindent 12 }}
@@ -61,7 +64,11 @@ spec:
               mountPath: /config
       containers:
         - name: seaweedfs
-          image: {{ .Values.objectStore.image | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "seaweedfs") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "seaweedfs") | nindent 10 }}
+          resources:
+            {{- toYaml .Values.objectStore.resources | nindent 12 }}
           args:
             - server
             - -dir=/data

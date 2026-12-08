@@ -1,0 +1,8 @@
+# A managed Postgres and an S3 object store instead of the bundled ones.
+url: https://alethia.example.com
+postgres:
+  enabled: false
+  host: db.internal
+objectStore:
+  enabled: false
+  endpoint: https://s3.eu-central-1.amazonaws.com

@@ -1,4 +1,6 @@
 {{- if .Values.postgres.enabled }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "postgres") }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -29,14 +31,17 @@ spec:
       {{- include "alethia.selectorLabels" (dict "ctx" . "component" "postgres") | nindent 6 }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "postgres") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "postgres") | nindent 6 }}
     spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-postgres
       automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "postgres") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       containers:
         - name: postgres
-          image: {{ .Values.postgres.image | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "postgres") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "postgres") | nindent 10 }}
           env:
             - name: POSTGRES_USER
               value: {{ .Values.postgres.user | quote }}
@@ -63,9 +68,17 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
             timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            # The image's socket directory, writable by its own user rather than through the image layer.
+            - name: run
+              mountPath: /var/run/postgresql
+      volumes:
+        - name: run
+          emptyDir: {}
   volumeClaimTemplates:
     - metadata:
         name: data
