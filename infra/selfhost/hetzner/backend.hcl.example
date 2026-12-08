@@ -1,0 +1,23 @@
+# Your own S3-compatible bucket for this stack's state, for example in Hetzner Object Storage.
+# Copy to backend.hcl (gitignored), export the bucket's access key as AWS_ACCESS_KEY_ID and
+# AWS_SECRET_ACCESS_KEY, then:
+#   tofu init -backend-config=backend.hcl
+#
+# The key is alethia-selfhost/hetzner.tfstate. Keep it: it names this stack, and no other Alethia
+# stack writes to that key.
+
+bucket    = "YOUR_STATE_BUCKET"
+key       = "alethia-selfhost/hetzner.tfstate"
+region    = "fsn1"
+endpoints = { s3 = "https://fsn1.your-objectstorage.com" }
+
+# Not AWS: skip the AWS-only account and region lookups.
+skip_credentials_validation = true
+skip_region_validation      = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_s3_checksum            = true
+
+# State locking with a lock file needs the store to honour conditional writes. Turn it on if yours
+# does; without it, never run two applies of this stack at once.
+# use_lockfile = true
