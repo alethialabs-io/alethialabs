@@ -51,7 +51,7 @@ async function rejectTelemetryWhenAsked(page: Page): Promise<void> {
 test.describe("SSO · SAML against Keycloak", () => {
 	test.describe.configure({ mode: "serial" });
 
-	test("a new IdP user signs in, lands in the organization as a member, and a viewer page renders", async ({
+	test("a new IdP user signs in, becomes a member of the organization, and its overview renders", async ({
 		page,
 		browser,
 	}) => {
