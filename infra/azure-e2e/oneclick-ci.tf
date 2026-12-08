@@ -36,6 +36,31 @@ variable "oneclick_github_environment" {
   }
 }
 
+variable "oneclick_extra_owner_object_ids" {
+  description = <<-EOT
+    Entra object ids added BESIDE entra_owner_object_ids as owners of the one-click application and
+    its service principal, and of nothing else in this stack. It holds the agent service principal
+    `alethia-agent-ops`, whose Graph grant is Application.ReadWrite.OwnedBy: that permission manages
+    only objects the caller OWNS, so without this the agent can create the application and then
+    cannot add its service principal or federated credential (the first apply on 2026-12-08 failed
+    exactly so, 403 "Request principal is not the owner"). The portal cannot add a service principal
+    as an app owner, so it has to be set here, at creation.
+
+    A fixed list, committed in terraform.tfvars, never "whoever runs the plan" (#4903). A service
+    principal's object id is not personal data, unlike entra_owner_object_ids.
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for id in var.oneclick_extra_owner_object_ids :
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))
+    ])
+    error_message = "oneclick_extra_owner_object_ids must be lowercase Entra object id GUIDs."
+  }
+}
+
 variable "oneclick_location" {
   description = "Region of the one-click CI resource group. swedencentral per the editions spec §2.3 D7: the only EU region this subscription can deploy into today."
   type        = string
@@ -45,6 +70,7 @@ variable "oneclick_location" {
 locals {
   oneclick_resource_group_name = "alethia-oneclick-ci"
   oneclick_subject             = "repo:${var.github_repo}:environment:${var.oneclick_github_environment}"
+  oneclick_owners              = distinct(concat(var.entra_owner_object_ids, var.oneclick_extra_owner_object_ids))
 }
 
 resource "azurerm_resource_group" "oneclick_ci" {
@@ -67,13 +93,13 @@ resource "azurerm_resource_group" "oneclick_ci" {
 resource "azuread_application" "oneclick_ci" {
   display_name = "alethia-oneclick-ci"
   description  = "Alethia one-click template CI (oneclick-azure.yml): Contributor on the alethia-oneclick-ci resource group only. Federated to GitHub OIDC (oneclick environment). See infra/azure-e2e/oneclick-ci.tf."
-  owners       = var.entra_owner_object_ids
+  owners       = local.oneclick_owners
 }
 
 resource "azuread_service_principal" "oneclick_ci" {
   client_id                    = azuread_application.oneclick_ci.client_id
   app_role_assignment_required = false
-  owners                       = var.entra_owner_object_ids
+  owners                       = local.oneclick_owners
 }
 
 resource "azuread_application_federated_identity_credential" "oneclick_ci" {
