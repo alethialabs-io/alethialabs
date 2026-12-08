@@ -30,7 +30,7 @@ Set the project's name, the stage of its default environment, and its region.
 The stage belongs to the environment, not to the project. A project can have several environments,
 each with its own stage and its own OpenTofu state.
 
-Alethia runs OpenTofu 1.9.0, the version in the [runner image](/concepts/runner#the-image). You
+Alethia runs OpenTofu 1.13.11, the version in the [runner image](/concepts/runner#the-image). You
 cannot choose another version on the canvas. The project stores an engine version, but Alethia treats
 it only as the version you requested: the runner applies its own OpenTofu. Each plan and deploy job
 records both the version requested and the version that ran, and the job's

@@ -96,7 +96,8 @@ The matrix feeds a **two-gate** design (epic #1186), neither wired by this seam:
   copies the drift test used not to see — `infra-templates.yml` gated every project template with
   OpenTofu 1.10.10 while the runner applied 1.9.0 (#1931). A `workflow_exclusions` entry is the
   one way a workflow may run something else: reason, upstream reference and `retire_when`
-  required, and its literal is drift-checked like any other.
+  required, and its literal is drift-checked like any other. There is none today: hetzner's
+  `tofu test` exclusion retired when the runner moved to OpenTofu 1.13 (#9056).
 
 ## Regenerate
 

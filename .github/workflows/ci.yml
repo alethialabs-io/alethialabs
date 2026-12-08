@@ -99,6 +99,10 @@ permissions:
 # disagreement red. Why 4: see `ts-test-console`.
 env:
   TS_CONSOLE_SHARDS: "4"
+  # The OpenTofu the runner image bakes. COUPLED: packages/core/compat/matrix.json
+  # `static_couplings[tofu].value` is the SSOT, and couplings_drift_test.go reads this env, so a bump
+  # that misses this file reds that test. Every `setup-opentofu` step below reads it.
+  TOFU_VERSION: "1.13.11"
 
 jobs:
   # Which surfaces does this PR touch? Two jobs' worth of answers, from one job:
@@ -3779,7 +3783,7 @@ jobs:
       - uses: opentofu/setup-opentofu@v2
         if: matrix.module == 'packages/core' || matrix.module == 'apps/runner'
         with:
-          tofu_version: "1.9.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
       # `-count=1` is what makes the TS-vs-Go mirror locks run on a console-only PR (#4768).
       #
       # Several tests read files OUTSIDE their Go module through the monorepo root: the
@@ -4455,7 +4459,7 @@ jobs:
       - uses: opentofu/setup-opentofu@v2
         if: matrix.module == 'packages/core' || matrix.module == 'apps/runner'
         with:
-          tofu_version: "1.9.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
       - name: Which coverage-affecting binaries does this runner image actually ship?
         run: |
           for b in docker git helm kubectl tofu; do
@@ -4789,7 +4793,7 @@ jobs:
           go-version-file: go.work
       - uses: opentofu/setup-opentofu@v2
         with:
-          tofu_version: "1.9.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
       - uses: azure/setup-helm@v5
         with:
           version: v3.16.4
@@ -4972,7 +4976,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # The Go matrix job's packages/core pins: helm v3.21.4 and tofu 1.9.0. This job runs
+      # The Go matrix job's packages/core pins: helm v3.21.4 and tofu (env TOFU_VERSION). This job runs
       # `go test ./...` over packages/core and apps/runner, so any test that treats a missing binary
       # as a CI failure fails here too: without tofu, TestNodePoolContract_ReferenceRunsEveryCase
       # t.Fatal'd on every main push and the Go badge was never published (#5948). Unconditional,
@@ -4984,7 +4988,7 @@ jobs:
           version: v3.21.4
       - uses: opentofu/setup-opentofu@v2
         with:
-          tofu_version: "1.9.0"
+          tofu_version: ${{ env.TOFU_VERSION }}
       - name: Pre-fetch Go modules (retrying a transient proxy error)
         run: bash scripts/ci/go-mod-download-retry.sh apps/cli apps/runner packages/core
       - name: Cover each Go module
