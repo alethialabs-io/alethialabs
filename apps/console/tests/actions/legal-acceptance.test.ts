@@ -27,6 +27,7 @@ vi.mock("@/lib/authz/guard", () => ({
 }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
+vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ trustedIpHeader: "cf-connecting-ip" }) }));
 vi.mock("@/lib/billing/eligibility", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/billing/eligibility")>();
 	return {
@@ -138,7 +139,13 @@ beforeEach(() => {
 	} as unknown as Awaited<ReturnType<typeof currentActor>>);
 	vi.mocked(headers).mockResolvedValue({
 		get: (k: string) =>
-			k === "x-forwarded-for" ? "203.0.113.9, 10.0.0.1" : k === "user-agent" ? "UA/1" : null,
+			k === "cf-connecting-ip"
+				? "203.0.113.9"
+				: k === "x-forwarded-for"
+					? "198.51.100.1, 10.0.0.1"
+					: k === "user-agent"
+						? "UA/1"
+						: null,
 	} as unknown as Awaited<ReturnType<typeof headers>>);
 });
 afterEach(() => vi.clearAllMocks());
@@ -160,7 +167,8 @@ describe("recording an acceptance", () => {
 		});
 	});
 
-	// Attribution, and no more than attribution. The proxy chain's FIRST hop is the client.
+	// Attribution, and no more than attribution. The IP is the configured trusted header's, the value the
+	// ingress overwrote, never X-Forwarded-For's left-most entry, which the client chose.
 	it("records the submitting IP and user agent as evidence", async () => {
 		const inserts = stubDb([]);
 		await acceptLegalDocuments({
@@ -237,6 +245,20 @@ describe("recording an acceptance", () => {
 			clientTimestamp: null,
 		});
 		expect(inserts[0].evidence).toMatchObject({ ip: null, userAgent: null });
+	});
+
+	// X-Forwarded-For alone is not attribution: without the trusted header there is no IP to record.
+	it("does not fall back to X-Forwarded-For when the trusted header is absent", async () => {
+		vi.mocked(headers).mockResolvedValue({
+			get: (k: string) => (k === "x-forwarded-for" ? "198.51.100.1" : null),
+		} as unknown as Awaited<ReturnType<typeof headers>>);
+		const inserts = stubDb([]);
+		await acceptLegalDocuments({
+			documentIds: ["terms"],
+			locale: "en",
+			clientTimestamp: null,
+		});
+		expect(inserts[0].evidence).toMatchObject({ ip: null });
 	});
 });
 

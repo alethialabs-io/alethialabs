@@ -13,6 +13,9 @@
 #   - restore.sh's refusals, hermetically (scripts/ci/selfhost-restore-refusals-test.sh): a damaged
 #     or tampered archive, and a non-empty target without --force, are refused before anything
 #     changes.
+#   - who may supply the client IP (scripts/ci/selfhost-caddy-client-ip-test.sh): the self-host
+#     Caddyfile in front of a header-echo stand-in, never the app. Direct mode overwrites a supplied
+#     CF-Connecting-IP; tunnel mode honours it only from the Docker bridge gateway.
 #   - helm lint and helm template of deploy/helm/alethia, and (job `chart`) deploy/helm/check.sh plus
 #     `ct lint` on Helm 3.19 and 4 (the chart is experimental at beta;
 #     leg L4, selfhost-helm.yml, installs it).
@@ -67,6 +70,8 @@ jobs:
         run: shellcheck -x deploy/selfhost/backup.sh deploy/selfhost/restore.sh scripts/ci/selfhost-*.sh
       - name: restore.sh refuses before it changes anything (hermetic)
         run: bash scripts/ci/selfhost-restore-refusals-test.sh
+      - name: Caddy client IP (direct ignores a supplied header; tunnel trusts only the bridge gateway)
+        run: bash scripts/ci/selfhost-caddy-client-ip-test.sh
       - name: helm lint and helm template
         # The chart requires these two values; placeholders are enough to render it. Nothing installs.
         run: |
