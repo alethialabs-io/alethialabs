@@ -9,7 +9,7 @@ name: Release chart
 #   oci://ghcr.io/alethialabs-io/charts/alethia   version = appVersion = the platform version
 #
 # with every image pinned by digest in its values.yaml: the five Alethia images release-platform.yml
-# tagged `:<version>`, and the three third-party images (postgres, seaweedfs, kubectl) mirrored BY
+# tagged `:<version>`, and the four third-party images (postgres, seaweedfs, kubectl, openfga) mirrored BY
 # DIGEST to ghcr.io/alethialabs-io/third-party/<name>, so an install pulls nothing from Docker Hub or
 # registry.k8s.io. A vulnerability gate (Trivy, HIGH and CRITICAL) over every image runs before anything
 # is pushed: one HIGH or CRITICAL finding WITH A FIX AVAILABLE in any image, and neither the mirror nor
@@ -226,7 +226,7 @@ jobs:
         run: |
           set -euo pipefail
           accept='application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json'
-          for pkg in charts/alethia third-party/postgres third-party/seaweedfs third-party/kubectl; do
+          for pkg in charts/alethia third-party/postgres third-party/seaweedfs third-party/kubectl third-party/openfga; do
             tag="$VERSION"
             [ "$pkg" = charts/alethia ] || tag="$(yq -r ".images.${pkg#third-party/}.tag" "$WORK/chart/alethia/values.yaml")-alethia-${VERSION}"
             token="$(curl -fsS "https://ghcr.io/token?scope=repository:alethialabs-io/${pkg}:pull" | jq -r '.token // empty' || true)"

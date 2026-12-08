@@ -68,7 +68,7 @@
     "images": {
       "description": "Every image the chart runs. Templates render images only through the alethia.image helper.",
       "type": "object",
-      "required": ["console", "consoleCommunity", "migrate", "runner", "docs", "postgres", "seaweedfs", "kubectl"],
+      "required": ["console", "consoleCommunity", "migrate", "runner", "docs", "postgres", "seaweedfs", "kubectl", "openfga"],
       "additionalProperties": false,
       "properties": {
         "console": { "$ref": "#/definitions/image" },
@@ -78,7 +78,8 @@
         "docs": { "$ref": "#/definitions/image" },
         "postgres": { "$ref": "#/definitions/image" },
         "seaweedfs": { "$ref": "#/definitions/image" },
-        "kubectl": { "$ref": "#/definitions/image" }
+        "kubectl": { "$ref": "#/definitions/image" },
+        "openfga": { "$ref": "#/definitions/image" }
       }
     },
     "imagePullSecrets": { "type": "array", "items": { "type": "object" } },
@@ -117,7 +118,7 @@
     "securityContext": {
       "description": "The user each component runs as, by number. Every pod runs at the restricted Pod Security Standard.",
       "type": "object",
-      "required": ["console", "docs", "migrate", "runner", "postgres", "seaweedfs", "kubectl"],
+      "required": ["console", "docs", "migrate", "runner", "postgres", "seaweedfs", "kubectl", "openfga"],
       "additionalProperties": false,
       "properties": {
         "console": { "$ref": "#/definitions/runAs" },
@@ -126,7 +127,8 @@
         "runner": { "$ref": "#/definitions/runAs" },
         "postgres": { "$ref": "#/definitions/runAs" },
         "seaweedfs": { "$ref": "#/definitions/runAs" },
-        "kubectl": { "$ref": "#/definitions/runAs" }
+        "kubectl": { "$ref": "#/definitions/runAs" },
+        "openfga": { "$ref": "#/definitions/runAs" }
       }
     },
     "console": {
@@ -205,6 +207,40 @@
         "region": { "type": "string", "minLength": 1 },
         "resources": { "$ref": "#/definitions/resources" },
         "persistence": { "$ref": "#/definitions/persistence" }
+      }
+    },
+    "openfga": {
+      "description": "The optional OpenFGA authorization engine (Enterprise). Off by default; the console's built-in Postgres engine needs none.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "storeId": {
+          "description": "The OpenFGA store the console uses. Empty: the console keeps the Postgres engine.",
+          "type": "string",
+          "pattern": "^(|[0-9A-HJKMNP-TV-Z]{26})$"
+        },
+        "modelId": {
+          "description": "Pin an authorization model. Empty: the store's latest.",
+          "type": "string",
+          "pattern": "^(|[0-9A-HJKMNP-TV-Z]{26})$"
+        },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "resources": { "$ref": "#/definitions/resources" },
+        "postgres": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "host": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "user": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+            "database": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+            "sslMode": { "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] },
+            "resources": { "$ref": "#/definitions/resources" },
+            "persistence": { "$ref": "#/definitions/persistence" }
+          }
+        }
       }
     },
     "ingress": {

@@ -70,12 +70,79 @@ the chart's secrets Job creates and tops up (templates/secrets-job.yaml). Helm n
 
 {{/*
 The instance secrets this chart's services read: the `required` entries of
-deploy/selfhost/secrets.manifest whose consumers include postgres, migrate, app, runner or seaweedfs.
-OPENFGA_DB_PASSWORD is the one required entry left out: the chart runs no OpenFGA.
-deploy/helm/check.sh holds this list equal to the manifest.
+deploy/selfhost/secrets.manifest whose consumers include postgres, migrate, app, runner or seaweedfs,
+plus OPENFGA_DB_PASSWORD (consumers openfga-db, openfga-migrate, openfga) only when openfga.enabled.
+deploy/helm/check.sh holds this list equal to the manifest, both ways.
 */}}
 {{- define "alethia.instanceSecrets" -}}
 BETTER_AUTH_SECRET CLI_JWT_SECRET ALETHIA_DB_PASSWORD ALETHIA_APP_DB_PASSWORD ALETHIA_CRED_ENCRYPTION_KEY ALETHIA_STORAGE_ACCESS_KEY_ID ALETHIA_STORAGE_SECRET_ACCESS_KEY ALETHIA_SNAPSHOT_HMAC_KEY ALETHIA_CRON_SECRET ALETHIA_RUNNER_BOOTSTRAP_TOKEN ALETHIA_OIDC_SIGNING_KEY ALETHIA_RECEIPT_SIGNING_KEY
+{{- if include "alethia.openfgaEnabled" . }} OPENFGA_DB_PASSWORD{{ end }}
+{{- end -}}
+
+{{/*
+True when the chart runs OpenFGA (openfga.enabled). OpenFGA is an Enterprise engine: the community
+console image has none, so enabling it with edition=community fails the render rather than running an
+engine nothing reads.
+*/}}
+{{- define "alethia.openfgaEnabled" -}}
+{{- if .Values.openfga.enabled -}}
+{{- if ne .Values.edition "enterprise" -}}
+{{- fail "openfga.enabled needs edition=enterprise: the community console image has no OpenFGA engine" -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* OpenFGA's HTTP API inside the cluster, which the console calls. */}}
+{{- define "alethia.openfgaApiUrl" -}}
+{{- printf "http://%s-openfga:8080" (include "alethia.fullname" .) -}}
+{{- end -}}
+
+{{/* OpenFGA's datastore host: the bundled openfga-postgres, or openfga.postgres.host. */}}
+{{- define "alethia.openfgaPgHost" -}}
+{{- if .Values.openfga.postgres.enabled -}}
+{{- printf "%s-openfga-postgres" (include "alethia.fullname" .) -}}
+{{- else -}}
+{{- required "openfga.postgres.host is required when openfga.postgres.enabled=false" .Values.openfga.postgres.host -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+OpenFGA's datastore URI, composed in the container from OPENFGA_DB_PASSWORD, which must be declared
+earlier in the same env list (as alethia.databaseUrl). No password is rendered.
+*/}}
+{{- define "alethia.openfgaDatastoreUri" -}}
+{{- $p := .Values.openfga.postgres -}}
+{{- printf "postgres://%s:$(OPENFGA_DB_PASSWORD)@%s:%d/%s?sslmode=%s" $p.user (include "alethia.openfgaPgHost" .) (int $p.port) $p.database $p.sslMode -}}
+{{- end -}}
+
+{{/* OpenFGA's datastore settings, for its migrate init container and its server. */}}
+{{- define "alethia.openfgaDatastoreEnv" -}}
+- name: OPENFGA_DATASTORE_ENGINE
+  value: postgres
+{{ include "alethia.secretEnv" (dict "ctx" . "name" "OPENFGA_DB_PASSWORD") }}
+- name: OPENFGA_DATASTORE_URI
+  value: {{ include "alethia.openfgaDatastoreUri" . | quote }}
+{{- end -}}
+
+{{/*
+The console's OpenFGA settings, as compose sets them: the API URL whenever the chart runs OpenFGA, the
+store (and model) once openfga.storeId names one. The console uses OpenFGA only with both set; until
+then the Postgres engine stays in use.
+*/}}
+{{- define "alethia.consoleOpenfgaEnv" -}}
+{{- if include "alethia.openfgaEnabled" . }}
+- name: OPENFGA_API_URL
+  value: {{ include "alethia.openfgaApiUrl" . | quote }}
+{{- with .Values.openfga.storeId }}
+- name: OPENFGA_STORE_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.openfga.modelId }}
+- name: OPENFGA_MODEL_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/* One env entry read from the instance Secret. Call with (dict "ctx" . "name" "NAME"). */}}
