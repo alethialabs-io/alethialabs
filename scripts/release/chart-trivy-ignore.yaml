@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The reviewed ignore list of the release chart's vulnerability gate (scripts/release/chart-release.sh
+# scan; .github/workflows/release-chart.yml). Trivy's .trivyignore.yaml format.
+#
+# The gate blocks a release on a HIGH or CRITICAL finding that has a fixed version available. An entry
+# here takes one such finding out of the gate, and only after review. Every entry needs:
+#   id          the advisory id
+#   statement   why it does not apply or cannot be fixed yet (a reason, not "accepted")
+#   expired_at  YYYY-MM-DD, in the future and at most 90 days away
+# An expired entry FAILS the gate, so an exception is re-reviewed rather than silently lapsing.
+# Keep entries out of commit messages and PR text: this repository is public.
+#
+# Example shape:
+#   vulnerabilities:
+#     - id: CVE-0000-00000
+#       statement: the vulnerable code path is not reachable from the image's entrypoint
+#       expired_at: 2027-03-01
+vulnerabilities: []
