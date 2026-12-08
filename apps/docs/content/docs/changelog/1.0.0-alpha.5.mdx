@@ -1,0 +1,50 @@
+---
+title: "Alethia 1.0 Early Access 5"
+description: "Platform release 1.0.0-alpha.5: the console build, CLI and runner versions that ship together, and what changed."
+availability: hidden
+---
+
+{/*
+  DRAFT for the release author (docs/releases/README.md, "Writing a platform release note").
+  Created early by #9055 to carry founder ruling Q5 (2026-12-08): the engine-version line under
+  Highlights must stay in this note. `availability: hidden` keeps the page off the site until the
+  release: fill every RELEASE-AUTHOR field from `main` at the released commit, add the other
+  highlights, then delete this comment and the `availability` line and add the page to this
+  folder's meta.json after `index` (the link check refuses a meta.json entry for a hidden page).
+*/}
+
+# Alethia 1.0 Early Access 5
+
+Released `RELEASE-AUTHOR: YYYY-MM-DD`.
+
+## What ships together
+
+| Part | Version | Where to get it |
+|---|---|---|
+| Console | `RELEASE-AUTHOR: 12-char commit SHA` | `ghcr.io/alethialabs-io/console@sha256:RELEASE-AUTHOR` |
+| Console migrations | `RELEASE-AUTHOR: 12-char commit SHA` | `ghcr.io/alethialabs-io/console-migrate@sha256:RELEASE-AUTHOR` |
+| CLI | `RELEASE-AUTHOR: X.Y.Z` | [Release notes](https://github.com/alethialabs-io/alethia-cli/releases) |
+| Runner | `RELEASE-AUTHOR: X.Y.Z` | `ghcr.io/alethialabs-io/runner:RELEASE-AUTHOR` |
+
+Self-hosters: pin the console images by digest, not by tag. A tag can move; a digest cannot.
+
+## Highlights
+
+- The engine version a project stored, the console default "1.11.4", was never the engine that ran:
+  every job ran OpenTofu 1.9.0. New projects now store 1.9.0, and each job records the version
+  requested and the version that ran. See [Set the project basics](/guides/design-project/project-basics).
+
+## Breaking changes and upgrade steps
+
+None.
+
+## Known issues
+
+None.
+
+## Component changelogs
+
+- CLI: [`apps/cli/CHANGELOG.md`](https://github.com/alethialabs-io/alethialabs/blob/main/apps/cli/CHANGELOG.md),
+  `RELEASE-AUTHOR: previous X.Y.Z` to `RELEASE-AUTHOR: X.Y.Z`
+- Runner: [`apps/runner/CHANGELOG.md`](https://github.com/alethialabs-io/alethialabs/blob/main/apps/runner/CHANGELOG.md),
+  `RELEASE-AUTHOR: previous X.Y.Z` to `RELEASE-AUTHOR: X.Y.Z`
