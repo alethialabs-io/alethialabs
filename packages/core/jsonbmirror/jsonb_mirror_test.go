@@ -265,11 +265,27 @@ func mirrorPairs() []mirrorPair {
 // decodeStrict unmarshals data into v with DisallowUnknownFields, which rejects an unknown key
 // at every level of the document, not just the top. A non-nil error means the wire carries a
 // field the Go type does not model — additive drift.
+//
+// verify.Receipt is the one type that decodes itself: it ACCEPTS unknown keys on purpose, so a
+// receipt signed by a newer runner still verifies (#9069), and a custom UnmarshalJSON does not
+// inherit DisallowUnknownFields. What it does instead is report them (UnknownFields), so the
+// strictness is restored here from that report — for a Receipt and for the one a SignedReceipt
+// carries.
 func decodeStrict(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("strict decode: %w", err)
+	}
+	var unknown []string
+	switch r := v.(type) {
+	case *verify.Receipt:
+		unknown = r.UnknownFields()
+	case *verify.SignedReceipt:
+		unknown = r.Receipt.UnknownFields()
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("strict decode: unknown field(s) %s", strings.Join(unknown, ", "))
 	}
 	return nil
 }
