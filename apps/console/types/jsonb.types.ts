@@ -1152,16 +1152,7 @@ export interface VerifyOverrideInput {
 export interface VerifyReceiptBody {
 	version: string;
 	plan_sha256: string;
-	/** The engine that RAN — the plan JSON's own version. */
 	tofu_version?: string;
-	/**
-	 * The engine version the run was ASKED for (the project's `iac_version`). Recorded as
-	 * requested, not honoured: until per-version selection exists the runner runs its baked
-	 * engine (#9053). Absent on receipts signed before it was recorded.
-	 */
-	tofu_version_requested?: string;
-	/** Why `tofu_version` is not `tofu_version_requested`; absent when they are the same release. */
-	tofu_version_note?: string;
 	provider_versions?: Record<string, string>;
 	catalog_version: string;
 	provider: string;

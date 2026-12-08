@@ -156,8 +156,8 @@ func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr i
 }
 
 // Engine returns the engine this CLI runs: the requested version, the version of the binary
-// that actually runs, and the reason when they differ. The provisioner records it in the
-// evidence receipt.
+// that actually runs, and the reason when they differ. The provisioner returns it on
+// PlanResult.Engine so the runner can record it in the job's metadata.
 func (t *TofuCLI) Engine() Engine {
 	return t.engine
 }
@@ -576,7 +576,7 @@ func ensurePluginCache() {
 // A PATH binary is used whatever its version — that is unchanged — but its version is now READ
 // and compared with the request (IAC-P0a, #9053). A mismatch is not an error until per-version
 // selection exists: the returned Engine carries both versions and the reason, which NewTofuCLI
-// logs and the provisioner seals into the evidence receipt. The cache and download paths are
+// logs and the provisioner hands to the runner for the job's metadata. The cache and download paths are
 // keyed by the requested version, so the engine they return is the requested one by
 // construction.
 func ensureBinary(ctx context.Context, tfVersion string) (Engine, error) {

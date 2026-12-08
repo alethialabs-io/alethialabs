@@ -222,6 +222,14 @@ type PlanResult struct {
 	// plan hash + tool versions. Signed when a signing key is configured
 	// (Algorithm "ed25519"); otherwise attached unsigned (Algorithm "none").
 	VerifyReceipt *verify.SignedReceipt
+	// Engine is the OpenTofu engine this run resolved: the version it was asked for (the
+	// project's `iac_version`), the version that actually ran, and why they differ (#9053).
+	// Until per-version selection exists the runner runs its baked engine whatever was
+	// requested, so this is how the mismatch is recorded rather than dropped. The runner
+	// persists it UNSIGNED as execution_metadata.iac_engine. It is not in VerifyReceipt on
+	// purpose: older receipt verifiers would reject a receipt with fields they do not know.
+	// The receipt's own TofuVersion still records the engine that ran.
+	Engine *tofu.Engine
 	// CompatReport is the version-compatibility gate's result for this config
 	// (the cluster K8s minor × enabled add-ons/components against the matrix).
 	// Always attached (the engine is pure — an unrecorded version yields honest
@@ -815,6 +823,10 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 	}
 
 	var result PlanResult
+	// Record which engine ran against which was requested (#9053) — unsigned, for the job's
+	// metadata; NewTofuCLI already wrote the same fact to the job log.
+	engine := tf.Engine()
+	result.Engine = &engine
 
 	planJSON, showErr := tf.ShowPlanJSON(ctx, planFile)
 	planJSONFile := ""
@@ -916,7 +928,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		}
 		// Plan jobs get an (advisory) evidence receipt too, so the console can show
 		// the verdict + signed receipt before any apply is approved.
-		attachReceipt(&result, planFile, planJSON, tf.Engine(), nil, stdout)
+		attachReceipt(&result, planFile, planJSON, nil, stdout)
 		fmt.Fprintln(stdout, "Dry-run complete. Plan and cost analysis finished.")
 		return &result, nil
 	}
@@ -997,7 +1009,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 
 	// Seal the evidence receipt for this apply (records any applied override as an
 	// exception) before mutating any infrastructure.
-	attachReceipt(&result, planFile, planJSON, tf.Engine(), params.VerifyOverride, stdout)
+	attachReceipt(&result, planFile, planJSON, params.VerifyOverride, stdout)
 
 	// Mark the apply phase BEFORE mutating any infrastructure. A mid-flight cancel from
 	// here on may leave cloud resources not yet recorded in state, so the runner reads
@@ -1566,10 +1578,8 @@ func runnerIdentity() string {
 // evidence receipt to the result. It is a no-op when there is no verification
 // report (e.g. the plan JSON could not be produced). `override` is the waiver that
 // was applied on the apply path (nil on dry-run / plan jobs), recorded in the
-// receipt as an exception. `engine` is what the TofuCLI resolved: its Requested version
-// and Reason are sealed alongside the plan's own TerraformVersion (the engine that ran), so
-// a request the runner did not honour is evidence in the receipt, not silence (#9053).
-func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, engine tofu.Engine, override *verify.Override, stdout io.Writer) {
+// receipt as an exception.
+func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, override *verify.Override, stdout io.Writer) {
 	if result.VerifyReport == nil {
 		return
 	}
@@ -1579,14 +1589,12 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, e
 		tofuVer = planJSON.TerraformVersion
 	}
 	receipt := verify.BuildReceipt(verify.BuildReceiptParams{
-		Report:               result.VerifyReport,
-		PlanBytes:            planBytes,
-		TofuVersion:          tofuVer,
-		TofuVersionRequested: engine.Requested,
-		TofuVersionReason:    engine.Reason,
-		Override:             override,
-		Runner:               runnerIdentity(),
-		EvaluatedAt:          time.Now().UTC().Format(time.RFC3339),
+		Report:      result.VerifyReport,
+		PlanBytes:   planBytes,
+		TofuVersion: tofuVer,
+		Override:    override,
+		Runner:      runnerIdentity(),
+		EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 
 	priv, keyID, ok, err := verify.SigningKeyFromEnv()

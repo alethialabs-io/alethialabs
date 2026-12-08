@@ -21,23 +21,30 @@ import (
 // #9053): a project's `iac_version` reached NewTofuCLI, and ensureBinary then returned whatever
 // `tofu` was on PATH — the runner image's baked engine — without looking at its version. Until
 // per-version selection exists (P2 of the engine-version design), a mismatch is still NOT an
-// error: the run continues on the baked engine, and Engine is how it says so, in the job log
-// (LogLine) and in the signed evidence receipt (verify.Receipt.TofuVersionRequested / Note).
+// error: the run continues on the baked engine, and Engine is how it says so: in the job log
+// (LogLine) and in the job's unsigned execution_metadata (`iac_engine`, written by the runner
+// from provisioner.PlanResult.Engine).
+//
+// It is deliberately NOT in the signed evidence receipt yet. Receipt verifiers released before
+// a receipt grows new fields re-canonicalize the decoded struct, drop the unknown fields, and
+// would report every new receipt as tampered; verifiers become forward-compatible first, then
+// the receipt carries these values (see #9053 for the follow-up units).
 type Engine struct {
 	// Requested is the version the caller asked for (a project's `iac_version`, or
 	// DefaultIaCVersion when it named none). It is recorded as requested, never honoured,
 	// when the binary on PATH is a different version.
-	Requested string
+	Requested string `json:"requested"`
 	// Ran is the version the resolved binary reports. Empty when the PATH binary's version
 	// could not be read; Reason then says so.
-	Ran string
+	Ran string `json:"ran,omitempty"`
 	// Path is the binary terraform-exec and the state-writing commands exec.
-	Path string
+	// It stays out of the serialized form: a host path is not something the job page needs.
+	Path string `json:"-"`
 	// Source says where Path came from: EngineSourcePath, EngineSourceCache or
 	// EngineSourceDownload.
-	Source string
+	Source string `json:"source"`
 	// Reason explains a Ran that is not Requested (or an unknown Ran). Empty when they match.
-	Reason string
+	Reason string `json:"reason,omitempty"`
 }
 
 // Where an Engine's binary came from.

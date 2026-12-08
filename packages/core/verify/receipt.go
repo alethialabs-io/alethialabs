@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // ReceiptVersion identifies the receipt schema. Bump on any breaking field change.
@@ -32,18 +31,7 @@ type Receipt struct {
 	PlanSHA256 string `json:"plan_sha256"`
 	// TofuVersion / ProviderVersions / CatalogVersion pin what produced the
 	// verdict — a verdict is only meaningful against the schema + controls used.
-	//
-	// TofuVersion is the engine that RAN — the version the plan JSON reports
-	// (planJSON.TerraformVersion), unchanged in meaning since receipt 1.
-	TofuVersion string `json:"tofu_version,omitempty"`
-	// TofuVersionRequested is the engine version the run was ASKED for (the project's
-	// `iac_version`, or the runner default). It is evidence of the request, not of what
-	// ran: until per-version selection exists the runner runs its baked engine whatever
-	// was requested (#9053). Empty on receipts produced before it was recorded.
-	TofuVersionRequested string `json:"tofu_version_requested,omitempty"`
-	// TofuVersionNote says why TofuVersion is not TofuVersionRequested ("requested X,
-	// ran Y: …"). Empty when they are the same release, or when no request was recorded.
-	TofuVersionNote  string            `json:"tofu_version_note,omitempty"`
+	TofuVersion      string            `json:"tofu_version,omitempty"`
 	ProviderVersions map[string]string `json:"provider_versions,omitempty"`
 	CatalogVersion   string            `json:"catalog_version"`
 	Provider         string            `json:"provider"`
@@ -89,31 +77,25 @@ type SignedReceipt struct {
 
 // BuildReceiptParams collects everything needed to assemble a Receipt.
 type BuildReceiptParams struct {
-	Report      *Report
-	PlanBytes   []byte
-	TofuVersion string
-	// TofuVersionRequested is the engine version the run asked for; TofuVersionReason is
-	// the runner's explanation when the engine it resolved differs (tofu.Engine.Reason).
-	TofuVersionRequested string
-	TofuVersionReason    string
-	ProviderVersions     map[string]string
-	Override             *Override
-	Runner               string
-	EvaluatedAt          string // RFC3339, caller-supplied
+	Report           *Report
+	PlanBytes        []byte
+	TofuVersion      string
+	ProviderVersions map[string]string
+	Override         *Override
+	Runner           string
+	EvaluatedAt      string // RFC3339, caller-supplied
 }
 
 // BuildReceipt assembles a Receipt from a verification report and apply context.
 func BuildReceipt(p BuildReceiptParams) Receipt {
 	r := Receipt{
-		Version:              ReceiptVersion,
-		PlanSHA256:           PlanSHA256(p.PlanBytes),
-		TofuVersion:          p.TofuVersion,
-		TofuVersionRequested: strings.TrimSpace(p.TofuVersionRequested),
-		TofuVersionNote:      engineNote(p.TofuVersionRequested, p.TofuVersion, p.TofuVersionReason),
-		ProviderVersions:     p.ProviderVersions,
-		CatalogVersion:       CatalogVersion,
-		Runner:               p.Runner,
-		EvaluatedAt:          p.EvaluatedAt,
+		Version:          ReceiptVersion,
+		PlanSHA256:       PlanSHA256(p.PlanBytes),
+		TofuVersion:      p.TofuVersion,
+		ProviderVersions: p.ProviderVersions,
+		CatalogVersion:   CatalogVersion,
+		Runner:           p.Runner,
+		EvaluatedAt:      p.EvaluatedAt,
 	}
 	if p.Report != nil {
 		r.Report = p.Report
@@ -133,26 +115,6 @@ func BuildReceipt(p BuildReceiptParams) Receipt {
 		}
 	}
 	return r
-}
-
-// engineNote decides the receipt's TofuVersionNote from the requested version, the version
-// that ran (the plan's own TerraformVersion, which is the authority on what ran) and the
-// runner's stated reason. Same release (ignoring a leading "v") → no note. Different, or the
-// ran version unknown → the runner's reason, or a plain "requested X, ran Y" when it gave none.
-// No request recorded → no note: there is nothing to compare.
-func engineNote(requested, ran, reason string) string {
-	req := strings.TrimPrefix(strings.TrimSpace(requested), "v")
-	got := strings.TrimPrefix(strings.TrimSpace(ran), "v")
-	if req == "" || (got != "" && req == got) {
-		return ""
-	}
-	if r := strings.TrimSpace(reason); r != "" {
-		return r
-	}
-	if got == "" {
-		got = "unknown"
-	}
-	return fmt.Sprintf("requested %s, ran %s", req, got)
 }
 
 // PlanSHA256 returns the lowercase-hex SHA-256 of the plan bytes (empty string for
