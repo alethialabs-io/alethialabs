@@ -80,6 +80,14 @@
 #                      disposable VMs (cx33, EUR 0.0136/h gross; cpx32 fallback, EUR 0.0569/h) for one
 #                      to two hours each, deleted by the run (scripts/ci/selfhost-hcloud-vm.sh). Under
 #                      EUR 0.25 a run in fact; priced at the editions spec's EUR 1.00 (section 7).
+#   C-ONECLICK   100   `gh workflow run oneclick-aws.yml|oneclick-azure.yml|selfhost-stack-proof.yml` — a
+#                      one-click template (CloudFormation / ARM) or a direct-mode self-host stack applied
+#                      for real, asserted and torn down (editions-selfhost-h9-h11 spec, section 2.3 D8 and
+#                      section 3 D7). The measured shape is about 45 minutes of one 8 GiB VM: EUR 0.07–0.10
+#                      at list price. A teardown that fails is caught by the next run's sweep or within
+#                      three hours, and three hours of that VM is about EUR 0.30. EUR 1 is C-SELFHOST's
+#                      figure for the same shape, so the two are priced alike. Priced BEFORE the workflows
+#                      exist (PLANNED_WORKFLOWS below), so no dispatch can ever be the unpriced first one.
 #   C-LOCALE2E  1500   scripts/e2e/{provisioning,keyless-db,registry,secrets}-e2e.sh run locally:
 #                      the same real-cloud applies as one heavy nightly leg.
 #   C-HCLOUD     100   `hcloud --context alethia-e2e|alethia-sandbox <resource> create` — the
@@ -102,7 +110,7 @@
 #   C-RERUN            `gh run rerun <id>` — the run's workflow is looked up over the REST API and
 #                      priced from the same table: free → 0, prod → 0, e2e-ai → 10,
 #                      byo-users-managed-mysql → 200, restore-drill → 100, selfhost-nightly → 100,
-#                      not in the table → 100
+#                      oneclick-aws|oneclick-azure|selfhost-stack-proof → 100, not in the table → 100
 #                      (C-UNKNOWN). An
 #                      e2e-nightly rerun is charged per "Provision" job it runs again (all of them;
 #                      only the failed ones with --failed; the one named with --job): 50 for a
@@ -185,12 +193,17 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #   byomysql C-BYOMYSQL
 #   drill    C-DRILL
 #   selfhost C-SELFHOST
+#   oneclick C-ONECLICK
 #
 # The table matches a workflow by FILE NAME, so it also prices a dispatch or rerun of the same file
 # in alethialabs-io/ops (`gh workflow run restore-drill.yml --repo alethialabs-io/ops`). These moved
 # there in #7970 and no longer exist here; --self-test accepts them as absent, and fails if one comes
 # back here while still listed (then drop it from this list).
 OPS_REPO_WORKFLOWS="backup-status.yml restore-drill.yml spend-report.yml"
+# Workflows PRICED BEFORE THEY EXIST: the spec puts the price row ahead of the workflow (H10-0c before
+# H10b and H11), so the first dispatch is never an unpriced one. --self-test accepts each as absent OR
+# present; once a file has landed, its entry here is inert and may be dropped in any later edit.
+PLANNED_WORKFLOWS="oneclick-aws.yml oneclick-azure.yml selfhost-stack-proof.yml"
 wf_class() {
 	case "$1" in
 	ci.yml | release-gate.yml | release-gate-label.yml | codeql.yml | validate-runner.yml | workflow-health.yml | \
@@ -213,6 +226,7 @@ wf_class() {
 	byo-users-managed-mysql.yml) echo byomysql ;;
 	restore-drill.yml) echo drill ;;
 	selfhost-nightly.yml) echo selfhost ;;
+	oneclick-aws.yml | oneclick-azure.yml | selfhost-stack-proof.yml) echo oneclick ;;
 	*) echo unknown ;;
 	esac
 }
@@ -609,6 +623,10 @@ rule_workflow() {
 		charge C-SELFHOST 100 "gh workflow run $file"
 		return 0
 	fi
+	if [ "$class" = oneclick ]; then
+		charge C-ONECLICK 100 "gh workflow run $file"
+		return 0
+	fi
 	# nightly
 	local heavy=0 keyless=0 providers=1 names="" maxcfg=0
 	for a in "${inputs[@]}"; do
@@ -749,7 +767,7 @@ rule_rerun() {
 		charge C-RERUN 100 "gh run rerun $id ($wf)"
 		return 0
 		;;
-	selfhost)
+	selfhost | oneclick)
 		charge C-RERUN 100 "gh run rerun $id ($wf)"
 		return 0
 		;;
@@ -805,6 +823,7 @@ rule_gh() {
 			byomysql) charge C-BYOMYSQL 200 "gh api …/workflows/$f/dispatches" ;;
 			drill) charge C-DRILL 100 "gh api …/workflows/$f/dispatches" ;;
 			selfhost) charge C-SELFHOST 100 "gh api …/workflows/$f/dispatches" ;;
+			oneclick) charge C-ONECLICK 100 "gh api …/workflows/$f/dispatches" ;;
 			esac
 			charge C-UNKNOWN 100 "gh api …/workflows/$f/dispatches (inputs unread, or workflow not in the table)"
 		fi
@@ -1010,6 +1029,8 @@ case "$*" in
 *actions/runs/112*) echo ".github/workflows/byo-users-managed-mysql.yml workflow_dispatch" ;;
 *actions/runs/113*) echo ".github/workflows/restore-drill.yml schedule" ;;
 *actions/runs/114*) echo ".github/workflows/selfhost-nightly.yml schedule" ;;
+*actions/runs/115*) echo ".github/workflows/oneclick-aws.yml workflow_dispatch" ;;
+*actions/runs/116*) echo ".github/workflows/selfhost-stack-proof.yml workflow_dispatch" ;;
 *actions/runs/106*) echo '{"message":"Not Found","documentation_url":"x","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
 "run view 104 "*)
 	printf '1\tsuccess\tResolve dimension\n5551\tfailure\tProvision + verify + teardown (real cloud) (hetzner)\n'
@@ -1091,6 +1112,12 @@ STUB
 	c 100 'gh workflow run selfhost-nightly.yml'
 	c 100 'gh workflow run selfhost-nightly.yml -f tag=v1.0.0-alpha.4'
 	c 100 'gh run rerun 114'
+	# the one-click templates and the direct-mode stack proof, applied for real: C-ONECLICK
+	c 100 'gh workflow run oneclick-aws.yml'
+	c 100 'gh workflow run oneclick-azure.yml --ref v1.0.0-rc.1'
+	c 100 'gh workflow run selfhost-stack-proof.yml -f cloud=aws'
+	c 100 'gh run rerun 115'
+	c 100 'gh run rerun 116 --failed'
 	# what the guard cannot price is charged C-UNKNOWN, never refused
 	c 100 'gh workflow run not-in-the-table.yml'
 	c 100 'gh workflow run 123456'
@@ -1102,6 +1129,7 @@ STUB
 	c 300 'gh workflow run byo-users-managed-mysql.yml --json'
 	c 200 'gh workflow run restore-drill.yml --json'
 	c 200 'gh workflow run selfhost-nightly.yml --json'
+	c 200 'gh workflow run oneclick-azure.yml --json'
 	c 1650 'gh workflow run e2e-nightly.yml --json -f full_bar=true'
 	# a raw gh api dispatch: the workflow's no-input price + C-UNKNOWN; free/prod stay free
 	c 150 'gh api -X POST repos/o/r/actions/workflows/e2e-nightly.yml/dispatches -f ref=dev'
@@ -1109,6 +1137,7 @@ STUB
 	c 300 'gh api -X POST repos/o/r/actions/workflows/byo-users-managed-mysql.yml/dispatches -f ref=dev'
 	c 200 'gh api -X POST repos/o/r/actions/workflows/restore-drill.yml/dispatches -f ref=main'
 	c 200 'gh api -X POST repos/o/r/actions/workflows/selfhost-nightly.yml/dispatches -f ref=dev'
+	c 200 'gh api -X POST repos/o/r/actions/workflows/selfhost-stack-proof.yml/dispatches -f ref=dev'
 	c 100 'gh api -X POST repos/o/r/actions/workflows/not-in-the-table.yml/dispatches -f ref=dev'
 	c 100 'gh api -X POST /repos/o/r/actions/workflows/123456/dispatches -f ref=dev'
 	# expensive cloud creates: C-CLOUDCREATE each
@@ -1353,7 +1382,11 @@ pnpm env:box"
 		*" $f "*)
 			[ ! -f "$HOOK_ROOT/.github/workflows/$f" ] && pass=$((pass + 1)) ||
 				bad "$f is in OPS_REPO_WORKFLOWS but exists here again; drop it from that list"
+			continue
 			;;
+		esac
+		case " $PLANNED_WORKFLOWS " in
+		*" $f "*) pass=$((pass + 1)) ;;
 		*) [ -f "$HOOK_ROOT/.github/workflows/$f" ] && pass=$((pass + 1)) || bad "wf_class() names $f, which does not exist" ;;
 		esac
 	done
