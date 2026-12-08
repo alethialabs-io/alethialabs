@@ -7,9 +7,12 @@ import {
 	type KeyObject,
 	sign as ecSign,
 } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { canonicalReceiptJson } from "@/lib/evidence/receipt-canonical";
 import {
 	AnchorVerificationError,
+	verifyAnchorBinding,
 	verifyAnchorOffline,
 } from "@/lib/evidence/receipt-anchor";
 import type { RekorAnchor, SignedReceipt, VerifyReceiptBody } from "@/types/jsonb.types";
@@ -135,5 +138,52 @@ describe("verifyAnchorOffline", () => {
 		const { anchor, logKey } = buildAnchor(receipt, 0);
 		mutate(anchor);
 		expect(() => verifyAnchorOffline(receipt, anchor, logKey)).toThrow(AnchorVerificationError);
+	});
+});
+
+// The receipt a NEWER runner signs (#9069), shared with packages/core/verify/canonical_test.go.
+// Tests run from apps/console (vitest's root), so the repository root is two levels up.
+const FORWARD_PATH = resolve(process.cwd(), "..", "..", "packages/core/verify/testdata/forward_receipt.json");
+
+/** The forward fixture: the parsed envelope and the exact receipt bytes Go signed. */
+function forwardReceipt(): { receipt: SignedReceipt; signed: string } {
+	const text = readFileSync(FORWARD_PATH, "utf8");
+	const start = text.indexOf('{"receipt":') + '{"receipt":'.length;
+	const receipt: SignedReceipt = JSON.parse(text);
+	return { receipt, signed: text.slice(start, text.indexOf(',"algorithm":')) };
+}
+
+/** Rebuilds a JSON value with every object's keys in reverse order — jsonb keeps no order either. */
+function reverseKeys(v: unknown): unknown {
+	if (Array.isArray(v)) return v.map(reverseKeys);
+	if (typeof v !== "object" || v === null) return v;
+	return Object.fromEntries(Object.entries(v).reverse().map(([k, val]) => [k, reverseKeys(val)]));
+}
+
+describe("Rekor anchor over a receipt with fields the console does not model (#9069)", () => {
+	it("digests exactly the bytes the Go signer signed", () => {
+		const { receipt, signed } = forwardReceipt();
+		const { anchor } = buildAnchor(receipt, 0);
+		const logged = JSON.parse(Buffer.from(anchor.body, "base64").toString("utf8"));
+		expect(logged.spec.data.hash.value).toBe(createHash("sha256").update(signed, "utf8").digest("hex"));
+	});
+
+	it("verifies the binding and the full offline proof from a copy that lost its key order", () => {
+		const { receipt } = forwardReceipt();
+		const { anchor, logKey } = buildAnchor(receipt, 1);
+		const reordered: SignedReceipt = JSON.parse(JSON.stringify(reverseKeys(receipt)));
+		expect(Object.keys(reordered.receipt)[0]).toBe("tofu_version_requested");
+		expect(() => verifyAnchorBinding(reordered, anchor)).not.toThrow();
+		expect(() => verifyAnchorOffline(reordered, anchor, logKey)).not.toThrow();
+	});
+
+	it("rejects the anchor when an unknown field is changed", () => {
+		const { receipt } = forwardReceipt();
+		const { anchor, logKey } = buildAnchor(receipt, 0);
+		const tampered: SignedReceipt = JSON.parse(JSON.stringify(receipt));
+		const body: Record<string, unknown> = { ...tampered.receipt, tofu_version_requested: "1.7.0" };
+		const forged: SignedReceipt = JSON.parse(JSON.stringify({ ...tampered, receipt: body }));
+		expect(() => verifyAnchorBinding(forged, anchor)).toThrow(AnchorVerificationError);
+		expect(() => verifyAnchorOffline(forged, anchor, logKey)).toThrow(AnchorVerificationError);
 	});
 });

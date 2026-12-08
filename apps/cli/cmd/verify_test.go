@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -787,5 +788,80 @@ func TestVerifyReportSummaryDistinguishesVerdicts(t *testing.T) {
 				t.Errorf("want %q in %q", tc.want, got)
 			}
 		})
+	}
+}
+
+// forwardReceiptJob loads the receipt a NEWER runner signs — receipt-1 plus fields this build
+// does not model (packages/core/verify/testdata/forward_receipt.json, shared with the core and
+// console suites) — and serves it the way the control plane does: as untyped execution_metadata.
+func forwardReceiptJob(t *testing.T) (*api.ProvisionJob, ed25519.PublicKey) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "core", "verify", "testdata", "forward_receipt.json"))
+	if err != nil {
+		t.Fatalf("read forward receipt: %v", err)
+	}
+	var env struct {
+		PublicKey string `json:"public_key"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("decode forward receipt: %v", err)
+	}
+	pub, err := base64.StdEncoding.DecodeString(env.PublicKey)
+	if err != nil {
+		t.Fatalf("decode public key: %v", err)
+	}
+	var asAny interface{}
+	if err := json.Unmarshal(raw, &asAny); err != nil {
+		t.Fatalf("unmarshal receipt: %v", err)
+	}
+	meta := map[string]interface{}{"verify_receipt": asAny}
+	return &api.ProvisionJob{ID: "job-1", ExecutionMetadata: &meta}, ed25519.PublicKey(pub)
+}
+
+// A CLI released today must accept a receipt signed by a runner released later (#9069): the
+// fields it does not know are verified, named on the card, and kept in the JSON output.
+func TestRunVerifyReceiptAcceptsAReceiptWithFieldsItDoesNotKnow(t *testing.T) {
+	job, pub := forwardReceiptJob(t)
+	c := &fakeClient{job: job, signingKeys: platformKeySet(pub)}
+
+	var buf bytes.Buffer
+	if err := runVerifyReceipt(c, &buf, "table", "job-1", verifyOpts{}); err != nil {
+		t.Fatalf("want a clean verification, got %v\n%s", err, buf.String())
+	}
+	out := buf.String()
+	for _, want := range []string{"Alethia platform key", "Other signed fields", "tofu_version_requested", "report.engine"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table output missing %q:\n%s", want, out)
+		}
+	}
+
+	buf.Reset()
+	if err := runVerifyReceipt(c, &buf, "json", "job-1", verifyOpts{pinned: pub}); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	var got receiptVerification
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatalf("json output does not decode: %v\n%s", err, buf.String())
+	}
+	if got.Receipt == nil || !slices.Contains(got.Receipt.Receipt.UnknownFields(), "tofu_version_requested") {
+		t.Errorf("json output dropped an unknown signed field:\n%s", buf.String())
+	}
+	// The emitted receipt must still verify, unknown fields and all.
+	if err := got.Receipt.Verify(pub); err != nil {
+		t.Errorf("the receipt as emitted no longer verifies: %v", err)
+	}
+}
+
+// Tampering with a field this CLI does not know is still tampering.
+func TestRunVerifyReceiptRejectsATamperedUnknownField(t *testing.T) {
+	job, pub := forwardReceiptJob(t)
+	receipt := (*job.ExecutionMetadata)["verify_receipt"].(map[string]interface{})["receipt"].(map[string]interface{})
+	receipt["tofu_version_requested"] = "1.7.0"
+
+	var buf bytes.Buffer
+	err := runVerifyReceipt(&fakeClient{job: job, signingKeys: platformKeySet(pub)}, &buf, "table", "job-1",
+		verifyOpts{allowUnsigned: true, allowUntrusted: true})
+	if err == nil || !strings.Contains(err.Error(), "FAILED verification") {
+		t.Fatalf("want a fatal verification failure, got %v\n%s", err, buf.String())
 	}
 }
