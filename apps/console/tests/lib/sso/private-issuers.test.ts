@@ -7,7 +7,7 @@
 // with it on the OIDC callback routes only.
 
 import { describe, expect, it, vi } from "vitest";
-import { OIDC_CALLBACK_PATHS, extendTrust, privateIssuerSignInPlugin } from "@/lib/sso/private-issuer-plugin";
+import { OIDC_SIGN_IN_PATHS, extendTrust, privateIssuerSignInPlugin } from "@/lib/sso/private-issuer-plugin";
 import {
 	PRIVATE_ISSUERS_ENV,
 	PrivateIssuersConfigError,
@@ -153,10 +153,17 @@ describe("the sign-in plugin", () => {
 		expect(base).toHaveBeenCalledWith("/relative", { allowRelativePaths: false });
 	});
 
-	it("runs on the two OIDC callback routes and no other", () => {
+	it("never answers a redirect-trust question (one asked with settings) for a listed origin", () => {
+		const trust = extendTrust(() => false, origins);
+		expect(trust("https://idp.corp.example/token")).toBe(true);
+		expect(trust("https://idp.corp.example/token", { allowRelativePaths: true })).toBe(false);
+		expect(trust("https://idp.corp.example/token", { allowRelativePaths: false })).toBe(false);
+	});
+
+	it("runs on the three OIDC sign-in routes and no other", () => {
 		const [hook] = privateIssuerSignInPlugin(origins).hooks.before;
-		for (const path of OIDC_CALLBACK_PATHS) expect(hook.matcher({ path })).toBe(true);
-		for (const path of ["/sign-in/sso", "/sso/saml2/sp/acs/:providerId", "/sso/saml2/callback/:providerId", "/callback/:id", "/sso/register", undefined]) {
+		for (const path of OIDC_SIGN_IN_PATHS) expect(hook.matcher({ path })).toBe(true);
+		for (const path of ["/sign-in/social", "/sso/saml2/sp/acs/:providerId", "/sso/saml2/callback/:providerId", "/callback/:id", "/sso/register", undefined]) {
 			expect(hook.matcher({ path })).toBe(false);
 		}
 	});

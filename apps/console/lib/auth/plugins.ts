@@ -14,7 +14,7 @@ import { privateIssuerOrigins } from "@/lib/sso/private-issuers";
  *
  * When the enterprise build mounts SSO and the operator lists OIDC issuers on a private
  * network (ALETHIA_SSO_PRIVATE_ISSUERS, self-managed only — lib/sso/private-issuers.ts),
- * the plugin that lets the OIDC callback reach those issuers is appended after them
+ * the plugin that lets OIDC sign-in reach those issuers is appended after them
  * (lib/sso/private-issuer-plugin.ts). Off, it is not mounted at all.
  *
  * NOTE: Better Auth needs plugins synchronously at init, so the enterprise module

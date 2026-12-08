@@ -24,16 +24,20 @@
 //     and still refuses the addresses no IdP lives at (link-local, which holds the cloud metadata
 //     service, unspecified and multicast). Every other OIDC check — the issuer's shape, the discovery
 //     document's `issuer` matching character for character, the size cap and deadline — is unchanged.
-//   · `trustedOrigins` IS UNTOUCHED. At sign-in, the SSO plugin fetches the token, userinfo and JWKS
-//     endpoints itself and refuses a private host its trust predicate does not accept. The plugin in
-//     ./private-issuer-plugin.ts extends that predicate with the listed origins on the two OIDC callback
-//     routes only, for that request only. Redirect trust is never consulted with the listed origins.
+//   · `trustedOrigins` IS UNTOUCHED. At sign-in, the SSO plugin checks and fetches the token, userinfo
+//     and JWKS endpoints itself and refuses a private host its trust predicate does not accept. The
+//     plugin in ./private-issuer-plugin.ts extends that predicate with the listed origins on the three
+//     OIDC sign-in routes only, for that request only, and only for IdP-endpoint questions: a listed
+//     origin never becomes a trusted redirect target.
 //
 // A MALFORMED VALUE REFUSES TO START a self-managed console (instrumentation.ts), naming the entry, the
 // way a typo in ALETHIA_REQUIRE_HOSTED_MODULE does: an entry silently dropped would leave the operator
 // debugging a refusal that their configuration appears to answer.
 
 import { log } from "@/lib/observability/log";
+
+/** The environment this module reads: a plain name → value map (process.env in production). */
+export type EnvMap = Readonly<Record<string, string | undefined>>;
 
 /** The environment variable that holds the allowlist. */
 export const PRIVATE_ISSUERS_ENV = "ALETHIA_SSO_PRIVATE_ISSUERS";
@@ -55,7 +59,7 @@ export class PrivateIssuersConfigError extends Error {
  * read here from the given environment so this module stays free of billing's imports and testable
  * with a plain map.
  */
-function isHosted(env: NodeJS.ProcessEnv): boolean {
+function isHosted(env: EnvMap): boolean {
 	return env.ALETHIA_DEPLOYMENT_MODE === "hosted";
 }
 
@@ -128,7 +132,7 @@ export function decidePrivateIssuers(raw: string | undefined, hosted: boolean): 
  * The boot-time decision, logged: a warning when the variable is set on a hosted deployment, an info
  * line naming the origins when it is on. Throws for a malformed value, so the caller refuses to start.
  */
-export function decidePrivateIssuersAtBoot(env: NodeJS.ProcessEnv = process.env): PrivateIssuersDecision {
+export function decidePrivateIssuersAtBoot(env: EnvMap = process.env): PrivateIssuersDecision {
 	const decision = decidePrivateIssuers(env[PRIVATE_ISSUERS_ENV], isHosted(env));
 	if (decision.kind === "ignored-on-hosted") {
 		log.warn(`[sso] ${PRIVATE_ISSUERS_ENV} is set on a hosted deployment and is ignored`, { component: "sso" });
@@ -145,7 +149,7 @@ export function decidePrivateIssuersAtBoot(env: NodeJS.ProcessEnv = process.env)
  * when the variable is unset. A malformed value answers the empty set (fail closed): boot has already
  * refused to start on one, so this is reached only if the environment changed under a running process.
  */
-export function privateIssuerOrigins(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> {
+export function privateIssuerOrigins(env: EnvMap = process.env): ReadonlySet<string> {
 	try {
 		const decision = decidePrivateIssuers(env[PRIVATE_ISSUERS_ENV], isHosted(env));
 		return decision.kind === "on" ? decision.origins : NONE;
@@ -173,6 +177,6 @@ export function isPrivateIssuerUrl(url: string, origins: ReadonlySet<string>): b
 }
 
 /** Whether this is a self-managed deployment, where {@link PRIVATE_ISSUER_HINT} is worth saying. */
-export function isSelfManaged(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isSelfManaged(env: EnvMap = process.env): boolean {
 	return !isHosted(env);
 }
