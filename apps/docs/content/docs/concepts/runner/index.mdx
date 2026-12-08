@@ -78,10 +78,6 @@ binary, OpenTofu 1.9.0 (checksum-verified), `kubectl`, Helm, Infracost 0.10.54, 
 container runtime that stays unused unless the sandbox is turned on. It holds no `aws`, `gcloud` or
 `az` CLI: cluster tokens are minted inside the runner process.
 
-Every job runs the image's OpenTofu, whatever version the project stores. The runner writes both
-versions, requested and running, to the job log, and records them in the job's metadata. When they
-differ, the log line is a warning.
-
 ### Repository URLs
 
 The runner checks every repository URL before it clones, pulls or pushes:
