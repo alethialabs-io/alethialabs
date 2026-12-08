@@ -71,6 +71,24 @@ env_set NEXT_PUBLIC_APP_URL "https://$PUBLIC_DOMAIN" .env
 env_set BETTER_AUTH_URL "https://$PUBLIC_DOMAIN" .env
 compose up -d --remove-orphans
 
+# The client IP. The host cloudflared reaches Caddy through its published port, so every request
+# arrives from the compose network's bridge gateway. Trust exactly that address, and nothing else, to
+# supply the visitor's address in CF-Connecting-IP (deploy/selfhost/Caddyfile, "Client IP"); any other
+# connection to Caddy is still treated as a direct client. Read after `up`, when the network exists.
+status "trusting the local cloudflared's address for the client IP"
+caddy_id="$(compose ps -q caddy)"
+[ -n "$caddy_id" ] || fail "the caddy container is not running"
+trusted_proxies=""
+for gateway in $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$caddy_id"); do
+	case "$gateway" in
+	*[!0-9.]* | '') fail "unexpected Docker bridge gateway for caddy: $gateway" ;;
+	esac
+	trusted_proxies="$${trusted_proxies:+$trusted_proxies }$gateway/32"
+done
+[ -n "$trusted_proxies" ] || fail "could not read the Docker bridge gateway for caddy"
+env_set ALETHIA_TRUSTED_PROXIES "$trusted_proxies" .env
+compose up -d caddy
+
 status "installing cloudflared"
 install -d -m 0755 /usr/share/keyrings
 curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg -o /usr/share/keyrings/cloudflare-public-v2.gpg

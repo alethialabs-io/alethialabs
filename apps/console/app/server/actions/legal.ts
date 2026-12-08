@@ -21,6 +21,7 @@ import {
 	vatIdGivenOf,
 } from "@repo/legal/commerce";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
+import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { authorize, authorizeInOrg, currentActor } from "@/lib/authz/guard";
 import {
 	acceptanceRequiredDocuments,
@@ -139,9 +140,11 @@ export async function acceptLegalDocuments(
 
 	const h = await headers();
 	const evidence: LegalAcceptanceEvidence = {
-		// Recorded as null rather than a placeholder when a proxy strips it — an absent value must
-		// never read as a real one in a record whose whole job is attribution.
-		ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
+		// The one header the deployment's ingress overwrites (ALETHIA_TRUSTED_IP_HEADER), the same value
+		// the auth throttle keys on. Not X-Forwarded-For: its left-most entry is whatever the client sent.
+		// Recorded as null rather than a placeholder when it is absent or not an IP — an absent value
+		// must never read as a real one in a record whose whole job is attribution.
+		ip: trustedClientIp(h),
 		userAgent: h.get("user-agent") || null,
 		clientTimestamp: parsed.clientTimestamp,
 		surface: GATE_SURFACE,

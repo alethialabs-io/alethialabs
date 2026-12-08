@@ -7,6 +7,7 @@
 // A route CANNOT reach a handler without passing this, and there is exactly one action-execution
 // endpoint behind it (execute), so the RLS-bypassing surface is unreachable without the gate.
 
+import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { resolveBreakglassOperator, type BreakglassOperator } from "./auth";
 import { isBreakglassEnabled } from "./config";
 
@@ -33,10 +34,9 @@ export function requestProvenance(req: Request): {
 	userAgent: string | null;
 } {
 	return {
-		ip:
-			req.headers.get("cf-connecting-ip") ||
-			req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-			null,
+		// The configured trusted header (ALETHIA_TRUSTED_IP_HEADER) only — the value the ingress
+		// overwrote and the auth throttle keys on. X-Forwarded-For's left-most entry is client-chosen.
+		ip: trustedClientIp(req.headers),
 		userAgent: req.headers.get("user-agent"),
 	};
 }
