@@ -105,14 +105,18 @@ jobs:
           echo "$list"
           echo "$list" | grep -qE "Total: [1-9][0-9]* test" || { echo "::error::--project=sso matched 0 tests"; exit 1; }
       - name: Run the SSO flows
+        id: flows
         run: pnpm -F console exec playwright test --project=sso
       - name: Keycloak log
         if: ${{ failure() }}
         run: docker logs alethia-sso-e2e-keycloak 2>&1 | tail -n 300
+      # Only when Playwright ran: then the html reporter always writes the report, so a missing one
+      # is a defect and fails the step.
       - name: Upload Playwright report
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.flows.outcome == 'success' || steps.flows.outcome == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-sso
           path: apps/console/playwright-report/
+          if-no-files-found: error
           retention-days: 7
