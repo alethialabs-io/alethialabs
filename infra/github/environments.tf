@@ -121,3 +121,64 @@ resource "github_repository_environment_deployment_policy" "spend_report_main" {
   environment    = github_repository_environment.spend_report.environment
   branch_pattern = "main"
 }
+
+# The `oneclick` environment is the one-click template CI's credential scope
+# (.github/workflows/oneclick-aws.yml and oneclick-azure.yml, #9040). Two identities trust ITS
+# subject, `repo:<repo>:environment:oneclick`, and nothing else:
+#   - AWS: `alethia-oneclick-ci` in the e2e account 556074788436 (alethialabs-io/ops
+#     infra/aws-oidc/oneclick.tf, ops#50): one CloudFormation stack `alethia-oneclick-ci-*`.
+#   - Azure: the one-click app registration (infra/azure-e2e/oneclick-ci.tf): Contributor on the
+#     `alethia-oneclick-ci` resource group only.
+#
+# The policies are the load-bearing half, as for `production`. The workflows run on a `v*` release
+# tag and on `workflow_dispatch`, and only a `v*` tag or `main` may select this environment, so a job
+# on any other branch, a PR included, cannot mint the subject. GitHub creates an environment
+# UNRESTRICTED the first time a job names one that does not exist, so this must be applied BEFORE
+# either workflow runs, and before ops#50 creates the role.
+#
+# `v*` is a glob over the ref's SHAPE, not an authorship control: every ruleset in main.tf targets
+# branches, so anyone with write access can push a matching tag (see `cli_release_tags` above). What
+# it reaches is one CI stack in the e2e account and one resource group, both swept by the workflows
+# themselves. No secret is held here; the four variables below are identifiers.
+resource "github_repository_environment" "oneclick" {
+  repository  = var.repository
+  environment = "oneclick"
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "oneclick_release_tags" {
+  repository  = var.repository
+  environment = github_repository_environment.oneclick.environment
+  tag_pattern = "v*"
+}
+
+resource "github_repository_environment_deployment_policy" "oneclick_main" {
+  repository     = var.repository
+  environment    = github_repository_environment.oneclick.environment
+  branch_pattern = "main"
+}
+
+# Environment variables, not repo variables: a job sees them only when it selects `oneclick`.
+# oneclick-azure.yml reads AZURE_CLIENT_ID from here and, today, the tenant and subscription from the
+# repo-level E2E_AZURE_* variables. AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID carry the same values,
+# so the environment holds the whole Azure identity on its own.
+locals {
+  oneclick_variables = {
+    AWS_ROLE_ARN          = var.oneclick_aws_role_arn
+    AZURE_CLIENT_ID       = var.oneclick_azure_client_id
+    AZURE_TENANT_ID       = var.oneclick_azure_tenant_id
+    AZURE_SUBSCRIPTION_ID = var.oneclick_azure_subscription_id
+  }
+}
+
+resource "github_actions_environment_variable" "oneclick" {
+  for_each      = local.oneclick_variables
+  repository    = var.repository
+  environment   = github_repository_environment.oneclick.environment
+  variable_name = each.key
+  value         = each.value
+}
