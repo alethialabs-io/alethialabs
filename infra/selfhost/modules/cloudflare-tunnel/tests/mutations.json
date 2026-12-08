@@ -1,0 +1,37 @@
+{
+  "about": "One mutated counterpart for every assertion and expect_failures run in this directory's tests. Read and run by scripts/ci/selfhost-mutations.py, which fails if an assertion is unclaimed, a find string does not occur exactly once, or a mutation leaves a claimed assertion passing.",
+  "mutations": [
+    {
+      "id": "locally-managed-config",
+      "why": "The VM would need a config file and credentials, not only the token.",
+      "file": "main.tf",
+      "find": "config_src    = \"cloudflare\"",
+      "replace": "config_src    = \"local\"",
+      "kills": ["the tunnel must use remotely managed config, so the VM needs only the token."]
+    },
+    {
+      "id": "ingress-to-the-compose-service",
+      "why": "cloudflared runs on the host, where the compose service name does not resolve.",
+      "file": "main.tf",
+      "find": "service  = \"http://localhost:80\"",
+      "replace": "service  = \"http://caddy:80\"",
+      "kills": ["the tunnel must route the domain to Caddy on the host's port 80 (cloudflared is a host service)."]
+    },
+    {
+      "id": "catch-all-dropped",
+      "why": "Any hostname on the tunnel would reach the console.",
+      "file": "main.tf",
+      "find": "service = \"http_status:404\"",
+      "replace": "service = \"http://localhost:80\"",
+      "kills": ["the ingress must end with the catch-all 404."]
+    },
+    {
+      "id": "record-not-proxied",
+      "why": "An unproxied CNAME to cfargotunnel.com does not serve.",
+      "file": "main.tf",
+      "find": "proxied = true",
+      "replace": "proxied = false",
+      "kills": ["the record must be a proxied CNAME for the domain."]
+    }
+  ]
+}
