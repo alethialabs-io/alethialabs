@@ -1,0 +1,139 @@
+---
+title: Provision members with SCIM
+description: Connect Okta or Microsoft Entra ID over SCIM so it adds, updates and removes your organization's members, then rotate, revoke and disconnect its credentials.
+---
+
+Connect your identity provider (IdP) over SCIM 2.0. The IdP then adds, updates and removes the
+organization's members for you.
+
+## Before you begin
+
+- The organization is on the Enterprise plan.
+- You are an owner or an admin of the organization. Members can see the SCIM section, but they
+  can't change it.
+- At least one identity provider has a verified domain. The IdP can add only people whose address
+  is in a verified domain. See [Set up single sign-on](/guides/access/sso).
+- On a self-hosted instance, the `SCIM_CREDENTIAL_HASH_SECRET` instance secret is set, 32
+  characters or more. Without it, the SCIM section says that SCIM is not set up on this instance.
+
+## What changes when you connect an IdP
+
+While a SCIM connection is active, signing in with SSO no longer adds members. People join the
+organization only when the IdP provisions them. Everyone who is already a member stays. If you
+disconnect the IdP, just-in-time provisioning through SSO comes back.
+
+## Set up the connection
+
+<Steps>
+
+### Open the SCIM section
+Open **Settings → Single Sign-On**. The **SCIM provisioning** section is under **Enforcement**.
+
+### Start the setup
+Select **Set up SCIM**.
+
+### Name the connection
+In **Name**, type what you call the IdP, such as `Okta`.
+
+### Choose how the IdP signs in
+A connection uses one way to sign in:
+
+| Option | Use it for | What you paste into the IdP |
+| --- | --- | --- |
+| **Bearer token** | Okta, OneLogin, JumpCloud, Google and most SCIM 2.0 providers | The SCIM connector base URL and the bearer token |
+| **OAuth client credentials** | The Alethia app in the Microsoft Entra ID gallery | The tenant URL, the token endpoint, the client identifier and the client secret |
+
+To use two IdPs, set up two connections.
+
+### Choose when the secret expires
+In **Secret expires after**, enter 1 to 365 days. The default is 365 days. Every owner gets an
+email 30 days and 7 days before the secret expires.
+
+The IdP needs all four scopes to manage people and groups, and all four are selected by default. To
+change them, open **Advanced: scopes**.
+
+### Create the connection
+Select **Create connection**. A dialog shows the values to paste into the IdP.
+
+<Callout type="warn">
+The dialog shows the secret only once. Alethia stores a digest, never the secret. Copy it before you
+select **I've copied it**. If you lose it, issue a new credential and revoke the old one.
+</Callout>
+
+</Steps>
+
+## Configure Okta
+
+1. In Okta, open the Alethia app and go to its **Provisioning** tab.
+2. Choose **HTTP Header** authentication.
+3. Paste the **SCIM connector base URL** and the **Bearer token** from the dialog.
+4. For **Unique identifier field**, enter `userName`.
+5. Turn on provisioning to Alethia.
+
+## Configure Microsoft Entra ID
+
+1. In Entra ID, open the Alethia app from the gallery and go to its **Provisioning** page.
+2. Paste the **Tenant URL**, the **Token endpoint**, the **Client identifier** and the **Client
+   secret** from the dialog.
+3. Test the connection, then start provisioning.
+
+## Check that it worked
+
+The connection's row shows **Provisioning**. After the IdP sends its first request, the row shows
+when the credential expires instead of **Never used**. Select **Manage** to open the connection:
+
+- **Overview** shows the values the IdP is configured with, except the secret, and each credential.
+- **Events** shows the newest 100 changes to the connection and its credentials, with who made
+  each one.
+
+## Rotate a credential
+
+A connection can have two live credentials at once, so you can rotate without a gap.
+
+1. Open the connection and select **Issue a new credential**.
+2. Copy the new secret, and paste it into the IdP in place of the old one.
+3. Wait until the old credential's **Last used** stops changing, then select **Revoke** on it.
+
+While two credentials are live, **Issue a new credential** is turned off until you revoke one.
+
+## When a credential is about to expire
+
+From 30 days before the last live credential expires, the connection shows **Expires in N days**
+and the section shows a notice. From 7 days before, the notice says when the IdP stops provisioning.
+Issue a new credential, give it to the IdP, then revoke the old one.
+
+If every credential expires, the connection shows **Not provisioning**. The IdP can't add or remove
+members, and signing in with SSO still doesn't add members while the connection exists. Issue a new
+credential to resume, or disconnect the IdP to bring back just-in-time provisioning.
+
+## Revoke a credential
+
+Select **Revoke** on a live credential, then **Revoke credential**. The IdP can no longer use it,
+and access tokens issued from it stop working at once. You can't undo this. If it is the only live
+credential, the IdP stops provisioning until you issue a new one.
+
+## Disconnect the IdP
+
+Open the connection and select **Disconnect**. Type the connection's name to confirm, then select
+**Disconnect**.
+
+- The connection and all its credentials stop working.
+- The members the IdP added stay in the organization. You manage them by hand from then on.
+- Signing in with SSO adds members again, if just-in-time provisioning is on.
+
+You can't undo this. To connect the IdP again, set up SCIM again.
+
+## If the plan ends
+
+If the Enterprise plan ends, the section stays, even when single sign-on itself is no longer part of
+the plan. The connection shows **Offboarding only**: the IdP can still deactivate and remove
+members, but it can't add new ones. You can't set up a connection or issue a credential, but you can
+still revoke credentials and disconnect.
+
+## Related
+
+- [Set up single sign-on](/guides/access/sso)
+- [Require single sign-on](/guides/access/enforced-sso)
+- [Read the activity log](/guides/access/activity-log)
+- [SCIM CLI and MCP tools](/reference/cli/identity/scim)
+- [SCIM API](/reference/api/identity/scim)

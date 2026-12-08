@@ -18,10 +18,12 @@ import {
   DialogTrigger,
 } from "@repo/ui/dialog";
 import { planMeta } from "@repo/plan-catalog";
+import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { FEATURE_UPSELLS, type GatedFeature } from "./feature-catalog";
 import { UpsellActions } from "./upsell-actions";
+import { upsellModeOf } from "./upsell-requirement";
 
-/** "Available on {plan}" modal for a gated action. */
+/** "Available on {plan}" modal for a gated action; "Requires an Enterprise license" when self-managed. */
 export function UpgradeDialog({
   feature,
   trigger,
@@ -39,7 +41,11 @@ export function UpgradeDialog({
 
   const meta = FEATURE_UPSELLS[feature];
   const Icon = meta.icon;
-  const planName = planMeta(meta.requiredPlan).name;
+  // Shared with FeatureUpsell and UpsellActions: one deployment answer for all three (#6939).
+  // The hosted dialog's sentence is unchanged by it.
+  const mode = upsellModeOf(meta, useShellEdition());
+  const requirement =
+    mode.kind === "hosted" ? `This feature is available on the ${planMeta(meta.requiredPlan).name} plan.` : mode.requirement;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -51,7 +57,7 @@ export function UpgradeDialog({
           </div>
           <DialogTitle>{meta.title}</DialogTitle>
           <DialogDescription>
-            {meta.blurb} This feature is available on the {planName} plan.
+            {meta.blurb} {requirement}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="sm:justify-start">

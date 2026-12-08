@@ -106,7 +106,7 @@ func TestMySQLSSLRequestAndHandshakeResponse(t *testing.T) {
 		t.Errorf("SSLRequest charset = %d, want the client's %d", ssl[8], hs.Charset)
 	}
 
-	resp := mysqlHandshakeResponse(caps, hs, "alethia_app")
+	resp := mysqlHandshakeResponse(caps, hs, "alethia_app", "caching_sha2_password")
 	if !strings.HasPrefix(string(resp), string(ssl)) {
 		t.Fatal("HandshakeResponse41 must start with the same 32-byte prefix as SSLRequest")
 	}
@@ -121,8 +121,13 @@ func TestMySQLSSLRequestAndHandshakeResponse(t *testing.T) {
 	if !strings.Contains(string(resp), "appdb") {
 		t.Error("the app's database must be mirrored upstream")
 	}
-	if !strings.Contains(string(resp), mysqlClearPasswordPlugin) {
-		t.Errorf("the requested plugin must be %s", mysqlClearPasswordPlugin)
+	// The named plugin must be the one passed in, and never mysql_clear_password: naming the token
+	// account's own client plugin makes the server take the EMPTY response as the password (#8799).
+	if !strings.HasSuffix(string(resp), "caching_sha2_password\x00") {
+		t.Errorf("the handshake response must name the given plugin, got tail %q", resp[len(resp)-min(len(resp), 32):])
+	}
+	if strings.Contains(string(resp), mysqlClearPasswordPlugin) {
+		t.Errorf("the handshake response must not name %s", mysqlClearPasswordPlugin)
 	}
 }
 

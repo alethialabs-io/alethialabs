@@ -30,6 +30,9 @@ session.
 
 Shows the group source, the claim read when the source is `sso_claim`, whether the plan includes
 group mapping, whether you can change it, and the SSO providers whose groups a claim group can name.
+It also counts the sign-ins in the last seven days that carried no groups claim, and says when the
+latest was. Such a sign-in gives the person no mapped group. Microsoft Entra ID leaves the claim out
+past 150 groups in SAML or 200 in OIDC.
 
 ```bash
 alethia sso groups settings
@@ -42,9 +45,15 @@ Sets the group source and, with `--claim`, the claim that carries the groups. Wi
 current claim is kept. For a SAML provider, the claim is added to its attribute mapping. Every active
 member is then reconciled: a changed source applies the other kind's mappings at once, or none.
 
+The command previews the switch first. It lists the mappings that stop applying and the ones that
+start, how many people each linked team loses and gains, and how many people go back to their
+earlier role. Owners stay. When the switch takes anyone off a team, you confirm; in a script, pass
+`--yes`.
+
 ```bash
 alethia sso groups set-source sso_claim --claim groups
-alethia sso groups set-source scim
+alethia sso groups set-source scim --dry-run
+alethia sso groups set-source scim --yes
 alethia sso groups set-source
 ```
 
@@ -55,7 +64,18 @@ alethia sso groups set-source
 | Group source | Where group membership comes from: none, scim, or sso_claim (the group claim of an SSO sign-in) | `[source]` | — |
 | Group claim | The OIDC claim or SAML attribute that carries the groups, read when the source is sso_claim | `--claim` | — |
 
-With no source on a terminal, you pick one. `--dry-run` shows the change and sends nothing.
+With no source on a terminal, you pick one. `--dry-run` shows the preview and sends nothing.
+
+## `alethia sso groups seen`
+
+Lists the group values your SSO providers sent in sign-ins, newest first, at most 200, and whether a
+claim group already reads each one. Alethia keeps only the values, never who sent them. Values no
+sign-in has carried for 90 days drop off the list.
+
+```bash
+alethia sso groups seen
+alethia sso groups seen --output json
+```
 
 ## `alethia sso groups list`
 
@@ -86,8 +106,10 @@ alethia sso groups create
 | SSO provider | The SSO provider that sends the group; its provider id, such as okta | `--provider` | — |
 | Label | A name for the group, for people only; it is never matched | `--label` | — |
 
-On a terminal, anything you leave out is asked for. With `--no-input`, the command exits and names
-the values that are still missing. A value the provider already has is refused with `409`.
+On a terminal, anything you leave out is asked for. With no value, you pick one from the values the
+provider sent in recent sign-ins that no claim group reads yet, or type another. With `--no-input`,
+the command exits and names the values that are still missing. A value the provider already has is
+refused with `409`.
 
 ## `alethia sso groups rename`
 
@@ -177,8 +199,9 @@ in the group leave it. Owners are never moved. A team follows at most one group.
 
 The command previews the link first and shows who would leave the team and who would join it. When
 anyone would leave, you confirm; in a script, pass `--yes`. `--dry-run` prints the preview and
-changes nothing. If the team's members change between the preview and the link, the link is refused
-with `409`. Run the command again to preview it afresh.
+changes nothing. If nobody is in the group yet, the command warns you that linking takes everyone but
+owners off the team; it doesn't refuse. If the team's members change between the preview and the
+link, the link is refused with `409`. Run the command again to preview it afresh.
 
 ```bash
 alethia sso groups mappings link-team --team platform --group Engineering --dry-run
@@ -224,11 +247,15 @@ person who approves, with their permissions.
 | `list_group_mappings` | `read` | Each mapping: the group it reads and the team or role it gives. |
 | `list_group_mapping_scim_groups` | `read` | The SCIM groups a mapping can read. |
 | `preview_team_link` | `read` | Who linking a team to a group would take off the team and put on it. |
+| `preview_group_source_switch` | `read` | What switching the group source would change: per linked team and role mapping, and in total. |
+| `get_group_claim_missing` | `read` | How many sign-ins in the last seven days carried no groups claim, and when the latest was. |
+| `list_claim_values_seen` | `read` | The group values the SSO providers sent in sign-ins, newest first, values only. |
 | `request_group_mapping_change` | `apply` | Asks a person to approve one change: the source, a claim group, a role mapping, a team link, a deletion, or a reconcile. |
 
 Before it asks to link a team, an agent calls `preview_team_link` and passes the IDs in
 `would_remove` as `confirm_removals`. If the team changes before the person approves, the approval
-fails and changes nothing.
+fails and changes nothing. Before it asks to switch the source, an agent calls
+`preview_group_source_switch`; the person who approves sees the same preview.
 
 ## Related
 

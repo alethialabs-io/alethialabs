@@ -59,16 +59,15 @@ export function AccessRouteSkeleton() {
 
 /**
  * SSO: with the `sso` entitlement, the manager — the one toolbar row (search, Protocol, Status,
- * then Connect provider on the right), the provider rail beside the detail pane, and the SCIM
- * card under them (R6 E-22: it used to be one plain panel, so the page jumped into a split and grew a
- * card when it arrived); without it the page's whole body is the upsell, so the skeleton is the
- * upsell's box alone (#6132, F021).
+ * then Connect provider on the right) and the provider rail beside the detail pane (R6 E-22: it used
+ * to be one plain panel, so the page jumped into a split when it arrived); without it the page's
+ * whole body is the upsell, so the skeleton is the upsell's box alone (#6132, F021).
  *
  * The rail and pane split at `lg`, as `SsoManager` does — a two-pane layout, stacked on a phone.
  *
  * The page is sections (#8650): the description line, the Identity providers heading over the
  * manager, then the Enforcement heading over its settings row (a `PanelSkeleton` of four lines, the
- * row and its facts).
+ * row and its facts), then the SCIM provisioning heading over its connection rows (#8652).
  */
 export function SsoRouteSkeleton() {
 	const sso = useEntitlement("sso");
@@ -92,13 +91,14 @@ export function SsoRouteSkeleton() {
 				</div>
 				<PanelSkeleton lines={5} />
 			</div>
-			<div aria-hidden data-slot="sso-scim-skeleton" className="space-y-2 rounded-lg border border-border bg-surface px-5 py-4 shadow-sm">
-				<Skeleton className="h-4 w-36" />
-				<Skeleton className="h-3 w-full max-w-[560px]" />
-			</div>
 			<div aria-hidden data-slot="sso-enforcement-skeleton" className="mt-8 space-y-3">
 				<Skeleton className="h-5 w-32" />
 				<PanelSkeleton lines={4} />
+			</div>
+			<div aria-hidden data-slot="sso-scim-skeleton" className="mt-8 space-y-3">
+				<Skeleton className="h-5 w-40" />
+				<Skeleton className="h-3 w-full max-w-[480px]" />
+				<PanelSkeleton lines={2} />
 			</div>
 		</SkeletonRoot>
 	);

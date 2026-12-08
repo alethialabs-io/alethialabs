@@ -28,6 +28,7 @@ import Link from "next/link";
 import type { ProtectionSummary } from "@/app/server/actions/protection";
 import type { EnvReconcileState } from "@/app/server/actions/reconcile";
 import { ClassificationControl } from "@/components/classification/classification-control";
+import { releasedLine, useHandoverDownload } from "@/components/deletion/released-environment";
 import { ARCHITECTURE } from "@/lib/copy/vocabulary";
 import type { AssignedValue } from "@/lib/queries/classification";
 import { envHref } from "@/lib/routing";
@@ -92,9 +93,10 @@ export interface EnvironmentColumnsOptions {
 	onDelete: (env: EnvRow) => void;
 }
 
-/** What a row's menu needs: the environment, where its board is, and the page's handlers. */
+/** What a row's menu needs: the environment, its project, where its board is, and the page's handlers. */
 interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project" | "manageDenied" | "onEditAdmission" | "onDuplicate" | "onDelete"> {
 	env: EnvRow;
+	projectId: string;
 }
 
 /**
@@ -102,7 +104,10 @@ interface RowMenuProps extends Pick<EnvironmentColumnsOptions, "org" | "project"
  * cell, so it is on screen at every width: as a last column it was pushed past the table's clipped
  * edge and could not be pressed.
  */
-function RowMenu({ env, org, project, manageDenied, onEditAdmission, onDuplicate, onDelete }: RowMenuProps) {
+function RowMenu({ env, projectId, org, project, manageDenied, onEditAdmission, onDuplicate, onDelete }: RowMenuProps) {
+	// Held here, not in the item: the menu closes on the click, and the item with it.
+	const handover = useHandoverDownload();
+	const released = env.status === "RELEASED";
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -121,6 +126,13 @@ function RowMenu({ env, org, project, manageDenied, onEditAdmission, onDuplicate
 				<DropdownMenuItem render={<Link href={envHref(org, project, env.id)} />}>
 					Open in {ARCHITECTURE}
 				</DropdownMenuItem>
+				{/* A released environment's read-only state stays downloadable until it is deleted
+				    (#6927); the action itself asks for the Release permission. */}
+				{released && (
+					<DropdownMenuItem disabled={handover.pending} onClick={() => handover.download(projectId, env.id)}>
+						Download handover bundle
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuSeparator />
 				{env.byo_admission_has_charts && (
 					<DropdownMenuItem disabledReason={manageDenied} onClick={() => onEditAdmission(env)}>
@@ -182,6 +194,7 @@ export function buildEnvironmentColumns({
 							</Link>
 							<RowMenu
 								env={env}
+								projectId={row.original.projectId}
 								org={org}
 								project={project}
 								manageDenied={manageDenied}
@@ -246,7 +259,10 @@ export function buildEnvironmentColumns({
 					<div className="flex flex-col gap-1">
 						<StatusBadge status={env.status} tier={lifecycle.tier} label={lifecycle.label} />
 						<span className="text-ui-xs text-text-tertiary">
-							{reconcile?.clusterMissing ? (
+							{env.status === "RELEASED" ? (
+								// Nothing compares a released environment with the cloud any more (#6927).
+								releasedLine(env.released_at)
+							) : reconcile?.clusterMissing ? (
 								"Cluster deleted outside Alethia"
 							) : reconcile?.driftInSync === false ? (
 								"Diverged from provisioned state"
@@ -315,6 +331,8 @@ export function buildEnvironmentColumns({
 			enableSorting: false,
 			cell: ({ row }) => {
 				const { env, reconcile, projectId, overviewKey } = row.original;
+				// Alethia no longer manages a released environment, so nothing heals it (#6927).
+				if (env.status === "RELEASED") return <span className="text-text-tertiary">Off: released</span>;
 				return (
 					<AutoHealSwitch
 						projectId={projectId}

@@ -21,6 +21,10 @@ export const STATUS_TIERS = [
 	"failed",
 	"disabled",
 	"live",
+	// Still working, and about to stop: a credential inside its expiry notice (#8652 Q6). A ring with
+	// a dot in it — between idle's hollow ring and active's filled dot, never a hue. The
+	// "warning style" the sign-off asked for, named so it is not read as a severity word.
+	"caution",
 ] as const;
 
 export type StatusTier = (typeof STATUS_TIERS)[number];

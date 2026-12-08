@@ -10,15 +10,31 @@ import "github.com/alethialabs-io/alethialabs/packages/core/api"
 // *fakeClient, so they can read the shared err field.
 type fakeSignInPolicy struct {
 	sipPolicy *api.SignInPolicy
+	// sipProposed, when set, is the step-up list the read answers for a proposed passkeys-only
+	// setting, keyed by that setting; the policy is sipPolicy's either way.
+	sipProposed map[bool]*api.SignInStepUp
 	// sipSetErr, when set, is what the change answers instead of the shared err, so a test can let
 	// the read succeed and the write fail.
 	sipSetErr error
 
 	// recorded calls
-	sipSet []api.SignInPolicyChange
+	sipSet      []api.SignInPolicyChange
+	sipProposes []bool
 }
 
 func (f *fakeClient) GetSignInPolicy() (*api.SignInPolicy, error) { return f.sipPolicy, f.err }
+
+func (f *fakeClient) GetSignInPolicyStepUp(phishingResistantOnly bool) (*api.SignInPolicy, error) {
+	f.sipProposes = append(f.sipProposes, phishingResistantOnly)
+	if f.err != nil || f.sipPolicy == nil {
+		return f.sipPolicy, f.err
+	}
+	policy := *f.sipPolicy
+	if list, ok := f.sipProposed[phishingResistantOnly]; ok {
+		policy.WouldStepUp = list
+	}
+	return &policy, nil
+}
 
 func (f *fakeClient) UpdateSignInPolicy(change api.SignInPolicyChange) (*api.SignInPolicyUpdated, error) {
 	f.sipSet = append(f.sipSet, change)

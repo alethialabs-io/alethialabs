@@ -13,5 +13,6 @@ import "github.com/alethialabs-io/alethialabs/packages/core/api"
 // together.
 type signInPolicyClient interface {
 	GetSignInPolicy() (*api.SignInPolicy, error)
+	GetSignInPolicyStepUp(phishingResistantOnly bool) (*api.SignInPolicy, error)
 	UpdateSignInPolicy(change api.SignInPolicyChange) (*api.SignInPolicyUpdated, error)
 }

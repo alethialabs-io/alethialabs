@@ -111,22 +111,23 @@ describe("[org]/layout — what a resolveOrgScope failure renders", () => {
 		expect(shell).toMatchObject({ props: { pageOrgId: "user-1" } });
 	});
 
-	it("hands the shell the instance edition's deployment, build and offering, and nothing of the licence", async () => {
+	it("hands the shell the instance edition's deployment, build, offering and whether it sells plans, and nothing of the licence", async () => {
 		vi.mocked(resolveOrgScope).mockResolvedValue({ orgId: "org-1", isPersonal: false });
 		const tree = await OrgLayout({ children: null, params: Promise.resolve({ org: "acme" }) });
 		const shell: unknown = tree.props.children.props.children;
 		expect(shell).toMatchObject({
 			props: {
-				edition: { deployment: "self-managed", edition: "community", offering: "self-hosted" },
+				edition: { deployment: "self-managed", edition: "community", offering: "self-hosted", sellsPlans: false },
 			},
 		});
-		// The slice is exactly those three: the licence's subject and dates stay on the server.
+		// The slice is exactly those four: the licence's subject and dates stay on the server. Whether
+		// the instance sells plans (#6939) is the billing provider's answer, not the licence's.
 		const props: unknown =
 			typeof shell === "object" && shell !== null && "props" in shell ? shell.props : null;
 		const edition: unknown =
 			typeof props === "object" && props !== null && "edition" in props ? props.edition : null;
 		expect(Object.keys(typeof edition === "object" && edition !== null ? edition : {}).sort()).toEqual(
-			["deployment", "edition", "offering"],
+			["deployment", "edition", "offering", "sellsPlans"],
 		);
 	});
 

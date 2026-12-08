@@ -13,6 +13,7 @@ import { isSystemActor, SYSTEM_ACTOR_LABEL } from "@/lib/authz/system-actor";
 import { displayName } from "@/lib/user-display";
 import type { GroupedFilterGroup } from "@repo/ui/grouped-filter-sheet";
 import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
+import type { ActivityDetails } from "@/types/jsonb.types";
 
 /** A friendly singular noun for a resource type. */
 const NOUNS: Record<string, string> = {
@@ -30,6 +31,7 @@ const NOUNS: Record<string, string> = {
 	role: "role",
 	grant: "grant",
 	billing: "billing",
+	license: "license",
 	alert: "alert",
 	activity: "activity log",
 	// The identity features (ee/src/{enforced-sso,group-mapping,scim,audit-stream,session-policy} and
@@ -92,6 +94,34 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 	"audit_stream.gap": (row, ctx) => ({ lead: "recorded a possible gap in", target: resourcePhrase(row, ctx) }),
 };
 
+/**
+ * The release's own actions (#6927, lib/deletion/release.ts). Both rows are written on the project
+ * with the `project/environment` reference as their name, so the name is the target as it is.
+ */
+const RELEASE_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContext) => Predicate> = {
+	release: (row, ctx) => ({ lead: "released environment", target: row.resourceName ?? resourcePhrase(row, ctx) }),
+	download_handover: (row, ctx) => ({
+		lead: "downloaded the handover bundle of",
+		target: row.resourceName ?? resourcePhrase(row, ctx),
+	}),
+};
+
+/**
+ * A release's record as its detail line: what was handed over, the bundle's digest, whether it ran
+ * under an agent's approval, and the reason the person gave — the facts the design's Activity entry
+ * names. Null for a row with no release details.
+ */
+export function releaseDetail(details: ActivityDetails | null | undefined): string | null {
+	if (!details || details.kind !== "release") return null;
+	const digest = details.bundle_sha256;
+	return [
+		`${details.resources} ${details.resources === 1 ? "resource" : "resources"} handed over`,
+		`bundle sha256 ${digest.slice(0, 4)}…${digest.slice(-4)}`,
+		details.approval_id ? "ran under an approval" : "released by a person, no approval",
+		`reason: ${details.reason}`,
+	].join(" · ");
+}
+
 /** Actions whose recorded reason is the row's evidence, shown as its detail line. */
 const EVIDENCE_ACTIONS = new Set([
 	"cluster_missing",
@@ -106,7 +136,10 @@ const EVIDENCE_ACTIONS = new Set([
  * action and type: the action has a named predicate or a past-tense verb, and the type a noun.
  */
 export function hasFeedLabel(action: string, resourceType: string): boolean {
-	return (Object.hasOwn(IDENTITY_PREDICATES, action) || Object.hasOwn(PAST_VERB, action)) && Object.hasOwn(NOUNS, resourceType);
+	return (
+		(Object.hasOwn(IDENTITY_PREDICATES, action) || Object.hasOwn(RELEASE_PREDICATES, action) || Object.hasOwn(PAST_VERB, action)) &&
+		Object.hasOwn(NOUNS, resourceType)
+	);
 }
 
 /** Context for resolving a resource id to a human name (projects/members/…). */
@@ -184,6 +217,8 @@ function pastPredicate(row: ActivityRow, ctx: ActivityContext): Predicate {
 	if (row.action === "mark_destroyed") {
 		return { lead: "marked as destroyed", target: resourcePhrase(row, ctx) };
 	}
+	const release = Object.hasOwn(RELEASE_PREDICATES, row.action) ? RELEASE_PREDICATES[row.action] : undefined;
+	if (release) return release(row, ctx);
 	const verb = PAST_VERB[row.action];
 	if (verb) return { lead: verb, target: resourcePhrase(row, ctx) };
 	switch (row.action) {
@@ -223,6 +258,8 @@ export interface DescribedEvent {
 	denied: boolean;
 	/** Secondary muted line: the actor email (when not already the label), or a deny reason. */
 	detail: string | null;
+	/** The structured record the action carries, as one line (a release's, {@link releaseDetail}); null when none. */
+	record: string | null;
 }
 
 /** Describes one Activity row as a feed entry split into bold-able segments. */
@@ -249,7 +286,9 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 		: row.actorEmail && row.actorEmail !== actor
 			? row.actorEmail
 			: null;
-	return { actor, lead, target, denied, detail };
+	// A release carries its record in `details` (#6927): what was handed over, and why.
+	const record = denied ? null : releaseDetail(row.details);
+	return { actor, lead, target, denied, detail, record };
 }
 
 // ── Event-type taxonomy (filter) ────────────────────────────────────────────────

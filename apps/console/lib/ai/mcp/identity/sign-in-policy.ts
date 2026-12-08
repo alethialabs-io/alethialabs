@@ -23,7 +23,8 @@
 //   - no field of either is named for a secret, and every output names its fields.
 //
 // The read's output is the CLI's wire shape (lib/validations/cli-sign-in-policy.ts), so an agent and
-// the CLI read the same thing — with one narrowing. `would_step_up` (#8848) carries the count and each
+// the CLI read the same thing, and it takes the same proposed passkeys-only setting the CLI's
+// `?proposed_phishing_resistant_only=` does (#8656 Q11) — with one narrowing. `would_step_up` (#8848) carries the count and each
 // member's display name and reason, but NOT their email or user id: no MCP tool hands an agent a
 // member's email address, and the count plus names is enough for it to warn its person before it asks
 // for the change (#8835 made the same choice for `get_sso_policy`). The person sees the emails in the
@@ -112,12 +113,19 @@ export const SIGN_IN_POLICY_TOOLS = {
 	get_sign_in_policy: {
 		title: "Get the sign-in policy",
 		description:
-			"Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner). To a caller who may manage members, would_step_up counts the active members (owners included) that requiring a second factor under the current policy would step up — no second factor at all, or only an authenticator app when only passkeys count — and names the first 50 with that reason; it is null for anyone else.",
+			"Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner). To a caller who may manage members, would_step_up counts the active members (owners included) that requiring a second factor would step up — no second factor at all, or only an authenticator app when only passkeys count — and names the first 50 with that reason; it is null for anyone else. Before asking for a change that turns passkeys-only on or off, pass that value as proposed_phishing_resistant_only so would_step_up counts who the change itself would step up.",
 		kind: "read",
 		scope: ACCESS_READ_SCOPE,
 		group: ACCESS_GROUP,
 		annotations: ACCESS_READ,
-		inputSchema: z.object({}),
+		inputSchema: z.object({
+			proposed_phishing_resistant_only: z
+				.boolean()
+				.optional()
+				.describe(
+					"Count would_step_up as if only a passkey or security key counted (true) or as if an authenticator app counted too (false), instead of under the current policy. The policy itself is answered as it stands.",
+				),
+		}),
 		outputSchema: signInPolicyMcpOutput,
 		replaces: [],
 	},
@@ -206,9 +214,11 @@ function describeSignInPolicyChange(change: z.output<typeof signInPolicyChangeIn
 export function createSignInPolicyHandlers(deps: AccessHandlerDeps): Record<SignInPolicyToolName, HandledTool> {
 	const tools = SIGN_IN_POLICY_TOOLS;
 	return {
-		get_sign_in_policy: served(tools.get_sign_in_policy, async (_input, ctx) =>
-			signInPolicyMcpOf(await runWithActor(ctx.actor, async () => (await reads()).readSignInPolicy())),
-		),
+		get_sign_in_policy: served(tools.get_sign_in_policy, async (input, ctx) => {
+			const proposed = input.proposed_phishing_resistant_only;
+			const read = proposed === undefined ? {} : { proposedPhishingResistantOnly: proposed };
+			return signInPolicyMcpOf(await runWithActor(ctx.actor, async () => (await reads()).readSignInPolicy(read)));
+		}),
 		request_sign_in_policy_change: servedAccessChange(
 			"sign_in_policy",
 			"request_sign_in_policy_change",

@@ -20,17 +20,21 @@ resource "hcloud_ssh_key" "deploy" {
   public_key = var.ssh_public_key
 }
 
-# SSH-only ingress. The control plane is fronted by a Cloudflare Tunnel
-# (cloudflared dials OUT to Cloudflare's edge), so 80/443 stay closed — there is
-# no public origin to reach. Harden further by restricting ssh_allowed_cidrs.
+# No public ingress by default. The control plane is fronted by a Cloudflare Tunnel (cloudflared
+# dials OUT to Cloudflare's edge), and the deploy reaches the box through it too, so the firewall
+# carries no inbound rule. A port-22 rule exists only while ssh_allowed_cidrs is non-empty
+# (break-glass).
 resource "hcloud_firewall" "web" {
   name = "alethia-cp"
 
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "22"
-    source_ips = var.ssh_allowed_cidrs
+  dynamic "rule" {
+    for_each = length(var.ssh_allowed_cidrs) > 0 ? [var.ssh_allowed_cidrs] : []
+    content {
+      direction  = "in"
+      protocol   = "tcp"
+      port       = "22"
+      source_ips = rule.value
+    }
   }
 }
 

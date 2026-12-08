@@ -3,7 +3,10 @@
 
 package api
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // The sign-in policy (#8661): the `/api/cli/sign-in-policy` route, which runs the console's own
 // second-factor and session-lifetime read and its one write path as the token's caller. These mirror
@@ -29,8 +32,9 @@ type SignInPolicy struct {
 	SessionPolicyEntitled bool `json:"session_policy_entitled"`
 	// CanEdit reports whether the caller may change the policy: an active owner.
 	CanEdit bool `json:"can_edit"`
-	// WouldStepUp is who requiring a second factor would step up, against the current policy; nil
-	// unless the caller may manage members.
+	// WouldStepUp is who requiring a second factor would step up, counted under the current policy's
+	// passkeys-only setting, or under the proposed one GetSignInPolicyStepUp sent; nil unless the
+	// caller may manage members.
 	WouldStepUp *SignInStepUp `json:"would_step_up"`
 }
 
@@ -120,6 +124,20 @@ func (c *Client) GetSignInPolicy() (*SignInPolicy, error) {
 	}
 	if err := c.doGet(c.signInPolicyURL(), &resp); err != nil {
 		return nil, fmt.Errorf("failed to read the sign-in policy: %w", err)
+	}
+	return resp.Policy, nil
+}
+
+// GetSignInPolicyStepUp returns the organization's sign-in policy with WouldStepUp counted as if
+// only a passkey or security key counted (phishingResistantOnly true) or as if an authenticator app
+// counted too (false): who a change to that setting would step up. The policy itself is as it stands.
+func (c *Client) GetSignInPolicyStepUp(phishingResistantOnly bool) (*SignInPolicy, error) {
+	var resp struct {
+		Policy *SignInPolicy `json:"policy"`
+	}
+	endpoint := c.signInPolicyURL() + "?proposed_phishing_resistant_only=" + strconv.FormatBool(phishingResistantOnly)
+	if err := c.doGet(endpoint, &resp); err != nil {
+		return nil, fmt.Errorf("failed to read who the change would step up: %w", err)
 	}
 	return resp.Policy, nil
 }

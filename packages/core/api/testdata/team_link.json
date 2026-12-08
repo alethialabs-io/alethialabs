@@ -9,6 +9,7 @@
 		"team_id": "string",
 		"team_name": "string",
 		"role": "admin",
+		"people": 0,
 		"created_at": "string"
 	},
 	"removed": 0,

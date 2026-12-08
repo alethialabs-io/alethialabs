@@ -55,7 +55,10 @@ type GroupMapping struct {
 	TeamID     *string `json:"team_id"`
 	TeamName   *string `json:"team_name"`
 	Role       *string `json:"role"`
-	CreatedAt  string  `json:"created_at"`
+	// People is who removing it would move: a team link's non-owners on the team; a role mapping's
+	// active non-owner members in its group by the current group source.
+	People    int    `json:"people"`
+	CreatedAt string `json:"created_at"`
 }
 
 // GroupMappingScimGroup is a group the identity provider pushed over SCIM for the organization.
@@ -85,6 +88,9 @@ type TeamLinkPreview struct {
 	AlreadyLinked bool             `json:"already_linked"`
 	WouldRemove   []TeamLinkPerson `json:"would_remove"`
 	WouldAdd      []TeamLinkPerson `json:"would_add"`
+	// GroupMembers is how many people the group source places in the group; 0 means linking empties
+	// the team, owners aside.
+	GroupMembers int `json:"group_members"`
 }
 
 // GroupMappingSettingsUpdated is a settings change's answer: the settings as saved, the SAML
@@ -118,6 +124,62 @@ type TeamLinkResult struct {
 	Mapping    GroupMapping          `json:"mapping"`
 	Removed    int                   `json:"removed"`
 	Reconciled GroupMappingReconcile `json:"reconciled"`
+}
+
+// SourceSwitchTeam is one linked team in the source-switch preview: who the switch would move.
+type SourceSwitchTeam struct {
+	MappingID   string  `json:"mapping_id"`
+	TeamID      string  `json:"team_id"`
+	TeamName    string  `json:"team_name"`
+	Group       *string `json:"group"`
+	SourceKind  string  `json:"source_kind"`
+	WouldRemove int     `json:"would_remove"`
+	WouldAdd    int     `json:"would_add"`
+	Emptied     bool    `json:"emptied"`
+}
+
+// SourceSwitchRole is one role mapping in the source-switch preview.
+type SourceSwitchRole struct {
+	MappingID  string  `json:"mapping_id"`
+	Role       string  `json:"role"`
+	Group      *string `json:"group"`
+	SourceKind string  `json:"source_kind"`
+	People     int     `json:"people"`
+}
+
+// SourceSwitchMappings are the linked teams and role mappings one side of a switch names.
+type SourceSwitchMappings struct {
+	Teams []SourceSwitchTeam `json:"teams"`
+	Roles []SourceSwitchRole `json:"roles"`
+}
+
+// GroupSourceSwitchPreview is what saving a different group source would change, at once.
+type GroupSourceSwitchPreview struct {
+	From              string               `json:"from"`
+	To                string               `json:"to"`
+	Stopping          SourceSwitchMappings `json:"stopping"`
+	Starting          SourceSwitchMappings `json:"starting"`
+	PeopleTakenOff    int                  `json:"people_taken_off"`
+	TeamsLosingPeople int                  `json:"teams_losing_people"`
+	RolesRestored     int                  `json:"roles_restored"`
+	RolesSet          int                  `json:"roles_set"`
+}
+
+// GroupClaimMissing counts recent sign-ins that carried no groups claim: never who.
+type GroupClaimMissing struct {
+	Count  int     `json:"count"`
+	LastAt *string `json:"last_at"`
+	Days   int     `json:"days"`
+}
+
+// ClaimValueSeen is a group-claim value one of the organization's SSO providers has sent.
+type ClaimValueSeen struct {
+	SsoProviderID string `json:"sso_provider_id"`
+	ProviderID    string `json:"provider_id"`
+	ClaimValue    string `json:"claim_value"`
+	FirstSeenAt   string `json:"first_seen_at"`
+	LastSeenAt    string `json:"last_seen_at"`
+	Mapped        bool   `json:"mapped"`
 }
 
 // GroupMappingSource names the group a mapping reads: exactly one of a claim group and a SCIM group.
@@ -300,4 +362,38 @@ func (c *Client) ReconcileGroupMappings() (*GroupMappingReconcile, error) {
 		return nil, fmt.Errorf("failed to re-apply the group mappings: %w", err)
 	}
 	return resp.Reconciled, nil
+}
+
+// PreviewGroupSourceSwitch returns what switching the group source to source would change. It
+// changes nothing.
+func (c *Client) PreviewGroupSourceSwitch(source string) (*GroupSourceSwitchPreview, error) {
+	var resp struct {
+		Preview *GroupSourceSwitchPreview `json:"preview"`
+	}
+	if err := c.doPost(c.groupMappingURL("/source-switch/preview"), map[string]string{"group_source": source}, &resp); err != nil {
+		return nil, fmt.Errorf("failed to preview the source switch: %w", err)
+	}
+	return resp.Preview, nil
+}
+
+// GetGroupClaimMissing returns how many recent sign-ins carried no groups claim, and the latest time.
+func (c *Client) GetGroupClaimMissing() (*GroupClaimMissing, error) {
+	var resp struct {
+		ClaimMissing *GroupClaimMissing `json:"claim_missing"`
+	}
+	if err := c.doGet(c.groupMappingURL("/claim-missing"), &resp); err != nil {
+		return nil, fmt.Errorf("failed to read sign-ins without a groups claim: %w", err)
+	}
+	return resp.ClaimMissing, nil
+}
+
+// ListClaimValuesSeen returns the group-claim values the organization's providers have sent.
+func (c *Client) ListClaimValuesSeen() ([]ClaimValueSeen, error) {
+	var resp struct {
+		ClaimValues []ClaimValueSeen `json:"claim_values"`
+	}
+	if err := c.doGet(c.groupMappingURL("/claim-values"), &resp); err != nil {
+		return nil, fmt.Errorf("failed to list the claim values seen: %w", err)
+	}
+	return resp.ClaimValues, nil
 }

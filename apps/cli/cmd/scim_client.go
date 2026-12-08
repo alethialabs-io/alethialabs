@@ -14,7 +14,7 @@ type scimClient interface {
 	GetScimStatus() (*api.ScimStatus, error)
 	ListScimConnections() ([]api.ScimConnection, error)
 	ListScimConnectionEvents(connectionID string) ([]api.ScimConnectionEvent, error)
-	CreateScimConnection(req api.ScimCredentialRequest) (*api.ScimIssuedCredential, error)
+	CreateScimConnection(req api.ScimConnectRequest) (*api.ScimIssuedCredential, error)
 	IssueScimCredential(connectionID string, req api.ScimCredentialRequest) (*api.ScimIssuedCredential, error)
 	RevokeScimCredential(connectionID, credentialID string) error
 	DecommissionScimConnection(connectionID string) error

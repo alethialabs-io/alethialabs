@@ -2,25 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# How the deploy jobs reach the box over ssh: through the Cloudflare Tunnel the box already runs, or
-# directly to its address. Sourced by scripts/ci/deploy-console-assemble-env.sh and
-# scripts/ci/deploy-console-rollback.sh; `--self-test` runs it hermetically.
+# How the deploy jobs reach the box over ssh: through the Cloudflare Tunnel the box already runs. The
+# tunnel is the only deploy route. Sourced by scripts/ci/deploy-console-assemble-env.sh,
+# scripts/ci/deploy-console-rollback.sh and .github/workflows/backup-box-setup.yml; `--self-test`
+# runs it hermetically.
 #
 #   source scripts/ci/deploy-ssh-route.sh
 #   deploy_ssh_route "$vault_json"      # sets DEPLOY_SSH_TARGET; ssh/scp to root@$DEPLOY_SSH_TARGET
 #
-# THE TUNNEL ROUTE. When the vault holds DEPLOY_SSH_TUNNEL_HOST, the target is that hostname and an
-# ~/.ssh/config block sends it through `cloudflared access ssh`, which opens the stream at
-# Cloudflare's edge with an Access service token (DEPLOY_SSH_ACCESS_CLIENT_ID / _SECRET, from the
-# same vault). The token reaches cloudflared through the environment (TUNNEL_SERVICE_TOKEN_ID /
-# TUNNEL_SERVICE_TOKEN_SECRET), never through an argument or a log line. The deploy SSH key is still
-# required on top of it. cloudflared is a pinned release, checked against its sha256 before use.
+# The target is the vault's DEPLOY_SSH_TUNNEL_HOST, and an ~/.ssh/config block sends it through
+# `cloudflared access ssh`, which opens the stream at Cloudflare's edge with an Access service token
+# (DEPLOY_SSH_ACCESS_CLIENT_ID / _SECRET, from the same vault). The token reaches cloudflared through
+# the environment (TUNNEL_SERVICE_TOKEN_ID / TUNNEL_SERVICE_TOKEN_SECRET), never through an argument
+# or a log line. The deploy SSH key is still required on top of it. cloudflared is a pinned release,
+# checked against its sha256 before use. Any of the three keys missing refuses: there is no other
+# route to fall back to.
 #
-# THE DIRECT ROUTE. DEPLOY_HOST, as before. It is the fallback while the tunnel route is new: set the
-# repository variable DEPLOY_SSH_TRANSPORT=direct to force it. `tunnel` forces the tunnel (and fails
-# if the vault cannot supply it); empty picks the tunnel when the vault has it, else direct.
-#
-# Nothing here prints a hostname or a token: the route is logged as `tunnel` or `direct` only.
+# Nothing here prints a hostname or a token: the route is logged as `tunnel` only.
 # Never run this under `set -x`.
 
 CLOUDFLARED_VERSION="2026.11.1"
@@ -50,25 +48,11 @@ deploy_ssh_cloudflared() {
   printf '%s\n' "$bin"
 }
 
-# Pick the route from the vault JSON in $1 and DEPLOY_SSH_TRANSPORT; set DEPLOY_SSH_TARGET.
+# Route through the tunnel named in the vault JSON in $1; set DEPLOY_SSH_TARGET.
 deploy_ssh_route() {
-  local json="$1" mode="${DEPLOY_SSH_TRANSPORT:-}" direct tunnel id secret bin
-  direct="$(printf '%s' "$json" | jq -r '.DEPLOY_HOST // ""')"
+  local json="$1" tunnel id secret bin
   tunnel="$(printf '%s' "$json" | jq -r '.DEPLOY_SSH_TUNNEL_HOST // ""')"
-  case "$mode" in
-    direct) tunnel="" ;;
-    tunnel)
-      [ -n "$tunnel" ] || { echo "::error::DEPLOY_SSH_TRANSPORT=tunnel but the vault has no DEPLOY_SSH_TUNNEL_HOST" >&2; return 1; } ;;
-    "") ;;
-    *) echo "::error::DEPLOY_SSH_TRANSPORT must be tunnel, direct or empty" >&2; return 1 ;;
-  esac
-
-  if [ -z "$tunnel" ]; then
-    [ -n "$direct" ] || { echo "::error::DEPLOY_HOST is not in the vault" >&2; return 1; }
-    DEPLOY_SSH_TARGET="$direct"
-    echo "deploy ssh route: direct"
-    return 0
-  fi
+  [ -n "$tunnel" ] || { echo "::error::DEPLOY_SSH_TUNNEL_HOST is not in the vault: the tunnel is the only deploy route" >&2; return 1; }
 
   deploy_ssh_valid_host "$tunnel" || { echo "::error::DEPLOY_SSH_TUNNEL_HOST is not a hostname" >&2; return 1; }
   id="$(printf '%s' "$json" | jq -r '.DEPLOY_SSH_ACCESS_CLIENT_ID // ""')"
@@ -95,10 +79,10 @@ self_test() {
   local t failed=0
   t="$(mktemp -d)"
   trap 'rm -rf "$t"' RETURN
-  check() { # name expected-status expected-target expect-config(yes|no) json [mode]
-    local name="$1" want="$2" want_target="$3" want_cfg="$4" json="$5" mode="${6:-}" got target cfg
+  check() { # name expected-status expected-target expect-config(yes|no) json
+    local name="$1" want="$2" want_target="$3" want_cfg="$4" json="$5" got target cfg
     rm -rf "${t:?}/home"; mkdir -p "$t/home"
-    target="$(HOME="$t/home" CLOUDFLARED_BIN=/stub/cloudflared DEPLOY_SSH_TRANSPORT="$mode" \
+    target="$(HOME="$t/home" CLOUDFLARED_BIN=/stub/cloudflared \
       bash -c 'source "$1"; deploy_ssh_route "$2" >/dev/null 2>&1 || exit $?; printf "%s|%s|%s" "$DEPLOY_SSH_TARGET" "${TUNNEL_SERVICE_TOKEN_ID:-}" "${TUNNEL_SERVICE_TOKEN_SECRET:-}"' _ "$0" "$json")"
     got=$?
     cfg=no; [ -f "$t/home/.ssh/config" ] && cfg=yes
@@ -109,14 +93,16 @@ self_test() {
     fi
   }
   local full='{"DEPLOY_HOST":"203.0.113.7","DEPLOY_SSH_TUNNEL_HOST":"ssh.example.com","DEPLOY_SSH_ACCESS_CLIENT_ID":"id.access","DEPLOY_SSH_ACCESS_CLIENT_SECRET":"s3cr3t-value"}'
-  check "vault without tunnel keys -> direct" 0 203.0.113.7 no '{"DEPLOY_HOST":"203.0.113.7"}'
   check "vault with tunnel keys -> tunnel" 0 ssh.example.com yes "$full"
-  check "DEPLOY_SSH_TRANSPORT=direct forces direct" 0 203.0.113.7 no "$full" direct
-  check "DEPLOY_SSH_TRANSPORT=tunnel forces tunnel" 0 ssh.example.com yes "$full" tunnel
-  check "forced tunnel without the vault key refuses" 1 "" no '{"DEPLOY_HOST":"203.0.113.7"}' tunnel
-  check "an unknown transport refuses" 1 "" no "$full" sideways
+  check "vault with only DEPLOY_HOST refuses (no other route)" 1 "" no '{"DEPLOY_HOST":"203.0.113.7"}'
   check "no host at all refuses" 1 "" no '{}'
   check "tunnel without the token refuses" 1 "" no '{"DEPLOY_HOST":"203.0.113.7","DEPLOY_SSH_TUNNEL_HOST":"ssh.example.com"}'
+  check "tunnel without the token secret refuses" 1 "" no '{"DEPLOY_SSH_TUNNEL_HOST":"ssh.example.com","DEPLOY_SSH_ACCESS_CLIENT_ID":"i"}'
+  # A leftover DEPLOY_SSH_TRANSPORT in the environment is no longer read: the tunnel is still used.
+  if [ "$(HOME="$t/home" CLOUDFLARED_BIN=/stub/cloudflared DEPLOY_SSH_TRANSPORT=direct \
+    bash -c 'source "$1"; deploy_ssh_route "$2" >/dev/null 2>&1; printf "%s" "$DEPLOY_SSH_TARGET"' _ "$0" "$full")" != ssh.example.com ]; then
+    echo "FAIL: a leftover DEPLOY_SSH_TRANSPORT=direct changed the route" >&2; failed=$((failed + 1))
+  else echo "ok: a leftover DEPLOY_SSH_TRANSPORT=direct is ignored"; fi
   check "an ssh option cannot ride in as the tunnel host" 1 "" no \
     '{"DEPLOY_SSH_TUNNEL_HOST":"x\n  ProxyCommand evil","DEPLOY_SSH_ACCESS_CLIENT_ID":"i","DEPLOY_SSH_ACCESS_CLIENT_SECRET":"s"}'
 

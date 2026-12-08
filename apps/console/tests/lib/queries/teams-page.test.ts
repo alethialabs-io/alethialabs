@@ -29,6 +29,9 @@ vi.mock("drizzle-orm", async (importOriginal) => {
 // at mock-factory time and throws.
 const { getServiceDb } = vi.hoisted(() => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb }));
+// Which teams an identity-provider group links is its own read (lib/queries/idp-managed.ts, #8651);
+// here no team is linked, so every row says `managedBy: null`.
+vi.mock("@/lib/queries/idp-managed", () => ({ teamsManagedBy: vi.fn(async () => new Map()) }));
 
 import { ilike, or, SQL, sql } from "drizzle-orm";
 import { queryTeamsPage, TEAM_SIZE_BUCKETS, teamSizeBucket } from "@/lib/queries/teams";
@@ -84,6 +87,7 @@ describe("queryTeamsPage", () => {
 				name: "Platform",
 				memberCount: 7,
 				members: [{ userId: "u1", name: "Ada Lovelace", initials: "AD" }],
+				managedBy: null,
 			},
 		]);
 		expect(page.nextCursor).toBeNull();

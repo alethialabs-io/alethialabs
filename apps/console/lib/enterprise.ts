@@ -15,6 +15,7 @@ import {
   type ActivityExportPort,
   type ActivityExportPortProvider,
   type EnterpriseEditionReporter,
+  type EnterpriseLicenseChecker,
   type EnterpriseEntrypoint,
   type EnterprisePackage,
   type CustomRolesPort,
@@ -287,7 +288,8 @@ export interface CoreContext {
  * What the enterprise package registers. It extends the edition reporter, so the module may carry
  * the optional `instanceEdition()` member: its report of the instance licence, the capabilities
  * that licence grants and its own modules, which `lib/edition/instance-edition.ts` reads and
- * validates. A module without the member reports nothing.
+ * validates. A module without the member reports nothing. It may also carry `checkLicense()`, which
+ * verifies a license an operator pasted into the console and stores nothing (lib/license/check.ts).
  *
  * It also extends the capability ports of `@alethia/enterprise-api`: `sso` is the single sign-on
  * administration port, whose every operation decides the `sso` entitlement inside the module, and
@@ -296,6 +298,7 @@ export interface CoreContext {
  */
 export interface EnterpriseModule
   extends EnterpriseEditionReporter,
+    EnterpriseLicenseChecker,
     SsoPortProvider,
     ActivityExportPortProvider,
     IdentityGroupsPortProvider,
@@ -358,8 +361,17 @@ export interface EnterpriseModule
 export interface OwnerNotice {
   title: string;
   summary: string;
-  /** A console link the owner can follow, if there is one. */
+  /**
+   * A console link the owner can follow, if there is one. A path (`/acme/~/settings/sso`) is resolved
+   * against the console's own origin, so a background worker with no request can still link a page.
+   */
   link?: string;
+}
+
+/** `link` as an absolute URL: a path is resolved against the console's public origin, read only then. */
+function absoluteConsoleLink(link: string | undefined, origin: () => string): string | undefined {
+  if (!link || !link.startsWith("/") || link.startsWith("//")) return link;
+  return `${origin().replace(/\/+$/, "")}${link}`;
 }
 
 /**
@@ -685,18 +697,19 @@ function onActivityAppended(listener: (organizationId: string) => void): () => v
  * the alert email template. The email modules are imported when first used.
  */
 export async function emailOrgOwners(organizationId: string, notice: OwnerNotice): Promise<number> {
-  const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }] = await Promise.all([
+  const [{ activeOwnerEmails }, { getEmailConfig }, { sendGuardedEmail }, { AlertEmail }, { getAuthConfig }] = await Promise.all([
     import("@/lib/authz/member-lifecycle"),
     import("@repo/email/config"),
     import("@/lib/email/guard"),
     import("@/emails/alert"),
+    import("@/lib/config/auth"),
   ]);
   const { from, configSet } = getEmailConfig();
   const context: AlertEventContext = {
     title: notice.title,
     summary: notice.summary,
     severity: "warning",
-    link: notice.link,
+    link: absoluteConsoleLink(notice.link, () => getAuthConfig().baseURL),
   };
   let sent = 0;
   for (const to of await activeOwnerEmails(organizationId)) {

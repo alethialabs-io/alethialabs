@@ -1,5 +1,17 @@
 # @repo/ui
 
+## 0.4.6
+
+### Patch Changes
+
+- 2dc5fc7: Dependency update from Dependabot (#8928).
+
+## 0.4.5
+
+### Patch Changes
+
+- 01c2e22: StatusBadge gains a `caution` tier — a ring with a dot in it — for something still working and about to stop, such as an expiring SCIM credential.
+
 ## 0.4.4
 
 ### Patch Changes

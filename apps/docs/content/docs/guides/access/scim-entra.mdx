@@ -1,0 +1,121 @@
+---
+title: Provision members from Microsoft Entra ID
+description: Connect Microsoft Entra ID to Alethia over SCIM 2.0 with OAuth client credentials, so Entra adds, updates and removes your organization's members.
+---
+
+Configure the Microsoft Entra provisioning service to manage your Alethia organization's members.
+Entra then adds the people you assign, and removes them when you unassign or disable them.
+
+**Supported features**
+
+- Create users, update users, and deactivate or delete users. Alethia never changes a person's
+  email, and changes their name only when this is their only organization.
+- Push groups and group membership, for use in [group mapping](/guides/access/group-mapping).
+- Authentication with the OAuth 2.0 client credentials grant. Access tokens live one hour.
+
+Alethia keeps these user attributes: `userName`, `name`, `displayName`, `emails`, `active` and
+`externalId`. It drops every other attribute that Entra sends.
+
+## Before you begin
+
+- An Alethia organization on the Enterprise plan. You are an owner or an admin of it.
+- Single sign-on with Entra set up and its domain verified. See
+  [Set up single sign-on with Microsoft Entra ID](/guides/access/sso-entra). The Alethia enterprise
+  application from that page is the one you configure here.
+- An Entra role that can configure provisioning, such as Application Administrator.
+- Each member's **mail** attribute is on a verified domain. Alethia refuses any other address.
+
+The URLs on this page use `https://alethialabs.io`. On a self-hosted console, use your console's
+address instead.
+
+## Steps
+
+<Steps>
+
+### Create the connection in Alethia
+In Alethia, open **Settings → Single Sign-On** and go to **SCIM provisioning**. Select
+**Set up SCIM**. In **Name**, type `Microsoft Entra ID`, and pick **OAuth client credentials**.
+
+### Choose when the secret expires
+In **Secret expires after**, keep **365** days. Keep all four scopes. Select **Create connection**.
+
+### Copy the four values
+The dialog shows the **Tenant URL**, the **Token endpoint**, the **Client identifier** and the
+**Client secret**. Copy all four before you select **I've copied it**. The dialog shows the secret
+only once.
+
+| Value | Looks like |
+| --- | --- |
+| **Tenant URL** | `https://alethialabs.io/api/auth/scim/v2` |
+| **Token endpoint** | `https://alethialabs.io/api/auth/scim/oauth/token` |
+| **Client identifier** | `ba_scim_connection_…` |
+
+### Open provisioning in Entra
+In the [Microsoft Entra admin center](https://entra.microsoft.com), go to
+**Entra ID → Enterprise apps**, and open the Alethia application. Select **Provisioning**, then
+**New configuration** or **Get started**.
+
+### Enter the credentials
+In **Admin Credentials**, set **Authentication Method** to **OAuth2 Client Credentials Grant**.
+Paste the **Tenant URL**, **Token Endpoint**, **Client Identifier** and **Client Secret**. If Entra
+asks how to send the credentials, pick **Header**. Leave **OAuth 2.0 scopes** empty: Alethia then
+grants every scope of the connection.
+
+### Test the connection
+Select **Test Connection**. Entra asks Alethia for a user that does not exist, and Alethia answers
+with an empty list. Save or create the configuration.
+
+### Check the attribute mappings
+Open **Mappings** and select the user mapping. Keep the defaults: `userName` from
+`userPrincipalName`, `emails[type eq "work"].value` from `mail`, and `active` from the account state.
+To push groups, keep the group mapping turned on. Save.
+
+### Assign users and groups
+In **Users and groups**, add the people and groups to provision. With the default scope,
+**Sync only assigned users and groups**, Entra provisions no one else.
+
+### Start provisioning
+On the **Overview** page, select **Start provisioning**. Entra runs a first cycle, then a new cycle
+about every 40 minutes.
+
+</Steps>
+
+## Check that it worked
+
+1. In Entra, select **Provision on demand**, and provision one assigned user.
+2. In Alethia, open **Settings → Members**. The person is a member of the organization.
+3. Open the SCIM connection's row. It shows **Provisioning**, and the date when the credential
+   expires instead of **Never used**.
+
+While the connection is active, signing in with SSO no longer adds members. People join only when
+Entra provisions them. For what else changes, see
+[Provision members with SCIM](/guides/access/scim).
+
+### If provisioning fails
+
+| Message or code | Cause | Fix |
+| --- | --- | --- |
+| **Test Connection** fails, and the error names `invalid_client` | The client identifier or secret is wrong, revoked or expired. | Issue a new credential in Alethia, and paste it again. |
+| **Test Connection** fails, and the error names `invalid_scope` | **OAuth 2.0 scopes** names a scope that the connection does not have. | Leave the field empty. |
+| A user is skipped with a domain error | The user's `mail` is not on a verified domain. | Verify the domain, or correct the user's `mail`. |
+| A user stays in Alethia after you remove them in Entra | The person is an owner of the organization. Alethia refuses with HTTP 409. | Change their role in Alethia, then let the next cycle run. |
+| Every request fails, and Entra quarantines the job | Every credential expired or was revoked. | Issue a new credential, and paste it into Entra. |
+| New users are refused, and removals still work | The Enterprise plan ended. | See [If the plan ends](/guides/access/scim#if-the-plan-ends). |
+
+Read each failure's detail in Entra's **Provisioning logs**, and each change to the connection in
+the connection's **Events** tab.
+
+## Rotate the client secret
+
+Alethia emails every owner 30 days and 7 days before the secret expires. Select
+**Issue a new credential** on the connection, paste the new secret into **Client Secret** in Entra,
+and select **Test Connection**. When the old credential's **Last used** stops changing, revoke it.
+
+For help, open **Support** in the console, or use the [contact page](https://alethialabs.io/contact).
+
+## Related
+
+- [Provision members with SCIM](/guides/access/scim)
+- [Set up single sign-on with Microsoft Entra ID](/guides/access/sso-entra)
+- [Map identity provider groups](/guides/access/group-mapping)
+- [SAML and SCIM](/reference/standards/scim-saml)

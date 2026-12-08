@@ -342,6 +342,9 @@ func runGroupMappingLinkTeam(c linkTeamClient, p *Printer, orgID, team, group, s
 			"team %s is already linked to a group; delete that mapping first", orgRefLabel(teamRef))
 	}
 	summary := teamLinkSummary(orgRefLabel(teamRef), pick.Name, preview)
+	if warning := emptyGroupWarning(orgRefLabel(teamRef), pick, preview); warning != "" {
+		p.Warn(warning)
+	}
 	if dryRun {
 		return printDryRun(p, MutationResult{
 			ID: teamRef.ID, Kind: govKindGroupMapping, Action: ResultCreated,
@@ -372,6 +375,19 @@ func runGroupMappingLinkTeam(c linkTeamClient, p *Printer, orgID, team, group, s
 			orgRefLabel(teamRef), pick.Name, linked.Removed, reconcileSentence(linked.Reconciled)))
 }
 
+// emptyGroupWarning is the console's warning for a link to a group nobody is in yet, or "". It warns
+// only: linking such a group is allowed, and takes everyone but owners off the team.
+func emptyGroupWarning(team string, pick groupPick, preview *api.TeamLinkPreview) string {
+	if preview.GroupMembers > 0 {
+		return ""
+	}
+	if pick.Source.ScimGroupID != "" {
+		return fmt.Sprintf("Your identity provider has pushed nobody into “%s”. Linking now takes everyone but owners off %s until it does.", pick.Name, team)
+	}
+	return fmt.Sprintf("Nobody is in “%s” yet, as far as Alethia knows. Claim groups fill as people sign in. "+
+		"Linking now takes everyone but owners off %s until they sign in again with the group.", pick.Name, team)
+}
+
 // groupFlagFor is the flag that names a picked group again, for a command line to repeat.
 func groupFlagFor(pick groupPick) string {
 	if pick.Source.ScimGroupID != "" {
@@ -380,7 +396,8 @@ func groupFlagFor(pick groupPick) string {
 	return "--group " + shellQuote(pick.Name)
 }
 
-// teamLinkSummary says what a link would change, naming the people it would move.
+// teamLinkSummary says what a link would change, naming the people it would move, in the console's
+// words: "Put on the team (N)", "Taken off the team (N)", "Owners stay."
 func teamLinkSummary(team, group string, preview *api.TeamLinkPreview) string {
 	people := func(list []api.TeamLinkPerson) string {
 		names := make([]string, len(list))
@@ -390,15 +407,15 @@ func teamLinkSummary(team, group string, preview *api.TeamLinkPreview) string {
 		return strings.Join(names, ", ")
 	}
 	s := fmt.Sprintf("team %s follows %s", team, group)
-	if len(preview.WouldRemove) > 0 {
-		s += fmt.Sprintf("; %d person(s) taken off the team: %s", len(preview.WouldRemove), people(preview.WouldRemove))
-	} else {
-		s += "; nobody is taken off the team"
-	}
 	if len(preview.WouldAdd) > 0 {
-		s += fmt.Sprintf("; %d put on it: %s", len(preview.WouldAdd), people(preview.WouldAdd))
+		s += fmt.Sprintf(". Put on the team (%d): %s", len(preview.WouldAdd), people(preview.WouldAdd))
 	}
-	return s
+	if len(preview.WouldRemove) > 0 {
+		s += fmt.Sprintf(". Taken off the team (%d): %s", len(preview.WouldRemove), people(preview.WouldRemove))
+	} else {
+		s += ". Nobody is taken off the team"
+	}
+	return s + ". Owners stay."
 }
 
 // ── delete ──────────────────────────────────────────────────────────────────────────────────────

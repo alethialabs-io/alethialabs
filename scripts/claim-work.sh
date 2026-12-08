@@ -20,6 +20,7 @@
 #   scripts/claim-work.sh --issue <n>                 # claim ONE named unit through the same path
 #   scripts/claim-work.sh --issue <n> --takeover      # …and override the two guards, IF it is stalled
 #   scripts/claim-work.sh --heartbeat <issue>         # re-stamp your lease (liveness; defeats reclaim)
+#   scripts/claim-work.sh --release <n> [--reason <text>]  # give a claim back unfinished (label, assignee, comment)
 #   scripts/claim-work.sh --self-test                 # run the claim-winner unit fixtures (no board)
 #
 # --issue exists because `needs:human` units were UNCLAIMABLE and therefore UNPROTECTED: the filter
@@ -55,6 +56,8 @@ HEARTBEAT=""
 SELFTEST=""
 ONLY_ISSUE=""
 TAKEOVER=""
+RELEASE=""
+REASON=""
 # STALLED is resolved only on the --issue path, but Guard 1 in the pick loop reads it on EVERY path.
 # Under `set -u` an unset STALLED aborted the autonomous loop the moment any candidate had a closing
 # PR ("STALLED: unbound variable", exit 0, nothing claimed). Empty means "not a validated takeover".
@@ -67,8 +70,12 @@ while [ "$#" -gt 0 ]; do
     --issue=*) ONLY_ISSUE="${1#*=}"; shift ;;
     --heartbeat) HEARTBEAT="${2:?}"; shift 2 ;;
     --takeover) TAKEOVER=1; shift ;;
+    --release) RELEASE="${2:?--release needs an issue number}"; shift 2 ;;
+    --release=*) RELEASE="${1#*=}"; shift ;;
+    --reason) REASON="${2:?--reason needs a text}"; shift 2 ;;
+    --reason=*) REASON="${1#*=}"; shift ;;
     --self-test) SELFTEST=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -119,6 +126,40 @@ claim_winner() { # <window_start_epoch>  (comments JSON on stdin)
       | select(.c >= $ws and .i != "") ]
     | sort_by(.c, .i) | (.[0].i // "")'
 }
+
+# READY_JQ: the autonomous ready filter, applied to `gh issue list --json number,title,labels`.
+# Ready = open, in class, not claimed, not blocked, not needs:human, not needs:design, not epic;
+# ordered by wave then issue number. needs:human marks a unit awaiting a MAINTAINER decision (e.g. a
+# product A/B/C call) — autonomous instances repeatedly mis-claimed those (#648, twice in one night)
+# because only claimed/blocked were filtered. needs:design marks a unit awaiting the Claude-Design
+# build (COORDINATION.md, "the routing rule"): nothing an autonomous builder can start; #6939 was handed
+# out with it because only needs:human was filtered. Those two are every `needs:*` label the board
+# defines (scripts/lib/board-labels.json). `epic` marks an umbrella/tracking issue that is decomposed
+# into sub-issues and NEVER directly built — excluding it keeps `--class any` (and a mislabeled epic
+# that also carries a class) from ever being handed to a builder.
+#
+# `--class any` passes NO label filter, so it must require a `class:` label in the jq instead —
+# otherwise it returns every open issue in the repo and can hand a builder something that was
+# never a board unit at all (coordinate.sh already gates on this; this didn't).
+#
+# coordinate.sh --self-test reads the `index("…")|not` lines below and pins the exclusion set, so a
+# label added here is one deliberate decision there too.
+READY_JQ='
+  def waveord:
+    (.labels | map(.name) | map(select(startswith("wave:"))) | (.[0] // "wave:z"))
+    | ltrimstr("wave:")
+    | (if . == "hygiene" then 50 else (ltrimstr("W") | tonumber? // 99) end);
+  map(select(
+    (.labels|map(.name)|any(startswith("class:")))
+    and (.labels|map(.name)|index("claimed")|not)
+    and (.labels|map(.name)|index("blocked")|not)
+    and (.labels|map(.name)|index("needs:human")|not)
+    and (.labels|map(.name)|index("needs:design")|not)
+    and (.labels|map(.name)|index("epic")|not)
+  ))
+  | map(. + {ord: waveord})
+  | sort_by(.ord, .number)
+'
 
 # Return success when a closing PR must block this candidate. Only a named issue whose stalled
 # predicate was already validated may pass through; all ordinary claims remain fail-closed.
@@ -275,6 +316,45 @@ stamped_at: 2020-01-01T00:00:00Z
     echo "ok   - --takeover without --issue is refused rather than ignored"
   fi
 
+  # READY_JQ — the autonomous exclusion set, run offline against a fixture board. #6939 carried
+  # needs:design and was handed out because only needs:human was filtered.
+  local board got_ready
+  board='[
+    {"number":1,"title":"ready","labels":[{"name":"class:backend"},{"name":"wave:W2"}]},
+    {"number":2,"title":"design","labels":[{"name":"class:backend"},{"name":"needs:design"}]},
+    {"number":3,"title":"human","labels":[{"name":"class:ui"},{"name":"needs:human"}]},
+    {"number":4,"title":"claimed","labels":[{"name":"class:backend"},{"name":"claimed"}]},
+    {"number":5,"title":"blocked","labels":[{"name":"class:backend"},{"name":"blocked"}]},
+    {"number":6,"title":"epic","labels":[{"name":"class:backend"},{"name":"epic"}]},
+    {"number":7,"title":"no class","labels":[{"name":"wave:W1"}]},
+    {"number":8,"title":"earlier wave","labels":[{"name":"class:ui"},{"name":"wave:W1"}]}
+  ]'
+  got_ready="$(printf '%s' "$board" | jq -r "$READY_JQ | map(.number) | join(\" \")")"
+  _a "8 1" "$got_ready" "ready filter skips needs:design, needs:human, claimed, blocked, epic and class-less units; wave order"
+
+  # --release is its own mode: refused with a second mode, without a number, and --reason without it.
+  # Each refusal happens before any board read, so these run offline.
+  if ( "$0" --release 1 --issue 2 >/dev/null 2>&1 ); then
+    echo "FAIL - --release with --issue was accepted" >&2; fails=$((fails+1))
+  else
+    echo "ok   - --release refuses a second mode flag"
+  fi
+  if ( "$0" --release >/dev/null 2>&1 ); then
+    echo "FAIL - --release without an issue number was accepted" >&2; fails=$((fails+1))
+  else
+    echo "ok   - --release without an issue number is refused"
+  fi
+  if ( "$0" --reason "x" >/dev/null 2>&1 ); then
+    echo "FAIL - --reason without --release was accepted" >&2; fails=$((fails+1))
+  else
+    echo "ok   - --reason without --release is refused rather than ignored"
+  fi
+  if ( "$0" --release abc >/dev/null 2>&1 ); then
+    echo "FAIL - --release with a non-number was accepted" >&2; fails=$((fails+1))
+  else
+    echo "ok   - --release with a non-number is refused"
+  fi
+
   if [ "$fails" -eq 0 ]; then echo "self-test: all passed"; exit 0; fi
   echo "self-test: $fails check(s) FAILED" >&2; exit 1
 }
@@ -287,6 +367,41 @@ if [ -n "$TAKEOVER" ] && [ -z "$ONLY_ISSUE" ]; then
   echo "✗ --takeover has no meaning without --issue <n>: it overrides the two guards on the NAMED-claim" >&2
   echo "  path, and the autonomous loop skips a claimed or PR-held unit by design." >&2
   exit 2
+fi
+
+# --release is a mode of its own; --reason only annotates it. Both refusals come before any board read.
+if [ -n "$REASON" ] && [ -z "$RELEASE" ]; then
+  echo "✗ --reason only annotates --release <n>." >&2; exit 2
+fi
+if [ -n "$RELEASE" ]; then
+  if [ -n "$ONLY_ISSUE$HEARTBEAT$TAKEOVER" ]; then
+    echo "✗ --release <n> is a mode of its own; drop --issue/--heartbeat/--takeover." >&2; exit 2
+  fi
+  case "$RELEASE" in ''|*[!0-9]*) echo "✗ --release needs an issue number, got '$RELEASE'." >&2; exit 2 ;; esac
+fi
+
+# --- release: give a claim back unfinished, then exit ---
+# COORDINATION.md's reclaim, done by the holder instead of waiting out the lease TTL: the `claimed`
+# label and the assignee come off, and a `released:` comment says who gave it back and why. It is
+# NOT a cede (a cede leaves the shared label in place for the winner) and it does not touch the
+# worktree lease (`pnpm wt:release`). An open PR still referencing the unit keeps every instance off
+# it (Guard 1 / 1b), so releasing past one warns: close or hand over that PR too.
+if [ -n "$RELEASE" ]; then
+  rel_meta="$(gh issue view "$RELEASE" --json state,labels 2>/dev/null)" || {
+    echo "✗ #$RELEASE not found." >&2; exit 1; }
+  if [ -z "$(echo "$rel_meta" | jq -r '[.labels[].name]|index("claimed")//empty')" ]; then
+    echo "✗ #$RELEASE is not claimed — nothing to release." >&2; exit 1
+  fi
+  if has_closing_pr "$RELEASE" || has_active_pr "$RELEASE"; then
+    echo "⚠ #$RELEASE still has a PR referencing it — releasing the claim does not make it pickable while" >&2
+    echo "  that PR is open (Guard 1 / 1b skip it). Close it, or say in it who takes it over." >&2
+  fi
+  gh issue edit "$RELEASE" --remove-label claimed --remove-assignee @me >/dev/null
+  rel_body="released: $INSTANCE gave #$RELEASE back unfinished; the claimed label and assignee are off and the unit is back on the board."
+  [ -n "$REASON" ] && rel_body="$rel_body Reason: $REASON"
+  gh issue comment "$RELEASE" --body "$rel_body" >/dev/null
+  echo "↩ released #$RELEASE ($INSTANCE)"
+  exit 0
 fi
 
 # --- heartbeat: re-stamp the lease on an issue this instance holds, then exit ---
@@ -333,31 +448,8 @@ esac
 # Is a migration-mutex unit already held? (never two db:generate at once)
 mig_held="$(gh issue list --state open --label claimed --label "mutex:migration" --json number --jq 'length')"
 
-# Ready = open, in class, not claimed, not blocked, not needs:human, not epic; ordered by wave
-# then issue number. needs:human marks a unit awaiting a MAINTAINER decision (e.g. a product
-# A/B/C call) — autonomous instances repeatedly mis-claimed those (#648, twice in one
-# night) because only claimed/blocked were filtered. `epic` marks an umbrella/tracking issue that
-# is decomposed into sub-issues and NEVER directly built — excluding it keeps `--class any` (and a
-# mislabeled epic that also carries a class) from ever being handed to a builder.
-#
-# `--class any` passes NO label filter, so it must require a `class:` label in the jq instead —
-# otherwise it returns every open issue in the repo and can hand a builder something that was
-# never a board unit at all (coordinate.sh already gates on this; this didn't).
-ready="$(gh issue list --state open "${class_filter[@]}" --limit 200 --json number,title,labels --jq '
-  def waveord:
-    (.labels | map(.name) | map(select(startswith("wave:"))) | (.[0] // "wave:z"))
-    | ltrimstr("wave:")
-    | (if . == "hygiene" then 50 else (ltrimstr("W") | tonumber? // 99) end);
-  map(select(
-    (.labels|map(.name)|any(startswith("class:")))
-    and (.labels|map(.name)|index("claimed")|not)
-    and (.labels|map(.name)|index("blocked")|not)
-    and (.labels|map(.name)|index("needs:human")|not)
-    and (.labels|map(.name)|index("epic")|not)
-  ))
-  | map(. + {ord: waveord})
-  | sort_by(.ord, .number)
-')"
+# READY_JQ (defined above, next to claim_winner, so --self-test can run it offline) is the filter.
+ready="$(gh issue list --state open "${class_filter[@]}" --limit 200 --json number,title,labels --jq "$READY_JQ")"
 
 # --issue <n>: claim exactly this unit, through the same lock + lease + verify. The autonomous
 # exclusions (needs:human, class) don't apply — a human named it — but the guards that prevent a
@@ -507,9 +599,9 @@ if pick_json="$(gh issue view "$pick" --json number,title,labels,body 2>/dev/nul
     echo "     The filter that picked it reads labels, never prose, so the sentence protecting it did" >&2
     echo "     NOTHING. Its author may have meant this to be off-limits to an autonomous builder (#4112)." >&2
     echo "     SETTLE THIS BEFORE BUILDING — ask the maintainer. If the body is right, installing the" >&2
-    echo "     label is what makes the assertion true, and the claim comes off the same way the" >&2
-    echo "     reclaim pass takes one off (there is no --release flag; do not invent one):" >&2
-    echo "       gh issue edit $pick --add-label needs:human --remove-label claimed --remove-assignee @me" >&2
+    echo "     label is what makes the assertion true; then give the claim back:" >&2
+    echo "       gh issue edit $pick --add-label needs:human" >&2
+    echo "       scripts/claim-work.sh --release $pick --reason \"its body asserts needs:human\"" >&2
     echo >&2
   fi
 fi

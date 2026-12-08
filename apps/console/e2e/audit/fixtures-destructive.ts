@@ -57,7 +57,8 @@ import { seedDeployedRunner, seedFleetPool, seedRunner } from "../helpers/seed-r
 import { artifactSpecSchema } from "@/lib/ai/artifact-spec";
 import { documentSchema } from "@/lib/ai/knowledge-schema";
 import { widgetDataSchema } from "@/lib/ai/widget-schema";
-import type { ArtifactSpec, KnowledgeDoc, WidgetData } from "@/types/jsonb.types";
+import { auditStreamConfigSchema } from "@/lib/validations/audit-stream-config";
+import type { ArtifactSpec, AuditStreamConfig, KnowledgeDoc, WidgetData } from "@/types/jsonb.types";
 import type { z } from "zod";
 import type { AuditContext } from "./context";
 
@@ -740,6 +741,40 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 			},
 		},
 	],
+	[
+		"audit-stream-destination",
+		{
+			writes: "one `audit_stream_destination` row scoped to the org: keyless S3, enabled, state `invalid`",
+			seed: async (scope) => {
+				const sql = db();
+				const existing = await sql<{ id: string }[]>`
+					select id from audit_stream_destination where org_id = ${scope.owner.orgId} limit 1`;
+				if (existing.length > 0) return;
+				// S3 because it is the one kind with no sealed secret (`audit_stream_destination_secret_by_kind`),
+				// and `invalid` because the delivery worker never claims an invalid destination, so the
+				// fixture sends nothing anywhere. It still renders its pause Switch (enabled) and Delete (#8655).
+				await sql`
+					insert into audit_stream_destination ${sql({
+						org_id: scope.owner.orgId,
+						name: "audit stream",
+						kind: "s3",
+						// Parsed through the write path's own config schema, so a config the product
+						// would refuse throws here instead of being written (#5674's rule above).
+						config: sql.json(
+							validatedBy(auditStreamConfigSchema, {
+								kind: "s3",
+								bucket: "audit-fixture-bucket",
+								region: "eu-central-1",
+								role_arn: "arn:aws:iam::123456789012:role/audit-fixture",
+							} satisfies AuditStreamConfig),
+						),
+						enabled: true,
+						state: "invalid",
+						created_by: scope.owner.userId,
+					})}`;
+			},
+		},
+	],
 
 	// ── the agent surfaces ─────────────────────────────────────────────────────────────────────
 	//
@@ -1146,6 +1181,46 @@ async function seedClassification(owner: Owner): Promise<void> {
  * subject, so the list can only shrink.
  */
 export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
+	[
+		"scim-connection",
+		"a SCIM connection is `@better-auth/scim`'s own rows — `scim_managed_connection` and a credential whose `token_digest` " +
+			"and `active_slot_key` the plugin derives with the instance's `SCIM_CREDENTIAL_HASH_SECRET` — and only the plugin writes " +
+			"them. The audit stack sets no such secret, so the plugin is not mounted there and nothing can create one; rows written " +
+			"by hand would assert a shape the plugin owns, which the next plugin bump could change under the spec without a failure. " +
+			"⚠ The registry's `confirmed` for `scim.credential.revoke` and `scim.connection.decommission` rests on the section's " +
+			"component tests (tests/components/settings/scim/), not on a run this gate performs.",
+	],
+	[
+		"group-mapping-claim-group",
+		"a claim group is an `idp_claim_group` row of an SSO provider, and the Group mapping section shows it only while the " +
+			"organization's group source is the SSO claim and it holds the Enterprise `groupMapping` entitlement; setting that " +
+			"source on the audit org would make every other entry's team rosters follow sign-in claims the personas never carry. " +
+			"⚠ The registry's `confirmed` for `sso.group-mapping.claim-group.delete` rests on the section's component tests " +
+			"(tests/components/settings/sso-group-mapping/group-mapping-section.test.tsx), not on a run this gate performs.",
+	],
+	[
+		"group-mapping-team-link",
+		"a team link is an `idp_group_mapping` row naming a team, and a linked team's roster is the identity provider's: " +
+			"seeding one on the audit org would refuse the `teams.member.remove` entry's hand edit on the same team persona. " +
+			"⚠ The registry's `confirmed` for `sso.group-mapping.mapping.remove` rests on the section's component tests " +
+			"(tests/components/settings/sso-group-mapping/group-mapping-section.test.tsx), not on a run this gate performs.",
+	],
+	[
+		"second-factor-app",
+		"the row is a confirmed `user_second_factor` whose TOTP seed is sealed with the instance keyring (`core.sealSecret`), " +
+			"which the owner-role connection this file writes through does not hold, and its recovery codes are stored hashed; a " +
+			"hand-written row would carry a seed the module cannot open, so the Regenerate and Remove confirms would refuse every " +
+			"code and a pass would measure the fixture. ⚠ The registry's `confirmed` for `account.second-factor.regenerate-codes` " +
+			"and `account.second-factor.remove-app` rests on the confirms' component tests " +
+			"(tests/components/account/security/factor-confirms.test.tsx), not on a run this gate performs.",
+	],
+	[
+		"passkey",
+		"a `passkey` row is a WebAuthn credential an authenticator created: a public key, a credential id and a counter the " +
+			"browser's ceremony produces. Writing one by hand would fixture a credential no authenticator holds, and the audit " +
+			"browser has no virtual authenticator to create a real one. ⚠ The registry's `confirmed` for `account.passkey.remove` " +
+			"rests on the confirm's component tests (tests/components/account/security/factor-confirms.test.tsx).",
+	],
 	[
 		"sso-enforced",
 		"the row is one `org_sign_in_policy` line (`sso_enforced = true`), and writing it would enforce single sign-on on the " +

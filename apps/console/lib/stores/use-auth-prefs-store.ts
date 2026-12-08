@@ -13,8 +13,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-/** A sign-in method the form can mark as last used. Mirrors AuthProvider plus the email path. */
-export type AuthMethod = "github" | "google" | "gitlab" | "bitbucket" | "email";
+/**
+ * A sign-in method the form can mark as last used: AuthProvider, the email path, and a passkey
+ * (EDN-E9-UI #8656 Q8, offered only where the passkey plugin is mounted).
+ */
+export type AuthMethod = "github" | "google" | "gitlab" | "bitbucket" | "email" | "passkey";
 
 interface AuthPrefsStore {
 	/** The method that last carried a sign-in through, or null on a fresh browser. */

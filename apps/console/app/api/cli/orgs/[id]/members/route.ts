@@ -11,6 +11,8 @@ import { getServiceDb } from "@/lib/db";
 import { invitation, member, user } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
+import { getEnterprise } from "@/lib/enterprise";
+import { type RoleManagedBy, rolesManagedBy } from "@/lib/queries/idp-managed";
 import {
 	cliInvitationResponse,
 	cliMembersResponse,
@@ -66,7 +68,15 @@ export async function GET(
 			.innerJoin(user, eq(member.userId, user.id))
 			.where(eq(member.organizationId, id));
 
-		const members = rows.map((r) => ({ ...r, name: r.name ?? "" }));
+		const resolve = getEnterprise()?.resolveEntitlements;
+		const roleMapped = resolve ? (await resolve(id)).groupMapping === true : false;
+		const roles = roleMapped
+			? await rolesManagedBy(
+					id,
+					rows.map((r) => r.user_id),
+				)
+			: new Map<string, RoleManagedBy>();
+		const members = rows.map((r) => ({ ...r, name: r.name ?? "", role_set_by: roles.get(r.user_id)?.groups ?? null }));
 		return cliJson(cliMembersResponse, { members });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";

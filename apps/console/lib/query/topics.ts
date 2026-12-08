@@ -296,9 +296,18 @@ export const TOPIC_KEYS = {
 	// the access page and the grant builder's roles. An SSO provider was registered, edited, verified
 	// or removed (`sso_provider`'s trigger): the SSO page's list, and its bootstrap — whose manage
 	// decision a grant change can move (#6129), and the Enforcement section's read, whose verified
-	// providers and domains a provider change moves (#8650). Delivered only to `member:view` holders
-	// (lib/realtime/routing.ts), the people those reads answer.
-	access: (): QueryKey[] => [orpc.members.key(), orpc.sso.key(), orpc.ssoEnforcement.key()],
+	// providers and domains a provider change moves (#8650), and the Group mapping section's reads,
+	// whose claim groups, mappings, source and values seen the identity tables' triggers hint
+	// (`notify_identity_change`, #8651). Delivered only to `member:view` holders
+	// (lib/realtime/routing.ts), the people those reads answer. A SCIM connection, credential or event
+	// changed (the scim_* triggers, #8652): the SSO page's SCIM section, its sheet and its events.
+	access: (): QueryKey[] => [
+		orpc.members.key(),
+		orpc.sso.key(),
+		orpc.ssoEnforcement.key(),
+		orpc.ssoGroupMapping.key(),
+		orpc.scim.key(),
+	],
 	// A cloud account or an api_key credential changed — a sweep moved its health, another member
 	// connected or removed one (#6124). The board, and the setup guide's "connect a cloud" step.
 	// The overview's project grid (#6817): which clouds have a connected account decides a logo's
@@ -321,8 +330,10 @@ export const TOPIC_KEYS = {
 	classification: (): QueryKey[] => [orpc.classification.key()],
 	// An entry was recorded in the org's Activity log (#6129): the feed's pages. Delivered only to
 	// `view_activity` holders (lib/realtime/routing.ts). The permission read is NOT refreshed by it —
-	// a recorded entry never changes who may read the log.
-	activity: (): QueryKey[] => [orpc.activity.page.key()],
+	// a recorded entry never changes who may read the log. The audit-stream destinations are (#8655):
+	// every destination write and every delivery-state change the worker makes records an
+	// `audit_stream.*` entry, so this hint is what moves a row from Active to Failing on screen.
+	activity: (): QueryKey[] => [orpc.activity.page.key(), orpc.auditStream.destinations.key()],
 	// A chat turn's claim started or ended (#7005): the conversation's "Being answered" wait re-reads
 	// its thread. Delivered only to the claim's owner (`own:`, lib/realtime/routing.ts).
 	turns: (): QueryKey[] => [[...ELENCH_TURN_WAKE_KEY]],

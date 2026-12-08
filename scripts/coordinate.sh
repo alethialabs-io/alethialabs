@@ -298,9 +298,12 @@ run_asserted_protection_self_test() {
 
   # ── the pin ──
   local filter_labels expected_labels
-  filter_labels="$(sed -n '/^ready=/,/sort_by/p' scripts/claim-work.sh \
+  filter_labels="$(sed -n '/^READY_JQ=/,/sort_by/p' scripts/claim-work.sh \
     | grep -oE 'index\("[^"]+"\)\|not' | sed -E 's/index\("([^"]+)"\).*/\1/' | sort -u | paste -sd' ' -)"
-  expected_labels="blocked claimed epic needs:human"
+  # needs:design joined the set when #6939 was handed out with it. It is NOT added to
+  # BOARD_PROTECTION_ASSERTIONS: it is installed by the routing step for a class:ui unit rather than
+  # asserted by an author, and on 2026-12-06 no open board unit's body named it in backticks.
+  expected_labels="blocked claimed epic needs:design needs:human"
   checks=$((checks + 1))
   if [ "$filter_labels" = "$expected_labels" ]; then
     echo "ok   - protection: claim-work.sh still excludes exactly [$expected_labels]"

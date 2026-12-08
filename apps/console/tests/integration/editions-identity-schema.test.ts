@@ -36,6 +36,7 @@ const SERVICE_ONLY = [
 	"user_second_factor",
 	"idp_claim_group",
 	"idp_claim_group_member",
+	"idp_claim_value_seen",
 	"idp_group_mapping",
 	"idp_managed_member_role",
 	"audit_stream_destination",
@@ -50,6 +51,8 @@ const SERVICE_ONLY = [
 	"scim_projection_grant",
 	"scim_group",
 	"scim_group_member",
+	// EDN-E7-UI (#8652 Q1): a connection's name and auth mode.
+	"scim_connection_profile",
 ];
 
 const rlsRows = z.array(z.object({ name: z.string(), rls: z.boolean() }));

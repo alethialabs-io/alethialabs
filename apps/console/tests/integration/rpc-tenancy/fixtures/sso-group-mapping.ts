@@ -7,8 +7,8 @@
 
 import { randomUUID } from "node:crypto";
 import { inArray } from "drizzle-orm";
-import { idpClaimGroup, idpGroupMapping, scimGroup } from "@/lib/db/schema";
-import { type Org, type TenancyFeature, hasItem, listHas } from "../kit";
+import { authzActivityLog, idpClaimGroup, idpGroupMapping, scimGroup } from "@/lib/db/schema";
+import { type Org, type TenancyFeature, hasItem, listHas, numberField } from "../kit";
 
 /**
  * The ids the link-team preview fixture names. Fixed for the suite so every call carries the same
@@ -16,6 +16,13 @@ import { type Org, type TenancyFeature, hasItem, listHas } from "../kit";
  */
 const LINK_PREVIEW_TEAM = randomUUID();
 const LINK_PREVIEW_GROUP = randomUUID();
+
+/**
+ * EDN-E6-UI's missing-groups-claim marker: how many sign-ins without the claim each org records. The
+ * read answers a count and a time, never an id, so the two orgs get different counts and the count
+ * IS the marker — a read that summed both orgs would match neither.
+ */
+const CLAIM_MISSING: Record<Org, number> = { x: 2, y: 3 };
 
 /** EDN-E6's markers, written by `seed` below: each org's claim group, its role mapping, and a SCIM group. */
 const marks: Record<Org, { claimGroup: string; mapping: string; scimGroup: string }> = {
@@ -56,6 +63,28 @@ export const feature: TenancyFeature = {
 			input: { teamId: LINK_PREVIEW_TEAM, source: { kind: "claim", claimGroupId: LINK_PREVIEW_GROUP } },
 			enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
 		},
+		// EDN-E6-UI (#8651). The source-switch preview and the claim values seen ask
+		// `member:manage_members`, which U does not hold; the missing-claim count is the org's own.
+		"ssoGroupMapping.sourceSwitchPreview": {
+			kind: "gated",
+			reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+			input: { groupSource: "scim" },
+			enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+		},
+		"ssoGroupMapping.claimValuesSeen": {
+			kind: "gated",
+			reason: "member:manage_members, which U (a viewer in both orgs) does not hold",
+			input: undefined,
+			enterprise: { x: "FORBIDDEN", y: "FORBIDDEN" },
+		},
+		"ssoGroupMapping.claimMissing": {
+			kind: "org-scoped",
+			input: undefined,
+			markers: (out) => ({
+				x: numberField(out, "count") === CLAIM_MISSING.x,
+				y: numberField(out, "count") === CLAIM_MISSING.y,
+			}),
+		},
 	},
 	// EDN-E6's markers: a claim group on the org's SSO provider (the shared world's `ssoX` / `ssoY`), a
 	// role mapping from it, and a SCIM group in the org's provisioning domain — each W's, in each org.
@@ -85,6 +114,16 @@ export const feature: TenancyFeature = {
 				})
 				.returning({ id: scimGroup.id });
 			marks[org] = { claimGroup: g.id, mapping: m.id, scimGroup: sg.id };
+			for (let i = 0; i < CLAIM_MISSING[org]; i++) {
+				await db.insert(authzActivityLog).values({
+					org_id: orgId,
+					actor_id: users.w,
+					action: "sso_group_claim_missing",
+					resource_type: "sso_provider",
+					resource_id: providerId,
+					decision: false,
+				});
+			}
 		}
 	},
 	// A mapping restricts its claim group's (and its team's) deletion, so it goes here — feature cleanups

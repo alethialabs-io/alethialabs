@@ -266,6 +266,15 @@ export const NOT_A_MEASUREMENT = {
 			"pair for S3. It runs the DEFAULT branch's script, which is what decides what it deletes.",
 		issue: "#8563",
 	},
+	"selfhost-nightly.yml": {
+		why:
+			"The weekly self-host L3 install on a disposable Hetzner VM. Its outputs are the run's conclusion and " +
+			"one upserted issue (label tracker:selfhost-l3), not an artifact: it uploads nothing any repo file reads " +
+			"back, so there is no producer/consumer pair for S3. It holds HCLOUD_TOKEN and creates and deletes " +
+			"servers, so it runs the DEFAULT branch's reviewed tree, unpinned. When the programme rollup starts " +
+			"reading its result, it moves to SCHEDULED_MEASUREMENTS with the artifact it then publishes.",
+		issue: "#6946",
+	},
 	"template-proof-currency.yml": {
 		why:
 			"A currency check that reports in place: it reds, and upserts one issue, when a starter repo's HEAD has " +

@@ -32,6 +32,10 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { decideAccessChangeRequest } from "@/lib/approvals/access-change/actions";
 import type { AccessChangeItem } from "@/lib/approvals/access-change/read";
 import type { AccessChangeSheet as AccessChangeSheetData } from "@/lib/approvals/access-change/rpc";
+import {
+	GroupMappingApprovalPreview,
+	previewedGroupMappingChange,
+} from "@/components/settings/sso-group-mapping/approval-preview";
 import { ApprovalLockout, asksToEnforceSso } from "@/components/settings/sso-policy/approval-lockout";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
@@ -166,6 +170,7 @@ function Frame({
 function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefObject<HTMLButtonElement | null> }) {
 	const { request } = data;
 	const through = requestedThrough(request);
+	const groupMappingChange = previewedGroupMappingChange(request.feature, request.change);
 	return (
 		<>
 			<header className="flex items-start gap-3 border-b p-5">
@@ -198,6 +203,9 @@ function Body({ data, closeRef }: { data: AccessChangeSheetData; closeRef: RefOb
 				{/* Turning enforced SSO on: the same lock-out list the console's own confirmation shows
 				    (#8650 Q7), because approving runs that same switch as you. */}
 				{request.status === "pending" && asksToEnforceSso(request.feature, request.change) ? <ApprovalLockout /> : null}
+				{/* Setting the group source or linking a team: the same preview the console's own Save or
+				    Link shows (#8651 Q12), because approving runs that same write as you. */}
+				{request.status === "pending" && groupMappingChange ? <GroupMappingApprovalPreview change={groupMappingChange} /> : null}
 				<section aria-label="Request">
 					<SectionHeading level={3} title="Request" />
 					<dl className="mt-2 divide-y divide-border">

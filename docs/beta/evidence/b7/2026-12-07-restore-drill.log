@@ -1,0 +1,14 @@
+2026-12-07T20:10:19Z  [fetch] resolving the backup
+2026-12-07T20:10:25Z  [fetch] downloading daily/20261207T023548Z and the newest tombstone export
+2026-12-07T20:10:26Z  [verify] checking sha256 of every file against the manifest
+2026-12-07T20:10:26Z  [decrypt] decrypting with the age identity
+2026-12-07T20:10:26Z  [datastores] starting postgres and seaweedfs as project alethia-drill (image 5ff284974d5f1a7024801123f00940ee2bc4c6d1)
+2026-12-07T20:12:23Z  [restore] pg_restore into an empty database
+2026-12-07T20:12:27Z  [restore] restored 192 tables
+2026-12-07T20:12:27Z  [restore] loading buckets into seaweedfs
+2026-12-07T20:12:29Z  [migrate] running the migrate one-shot
+2026-12-07T20:12:39Z  [tombstones] merging tombstone exports
+2026-12-07T20:12:39Z  [tombstones] replaying every tombstone before the console serves
+2026-12-07T20:12:52Z  [tombstones] replay: {"mode":"apply","tombstones":0,"replayed":0,"nothingToReplay":0,"rowsErased":0,"rowsPseudonymized":0,"remaining":0}
+2026-12-07T20:12:59Z  [serve] starting the console
+2026-12-07T20:13:19Z  [serve] console healthy after 216s

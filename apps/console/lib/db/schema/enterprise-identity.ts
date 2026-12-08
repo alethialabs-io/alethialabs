@@ -10,11 +10,15 @@
 //   user_second_factor        a user's TOTP factor and the hashes of their unused recovery codes.
 //   idp_claim_group           a group value an org's IdP sends in its SSO claim (SCIM groups are the
 //                             plugin's `scim_group`, schema/scim.ts).
+//   idp_claim_value_seen      the group-claim values a provider has sent (values only, no users).
 //   idp_claim_group_member    who the latest SSO sign-in said is in each claim group.
 //   idp_group_mapping         the rule: one group (SCIM or claim) to one team or one member role.
 //   idp_managed_member_role   what a member-role mapping changed, so it can be undone.
 //   audit_stream_destination  where an org's activity log is streamed, with its sealed secret and
 //                             its delivery cursor over authz_activity_log (xact_id, id).
+//   scim_connection_profile   what an admin called a SCIM connection and the one way its identity
+//                             provider authenticates (EDN-E7-UI, #8652 Q1); the plugin's own
+//                             `scim_managed_connection` carries neither.
 //
 // The schema is core AGPL and INERT in community: nothing in the community build reads or writes
 // these tables; the behaviour lives in ee/src/{enforced-sso,group-mapping,audit-stream,
@@ -78,6 +82,20 @@ export const AUDIT_STREAM_STATES = ["active", "failing", "invalid"] as const;
 
 /** One of `AUDIT_STREAM_STATES`. */
 export type AuditStreamState = (typeof AUDIT_STREAM_STATES)[number];
+
+/**
+ * How a SCIM connection's identity provider authenticates (#8652 Q1): a bearer token (Okta and most
+ * SCIM 2.0 providers), or OAuth client credentials (the Microsoft Entra ID gallery app), whose client
+ * id is the connection id and whose client secret is the credential. The plugin accepts both on every
+ * connection; this is which one the admin set it up for, so the console shows only that mode's values.
+ */
+export const SCIM_AUTH_MODES = ["bearer", "oauth"] as const;
+
+/** One of `SCIM_AUTH_MODES`. */
+export type ScimAuthMode = (typeof SCIM_AUTH_MODES)[number];
+
+/** The longest name a SCIM connection may be given. */
+export const SCIM_CONNECTION_NAME_MAX = 80;
 
 /** `'a', 'b', …` for a CHECK constraint's IN list, from a closed list of literals declared in this module. */
 function sqlList(values: readonly string[]): string {
@@ -184,6 +202,32 @@ export const idpClaimGroup = pgTable(
 	(t) => [
 		uniqueIndex("idp_claim_group_provider_value_uniq").on(t.sso_provider_id, t.claim_value),
 		index("idp_claim_group_org_idx").on(t.org_id),
+	],
+);
+
+/**
+ * A group-claim value an org's SSO provider has sent (EDN-E6-UI, #8651 Q7), so an admin picks the
+ * value for a claim group instead of typing an IdP id. It records the VALUE only: no user, no count
+ * of users, nothing that says who carried it. `last_seen_at` moves at each sign-in that carries it;
+ * the daily sweep drops values unseen for 90 days, and the read is capped (200, newest first).
+ */
+export const idpClaimValueSeen = pgTable(
+	"idp_claim_value_seen",
+	{
+		org_id: uuid()
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		sso_provider_id: uuid()
+			.notNull()
+			.references(() => ssoProvider.id, { onDelete: "cascade" }),
+		claim_value: text().notNull(),
+		first_seen_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+		last_seen_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.sso_provider_id, t.claim_value] }),
+		index("idp_claim_value_seen_org_seen_idx").on(t.org_id, t.last_seen_at),
+		check("idp_claim_value_seen_value_length", sql`char_length(claim_value) BETWEEN 1 AND 512`),
 	],
 );
 
@@ -335,6 +379,32 @@ export const auditStreamDestination = pgTable(
 	],
 );
 
+/**
+ * A SCIM connection's name and authentication mode (EDN-E7-UI, #8652 Q1), keyed by the plugin's
+ * public connection id (`scim_managed_connection.connection_id`). Written once, by the console's
+ * create action (app/server/actions/scim.ts) right after the plugin creates the connection; read
+ * joined to it. No FK to the plugin's table: its rows are the plugin's, and a profile without a
+ * connection is never read (every read starts from the connection). Kept after a disconnect, as the
+ * plugin keeps the decommissioned connection, so the record of what it was called survives.
+ */
+export const scimConnectionProfile = pgTable(
+	"scim_connection_profile",
+	{
+		connection_id: text().primaryKey(),
+		org_id: uuid()
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		name: text().notNull(),
+		auth_mode: text().$type<ScimAuthMode>().notNull(),
+		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		index("scim_connection_profile_org_idx").on(t.org_id),
+		check("scim_connection_profile_name_length", sql.raw(`char_length(name) BETWEEN 1 AND ${SCIM_CONNECTION_NAME_MAX}`)),
+		check("scim_connection_profile_auth_mode_known", sql.raw(`auth_mode IN (${sqlList(SCIM_AUTH_MODES)})`)),
+	],
+);
+
 export type OrgSignInPolicy = typeof orgSignInPolicy.$inferSelect;
 export type NewOrgSignInPolicy = typeof orgSignInPolicy.$inferInsert;
 export type UserSecondFactor = typeof userSecondFactor.$inferSelect;
@@ -344,3 +414,4 @@ export type IdpGroupMapping = typeof idpGroupMapping.$inferSelect;
 export type IdpManagedMemberRole = typeof idpManagedMemberRole.$inferSelect;
 export type AuditStreamDestination = typeof auditStreamDestination.$inferSelect;
 export type NewAuditStreamDestination = typeof auditStreamDestination.$inferInsert;
+export type ScimConnectionProfile = typeof scimConnectionProfile.$inferSelect;

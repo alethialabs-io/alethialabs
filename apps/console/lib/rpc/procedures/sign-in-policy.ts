@@ -26,8 +26,13 @@ import "server-only";
 // WHO A SECOND-FACTOR REQUIREMENT WOULD STEP UP (EDN-E9b, #8848) is answered only to a caller the PDP
 // allows `member:manage_members` — the people who see the members page with its emails. Anyone else
 // reads `wouldStepUp: null`: not an empty list, which would claim nobody is affected. It is computed
-// against the CURRENT policy as if a second factor were required (whether or not it is yet), so the
-// same list answers "who is stepped up now" and "who would requiring it step up". It reads factor
+// as if a second factor were required (whether or not it is yet), so the same list answers "who is
+// stepped up now" and "who would requiring it step up". Which factors count is the CURRENT policy's
+// passkeys-only setting, unless the caller proposes one (`proposedPhishingResistantOnly`, #8656
+// Q11): a change that turns passkeys-only on then lists the members who hold only an authenticator
+// app, and one that turns it off no longer lists them, so the confirmation before a change names
+// exactly who it steps up. The console's confirmation, `alethia sign-in-policy set` and MCP
+// `get_sign_in_policy` all pass it the same way. It reads factor
 // ROWS only — whether a confirmed `user_second_factor` and any `passkey` exist for a member — never a
 // secret, a recovery code hash or a credential id. Active members only (a suspended member has no
 // session to step up), and owners INCLUDED: an owner without a factor is why requiring one is refused
@@ -45,7 +50,12 @@ import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
 import { member, orgSignInPolicy, passkey, user, userSecondFactor } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
-import { SIGN_IN_STEP_UP_LIST_CAP, type SignInStepUpReason } from "@/lib/validations/sign-in-policy";
+import {
+	SIGN_IN_STEP_UP_LIST_CAP,
+	type SignInPolicyReadInput,
+	signInPolicyReadInput,
+	type SignInStepUpReason,
+} from "@/lib/validations/sign-in-policy";
 
 // ── The transport ─────────────────────────────────────────────────────────────────────────────
 
@@ -136,8 +146,18 @@ export interface SignInPolicyBootstrap {
 	entitlements: { requireSecondFactor: boolean; sessionPolicy: boolean };
 	/** Only an active owner of a real organization changes the policy. */
 	canEdit: boolean;
-	/** Who requiring a second factor would step up; null unless the caller may manage members. */
+	/**
+	 * Who requiring a second factor would step up, counted under the proposed passkeys-only setting
+	 * when the read was given one and under the current one otherwise; null unless the caller may
+	 * manage members.
+	 */
 	wouldStepUp: SignInStepUp | null;
+	/**
+	 * The instance's own session lifetime in minutes: what `sessionMaxAgeMinutes: null` means here.
+	 * Read from the running auth server's configuration, never typed, so the page prints what this
+	 * instance does (#8656 Q7).
+	 */
+	instanceSessionMaxAgeMinutes: number;
 }
 
 /** One member a second-factor requirement would step up. */
@@ -238,11 +258,21 @@ async function stepUpCandidates(orgId: string): Promise<StepUpCandidate[]> {
 }
 
 /**
+ * The instance's own absolute session lifetime, in whole minutes: the auth server's configured
+ * `session.expiresIn` as Better Auth resolved it (its own default when the configuration sets none).
+ */
+export async function instanceSessionMaxAgeMinutes(): Promise<number> {
+	const context = await auth.$context;
+	return Math.round(context.sessionConfig.expiresIn / 60);
+}
+
+/**
  * The addressed organization's policy, its plan switches and whether the viewer is an owner who may
  * change it. `member:view`; who requiring a second factor would step up only with
- * `member:manage_members`. Read whatever the plan, because a lapsed plan keeps its policy enforced.
+ * `member:manage_members`, counted under `input.proposedPhishingResistantOnly` when it is given.
+ * Read whatever the plan, because a lapsed plan keeps its policy enforced.
  */
-export async function readSignInPolicy(): Promise<SignInPolicyBootstrap> {
+export async function readSignInPolicy(input: SignInPolicyReadInput = {}): Promise<SignInPolicyBootstrap> {
 	const actor = await authorizeQuiet("view", { type: "member" });
 	const db = getServiceDb();
 	const [[row], [owner], manages] = await Promise.all([
@@ -274,14 +304,15 @@ export async function readSignInPolicy(): Promise<SignInPolicyBootstrap> {
 	]);
 	const entitlements = getEntitlements(actor);
 	const policy = row ?? DEFAULT_POLICY;
+	const countedPhishingResistantOnly =
+		input.proposedPhishingResistantOnly ?? policy.secondFactorPhishingResistantOnly;
 	return {
 		organizationId: actor.orgId,
 		policy,
 		entitlements: { requireSecondFactor: entitlements.requireSecondFactor, sessionPolicy: entitlements.sessionPolicy },
 		canEdit: actor.orgId !== actor.userId && (owner?.role.split(",").includes("owner") ?? false),
-		wouldStepUp: manages
-			? stepUpOf(await stepUpCandidates(actor.orgId), policy.secondFactorPhishingResistantOnly)
-			: null,
+		wouldStepUp: manages ? stepUpOf(await stepUpCandidates(actor.orgId), countedPhishingResistantOnly) : null,
+		instanceSessionMaxAgeMinutes: await instanceSessionMaxAgeMinutes(),
 	};
 }
 
@@ -331,10 +362,13 @@ export async function readSecondFactorStatus(): Promise<SecondFactorStatus> {
 
 /**
  * The second factor and session policy reads: `policy`, which answers `member:view` for the
- * addressed organization. The person's own factors are not a procedure here: they are read by
- * pages outside any organization (the step-up screens, the account page), through
- * {@link readSecondFactorStatus} in a server component.
+ * addressed organization, and takes an optional proposed passkeys-only setting to count the step-up
+ * list under. The person's own factors are not a procedure here: the step-up screens read them on
+ * the server through {@link readSecondFactorStatus}, and the account dialog reads the module's own
+ * status endpoint from the browser (components/account/security/factor-reads.ts). Which of the
+ * person's organizations require a factor is `account.secondFactorRequirements`
+ * (lib/rpc/procedures/account.ts).
  */
 export const signInPolicyRouter = {
-	policy: query.handler(() => readSignInPolicy()),
+	policy: query.input(signInPolicyReadInput).handler(({ input }) => readSignInPolicy(input ?? {})),
 };

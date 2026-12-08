@@ -709,8 +709,8 @@ type keylessDecisionRecord struct {
 // keylessDecisionFor pulls this scenario's binding decision out of execution_metadata.
 //
 // A MISSING decision is its own distinct outcome, and the caller must not conflate it with a
-// fail-closed one: it means the render never considered the binding at all (the dark flag off, the
-// service skipped as unbuilt, the apps repo not wired), whereas fail_closed means it considered it
+// fail-closed one: it means the render never considered the binding at all (the database not marked
+// iam_auth, the service skipped as unbuilt, the apps repo not wired), whereas fail_closed means it considered it
 // and refused. Those two send an operator to completely different places.
 func keylessDecisionFor(metaRaw []byte, service, dbName string) (rec keylessDecisionRecord, found bool, err error) {
 	var meta struct {

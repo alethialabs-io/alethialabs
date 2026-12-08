@@ -11,6 +11,7 @@ import {
 	cliTeamResponse,
 	cliTeamsResponse,
 } from "@/lib/validations/cli-contract";
+import { teamsManagedBy } from "@/lib/queries/idp-managed";
 import { teamPlanRefusal, teamRoleRefusal } from "./team-access";
 import { createTeamBody } from "@/lib/validations/cli-request-bodies";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
@@ -40,7 +41,20 @@ export async function GET(
 			.where(eq(team.organizationId, id))
 			.groupBy(team.id, team.name);
 
-		return cliJson(cliTeamsResponse, { teams: rows });
+		const managed = await teamsManagedBy(
+			id,
+			rows.map((r) => r.id),
+		);
+		const teams = rows.map((r) => {
+			const by = managed.get(r.id);
+			return {
+				...r,
+				managed_by: by
+					? { mapping_id: by.mappingId, group: by.group, source_kind: by.sourceKind, provider_id: by.providerId }
+					: null,
+			};
+		});
+		return cliJson(cliTeamsResponse, { teams });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
@@ -85,7 +99,7 @@ async function handlePost(
 
 		return cliJson(
 			cliTeamResponse,
-			{ team: { id: row.id, name: row.name, member_count: 0 } },
+			{ team: { id: row.id, name: row.name, member_count: 0, managed_by: null } },
 			{ status: 201 },
 		);
 	} catch (err: unknown) {

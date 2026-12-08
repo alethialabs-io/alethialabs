@@ -18,14 +18,18 @@ import { getQueryClient } from "@/lib/query/client";
 import { orgHasSelfRunners } from "@/lib/queries/runner-capabilities";
 import { serverOrpc } from "@/lib/rpc/server";
 import { AppShell } from "@/components/shell/app-shell";
-import { shellEditionOf } from "@/components/shell/shell-edition";
+import { offersPlanPurchase, shellEditionOf } from "@/components/shell/shell-edition";
 import { UpgradeSheetProvider } from "@/components/org/upgrade-sheet-provider";
 import { StaffTestOrgToolbar } from "@/components/test-org/staff-test-org-toolbar";
 import { GiftNoticeBar } from "@/components/gifts/banners/gift-notice-bar";
 import { EnterpriseNoticeBar } from "@/components/enterprise/enterprise-notice-bar";
+import { LicenseNoticeBar } from "@/components/settings/license/license-notice-bar";
+import { licenseManagementFor } from "@/lib/license/manage";
+import { type LicenseNotice, licenseNoticeFor } from "@/lib/license/notice";
+import type { InstanceEdition } from "@/types/edition.types";
 import { type EnterpriseNotice, enterpriseNoticeFor } from "@/lib/enterprise-plan/notice";
 import { readEnterpriseStanding } from "@/lib/enterprise-plan/standing";
-import { deploymentMode } from "@/lib/billing/config";
+import { deploymentMode, isBillingConfigured } from "@/lib/billing/config";
 import { type GiftNotice, readGiftNotice } from "@/lib/gifts/banner";
 
 /**
@@ -92,6 +96,24 @@ async function enterpriseNoticeOf(actor: Actor, canManageBilling: boolean): Prom
 }
 
 /**
+ * The license notice for a self-managed instance (#6939): ending, in grace, or expired, shown to
+ * holders of `license:manage` only (Q4). Only an enterprise build's license in one of those three
+ * states asks who is looking, so every other page load costs nothing. One that cannot be read is no
+ * notice.
+ */
+async function licenseNoticeOf(actor: Actor, edition: InstanceEdition): Promise<LicenseNotice | null> {
+	const { state } = edition.license;
+	if (edition.deployment !== "self-managed" || edition.edition !== "enterprise") return null;
+	if (state !== "expiring" && state !== "grace" && state !== "expired") return null;
+	try {
+		const { canManage } = await licenseManagementFor(actor);
+		return licenseNoticeFor(edition.license, canManage, new Date());
+	} catch {
+		return null;
+	}
+}
+
+/**
  * C2 slug-tree layout. Resolves the `{org}` segment to a scope and syncs the
  * session's active organization to it (so the rest of the request is scoped to the
  * URL org), then renders the shared dashboard chrome. Unknown/forbidden org → 404.
@@ -123,9 +145,10 @@ export default async function OrgLayout({
 	let pageOrgId: string;
 	let notice: GiftNotice | null = null;
 	let enterpriseNotice: EnterpriseNotice | null = null;
+	let actor: Actor;
 	try {
 		({ orgId } = await resolveOrgScope(org));
-		const actor = await currentActor();
+		actor = await currentActor();
 		pageOrgId = actor.orgId;
 		const canManageBilling = deploymentMode() === "hosted" ? await canManageBillingHere(actor) : false;
 		// One bar at a time (artboard d): an Enterprise notice, when there is one, takes the slot.
@@ -145,7 +168,11 @@ export default async function OrgLayout({
 	// What the shell shows or hides by edition (the hosted service's feedback dialog and upgrade
 	// offer, a self-managed instance's own links) it decides from the instance edition contract,
 	// read here once and handed down. The reader never throws.
-	const edition = shellEditionOf(await getInstanceEdition());
+	const instanceEdition = await getInstanceEdition();
+	const edition = shellEditionOf(instanceEdition, isBillingConfigured());
+	// The license's own bar takes the notice slot on a self-managed instance; the hosted notices above
+	// are hosted-only, so the two never compete.
+	const licenseNotice = await licenseNoticeOf(actor, instanceEdition);
 	// Runners is a self-operator surface only — gate the nav item on whether this org runs
 	// its own runners (managed warm pools are internal/support-admin). Resolved server-side.
 	//
@@ -173,13 +200,15 @@ export default async function OrgLayout({
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isShellRead })}>
-			<UpgradeSheetProvider>
+			<UpgradeSheetProvider sellsPlans={offersPlanPurchase(edition)}>
 				<AppShell
 					edition={edition}
 					selfRunners={selfRunners}
 					pageOrgId={pageOrgId}
 					notice={
-						enterpriseNotice ? (
+						licenseNotice ? (
+							<LicenseNoticeBar notice={licenseNotice} orgSlug={org} />
+						) : enterpriseNotice ? (
 							<EnterpriseNoticeBar notice={enterpriseNotice} orgSlug={org} />
 						) : notice ? (
 							<GiftNoticeBar notice={notice} orgSlug={org} />

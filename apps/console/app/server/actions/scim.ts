@@ -34,7 +34,8 @@ import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
-import { scimManagedConnection } from "@/lib/db/schema";
+import { scimConnectionProfile, scimManagedConnection } from "@/lib/db/schema";
+import type { ScimAuthMode } from "@/lib/db/schema/enterprise-identity";
 import { scimAvailable, type ScimEndpoints, scimEndpoints } from "@/lib/rpc/procedures/scim";
 import {
 	type CreateScimConnectionInput,
@@ -45,11 +46,10 @@ import {
 	issueScimCredentialInput,
 	type RevokeScimCredentialInput,
 	revokeScimCredentialInput,
+	SCIM_UNAVAILABLE,
+	SCIM_UPSELL,
+	scimTwoLiveRefusal,
 } from "@/lib/validations/scim";
-
-/** The refusal an organization without SCIM is given, and an instance that does not serve it. */
-const SCIM_UPSELL = "SCIM provisioning requires an Enterprise plan.";
-const SCIM_UNAVAILABLE = "SCIM provisioning is not set up on this Alethia instance.";
 
 /** The activity log's resource type for a SCIM connection. */
 const ACTIVITY_RESOURCE = "scim_connection";
@@ -57,6 +57,10 @@ const ACTIVITY_RESOURCE = "scim_connection";
 /** A credential the action just issued: shown once, never readable again. */
 export interface IssuedScimCredential {
 	connectionId: string;
+	/** What the admin called the connection (#8652 Q1); null for one made before names were stored. */
+	name: string | null;
+	/** How its identity provider authenticates, which decides the values it is given; null as `name`. */
+	authMode: ScimAuthMode | null;
 	credentialId: string;
 	expiresAt: string;
 	scopes: string[];
@@ -129,16 +133,34 @@ async function connectionRowId(orgId: string, connectionId: string): Promise<str
 	return row?.id ?? null;
 }
 
+/** The addressed org's stored name and mode of a connection, or nulls when it has none. */
+async function connectionProfile(
+	orgId: string,
+	connectionId: string,
+): Promise<{ name: string | null; authMode: ScimAuthMode | null }> {
+	const [row] = await getServiceDb()
+		.select({ name: scimConnectionProfile.name, authMode: scimConnectionProfile.auth_mode })
+		.from(scimConnectionProfile)
+		.where(and(eq(scimConnectionProfile.connection_id, connectionId), eq(scimConnectionProfile.org_id, orgId)))
+		.limit(1);
+	return { name: row?.name ?? null, authMode: row?.authMode ?? null };
+}
+
 /** The expiry `days` from now. */
 function expiryIn(days: number): Date {
 	return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 }
 
-/** A plugin answer that issued a credential, as the action answers it. */
-function issued(result: unknown): IssuedScimCredential {
+/** A plugin answer that issued a credential, as the action answers it, for the connection's profile. */
+function issued(
+	result: unknown,
+	profile: { name: string | null; authMode: ScimAuthMode | null },
+): IssuedScimCredential {
 	const parsed = issuedSchema.parse(result);
 	return {
 		connectionId: parsed.connection.connectionId,
+		name: profile.name,
+		authMode: profile.authMode,
 		credentialId: parsed.credential.credentialId,
 		expiresAt: parsed.credential.expiresAt.toISOString(),
 		scopes: parsed.credential.scopes,
@@ -149,7 +171,8 @@ function issued(result: unknown): IssuedScimCredential {
 
 /**
  * Connects an identity provider: a new SCIM connection for the addressed org, with its first
- * credential. The token is in this answer only.
+ * credential, and its name and auth mode stored beside it (`scim_connection_profile`, #8652 Q1).
+ * The token is in this answer only.
  */
 export async function createScimConnection(raw: CreateScimConnectionInput): Promise<ActionResult<IssuedScimCredential>> {
 	return defineAction({
@@ -164,12 +187,17 @@ export async function createScimConnection(raw: CreateScimConnectionInput): Prom
 					scopes: input.scopes,
 					expiresAt: expiryIn(input.expiresInDays),
 				}),
+				{ name: input.name, authMode: input.authMode },
 			);
+			// The plugin has no name or mode of its own; the connection id it just minted keys ours.
+			await getServiceDb()
+				.insert(scimConnectionProfile)
+				.values({ connection_id: result.connectionId, org_id: actor.orgId, name: input.name, auth_mode: input.authMode });
 			recordActivity(
 				actor,
 				"create",
 				{ type: ACTIVITY_RESOURCE, id: await connectionRowId(actor.orgId, result.connectionId) },
-				{ resourceName: result.connectionId },
+				{ resourceName: input.name },
 			);
 			return result;
 		},
@@ -185,15 +213,24 @@ export async function issueScimCredential(raw: IssueScimCredentialInput): Promis
 		input: issueScimCredentialInput,
 		run: async ({ input }) => {
 			const actor = await requireScimAdmin(true);
-			const result = issued(
-				await callScim("rotateSCIMManagedCredential", {
+			const profile = await connectionProfile(actor.orgId, input.connectionId);
+			let answer: unknown;
+			try {
+				answer = await callScim("rotateSCIMManagedCredential", {
 					connectionId: input.connectionId,
 					provisioningDomainId: actor.orgId,
 					actorId: actor.userId,
 					scopes: input.scopes,
 					expiresAt: expiryIn(input.expiresInDays),
-				}),
-			);
+				});
+			} catch (error) {
+				// The plugin's only conflict here is a third live credential: said in the console's words.
+				if (error instanceof ActionRefusal && error.kind === "conflict") {
+					throw new ActionRefusal("conflict", scimTwoLiveRefusal(profile.name ?? "This connection"));
+				}
+				throw error;
+			}
+			const result = issued(answer, profile);
 			recordActivity(
 				actor,
 				"rotate",

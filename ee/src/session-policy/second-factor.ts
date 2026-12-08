@@ -17,6 +17,8 @@
 // - Five wrong codes in a row (./store MAX_FAILED_ATTEMPTS), of either kind, lock the factor for
 //   fifteen minutes (LOCKOUT_MINUTES); a locked factor accepts nothing, a right code included.
 // - A TOTP code is accepted once; a recovery code is removed when it is used.
+// - Registering a passkey counts as proving a factor on the registering session (./plugin's
+//   after-hook), as confirming an authenticator app does (`confirmTotpEnrolment`).
 
 import type { SessionSecondFactorKind } from "@/lib/db/schema";
 import type { EncryptedSecret } from "@/types/jsonb.types";

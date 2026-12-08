@@ -50,6 +50,15 @@ func TestContract_GroupMapping(t *testing.T) {
 		{"group_mapping_reconcile.json", &struct {
 			Reconciled GroupMappingReconcile `json:"reconciled"`
 		}{}},
+		{"group_source_switch_preview.json", &struct {
+			Preview GroupSourceSwitchPreview `json:"preview"`
+		}{}},
+		{"group_claim_missing.json", &struct {
+			ClaimMissing GroupClaimMissing `json:"claim_missing"`
+		}{}},
+		{"claim_values_seen.json", &struct {
+			ClaimValues []ClaimValueSeen `json:"claim_values"`
+		}{}},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -64,19 +73,22 @@ func TestGroupMapping_ClientCallsTheRoutes(t *testing.T) {
 	type call struct{ method, path, body string }
 	var got []call
 	fixture := map[string]string{
-		"GET /api/cli/group-mapping":                     "group_mapping_settings.json",
-		"PUT /api/cli/group-mapping":                     "group_mapping_settings_updated.json",
-		"GET /api/cli/group-mapping/claim-groups":        "claim_groups.json",
-		"POST /api/cli/group-mapping/claim-groups":       "claim_group.json",
-		"PATCH /api/cli/group-mapping/claim-groups/g1":   "claim_group.json",
-		"DELETE /api/cli/group-mapping/claim-groups/g1":  "claim_group_deleted.json",
-		"GET /api/cli/group-mapping/mappings":            "group_mappings.json",
-		"POST /api/cli/group-mapping/mappings":           "group_mapping_created.json",
-		"DELETE /api/cli/group-mapping/mappings/m1":      "group_mapping_deleted.json",
-		"POST /api/cli/group-mapping/team-links/preview": "team_link_preview.json",
-		"POST /api/cli/group-mapping/team-links":         "team_link.json",
-		"GET /api/cli/group-mapping/scim-groups":         "group_mapping_scim_groups.json",
-		"POST /api/cli/group-mapping/reconcile":          "group_mapping_reconcile.json",
+		"GET /api/cli/group-mapping":                        "group_mapping_settings.json",
+		"PUT /api/cli/group-mapping":                        "group_mapping_settings_updated.json",
+		"GET /api/cli/group-mapping/claim-groups":           "claim_groups.json",
+		"POST /api/cli/group-mapping/claim-groups":          "claim_group.json",
+		"PATCH /api/cli/group-mapping/claim-groups/g1":      "claim_group.json",
+		"DELETE /api/cli/group-mapping/claim-groups/g1":     "claim_group_deleted.json",
+		"GET /api/cli/group-mapping/mappings":               "group_mappings.json",
+		"POST /api/cli/group-mapping/mappings":              "group_mapping_created.json",
+		"DELETE /api/cli/group-mapping/mappings/m1":         "group_mapping_deleted.json",
+		"POST /api/cli/group-mapping/team-links/preview":    "team_link_preview.json",
+		"POST /api/cli/group-mapping/team-links":            "team_link.json",
+		"GET /api/cli/group-mapping/scim-groups":            "group_mapping_scim_groups.json",
+		"POST /api/cli/group-mapping/reconcile":             "group_mapping_reconcile.json",
+		"POST /api/cli/group-mapping/source-switch/preview": "group_source_switch_preview.json",
+		"GET /api/cli/group-mapping/claim-missing":          "group_claim_missing.json",
+		"GET /api/cli/group-mapping/claim-values":           "claim_values_seen.json",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -128,6 +140,12 @@ func TestGroupMapping_ClientCallsTheRoutes(t *testing.T) {
 	mustOK(err)
 	_, err = c.ReconcileGroupMappings()
 	mustOK(err)
+	_, err = c.PreviewGroupSourceSwitch("scim")
+	mustOK(err)
+	_, err = c.GetGroupClaimMissing()
+	mustOK(err)
+	_, err = c.ListClaimValuesSeen()
+	mustOK(err)
 
 	bodies := map[string]map[string]any{}
 	for _, g := range got {
@@ -152,6 +170,9 @@ func TestGroupMapping_ClientCallsTheRoutes(t *testing.T) {
 	}
 	if b := bodies["PUT /api/cli/group-mapping"]; b["group_source"] != "sso_claim" || b["group_claim"] != "groups" {
 		t.Errorf("settings body = %v", b)
+	}
+	if b := bodies["POST /api/cli/group-mapping/source-switch/preview"]; b["group_source"] != "scim" {
+		t.Errorf("source-switch preview body = %v", b)
 	}
 	if len(got) != len(fixture) {
 		t.Errorf("made %d calls, want %d", len(got), len(fixture))
@@ -182,6 +203,9 @@ func TestGroupMapping_ClientReportsARefusal(t *testing.T) {
 		"link":      func() error { _, err := c.LinkTeamToGroup("t1", src, []string{"u1"}); return err },
 		"scim":      func() error { _, err := c.ListGroupMappingScimGroups(); return err },
 		"reconcile": func() error { _, err := c.ReconcileGroupMappings(); return err },
+		"switch":    func() error { _, err := c.PreviewGroupSourceSwitch("scim"); return err },
+		"missing":   func() error { _, err := c.GetGroupClaimMissing(); return err },
+		"seen":      func() error { _, err := c.ListClaimValuesSeen(); return err },
 	}
 	for name, call := range calls {
 		var apiErr *APIError

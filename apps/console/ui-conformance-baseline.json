@@ -14,19 +14,19 @@
 		"rubric": "apps/console/docs/ui-conformance/RUBRIC.md"
 	},
 	"totals": {
-		"routes": 46,
+		"routes": 47,
 		"redirectOnly": 4,
-		"real": 42,
+		"real": 43,
 		"predicates": 44,
 		"scoredHere": 24,
 		"live": 19,
 		"notInstrumented": 1,
-		"findings": 19,
-		"findingFiles": 13,
-		"liveNotMeasured": 216
+		"findings": 22,
+		"findingFiles": 15,
+		"liveNotMeasured": 235
 	},
 	"ledgers": {
-		"baseline": 14,
+		"baseline": 16,
 		"debt": 0
 	},
 	"live": {
@@ -107,7 +107,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 42,
+			"pass": 43,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -121,7 +121,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 41,
+			"pass": 42,
 			"fail": 1,
 			"na": 4,
 			"notMeasured": 0,
@@ -129,13 +129,13 @@
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {},
-			"score": 0.9762
+			"score": 0.9767
 		},
 		"S3": {
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 42,
+			"pass": 43,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -149,7 +149,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 42,
+			"pass": 43,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -163,7 +163,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 42,
+			"pass": 43,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -177,7 +177,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -191,10 +191,10 @@
 			"owner": null,
 			"pass": 11,
 			"fail": 0,
-			"na": 35,
+			"na": 36,
 			"notMeasured": 0,
 			"naReasons": {
-				"does-not-call-not-found": 35
+				"does-not-call-not-found": 36
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -203,7 +203,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -219,12 +219,12 @@
 			"pass": 18,
 			"fail": 0,
 			"na": 22,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"no-empty-state": 22
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -236,12 +236,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -253,12 +253,12 @@
 			"pass": 2,
 			"fail": 0,
 			"na": 25,
-			"notMeasured": 19,
+			"notMeasured": 20,
 			"naReasons": {
 				"no-restricted-surface": 25
 			},
 			"notMeasuredReasons": {
-				"the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given": 19
+				"the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given": 20
 			},
 			"score": 1
 		},
@@ -266,7 +266,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -278,7 +278,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -290,7 +290,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -302,7 +302,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -314,7 +314,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -326,7 +326,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -338,7 +338,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -350,7 +350,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -362,7 +362,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 46,
+			"pass": 47,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -376,10 +376,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -390,10 +390,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -404,10 +404,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -418,10 +418,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -432,10 +432,10 @@
 			"owner": null,
 			"pass": 20,
 			"fail": 1,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 0.9524
@@ -446,10 +446,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -460,10 +460,10 @@
 			"owner": null,
 			"pass": 21,
 			"fail": 0,
-			"na": 25,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 25
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -476,12 +476,12 @@
 			"pass": 16,
 			"fail": 0,
 			"na": 24,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"not-a-list-page": 24
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 6
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
 			},
 			"score": 1
 		},
@@ -493,12 +493,12 @@
 			"pass": 16,
 			"fail": 0,
 			"na": 24,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"not-a-list-page": 24
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 6
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
 			},
 			"score": 1
 		},
@@ -510,13 +510,13 @@
 			"pass": 15,
 			"fail": 0,
 			"na": 25,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"not-a-list-page": 24,
 				"no-search-field": 1
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 6
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
 			},
 			"score": 1
 		},
@@ -528,12 +528,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -545,12 +545,12 @@
 			"pass": 39,
 			"fail": 0,
 			"na": 1,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"opens-no-overlay": 1
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -562,12 +562,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -579,12 +579,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -596,10 +596,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -611,10 +611,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -626,10 +626,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 6
+				"the `routes` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -641,13 +641,13 @@
 			"pass": 35,
 			"fail": 0,
 			"na": 5,
-			"notMeasured": 6,
+			"notMeasured": 7,
 			"naReasons": {
 				"redirect-only": 4,
 				"no-enabled-controls": 1
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 6
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
 			},
 			"score": 1
 		},
@@ -659,13 +659,13 @@
 			"pass": 27,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 15,
+			"notMeasured": 16,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 9,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 6
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -677,13 +677,13 @@
 			"pass": 30,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 12,
+			"notMeasured": 13,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"hosted-only — the hosted product renders this page differently (an upsell on a plan without the feature, or the billing and usage panels the self-managed notice replaces), and the release gate's self-managed console never shows it; the skeleton question needs a leg booted as the hosted edition": 6,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 6
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -695,14 +695,14 @@
 			"pass": 5,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 37,
+			"notMeasured": 38,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 28,
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 3,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 6
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -714,14 +714,14 @@
 			"pass": 21,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 21,
+			"notMeasured": 22,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 6,
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 8,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 6,
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7,
 				"no-reads-failed — the route made no data read, so forcing reads to fail reached nothing": 1
 			},
 			"score": 1
@@ -734,14 +734,14 @@
 			"pass": 8,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 34,
+			"notMeasured": 35,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"not-intercepted — none of the route's reads was made again on the failure loads, so nothing was failed": 19,
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 9,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 6
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
 			},
 			"score": 1
 		},
@@ -2826,6 +2826,73 @@
 				"fail": 0,
 				"na": 13,
 				"notMeasured": 2,
+				"score": 1
+			}
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"redirectOnly": false,
+			"families": {
+				"S": {
+					"instrumented": 4,
+					"of": 4,
+					"pass": 4,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"T": {
+					"instrumented": 7,
+					"of": 7,
+					"pass": 3,
+					"fail": 0,
+					"na": 1,
+					"notMeasured": 3,
+					"score": 1
+				},
+				"H": {
+					"instrumented": 9,
+					"of": 9,
+					"pass": 9,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"F": {
+					"instrumented": 10,
+					"of": 10,
+					"pass": 0,
+					"fail": 0,
+					"na": 7,
+					"notMeasured": 3,
+					"score": null
+				},
+				"R": {
+					"instrumented": 8,
+					"of": 8,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 8,
+					"score": null
+				},
+				"B": {
+					"instrumented": 5,
+					"of": 6,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 5,
+					"score": null
+				}
+			},
+			"overall": {
+				"pass": 16,
+				"fail": 0,
+				"na": 8,
+				"notMeasured": 19,
 				"score": 1
 			}
 		},
@@ -10950,6 +11017,248 @@
 			"reason": "no-restricted-surface"
 		},
 		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "B1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "B2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "B3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "B4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "B5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F1",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F10",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F2",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F3",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F4",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F5",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F6",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F7",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "F9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H5",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H6",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H7",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H8",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "H9",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "R8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "S1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "S2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "S3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "S4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T3",
+			"verdict": "N/A",
+			"reason": "does-not-call-not-found"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/settings/license",
+			"predicate": "T7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given"
+		},
+		{
 			"route": "/[org]/~/settings/members",
 			"predicate": "B1",
 			"verdict": "PASS"
@@ -14401,14 +14710,14 @@
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
-				"total": 14,
-				"decision": 14,
+				"total": 17,
+				"decision": 17,
 				"debt": 0,
 				"unlisted": 0,
 				"inPageClosure": 6,
 				"chromeOnly": 1,
 				"sharedPackage": 0,
-				"offTree": 7,
+				"offTree": 10,
 				"predicate": "H1",
 				"owner": null
 			},
@@ -14540,6 +14849,14 @@
 			{
 				"file": "apps/console/components/auth/auth-form.tsx",
 				"hits": 5
+			},
+			{
+				"file": "apps/console/components/auth/step-up-sso.tsx",
+				"hits": 2
+			},
+			{
+				"file": "apps/console/components/account/security/step-up/step-up-card.tsx",
+				"hits": 1
 			},
 			{
 				"file": "apps/console/components/auth/consent/consent-heading.tsx",

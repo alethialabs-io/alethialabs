@@ -339,11 +339,11 @@ func byoPostgresMajor(provider string, db types.ProjectDatabaseConfig) (int, boo
 
 // declaredByoDBUsers is the set of per-binding users this deploy declares, sorted by user: every
 // database binding with a credential facet in an add-on that is not a refused BYO chart, a keyless
-// target excluded while the keyless flag is on, and a target other than the environment's primary
+// target excluded, and a target other than the environment's primary
 // database excluded (byoPrimaryDatabase says why). Postgres and MySQL targets are declared alike. It is the refusal-aware counterpart of cloud.ByoDBUserSecrets,
 // read from the configuration alone, so a binding that fails later on this run is still declared.
 // Namespaces are read as configureByoCharts left them (a moved chart is already in its own).
-func declaredByoDBUsers(vc *types.ProjectConfig, keylessOn bool, refused []byoRefusal) []byoDeclaredDBUser {
+func declaredByoDBUsers(vc *types.ProjectConfig, refused []byoRefusal) []byoDeclaredDBUser {
 	env := byoBindingOwner(vc)
 	if env == "" {
 		return nil
@@ -364,7 +364,7 @@ func declaredByoDBUsers(vc *types.ProjectConfig, keylessOn bool, refused []byoRe
 				if b.Target.Kind != types.ServiceBindingKindDatabase || len(manifests.CredentialFacetNames(b)) == 0 {
 					continue
 				}
-				if keylessOn && manifests.KeylessDBTarget(b.Target, vc.Databases) {
+				if manifests.KeylessDBTarget(b.Target, vc.Databases) {
 					continue
 				}
 				if b.Target.Name != primary {
@@ -458,8 +458,7 @@ func runByoDBUsers(ctx context.Context, in byoDBUsersInput, stdout, stderr io.Wr
 	}
 
 	// The declared set, and whether it is complete.
-	keylessOn := keylessDBAuthEnabled()
-	declared := declaredByoDBUsers(vc, keylessOn, in.Refused)
+	declared := declaredByoDBUsers(vc, in.Refused)
 	names := customSecretNames(in.Outputs)
 	var users []manifests.ByoDBUsersUser
 	jobUsers := map[string]bool{}

@@ -16,6 +16,12 @@ import {
 } from "drizzle-orm";
 import type { InvitationRow, MemberRow } from "@/app/server/actions/members";
 import {
+	type ManagedTeamOfMember,
+	managedTeamsOfMembers,
+	type RoleManagedBy,
+	rolesManagedBy,
+} from "@/lib/queries/idp-managed";
+import {
 	storedRolesFor,
 	toDisplayRole,
 	toOrgRole,
@@ -160,6 +166,14 @@ export interface MembersListMember extends MemberRow {
 	isYou: boolean;
 	/** When the page holding this row was read (ISO) — what "Last active … ago" is measured from. */
 	asOf: string;
+	/**
+	 * The group mapping that sets this member's role, or null (#8651 Q3, Q4): the role select is then
+	 * disabled with the group named, because the server refuses the hand change. Only while the org
+	 * holds `groupMapping`: with it lapsed nothing sets the role back, so a hand change stands.
+	 */
+	roleManagedBy?: RoleManagedBy | null;
+	/** The linked teams this member is on, each with the group it follows (#8651 Q3). */
+	managedTeams?: ManagedTeamOfMember[];
 }
 
 /** One pending invitation of the list; `asOf` as on {@link MembersListMember}. */
@@ -539,4 +553,31 @@ function matchesSyntheticOwner(
 		return false;
 	}
 	return true;
+}
+
+/**
+ * `page` with each member row marked with what the identity provider manages for it (#8651 Q3):
+ * the linked teams it is on, and — only when `roleMappingApplies`, the org holding `groupMapping` —
+ * the group mapping that sets its role.
+ */
+export async function withIdpManagement(
+	orgId: string,
+	page: MembersPage,
+	roleMappingApplies: boolean,
+): Promise<MembersPage> {
+	const userIds = page.rows.flatMap((r) => (r.kind === "member" ? [r.userId] : []));
+	if (userIds.length === 0) return page;
+	const [roles, teams] = await Promise.all([
+		roleMappingApplies ? rolesManagedBy(orgId, userIds) : Promise.resolve(new Map<string, RoleManagedBy>()),
+		managedTeamsOfMembers(orgId, userIds),
+	]);
+	if (roles.size === 0 && teams.size === 0) return page;
+	return {
+		...page,
+		rows: page.rows.map((r) =>
+			r.kind === "member"
+				? { ...r, roleManagedBy: roles.get(r.userId) ?? null, managedTeams: teams.get(r.userId) ?? [] }
+				: r,
+		),
+	};
 }

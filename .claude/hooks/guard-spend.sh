@@ -76,6 +76,10 @@
 #                      account for about an hour (60 GB gp3, one public IPv4), terminated by the run
 #                      and by its own maximum lifetime (infra/backup-account/README.md "Cost": under
 #                      USD 1 a run). Priced at the conservative EUR 1.
+#   C-SELFHOST   100   `gh workflow run selfhost-nightly.yml` — the self-host L3 install on Hetzner: two
+#                      disposable VMs (cx33, EUR 0.0136/h gross; cpx32 fallback, EUR 0.0569/h) for one
+#                      to two hours each, deleted by the run (scripts/ci/selfhost-hcloud-vm.sh). Under
+#                      EUR 0.25 a run in fact; priced at the editions spec's EUR 1.00 (section 7).
 #   C-LOCALE2E  1500   scripts/e2e/{provisioning,keyless-db,registry,secrets}-e2e.sh run locally:
 #                      the same real-cloud applies as one heavy nightly leg.
 #   C-HCLOUD     100   `hcloud --context alethia-e2e|alethia-sandbox <resource> create` — the
@@ -97,7 +101,8 @@
 #                      cloud command (reads AND other writes) is free.
 #   C-RERUN            `gh run rerun <id>` — the run's workflow is looked up over the REST API and
 #                      priced from the same table: free → 0, prod → 0, e2e-ai → 10,
-#                      byo-users-managed-mysql → 200, restore-drill → 100, not in the table → 100
+#                      byo-users-managed-mysql → 200, restore-drill → 100, selfhost-nightly → 100,
+#                      not in the table → 100
 #                      (C-UNKNOWN). An
 #                      e2e-nightly rerun is charged per "Provision" job it runs again (all of them;
 #                      only the failed ones with --failed; the one named with --job): 50 for a
@@ -170,8 +175,8 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #            (actions-cache-prune.yml: deletes this repo's own Actions cache entries over the REST API; no cloud)
 #            (selfhost-static.yml: L1 static checks, helm lint/template, hermetic restore test; GitHub-hosted, no cloud, no secrets)
 #            (selfhost-compose.yml: L2 compose install, re-run, backup/restore of public GHCR images; GitHub-hosted, no cloud)
-#            (selfhost-release.yml: L3 install at a tag, backup/restore, upgrade; GitHub-hosted, no cloud — becomes
-#             a priced class when its Hetzner leg is added)
+#            (selfhost-release.yml: L3 install at a tag, backup/restore, upgrade; GitHub-hosted, no cloud; its Hetzner
+#             leg is the separate selfhost-nightly.yml, class selfhost)
 #            (selfhost-helm.yml: L4 the chart on kind; GitHub-hosted, no cloud, no secrets)
 #   prod    ships or changes production — free (0); kept as its own class so the table still says
 #            which workflows touch production
@@ -179,6 +184,7 @@ REAP_PLIST="$HOME/Library/LaunchAgents/io.alethialabs.sandbox-reap.plist"
 #   ai       C-AI
 #   byomysql C-BYOMYSQL
 #   drill    C-DRILL
+#   selfhost C-SELFHOST
 #
 # The table matches a workflow by FILE NAME, so it also prices a dispatch or rerun of the same file
 # in alethialabs-io/ops (`gh workflow run restore-drill.yml --repo alethialabs-io/ops`). These moved
@@ -206,6 +212,7 @@ wf_class() {
 	e2e-ai-nightly.yml) echo ai ;;
 	byo-users-managed-mysql.yml) echo byomysql ;;
 	restore-drill.yml) echo drill ;;
+	selfhost-nightly.yml) echo selfhost ;;
 	*) echo unknown ;;
 	esac
 }
@@ -598,6 +605,10 @@ rule_workflow() {
 		charge C-DRILL 100 "gh workflow run $file"
 		return 0
 	fi
+	if [ "$class" = selfhost ]; then
+		charge C-SELFHOST 100 "gh workflow run $file"
+		return 0
+	fi
 	# nightly
 	local heavy=0 keyless=0 providers=1 names="" maxcfg=0
 	for a in "${inputs[@]}"; do
@@ -738,6 +749,10 @@ rule_rerun() {
 		charge C-RERUN 100 "gh run rerun $id ($wf)"
 		return 0
 		;;
+	selfhost)
+		charge C-RERUN 100 "gh run rerun $id ($wf)"
+		return 0
+		;;
 	esac
 	# nightly: one charge per Provision job the rerun runs again
 	gh_lookup jobs run view "$id" ${RERUN_REPO:+-R "$RERUN_REPO"} --json jobs \
@@ -789,6 +804,7 @@ rule_gh() {
 			ai) charge C-AI 10 "gh api …/workflows/$f/dispatches" ;;
 			byomysql) charge C-BYOMYSQL 200 "gh api …/workflows/$f/dispatches" ;;
 			drill) charge C-DRILL 100 "gh api …/workflows/$f/dispatches" ;;
+			selfhost) charge C-SELFHOST 100 "gh api …/workflows/$f/dispatches" ;;
 			esac
 			charge C-UNKNOWN 100 "gh api …/workflows/$f/dispatches (inputs unread, or workflow not in the table)"
 		fi
@@ -993,6 +1009,7 @@ case "$*" in
 *actions/runs/111*) exit 0 ;;
 *actions/runs/112*) echo ".github/workflows/byo-users-managed-mysql.yml workflow_dispatch" ;;
 *actions/runs/113*) echo ".github/workflows/restore-drill.yml schedule" ;;
+*actions/runs/114*) echo ".github/workflows/selfhost-nightly.yml schedule" ;;
 *actions/runs/106*) echo '{"message":"Not Found","documentation_url":"x","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
 "run view 104 "*)
 	printf '1\tsuccess\tResolve dimension\n5551\tfailure\tProvision + verify + teardown (real cloud) (hetzner)\n'
@@ -1070,6 +1087,10 @@ STUB
 	c 100 'gh workflow run restore-drill.yml'
 	c 100 'gh workflow run restore-drill.yml --ref main'
 	c 100 'gh run rerun 113'
+	# the weekly self-host L3 install on Hetzner: two small VMs, C-SELFHOST
+	c 100 'gh workflow run selfhost-nightly.yml'
+	c 100 'gh workflow run selfhost-nightly.yml -f tag=v1.0.0-alpha.4'
+	c 100 'gh run rerun 114'
 	# what the guard cannot price is charged C-UNKNOWN, never refused
 	c 100 'gh workflow run not-in-the-table.yml'
 	c 100 'gh workflow run 123456'
@@ -1080,12 +1101,14 @@ STUB
 	c 110 'gh workflow run e2e-ai-nightly.yml --json'
 	c 300 'gh workflow run byo-users-managed-mysql.yml --json'
 	c 200 'gh workflow run restore-drill.yml --json'
+	c 200 'gh workflow run selfhost-nightly.yml --json'
 	c 1650 'gh workflow run e2e-nightly.yml --json -f full_bar=true'
 	# a raw gh api dispatch: the workflow's no-input price + C-UNKNOWN; free/prod stay free
 	c 150 'gh api -X POST repos/o/r/actions/workflows/e2e-nightly.yml/dispatches -f ref=dev'
 	c 110 'gh api -X POST repos/o/r/actions/workflows/e2e-ai-nightly.yml/dispatches -f ref=dev'
 	c 300 'gh api -X POST repos/o/r/actions/workflows/byo-users-managed-mysql.yml/dispatches -f ref=dev'
 	c 200 'gh api -X POST repos/o/r/actions/workflows/restore-drill.yml/dispatches -f ref=main'
+	c 200 'gh api -X POST repos/o/r/actions/workflows/selfhost-nightly.yml/dispatches -f ref=dev'
 	c 100 'gh api -X POST repos/o/r/actions/workflows/not-in-the-table.yml/dispatches -f ref=dev'
 	c 100 'gh api -X POST /repos/o/r/actions/workflows/123456/dispatches -f ref=dev'
 	# expensive cloud creates: C-CLOUDCREATE each

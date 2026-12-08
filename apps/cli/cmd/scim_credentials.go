@@ -47,6 +47,99 @@ var (
 	scimRotateFlags  scimCredentialFlags
 )
 
+// The ways a connection's identity provider signs in, as the route spells them
+// (lib/db/schema/enterprise-identity.ts SCIM_AUTH_MODES), and the default.
+var scimModes = []string{"bearer", "oauth"}
+
+const scimDefaultMode = "bearer"
+
+// The longest name a connection may be given (SCIM_CONNECTION_NAME_MAX).
+const scimNameMax = 80
+
+// scimConnectIdentity is `connect`'s --name and --mode.
+var scimConnectIdentity struct {
+	Name string
+	Mode string
+}
+
+// errScimNameRequired is `connect` with no --name and nobody to ask.
+var errScimNameRequired error = refusal(clierr.CodeInputRequired, "alethia scim connect --name Okta",
+	"a connection name is required — pass --name, or run on a terminal to be asked")
+
+// scimConnectDraft is a connection being set up: its name and mode, and whether each was given.
+type scimConnectDraft struct {
+	Name       string
+	Mode       string
+	ModeGiven  bool
+	Credential scimCredentialDraft
+}
+
+// completeScimConnect asks, on a terminal, for the name and the mode the flags did not give, then for
+// the credential, and checks all of it. With nobody to ask, the name is required and the mode is a
+// bearer token.
+func completeScimConnect(d scimConnectDraft) (api.ScimConnectRequest, error) {
+	name := strings.TrimSpace(d.Name)
+	mode := d.Mode
+	if (name == "" || !d.ModeGiven) && canPromptForm() {
+		var fields []huh.Field
+		if name == "" {
+			f := mustOrgField(scimCmdConnect, scimKeyName)
+			fields = append(fields, huh.NewInput().Title(f.Title).Description(f.Description).Value(&name).
+				Validate(scimValidateName))
+		}
+		if !d.ModeGiven {
+			mode = scimDefaultMode
+			f := mustOrgField(scimCmdConnect, scimKeyMode)
+			fields = append(fields, huh.NewSelect[string]().Title(f.Title).Description(f.Description).Options(
+				huh.NewOption("Bearer token (Okta, OneLogin, JumpCloud, Google and most providers)", "bearer"),
+				huh.NewOption("OAuth client credentials (the Microsoft Entra ID gallery app)", "oauth"),
+			).Value(&mode))
+		}
+		if err := runHuhForm(huh.NewGroup(fields...)); err != nil {
+			return api.ScimConnectRequest{}, err
+		}
+		name = strings.TrimSpace(name)
+	}
+	if name == "" {
+		return api.ScimConnectRequest{}, errScimNameRequired
+	}
+	if err := scimValidateName(name); err != nil {
+		return api.ScimConnectRequest{}, refusal(clierr.CodeInvalidFlag, "", "--name: %v", err)
+	}
+	if mode == "" {
+		mode = scimDefaultMode
+	}
+	mode, err := canonicalOneOf("mode", mode, scimModes)
+	if err != nil {
+		return api.ScimConnectRequest{}, err
+	}
+	credential, err := completeScimCredential(scimCmdConnect, d.Credential)
+	if err != nil {
+		return api.ScimConnectRequest{}, err
+	}
+	return api.ScimConnectRequest{Name: name, AuthMode: mode, ScimCredentialRequest: credential}, nil
+}
+
+// scimValidateName is the check of a connection's name: 1 to 80 characters.
+func scimValidateName(v string) error {
+	n := len([]rune(strings.TrimSpace(v)))
+	if n == 0 {
+		return fmt.Errorf("give the connection a name, such as Okta")
+	}
+	if n > scimNameMax {
+		return fmt.Errorf("keep the name to %d characters", scimNameMax)
+	}
+	return nil
+}
+
+// scimLabel is how a sentence names a connection: its name, or its id when it has none.
+func scimLabel(name *string, connectionID string) string {
+	if name != nil && *name != "" {
+		return *name
+	}
+	return connectionID
+}
+
 // scimRevokeFlags are `scim revoke`'s flag values.
 var scimRevokeFlags struct {
 	Connection string
@@ -174,21 +267,41 @@ func scimCredentialRequest(d scimCredentialDraft) (api.ScimCredentialRequest, er
 
 // printScimIssued writes a credential that was just issued. For a person: what happened and the
 // shown-once notice on stderr, then on stdout the values the identity provider is configured with,
-// the token last. For a program: the result, whose object carries the token.
+// labelled as that mode's identity provider names them (the console's show-once dialog), the secret
+// last. For a program: the result, whose object carries the token.
 func printScimIssued(p *Printer, issued *api.ScimIssuedCredential, action ResultAction, sentence, next string) error {
 	result := MutationResult{ID: issued.ConnectionID, Kind: scimKindConnection, Action: action, Object: issued}
 	human := p.Format == ui.FormatTable
 	if human {
 		ui.SuccessTo(p.Err, sentence)
-		p.Note("The token below is shown once: only its digest is stored. Copy it into your identity provider now.")
+		p.Note("The secret below is shown once: only its digest is stored. Copy it into your identity provider now.")
 		fmt.Fprintln(p.Err)
 	}
+	mode := ""
+	if issued.AuthMode != nil {
+		mode = *issued.AuthMode
+	}
 	if err := p.Result(result, func(w io.Writer) {
-		fmt.Fprintf(w, "SCIM base URL:    %s\n", issued.BaseURL)
-		fmt.Fprintf(w, "OAuth token URL:  %s\n", issued.TokenURL)
-		fmt.Fprintf(w, "OAuth client ID:  %s\n", issued.ConnectionID)
-		fmt.Fprintf(w, "Credential:       %s (expires %s; %s)\n", issued.CredentialID, scimDate(issued.ExpiresAt), strings.Join(issued.Scopes, " "))
-		fmt.Fprintf(w, "Token:            %s\n", issued.Token)
+		credential := fmt.Sprintf("%s (expires %s; %s)", issued.CredentialID, scimDate(issued.ExpiresAt), strings.Join(issued.Scopes, " "))
+		switch mode {
+		case "bearer":
+			fmt.Fprintf(w, "SCIM connector base URL:  %s\n", issued.BaseURL)
+			fmt.Fprintf(w, "Unique identifier field:  userName\n")
+			fmt.Fprintf(w, "Credential:               %s\n", credential)
+			fmt.Fprintf(w, "Bearer token:             %s\n", issued.Token)
+		case "oauth":
+			fmt.Fprintf(w, "Tenant URL:         %s\n", issued.BaseURL)
+			fmt.Fprintf(w, "Token endpoint:     %s\n", issued.TokenURL)
+			fmt.Fprintf(w, "Client identifier:  %s\n", issued.ConnectionID)
+			fmt.Fprintf(w, "Credential:         %s\n", credential)
+			fmt.Fprintf(w, "Client secret:      %s\n", issued.Token)
+		default:
+			fmt.Fprintf(w, "SCIM base URL:    %s\n", issued.BaseURL)
+			fmt.Fprintf(w, "OAuth token URL:  %s\n", issued.TokenURL)
+			fmt.Fprintf(w, "OAuth client ID:  %s\n", issued.ConnectionID)
+			fmt.Fprintf(w, "Credential:       %s\n", credential)
+			fmt.Fprintf(w, "Token:            %s\n", issued.Token)
+		}
 	}); err != nil {
 		return err
 	}
@@ -205,8 +318,13 @@ var scimConnectCmd = &cobra.Command{
 	Use:   "connect",
 	Short: "Connect an identity provider, and issue its first credential",
 	Long: `Create a SCIM connection for an identity provider, with its first credential, and print what
-the identity provider is configured with: the SCIM base URL, the OAuth token URL, the OAuth client
-id (the connection id) and the token. The token is shown once; copy it now.
+the identity provider is configured with. The secret is shown once; copy it now.
+
+--name is what your team calls the identity provider (required; asked for on a terminal). --mode is
+how it signs in, one way per connection: bearer (the default: a bearer token, for Okta and most
+providers, which is given the SCIM connector base URL and the token) or oauth (OAuth client
+credentials, for the Microsoft Entra ID gallery app, which is given the tenant URL, the token
+endpoint, the client identifier and the client secret).
 
 --expires-in-days sets how long the credential lives, from 1 to 365 (a year by default);
 --scope limits what it may do (all four scopes by default; repeat the flag, or separate scopes with
@@ -218,25 +336,28 @@ nothing. Needs an Enterprise plan.`,
 		if err != nil {
 			fail(err)
 		}
-		draft := scimDraftFrom(cmd, scimConnectFlags)
+		draft := scimConnectDraft{
+			Name: scimConnectIdentity.Name, Mode: scimConnectIdentity.Mode, ModeGiven: cmd.Flags().Changed("mode"),
+			Credential: scimDraftFrom(cmd, scimConnectFlags),
+		}
 		if err := runScimConnect(client, resultPrinter(cmd), draft, cmdmeta.DryRunRequested(cmd)); err != nil {
 			fail(scimError(err))
 		}
 	},
 }
 
-// runScimConnect completes the credential request, then creates the connection (or reports that it
+// runScimConnect completes the connection request, then creates the connection (or reports that it
 // would).
-func runScimConnect(c scimClient, p *Printer, d scimCredentialDraft, dryRun bool) error {
-	req, err := completeScimCredential(scimCmdConnect, d)
+func runScimConnect(c scimClient, p *Printer, d scimConnectDraft, dryRun bool) error {
+	req, err := completeScimConnect(d)
 	if err != nil {
 		return err
 	}
 	if dryRun {
 		return printDryRun(p, MutationResult{
 			Kind: scimKindConnection, Action: ResultCreated, Object: plannedRequest{Request: req},
-		}, fmt.Sprintf("Would connect an identity provider with a credential that lives %d days (%s)",
-			req.ExpiresInDays, strings.Join(req.Scopes, " ")))
+		}, fmt.Sprintf("Would connect %s (%s) with a credential that lives %d days (%s)",
+			req.Name, req.AuthMode, req.ExpiresInDays, strings.Join(req.Scopes, " ")))
 	}
 	var issued *api.ScimIssuedCredential
 	runSpinner("Connecting...", func() { issued, err = c.CreateScimConnection(req) })
@@ -247,7 +368,7 @@ func runScimConnect(c scimClient, p *Printer, d scimCredentialDraft, dryRun bool
 		return errNoRecord("SCIM connection")
 	}
 	return printScimIssued(p, issued, ResultCreated,
-		"Connected: SCIM connection "+issued.ConnectionID,
+		"Connected "+scimLabel(issued.Name, issued.ConnectionID)+": SCIM connection "+issued.ConnectionID,
 		"Configure your identity provider with those values. `alethia scim show` shows the connection again, without the token.")
 }
 
@@ -483,6 +604,10 @@ func addScimCredentialFlags(cmd *cobra.Command, f *scimCredentialFlags) {
 }
 
 func init() {
+	scimConnectCmd.Flags().StringVar(&scimConnectIdentity.Name, "name", "",
+		"What your team calls this identity provider, such as Okta (asked for on a terminal)")
+	scimConnectCmd.Flags().StringVar(&scimConnectIdentity.Mode, "mode", scimDefaultMode,
+		"How the identity provider signs in: bearer (a bearer token) or oauth (OAuth client credentials, for Entra ID)")
 	addScimCredentialFlags(scimConnectCmd, &scimConnectFlags)
 	addScimCredentialFlags(scimRotateCmd, &scimRotateFlags)
 	scimRevokeCmd.Flags().StringVar(&scimRevokeFlags.Connection, "connection", "",

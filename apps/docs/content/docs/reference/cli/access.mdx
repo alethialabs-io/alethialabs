@@ -416,7 +416,8 @@ alethia sso groups settings
 
 ## `alethia sso groups set-source`
 
-Sets where group membership comes from: `none`, `scim` or `sso_claim`.
+Sets where group membership comes from: `none`, `scim` or `sso_claim`. It previews the switch first,
+and you confirm when it takes anyone off a team.
 
 ```bash
 alethia sso groups set-source sso_claim --claim groups
@@ -428,6 +429,14 @@ Lists the claim groups a mapping can read.
 
 ```bash
 alethia sso groups list
+```
+
+## `alethia sso groups seen`
+
+Lists the group values your SSO providers sent in sign-ins, so you can pick one for a claim group.
+
+```bash
+alethia sso groups seen
 ```
 
 ## `alethia sso groups create`

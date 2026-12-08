@@ -28,6 +28,7 @@ import type {
 	ScimConnectionRow,
 	ScimCredentialRow,
 } from "@/lib/rpc/procedures/scim";
+import { SCIM_AUTH_MODES } from "@/lib/db/schema/enterprise-identity";
 import { SCIM_SCOPES } from "@/lib/validations/scim";
 
 /** Whether the organization can use SCIM, whether the caller may manage it, and the URLs. */
@@ -61,9 +62,17 @@ export const scimCredentialWire = z.object({
 /** One SCIM connection with its credentials, newest first. Its id is also the OAuth client id. */
 export const scimConnectionWire = z.object({
 	connection_id: z.string(),
+	/** What the admin called it; null for a connection made before names were stored. */
+	name: z.string().nullable(),
+	/** `bearer` or `oauth`: how its identity provider authenticates; null as `name`. */
+	auth_mode: z.enum(SCIM_AUTH_MODES).nullable(),
 	/** `active`, `decommissioning` or `decommissioned`. */
 	status: z.string(),
 	created_at: z.string(),
+	/** Who connected it, by name or email; null when they are gone. */
+	created_by_name: z.string().nullable(),
+	/** How many active members its identity provider provisioned; they stay members on a disconnect. */
+	provisioned_members: z.number().int(),
 	decommissioned_at: z.string().nullable(),
 	credentials: z.array(scimCredentialWire),
 });
@@ -73,6 +82,8 @@ export const scimConnectionEventWire = z.object({
 	sequence: z.number().int(),
 	type: z.string(),
 	actor_id: z.string(),
+	/** Who did it, by name or email; null when they are gone. */
+	actor_name: z.string().nullable(),
 	credential_id: z.string().nullable(),
 	created_at: z.string(),
 });
@@ -80,6 +91,10 @@ export const scimConnectionEventWire = z.object({
 /** A credential the route has just issued, with its token. CLI only; shown to the person once. */
 export const scimIssuedCredentialWire = z.object({
 	connection_id: z.string(),
+	/** The connection's name; null for one made before names were stored. */
+	name: z.string().nullable(),
+	/** `bearer` or `oauth`, which decides the values the identity provider is given; null as `name`. */
+	auth_mode: z.enum(SCIM_AUTH_MODES).nullable(),
 	credential_id: z.string(),
 	expires_at: z.string(),
 	scopes: z.array(z.string()),
@@ -141,8 +156,12 @@ export function scimCredentialWireOf(c: ScimCredentialRow): z.input<typeof scimC
 export function scimConnectionWireOf(c: ScimConnectionRow): z.input<typeof scimConnectionWire> {
 	return {
 		connection_id: c.connectionId,
+		name: c.name,
+		auth_mode: c.authMode,
 		status: c.status,
 		created_at: c.createdAt,
+		created_by_name: c.createdByName,
+		provisioned_members: c.provisionedMembers,
 		decommissioned_at: c.decommissionedAt,
 		credentials: c.credentials.map(scimCredentialWireOf),
 	};
@@ -154,6 +173,7 @@ export function scimEventWireOf(e: ScimConnectionEventRow): z.input<typeof scimC
 		sequence: e.sequence,
 		type: e.type,
 		actor_id: e.actorId,
+		actor_name: e.actorName,
 		credential_id: e.credentialId,
 		created_at: e.createdAt,
 	};
@@ -163,6 +183,8 @@ export function scimEventWireOf(e: ScimConnectionEventRow): z.input<typeof scimC
 export function scimIssuedWireOf(c: IssuedScimCredential): z.input<typeof scimIssuedCredentialWire> {
 	return {
 		connection_id: c.connectionId,
+		name: c.name,
+		auth_mode: c.authMode,
 		credential_id: c.credentialId,
 		expires_at: c.expiresAt,
 		scopes: c.scopes,
@@ -181,6 +203,16 @@ export function scimIssuedWireOf(c: IssuedScimCredential): z.input<typeof scimIs
 export const scimCredentialBody = z.object({
 	expires_in_days: z.number().int().optional(),
 	scopes: z.array(z.enum(SCIM_SCOPES)).optional(),
+});
+
+/**
+ * POST /api/cli/scim/connections body: the connection's name and auth mode, and its first
+ * credential's lifetime and scopes. The name is required (`alethia scim connect --name`); the mode
+ * defaults to a bearer token.
+ */
+export const scimConnectBody = scimCredentialBody.extend({
+	name: z.string(),
+	auth_mode: z.enum(SCIM_AUTH_MODES).optional(),
 });
 
 /** This feature's entries in `cliContract`, keyed by the Go struct name each one mirrors. */

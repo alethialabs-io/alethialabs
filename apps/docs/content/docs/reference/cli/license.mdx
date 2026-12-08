@@ -1,0 +1,92 @@
+---
+title: License Commands
+description: Read the Enterprise license of a self-managed instance, and check a license file before you install it.
+---
+
+The `license` group reads the Enterprise license of a self-managed instance from the terminal. It
+shows the same facts as **Settings › License** in the console, in the same words. The license
+applies to every organization on the instance.
+
+- Any member can read the license status.
+- Only someone who runs the instance sees who the license is issued to, and can check a license.
+  That is an instance admin (an email in `ALETHIA_INSTANCE_ADMINS`). On an instance with one
+  organization, it is also that organization's owners, or a custom role that has the permission.
+
+The hosted service has no instance license. On it, both commands exit `6`.
+
+## `alethia license status`
+
+Shows the license status, tier and end date, and how many features the license unlocks.
+
+```bash
+alethia license status
+alethia license status --output json
+```
+
+```
+Status       Expires soon
+Licensed to  Example GmbH
+Tier         Enterprise
+Expires      24 Dec 2026 (in 18 days)
+Unlocks      16 features
+```
+
+The `Licensed to` row is shown only to someone who runs the instance. For everyone else, the row is
+not there, and `licensed_to` is `null` in `--output json`.
+
+The status is one of these:
+
+| Status | What it means |
+| --- | --- |
+| `Active` | The license is valid. |
+| `Expires soon` | The license is valid and ends soon. |
+| `Ended · grace period` | The license ended. Everything keeps working until the grace period ends. |
+| `Expired` | The license and its grace period ended. Enterprise settings are read-only. |
+| `Not valid` | The installed license can't be used on this instance. Enterprise features are off. |
+| `Unknown` | The console couldn't read the license status. Enterprise features are off. |
+| `No license` | No license is installed. |
+
+## `alethia license check`
+
+Checks a license file on the instance and says what installing it would do. The check stores
+nothing and sends nothing to Alethia Labs. You install the license yourself.
+
+```bash
+alethia license check ./license.txt
+alethia license check
+```
+
+Give the file that holds the license. To read the license from standard input, give `-` as the
+file. With no file on a terminal, the command asks for the path. With no file and no terminal, it
+exits `9`.
+
+A license that the instance can use:
+
+```
+Valid for this instance. Licensed to Example GmbH, expires 1 Dec 2027.
+Install: set ALETHIA_LICENSE_KEY, then restart the console.
+```
+
+A license that the instance can't use:
+
+```
+This license can't be used on this instance. Ask Alethia Labs for a new one.
+```
+
+That one sentence is the answer for every reason a license can't be used. The reason is in the
+instance log.
+
+| Answer | Exit |
+| --- | --- |
+| The instance can use the license. | `0` |
+| It is the license that the instance runs now. | `0` |
+| The instance can't use the license, the license already expired, or the file isn't a license. | `8` |
+| The check didn't finish. Try again. | `11` |
+| You don't run the instance. | `5` |
+
+With `--output json`, a license that the instance can use prints the result. The result includes
+the features the license unlocks and how many more or fewer that is than the instance has now.
+
+To install the license, set `ALETHIA_LICENSE_KEY` to the license text in the instance environment,
+then restart the console. With Docker Compose, put it in the `.env` file beside the compose file,
+then start the stack again. [Manage the license](/self-host/manage-the-license) has the details.

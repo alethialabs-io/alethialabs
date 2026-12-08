@@ -42,6 +42,7 @@ const (
 	RouteOrgSettingsClassification     = "/[org]/~/settings/classification"
 	RouteOrgSettingsConnected          = "/[org]/~/settings/connected"
 	RouteOrgSettingsGeneral            = "/[org]/~/settings/general"
+	RouteOrgSettingsLicense            = "/[org]/~/settings/license"
 	RouteOrgSettingsMembers            = "/[org]/~/settings/members"
 	RouteOrgSettings                   = "/[org]/~/settings"
 	RouteOrgSettingsRoles              = "/[org]/~/settings/roles"
@@ -59,7 +60,7 @@ const (
 	RouteCliLogin                      = "/cli/login"
 )
 
-// Routes is every pattern above, in manifest order — 45 routes.
+// Routes is every pattern above, in manifest order — 46 routes.
 var Routes = []string{
 	RouteOrgProjectArchitecture,
 	RouteOrgProjectClusters,
@@ -91,6 +92,7 @@ var Routes = []string{
 	RouteOrgSettingsClassification,
 	RouteOrgSettingsConnected,
 	RouteOrgSettingsGeneral,
+	RouteOrgSettingsLicense,
 	RouteOrgSettingsMembers,
 	RouteOrgSettings,
 	RouteOrgSettingsRoles,

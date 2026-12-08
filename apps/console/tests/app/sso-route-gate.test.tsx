@@ -11,7 +11,7 @@
 // renders a viewer the bootstrap refuses (`member:view`) as the no-access state — not as an error and
 // not as an empty list (B4).
 
-import { type DehydratedState, QueryClient } from "@tanstack/react-query";
+import { type DehydratedState, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,13 @@ const h = vi.hoisted(() => ({
 	fail: false,
 	listed: [] as unknown[],
 	enforcementReads: 0,
+	scimReads: 0,
+	scimConnections: [] as unknown[],
+	groupMappingReads: 0,
+	policyReads: 0,
+	// Whether a sign-in policy gate is loaded. CI builds ee/dist, so the real lib/enterprise would
+	// answer one there and none on a laptop without it; the suite decides instead (the no-gate mock).
+	gate: false,
 }));
 
 vi.mock("@/lib/rpc/server", async () => {
@@ -48,15 +55,50 @@ vi.mock("@/lib/rpc/server", async () => {
 				return { enforced: false };
 			}),
 		},
+		// The SCIM section's reads (EDN-E7-UI, #8652), prefetched with them.
+		scim: {
+			bootstrap: base.handler(async () => {
+				h.scimReads += 1;
+				return { scim: true, available: true, canManage: true, endpoints: { baseUrl: "b", tokenUrl: "t" } };
+			}),
+			connections: base.handler(async () => h.scimConnections),
+		},
+		// The Group mapping section's reads (EDN-E6-UI, #8651), prefetched with it.
+		ssoGroupMapping: {
+			bootstrap: base.handler(async () => {
+				h.groupMappingReads += 1;
+				return { groupMapping: true, canManage: true, groupSource: "none", groupClaim: "groups", providers: [] };
+			}),
+			mappings: base.handler(async () => {
+				h.groupMappingReads += 1;
+				return [];
+			}),
+		},
+		// The Sign-in requirements section's read (EDN-E9-UI, #8656), prefetched where a gate enforces it.
+		signInPolicy: {
+			policy: base.input(z.unknown()).handler(async () => {
+				h.policyReads += 1;
+				return { organizationId: "o1" };
+			}),
+		},
 	};
 	const utils = createTanstackQueryUtils(createRouterClient(router));
 	return { serverOrpc: () => utils };
 });
+vi.mock("@/lib/enterprise", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/enterprise")>()),
+	getSignInPolicyGate: () => (h.gate ? async () => ({ kind: "ok" }) : null),
+}));
+vi.mock("@/components/settings/sign-in-policy/sign-in-requirements-section", () => ({
+	SignInRequirementsSection: () => <div data-sign-in-requirements />,
+}));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: async () => ({ userId: "u1", orgId: "o1" }) }));
 vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ sso: h.sso }) }));
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => new QueryClient() }));
 vi.mock("@/components/settings/sso/sso-manager", () => ({ SsoManager: () => null }));
 vi.mock("@/components/settings/sso-policy/enforcement-section", () => ({ EnforcementSection: () => null }));
+vi.mock("@/components/settings/scim/scim-section", () => ({ ScimSection: () => null }));
+vi.mock("@/components/settings/sso-group-mapping/group-mapping-section", () => ({ GroupMappingSection: () => null }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
 	FeatureUpsell: ({ feature }: { feature: string }) => <div data-upsell={feature}>upsell</div>,
 }));
@@ -94,6 +136,11 @@ function providersKey(input: unknown): string {
 beforeEach(() => {
 	h.listed = [];
 	h.enforcementReads = 0;
+	h.scimReads = 0;
+	h.scimConnections = [];
+	h.groupMappingReads = 0;
+	h.policyReads = 0;
+	h.gate = false;
 	h.refuse = false;
 	h.fail = false;
 });
@@ -115,13 +162,63 @@ describe("the SSO route's plan gate (F021)", () => {
 		expect(dehydratedKeys(node)).toContain(providersKey({}));
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["sso", "bootstrap"], { type: "query" }]));
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoGroupMapping", "bootstrap"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["ssoGroupMapping", "mappings"], { type: "query" }]));
+	});
+
+	it("puts Sign-in requirements above the SSO upsell on a plan without SSO, where a gate enforces it (#8656 Q1)", async () => {
+		h.sso = false;
+		h.gate = true;
+		const node = await route();
+		expect(isValidElement(node) && node.type === FeatureUpsell).toBe(false);
+		expect(h.listed).toEqual([]);
+		expect(h.policyReads).toBe(1);
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["signInPolicy", "policy"], { type: "query" }]));
+		const { container } = render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>);
+		const requirements = container.querySelector("[data-sign-in-requirements]");
+		const upsell = container.querySelector("[data-upsell='sso']");
+		expect(requirements).not.toBeNull();
+		expect(upsell).not.toBeNull();
+		if (requirements && upsell) {
+			expect(requirements.compareDocumentPosition(upsell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		}
+	});
+
+	it("reads the sign-in policy with the providers for an entitled org, and never for the personal workspace", async () => {
+		h.sso = true;
+		h.gate = true;
+		const node = await route();
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["signInPolicy", "policy"], { type: "query" }]));
+		h.policyReads = 0;
+		await route({}, "~");
+		expect(h.policyReads).toBe(0);
 	});
 
 	it("reads no sign-in policy for the personal workspace, which has none (#8650)", async () => {
 		h.sso = true;
 		const node = await route({}, "~");
 		expect(h.enforcementReads).toBe(0);
+		expect(h.groupMappingReads).toBe(0);
 		expect(dehydratedKeys(node)).not.toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
+		// Nor any member to provision over SCIM (#8652).
+		expect(h.scimReads).toBe(0);
+	});
+
+	it("prefetches the SCIM section's reads with the page's for an entitled org (#8652)", async () => {
+		h.sso = true;
+		const node = await route();
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "bootstrap"], { type: "query" }]));
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "connections"], { type: "query" }]));
+	});
+
+	it("keeps a lapsed org's SCIM connections reachable under the upsell (#8652 Q10)", async () => {
+		h.sso = false;
+		h.scimConnections = [{ connectionId: "ba_scim_connection_c1" }];
+		const node = await route();
+		// Not the bare upsell: the upsell AND the SCIM section, with its reads handed over.
+		expect(isValidElement(node) && node.type === FeatureUpsell).toBe(false);
+		expect(dehydratedKeys(node)).toContain(JSON.stringify([["scim", "connections"], { type: "query" }]));
+		expect(h.listed).toEqual([]);
 	});
 
 	it("prefetches a pasted filtered link's list under the key the list will ask for, beside the pristine one", async () => {
@@ -151,8 +248,8 @@ describe("the SSO route's plan gate (F021)", () => {
 	});
 
 	// R6 E-22: the entitled skeleton has the manager's shape — the provider rail beside the detail
-	// pane, and the SCIM card under them — not one plain panel.
-	it("loading draws the rail-and-pane split and the SCIM card for an entitled org", () => {
+	// pane — not one plain panel, and the SCIM section's block under Enforcement (#8652).
+	it("loading draws the rail-and-pane split and the SCIM section for an entitled org", () => {
 		act(() => useWorkspaceStore.setState({ entitlements: { ...COMMUNITY_ENTITLEMENTS, sso: true } }));
 		const { container } = render(<SsoLoading />);
 		const root = container.querySelector('[data-slot="skeleton-root"]');

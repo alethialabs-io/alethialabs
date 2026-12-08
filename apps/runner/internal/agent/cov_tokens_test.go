@@ -1104,13 +1104,17 @@ const tokMySQLServerCaps = mysqlCapProtocol41 | mysqlCapSSL | mysqlCapSecureConn
 	mysqlCapDeprecateEOF | mysqlCapPluginAuth | mysqlCapConnectWithDB
 
 // tokMySQLStub speaks the server side of the upstream connection phase — greeting, TLS upgrade,
-// AuthSwitchRequest, OK — and then echoes whatever the splice carries. The login and the token it
+// AuthSwitchRequest, OK — and then echoes whatever the splice carries. It models a TOKEN account as
+// a real server does (#8799): the account's client plugin is mysql_clear_password, so a handshake
+// response that NAMES mysql_clear_password has its inline auth data taken as the password — and an
+// empty one is refused "using password: NO" — while any other name gets the AuthSwitchRequest that
+// carries the token. A stub that always switched passed a proxy no real server would accept. The login and the token it
 // received are published on gotUser / gotToken when those are non-nil. reject makes it answer the
 // handshake response with an ERR_Packet instead, which is how a real database refuses an identity
 // it does not know.
 func tokMySQLStub(gotUser, gotToken chan<- string, reject bool) func(net.Conn, func(net.Conn) (*tls.Conn, error)) {
 	return func(raw net.Conn, upgrade func(net.Conn) (*tls.Conn, error)) {
-		if err := mysqlWritePacket(raw, 0, mysqlServerHandshake(tokMySQLServerCaps)); err != nil {
+		if err := mysqlWritePacket(raw, 0, mysqlFullServerGreeting(tokMySQLServerCaps, "mysql_native_password")); err != nil {
 			return
 		}
 		if _, _, err := mysqlReadPacket(raw); err != nil { // SSLRequest
@@ -1133,6 +1137,18 @@ func tokMySQLStub(gotUser, gotToken chan<- string, reject bool) func(net.Conn, f
 		}
 		if reject {
 			mysqlWriteError(tlsConn, 3, 1045, "28000", "Access denied for user 'alethia_app'")
+			return
+		}
+		if plugin, inline, ok := tokParseHandshakePlugin(resp); ok && plugin == mysqlClearPasswordPlugin {
+			// The names match the account's client plugin, so a real server uses the inline data.
+			if len(strings.TrimRight(inline, "\x00")) == 0 {
+				mysqlWriteError(tlsConn, 3, 1045, "28000", "Access denied for user 'alethia_app'@'10.0.0.111' (using password: NO)")
+				return
+			}
+			if gotToken != nil {
+				gotToken <- strings.TrimRight(inline, "\x00")
+			}
+			_ = mysqlWritePacket(tlsConn, 3, mysqlOKPacket())
 			return
 		}
 		sw := append([]byte{0xFE}, []byte(mysqlClearPasswordPlugin)...)
@@ -1158,6 +1174,48 @@ func tokMySQLStub(gotUser, gotToken chan<- string, reject bool) func(net.Conn, f
 		}
 		_, _ = tlsConn.Write(buf[:n])
 	}
+}
+
+// tokParseHandshakePlugin reads, from an upstream HandshakeResponse41, the plugin it names and the
+// inline auth data it carries. ok is false when the packet names no plugin.
+func tokParseHandshakePlugin(p []byte) (plugin, inline string, ok bool) {
+	if len(p) < 32 {
+		return "", "", false
+	}
+	caps := binary.LittleEndian.Uint32(p[0:4])
+	pos := indexByteFrom(p, 32, 0)
+	if pos < 0 {
+		return "", "", false
+	}
+	pos++
+	switch {
+	case caps&mysqlCapPluginAuthLenEnc != 0:
+		n, adv, err := mysqlReadLenEnc(p, pos)
+		if err != nil || adv+int(n) > len(p) {
+			return "", "", false
+		}
+		inline, pos = string(p[adv:adv+int(n)]), adv+int(n)
+	default:
+		if pos >= len(p) || pos+1+int(p[pos]) > len(p) {
+			return "", "", false
+		}
+		inline, pos = string(p[pos+1:pos+1+int(p[pos])]), pos+1+int(p[pos])
+	}
+	if caps&mysqlCapConnectWithDB != 0 {
+		end := indexByteFrom(p, pos, 0)
+		if end < 0 {
+			return "", "", false
+		}
+		pos = end + 1
+	}
+	if caps&mysqlCapPluginAuth == 0 || pos >= len(p) {
+		return "", inline, false
+	}
+	end := indexByteFrom(p, pos, 0)
+	if end < 0 {
+		end = len(p)
+	}
+	return string(p[pos:end]), inline, true
 }
 
 // TestTok_HandleMySQLConn_EndToEnd is the whole MySQL sidecar in one test: the app handshakes

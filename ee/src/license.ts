@@ -89,7 +89,7 @@ export interface InstanceLicense {
 // jose 6 removed the `KeyLike` alias (keys are Web Crypto `CryptoKey`s now). Deriving the type
 // from the importer rather than naming a jose export means this cannot break the next time the
 // library renames its key type, and it is always exactly what compactVerify accepts here.
-type VerificationKey = Awaited<ReturnType<typeof jose.importSPKI>>;
+export type VerificationKey = Awaited<ReturnType<typeof jose.importSPKI>>;
 
 /**
  * Imports a verification public key. Accepts a raw SPKI PEM or a base64-encoded one, so the
@@ -273,8 +273,11 @@ function overridesAllowed(): boolean {
 	return !isImageBuild() && process.env.NODE_ENV !== "production";
 }
 
-/** The keys an installed licence is verified against, and a note when an override was ignored. */
-async function trustedKeys(): Promise<{ keys: VerificationKey[]; note?: string }> {
+/**
+ * The keys a licence is verified against, and a note when an override was ignored. Used for the
+ * installed licence and for a licence an operator pastes into the console (./license-check).
+ */
+export async function trustedKeys(): Promise<{ keys: VerificationKey[]; note?: string }> {
 	const keys: VerificationKey[] = [];
 	for (const key of BUILT_IN_LICENSE_KEYS) keys.push(await importVerificationKey(key.spkiPem));
 	const envKey = process.env[LICENSE_PUBLIC_KEY_ENV];

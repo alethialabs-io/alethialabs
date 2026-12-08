@@ -1,6 +1,6 @@
 {
   "name": "@repo/brand",
-  "version": "0.4.4",
+  "version": "0.4.7",
   "description": "Alethia brand primitives: the mark and lockup, fonts, design tokens, and the icon, Open Graph and manifest routes.",
   "private": true,
   "exports": {
@@ -50,7 +50,7 @@
     "@types/node": "^20.19.43",
     "@types/react": "19.3.3",
     "eslint": "^9.39.5",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "5.9.3",

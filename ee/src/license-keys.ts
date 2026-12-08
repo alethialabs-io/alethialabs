@@ -28,7 +28,14 @@ export interface BuiltInLicenseKey {
  * The licence verification keys compiled into this build. Add the public half of each Alethia
  * Labs licence signing keypair here (at most two at a time, for rotation).
  */
-export const BUILT_IN_LICENSE_KEYS: readonly BuiltInLicenseKey[] = [];
+export const BUILT_IN_LICENSE_KEYS: readonly BuiltInLicenseKey[] = [
+	{
+		id: "2026-12-a",
+		spkiPem: `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAssT+NPChiIuNpQRZCxh9Ta/r3MyTL0gEzGMCdlGk0hs=
+-----END PUBLIC KEY-----`,
+	},
+];
 
 // Replaced at build time by `esbuild --define:__ALETHIA_LICENSE_IMAGE_BUILD__=true`, which the
 // enterprise image's Dockerfile passes to the ee build. Anywhere else (vitest, a local or CI ee

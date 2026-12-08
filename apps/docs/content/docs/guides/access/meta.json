@@ -10,6 +10,11 @@
 		"sso",
 		"sso-entra",
 		"enforced-sso",
-		"activity-log"
+		"group-mapping",
+		"scim",
+		"scim-entra",
+		"sign-in-policy",
+		"activity-log",
+		"audit-streaming"
 	]
 }

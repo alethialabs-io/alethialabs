@@ -94,7 +94,7 @@ func runT2KeylessDB(t *testing.T, ctx context.Context, kc string, p keylessDBPar
 	switch {
 	case !found:
 		t.Fatalf("no keyless decision for %s→database/%s in execution_metadata. The render never "+
-			"CONSIDERED the binding — the dark flag was off, the service was skipped as unbuilt, or the "+
+			"CONSIDERED the binding — the database was not iam_auth, the service was skipped as unbuilt, or the "+
 			"apps repo was not wired. That is a different failure from a refusal, and it means nothing "+
 			"downstream of here would be testing keyless at all", p.cfg.serviceName, p.dbName)
 	case rec.Status == "failed_closed":
