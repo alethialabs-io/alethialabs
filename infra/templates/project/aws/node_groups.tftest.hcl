@@ -120,7 +120,13 @@ variables {
 
 # Nothing set: eks_workers is the one node group, and its input is the one it had on origin/dev
 # before #5534 (eks.tf), attribute for attribute. `labels` is null, which the upstream module reads
-# exactly as it read the omitted attribute (try(each.value.labels, …, null)).
+# exactly as it read the omitted attribute.
+#
+# Module v21 (#9052) took away eks_managed_node_group_defaults, so the shared settings now arrive in
+# eks_workers' input from node_group_defaults (modules/eks/node_groups.tf). The first assertion
+# reads the attributes that are eks_workers' own; the second, that every shared one is the shared
+# value; the third pins the v20 defaults v21 changed, which an existing cluster must keep to plan
+# no change to its node group.
 run "defaults_build_only_eks_workers_unchanged" {
   command = plan
 
@@ -130,7 +136,10 @@ run "defaults_build_only_eks_workers_unchanged" {
   }
 
   assert {
-    condition = jsonencode(module.eks[0].managed_node_groups.eks_workers) == jsonencode({
+    condition = jsonencode({
+      for k, v in module.eks[0].managed_node_groups.eks_workers : k => v
+      if !contains(keys(module.eks[0].managed_node_group_defaults), k)
+      }) == jsonencode({
       iam_role_use_name_prefix = false
       name                     = "eks-ue1-production-alethia-nl-ng"
       min_size                 = 2
@@ -143,13 +152,29 @@ run "defaults_build_only_eks_workers_unchanged" {
         http_put_response_hop_limit = 1
         instance_metadata_tags      = "disabled"
       }
-      subnet_ids            = module.common_vpc[0].private_subnets
-      capacity_type         = "ON_DEMAND"
-      create_security_group = true
-      security_group_name   = "eks-ue1-production-alethia-nl-ng-sg"
-      labels                = null
+      subnet_ids    = module.common_vpc[0].private_subnets
+      capacity_type = "ON_DEMAND"
+      labels        = null
     })
     error_message = "eks_workers' input changed with every new variable at its default; a cluster that sets nothing must plan the node group it had before #5534."
+  }
+
+  assert {
+    condition = alltrue([for k, v in module.eks[0].managed_node_group_defaults :
+      jsonencode(module.eks[0].managed_node_groups.eks_workers[k]) == jsonencode(v)
+    ])
+    error_message = "eks_workers must carry every shared node group setting at its shared value."
+  }
+
+  assert {
+    condition = (
+      module.eks[0].managed_node_group_defaults.enable_monitoring == true &&
+      module.eks[0].managed_node_group_defaults.use_latest_ami_release_version == false &&
+      module.eks[0].managed_node_group_defaults.create_security_group == false &&
+      module.eks[0].managed_node_group_defaults.iam_role_attach_cni_policy == true &&
+      module.eks[0].managed_node_group_defaults.block_device_mappings.xvda.ebs.encrypted == true
+    )
+    error_message = "The node groups must keep module v20's detailed monitoring, its fixed AMI release version and no per-group security group, and the CNI policy and encrypted root volume they had (#9052)."
   }
 
   assert {
@@ -296,15 +321,24 @@ run "every_extra_group_keeps_the_isolation_of_eks_workers" {
     error_message = "Every managed node group must use eks_workers' subnets, be EBS-optimized and name its IAM role the way eks_workers does."
   }
 
-  # The encrypted root volume and the IAM policy attachments come from eks_managed_node_group_defaults
-  # (modules/eks/eks.tf). A group that set its own would replace them.
+  # The encrypted root volume, the IAM policy attachments, detailed monitoring, the fixed AMI release
+  # version and the shared node security group come from node_group_defaults (modules/eks/node_groups.tf),
+  # merged into every group because module v21 has no eks_managed_node_group_defaults. A group that
+  # differed from it would replace them; a group that set its own IAM role or security groups would
+  # step outside the node security group the module attaches to every group.
+  assert {
+    condition = alltrue(flatten([for k, g in module.eks[0].managed_node_groups : [
+      for a in ["block_device_mappings", "iam_role_additional_policies", "iam_role_attach_cni_policy", "disk_size", "enable_monitoring", "use_latest_ami_release_version", "create_security_group"] :
+      jsonencode(g[a]) == jsonencode(module.eks[0].managed_node_group_defaults[a])
+    ]]))
+    error_message = "Every managed node group must carry the encrypted root volume, the IAM policies, detailed monitoring, the fixed AMI release version and no per-group security group of node_group_defaults."
+  }
+
   assert {
     condition = alltrue([for k, g in module.eks[0].managed_node_groups :
-      !contains(keys(g), "block_device_mappings") && !contains(keys(g), "iam_role_additional_policies") &&
-      !contains(keys(g), "iam_role_attach_cni_policy") && !contains(keys(g), "create_iam_role") &&
-      !contains(keys(g), "vpc_security_group_ids") && !contains(keys(g), "disk_size")
+      !contains(keys(g), "create_iam_role") && !contains(keys(g), "vpc_security_group_ids")
     ])
-    error_message = "No managed node group may override the encrypted root volume, the IAM policies or the node security group that eks_managed_node_group_defaults and the module give eks_workers."
+    error_message = "No managed node group may bring its own IAM role or security groups instead of the node security group the module gives eks_workers."
   }
 }
 
