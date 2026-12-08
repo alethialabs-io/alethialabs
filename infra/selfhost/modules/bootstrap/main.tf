@@ -7,7 +7,9 @@
 #   2. clones the repository at tag v<alethia_version> and runs deploy/install.sh with
 #      ALETHIA_VERSION=<alethia_version>, so secrets are generated and preflight passes;
 #   3. in cloudflare_tunnel mode, runs cloudflared as a host systemd service from the tunnel token
-#      (the compose bundle itself is unchanged);
+#      (the compose bundle itself is unchanged). With tunnel_token_source the token is not in the user
+#      data: the service reads it from the cloud's secret store, with the VM's identity, before it
+#      starts;
 #   4. waits for /api/health and for the bundled runner, and records `healthy` or `failed: <reason>`
 #      in /var/lib/alethia-bootstrap/status.
 # The cloud wrappers own everything that differs per cloud: the VM, firewall, disk, admin access and
@@ -32,6 +34,26 @@ locals {
     tunnel                 = local.tunnel
   })
 
+  # Which secret store the token comes from, if any: "aws_ssm", "azure_key_vault" or null (inline).
+  token_source_kind = var.tunnel_token_source == null ? null : (
+    try(var.tunnel_token_source.aws_ssm, null) != null ? "aws_ssm" : "azure_key_vault"
+  )
+  token_fetch_path = "/usr/local/sbin/alethia-tunnel-token"
+
+  # The fetch script holds no secret: only where the token is and which identity reads it.
+  token_fetch_script = local.token_source_kind == null ? null : templatefile(
+    "${path.module}/templates/tunnel-token-${replace(local.token_source_kind, "_", "-")}.py.tftpl",
+    local.token_source_kind == "aws_ssm" ? var.tunnel_token_source.aws_ssm : var.tunnel_token_source.azure_key_vault,
+  )
+
+  # With a token source, `+` runs the fetch as root (the service itself drops to a dynamic user) and
+  # writes the environment file systemd reads for ExecStart. It retries while the identity's
+  # permissions propagate, so the start timeout is raised above its loop.
+  token_fetch_unit_lines = local.token_source_kind == null ? "" : <<-EOT
+    ExecStartPre=+${local.token_fetch_path}
+    TimeoutStartSec=300
+  EOT
+
   cloudflared_unit = <<-EOT
     [Unit]
     Description=Cloudflare tunnel connector for Alethia
@@ -40,8 +62,9 @@ locals {
 
     [Service]
     # TUNNEL_TOKEN; the file is root-only and read by systemd before the service drops privileges.
-    EnvironmentFile=/etc/cloudflared/alethia.env
-    ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
+    # Optional (`-`) so a fetch step, when there is one, can run before the file exists.
+    EnvironmentFile=-/etc/cloudflared/alethia.env
+    ${local.token_fetch_unit_lines}ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
     DynamicUser=yes
     NoNewPrivileges=yes
     Restart=on-failure
@@ -51,20 +74,32 @@ locals {
     WantedBy=multi-user.target
   EOT
 
-  tunnel_files = local.tunnel ? [
+  # The token reaches the VM one of two ways: inline, as a root-only file in the user data, or (with
+  # tunnel_token_source) not at all, fetched at service start by the script below.
+  token_files = !local.tunnel ? [] : local.token_source_kind == null ? [
     {
       path        = "/etc/cloudflared/alethia.env"
       permissions = "0600"
       owner       = "root:root"
       content     = "TUNNEL_TOKEN=${coalesce(var.tunnel_token, "unset")}\n"
     },
+    ] : [
+    {
+      path        = local.token_fetch_path
+      permissions = "0700"
+      owner       = "root:root"
+      content     = local.token_fetch_script
+    },
+  ]
+
+  tunnel_files = local.tunnel ? concat(local.token_files, [
     {
       path        = "/etc/systemd/system/cloudflared-alethia.service"
       permissions = "0644"
       owner       = "root:root"
       content     = local.cloudflared_unit
     },
-  ] : []
+  ]) : []
 
   cloud_config = {
     package_update = true

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # What the stack's committed files say, asserted with no provider at all: the state key, the
-# absence of the hosted service's domain, state and resources, and no identity on the VM.
+# absence of the hosted service's domain, state and resources, and the VM's one narrow identity.
 # A separate file from posture.tftest.hcl because mock providers are per file, and this run's
 # helper module must be offered none.
 
@@ -44,12 +44,26 @@ run "source" {
     error_message = "the hosted stack's mail and access resources must not appear here."
   }
 
-  # No role assignment and no identity: the VM never calls an Azure API, so it holds no grant.
+  # One identity (tunnel mode's), and two role assignments, both on the tunnel token's vault: the
+  # VM reads its secrets, the deployer writes them. No grant reaches past that vault.
   assert {
     condition = alltrue([
       for f, body in output.files :
-      !can(regex("resource \"azurerm_(role_assignment|user_assigned_identity)\"|(?m)^\\s*identity\\s*\\{", body))
+      length(regexall("resource \"azurerm_user_assigned_identity\"", body)) == (f == "main.tf" ? 1 : 0) &&
+      length(regexall("resource \"azurerm_role_assignment\"", body)) == (f == "main.tf" ? 2 : 0)
     ])
-    error_message = "the VM must stay without an identity or a role assignment (least privilege)."
+    error_message = "the stack holds one user-assigned identity and two role assignments, in main.tf."
+  }
+  assert {
+    condition = length(regexall("(?m)^\\s*scope\\s*=", output.files["main.tf"])) == 2 && alltrue([
+      for m in regexall("(?m)^\\s*scope\\s*=\\s*(\\S+)", output.files["main.tf"]) : m[0] == "azurerm_key_vault.alethia[0].id"
+    ])
+    error_message = "every role assignment must be scoped to the tunnel token's vault, nothing broader."
+  }
+  assert {
+    condition = alltrue([
+      for m in regexall("(?m)^\\s*role_definition_name\\s*=\\s*\"([^\"]+)\"", output.files["main.tf"]) : contains(["Key Vault Secrets User", "Key Vault Secrets Officer"], m[0])
+    ])
+    error_message = "the only roles granted are Key Vault Secrets User (the VM) and Key Vault Secrets Officer (the deployer)."
   }
 }
