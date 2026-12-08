@@ -1,0 +1,314 @@
+{
+  "about": "One mutated counterpart for every assertion and expect_failures run in this directory's tests. Read and run by scripts/ci/selfhost-mutations.py, which fails if an assertion is unclaimed, a find string does not occur exactly once, or a mutation leaves a claimed assertion passing.",
+  "mutations": [
+    {
+      "id": "empty-ssh-rule",
+      "why": "A port 22 rule would exist even when the operator listed no range, so the closed posture is no longer \"no rule at all\".",
+      "file": "main.tf",
+      "find": "for_each = length(var.ssh_allowed_cidrs) > 0 ? [var.ssh_allowed_cidrs] : []",
+      "replace": "for_each = [var.ssh_allowed_cidrs]",
+      "kills": [
+        "direct mode with no ssh_allowed_cidrs opens 80 and 443 and nothing else.",
+        "tunnel mode with no ssh_allowed_cidrs must open no inbound port at all."
+      ]
+    },
+    {
+      "id": "web-rule-udp",
+      "why": "The web rules would admit UDP instead of the TCP Caddy serves. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "protocol    = \"tcp\"\n      port        = rule.value",
+          "replace": "protocol    = \"udp\"\n      port        = rule.value"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition = alltrue([",
+          "replace": "condition = true || alltrue(["
+        }
+      ],
+      "kills": [
+        "every rule is inbound TCP."
+      ]
+    },
+    {
+      "id": "tunnel-in-direct-mode",
+      "why": "A Cloudflare tunnel and record would be created in direct mode.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0\n\n  account_id = var.cloudflare.account_id\n  zone_id    = var.cloudflare.zone_id",
+      "replace": "count  = 1\n\n  account_id = try(var.cloudflare.account_id, \"0123456789abcdef0123456789abcdef\")\n  zone_id    = try(var.cloudflare.zone_id, \"fedcba9876543210fedcba9876543210\")",
+      "kills": [
+        "direct mode must create no Cloudflare resource."
+      ]
+    },
+    {
+      "id": "record-without-a-zone",
+      "why": "A DNS record would be created in a zone the operator never named.",
+      "file": "main.tf",
+      "find": "count = !local.tunnel && var.hetzner_dns_zone != null ? 1 : 0\n\n  zone    = var.hetzner_dns_zone\n  name    = local.dns_record_name",
+      "replace": "count = !local.tunnel ? 1 : 0\n\n  zone    = coalesce(var.hetzner_dns_zone, \"example.com\")\n  name    = coalesce(local.dns_record_name, \"@\")",
+      "kills": [
+        "with hetzner_dns_zone = null, no record is created."
+      ]
+    },
+    {
+      "id": "ssh-extra-range",
+      "why": "Port 22 would accept a range the operator did not list.",
+      "file": "main.tf",
+      "find": "source_ips  = rule.value",
+      "replace": "source_ips  = concat(rule.value, [\"203.0.113.0/24\"])",
+      "kills": [
+        "port 22 accepts exactly the listed ranges."
+      ]
+    },
+    {
+      "id": "ssh-ipv4-width-unbounded",
+      "why": "0.0.0.0/0 would be accepted for SSH.",
+      "file": "variables.tf",
+      "find": "(strcontains(c, \":\") ? 32 : 16)",
+      "replace": "(strcontains(c, \":\") ? 32 : 0)",
+      "kills": [
+        "run:ssh_open_to_the_world_is_refused"
+      ]
+    },
+    {
+      "id": "ssh-ipv6-width-unbounded",
+      "why": "A wide IPv6 range would be accepted for SSH.",
+      "file": "variables.tf",
+      "find": "(strcontains(c, \":\") ? 32 : 16)",
+      "replace": "(strcontains(c, \":\") ? 0 : 16)",
+      "kills": [
+        "run:a_wide_ipv6_range_is_refused"
+      ]
+    },
+    {
+      "id": "ssh-cidr-validation-removed",
+      "why": "A string that is not a CIDR would reach the firewall.",
+      "file": "variables.tf",
+      "find": "can(cidrhost(c, 0))])\n    error_message = \"every ssh_allowed_cidrs entry must be a CIDR range such as 198.51.100.7/32.\"\n  }\n  validation {\n    condition = alltrue([\n      for c in var.ssh_allowed_cidrs :\n      try(tonumber(split(\"/\", c)[1]) >= (strcontains(c, \":\") ? 32 : 16), false)",
+      "replace": "c != \"\"])\n    error_message = \"every ssh_allowed_cidrs entry must be a CIDR range such as 198.51.100.7/32.\"\n  }\n  validation {\n    condition = alltrue([\n      for c in var.ssh_allowed_cidrs :\n      try(tonumber(split(\"/\", c)[1]) >= (strcontains(c, \":\") ? 32 : 16), true)",
+      "kills": [
+        "run:a_non_cidr_is_refused"
+      ]
+    },
+    {
+      "id": "second-firewall-attached",
+      "why": "The server would carry a firewall this stack does not manage, whose rules nobody reviews here.",
+      "file": "main.tf",
+      "find": "firewall_ids = [hcloud_firewall.alethia.id]",
+      "replace": "firewall_ids = [hcloud_firewall.alethia.id, 7777777]",
+      "kills": [
+        "the server carries the firewall from creation, so it is in force before first boot."
+      ]
+    },
+    {
+      "id": "backups-off",
+      "why": "The only copy of the data would be the server's own disk.",
+      "file": "main.tf",
+      "find": "backups      = var.backups",
+      "replace": "backups      = false",
+      "kills": [
+        "Hetzner backups are on by default: the local disk holds the data."
+      ]
+    },
+    {
+      "id": "wrong-image",
+      "why": "The server would run an image the bundle is not built for.",
+      "file": "main.tf",
+      "find": "image        = \"ubuntu-24.04\"",
+      "replace": "image        = \"ubuntu-22.04\"",
+      "kills": [
+        "the server is x86 Ubuntu 24.04 (the images are amd64)."
+      ]
+    },
+    {
+      "id": "no-admin-key",
+      "why": "The operator would have no key to reach the server.",
+      "file": "main.tf",
+      "find": "ssh_keys     = [hcloud_ssh_key.admin.id]",
+      "replace": "ssh_keys     = []",
+      "kills": [
+        "admin access is the operator's key."
+      ]
+    },
+    {
+      "id": "arm-validation-removed",
+      "why": "An Arm server would be accepted for amd64-only images.",
+      "file": "variables.tf",
+      "find": "!startswith(var.server_type, \"cax\")",
+      "replace": "!startswith(var.server_type, \"caxx\")",
+      "kills": [
+        "run:an_arm_server_type_is_refused"
+      ]
+    },
+    {
+      "id": "version-not-passed",
+      "why": "The server would install a release other than the one asked for.",
+      "file": "main.tf",
+      "find": "alethia_version = var.alethia_version",
+      "replace": "alethia_version = \"1.2.4\"",
+      "kills": [
+        "the server must install tag v1.2.3 with ALETHIA_VERSION=1.2.3."
+      ]
+    },
+    {
+      "id": "bootstrap-always-tunnel",
+      "why": "cloudflared would be installed in direct mode.",
+      "file": "main.tf",
+      "find": "ingress_mode    = var.ingress_mode\n  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : null",
+      "replace": "ingress_mode    = \"cloudflare_tunnel\"\n  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : \"mutant-token\"",
+      "kills": [
+        "direct mode must not install cloudflared."
+      ]
+    },
+    {
+      "id": "record-not-a",
+      "why": "The record would be an AAAA for an IPv4 address.",
+      "file": "main.tf",
+      "find": "type    = \"A\"",
+      "replace": "type    = \"AAAA\"",
+      "kills": [
+        "a zone creates the A record for domain, named relative to the zone."
+      ]
+    },
+    {
+      "id": "record-wrong-target",
+      "why": "The name would resolve to an address that is not the server.",
+      "file": "main.tf",
+      "find": "records = [{ value = hcloud_server.alethia.ipv4_address }]",
+      "replace": "records = [{ value = \"198.51.100.1\" }]",
+      "kills": [
+        "the record points at the server's IPv4 address."
+      ]
+    },
+    {
+      "id": "apex-not-at",
+      "why": "An apex domain would get a record with an empty name.",
+      "file": "main.tf",
+      "find": "var.domain == var.hetzner_dns_zone ? \"@\" :",
+      "replace": "var.domain == var.hetzner_dns_zone ? \"\" :",
+      "kills": [
+        "a domain at the zone apex is the record @."
+      ]
+    },
+    {
+      "id": "zone-membership-unchecked",
+      "why": "A record would be attempted for a domain outside the zone.",
+      "file": "main.tf",
+      "find": "endswith(var.domain, \".${coalesce(var.hetzner_dns_zone, \"-\")}\")",
+      "replace": "endswith(var.domain, \"\")",
+      "kills": [
+        "run:domain_outside_the_zone_is_refused"
+      ]
+    },
+    {
+      "id": "zone-without-domain-accepted",
+      "why": "A zone with no domain would plan a record with no name.",
+      "file": "main.tf",
+      "find": "!local.tunnel && var.domain != \"\" && (var.domain ==",
+      "replace": "!local.tunnel && (var.domain == \"\" || var.domain ==",
+      "kills": [
+        "run:zone_without_domain_is_refused"
+      ]
+    },
+    {
+      "id": "two-tunnels",
+      "why": "Tunnel mode would create a second tunnel competing for the same hostname.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0",
+      "replace": "count  = local.tunnel ? 2 : 0",
+      "kills": [
+        "tunnel mode creates the tunnel."
+      ]
+    },
+    {
+      "id": "bootstrap-always-direct",
+      "why": "Tunnel mode would boot without the cloudflared service, so nothing serves.",
+      "file": "main.tf",
+      "find": "ingress_mode    = var.ingress_mode\n  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : null",
+      "replace": "ingress_mode    = \"direct\"\n  tunnel_token    = null",
+      "kills": [
+        "tunnel mode runs cloudflared as a host service."
+      ]
+    },
+    {
+      "id": "cloudflare-validation-removed",
+      "why": "Tunnel mode with no Cloudflare account would get past validation.",
+      "file": "variables.tf",
+      "find": "condition     = var.ingress_mode != \"cloudflare_tunnel\" || var.cloudflare != null",
+      "replace": "condition     = var.cloudflare == null || var.cloudflare != null",
+      "kills": [
+        "run:tunnel_without_cloudflare_is_refused"
+      ]
+    },
+    {
+      "id": "hosted-repo-url",
+      "why": "The server would install from a host of the hosted service.",
+      "file": "main.tf",
+      "find": "acme_email      = var.acme_email",
+      "replace": "acme_email      = var.acme_email\n  repo_url        = \"https://get.alethialabs.io/alethialabs.git\"",
+      "kills": [
+        "the server must not be pointed at a hosted Alethia domain."
+      ]
+    },
+    {
+      "id": "backend-example-missing",
+      "why": "The operator would have no backend template naming the stack's own state key.",
+      "file": "backend.hcl.example",
+      "delete": true,
+      "kills": [
+        "the source scan must see this stack's files."
+      ]
+    },
+    {
+      "id": "production-state-key",
+      "why": "The customer stack's state key would differ from the documented one.",
+      "file": "backend.hcl.example",
+      "find": "key       = \"alethia-selfhost/hetzner.tfstate\"",
+      "replace": "key       = \"alethia-selfhost/hetzner-old.tfstate\"",
+      "kills": [
+        "the state key must default to alethia-selfhost/hetzner.tfstate."
+      ]
+    },
+    {
+      "id": "production-server-name",
+      "why": "The customer server would carry the production server's name.",
+      "file": "variables.tf",
+      "find": "default     = \"alethia-selfhost\"",
+      "replace": "default     = \"alethia-cp\"",
+      "kills": [
+        "no file may name a hosted domain, the production state key, the hosted state bucket or the production server and volume."
+      ]
+    },
+    {
+      "id": "mail-resource",
+      "why": "The hosted stack's email routing would come along into a customer stack.",
+      "file": "main.tf",
+      "find": "resource \"hcloud_ssh_key\" \"admin\" {",
+      "replace": "# resource \"cloudflare_email_routing_rule\" \"inbound\" {}\nresource \"hcloud_ssh_key\" \"admin\" {",
+      "kills": [
+        "the hosted stack's mail and access resources must not appear here."
+      ]
+    },
+    {
+      "id": "token-variable",
+      "why": "The Hetzner token would be a variable that lands in tfvars and plans.",
+      "file": "variables.tf",
+      "find": "variable \"location\" {",
+      "replace": "variable \"hcloud_token\" {\n  type    = string\n  default = \"\"\n}\n\nvariable \"location\" {",
+      "kills": [
+        "the Hetzner token must come from HCLOUD_TOKEN, not a variable."
+      ]
+    },
+    {
+      "id": "ignore-changes-narrowed",
+      "why": "A rotated SSH key would replace the server and its data.",
+      "file": "main.tf",
+      "find": "ignore_changes = [user_data, image, ssh_keys]",
+      "replace": "ignore_changes = [user_data, image]",
+      "kills": [
+        "the server must ignore user_data, image and ssh_keys changes."
+      ]
+    }
+  ]
+}

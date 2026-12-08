@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Infra - Selfhost stacks
+
+# Plan-level and credential-free (spec EDN-H11, section 3.3 D6). `infra/selfhost/<cloud>` is what a
+# customer applies in THEIR OWN account; nothing here applies it, and no job references a secret,
+# so none can reach a contributor's PR job. Per stack and per module:
+#   - `tofu validate` with no backend;
+#   - `tofu fmt -check`, tflint and Trivy, then `tofu test`, through ./.github/actions/iac-checks
+#     (the same checks the other infra workflows run). Every provider in the tests is a
+#     mock_provider, and each stack's tests cover both ingress modes (`direct` and
+#     `cloudflare_tunnel`);
+#   - the mutation run: scripts/ci/selfhost-mutations.py applies every mutation in
+#     <dir>/tests/mutations.json and requires the assertions it claims to FAIL, and fails on any
+#     assertion that no mutation claims. A test nobody has watched fail is not a test.
+#
+# The applied proof (spec D7) is planned as a separate, dispatch-only workflow; this one costs
+# nothing but GitHub-hosted minutes.
+on:
+  pull_request:
+    paths:
+      - 'infra/selfhost/**'
+      - '.github/workflows/infra-selfhost.yml'
+      - '.github/actions/iac-checks/**'
+      - 'scripts/ci/selfhost-mutations.py'
+      - 'scripts/ci/tofu-test-retry-fetch.sh'
+      - 'infra/.tflint.hcl'
+      - 'infra/.trivy.yaml'
+      - 'infra/.trivyignore'
+  workflow_dispatch:
+
+# A superseded run is not evidence about the head of the branch; see infra-templates.yml.
+concurrency:
+  group: infra-selfhost-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The CI's OpenTofu pin, the same as every other infra workflow. mock_provider needs >= 1.8.
+  TOFU_VERSION: "1.10.10"
+
+jobs:
+  # The matrix below is a hand-written list, so it can silently miss a new stack or module. This
+  # fails when a directory under infra/selfhost holding a main.tf (every stack and module has
+  # one) is not in it, or when the list names one that no longer exists.
+  matrix-complete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Every infra/selfhost root is in the check matrix
+        env:
+          LISTED: aws azure gcp hetzner modules/bootstrap modules/cloudflare-tunnel modules/source-scan
+        run: |
+          set -euo pipefail
+          found="$(cd infra/selfhost && find . -name main.tf -not -path '*/.terraform/*' -exec dirname {} \; | sed 's|^\./||' | sort)"
+          read -ra listed_dirs <<<"$LISTED"
+          listed="$(printf '%s\n' "${listed_dirs[@]}" | sort)"
+          if [ "$found" != "$listed" ]; then
+            echo "::error::infra/selfhost roots and the check matrix differ (< on disk, > in the matrix):"
+            diff <(echo "$found") <(echo "$listed") || true
+            exit 1
+          fi
+          echo "matrix covers:"
+          echo "$found"
+
+  check:
+    name: check (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with LISTED above; matrix-complete fails when they drift.
+        dir: [aws, azure, gcp, hetzner, modules/bootstrap, modules/cloudflare-tunnel, modules/source-scan]
+    env:
+      TF_DIR: infra/selfhost/${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          # The mutation script reads `tofu test -json` from stdout; the wrapper adds nothing it needs.
+          tofu_wrapper: false
+
+      - name: OpenTofu validate (no backend, no secrets)
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      - name: IaC checks (fmt + tflint + Trivy + tofu test with mock providers)
+        uses: ./.github/actions/iac-checks
+        with:
+          working-directory: ${{ env.TF_DIR }}
+
+      - name: Every assertion has a mutated counterpart that fails
+        run: |
+          shopt -s nullglob
+          tests=("$TF_DIR"/tests/*.tftest.hcl)
+          if [ ${#tests[@]} -eq 0 ]; then
+            echo "no tests in $TF_DIR, so no assertions to mutate"
+            exit 0
+          fi
+          python3 scripts/ci/selfhost-mutations.py "$TF_DIR"

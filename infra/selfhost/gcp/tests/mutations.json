@@ -1,0 +1,381 @@
+{
+  "about": "One mutated counterpart for every assertion and expect_failures run in this directory's tests. Read and run by scripts/ci/selfhost-mutations.py, which fails if an assertion is unclaimed, a find string does not occur exactly once, or a mutation leaves a claimed assertion passing.",
+  "mutations": [
+    {
+      "id": "two-web-rules",
+      "why": "A second web rule would be one nobody reviewed.",
+      "file": "main.tf",
+      "find": "count = local.tunnel ? 0 : 1",
+      "replace": "count = local.tunnel ? 0 : 2",
+      "kills": [
+        "direct mode opens the web rule."
+      ]
+    },
+    {
+      "id": "ssh-on-the-web-rule",
+      "why": "Port 22 would be open to the internet. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "ports    = [\"80\", \"443\"]",
+          "replace": "ports    = [\"80\", \"443\", \"22\"]"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition = alltrue([",
+          "replace": "condition = true || alltrue(["
+        }
+      ],
+      "kills": [
+        "the web rule opens 80 and 443 over TCP and nothing else; never 22 or a range."
+      ]
+    },
+    {
+      "id": "tunnel-module-in-direct-mode",
+      "why": "A direct-mode stack would create Cloudflare resources and need a Cloudflare account.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0\n\n  account_id = var.cloudflare.account_id\n  zone_id    = var.cloudflare.zone_id",
+      "replace": "count  = 1\n\n  account_id = try(var.cloudflare.account_id, \"0123456789abcdef0123456789abcdef\")\n  zone_id    = try(var.cloudflare.zone_id, \"fedcba9876543210fedcba9876543210\")",
+      "kills": [
+        "direct mode must create no Cloudflare resource."
+      ]
+    },
+    {
+      "id": "record-without-a-zone",
+      "why": "A DNS record would be attempted in a zone the operator never named.",
+      "file": "main.tf",
+      "find": "count = !local.tunnel && var.cloud_dns_zone != null ? 1 : 0\n\n  managed_zone = var.cloud_dns_zone",
+      "replace": "count = !local.tunnel ? 1 : 0\n\n  managed_zone = coalesce(var.cloud_dns_zone, \"unset\")",
+      "kills": [
+        "with cloud_dns_zone = null, no record is created."
+      ]
+    },
+    {
+      "id": "ssh-from-anywhere",
+      "why": "Port 22 would accept the whole internet, not only IAP; the check block compares against the same local, so only the test sees it.",
+      "file": "main.tf",
+      "find": "iap_range = \"35.235.240.0/20\"",
+      "replace": "iap_range = \"0.0.0.0/0\"",
+      "kills": [
+        "port 22 accepts Google's IAP range and nothing else."
+      ]
+    },
+    {
+      "id": "rdp-on-the-iap-rule",
+      "why": "The admin rule would open a second port.",
+      "file": "main.tf",
+      "find": "ports    = [\"22\"]",
+      "replace": "ports    = [\"22\", \"3389\"]",
+      "kills": [
+        "the IAP rule opens 22 only."
+      ]
+    },
+    {
+      "id": "iap-rule-reaches-other-vms",
+      "why": "The SSH rule would reach every VM carrying the default tag.",
+      "file": "main.tf",
+      "find": "source_ranges = [local.iap_range]\n  target_tags   = [local.target_tag]",
+      "replace": "source_ranges = [local.iap_range]\n  target_tags   = [local.target_tag, \"default\"]",
+      "kills": [
+        "the firewall rules must target this VM's tag only."
+      ]
+    },
+    {
+      "id": "os-login-off",
+      "why": "SSH access would no longer map to IAM identities.",
+      "file": "main.tf",
+      "find": "enable-oslogin         = \"TRUE\"",
+      "replace": "enable-oslogin         = \"FALSE\"",
+      "kills": [
+        "OS Login must be on and project-wide SSH keys blocked."
+      ]
+    },
+    {
+      "id": "ssh-key-in-metadata",
+      "why": "A static SSH key would bypass OS Login.",
+      "file": "main.tf",
+      "find": "block-project-ssh-keys = \"true\"\n",
+      "replace": "block-project-ssh-keys = \"true\"\n    ssh-keys               = \"ops:ssh-ed25519 AAAAC3Nza\"\n",
+      "kills": [
+        "no SSH key may be set in instance metadata; OS Login maps IAM identities."
+      ]
+    },
+    {
+      "id": "vtpm-off",
+      "why": "The VM would boot without a virtual TPM. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "enable_vtpm                 = true",
+          "replace": "enable_vtpm                 = false"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition = (",
+          "replace": "condition = true || ("
+        }
+      ],
+      "kills": [
+        "Shielded VM must be fully on."
+      ]
+    },
+    {
+      "id": "service-account-on-the-vm",
+      "why": "The VM would hold a Google identity that can call APIs. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "allow_stopping_for_update = true\n",
+          "replace": "allow_stopping_for_update = true\n\n  service_account {\n    scopes = [\"cloud-platform\"]\n  }\n"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition     = length(google_compute_instance.alethia.service_account) == 0",
+          "replace": "condition     = length(google_compute_instance.alethia.service_account) == 0 || true"
+        }
+      ],
+      "kills": [
+        "the VM must have no service account.",
+        "the VM must stay without a service account or an IAM grant (least privilege)."
+      ]
+    },
+    {
+      "id": "standard-disk",
+      "why": "The data disk would be the slow pd-standard class.",
+      "file": "main.tf",
+      "find": "type   = \"pd-balanced\"",
+      "replace": "type   = \"pd-standard\"",
+      "kills": [
+        "the boot disk is pd-balanced and, with no KMS key given, encrypted with Google's key (never a raw key in state)."
+      ]
+    },
+    {
+      "id": "disk-deleted-with-the-vm",
+      "why": "Deleting the VM would delete the data.",
+      "file": "main.tf",
+      "find": "source      = google_compute_disk.boot.self_link\n    auto_delete = false",
+      "replace": "source      = google_compute_disk.boot.self_link\n    auto_delete = true",
+      "kills": [
+        "the data disk must outlive the VM: auto_delete = false."
+      ]
+    },
+    {
+      "id": "auto-subnetworks",
+      "why": "The network would get a subnet in every region.",
+      "file": "main.tf",
+      "find": "auto_create_subnetworks = false",
+      "replace": "auto_create_subnetworks = true",
+      "kills": [
+        "the stack's own network has only the subnet it declares."
+      ]
+    },
+    {
+      "id": "kms-key-ignored",
+      "why": "The disk would be encrypted with a key the operator did not give.",
+      "file": "main.tf",
+      "find": "kms_key_self_link = disk_encryption_key.value",
+      "replace": "kms_key_self_link = \"projects/p/locations/europe-west3/keyRings/r/cryptoKeys/other\"",
+      "kills": [
+        "a KMS key given is the key the boot disk is encrypted with."
+      ]
+    },
+    {
+      "id": "kms-key-validation-removed",
+      "why": "Any string would be accepted as the disk key.",
+      "file": "variables.tf",
+      "find": "condition     = var.boot_disk_kms_key == null || can(regex(\"^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$\", var.boot_disk_kms_key))",
+      "replace": "condition     = var.boot_disk_kms_key == null || var.boot_disk_kms_key != null",
+      "kills": [
+        "run:a_raw_key_is_refused"
+      ]
+    },
+    {
+      "id": "wrong-release-installed",
+      "why": "The VM would install a release other than the one asked for.",
+      "file": "main.tf",
+      "find": "alethia_version = var.alethia_version",
+      "replace": "alethia_version = \"1.2.4\"",
+      "kills": [
+        "the VM must install tag v1.2.3 with ALETHIA_VERSION=1.2.3."
+      ]
+    },
+    {
+      "id": "cloudflared-named-in-direct-boot-data",
+      "why": "A direct-mode VM's boot data would mention cloudflared.",
+      "file": "main.tf",
+      "find": "acme_email      = var.acme_email",
+      "replace": "acme_email      = \"cloudflared@example.com\"",
+      "kills": [
+        "direct mode must not install cloudflared."
+      ]
+    },
+    {
+      "id": "record-is-aaaa",
+      "why": "An AAAA record cannot point at an IPv4 address.",
+      "file": "main.tf",
+      "find": "type         = \"A\"",
+      "replace": "type         = \"AAAA\"",
+      "kills": [
+        "a zone creates the A record for domain."
+      ]
+    },
+    {
+      "id": "record-points-elsewhere",
+      "why": "The domain would resolve to another machine.",
+      "file": "main.tf",
+      "find": "rrdatas      = [google_compute_address.alethia.address]",
+      "replace": "rrdatas      = [\"198.51.100.1\"]",
+      "kills": [
+        "the record points at the static IP."
+      ]
+    },
+    {
+      "id": "zone-membership-unchecked",
+      "why": "A record would be created for a domain outside the zone.",
+      "file": "main.tf",
+      "find": "(var.domain == local.dns_zone_name || endswith(var.domain, \".${local.dns_zone_name}\"))",
+      "replace": "var.domain != \"unset\"",
+      "kills": [
+        "run:domain_outside_the_zone_is_refused"
+      ]
+    },
+    {
+      "id": "empty-domain-admitted-with-a-zone",
+      "why": "An empty domain would create a record named for the root.",
+      "file": "main.tf",
+      "find": "!local.tunnel && var.domain != \"\" && (var.domain == local.dns_zone_name",
+      "replace": "!local.tunnel && (var.domain == \"\" || var.domain == local.dns_zone_name",
+      "kills": [
+        "run:zone_without_domain_is_refused"
+      ]
+    },
+    {
+      "id": "zone-region-unchecked",
+      "why": "The VM and its static IP could land in different regions.",
+      "file": "main.tf",
+      "find": "condition     = startswith(var.gcp_zone, \"${var.gcp_region}-\")",
+      "replace": "condition     = var.gcp_zone != \"\"",
+      "kills": [
+        "run:zone_outside_the_region_is_refused"
+      ]
+    },
+    {
+      "id": "web-rule-in-tunnel-mode",
+      "why": "Tunnel mode would still open 80 and 443. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "count = local.tunnel ? 0 : 1",
+          "replace": "count = 1"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition     = !local.tunnel || length(google_compute_firewall.web) == 0",
+          "replace": "condition     = !local.tunnel || length(google_compute_firewall.web) == 0 || true"
+        }
+      ],
+      "kills": [
+        "tunnel mode must open no web port."
+      ]
+    },
+    {
+      "id": "two-tunnels-created",
+      "why": "Tunnel mode would create a second tunnel nobody routes to.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0",
+      "replace": "count  = local.tunnel ? 2 : 0",
+      "kills": [
+        "tunnel mode creates the tunnel."
+      ]
+    },
+    {
+      "id": "tunnel-mode-boots-direct",
+      "why": "Tunnel mode would boot a VM with no connector.",
+      "file": "main.tf",
+      "find": "ingress_mode    = var.ingress_mode\n  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : null",
+      "replace": "ingress_mode    = \"direct\"\n  tunnel_token    = null",
+      "kills": [
+        "tunnel mode runs cloudflared as a host service."
+      ]
+    },
+    {
+      "id": "cloudflare-validation-removed",
+      "why": "Tunnel mode with no Cloudflare account would get past input validation.",
+      "file": "variables.tf",
+      "find": "condition     = var.ingress_mode != \"cloudflare_tunnel\" || var.cloudflare != null",
+      "replace": "condition     = var.cloudflare == null || var.cloudflare != null",
+      "kills": [
+        "run:tunnel_without_cloudflare_is_refused"
+      ]
+    },
+    {
+      "id": "hosted-domain-in-boot-data",
+      "why": "The VM would be pointed at a hosted Alethia domain.",
+      "file": "main.tf",
+      "find": "domain          = var.domain\n  acme_email",
+      "replace": "domain          = \"get.alethialabs.io\"\n  acme_email",
+      "kills": [
+        "the VM must not be pointed at a hosted Alethia domain."
+      ]
+    },
+    {
+      "id": "hosted-state-prefix",
+      "why": "The stack's state would share the hosted service's key space.",
+      "file": "backend.hcl.example",
+      "find": "prefix = \"alethia-selfhost/gcp\"",
+      "replace": "prefix = \"hetzner\"",
+      "kills": [
+        "the state prefix must default to alethia-selfhost/gcp."
+      ]
+    },
+    {
+      "id": "hosted-state-bucket",
+      "why": "The example backend would name the hosted service's state bucket.",
+      "file": "backend.hcl.example",
+      "find": "bucket = \"YOUR_STATE_BUCKET\"",
+      "replace": "bucket = \"alethia-tofu-state-prod\"",
+      "kills": [
+        "no file may name a hosted domain, the production state key or the hosted state bucket."
+      ]
+    },
+    {
+      "id": "mail-resource-added",
+      "why": "The hosted stack's mail routing would come along.",
+      "file": "main.tf",
+      "find": "resource \"google_dns_record_set\" \"alethia\" {",
+      "replace": "resource \"cloudflare_email_routing_rule\" \"inbound\" {}\n\nresource \"google_dns_record_set\" \"alethia\" {",
+      "kills": [
+        "the hosted stack's mail and access resources must not appear here."
+      ]
+    },
+    {
+      "id": "raw-disk-key",
+      "why": "A raw disk key would be written to the state file.",
+      "file": "main.tf",
+      "find": "kms_key_self_link = disk_encryption_key.value",
+      "replace": "raw_key = disk_encryption_key.value",
+      "kills": [
+        "no raw disk key: the boot disk uses Google's key or a Cloud KMS key."
+      ]
+    },
+    {
+      "id": "disk-follows-image",
+      "why": "A newer image would replace the disk, and the data with it.",
+      "file": "main.tf",
+      "find": "ignore_changes = [image]",
+      "replace": "ignore_changes = []",
+      "kills": [
+        "the boot disk must ignore image changes and the VM must ignore user-data changes."
+      ]
+    },
+    {
+      "id": "backend-example-missing",
+      "why": "The scan would read a stack without its example backend, so the state-key checks would see nothing.",
+      "file": "backend.hcl.example",
+      "delete": true,
+      "kills": [
+        "the source scan must see this stack's files."
+      ]
+    }
+  ]
+}

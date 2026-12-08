@@ -7,8 +7,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 #
 #   D1  pinned to one release: AlethiaVersion (written by release-please, release-please-config.json)
 #       picks both the installer's git tag (v<version>) and the image tag every service runs.
-#   D2  infra/cp-aws's posture: admin access by SSM Session Manager through an instance role holding
-#       only AmazonSSMManagedInstanceCore; no key pair and no port 22 unless asked for; IMDSv2
+#   D2  the AWS self-host posture (infra/selfhost/aws): admin access by SSM Session Manager through
+#       an instance role holding only AmazonSSMManagedInstanceCore; no key pair and no port 22 unless asked for; IMDSv2
 #       required; an encrypted gp3 root volume; t3.large (8 GiB) by default.
 #   D3  the stack succeeds only when the install is healthy: the BootComplete wait condition holds a
 #       CreationPolicy that the boot script answers with cfn-signal, success only once /api/health
