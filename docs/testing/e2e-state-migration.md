@@ -14,21 +14,21 @@ summarised, then `tofu apply tfplan` (`CLAUDE.md` §1).
 
 ## Where this stands (2026-12-03)
 
-The migration below was **overtaken**: GCP and Azure each moved to a new, Alethia-owned account and
-started there from empty state on a remote backend, so neither needed `-migrate-state`.
+The migration below was **overtaken**: GCP, Azure and Alibaba each moved to a new, Alethia-owned
+account and started there from empty state on a remote backend, so none needed `-migrate-state`.
 
 | stack | state today | the local `terraform.tfstate` in an old checkout |
 | --- | --- | --- |
 | `infra/aws-e2e` | `s3` · `alethia-tofu-state-270587882865` · `aws-e2e/` (platform account, by design: its README, "Where the state lives") | none |
 | `infra/gcp-e2e` | `gcs` · `alethia-tofu-state-alethia-labs-e2e` · `gcp-e2e/` (since 2026-11-30) | describes the **former** project. Never migrate it |
 | `infra/azure-e2e` | `azurerm` · `alethiatfstate` / `tfstate` · `azure-e2e.tfstate` (since 2026-12-01) | describes the **former** subscription. Never migrate it |
-| `infra/alibaba-e2e` | local only | the only copy. The account is unfunded, so §3 stays optional |
+| `infra/alibaba-e2e` | `s3` · `alethia-tofu-state-270587882865` · `alibaba-e2e/` (platform account, by design: its README, "Remote state"; #8999) | describes the **former** TOVR-era account `5767983785483306`. Never migrate it |
 
 A state file of a former account is an archive, not a migration source: migrated into the new
 backend, it would plan every resource for replacement into the new account. Back it up off the
 working tree (`~/.alethia/backups/tfstate/<UTC ts>/`, with a `SHA256SUMS`), then move it and its
 `backend_override.tf` out of the stack directory. The steps below stay as the record of the
-procedure, and §3 is still the one to follow for Alibaba.
+procedure.
 
 The Azure state account admits only Entra identities that hold `Storage Blob Data Contributor` on
 it (`state_writer_principal_ids` in `infra/azure-e2e/bootstrap/`). An identity without that role gets
@@ -73,8 +73,6 @@ infra/gcp-e2e/bootstrap/       → a GCS bucket        (versioned, UBLA, public 
 infra/azure-e2e/bootstrap/     → an RG + storage account + container
                                  (versioned, soft-delete, shared keys DISABLED)
                                  + a Log Analytics workspace for its blob access logs
-infra/alibaba-e2e/bootstrap/   → an OSS bucket       (versioned, SSE, public access blocked)
-                                 + a `<bucket>-logs` sink for its access logs
 ```
 
 The state container in each carries `prevent_destroy = true` and refuses a force-destroy, so
@@ -406,78 +404,11 @@ A proposed *create* of `azuread_application` would mean a new client id, which w
 
 ## 3. Alibaba
 
-> **Optional, and billable.** The Alibaba account is unfunded — the maintainer ruled on 2026-09-19
-> that it will not be funded — and its nightly leg is muted (#2545), so nothing reads this stack
-> today and nothing breaks if its state stays local a while longer; keep the backup either way. Migrating it is not free: the bootstrap creates **7 billable OSS
-> resources** (the state bucket and its `-logs` sink, each with an ACL and a public-access block,
-> plus the bucket-logging link). Do it if that ruling changes, or when a second person needs to
-> apply this stack — not merely to finish the list.
-
-```bash
-cd infra/alibaba-e2e/bootstrap
-cp terraform.tfvars.example terraform.tfvars
-$EDITOR terraform.tfvars          # region must match backend.hcl's region
-
-export ALICLOUD_ACCESS_KEY=...  ALICLOUD_SECRET_KEY=...     # admin identity
-# 3a. First apply, local state — the same temporary BOOTSTRAP override as GCP's 1a.
-cat > backend_override.tf <<'EOF'
-terraform {
-  backend "local" {}
-}
-EOF
-tofu init
-tofu plan -out=bootstrap.tfplan   # creates the 7 OSS resources above
-tofu apply bootstrap.tfplan
-
-tofu output -raw state_bucket
-```
-
-```bash
-# 3b. Move the bootstrap's own state in — DELETE THE BOOTSTRAP'S OVERRIDE FIRST.
-rm -f backend_override.tf bootstrap.tfplan
-test -f backend_override.tf && { echo 'STILL PRESENT — DO NOT INIT'; false; } || echo 'override gone'
-
-cp backend.hcl.example backend.hcl
-$EDITOR backend.hcl               # bucket + region
-tofu init -backend-config=backend.hcl -migrate-state
-```
-
-```bash
-# 3c. The parent stack — DELETE THE OVERRIDE FIRST.
-cd ..
-ls -l backend_override.tf 2>/dev/null || echo "already gone"
-rm -f backend_override.tf
-test -f backend_override.tf && { echo 'STILL PRESENT — DO NOT INIT'; false; } || echo 'override gone'
-
-cp backend.hcl.example backend.hcl
-$EDITOR backend.hcl               # same bucket; prefix stays alibaba-e2e
-tofu init -backend-config=backend.hcl -migrate-state
-```
-
-`infra/alibaba-e2e` has an override too (added 2026-08-25). Init with it still there and you get a
-green, exit-0 init onto the **local** backend and no migration prompt — see the section above.
-
-**Verify:**
-
-```bash
-# The migration actually happened — not "local".
-jq -r '.backend.type' .terraform/terraform.tfstate     # expect: oss
-
-aliyun oss ls "oss://$(cd bootstrap && tofu output -raw state_bucket)/" --recursive
-#   expect EXACTLY alibaba-e2e/terraform.tfstate and alibaba-e2e-bootstrap/terraform.tfstate
-#   (access logs go to the separate `-logs` sink, so they do not appear here)
-
-tofu plan     # in infra/alibaba-e2e — must be "No changes"
-```
-
-`region` in `backend.hcl` must match the bucket's region: the OSS backend builds its endpoint from
-that value (`oss-<region>.aliyuncs.com`), so a mismatch surfaces as *bucket not found* rather than
-as a redirect.
-
-**The OSS backend does not lock.** Locking needs a TableStore instance and table, and this repo does
-not stand one up for a stack exactly one person applies by hand. If a second operator is ever given
-these credentials, add `tablestore_endpoint` + `tablestore_table` to `backend.hcl` and the matching
-resources to `bootstrap/` first. Mind the 16-character cap on a TableStore instance name (#1884).
+**Retired (#8999).** `infra/alibaba-e2e` no longer has a bootstrap stack or an OSS backend. It moved to
+the dedicated Alethia account `5978387662820704` and started there from empty state, in the platform
+account's S3 bucket under `alibaba-e2e/terraform.tfstate`. Its README, "Apply" and "Remote state",
+is the procedure. The local `terraform.tfstate` and `backend_override.tf` in an old checkout describe
+the former account: archive them as described at the top of this page, and never migrate them.
 
 ---
 
@@ -488,8 +419,7 @@ resources to `bootstrap/` first. Mind the 16-character cap on a TableStore insta
 # a surviving override is one `init` away from putting a stack back on local state.
 find infra/gcp-e2e infra/azure-e2e infra/alibaba-e2e \
      \( -name 'terraform.tfstate*' -o -name 'backend_override.tf' \) -print
-#   expect NO OUTPUT once the backups below have been cleared — except under infra/alibaba-e2e if
-#   you skipped the optional Alibaba migration (§3), whose local state and override stay as they were
+#   expect NO OUTPUT once the backups below have been cleared
 
 # What each stack DECLARES...
 for d in infra/aws-oidc infra/gcp-e2e infra/azure-e2e infra/alibaba-e2e; do
@@ -500,12 +430,12 @@ done
 # the whole point: a declared `backend "gcs" {}` sitting on a recorded "local" is the silent
 # failure this procedure exists to prevent.
 for d in infra/gcp-e2e infra/gcp-e2e/bootstrap infra/azure-e2e infra/azure-e2e/bootstrap \
-         infra/alibaba-e2e infra/alibaba-e2e/bootstrap; do
+         infra/alibaba-e2e; do
   printf '%-34s %s\n' "$d" \
     "$(jq -r '.backend.type // "no .terraform record"' "$d/.terraform/terraform.tfstate" 2>/dev/null \
        || echo 'no .terraform record')"
 done
-#   expect gcs · gcs · azurerm · azurerm · oss · oss — and never "local"
+#   expect gcs · gcs · azurerm · azurerm · s3 — and never "local"
 ```
 
 `tofu init -migrate-state` leaves the old file behind as `terraform.tfstate.backup`. Keep it, along
@@ -525,7 +455,6 @@ empty sink shortly after a migration means "not delivered yet", not "not configu
 
 ```bash
 gcloud storage ls "gs://$(cd infra/gcp-e2e/bootstrap && tofu output -raw state_log_bucket)/"
-aliyun oss ls "oss://$(cd infra/alibaba-e2e/bootstrap && tofu output -raw state_log_bucket)/" --recursive
 # Azure: query the `StorageBlobLogs` table in the workspace named by
 #   tofu -chdir=infra/azure-e2e/bootstrap output -raw state_log_workspace_name
 ```
