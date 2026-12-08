@@ -1,0 +1,30 @@
+# Copy to terraform.tfvars (gitignored). Export HCLOUD_TOKEN (a Read & Write token of your own
+# Hetzner Cloud project) before plan.
+
+# The release to install (no leading v). Required.
+alethia_version = "1.0.0"
+
+# Required. "" serves plain HTTP on the server's IPv4 address, for a first look.
+domain     = "alethia.example.com"
+acme_email = "ops@example.com"
+
+# Required. Your own SSH public key, for admin access.
+ssh_public_key = "ssh-ed25519 AAAA... you@example.com"
+
+# Required. The ranges port 22 accepts, each no wider than a /16 (IPv4) or /32 (IPv6). [] opens no
+# port at all; add your address only while you need a shell.
+ssh_allowed_cidrs = []
+# ssh_allowed_cidrs = ["198.51.100.7/32"]
+
+# Required. Your own zone in Hetzner DNS (Cloud Console) for the A record, or null to point DNS
+# yourself.
+hetzner_dns_zone = null
+# hetzner_dns_zone = "example.com"
+
+# location    = "nbg1"
+# server_type = "cx33"
+# backups     = true
+
+# Tunnel mode instead of direct (no web port at all). Export CLOUDFLARE_API_TOKEN first.
+# ingress_mode = "cloudflare_tunnel"
+# cloudflare   = { account_id = "YOUR_ACCOUNT_ID", zone_id = "YOUR_ZONE_ID" }

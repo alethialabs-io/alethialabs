@@ -1,0 +1,31 @@
+# Copy to terraform.tfvars (gitignored). GCP credentials come from your Application Default
+# Credentials, a service account or workload identity federation.
+
+# Your own project. Required.
+gcp_project = "YOUR_PROJECT_ID"
+
+# The release to install (no leading v). Required.
+alethia_version = "1.0.0"
+
+# Required. "" serves plain HTTP on the static IP, for a first look.
+domain     = "alethia.example.com"
+acme_email = "ops@example.com"
+
+# Required. The name of your own Cloud DNS managed zone for the A record, or null to point DNS
+# yourself.
+cloud_dns_zone = null
+# cloud_dns_zone = "example-com"
+
+# Required. Your own Cloud KMS key for the boot disk, or null for Google's key. Changing it later
+# replaces the disk, so decide once.
+boot_disk_kms_key = null
+# boot_disk_kms_key = "projects/P/locations/europe-west3/keyRings/R/cryptoKeys/K"
+
+# gcp_region        = "europe-west3"
+# gcp_zone          = "europe-west3-a"
+# machine_type      = "e2-standard-2"
+# boot_disk_size    = 40
+
+# Tunnel mode instead of direct (no web port at all). Export CLOUDFLARE_API_TOKEN first.
+# ingress_mode = "cloudflare_tunnel"
+# cloudflare   = { account_id = "YOUR_ACCOUNT_ID", zone_id = "YOUR_ZONE_ID" }
