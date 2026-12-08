@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.16.0...runner-v0.17.0) (2026-12-08)
+
+
+### Features
+
+* **runner:** check the OpenTofu engine version and record requested vs running in the job log and metadata (IAC-P0a) ([#9068](https://github.com/alethialabs-io/alethialabs/issues/9068)) ([55718c4](https://github.com/alethialabs-io/alethialabs/commit/55718c4b252a68ebe19dcd2623609412daf10af3))
+
 ## [0.16.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.15.0...runner-v0.16.0) (2026-12-08)
 
 
