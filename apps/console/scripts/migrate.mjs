@@ -6,12 +6,16 @@
 // programmables (functions/triggers/RLS) via .unsafe(), then sets the app role's
 // login password, then seals any plaintext linked-account OAuth token (the app
 // no longer reads one, #7278). Prints full errors and exits non-zero on failure.
+// Before any of that it refuses a database whose schema is AHEAD of this image
+// (a migration applied by a newer release): rollback is restore, never an older
+// console on a newer schema.
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -114,6 +118,36 @@ async function sealPlaintextOAuthTokens() {
 	}
 }
 
+/**
+ * Finds the migrations this database has applied that are newer than every migration this image
+ * ships, and returns them (empty when the schema is not ahead, or the database was never migrated).
+ *
+ * WHY: drizzle's migrator compares only the newest applied `created_at` with each migration's journal
+ * time and applies the ones after it. Run by an OLDER image against a schema a newer release
+ * migrated, it applies nothing and reports success, and the older console then starts on a schema it
+ * was never built for. The self-host upgrade policy (deploy/selfhost/README.md) already says rollback
+ * is restore; this is what enforces it, for compose and Helm alike, since both run this file.
+ * "Newer" is by journal time, the same key the migrator orders by, not by hash: a migration file
+ * edited after it was applied changes its hash but is not a schema this image does not know.
+ */
+async function findMigrationsAheadOfImage() {
+	const [table] = await sql`select to_regclass('drizzle.__drizzle_migrations')::text as name`;
+	if (!table?.name) return { ahead: [], newestKnown: 0 };
+	const applied = await sql`select hash, created_at from drizzle.__drizzle_migrations`;
+	const shipped = readMigrationFiles({ migrationsFolder });
+	const newestKnown = shipped.reduce((max, m) => Math.max(max, m.folderMillis), 0);
+	const ahead = applied
+		.filter((row) => Number(row.created_at) > newestKnown)
+		.sort((a, b) => Number(b.created_at) - Number(a.created_at));
+	return { ahead, newestKnown };
+}
+
+/** Renders a drizzle journal time (epoch milliseconds) as an ISO timestamp, for the refusal message. */
+function journalTime(millis) {
+	const n = Number(millis);
+	return Number.isFinite(n) ? new Date(n).toISOString() : String(millis);
+}
+
 // Postgres "already exists" error classes: duplicate_object (enum/type),
 // duplicate_table, duplicate_column. They mean the schema is already present but
 // the drizzle migration journal is out of sync — typically after regenerating
@@ -153,6 +187,26 @@ async function reportMigrateFailure(error, phase) {
 let phase = "startup";
 
 try {
+	phase = "schema-version-check";
+	const { ahead, newestKnown } = await findMigrationsAheadOfImage();
+	if (ahead.length > 0) {
+		const newest = ahead[0];
+		const message =
+			`the database holds ${ahead.length} migration(s) newer than this console image knows ` +
+			`(newest applied: ${journalTime(newest.created_at)}, hash ${String(newest.hash).slice(0, 12)}; ` +
+			`newest in this image: ${journalTime(newestKnown)})`;
+		console.error(
+			`\n✗ Refusing to migrate: ${message}.\n` +
+				"  This image is OLDER than the schema, so a newer release migrated this database. Running an\n" +
+				"  older console on a newer schema is not supported: rollback is restore, never a downgrade\n" +
+				"  (deploy/selfhost/README.md). Either run the release that migrated this database (or a newer\n" +
+				"  one), or restore the backup taken before the upgrade and then run this release.\n",
+		);
+		await reportMigrateFailure(new Error(message), "schema-version-check:schema-ahead");
+		await sql.end({ timeout: 1 }).catch(() => {});
+		process.exit(1);
+	}
+
 	phase = "schema-migrations";
 	console.log("→ applying schema migrations…");
 	try {
