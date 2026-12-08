@@ -111,6 +111,7 @@ jobs:
         with:
           name: chart-vulnerability-scan-${{ github.run_id }}
           path: .chart-release/scan/*.json
+          if-no-files-found: error
           retention-days: 90
       - name: Mirror third-party images by digest (to the local registry)
         run: bash scripts/release/chart-release.sh mirror
@@ -205,6 +206,7 @@ jobs:
         with:
           name: chart-vulnerability-scan-${{ github.run_id }}
           path: .chart-release/scan/*.json
+          if-no-files-found: error
           retention-days: 90
       - name: Mirror third-party images by digest to ghcr.io/alethialabs-io/third-party
         run: bash scripts/release/chart-release.sh mirror
