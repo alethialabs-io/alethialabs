@@ -99,13 +99,12 @@ resource "azurerm_user_assigned_identity" "app_db" {
 }
 
 resource "azurerm_federated_identity_credential" "app_db" {
-  count               = local.enable_app_db_identity ? 1 : 0
-  name                = "app-db"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.app_db[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:${local.azure_app_ksa_namespace}:${local.azure_app_ksa_name}"
+  count                     = local.enable_app_db_identity ? 1 : 0
+  name                      = "app-db"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.app_db[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:${local.azure_app_ksa_namespace}:${local.azure_app_ksa_name}"
 }
 
 ########################################################################
@@ -121,13 +120,12 @@ resource "azurerm_user_assigned_identity" "db_admin" {
 }
 
 resource "azurerm_federated_identity_credential" "db_admin" {
-  count               = local.enable_app_db_identity ? 1 : 0
-  name                = "db-admin"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.db_admin[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:${local.azure_app_ksa_namespace}:${local.azure_bootstrap_ksa_name}"
+  count                     = local.enable_app_db_identity ? 1 : 0
+  name                      = "db-admin"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.db_admin[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:${local.azure_app_ksa_namespace}:${local.azure_bootstrap_ksa_name}"
 }
 
 # The BYO users Job (packages/core/manifests/byo_db_users.go) connects as the same administrator to
@@ -135,13 +133,12 @@ resource "azurerm_federated_identity_credential" "db_admin" {
 # by ArgoCD, into its own platform-reserved namespace, and runs under its own ServiceAccount. Same
 # gate as the bootstrap credential: both exist exactly when the admin outputs do.
 resource "azurerm_federated_identity_credential" "db_admin_byo_users" {
-  count               = local.enable_app_db_identity ? 1 : 0
-  name                = "db-admin-byo-users"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.db_admin[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:${local.azure_byo_db_users_ksa_namespace}:${local.azure_byo_db_users_ksa_name}"
+  count                     = local.enable_app_db_identity ? 1 : 0
+  name                      = "db-admin-byo-users"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.db_admin[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:${local.azure_byo_db_users_ksa_namespace}:${local.azure_byo_db_users_ksa_name}"
 }
 
 # Register the DEDICATED admin identity (not the app) as the server's Entra administrator, so the

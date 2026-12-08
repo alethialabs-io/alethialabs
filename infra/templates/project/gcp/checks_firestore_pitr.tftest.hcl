@@ -91,8 +91,8 @@ run "pitr_on_plans_the_database_with_recovery_enabled" {
 # ── The database is otherwise unchanged ──────────────────────────────────────────────
 #
 # PITR is an in-place PATCH on `google_firestore_database` — `point_in_time_recovery_enablement` is
-# not ForceNew in hashicorp/google (checked at v5.0.0, the constraint floor, and at v6.50.0, the
-# pinned version). That matters more here than it would elsewhere, because this module sets
+# not ForceNew in hashicorp/google (checked at v5.0.0, the constraint floor, at v6.50.0, and at
+# v8.12.0, the pinned version since #9048). That matters more here than it would elsewhere, because this module sets
 # `deletion_policy = "DELETE"` outside production: if enabling PITR replaced the database, turning
 # on a recovery feature would destroy the data it was turned on to protect.
 #

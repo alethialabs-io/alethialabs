@@ -7,8 +7,8 @@ terraform {
       # >= 6.50.0 for `node_config.boot_disk` on google_container_node_pool (provisioned_iops /
       # provisioned_throughput). 6.50.0 is the version the block was VERIFIED present in, by reading
       # `tofu providers schema -json`, NOT necessarily the version that introduced it — lowering this
-      # floor means re-reading the schema at the candidate version, not guessing. The root already
-      # resolves 6.50.0, so this raises no version anybody is actually running.
+      # floor means re-reading the schema at the candidate version, not guessing. The root resolves
+      # 8.12.0 (#9048), where the block is still present (re-read the same way).
       version = ">= 6.50.0"
     }
   }

@@ -4,8 +4,10 @@ terraform {
 
   required_providers {
     azurerm = {
-      source  = "hashicorp/azurerm"
-      version = ">= 3.0, < 5.0"
+      source = "hashicorp/azurerm"
+      # Major 5 (#9048): 4.x is no longer released, so its last build cannot pick up fixes. What the
+      # 5.0 upgrade guide changed in these templates is noted at each site that moved.
+      version = ">= 5.0, < 6.0"
     }
     azuread = {
       source  = "hashicorp/azuread"
@@ -21,6 +23,11 @@ terraform {
 provider "azurerm" {
   features {}
   subscription_id = var.subscription_id
+
+  # azurerm 5 registers NO Resource Providers by default; 4.x registered its `legacy` set at
+  # start-up, and every apply of this template ran with that (#9048). Stated, so the major bump
+  # does not also change what a first apply into a fresh subscription can create.
+  resource_provider_registrations = "legacy"
 }
 
 provider "azuread" {}
@@ -33,7 +40,7 @@ provider "kubernetes" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     host                   = try(module.aks[0].cluster_endpoint, null) != null ? module.aks[0].cluster_endpoint : ""
     client_certificate     = try(module.aks[0].client_certificate, null) != null ? base64decode(module.aks[0].client_certificate) : ""
     client_key             = try(module.aks[0].client_key, null) != null ? base64decode(module.aks[0].client_key) : ""

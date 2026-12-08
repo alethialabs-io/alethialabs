@@ -172,11 +172,10 @@ resource "azurerm_user_assigned_identity" "agic" {
 resource "azurerm_federated_identity_credential" "agic" {
   count = local.enable_agic ? 1 : 0
 
-  name                = "agic"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.agic[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  name                      = "agic"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.agic[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
   # Must match the namespace + ServiceAccount the AGIC Application creates
   # (infra/templates/argocd/azure-application-gateway-ingress.yaml: destination.namespace `agic`,
   # and `fullnameOverride: ingress-azure`, which is what fixes the chart's otherwise

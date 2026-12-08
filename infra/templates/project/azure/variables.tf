@@ -165,7 +165,7 @@ variable "aks_disk_size_gb" {
 }
 
 # ⚠️ NOT the analogue of aws's eks_volume_type, and the description says so on purpose. AKS gives no
-# OS-disk SKU and no OS-disk IOPS at all — neither azurerm 4.81.0's agent-pool schema nor the ARM
+# OS-disk SKU and no OS-disk IOPS at all — neither azurerm's agent-pool schema (4.81.0, and 5.16.0 since #9048) nor the ARM
 # `agentPools` reference carries either, because AKS derives the OS disk from the VM size you pick.
 # What Azure DOES let you choose is where the disk LIVES: Managed (a durable attached disk) or
 # Ephemeral (the VM's local storage — faster, free, and lost on reimage). Calling this a disk-type

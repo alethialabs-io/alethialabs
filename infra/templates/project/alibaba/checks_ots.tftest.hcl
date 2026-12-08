@@ -27,12 +27,14 @@ mock_provider "alicloud" {
   # the mock's default for a computed LIST is an EMPTY list, so without this every plan fails the
   # terraform_data.ack_version_resolvable precondition — which is the guard doing its job, not a bug.
   # The patch numbers are the ones eu-central-1 actually offered on 2026-08-25.
+  # `support_policy` is a field of each `metadata` element in the 2.5.0 schema (#9048), so a mock must
+  # carry it. The template never reads it, so it stays empty.
   mock_data "alicloud_cs_kubernetes_version" {
     defaults = {
       metadata = [
-        { version = "1.36.2-aliyun.1", runtime = [] },
-        { version = "1.35.7-aliyun.1", runtime = [] },
-        { version = "1.34.10-aliyun.1", runtime = [] },
+        { version = "1.36.2-aliyun.1", runtime = [], support_policy = "" },
+        { version = "1.35.7-aliyun.1", runtime = [], support_policy = "" },
+        { version = "1.34.10-aliyun.1", runtime = [], support_policy = "" },
       ]
     }
   }

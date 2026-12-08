@@ -5,14 +5,15 @@ terraform {
   required_providers {
     google = {
       source = "hashicorp/google"
-      # >= 6.15.0 for `vulnerability_scanning_config` on google_artifact_registry_repository
-      # (#1844). The lockfile already resolves 6.50.0, so this moves the CONSTRAINT to match what is
-      # actually required, not the resolved version.
-      version = ">= 6.15.0, < 7.0"
+      # Major 8 (#9048): 6.x is no longer released, so its last build cannot pick up fixes. The 7.0
+      # and 8.0 upgrade guides were read against every google_* resource these templates declare;
+      # none of their breaking changes touches an argument the templates set. The floor that the
+      # templates need on their own is still 6.15.0 (`vulnerability_scanning_config`, #1844).
+      version = ">= 8.0, < 9.0"
     }
     google-beta = {
       source  = "hashicorp/google-beta"
-      version = ">= 5.0, < 7.0"
+      version = ">= 8.0, < 9.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -55,7 +56,7 @@ provider "kubernetes" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     host                   = try(module.gke[0].cluster_endpoint, null) != null ? "https://${module.gke[0].cluster_endpoint}" : ""
     token                  = data.google_client_config.default.access_token
     cluster_ca_certificate = try(module.gke[0].cluster_ca_certificate, null) != null ? base64decode(module.gke[0].cluster_ca_certificate) : ""

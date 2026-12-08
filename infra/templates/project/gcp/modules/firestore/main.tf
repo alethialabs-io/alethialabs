@@ -4,7 +4,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 5.0, < 7.0"
+      version = ">= 5.0, < 9.0"
     }
   }
 }
@@ -37,8 +37,10 @@ resource "google_firestore_database" "this" {
   # "never asked" — which is how a switch that does nothing passes for a switch that works.
   #
   # SAFE TO TOGGLE. `point_in_time_recovery_enablement` is not ForceNew in hashicorp/google (checked
-  # at v5.0.0, the constraint floor, and at v6.50.0, the pinned version — the ForceNew fields are
-  # location_id, name, cmek_config, database_edition, tags and project). It is an in-place PATCH, so
+  # at v5.0.0, the constraint floor, at v6.50.0, and at v8.12.0, the pinned version since #9048 — the
+  # ForceNew fields at v8.12.0 are location_id, name, cmek_config, database_edition, tags, project,
+  # firestore_data_access_mode, mongodb_compatible_data_access_mode and realtime_updates_mode; this
+  # module sets none of the last three). It is an in-place PATCH, so
   # flipping it never reaches the deletion_policy = "DELETE" below.
   point_in_time_recovery_enablement = var.point_in_time_recovery ? "POINT_IN_TIME_RECOVERY_ENABLED" : "POINT_IN_TIME_RECOVERY_DISABLED"
 
