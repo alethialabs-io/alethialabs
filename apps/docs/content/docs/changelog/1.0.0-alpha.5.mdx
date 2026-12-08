@@ -31,12 +31,21 @@ Self-hosters: pin the console images by digest, not by tag. A tag can move; a di
 ## Highlights
 
 - The engine version a project stored, the console default "1.11.4", was never the engine that ran:
-  every job ran OpenTofu 1.9.0. New projects now store 1.9.0, and each job records the version
-  requested and the version that ran. See [Set the project basics](/guides/design-project/project-basics).
+  every job ran OpenTofu 1.9.0. Each job now records the version requested and the version that
+  ran. See [Set the project basics](/guides/design-project/project-basics).
+- The runner now runs OpenTofu 1.13.11 instead of 1.9.0, and new projects store 1.13.11. OpenTofu
+  1.9 is out of upstream support; 1.13 is supported until 2027-08-01.
 
 ## Breaking changes and upgrade steps
 
-None.
+- **The engine moves from OpenTofu 1.9.0 to 1.13.11.** Upstream supports an upgrade from any 1.x
+  release to a later one. The next plan of each existing environment runs on 1.13.11; read it
+  before you apply. Do not run an environment on an older OpenTofu after 1.13.11 has applied it,
+  because upstream does not support a downgrade.
+- If you bring your own OpenTofu module: OpenTofu 1.13 removed the `winrm` connection type for
+  provisioners, and `base64gzip` now returns different (equivalent) output, so a resource argument
+  built with it can show a change. `||` and `&&` now stop at the first operand that decides the
+  result.
 
 ## Known issues
 

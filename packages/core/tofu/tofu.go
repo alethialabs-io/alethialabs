@@ -40,7 +40,7 @@ var (
 // SSOT: packages/core/compat/matrix.json → static_couplings[tofu].value. This const and the
 // apps/runner/Dockerfile.base ARG TOFU_VERSION must both equal that value; the compat couplings
 // drift test asserts it (#1214).
-const DefaultIaCVersion = "1.9.0"
+const DefaultIaCVersion = "1.13.11"
 
 // IaCVersionEnv overrides DefaultIaCVersion for the runner-lifecycle provisioning path — deploy /
 // destroy of the runner infra ITSELF, which carries no project snapshot to pin a version. Project
