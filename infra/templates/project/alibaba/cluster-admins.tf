@@ -6,7 +6,7 @@
 #########################################################################
 # CUSTOMIZABILITY-PARITY.md used to call cluster admins "granted outside the template" on Alibaba
 # — cloud-inherent, nothing to wire. Checking the pinned provider refuted that:
-# alicloud_cs_kubernetes_permissions (aliyun/alicloud 1.286.0) is precisely a cluster-admin
+# alicloud_cs_kubernetes_permissions (aliyun/alicloud 1.286.0, and 2.5.0 since #9048) is precisely a cluster-admin
 # binding. role_type "cluster" + role_name "admin" is cluster-scoped admin, and is_ram_role
 # targets the RAM roles the keyless model (RRSA — workload-identity.tf) already deals in.
 #

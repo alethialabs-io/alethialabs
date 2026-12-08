@@ -3,7 +3,7 @@ terraform {
     google = {
       source = "hashicorp/google"
       # >= 6.15.0 for `vulnerability_scanning_config` on google_artifact_registry_repository. The
-      # root lockfile already resolves 6.50.0, so this names the floor rather than moving anything.
+      # root lockfile resolves an 8.x build (#9048), so this names the floor rather than moving anything.
       version = ">= 6.15.0"
     }
   }

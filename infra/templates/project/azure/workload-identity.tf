@@ -17,13 +17,12 @@ resource "azurerm_user_assigned_identity" "external_dns" {
 }
 
 resource "azurerm_federated_identity_credential" "external_dns" {
-  count               = var.provision_aks ? 1 : 0
-  name                = "external-dns"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.external_dns[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:external-dns:external-dns-sa"
+  count                     = var.provision_aks ? 1 : 0
+  name                      = "external-dns"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.external_dns[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:external-dns:external-dns-sa"
 }
 
 # The SAME managed identity, federated to a SECOND KSA: cert-manager's DNS01 solver. It
@@ -37,13 +36,12 @@ resource "azurerm_federated_identity_credential" "external_dns" {
 # Without it the AKS OIDC token is rejected at exchange and every DNS01 challenge fails
 # inside a certificate that simply never issues.
 resource "azurerm_federated_identity_credential" "cert_manager" {
-  count               = var.provision_aks ? 1 : 0
-  name                = "cert-manager"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.external_dns[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:cert-manager:cert-manager"
+  count                     = var.provision_aks ? 1 : 0
+  name                      = "cert-manager"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.external_dns[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:cert-manager:cert-manager"
 }
 
 # The SAME managed identity, federated to a THIRD KSA: the MARKETPLACE external-dns add-on
@@ -54,13 +52,12 @@ resource "azurerm_federated_identity_credential" "cert_manager" {
 # federated identity credential maps ONE subject, so — as with cert_manager above — this is a
 # second RESOURCE rather than a second subject on the first.
 resource "azurerm_federated_identity_credential" "external_dns_addon" {
-  count               = var.provision_aks ? 1 : 0
-  name                = "external-dns-addon"
-  resource_group_name = azurerm_resource_group.main.name
-  parent_id           = one(azurerm_user_assigned_identity.external_dns[*].id)
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:external-dns:addon-external-dns"
+  count                     = var.provision_aks ? 1 : 0
+  name                      = "external-dns-addon"
+  user_assigned_identity_id = one(azurerm_user_assigned_identity.external_dns[*].id)
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:external-dns:addon-external-dns"
 }
 
 # DNS Zone Contributor over the resource group so external-dns (and cert-manager's DNS01
@@ -111,11 +108,10 @@ resource "azurerm_federated_identity_credential" "external_secrets" {
   # on the cluster, and `tofu destroy` removes exactly that one.
   name = local.external_secrets_adopted ? "external-secrets-${local.aks_name}" : "external-secrets"
   # An adopted identity lives in the caller's resource group, not ours.
-  resource_group_name = local.external_secrets_adopted ? var.external_secrets_identity_resource_group : azurerm_resource_group.main.name
-  parent_id           = local.external_secrets_identity_id
-  audience            = ["api://AzureADTokenExchange"]
-  issuer              = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
-  subject             = "system:serviceaccount:external-secrets-operator:external-secrets-operator-sa"
+  user_assigned_identity_id = local.external_secrets_identity_id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = try(module.aks[0].oidc_issuer_url, null) != null ? module.aks[0].oidc_issuer_url : ""
+  subject                   = "system:serviceaccount:external-secrets-operator:external-secrets-operator-sa"
 }
 
 # Least-privilege: read-only secret access (get/list) on THIS project's vault only — the vault
