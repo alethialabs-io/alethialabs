@@ -65,6 +65,11 @@ it is not damage.
 
 ## 2 · `infra/alibaba-e2e` — APPLY. This one blocks alibaba entirely.
 
+> **Superseded (#8999).** The stack moved to the dedicated Alethia account `5978387662820704` and
+> starts there from empty state, in S3. Its first plan is **5 to add**: both OIDC providers, the role
+> with both trust statements, the policy and its attachment. Follow `infra/alibaba-e2e/README.md`,
+> "Apply". The section below is the record of the former account's apply.
+
 Two changes, both committed-but-unapplied:
 
 - `+ "kms:*"` on the provision policy (#2269)
@@ -291,7 +296,7 @@ issuer to plan against. If a plan shows anything else, stop and read it.
 | `aws-oidc` | `1 to add` (the OIDC provider), `1 to change` (`alethia-e2e-nightly`'s `assume_role_policy`, gaining one statement, shown in full) | any change to `GithubOIDCNightly`, any other role, or an `assume_role_policy` shown as `(known after apply)` |
 | `gcp-e2e` | `3 to add` (pool, provider, SA IAM member, with the member's `principal://…` string shown in full) | any change to `alethia-e2e-gh-pool`, its provider or `e2e_wif`, or a member shown as `(known after apply)` |
 | `azure-e2e` | `1 to add` (the `e2e-assertion-broker` credential) | any change to `gh-oidc-ref` or `gh-oidc-env` |
-| `alibaba-e2e` | `1 to add` (the RAM OIDC provider), `1 to change` (the role's trust document, gaining a second statement, shown in full) | any change to `Statement[0]`, to the `alethia-github-e2e` provider, or a trust document shown as `(known after apply)` |
+| `alibaba-e2e` | `1 to add` (the RAM OIDC provider), `1 to change` (the role's trust document, gaining a second statement, shown in full). On the new account (#8999) the first apply creates everything at once: `5 to add`, with the trust document shown in full | any change to `Statement[0]`, to the `alethia-github-e2e` provider, or a trust document shown as `(known after apply)` |
 
 **The enabling plan shows the whole new trust document, not `(known after apply)`.** Read it. On AWS
 and Alibaba the broker statement names its OIDC provider, and on GCP the SA member names its pool.

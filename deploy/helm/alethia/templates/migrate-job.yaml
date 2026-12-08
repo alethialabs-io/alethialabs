@@ -1,4 +1,6 @@
 {{- $secrets := splitList " " (include "alethia.instanceSecrets" .) }}
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "migrate") }}
+---
 # One Job per release revision. Console pods wait for it (an init container in console.yaml), so the
 # schema always moves before a console of the new version serves. It is not a Helm hook on purpose: a
 # pre-install hook would run before the bundled Postgres exists, and a post-install hook after
@@ -14,17 +16,25 @@ spec:
   backoffLimit: {{ .Values.migrate.backoffLimit }}
   template:
     metadata:
-      labels:
-        {{- include "alethia.selectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "migrate") | nindent 6 }}
     spec:
       restartPolicy: Never
+      serviceAccountName: {{ include "alethia.fullname" . }}-migrate
+      automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "migrate") | nindent 6 }}
       {{- include "alethia.podCommon" . | trim | nindent 6 }}
       initContainers:
+        {{- if include "alethia.generatesSecret" . }}
+        # The instance Secret first: this revision's secrets Job creates it or adds the keys it lacks.
+        {{- include "alethia.waitForJob" (dict "ctx" . "name" "wait-for-secrets" "job" (include "alethia.secretsJob" .)) | nindent 8 }}
+        {{- end }}
         # Every instance secret the chart's services read is present in the Secret (a missing key
         # stops the pod before it starts, naming the key) and is neither empty nor a template
         # placeholder. Names only are printed, never a value.
         - name: preflight
-          image: {{ .Values.busyboxImage | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "migrate") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "migrate") | nindent 10 }}
           env:
             {{- range $secrets }}
             {{- include "alethia.secretEnv" (dict "ctx" $ "name" .) | nindent 12 }}
@@ -48,11 +58,14 @@ spec:
                 exit 1
               fi
               echo "preflight: every instance secret is set."
+          resources:
+            {{- toYaml .Values.initResources | nindent 12 }}
         {{- include "alethia.waitForTcp" (dict "ctx" . "name" "wait-for-postgres" "host" (include "alethia.pgHost" .) "port" .Values.postgres.port) | nindent 8 }}
       containers:
         - name: migrate
-          image: {{ include "alethia.image" (dict "ctx" . "name" "console-migrate") | quote }}
+          image: {{ include "alethia.image" (dict "ctx" . "name" "migrate") | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "migrate") | nindent 10 }}
           env:
             {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_DB_PASSWORD") | nindent 12 }}
             {{- include "alethia.secretEnv" (dict "ctx" . "name" "ALETHIA_APP_DB_PASSWORD") | nindent 12 }}
@@ -66,7 +79,9 @@ spec:
                   optional: true
             - name: ALETHIA_DATABASE_URL
               value: {{ include "alethia.databaseUrl" . | quote }}
-          {{- with .Values.migrate.resources }}
           resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+      {{- if include "alethia.generatesSecret" . }}
+      volumes:
+        {{- include "alethia.apiTokenVolume" . | nindent 8 }}
+      {{- end }}

@@ -87,7 +87,7 @@ provider "kubernetes" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     host                   = try(module.eks[0].eks_cluster_endpoint, null) != null ? module.eks[0].eks_cluster_endpoint : ""
     cluster_ca_certificate = try(module.eks[0].eks_cluster_certificate_authority_data, null) != null ? base64decode(module.eks[0].eks_cluster_certificate_authority_data) : ""
   }

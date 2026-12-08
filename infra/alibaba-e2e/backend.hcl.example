@@ -1,21 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# OSS state backend for OpenTofu. Copy to backend.hcl (gitignored) and:
+# S3 state backend for infra/alibaba-e2e. Copy to backend.hcl (gitignored):
 #
-#   tofu init -backend-config=backend.hcl
+#   cp backend.hcl.example backend.hcl
+#   AWS_PROFILE=alethia-sso pnpm creds alibaba-bootstrap -- tofu init -backend-config=backend.hcl
 #
-# Applied by an admin identity (this stack mints RAM entities). Its ambient Alibaba credentials
-# authenticate the backend — no separate state keys. The bucket must already exist: apply
-# infra/alibaba-e2e/bootstrap first, which prints its name as `state_bucket`.
-#
-# `region` MUST match the bucket's region — the backend derives its endpoint from it
-# (oss-<region>.aliyuncs.com), so a mismatch surfaces as a bucket-not-found, not as a redirect.
-#
-# `prefix` is set explicitly because the backend's default is the literal `env:`, which is not a
-# name anyone would choose on purpose.
+# This is the Alethia platform account's existing, versioned state bucket, the one infra/aws-e2e and
+# infra/e2e-issuer use. This stack uses its own key. The Alibaba account holds no copy of this state.
+# Why it is not OSS: backend.tf.
 
-bucket = "alethia-tofu-state-e2e-alibaba"
-prefix = "alibaba-e2e"
-key    = "terraform.tfstate"
-region = "eu-central-1"
+bucket       = "alethia-tofu-state-270587882865"
+key          = "alibaba-e2e/terraform.tfstate"
+region       = "eu-central-1"
+use_lockfile = true

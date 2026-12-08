@@ -177,6 +177,32 @@ signed, _ := verify.Sign(r, priv, keyID)              // attach to PlanResult / 
 _ = signed.Verify(pub)                                // offline verification by anyone with the pubkey
 ```
 
+**The canonical form, and why a receipt can gain fields (#9069).** A verifier never has the
+signed bytes: the receipt reaches it through Postgres `jsonb`, which keeps no key order, and the
+CLI re-encodes it from a map, which sorts keys. So every verifier re-canonicalizes, by one rule,
+in `canonical.go` (Go) and `apps/console/lib/evidence/receipt-canonical.ts` (console):
+
+1. Each object of a receipt-1 type (receipt, report, control, finding, summary, exception) emits
+   the receipt-1 keys it carries first, in their receipt-1 order (`receipt1Order`, frozen). This
+   is exactly plain `encoding/json`'s output, so every receipt signed before the rule keeps its
+   bytes — every committed receipt under `demos/proofs/` is checked to verify unchanged.
+2. Every other key of that object follows, sorted bytewise: a field added after receipt-1, and a
+   field this verifier does not model at all, carried from the decoded document. Objects of any
+   other type sort all their keys.
+3. Values are `encoding/json`'s: HTML-safe string escaping, numbers as written.
+
+The signer uses the same function (`Receipt.MarshalJSON`), so where a new field is declared in
+the struct does not change what is signed, and a verifier that has never heard of a field still
+places it where the signer did. A field the verifier does not model is part of the signed bytes
+like any other — changing, removing or adding one breaks the signature (and the anchor digest).
+`Receipt.UnknownFields()` names them; `alethia verify receipt` lists them on its card.
+
+Two limits, both for whoever adds a field: a new field's value should be a string, integer,
+boolean, or an object/array of those (a float can be re-printed differently by `jsonb`); and
+**the CLI that contains this rule must ship before any runner emits a new receipt field** —
+released CLIs older than it re-canonicalize from the typed struct and report such a receipt as
+tampered.
+
 The runner forwards the receipt on `execution_metadata["verify_receipt"]`; the console renders
 it (signed/unsigned, plan hash, exception) with a download in the Plan tab.
 

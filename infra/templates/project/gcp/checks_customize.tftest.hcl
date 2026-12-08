@@ -9,7 +9,7 @@
 #       → a key in the project's key ring, a KEY-scoped grant to the Cloud Storage service agent,
 #         and encryption.default_kms_key_name on the buckets that asked
 #
-# Cache logging has no knob: hashicorp/google 6.50.0 (the locked version) has no logging argument on
+# Cache logging has no knob: hashicorp/google (6.50.0, and 8.12.0, the locked version since #9048) has no logging argument on
 # google_redis_instance or google_memorystore_instance. That is recorded in CUSTOMIZABILITY-PARITY.md
 # rather than declared as a variable nothing reads.
 #
@@ -155,7 +155,7 @@ run "query_insights_record_switches_reach_the_block" {
   }
 }
 
-# `insights_config` is Optional+Computed in hashicorp/google 6.50.0, so an ABSENT block keeps the
+# `insights_config` is Optional+Computed in hashicorp/google (6.50.0 and 8.12.0), so an ABSENT block keeps the
 # state's value: once Query Insights is on, leaving the knob unset can never turn it off. false must
 # therefore render the block, explicitly off — not collapse to "no block" like null does.
 run "query_insights_false_renders_the_block_explicitly_off" {

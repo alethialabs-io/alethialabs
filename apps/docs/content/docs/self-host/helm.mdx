@@ -1,45 +1,40 @@
 ---
 title: Helm chart
-description: Install the self-hosted Alethia bundle on a Kubernetes cluster with the experimental Helm chart, with the bundled or a managed Postgres and object store.
+description: Install self-hosted Alethia on a Kubernetes cluster from the published OCI chart, then back it up, restore it, upgrade it and roll it back.
 ---
 
 <Callout type="warn">
-The Helm chart is experimental. Each release installs it on a test cluster, and it is not a
-supported path. The supported self-hosted install is one x86-64 VM that runs Docker Compose.
+The Helm chart is the second self-hosted path, beside the VM install, and is community-supported
+like it. It stays labelled experimental until a release candidate passes all of its release tests:
+install, backup and restore, upgrade, and a move from a VM backup into a cluster.
 </Callout>
 
-Install Alethia on a Kubernetes cluster you already run. The chart deploys the console, the docs, a
-runner, and optionally Postgres and SeaweedFS. With the Ingress turned on, the console is at `/` and
-the docs are at `/docs`.
+Install Alethia on a Kubernetes cluster you already run, with no clone of the repository. The chart
+deploys the console, the docs, a runner, and optionally Postgres and SeaweedFS.
 
 ## Before you begin
 
-- A cluster with x86 nodes. The images are `linux/amd64` only, so every pod has the node selector
-  `kubernetes.io/arch=amd64`.
+- A cluster with x86 nodes. The images are `linux/amd64` only.
 - A default StorageClass, for the bundled Postgres and object store.
-- A clone of the repository, `helm`, `kubectl` and `openssl`.
+- `helm` (each release is tested with Helm 3.19) and `kubectl`.
+- The platform release to install. Releases after `1.0.0-alpha.4` publish the chart at
+  `oci://ghcr.io/alethialabs-io/charts/alethia`, under the release's version. The commands below
+  read it from `VERSION`.
+
+Every pod meets the Kubernetes `restricted` Pod Security Standard.
 
 ## Install
 
 <Steps>
 <Step>
 
-### Create the instance Secret
+### Write your values
 
-The chart never creates a Secret and never takes a secret as a value. Generate the same secrets the
-VM installer makes, and store them in one Kubernetes Secret:
+`url` is the address people open the console at. The chart has no default for it.
 
-```bash
-git clone --depth 1 https://github.com/alethialabs-io/alethialabs.git && cd alethialabs
-(umask 077; : > secrets.env; . deploy/selfhost/secrets.sh; fill_required_secrets secrets.env >/dev/null)
-kubectl create namespace alethia
-kubectl -n alethia create secret generic alethia-instance --from-env-file=secrets.env
-rm secrets.env
+```yaml title="alethia-values.yaml"
+url: https://alethia.example.com
 ```
-
-The console reads every key of this Secret. Add OAuth, email and other keys to it, or to another
-Secret that you list in `console.extraEnvFrom`. See [Configuration](/self-host/configuration) and
-[Email](/self-host/email).
 
 </Step>
 <Step>
@@ -47,22 +42,44 @@ Secret that you list in `console.extraEnvFrom`. See [Configuration](/self-host/c
 ### Install the chart
 
 ```bash
-helm install alethia deploy/helm/alethia \
-  --namespace alethia \
-  --set url=https://alethia.example.com \
-  --set secrets.existingSecret=alethia-instance
+VERSION=1.0.0-alpha.5   # the release to install, without the v
+helm install alethia oci://ghcr.io/alethialabs-io/charts/alethia \
+  --version "$VERSION" \
+  --namespace alethia --create-namespace \
+  -f alethia-values.yaml
 ```
 
-`url` is the address people open the console at. The chart has no default for it.
+The published chart pins every image by digest. The Postgres, SeaweedFS and `kubectl` images come
+from a mirror at `ghcr.io/alethialabs-io/third-party`. Each release scans every image and is not
+published with a fixable high or critical vulnerability.
 
 </Step>
 <Step>
 
 ### Route traffic to the console
 
-Set `ingress.enabled=true` and `ingress.className` to create an Ingress for the host in `url`. For
-TLS, also set `ingress.tls.enabled=true` and `ingress.tls.secretName`. Then point the DNS record at
-your Ingress controller.
+Set `ingress.enabled=true` and `ingress.className` to create an Ingress for the host in `url`. It
+sends `/docs` to the docs and everything else to the console. For TLS, also set
+`ingress.tls.enabled=true` and `ingress.tls.secretName`, for example a Secret cert-manager issues.
+
+Without an ingress controller, set `service.type=LoadBalancer` instead. Whatever terminates TLS in
+front of it must set the header in `console.trustedIpHeader`.
+
+</Step>
+<Step>
+
+### Save the instance Secret
+
+A Job generates the instance secrets in the cluster and stores them in the Secret
+`alethia-instance`. It holds `ALETHIA_CRED_ENCRYPTION_KEY`, and without that key no stored
+credential can be read. Keep a copy somewhere safe:
+
+```bash
+kubectl -n alethia get secret alethia-instance -o yaml > alethia-instance-secret.yaml
+```
+
+To use a Secret you manage, for example with External Secrets, set `secrets.existingSecret`. It must
+hold every `required` entry of `deploy/selfhost/secrets.manifest`.
 
 </Step>
 </Steps>
@@ -73,65 +90,121 @@ your Ingress controller.
 kubectl -n alethia get pods
 ```
 
-The migrate Job runs first. Each console pod waits for it to complete, so the schema is in place
-before the console starts. Then the console, docs, runner, Postgres and SeaweedFS pods are `Running`,
-and the runner registers itself with the console.
+The secrets Job runs first, then the migrate Job. The console starts once the schema is in place.
+Then the console, docs, runner, Postgres and SeaweedFS pods are `Running`, and the runner registers
+itself with the console.
 
 Open the address in `url` and sign in. Until email is set up, the sign-in code is in the console's
-log: `kubectl -n alethia logs deploy/alethia-alethia-console`. Resources are named
-`<release>-alethia-<component>`.
+log: `kubectl -n alethia logs deploy/alethia-alethia-console`.
 
-## Use a managed database or object store
+## Back up
 
-Turn off the bundled services and point the chart at yours:
+A backup is one archive in the same format as the VM install's: the instance Secret, the database
+roles, a database dump, the object store's data and checksums. It holds every instance secret, so
+store it as you store them.
+
+The scripts run on a machine with `kubectl`, from a checkout at the release the instance runs:
 
 ```bash
-helm install alethia deploy/helm/alethia --namespace alethia \
-  --set url=https://alethia.example.com \
-  --set secrets.existingSecret=alethia-instance \
-  --set postgres.enabled=false \
-  --set postgres.host=db.internal --set postgres.user=alethia --set postgres.database=alethia \
-  --set objectStore.enabled=false \
-  --set objectStore.endpoint=https://s3.eu-central-1.amazonaws.com
+git clone --depth 1 --branch "v$VERSION" https://github.com/alethialabs-io/alethialabs.git
+sh alethialabs/deploy/helm/backup.sh -n alethia -r alethia --out ./backups
 ```
 
-`ALETHIA_DB_PASSWORD` in the Secret is the password of `postgres.user`, which owns the schema. The
-migrate Job creates the `alethia_app` role with `ALETHIA_APP_DB_PASSWORD`. For a managed object store,
-set `ALETHIA_STORAGE_ACCESS_KEY_ID` and `ALETHIA_STORAGE_SECRET_ACCESS_KEY` in the Secret to that
-store's credentials.
+The object store stops briefly for the copy, and the console and runner retry.
+
+To back up on a schedule from inside the cluster, set `backup.schedule` to a cron expression. Set
+`backup.target` to `pvc`, which keeps the last `backup.keep` archives on a volume, or to `s3`, with
+`backup.s3.endpoint`, `backup.s3.bucket` and a Secret in `backup.s3.existingSecret`.
+
+With your own Postgres or object store, backing them up is your job. The scripts and the schedule
+refuse those releases.
+
+## Restore
+
+1. Install the chart at the version the backup names. The archive's name ends in that version.
+2. Wait until its pods are `Running`.
+3. Run the restore from a checkout at that version:
+
+```bash
+sh alethialabs/deploy/helm/restore.sh -n alethia -r alethia ./backups/alethia-backup-*-"$VERSION".tar
+```
+
+The script replaces the instance Secret, the database and the object store, then starts the
+console again. It exits `2` and changes nothing when the archive fails its checksums. It exits `3`
+when the release is at another version, uses your own Postgres or object store, or already has
+users. Add `--force` to replace an instance that has users.
+
+A backup from the VM install restores the same way, which moves an instance from a VM to a
+cluster.
 
 ## Upgrade
 
+Back up first. Then set `NEXT_VERSION` to the next release and upgrade:
+
 ```bash
-helm upgrade alethia deploy/helm/alethia --namespace alethia --reuse-values
+helm upgrade alethia oci://ghcr.io/alethialabs-io/charts/alethia \
+  --version "$NEXT_VERSION" --namespace alethia -f alethia-values.yaml
 ```
 
-Run it from a clone at the release you want. The chart's `appVersion` is the platform release it
-installs, so a clone at a release tag installs that release. Each upgrade runs a new migrate Job, and
-the new console pods wait for it. Back up the database first; see
-[Upgrade and back up](/self-host/upgrading#what-to-back-up).
+A new migrate Job moves the schema before any console of the new version starts. The secrets Job
+adds any secret the new release needs and never changes one that exists.
+
+## Roll back
+
+Rollback is restore. Never run `helm rollback`: it starts an older console on a schema the newer
+release already migrated. The migrate Job refuses that schema, so the older console does not start.
+
+To go back, install the earlier version in a new namespace or cluster and restore the backup you
+took before the upgrade.
+
+## Uninstall
+
+```bash
+helm uninstall alethia --namespace alethia
+```
+
+`helm uninstall` keeps the instance Secret, the Postgres and object store volumes, and the backup
+volume. To delete them, and the data with them, delete the namespace:
+
+```bash
+kubectl delete namespace alethia
+```
+
+## Use a managed database or object store
+
+```yaml title="alethia-values.yaml"
+url: https://alethia.example.com
+postgres:
+  enabled: false
+  host: db.internal
+  user: alethia
+  database: alethia
+objectStore:
+  enabled: false
+  endpoint: https://s3.eu-central-1.amazonaws.com
+```
+
+Bring your own Secret with `secrets.existingSecret`. In it, `ALETHIA_DB_PASSWORD` is the password of
+`postgres.user`, which owns the schema. `ALETHIA_STORAGE_ACCESS_KEY_ID` and
+`ALETHIA_STORAGE_SECRET_ACCESS_KEY` are the object store's credentials.
 
 ## Key values
 
 | Value | Default | What it does |
 | --- | --- | --- |
 | `url` | none | The public address of the instance. Required. |
-| `secrets.existingSecret` | none | The Secret with the instance secrets. Required. |
-| `edition` | `community` | `community` runs `console-community`. `enterprise` runs `console`, which needs an agreement and a licence key. |
-| `image.tag` | the chart's `appVersion` | One tag for every Alethia image. `latest` is refused. |
-| `nodeSelector` | `kubernetes.io/arch: amd64` | Set to `{}` once multi-arch images exist. |
-| `postgres.enabled`, `objectStore.enabled` | `true` | `false` uses your own service. |
-| `console.extraEnvFrom`, `runner.extraEnvFrom` | `[]` | More Secrets to read, for example cloud tokens for the runner. |
-| `console.trustedIpHeader` | `x-real-ip` | The client-IP header your Ingress overwrites. |
-| `ingress.enabled` | `false` | Create an Ingress for the host in `url`. |
+| `edition` | `community` | `enterprise` runs the console with `ee/`, which needs an agreement and a licence key. |
+| `secrets.existingSecret` | none | Use your Secret. The secrets Job is then not run. |
+| `console.extraEnvFrom`, `runner.extraEnvFrom` | `[]` | More Secrets to read: OAuth and email keys, or cloud tokens for the runner. |
+| `console.trustedIpHeader` | `x-real-ip` | The client-IP header your Ingress or load balancer overwrites. |
+| `podLabels`, `podAnnotations` | `{}` | Added to every pod template. |
+| `backup.schedule` | none | Run backups in the cluster. |
 
-Set `console.trustedIpHeader` to a single-value header that your Ingress controller overwrites with
-the client address. In production, sign-in answers `503` when the header is missing or invalid.
-
-The runner reads only its own instance secrets. Give it cloud tokens, such as `HCLOUD_TOKEN`, in a
-Secret that you list in `runner.extraEnvFrom`.
+In production, sign-in answers `503` when the header in `console.trustedIpHeader` is missing or
+invalid.
 
 ## Related
 
 - [Configuration](/self-host/configuration): the keys you can add to the Secret.
+- [Upgrade and back up](/self-host/upgrading): the same rules on a VM.
 - [Scaling out](/self-host/scaling-out): run more console replicas.

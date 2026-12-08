@@ -1,6 +1,11 @@
 {
   "$comment": "Credential profiles for scripts/creds.py. NAMES ONLY — never a value. A keychain profile's values live in the macOS login Keychain under service 'alethia-creds', account '<profile>/<VAR>', stored with `pnpm creds --set <profile>` (the maintainer types it; input is not echoed). An aws-secret profile reads a JSON secret through the aws CLI's own credentials. Add a machine-local profile in ~/.alethia/creds-profiles.json (same shape); it overrides a repo profile of the same name.",
   "profiles": {
+    "alibaba-bootstrap": {
+      "source": "keychain",
+      "vars": ["ALICLOUD_ACCESS_KEY", "ALICLOUD_SECRET_KEY"],
+      "description": "SHORT-LIVED admin AccessKey of the RAM user alethia-tofu-bootstrap (AliyunRAMFullAccess) in Alethia's dedicated Alibaba account 5978387662820704. Only for applying infra/alibaba-e2e (the OIDC providers + keyless e2e role); the alicloud provider reads these names. Delete the key in the RAM console and both Keychain entries after each apply."
+    },
     "cloudflare": {
       "source": "keychain",
       "vars": ["CLOUDFLARE_API_TOKEN"],

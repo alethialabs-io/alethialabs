@@ -52,9 +52,11 @@ boundary-capped *in policy* the way the AWS e2e role is. Two things make that ac
   (`scripts/e2e/alibaba-cleanup.sh`, scoped to `ALETHIA_E2E_REGION` + the unique per-run
   `alethia:project-id=e2e-<env>` tag) is the teardown guarantee.
 
-**Recommended before Alibaba goes to cron (maintainer):** give the e2e nightly its **own dedicated
-Alibaba account** (the Alibaba analogue of the invariant-3 "separate hcloud account for e2e"
-decision) — the clean fix for the absent region/boundary controls.
+**The account is dedicated (#8999).** The e2e nightly has its own Alibaba account: international
+main account `5978387662820704`, owned by Alethia Labs. This is the Alibaba analogue of the
+invariant-3 "separate hcloud account for e2e" decision, and the clean fix for the absent region and
+boundary controls. `terraform.tfvars` pins that id, and `checks.tf` refuses an apply in any other
+account. The TOVR-era account `5767983785483306` is retired for Alethia use.
 
 ### Cost guard — no native budget resource
 
@@ -70,58 +72,71 @@ budget). So the cost ceiling is enforced **out-of-band**:
   removes the run's resources no matter how the test ends. A leak surfaces as the manual budget's
   alert.
 
-## Apply (once, with an admin identity)
+## Apply (with a short-lived admin AccessKey)
 
-This is a bootstrap: it creates RAM entities, so it needs an admin Alibaba identity the first time.
+This stack creates RAM entities, so it needs an admin Alibaba identity. Keyless works only after
+the stack exists. That identity is a RAM user, `alethia-tofu-bootstrap`, with `AliyunRAMFullAccess`.
+The OIDC provider is an IMS resource, but its API actions are authorised under `ram:`. The user has
+no console login, and it holds an AccessKey only while an apply is in progress:
+
+1. In the RAM console, create an AccessKey for `alethia-tofu-bootstrap`.
+2. Store it with `! pnpm creds --set alibaba-bootstrap`. Only the macOS Keychain holds it; it is never
+   pasted into a file, a `-var` or a chat.
+3. Plan, read the plan, then apply the saved plan:
 
 ```bash
-# Authenticate an admin identity (env keys, an `aliyun` CLI profile, or a RAM session):
-export ALICLOUD_ACCESS_KEY=...  ALICLOUD_SECRET_KEY=...  # (admin — used only to CREATE the RAM entities)
-
-# 0. FIRST TIME ONLY — create the state bucket. This stack's state is remote (see "Remote state"),
-#    and a stack cannot keep its state in a bucket it has not created yet.
-cd infra/alibaba-e2e/bootstrap
-cp terraform.tfvars.example terraform.tfvars   # region must match backend.hcl
-printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf   # FIRST apply only; `-backend=false` cannot plan
-tofu init && tofu plan -out=bootstrap.tfplan && tofu apply bootstrap.tfplan
-rm backend_override.tf bootstrap.tfplan                    # BEFORE the migrate init, or it stays on local
-cp backend.hcl.example backend.hcl && $EDITOR backend.hcl   # bucket = `tofu output -raw state_bucket`
-tofu init -backend-config=backend.hcl -migrate-state
-
 cd infra/alibaba-e2e
-cp terraform.tfvars.example terraform.tfvars   # edit if repo/region differ
-cp backend.hcl.example backend.hcl             # same bucket, prefix alibaba-e2e
-tofu init -backend-config=backend.hcl
-tofu apply
+cp backend.hcl.example backend.hcl                  # the platform S3 bucket, key alibaba-e2e/
+export AWS_PROFILE=alethia-sso                      # the S3 backend's credentials (aws sso login first)
+pnpm creds alibaba-bootstrap -- tofu init -backend-config=backend.hcl
+pnpm creds alibaba-bootstrap -- tofu plan -out=tfplan
+# Read the plan. On a fresh account expect 5 to add: alicloud_ims_oidc_provider.github,
+# alicloud_ims_oidc_provider.e2e_broker[0], alicloud_ram_role.e2e, alicloud_ram_policy.e2e_provision
+# and alicloud_ram_role_policy_attachment.e2e_provision. Expect nothing to change or destroy.
+pnpm creds alibaba-bootstrap -- tofu apply tfplan
 ```
+
+4. Delete the AccessKey in the RAM console. Then remove it from the Keychain with
+   `security delete-generic-password -s alethia-creds -a alibaba-bootstrap/ALICLOUD_ACCESS_KEY`, and the
+   same for `alibaba-bootstrap/ALICLOUD_SECRET_KEY`. The next change to this stack repeats steps 1 to 4.
+
+The broker trust (`e2e-broker.tf`) is applied in the same run. That is safe because the issuer
+already serves at `https://e2e-issuer.alethialabs.io` (infra/e2e-issuer/README.md, the runbook).
+
+### Account set-up that is not in this stack
+
+- **ACK default roles.** `AliyunCSDefaultRole`, `AliyunCSManagedKubernetesRole` and the rest of the
+  roles Container Service uses are created by the ACK console's one-time authorization prompt. ACK
+  answers no request, not even a read, until they exist. Confirm with
+  `aliyun ram GetRole --RoleName AliyunCSDefaultRole`.
+- **The monthly budget.** Console only; see "Cost guard" above.
 
 ## Remote state
 
-State lives in a **versioned OSS bucket** in the same Alibaba account as the RAM entities it
-describes — the Alibaba analogue of `infra/aws-oidc`'s S3 backend. The backend is **partial**
-(`backend "oss" {}`), so the bucket is supplied at init time from a gitignored `backend.hcl`; the
-admin's ambient Alibaba credentials authenticate it, so there are no separate state keys.
+State lives in the **Alethia platform account's versioned S3 bucket**
+`alethia-tofu-state-270587882865`, under the key `alibaba-e2e/terraform.tfstate`, with
+`use_lockfile = true`. `infra/aws-e2e` and `infra/e2e-issuer` use the same bucket. The backend is
+partial (`backend "s3" {}`); the settings come from a gitignored `backend.hcl` copied from
+`backend.hcl.example`. The maintainer's `alethia-sso` session authenticates it, so there are no state
+keys.
 
-`region` in `backend.hcl` **must** match the bucket's region — the backend derives its endpoint from
-that value (`oss-<region>.aliyuncs.com`), so a mismatch reads as *bucket not found* rather than as a
-redirect. `prefix` is set explicitly because the backend's default is the literal `env:`.
+It is not an OSS bucket in the Alibaba account, for three reasons:
 
-`bootstrap/` creates the bucket and nothing else: versioned, AES256 server-side encryption, private
-ACL, public access blocked, `prevent_destroy`.
+1. RAM, IMS and STS are free, but OSS is a paid service. A state bucket there would make the keyless
+   setup wait for the account's billing and verification.
+2. The OSS backend locks only if a TableStore instance is also stood up. `use_lockfile` locks with
+   nothing extra.
+3. The admin AccessKey is deleted after each apply. State in that account would then be unreachable
+   until a new key is created.
 
-**Known gap — no state locking.** The OSS backend locks only when it is also given a TableStore
-instance and table, and this repo deliberately does not stand one up for a stack exactly one
-maintainer ever applies by hand. If a second operator is ever given these credentials, add
-`tablestore_endpoint` + `tablestore_table` to `backend.hcl` and the matching resources to
-`bootstrap/` **before** they run anything — and mind the 16-character cap on a TableStore instance
-name (#1884). Migration of an existing local state:
-[`docs/testing/e2e-state-migration.md`](../../docs/testing/e2e-state-migration.md).
+The state holds no secret. The alicloud provider reads the AccessKey from the environment, so it is
+never written to the state or to a plan.
 
 ## Enable the Alibaba nightly (maintainer)
 
 ```bash
-# 1. Apply the stack (creates the OIDC provider + e2e role + least-priv policy).
-tofu apply
+# 1. Apply the stack as in "Apply" above (plan, read, apply the saved plan, delete the AccessKey).
+#    `tofu output` below reads only the S3 state, so it needs AWS_PROFILE=alethia-sso and no Alibaba key.
 
 # 2. Publish the outputs as the repo Actions VARIABLES the nightly gates on. Until E2E_ALIBABA_ROLE_ARN
 #    is set, the alibaba path of e2e-nightly.yml green-skips (mirrors the hetzner HCLOUD_TOKEN gate).

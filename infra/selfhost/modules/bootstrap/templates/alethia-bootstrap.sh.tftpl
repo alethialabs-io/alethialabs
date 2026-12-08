@@ -1,0 +1,128 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Rendered by infra/selfhost/modules/bootstrap; cloud-init runs it once, as root, on first boot.
+# It installs Docker, runs deploy/install.sh from release tag ${install_ref} with
+# ALETHIA_VERSION=${alethia_version}, and waits until the console is healthy and the bundled runner is
+# online. The outcome is written to /var/lib/alethia-bootstrap/status: `healthy`, or `failed: <reason>`.
+# Full output: /var/log/cloud-init-output.log.
+#
+# Every value below was validated by the module's variables, none of which may hold a quote.
+set -euo pipefail
+
+ALETHIA_VERSION_PIN='${alethia_version}'
+INSTALL_REF='${install_ref}'
+REPO_URL='${repo_url}'
+PUBLIC_DOMAIN='${domain}'
+INSTALL_DOMAIN='${install_domain}'
+ACME_EMAIL_VALUE='${acme_email}'
+HEALTH_TIMEOUT='${health_timeout_seconds}'
+ALETHIA_DIR=/opt/alethia
+STATE_DIR=/var/lib/alethia-bootstrap
+
+mkdir -p "$STATE_DIR"
+status() {
+	printf '%s\n' "$1" >"$STATE_DIR/status"
+	printf '[alethia-bootstrap] %s\n' "$1"
+}
+fail() {
+	status "failed: $1"
+	exit 1
+}
+# A step that dies under `set -e` without calling fail still leaves a failed status behind.
+trap '[ $? -eq 0 ] || grep -q "^failed" "$STATE_DIR/status" || status "failed: a boot step exited non-zero (see /var/log/cloud-init-output.log)"' EXIT
+
+status "installing prerequisites"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q git openssl curl ca-certificates
+
+if ! command -v docker >/dev/null 2>&1; then
+	curl -fsSL https://get.docker.com | sh
+fi
+systemctl enable --now docker
+
+status "cloning $INSTALL_REF"
+if [ ! -d "$ALETHIA_DIR/.git" ]; then
+	git clone --depth 1 --branch "$INSTALL_REF" "$REPO_URL" "$ALETHIA_DIR"
+fi
+cd "$ALETHIA_DIR"
+
+# install.sh generates every instance secret, records ALETHIA_VERSION in .env, runs preflight and
+# starts the bundle. REF keeps its own update step on the same tag.
+status "running deploy/install.sh at $INSTALL_REF"
+REF="$INSTALL_REF" REPO_URL="$REPO_URL" ALETHIA_DIR="$ALETHIA_DIR" \
+	ALETHIA_VERSION="$ALETHIA_VERSION_PIN" DOMAIN="$INSTALL_DOMAIN" ACME_EMAIL="$ACME_EMAIL_VALUE" \
+	sh deploy/install.sh || fail "deploy/install.sh exited non-zero"
+
+# shellcheck source=/dev/null
+. deploy/selfhost/secrets.sh
+compose() {
+	docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml "$@"
+}
+%{ if tunnel ~}
+
+# Tunnel mode. Caddy serves plain HTTP on :80 (install.sh ran with no DOMAIN, so it asks no
+# certificate authority for one: nothing inbound could answer the challenge). Cloudflare terminates
+# TLS at its edge, so the URLs the console signs links with are the public https ones.
+status "configuring the public URL https://$PUBLIC_DOMAIN"
+env_set NEXT_PUBLIC_APP_URL "https://$PUBLIC_DOMAIN" .env
+env_set BETTER_AUTH_URL "https://$PUBLIC_DOMAIN" .env
+compose up -d --remove-orphans
+
+# The client IP. The host cloudflared reaches Caddy through its published port, so every request
+# arrives from the compose network's bridge gateway. Trust exactly that address, and nothing else, to
+# supply the visitor's address in CF-Connecting-IP (deploy/selfhost/Caddyfile, "Client IP"); any other
+# connection to Caddy is still treated as a direct client. Read after `up`, when the network exists.
+status "trusting the local cloudflared's address for the client IP"
+caddy_id="$(compose ps -q caddy)"
+[ -n "$caddy_id" ] || fail "the caddy container is not running"
+trusted_proxies=""
+for gateway in $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$caddy_id"); do
+	case "$gateway" in
+	*[!0-9.]* | '') fail "unexpected Docker bridge gateway for caddy: $gateway" ;;
+	esac
+	trusted_proxies="$${trusted_proxies:+$trusted_proxies }$gateway/32"
+done
+[ -n "$trusted_proxies" ] || fail "could not read the Docker bridge gateway for caddy"
+env_set ALETHIA_TRUSTED_PROXIES "$trusted_proxies" .env
+compose up -d caddy
+
+status "installing cloudflared"
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg -o /usr/share/keyrings/cloudflare-public-v2.gpg
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-public-v2.gpg] https://pkg.cloudflare.com/cloudflared any main' >/etc/apt/sources.list.d/cloudflared.list
+apt-get update -q
+apt-get install -y -q cloudflared
+systemctl daemon-reload
+systemctl enable --now cloudflared-alethia.service
+%{ endif ~}
+
+status "waiting for /api/health (up to $HEALTH_TIMEOUT s)"
+deadline=$((SECONDS + HEALTH_TIMEOUT))
+# Straight to the console container, not through Caddy: with a domain set, Caddy answers only for
+# that hostname, and its certificate may still be on its way while DNS propagates.
+until compose exec -T app wget -q -O /dev/null http://127.0.0.1:3000/api/health; do
+	[ "$SECONDS" -lt "$deadline" ] || fail "/api/health did not answer 200 within $HEALTH_TIMEOUT s"
+	sleep 5
+done
+
+status "waiting for the bundled runner to come online"
+db_user="$(env_get ALETHIA_DB_USER .env)"
+db_name="$(env_get ALETHIA_DB_NAME .env)"
+online_sql="SELECT count(*) FROM runners WHERE status = 'ONLINE' AND last_heartbeat > now() - interval '2 minutes'"
+until [ "$(compose exec -T postgres psql -X -q -tA -U "$${db_user:-alethia}" -d "$${db_name:-alethia}" -c "$online_sql" 2>/dev/null || echo 0)" -ge 1 ]; do
+	[ "$SECONDS" -lt "$deadline" ] || fail "no runner came online within $HEALTH_TIMEOUT s"
+	sleep 5
+done
+%{ if tunnel ~}
+
+until systemctl is-active --quiet cloudflared-alethia.service; do
+	[ "$SECONDS" -lt "$deadline" ] || fail "cloudflared-alethia.service is not active"
+	sleep 5
+done
+%{ endif ~}
+
+printf '%s\n' "$ALETHIA_VERSION_PIN" >"$STATE_DIR/version"
+status "healthy"

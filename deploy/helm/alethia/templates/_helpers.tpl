@@ -48,9 +48,24 @@ The instance's public origin. Required, http(s), no path: there is no hosted def
 {{- (urlParse (include "alethia.url" .)).hostname -}}
 {{- end -}}
 
-{{/* The instance Secret (operator-managed; the chart never creates one). */}}
+{{/*
+The instance Secret: secrets.existingSecret when the operator brings one, else <release>-instance, which
+the chart's secrets Job creates and tops up (templates/secrets-job.yaml). Helm never manages it.
+*/}}
 {{- define "alethia.secretName" -}}
-{{- required "secrets.existingSecret is required: the Secret holding every required entry of deploy/selfhost/secrets.manifest (see values.yaml)" .Values.secrets.existingSecret -}}
+{{- if .Values.secrets.existingSecret -}}
+{{- .Values.secrets.existingSecret -}}
+{{- else -}}
+{{- if not .Values.rbac.create -}}
+{{- fail "rbac.create=false needs secrets.existingSecret: the secrets Job that would create the instance Secret needs a Role" -}}
+{{- end -}}
+{{- printf "%s-instance" .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* True when the chart generates the instance Secret (no existingSecret). */}}
+{{- define "alethia.generatesSecret" -}}
+{{- if not .Values.secrets.existingSecret -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -107,8 +122,8 @@ must be declared earlier in the same env list. Kubernetes expands $(NAME); no pa
 {{- end -}}
 
 {{/*
-The one tag every Alethia image runs: image.tag, else the chart's appVersion (the platform release in
-deploy/releases.json). `latest` is refused so an instance always runs a release someone chose.
+The tag an image with no tag of its own runs: image.tag, else the chart's appVersion (the platform
+release in deploy/releases.json). `latest` is refused so an instance always runs a release someone chose.
 */}}
 {{- define "alethia.tag" -}}
 {{- $t := .Values.image.tag | default .Chart.AppVersion | toString -}}
@@ -118,14 +133,30 @@ deploy/releases.json). `latest` is refused so an instance always runs a release 
 {{- $t -}}
 {{- end -}}
 
-{{/* An Alethia image reference. Call with (dict "ctx" . "name" "runner"). */}}
+{{/*
+THE image reference: the only place the chart writes one (deploy/helm/check.sh fails on any other).
+Call with (dict "ctx" . "name" "<key of images>"). registry/repository@digest when a digest is set,
+else registry/repository:tag, an empty tag falling back to alethia.tag.
+*/}}
 {{- define "alethia.image" -}}
-{{- printf "%s/%s:%s" .ctx.Values.image.registry .name (include "alethia.tag" .ctx) -}}
+{{- $img := index .ctx.Values.images .name -}}
+{{- if not $img -}}
+{{- fail (printf "images.%s is not declared in values" .name) -}}
+{{- end -}}
+{{- if $img.digest -}}
+{{- printf "%s/%s@%s" $img.registry $img.repository $img.digest -}}
+{{- else -}}
+{{- $t := $img.tag | default (include "alethia.tag" .ctx) | toString -}}
+{{- if eq $t "latest" -}}
+{{- fail (printf "images.%s.tag must name a release, not latest" .name) -}}
+{{- end -}}
+{{- printf "%s/%s:%s" $img.registry $img.repository $t -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The console image for the chosen edition. */}}
 {{- define "alethia.consoleImageName" -}}
-{{- if eq .Values.edition "community" -}}console-community
+{{- if eq .Values.edition "community" -}}consoleCommunity
 {{- else if eq .Values.edition "enterprise" -}}console
 {{- else -}}{{- fail (printf "edition must be community or enterprise (got %q)" .Values.edition) -}}
 {{- end -}}
@@ -152,12 +183,147 @@ imagePullSecrets:
 {{- printf "%s-migrate-%d" (include "alethia.fullname" .) (int .Release.Revision) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{/* Busybox init container that waits for a TCP port. Call with (dict "ctx" . "name" n "host" h "port" p). */}}
+{{/*
+Init container, in the console-migrate image, that waits for a TCP port.
+Call with (dict "ctx" . "name" n "host" h "port" p).
+*/}}
 {{- define "alethia.waitForTcp" -}}
 - name: {{ .name }}
-  image: {{ .ctx.Values.busyboxImage | quote }}
+  image: {{ include "alethia.image" (dict "ctx" .ctx "name" "migrate") | quote }}
+  imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
+  {{- include "alethia.containerSecurity" (dict "ctx" .ctx "as" "migrate") | nindent 2 }}
   command:
     - sh
     - -c
     - until nc -z -w 2 {{ .host }} {{ .port }}; do echo "waiting for {{ .host }}:{{ .port }}"; sleep 2; done
+  resources:
+    {{- toYaml .ctx.Values.initResources | nindent 4 }}
+{{- end -}}
+
+{{/*
+Init container that waits for a Job of this release to complete, as the kubectl image's user. Its
+ServiceAccount token is mounted into this container only (alethia.apiTokenVolume), so the pod's main
+container has none. Call with (dict "ctx" . "name" n "job" jobName).
+*/}}
+{{- define "alethia.waitForJob" -}}
+- name: {{ .name }}
+  image: {{ include "alethia.image" (dict "ctx" .ctx "name" "kubectl") | quote }}
+  imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
+  {{- include "alethia.containerSecurity" (dict "ctx" .ctx "as" "kubectl") | nindent 2 }}
+  args:
+    - wait
+    - --for=condition=complete
+    - --timeout=15m
+    - job/{{ .job }}
+  env:
+    - name: HOME
+      value: /tmp
+  volumeMounts:
+    - name: api-token
+      mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      readOnly: true
+    - name: tmp
+      mountPath: /tmp
+  resources:
+    {{- toYaml .ctx.Values.initResources | nindent 4 }}
+{{- end -}}
+
+{{/*
+The volumes alethia.waitForJob mounts: the ServiceAccount token, CA and namespace, as the kubelet
+would automount them, but only where a container names them. Pods that use it set
+automountServiceAccountToken: false.
+*/}}
+{{- define "alethia.apiTokenVolume" -}}
+- name: api-token
+  projected:
+    defaultMode: 0444
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 3607
+      - configMap:
+          name: kube-root-ca.crt
+          items:
+            - key: ca.crt
+              path: ca.crt
+      - downwardAPI:
+          items:
+            - path: namespace
+              fieldRef:
+                fieldPath: metadata.namespace
+- name: tmp
+  emptyDir: {}
+{{- end -}}
+
+{{/*
+Pod template metadata: the component's selector labels, then podLabels and podAnnotations. Every pod
+template renders its metadata through this (deploy/helm/check.sh checks every one carries podLabels).
+Call with (dict "ctx" . "component" "console").
+*/}}
+{{- define "alethia.podMetadata" -}}
+labels:
+  {{- include "alethia.selectorLabels" (dict "ctx" .ctx "component" .component) | nindent 2 }}
+  {{- with .ctx.Values.podLabels }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- with .ctx.Values.podAnnotations }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{/*
+The pod-level securityContext at the restricted Pod Security Standard, as securityContext.<as>.
+Call with (dict "ctx" . "as" "console").
+*/}}
+{{- define "alethia.podSecurity" -}}
+{{- $s := index .ctx.Values.securityContext .as -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: {{ $s.runAsUser }}
+  runAsGroup: {{ $s.runAsGroup }}
+  {{- with $s.fsGroup }}
+  fsGroup: {{ . }}
+  {{- end }}
+  seccompProfile:
+    type: RuntimeDefault
+{{- end -}}
+
+{{/*
+The container-level securityContext at the restricted Pod Security Standard. Every container renders
+it; "as" names the securityContext.<as> user, for a container whose image differs from its pod's.
+Call with (dict "ctx" . "as" "kubectl").
+*/}}
+{{- define "alethia.containerSecurity" -}}
+{{- $s := index .ctx.Values.securityContext .as -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: {{ $s.runAsUser }}
+  runAsGroup: {{ $s.runAsGroup }}
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+{{- end -}}
+
+{{/*
+A component's own ServiceAccount, with no token automounted: a pod that calls the API mounts one
+explicitly (alethia.apiTokenVolume), or sets automountServiceAccountToken on the pod.
+Call with (dict "ctx" . "component" "docs").
+*/}}
+{{- define "alethia.serviceAccount" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "alethia.fullname" .ctx }}-{{ .component }}
+  labels:
+    {{- include "alethia.labels" .ctx | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+automountServiceAccountToken: false
+{{- end -}}
+
+{{/* The secrets Job's name: one per release revision, so an upgrade tops the Secret up again. */}}
+{{- define "alethia.secretsJob" -}}
+{{- printf "%s-secrets-%d" (include "alethia.fullname" .) (int .Release.Revision) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

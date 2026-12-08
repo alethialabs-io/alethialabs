@@ -1,50 +1,97 @@
 ---
 title: GCP
-description: Provision the control-plane VM on an x86 Compute Engine instance with OpenTofu, behind a Cloudflare Tunnel, with SSH only through IAP.
+description: Run Alethia on one Compute Engine VM in your own GCP project with OpenTofu. The VM installs a pinned release, and SSH is open only through IAP.
 ---
 
-Provision a Compute Engine VM for the control plane with `infra/cp-gcp`. Web traffic comes through a
-Cloudflare Tunnel, and SSH is open only to Google's Identity-Aware Proxy (IAP). Read
+Run Alethia on one Compute Engine VM with `infra/selfhost/gcp`. The VM installs the release you
+pin, and SSH is open only to Google's Identity-Aware Proxy (IAP). Read
 [OpenTofu per cloud](/self-host/terraform) first.
 
 ## What it creates
 
-- An `e2-standard-2` (2 vCPU, 8 GB) running Ubuntu 24.04, with a 30 GB `pd-balanced` boot disk,
-  Shielded VM (secure boot and vTPM), and its own least-privilege service account.
-- A firewall rule that allows SSH only from the IAP range `35.235.240.0/20`.
-- An ephemeral external IP, for outbound traffic only.
-- The Cloudflare Tunnel, and proxied CNAME records for the apex and `www`.
+- An `e2-standard-2` (2 vCPU, 8 GB) running Ubuntu 24.04 x86_64, as a Shielded VM with OS Login.
+  Project SSH keys are blocked, and the VM has no service account.
+- A 40 GiB pd-balanced boot disk, as its own resource. It holds Postgres and the object store, and
+  is not deleted with the VM. Compute Engine encrypts it at rest. Pass `boot_disk_kms_key` to use
+  your own Cloud KMS key.
+- A VPC network and subnet of their own, which inherit none of the `default` network's rules.
+- Firewall rules. Direct mode allows ports 80 and 443. Both modes allow port 22 from the IAP range
+  `35.235.240.0/20` only.
+- A static external IP. In direct mode your DNS record points at it.
+- A Cloud DNS A record, only when you pass `cloud_dns_zone`.
+- In tunnel mode: the Cloudflare tunnel and its proxied CNAME record. The token is in the VM's
+  `user-data` metadata.
 
-At the default region `europe-west4`, on demand, this costs about $57 a month (Infracost).
+## Cost
+
+At the default region `europe-west3`, on demand, before tax, this costs about USD 72 a month:
+
+- the `e2-standard-2`, about USD 63;
+- the 40 GiB pd-balanced disk, about USD 5;
+- the static external IP, about USD 4.
 
 ## Before you begin
 
-- A GCP project with the Compute Engine and IAP APIs turned on.
-- Application Default Credentials: `gcloud auth application-default login`. Do not use a
-  service-account key file.
-- The Cloudflare token, zone ID and account ID.
+- A GCP project, and Application Default Credentials:
+  `gcloud auth application-default login`. Do not use a service-account key file.
+- A Cloud Storage bucket for the state.
+- The Compute Engine and IAP APIs turned on. The stack turns on no API, because that changes the
+  whole project:
+
+  ```bash
+  gcloud services enable compute.googleapis.com iap.googleapis.com --project <project>
+  gcloud services enable dns.googleapis.com --project <project>   # only with cloud_dns_zone
+  ```
+
+- In tunnel mode, the Cloudflare account ID, zone ID and API token.
 
 ## Apply
 
 ```bash
-cd infra/cp-gcp
-cp backend.hcl.example backend.hcl
-cp terraform.tfvars.example terraform.tfvars   # gcp_project, gcp_region, gcp_zone, cloudflare_*
+cd infra/selfhost/gcp
+cp backend.hcl.example backend.hcl            # your bucket; prefix alethia-selfhost/gcp
+cp terraform.tfvars.example terraform.tfvars  # gcp_project, alethia_version, domain, cloud_dns_zone
 tofu init -backend-config=backend.hcl
 tofu plan -out=tfplan
 tofu apply tfplan
 ```
 
-Variables you may change: `machine_type` (must be x86), `boot_disk_size`, `gcp_region`, `gcp_zone`.
+`gcp_project`, `alethia_version`, `domain`, `cloud_dns_zone` and `boot_disk_kms_key` are required.
+Pass `cloud_dns_zone = null` to point DNS yourself, and `boot_disk_kms_key = null` for Google's
+key. The key is part of the disk, so decide it once. Variables you may change: `gcp_region`,
+`gcp_zone`, `machine_type` (must be x86), `boot_disk_size`, `ingress_mode`.
 
 ## Check that it worked
 
+The boot takes about ten minutes. Then:
+
 ```bash
-gcloud compute ssh alethia-cp --zone <zone> --tunnel-through-iap
+$(tofu output -raw boot_status_command)
 ```
 
-`/opt/alethia` holds the repository.
+It prints `healthy`, or `failed: <reason>`. To open a shell, grant yourself
+`roles/iap.tunnelResourceAccessor` and `roles/compute.osAdminLogin` on the project, then:
+
+```bash
+gcloud compute ssh "$(tofu output -raw instance_name)" --zone <zone> --tunnel-through-iap
+```
+
+## Upgrade
+
+Run the installer on the VM from that shell:
+
+```bash
+cd /opt/alethia && sudo REF=v<new version> ALETHIA_VERSION=<new version> sh deploy/install.sh
+```
+
+Then set `alethia_version` to the same value. A new value alone does not replace the VM, and the
+boot disk ignores a newer image, because a new disk would destroy the data.
+
+`boot_disk_size` can grow in place. Then grow the file system with
+`sudo growpart /dev/sda 1 && sudo resize2fs /dev/sda1`. A smaller size replaces the disk: if the
+plan shows a replace, do not apply it.
 
 ## Related
 
-- [OpenTofu per cloud](/self-host/terraform)
+- [OpenTofu per cloud](/self-host/terraform): ingress, state and the tunnel token.
+- [Upgrading](/self-host/upgrading): back up before you upgrade.

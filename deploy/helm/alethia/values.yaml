@@ -1,10 +1,11 @@
 # Default values for the Alethia chart.
 #
 # EXPERIMENTAL. The supported self-hosted install is one x86-64 VM running Docker Compose
-# (deploy/install.sh). This chart is linted and installed on a test cluster, and is not a supported
-# path. It runs the same services as that install, from the same images, with the same secrets.
+# (deploy/install.sh). This chart is linted and installed on a test cluster, and is not yet a
+# supported path. It runs the same services as that install, from the same images, with the same
+# secrets.
 #
-# Two values have no default and must be set: `url` and `secrets.existingSecret`.
+# One value has no default and must be set: `url`.
 
 # The public origin of the instance, for example https://alethia.example.com. The console builds its
 # links, sign-in callbacks and the runner's control-plane address from it. There is no default:
@@ -12,18 +13,72 @@
 url: ""
 
 # Which console image to run.
-#   community   — ghcr.io/alethialabs-io/console-community: the open-source build, without ee/.
-#   enterprise  — ghcr.io/alethialabs-io/console: the build with ee/. Production use needs an
-#                 executed agreement and a licence key (ALETHIA_LICENSE_KEY); see LICENSING.md.
+#   community   — images.consoleCommunity: the open-source build, without ee/.
+#   enterprise  — images.console: the build with ee/. Production use needs an executed agreement and
+#                 a licence key (ALETHIA_LICENSE_KEY); see LICENSING.md.
 edition: community
 
+# ---------------------------------------------------------------------------------------------------
+# Images. Every image the chart runs is declared here, and every template renders one only through
+# the `alethia.image` helper (deploy/helm/check.sh fails on any other image string). A reference is
+# registry/repository:tag, or registry/repository@digest when digest is set (the tag is then
+# ignored). A platform release stamps every digest (EDN-H9c).
+#
+# An empty tag means image.tag, else the chart's appVersion: the platform release this chart was cut
+# with (deploy/releases.json). `latest` is refused for every image, so an instance always runs a
+# release someone chose and every Alethia component runs the same one.
+# ---------------------------------------------------------------------------------------------------
 image:
-  registry: ghcr.io/alethialabs-io
-  # One tag for every Alethia image. Empty means the chart's appVersion: the platform release this
-  # chart was cut with (deploy/releases.json). `latest` is refused, so an instance always runs a
-  # release someone chose and every component runs the same one.
+  # One tag for every image whose own tag is empty (the Alethia images). Empty means appVersion.
   tag: ""
   pullPolicy: IfNotPresent
+
+images:
+  console:
+    registry: ghcr.io/alethialabs-io
+    repository: console
+    tag: ""
+    digest: ""
+  consoleCommunity:
+    registry: ghcr.io/alethialabs-io
+    repository: console-community
+    tag: ""
+    digest: ""
+  # console-migrate: the schema migrator. It also runs the chart's small helpers (the secrets Job,
+  # the preflight and the wait-for init containers), so the chart needs no general-purpose image.
+  migrate:
+    registry: ghcr.io/alethialabs-io
+    repository: console-migrate
+    tag: ""
+    digest: ""
+  runner:
+    registry: ghcr.io/alethialabs-io
+    repository: runner
+    tag: ""
+    digest: ""
+  docs:
+    registry: ghcr.io/alethialabs-io
+    repository: docs
+    tag: ""
+    digest: ""
+  # postgres and seaweedfs run at the same tags as in the compose bundle (docker-compose.yml): bump
+  # both files together.
+  postgres:
+    registry: docker.io/library
+    repository: postgres
+    tag: 17.12-alpine
+    digest: ""
+  seaweedfs:
+    registry: docker.io/chrislusf
+    repository: seaweedfs
+    tag: "4.57"
+    digest: ""
+  # Waits for a Job to complete (kubectl wait) in the console's and the migrate Job's init containers.
+  kubectl:
+    registry: registry.k8s.io
+    repository: kubectl
+    tag: v1.34.13
+    digest: ""
 
 imagePullSecrets: []
 
@@ -32,19 +87,84 @@ nodeSelector:
   kubernetes.io/arch: amd64
 tolerations: []
 
+# Labels and annotations added to every pod template the chart renders (Deployments, StatefulSets
+# and Jobs). A marketplace's billing layer injects its own here, for example Azure's
+# azure-extensions-usage-release-identifier, without a chart change.
+podLabels: {}
+podAnnotations: {}
+
+# Resources of the small init containers (preflight, wait-for). Every container carries a CPU request.
+initResources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+
+# Accepted and ignored by the chart: the values a marketplace packaging step reads (for example
+# global.azure.*). See the editions spec, H9 D3.
+global: {}
+
 # ---------------------------------------------------------------------------------------------------
-# Instance secrets. The chart never creates a Secret and never takes a secret as a value. Create one
-# Secret holding every `required` entry of deploy/selfhost/secrets.manifest and name it here:
+# Instance secrets. The chart never takes a secret as a value.
 #
-#   (umask 077; : > secrets.env; . deploy/selfhost/secrets.sh; fill_required_secrets secrets.env)
-#   kubectl -n alethia create secret generic alethia-instance --from-env-file=secrets.env
+# By default a `secrets` Job, once per release revision, creates the Secret <release>-instance with a
+# freshly generated value for every `required` entry of deploy/selfhost/secrets.manifest, and on an
+# upgrade adds any required entry that is missing. It never rewrites a key that holds a value, as
+# deploy/install.sh does on a VM.
 #
-# The console reads every key of that Secret as an environment variable, so optional manifest
+# That Secret is NOT a Helm-managed object: `helm uninstall` leaves it in place, because it holds
+# ALETHIA_CRED_ENCRYPTION_KEY and losing that key makes every stored credential unreadable. Delete it
+# by hand, on purpose: kubectl -n <namespace> delete secret <release>-instance
+#
+# Set existingSecret to bring your own Secret instead (External Secrets, Vault). The Job is then not
+# rendered, and that Secret must hold every `required` entry of the manifest.
+#
+# The console reads every key of the instance Secret as an environment variable, so optional manifest
 # entries and third-party credentials (OAuth, email, AI keys, ALETHIA_LICENSE_KEY) can live in it
 # too, or in further Secrets listed under console.extraEnvFrom.
 # ---------------------------------------------------------------------------------------------------
 secrets:
   existingSecret: ""
+  job:
+    backoffLimit: 3
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+
+# ---------------------------------------------------------------------------------------------------
+# Pod security. Every pod runs at the Kubernetes `restricted` Pod Security Standard: non-root,
+# RuntimeDefault seccomp, no privilege escalation, every capability dropped. Each component runs as
+# its image's own user, given here by number because the kubelet cannot verify a named user is not
+# root.
+# ---------------------------------------------------------------------------------------------------
+securityContext:
+  # console and docs: the images' `nextjs` user and `nodejs` group.
+  console:
+    runAsUser: 100
+    runAsGroup: 101
+  docs:
+    runAsUser: 100
+    runAsGroup: 101
+  # console-migrate has no USER; it runs as the base image's `node` user.
+  migrate:
+    runAsUser: 1000
+    runAsGroup: 1000
+  runner:
+    runAsUser: 1000
+    runAsGroup: 1000
+  # The postgres:*-alpine image's `postgres` user; fsGroup makes the data volume writable to it.
+  postgres:
+    runAsUser: 70
+    runAsGroup: 70
+    fsGroup: 70
+  # The seaweedfs image's `seaweed` user.
+  seaweedfs:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  kubectl:
+    runAsUser: 65532
+    runAsGroup: 65532
 
 # ---------------------------------------------------------------------------------------------------
 # Console.
@@ -55,8 +175,8 @@ console:
   env: {}
   # Further envFrom sources, for example [{ secretRef: { name: alethia-oauth } }].
   extraEnvFrom: []
-  # The client-IP header your ingress overwrites with the client address. Production sign-in
-  # refuses a request without it. ingress-nginx sets x-real-ip.
+  # The client-IP header your ingress or load balancer overwrites with the client address.
+  # Production sign-in refuses a request without it. ingress-nginx sets x-real-ip.
   trustedIpHeader: x-real-ip
   resources:
     requests:
@@ -64,6 +184,14 @@ console:
       memory: 512Mi
     limits:
       memory: 2Gi
+
+# The console Service. ClusterIP by default, for an Ingress in front. LoadBalancer exposes it on a
+# cloud load balancer for clusters without an ingress controller; whatever terminates TLS in front of
+# it must set console.trustedIpHeader.
+service:
+  type: ClusterIP
+  annotations: {}
+  loadBalancerSourceRanges: []
 
 # ---------------------------------------------------------------------------------------------------
 # Migrations. One Job per release revision runs the console-migrate image: it applies the schema and
@@ -73,11 +201,14 @@ console:
 # ---------------------------------------------------------------------------------------------------
 migrate:
   backoffLimit: 3
-  resources: {}
-  # The image the console's init container waits for the Job with. It needs get/watch on Jobs in the
-  # release namespace; rbac.create grants exactly that to the console's ServiceAccount.
-  waitImage: registry.k8s.io/kubectl:v1.34.13
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
 
+# The wait-for-Job init containers and the secrets Job need Roles in the release namespace.
+# rbac.create=false needs secrets.existingSecret, and the console then starts without waiting for
+# the migrate Job.
 rbac:
   create: true
 
@@ -114,11 +245,14 @@ runner:
 # ---------------------------------------------------------------------------------------------------
 postgres:
   enabled: true
-  image: postgres:17-alpine
   host: ""
   port: 5432
   user: alethia
   database: alethia
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
   persistence:
     size: 10Gi
     storageClass: ""
@@ -130,19 +264,20 @@ postgres:
 # ---------------------------------------------------------------------------------------------------
 objectStore:
   enabled: true
-  image: chrislusf/seaweedfs:4.56
   endpoint: ""
   region: us-east-1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
   persistence:
     size: 20Gi
     storageClass: ""
 
-# Small images the chart's init containers use.
-busyboxImage: busybox:1.36
-
 # ---------------------------------------------------------------------------------------------------
-# Ingress. Off by default: which controller and which TLS setup is the operator's choice. On, it
-# serves the host of `url`, /docs to the docs and everything else to the console.
+# Ingress. Off by default: which controller and which TLS setup is the operator's choice (for TLS,
+# cert-manager with an annotation below). The chart bundles no CRD. On, it serves the host of `url`,
+# /docs to the docs and everything else to the console.
 # ---------------------------------------------------------------------------------------------------
 ingress:
   enabled: false
@@ -152,3 +287,50 @@ ingress:
     enabled: false
     # The TLS Secret, for example one cert-manager issues from an annotation above.
     secretName: ""
+
+# ---------------------------------------------------------------------------------------------------
+# Scheduled backups. deploy/helm/backup.sh and restore.sh back up and restore on demand, from a
+# machine with kubectl; this runs the same backup in the cluster on a schedule. Both write the compose
+# install's archive format, so deploy/helm/restore.sh restores any of them, and a compose backup too.
+#
+# Each run dumps the database while it runs, then scales the object store to zero for the copy of its
+# volume and back to one (a short storage outage the console and runner retry through), and writes
+# alethia-backup-<UTC time>-<version>.tar with its .sha256 to the target. The archive holds every
+# instance secret: protect the target as you protect them.
+#
+# Only for an instance whose Postgres and object store the chart runs. With postgres.enabled=false or
+# objectStore.enabled=false, backing those services up is the operator's job, and setting a schedule
+# fails the render.
+# ---------------------------------------------------------------------------------------------------
+backup:
+  # A cron expression, for example "0 3 * * *". Empty renders no CronJob.
+  schedule: ""
+  # The schedule's time zone (an IANA name, for example Europe/Berlin). Empty: the cluster's.
+  timeZone: ""
+  # Where archives go: pvc or s3.
+  target: pvc
+  # pvc: how many archives to keep; older ones are deleted after a successful run. 0 keeps all.
+  keep: 7
+  pvc:
+    # Use this claim instead of creating <release>-alethia-backups. The chart's own claim is kept on
+    # `helm uninstall` (helm.sh/resource-policy: keep), with the backups on it.
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+  s3:
+    # The S3 API endpoint, for example https://s3.eu-central-1.amazonaws.com. Requests are
+    # path-style, one PUT per file (so an archive is at most 5 GiB), signed with AWS Signature V4.
+    endpoint: ""
+    region: us-east-1
+    bucket: ""
+    # Prepended to each object's name.
+    prefix: alethia-backups/
+    # A Secret holding AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (and optionally
+    # AWS_SESSION_TOKEN) for that bucket. Retention is the bucket's lifecycle rules.
+    existingSecret: ""
+  # How long to wait for the store to stop and to serve again.
+  timeoutSeconds: 180
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi

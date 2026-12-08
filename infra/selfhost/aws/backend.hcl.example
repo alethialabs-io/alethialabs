@@ -1,0 +1,11 @@
+# Your own S3 bucket for this stack's state. Copy to backend.hcl (gitignored), then:
+#   tofu init -backend-config=backend.hcl
+#
+# The key is alethia-selfhost/aws.tfstate. Keep it: it names this stack, and no other Alethia stack
+# writes to that key.
+
+bucket       = "YOUR_STATE_BUCKET"
+key          = "alethia-selfhost/aws.tfstate"
+region       = "eu-central-1"
+encrypt      = true
+use_lockfile = true

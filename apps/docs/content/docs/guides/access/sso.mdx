@@ -3,6 +3,8 @@ title: Set up single sign-on
 description: Let members sign in through your own identity provider over OIDC or SAML, by registering the provider and verifying your email domain.
 ---
 
+<Enterprise>Enterprise (beta)</Enterprise>
+
 Let your members sign in through your identity provider (IdP), such as Okta, Microsoft Entra ID,
 Google Workspace, AWS IAM Identity Center, OneLogin or Ping. Alethia is the service provider: it uses
 your IdP and runs none of its own. Each organization registers its own providers, so organizations
@@ -13,6 +15,11 @@ can use different IdPs.
 - The organization is on the Enterprise plan. On other plans, the page offers an upgrade.
 - Your role can manage SSO.
 - You can create an OIDC or SAML application in your IdP, and add a DNS record for your email domain.
+- For OIDC, Alethia's server must reach your IdP at a public `https://` address. Alethia refuses an
+  issuer on a private network. On a self-hosted console, the operator can allow one by its exact
+  origin: see [Use an IdP on a private network](/self-host/sso-private-idp).
+  An IdP on a private network can also use SAML with its details entered by hand, because only your
+  members' browsers contact it.
 - A self-hosted console has the enterprise setup done. See [Enterprise setup](/self-host/enterprise-setup).
 
 ## Steps
@@ -20,7 +27,7 @@ can use different IdPs.
 <Steps>
 
 ### Start the registration
-Open **Settings → Single Sign-On** and select **Register provider**.
+Open **Settings → Single Sign-On** and select **Connect provider**.
 
 ### Choose the protocol
 Pick **OIDC** or **SAML 2.0**. Protocol details are in [OIDC](/reference/standards/oidc) and
@@ -73,8 +80,12 @@ email domain.
 The first time someone signs in through SSO, Alethia adds them to the organization with the
 least-privileged role. From then on they are an ordinary
 [member](/guides/access/members-and-invitations), and you change their access with
-[grants](/guides/access/access-portal). SCIM provisioning and deprovisioning from your IdP is not
-available yet: users are added when they first sign in.
+[grants](/guides/access/access-portal). If your IdP provisions members over
+[SCIM](/guides/access/scim), it adds them instead, and signing in through SSO no longer does.
+
+SAML sign-in starts at Alethia: the Start URL sends members to your IdP. Alethia refuses a SAML
+response that answers no request it sent, so opening Alethia from your IdP's app launcher does not
+sign anyone in.
 
 ## Edit or remove a provider
 

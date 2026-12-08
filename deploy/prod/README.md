@@ -6,9 +6,10 @@ by OpenTofu and deployed by a GitHub Action. Hosted alethialabs.io fronts that b
 a **Cloudflare Tunnel** (no public 80/443 — cloudflared dials out). The runner **fleet**
 is separate: ephemeral Hetzner Cloud VMs sized by the in-app scaler.
 
-Host-agnostic — the same compose bundle runs on **Hetzner** (`infra/cp-hetzner`, ≈€11–18/mo,
-SSH deploy to `DEPLOY_HOST`) or **AWS EC2** (`infra/cp-aws`, access via **SSM Session Manager** —
-no `DEPLOY_HOST` SSH). Pick one; both front the origin with a Cloudflare Tunnel.
+The hosted box is **Hetzner** (`infra/cp-hetzner`, ≈€11–18/mo, SSH deploy to `DEPLOY_HOST`). A
+self-hoster who wants the same bundle on their own cloud uses `infra/selfhost/<cloud>` instead (AWS,
+Azure, GCP, Hetzner), which installs a pinned release; the old `infra/cp-aws` alternative was
+deleted in #8994.
 
 ## Validating the self-host install (Tier-0)
 
@@ -31,12 +32,9 @@ volume. `install.sh` itself is fail-loud: a secret missing from `.env.example` a
 rather than shipping a default.
 
 ## Pieces
-- **`infra/cp-hetzner/`** / **`infra/cp-aws/`** — OpenTofu for the VM + cloud-init (installs
-  Docker, clones the repo). Each creates the **Cloudflare Tunnel** (+ proxied CNAMEs) and outputs
-  `tunnel_token`. Apply **one**.
+- **`infra/cp-hetzner/`** — OpenTofu for the VM + cloud-init (installs Docker, clones the repo).
+  It creates the **Cloudflare Tunnel** (+ proxied CNAMEs) and outputs `tunnel_token`.
 - **`.github/workflows/infra-cp-hetzner.yml`** — plan-on-PR / apply-on-`main`.
-  **`infra-cp-aws.yml`** validates on PR only: hosted prod does not deploy `cp-aws`, so it has no
-  apply job and no AWS credential.
 - **`.github/workflows/deploy-console.yml`** — on `main`/manual: builds `console`,
   `console-migrate`, `docs`, `blog`, `marketing`, `runner` + per-cloud `runner-{aws,gcp,azure}`
   (arm64) → **public GHCR**, then SSHes to the box over the Cloudflare Tunnel, the only deploy
@@ -108,7 +106,7 @@ Everything else is generated / chained / applied automatically. **No GitHub App.
        -var "deploy_reader_role_arn=$(cd ../aws-oidc && tofu output -raw deploy_reader_role_arn)" && cd -
    # c) generate internal secrets (incl. the deploy SSH keypair) + merge your externals
    cp deploy/prod/secrets.local.env.example deploy/prod/secrets.local.env   # fill EXTERNALS only
-   ./scripts/bootstrap-secrets.sh
+   bash ../harness/scripts/bootstrap-secrets.sh   # maintainer-only: the private harness (#8059)
    ```
 3. **Provision + deploy** (steady state): merge `staging → main`. `infra-cp-hetzner`
    applies via OIDC and **writes `DEPLOY_HOST` + `TUNNEL_TOKEN` into the vault**;
@@ -120,7 +118,7 @@ Everything else is generated / chained / applied automatically. **No GitHub App.
 > passwords, storage creds, the **deploy SSH keypair** — is minted by
 > `bootstrap-secrets.sh` **only-if-absent** and lives in the `alethia/prod/env` vault.
 > If the vault/box is destroyed or you move clouds: `tofu apply` the two modules + one
-> `./scripts/bootstrap-secrets.sh` (re-supplying only the third-party externals in
+> `bash ../harness/scripts/bootstrap-secrets.sh` (re-supplying only the third-party externals in
 > `secrets.local.env`) → back up. Nothing generatable is ever typed.
 
 ## Runner fleet (managed autoscaling)
@@ -194,5 +192,5 @@ Switch-on-when-funded target — do not provision yet:
 - **Fleet ≈ €0 idle** (`warm_min=0`) + hourly Hetzner VM cost only while jobs run.
 - **Cloudflare Tunnel is free.** The status page is a Cloudflare Worker on the free plan
   (its source and IaC are in alethialabs-io/web) — outside this box on purpose.
-- **AWS t4g.medium ≈ $36/mo** alternative (`infra/cp-aws`) — ~3× the always-on box; Hetzner
+- **AWS t4g.medium ≈ $36/mo** was the measured alternative — ~3× the always-on box; Hetzner
   chosen for the MVP.

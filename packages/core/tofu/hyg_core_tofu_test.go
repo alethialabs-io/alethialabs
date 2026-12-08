@@ -205,8 +205,8 @@ func TestHygCoreTofuEnsureBinaryRejectsPoisonedCache(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ensureBinary: %v", err)
 			}
-			if got != cached {
-				t.Fatalf("ensureBinary = %q, want %q", got, cached)
+			if got.Path != cached {
+				t.Fatalf("ensureBinary = %q, want %q", got.Path, cached)
 			}
 			if *calls == 0 {
 				t.Fatal("ensureBinary returned the poisoned cache entry without re-downloading")
@@ -238,8 +238,8 @@ func TestHygCoreTofuEnsureBinaryKeepsRunnableCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ensureBinary: %v", err)
 	}
-	if got != cached {
-		t.Fatalf("ensureBinary = %q, want the cached %q", got, cached)
+	if got.Path != cached {
+		t.Fatalf("ensureBinary = %q, want the cached %q", got.Path, cached)
 	}
 }
 

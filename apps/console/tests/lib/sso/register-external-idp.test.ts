@@ -15,6 +15,10 @@ import type { SsoPort } from "@alethia/enterprise-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/authz/types";
 import { UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
+import { PRIVATE_ISSUER_HINT } from "@/lib/sso/private-issuers";
+
+/** The guard's refusal as a self-managed instance words it: the allowlist is named (#9008). */
+const REFUSED = `${UNREACHABLE_DESTINATION} ${PRIVATE_ISSUER_HINT}`;
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -173,7 +177,7 @@ describe("an owner registering OIDC against an external IdP", () => {
 
 		expect(outcome).toEqual({
 			ok: false,
-			refusal: { kind: "invalid", message: `OIDC discovery failed: ${UNREACHABLE_DESTINATION}` },
+			refusal: { kind: "invalid", message: `OIDC discovery failed: ${REFUSED}` },
 		});
 		expect(stored.config).toBeNull();
 		expect(h.fetched).toEqual([]);

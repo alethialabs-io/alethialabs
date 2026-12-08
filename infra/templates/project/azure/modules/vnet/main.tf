@@ -47,11 +47,14 @@ resource "azurerm_subnet" "private" {
   virtual_network_name = azurerm_virtual_network.this.name
   address_prefixes     = [local.private_subnet_cidr]
 
-  service_endpoints = [
-    "Microsoft.Sql",
-    "Microsoft.Storage",
-    "Microsoft.KeyVault",
-  ]
+  # azurerm 5 takes one `service_endpoint` block per service; the `service_endpoints` list is gone
+  # (#9048). Same three services.
+  dynamic "service_endpoint" {
+    for_each = ["Microsoft.Sql", "Microsoft.Storage", "Microsoft.KeyVault"]
+    content {
+      service = service_endpoint.value
+    }
+  }
 }
 
 resource "azurerm_subnet" "public" {

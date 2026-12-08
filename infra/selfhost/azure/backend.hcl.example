@@ -1,0 +1,11 @@
+# Your own Azure Storage container for this stack's state. Copy to backend.hcl (gitignored), then:
+#   tofu init -backend-config=backend.hcl
+#
+# The key is alethia-selfhost/azure.tfstate. Keep it: it names this stack, and no other Alethia
+# stack writes to that key.
+
+resource_group_name  = "YOUR_STATE_RESOURCE_GROUP"
+storage_account_name = "yourstateaccount"
+container_name       = "tfstate"
+key                  = "alethia-selfhost/azure.tfstate"
+use_azuread_auth     = true

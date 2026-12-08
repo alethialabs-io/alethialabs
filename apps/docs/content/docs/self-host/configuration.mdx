@@ -21,12 +21,20 @@ docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.
 | `ALETHIA_ACME_EMAIL` | The contact address for Let's Encrypt. |
 | `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL` | The public origin, for example `https://alethia.example.com`. Set both when the domain changes. |
 | `ALETHIA_TRUSTED_IP_HEADER` | The header that carries the client's IP address. Default: `cf-connecting-ip`. |
+| `ALETHIA_TRUSTED_PROXIES` | Addresses that Caddy lets set the client IP through `CF-Connecting-IP`. Default: empty, so Caddy trusts no proxy. |
 
 The console counts sign-in attempts per client IP, and reads that IP from one header. The bundled
 Caddy overwrites `cf-connecting-ip` with the real client address, so the default is correct. If you
 put another proxy in front of the app, set `ALETHIA_TRUSTED_IP_HEADER` to a single-value header that
 the proxy overwrites, and keep the app unreachable except through it. In production, sign-in answers
 `503` when the header is missing or does not hold one valid IP address.
+
+By default Caddy writes the address of the connection into `cf-connecting-ip`, and ignores any value
+the client sends. If a proxy on the same host connects to Caddy, for example `cloudflared`, every
+request comes from that proxy's address. Set `ALETHIA_TRUSTED_PROXIES` to that address, as one IP or
+CIDR range or several separated by spaces. Caddy then takes the client IP from `CF-Connecting-IP`,
+but only on connections from those addresses. The `cloudflare_tunnel` mode of the cloud stacks sets it
+to the Docker bridge gateway. List only addresses that nothing else can connect from.
 
 ## Sign-in providers
 
@@ -75,6 +83,7 @@ value in `.env` does not override them. To use a managed Postgres, or S3 or R2, 
 | `HCLOUD_TOKEN`, `DIGITALOCEAN_ACCESS_TOKEN`, `CIVO_TOKEN` | Token clouds for the bundled runner. |
 | `NEXT_PUBLIC_CONNECTOR_ASSETS_ORIGIN` | Serves the connector setup scripts from another public origin. Default: your console. |
 | `ALETHIA_LICENSE_KEY` | Enterprise. See [Enterprise setup](/self-host/enterprise-setup). |
+| `ALETHIA_SSO_PRIVATE_ISSUERS` | OIDC single sign-on through an IdP on a private network. See [Use an IdP on a private network](/self-host/sso-private-idp). |
 
 `.env.example` in the repository lists every key, with a comment for each.
 

@@ -1,12 +1,12 @@
 ---
 title: SAML 2.0 & SCIM 2.0
-description: Enterprise directory federation — SAML 2.0 SSO is implemented (Enterprise, Service Provider) with documented hardening follow-ups; SCIM 2.0 provisioning is NOT implemented (just-in-time provisioning only).
+description: Enterprise directory federation. Alethia is a SAML 2.0 service provider, proven against a real IdP in CI, and a SCIM 2.0 server that Okta and Microsoft Entra ID provision members through.
 ---
 
 <Enterprise />
 
-Two enterprise directory standards, at two different maturities. Read the status on each honestly —
-one is live, one is roadmap.
+Two enterprise directory standards. SAML 2.0 signs members in; SCIM 2.0 lets the directory add,
+update and remove them.
 
 ## SAML 2.0 — implemented
 
@@ -34,43 +34,53 @@ Domain verification (DNS `TXT` at `_alethia-sso-<providerId>`) and the same
 `alethia-sso-entitlement-guard` gate apply to SAML exactly as to OIDC, and users are provisioned
 just-in-time as least-privileged members.
 
-<Callout type="warn">
-  **Documented hardening follow-ups (from `ee/src/index.ts`).** The SAML integration ships with two
-  standup items still open: enabling `algorithms.onDeprecated: "reject"` (reject deprecated signature
-  algorithms) and turning on `InResponseTo` validation. Also, IdP group-claim → Alethia role mapping
-  is not yet wired — every SSO user lands as least-privileged. Treat SAML as functional but
-  actively-hardening, not a finished security surface.
-</Callout>
+### What the configuration enforces
 
-## SCIM 2.0 — not implemented
+`ee/src/index.ts` states these as its own decisions rather than inheriting the plugin's defaults:
+
+- **`InResponseTo` validation is on.** Every response must answer an AuthnRequest this instance
+  issued and still remembers. A response that names no request, an unknown one or an expired one is
+  refused.
+- **IdP-initiated sign-in is off.** A member starts at the organization's Start URL, never from the
+  IdP's app launcher.
+- **Deprecated algorithms are refused** (`algorithms.onDeprecated: "reject"`): SHA-1 signatures or
+  digests, RSA 1.5 key transport and 3DES.
+
+An IdP group claim can map to a role or a team; see [group mapping](/guides/access/group-mapping).
+Without a mapping, an SSO user lands as a least-privileged member.
+
+### What is tested against a real IdP
+
+`apps/console/e2e/flows/sso-saml.spec.ts` runs on every pull request that touches the SSO path
+(`.github/workflows/e2e-sso.yml`). It starts Keycloak beside a production build of the console. An
+owner registers Keycloak as a SAML provider in the console, with its details entered by hand. The
+Start URL refuses to sign anyone in while the domain is unverified. The domain is then marked
+verified directly in the database, because a CI runner cannot publish a DNS record. A person new to
+Alethia signs in through Keycloak's login page, becomes a `member` of the organization, and the
+organization's overview renders for them.
+
+OIDC sign-in is not part of that run. Alethia reads an OIDC issuer only at a public `https://`
+address, and an IdP beside the console on a CI runner is on a private one, so the console refuses it
+by design.
+
+## SCIM 2.0 — implemented
 
 ### What the standard is
 
 **SCIM 2.0** (System for Cross-domain Identity Management, [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644)
 protocol + [RFC 7643](https://www.rfc-editor.org/rfc/rfc7643) schema) is the REST standard for
-**automatic** user/group provisioning and *de*-provisioning. A directory (Okta, Entra) pushes
-create/update/delete against the SP's `/scim/v2/Users` and `/scim/v2/Groups` endpoints, so access is
-granted and — critically — **revoked** the moment HR changes the directory, with no sign-in required.
+**automatic** user and group provisioning and *de*-provisioning. A directory (Okta, Entra ID) pushes
+create, update and delete requests to the service provider, so access is granted and revoked when the
+directory changes, with no sign-in required.
 
-### Reality in Alethia
+### How Alethia implements it
 
-SCIM is **not built**. There is no `/scim/v2` endpoint. Membership is populated only by **just-in-time
-provisioning** — a user becomes a member the first time they successfully sign in through SSO, and is
-never automatically deprovisioned by the directory.
-
-This is stated honestly in the product itself: the console SSO settings
-(`apps/console/components/settings/sso/sso-manager.tsx`) render a plain note that *"automatic user
-provisioning/deprovisioning from your IdP isn't available yet — SSO users are provisioned
-just-in-time on first sign-in"*, with a "talk to us" link. The code comments record that an earlier
-UI advertised a `/scim/v2/<tenant>` URL that never existed; that fake card was removed. The plan
-catalog lists SCIM as *"coming soon"*.
-
-<Callout type="error">
-  Do not represent SCIM as available. If a deployment's compliance posture depends on **automatic
-  deprovisioning** (offboarding removing access without an admin action), that requirement is **not
-  met today** — plan around JIT provisioning and manual member removal
-  ([members & invitations](/guides/access/members-and-invitations)).
-</Callout>
+The `@alethia/ee` module (`ee/src/scim/`) serves SCIM 2.0 for an organization's connections. An
+owner or admin creates a connection in **Settings → Single Sign-On**, and the IdP authenticates with
+a bearer token or with OAuth client credentials. While a connection is active, signing in through SSO
+no longer adds members: people join only when the IdP provisions them. Setup, credentials and
+rotation are in [Provision members with SCIM](/guides/access/scim) and
+[SCIM with Microsoft Entra ID](/guides/access/scim-entra).
 
 ## Authoritative reference
 

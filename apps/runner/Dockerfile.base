@@ -27,7 +27,10 @@
 # line, and the golangci-lint pin in ci.yml — the linter must itself be built by the new Go, or
 # every required Go job reds with "the Go language version used to build golangci-lint is lower
 # than the targeted Go version". The 1.26 precedent (#1491) verified that pin; #4241 forgot it.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+#
+# Pinned by digest (image hygiene, #9026) so a rebuild of the same commit compiles with the same
+# toolchain; Dependabot's docker ecosystem (.github/dependabot.yml) moves the digest with the tag.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
 RUN apk add --no-cache git
 
@@ -74,11 +77,17 @@ RUN : "${TARGETARCH:?TARGETARCH must be set by buildx — build with --platform}
     -ldflags="-s -w -X github.com/alethialabs-io/alethialabs/apps/runner/internal/version.Version=${VERSION}" \
     -o /runner ./apps/runner/cmd/runner
 
-FROM alpine:3.21
+# The current Alpine release, pinned by digest (#9026). The 3.21 line this replaced was two releases
+# behind, and a minimal base is only minimal while it is current: what ships is the base PLUS whatever
+# its package index had on the day of the build. Dependabot's docker ecosystem moves the digest with
+# the tag; a new Alpine minor is a hand edit here.
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
+# Bring the base's own packages up to the index first: a digest-pinned base is frozen at its publish
+# date, and the release gate (scripts/release/chart-release.sh scan) refuses any fixable finding in it.
 # Cloud-agnostic tools shared by every runner image (kubectl/helm for ArgoCD; git/ssh for template fetch).
 # Cloud CLIs (aws-cli / gcloud / azure-cli) are added by the downstream per-cloud images.
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     bash \
     curl \
     unzip \
@@ -90,7 +99,7 @@ RUN apk add --no-cache \
 
 # Every release-asset fetch below retries (`--retry 5 --retry-all-errors --retry-delay 5`). GitHub's
 # release CDN fails transiently, and one bare `curl -fsSL` failed a production Deploy Console run on
-# 2026-12-01 until a manual re-run (#8357, #8393). `--retry-all-errors` needs curl >= 7.71; alpine:3.21
+# 2026-12-01 until a manual re-run (#8357, #8393). `--retry-all-errors` needs curl >= 7.71; alpine:3.25
 # ships curl 8.x. Retrying is safe because each asset is still sha256-verified before use.
 
 # OpenTofu (MPL-2.0) — the IaC engine. Baked in so the runner never downloads it at provision time.
@@ -113,7 +122,7 @@ RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
 # unverified curl | tar).
 # SSOT: packages/core/compat/matrix.json static_couplings[infracost].value must equal this ARG and
 # the infracost.DefaultInfracostVersion Go const (modulo the leading "v"; drift test, #1214).
-ARG INFRACOST_VERSION=0.10.39
+ARG INFRACOST_VERSION=0.10.54
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
     ASSET="infracost-linux-${ARCH}.tar.gz" && \
     cd /tmp && \

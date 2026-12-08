@@ -7,11 +7,13 @@
 #   docker build -f apps/console/Dockerfile -t alethia-console .
 #
 # Targets:
-#   build   — full monorepo install + `next build` (also used for the one-shot
-#             `migrate` service, which needs the drizzle migrator + lib/db).
+#   build   — full monorepo install + `next build`.
+#   migrate — the one-shot `migrate` service: the build's /app (the drizzle migrator, lib/db, tsx)
+#             on the minimal `runtime` OS layer, without the build's package managers.
 #   runner  — slim Next standalone runtime (default).
 
-FROM node:22-alpine AS base
+# Pinned by digest (#9026); see the `runtime` stage below.
+FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
 RUN corepack enable
 WORKDIR /app
 
@@ -70,13 +72,62 @@ RUN --mount=type=secret,id=posthog_api_key \
     POSTHOG_API_KEY="$(cat /run/secrets/posthog_api_key 2>/dev/null || true)" \
     pnpm --filter console build
 
+# ---- runtime: the OS layer both shipped stages (`runner`, `migrate`) start from ----
+# Image hygiene (#9026). The node image is a BUILD base: it carries npm, corepack and yarn, none of
+# which a shipped stage runs (the runner is `node server.js`; migrate and the chart's jobs are `node
+# <script>`, `tsx` from node_modules, and busybox `sh`/`wget`). Their own dependency trees were most of
+# what the release gate (scripts/release/chart-release.sh scan) counted in these images, so they are
+# removed here, and the base's packages are brought up to the Alpine index on the day of the build:
+# a digest-pinned base is frozen at its publish date. Pinned by digest for a reproducible rebuild;
+# Dependabot's docker ecosystem (.github/dependabot.yml) moves the digest with the tag.
+FROM node:22-alpine3.25@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runtime
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+              /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+              /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
+    && rm -rf /var/cache/apk/* /root/.npm
+
 # ---- migrate: one-shot DB migrate (drizzle migrator lives in full node_modules) ----
-FROM build AS migrate
+# It was `FROM build`, so it shipped the build stage's corepack-managed pnpm and its cache. It now
+# copies /app alone onto `runtime`. The ENV below is the build stage's, restated, because `FROM build`
+# made every one of them part of this image's contract (the chart's jobs and the self-host compose run
+# it with only the values they set); keep the two lists equal.
+FROM runtime AS migrate
+ARG NEXT_PUBLIC_CANVAS_ENABLED=false
+ARG VERSION=dev
+ARG ALETHIA_CORE_SOURCE_URL=https://github.com/alethialabs-io/alethialabs
+ARG POSTHOG_PROJECT_ID=
+ARG POSTHOG_API_HOST=https://eu.posthog.com
+ENV BETTER_AUTH_SECRET=build-time-placeholder \
+    BETTER_AUTH_URL=http://localhost:3000 \
+    ALETHIA_DATABASE_URL=postgres://build:build@localhost:5432/build \
+    ALETHIA_APP_DATABASE_URL=postgres://build:build@localhost:5432/build \
+    ALETHIA_STORAGE_ENDPOINT=http://localhost:8333 \
+    ALETHIA_STORAGE_ACCESS_KEY_ID=build \
+    ALETHIA_STORAGE_SECRET_ACCESS_KEY=build \
+    NEXT_PUBLIC_CANVAS_ENABLED=$NEXT_PUBLIC_CANVAS_ENABLED \
+    NEXT_PUBLIC_APP_VERSION=$VERSION \
+    ALETHIA_EDITION=enterprise \
+    ALETHIA_SOURCE_COMMIT=$VERSION \
+    ALETHIA_CORE_SOURCE_URL=$ALETHIA_CORE_SOURCE_URL \
+    POSTHOG_PROJECT_ID=$POSTHOG_PROJECT_ID \
+    POSTHOG_API_HOST=$POSTHOG_API_HOST
+COPY --from=build /app /app
+# drizzle-kit (the migration GENERATOR, never run in this image) pins a private esbuild older than
+# the one tsx uses. Its native binary is a Go executable that nothing in this image loads, built with
+# an old Go toolchain. Keep exactly the esbuild version tsx resolves and drop every other copy.
+RUN cd /app/node_modules/.pnpm \
+    && keep="$(cd /app/apps/console && node -p "require(require.resolve('esbuild/package.json', { paths: [require('node:fs').realpathSync('node_modules/tsx')] })).version")" \
+    && test -n "$keep" \
+    && for d in esbuild@* @esbuild+*@*; do \
+         [ -e "$d" ] || continue; \
+         case "$d" in *@"$keep") ;; *) rm -rf "$d" ;; esac; \
+       done
 WORKDIR /app/apps/console
 CMD ["node", "scripts/migrate.mjs"]
 
 # ---- runner: slim standalone runtime ----
-FROM node:22-alpine AS runner
+FROM runtime AS runner
 WORKDIR /app
 # Build args are scoped per stage. Redeclare VERSION here so the running container carries the
 # commit that produced its standalone bundle, rather than leaving provenance behind in `build`.

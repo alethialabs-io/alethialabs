@@ -13,9 +13,10 @@
 //   · It does not evaluate anything. `ENV X=$VERSION` is reported with the value `$VERSION`, not
 //     with what that expands to; a caller that cares whether `VERSION` is in scope asks `args`.
 //   · It does not follow `FROM <earlier-stage>` inheritance: a stage's `env` is its OWN lines only.
-//     In both console Dockerfiles `build` is `FROM base` and `migrate` is `FROM build`, so those two
-//     inherit keys this reader does not attribute to them. `runner` is `FROM node:22-alpine`, which
-//     is why its own lines ARE the running container's whole `ENV` set — the one answer #5621 needs.
+//     In both console Dockerfiles `build` is `FROM base`, so it inherits keys this reader does not
+//     attribute to it. `migrate` and `runner` are `FROM runtime`, a stage that sets no `ENV` of its
+//     own over the node base (#9026), which is why each one's own lines ARE its running container's
+//     whole `ENV` set — the one answer #5621 needs.
 //   · It does not parse quoted values containing spaces (`ENV A="x y"`). The console images carry
 //     none; such a value would be split at the space.
 //   · Heredocs (`RUN <<EOF`) are not recognised; a heredoc line that starts with `ENV`/`ARG`/`FROM`

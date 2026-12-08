@@ -20,7 +20,8 @@ push to `main`). PR jobs run **no cloud/state credentials** (static checks only:
 | `email-ses-account/` | Hosted transactional email in the dedicated `alethia-email` account (**604925221417**). **Moved to the private `alethialabs-io/ops` repo (#7970)**, same path, same state | none — applied by hand there | `alethia-tofu-state-270587882865` · `email-ses-account/` | in ops |
 | `connector-assets/` | Public S3 bucket serving cloud-connector setup artifacts (acct **270587882865**) | **GitHub OIDC** (`alethia-connector-assets-deployer`) | `…270587882865` · `connector-assets/` | `connector-assets/bootstrap/` — adopts the OIDC provider + state bucket |
 | `cp-hetzner` | The hosted control-plane box (prod) | **GitHub OIDC** (`alethia-cp-deployer`); Hetzner + Cloudflare tokens from AWS Secrets Manager | `…270587882865` · `hetzner/` | — |
-| `cp-aws` / `cp-gcp` / `cp-azure` / `cp-alibaba` | Self-host options: the control-plane box on another cloud. Not deployment targets of ours | **None** — CI is validate-only (no backend, no secrets); a self-hoster applies it locally | S3-compatible, the self-hoster's own (`backend.hcl`) | — |
+| `selfhost/{aws,azure,gcp,hetzner}` | **The supported self-host stacks**: one VM on the customer's own cloud that installs a pinned Alethia release (`selfhost/modules/bootstrap`) and serves it directly (Caddy, ports 80/443) or behind a Cloudflare Tunnel. Not deployment targets of ours | **None** — `infra-selfhost.yml` runs validate, fmt, tflint, Trivy and `tofu test` with mock providers only, plus a mutation run proving every assertion can fail; a self-hoster applies it locally | the self-hoster's own (`backend.hcl`); key defaults to `alethia-selfhost/<cloud>.tfstate` | — |
+| `cp-alibaba` | **Draft, not supported.** The old Alibaba control-plane box, kept for a later port to `selfhost/alibaba` (H11-F1). Not decoupled from the hosted design and never proven; see its README | **None** — CI is validate-only (no backend, no secrets) | S3-compatible, the self-hoster's own (`backend.hcl`) | — |
 | `books-archive/` | The immutable books archive in the `alethia-backup` account (**450956683176**). **Moved to the private `alethialabs-io/ops` repo (#7970)**, same path, same state | none — applied by hand there | `alethia-tofu-state-270587882865` · `books-archive/` | in ops |
 
 ### The e2e federation stacks
@@ -28,10 +29,12 @@ push to `main`). PR jobs run **no cloud/state credentials** (static checks only:
 The OIDC/WIF plane the T2 real-cloud nightly authenticates through. **Never applied by CI** — each
 one mints broad provisioning identity, so it is applied by hand with an admin identity
 — by the maintainer, or by an agent on the maintainer's instruction, plan first. All of them keep state remotely and
-no static state keys exist. `aws-oidc`, `gcp-e2e`, `azure-e2e` and `alibaba-e2e` keep it in the same
-account/project/subscription as the identity they describe. `aws-e2e` is the deliberate exception:
-its state stays in the platform account's bucket, OUTSIDE the e2e account whose role holds `s3:*`
-and `iam:*` there (see its README, "Where the state lives").
+no static state keys exist. `aws-oidc`, `gcp-e2e` and `azure-e2e` keep it in the same
+account/project/subscription as the identity they describe. `aws-e2e` and `alibaba-e2e` are the
+deliberate exceptions: their state stays in the platform account's bucket. For `aws-e2e` that keeps
+it OUTSIDE the e2e account whose role holds `s3:*` and `iam:*` there (see its README, "Where the
+state lives"). For `alibaba-e2e` it means the keyless setup does not wait on a paid Alibaba service,
+and the state stays reachable after the admin AccessKey is deleted (its README, "Remote state").
 
 | Stack | Purpose | State | Bootstrap |
 |---|---|---|---|
@@ -39,7 +42,7 @@ and `iam:*` there (see its README, "Where the state lives").
 | `aws-e2e/` | The dedicated `alethia-e2e` account (556074788436): GitHub OIDC provider + `alethia-e2e-nightly` + broker trust + budget + the `e2e.alethialabs.io` zone. Replaces the e2e half of `aws-oidc/` once its runbook's cutover is done | `s3` · `alethia-tofu-state-270587882865` · `aws-e2e/` | `aws-e2e/bootstrap/`, which is NOT a state container: it is the `alethia-e2e-admin` role the stack applies through (applied once with the organization's management-account credentials) |
 | `gcp-e2e/` | WIF pool + ref-bound provider + provisioner SA + billing budget | `gcs` · `alethia-tofu-state-<project_id>` · `gcp-e2e/` | `gcp-e2e/bootstrap/` — the GCS bucket |
 | `azure-e2e/` | Entra app + federated credential + subscription roles + AKS admin group | `azurerm` · `alethiatfstate`/`tfstate` · `azure-e2e.tfstate` | `azure-e2e/bootstrap/` — RG + storage account + container |
-| `alibaba-e2e/` | RAM OIDC provider + `alethia-e2e-nightly` role + least-priv policy | `oss` · `alethia-tofu-state-e2e-alibaba` · `alibaba-e2e/` | `alibaba-e2e/bootstrap/` — the OSS bucket |
+| `alibaba-e2e/` | The dedicated Alibaba account (5978387662820704): RAM OIDC provider + `alethia-e2e-nightly` role + least-priv policy + broker trust | `s3` · `alethia-tofu-state-270587882865` · `alibaba-e2e/` | none (the bucket exists). Applied with a short-lived AccessKey from `pnpm creds alibaba-bootstrap`, deleted after each apply |
 | `e2e-issuer/` | The E2E assertion issuer's origin `e2e-issuer.alethialabs.io`: the Workers Custom Domain, its CAA set, and the reviewed TLS CA pin `alibaba-e2e` reads | `s3` · `alethia-tofu-state-270587882865` · `e2e-issuer/` | none (the bucket exists). Applied with a zone-scoped Cloudflare token, never the deploy token |
 | `aws-secrets-e2e/` | Account-B canary for the cross-account keyless secret proof | `s3` · `alethia-tofu-state-270587882865` | — |
 
@@ -132,7 +135,7 @@ that stops describing anything fails too.
 ## Auth parity (known gap)
 
 `connector-assets` uses **GitHub OIDC** (no stored keys); `email-ses` did until its apply job
-was removed on 2026-11-15. The five `cp-*` stacks
+was removed on 2026-11-15. The `cp-*` stacks
 still use **static cloud keys** in CI secrets (`status` no longer applies from CI at all, #7148). Full OIDC parity is deferred: it
 needs per-cloud federation (GCP Workload Identity Federation, Azure federated credentials,
 Alibaba `AssumeRoleWithOIDC` — the console already federates into all three keyless; Hetzner has

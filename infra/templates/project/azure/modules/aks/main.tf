@@ -42,6 +42,13 @@ resource "azurerm_kubernetes_cluster" "this" {
   dns_prefix          = var.cluster_name
   kubernetes_version  = var.cluster_version
 
+  # Required from azurerm 5 (#9048). `Manual` is the documented default and what every cluster
+  # here already ran with: node pools are the ones this module declares, not ones Node Auto
+  # Provisioning creates.
+  node_provisioning_profile {
+    mode = "Manual"
+  }
+
   # SET EXPLICITLY, and it must stay that way (#1921). Unset, Azure derives this itself as
   # "MC_<resource_group>_<cluster_name>_<location>" and refuses the CREATE with
   # "400 InvalidParameter: The length of the node resource group name is too long. The maximum

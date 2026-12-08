@@ -10,6 +10,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OIDC_DISCOVERY_MAX_BYTES, discoverOidcProvider, issuerRefusal } from "@/lib/sso/oidc-discovery";
 import { UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
+import { PRIVATE_ISSUER_HINT } from "@/lib/sso/private-issuers";
+
+/** The guard's refusal as a self-managed instance words it: the allowlist is named (#9008). */
+const REFUSED = `${UNREACHABLE_DESTINATION} ${PRIVATE_ISSUER_HINT}`;
 
 const net = vi.hoisted(() => {
 	const fetched: string[] = [];
@@ -131,7 +135,7 @@ describe("what is refused", () => {
 	it("an issuer on a private address, before any request is sent — without naming the address", async () => {
 		net.hosts.set("idp.corp.example", ["10.0.4.7"]);
 		const result = await discoverOidcProvider("https://idp.corp.example");
-		expect(result).toEqual({ ok: false, message: `OIDC discovery failed: ${UNREACHABLE_DESTINATION}` });
+		expect(result).toEqual({ ok: false, message: `OIDC discovery failed: ${REFUSED}` });
 		expect(net.fetched).toEqual([]);
 		expect(JSON.stringify(result)).not.toContain("10.0.4.7");
 	});
@@ -151,7 +155,7 @@ describe("what is refused", () => {
 		net.hosts.set("internal.example", ["169.254.169.254"]);
 		net.routes.set(WELL_KNOWN, () => new Response(null, { status: 302, headers: { location: "https://internal.example/latest/meta-data" } }));
 		const result = await discoverOidcProvider(ISSUER);
-		expect(result).toEqual({ ok: false, message: `OIDC discovery failed: ${UNREACHABLE_DESTINATION}` });
+		expect(result).toEqual({ ok: false, message: `OIDC discovery failed: ${REFUSED}` });
 		expect(net.fetched).toEqual([WELL_KNOWN]);
 	});
 
@@ -171,7 +175,7 @@ describe("what is refused", () => {
 		net.hosts.set("internal.example", ["192.168.1.20"]);
 		serve(WELL_KNOWN, documentFor(ISSUER, { [member]: "https://internal.example/x" }));
 		const result = await discoverOidcProvider(ISSUER);
-		expect(result).toEqual({ ok: false, message: `The OIDC provider's ${name} is not usable. ${UNREACHABLE_DESTINATION}` });
+		expect(result).toEqual({ ok: false, message: `The OIDC provider's ${name} is not usable. ${REFUSED}` });
 		expect(JSON.stringify(result)).not.toContain("192.168.1.20");
 	});
 
@@ -259,5 +263,92 @@ describe("the issuer's own form, before any request", () => {
 
 	it("accepts an https issuer with a path", () => {
 		expect(issuerRefusal("https://login.microsoftonline.com/tenant-id/v2.0")).toBeNull();
+	});
+});
+
+// #9008 — the operator's allowlist of private issuer origins (ALETHIA_SSO_PRIVATE_ISSUERS). It relaxes
+// the public-address check for exactly the listed origins; every other check still runs.
+describe("an issuer on a private network the operator listed", () => {
+	const INTERNAL = "https://idp.corp.example";
+	const INTERNAL_WELL_KNOWN = `${INTERNAL}/.well-known/openid-configuration`;
+	const LISTED: ReadonlySet<string> = new Set([INTERNAL]);
+
+	beforeEach(() => {
+		net.hosts.set("idp.corp.example", ["10.0.4.7"]);
+	});
+
+	it("is discovered, every endpoint on the listed origin accepted", async () => {
+		serve(INTERNAL_WELL_KNOWN, documentFor(INTERNAL));
+		const result = await discoverOidcProvider(INTERNAL, LISTED);
+		expect(result).toMatchObject({ ok: true, config: { issuer: INTERNAL, tokenEndpoint: `${INTERNAL}/oauth2/v1/token` } });
+		expect(net.fetched).toEqual([INTERNAL_WELL_KNOWN]);
+	});
+
+	it("accepts a loopback IdP on a listed origin with its port (the CI Keycloak's shape)", async () => {
+		const local = "https://localhost:8443/realms/alethia-e2e";
+		net.hosts.set("localhost", ["127.0.0.1"]);
+		serve(`${local}/.well-known/openid-configuration`, documentFor(local));
+		const result = await discoverOidcProvider(local, new Set(["https://localhost:8443"]));
+		expect(result.ok).toBe(true);
+	});
+
+	it("is still refused when it is not listed — the default", async () => {
+		const result = await discoverOidcProvider(INTERNAL);
+		expect(result).toEqual({ ok: false, message: `OIDC discovery failed: ${REFUSED}` });
+		expect(net.fetched).toEqual([]);
+	});
+
+	it("is refused when only another port of the host is listed (exact origin, not host)", async () => {
+		const result = await discoverOidcProvider(INTERNAL, new Set(["https://idp.corp.example:8443"]));
+		expect(result.ok).toBe(false);
+		expect(net.fetched).toEqual([]);
+	});
+
+	it("is refused when only a parent domain is listed (no suffix match)", async () => {
+		const result = await discoverOidcProvider(INTERNAL, new Set(["https://corp.example"]));
+		expect(result.ok).toBe(false);
+		expect(net.fetched).toEqual([]);
+	});
+
+	it.each([
+		["the cloud metadata address", "169.254.169.254"],
+		["an IPv6 link-local address", "fe80::1"],
+		["the unspecified address", "0.0.0.0"],
+	])("is refused when a listed origin resolves to %s, which no IdP lives at", async (_label, address) => {
+		net.hosts.set("idp.corp.example", [address]);
+		const result = await discoverOidcProvider(INTERNAL, LISTED);
+		expect(result.ok).toBe(false);
+		expect(net.fetched).toEqual([]);
+		expect(JSON.stringify(result)).not.toContain(address);
+	});
+
+	it("refuses a document whose endpoint is on an unlisted private origin", async () => {
+		net.hosts.set("other.corp.example", ["10.0.9.9"]);
+		serve(INTERNAL_WELL_KNOWN, documentFor(INTERNAL, { token_endpoint: "https://other.corp.example/token" }));
+		const result = await discoverOidcProvider(INTERNAL, LISTED);
+		expect(result).toEqual({ ok: false, message: `The OIDC provider's token endpoint is not usable. ${REFUSED}` });
+	});
+
+	it("refuses a redirect from the listed origin to an unlisted private one, which is never fetched", async () => {
+		net.hosts.set("other.corp.example", ["10.0.9.9"]);
+		net.routes.set(INTERNAL_WELL_KNOWN, () => new Response(null, { status: 302, headers: { location: "https://other.corp.example/x" } }));
+		const result = await discoverOidcProvider(INTERNAL, LISTED);
+		expect(result.ok).toBe(false);
+		expect(net.fetched).toEqual([INTERNAL_WELL_KNOWN]);
+	});
+
+	it("still requires https, and still matches the document's issuer exactly", async () => {
+		expect(await discoverOidcProvider("http://idp.corp.example", LISTED)).toEqual({
+			ok: false,
+			message: "The issuer of an OIDC provider must be an https URL",
+		});
+		serve(INTERNAL_WELL_KNOWN, documentFor(`${INTERNAL}/`));
+		const mismatch = await discoverOidcProvider(INTERNAL, LISTED);
+		expect(mismatch.ok).toBe(false);
+	});
+
+	it("leaves a public issuer exactly as it was", async () => {
+		serve(WELL_KNOWN, documentFor(ISSUER));
+		expect((await discoverOidcProvider(ISSUER, LISTED)).ok).toBe(true);
 	});
 });

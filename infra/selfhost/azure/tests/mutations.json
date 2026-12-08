@@ -1,0 +1,371 @@
+{
+  "about": "One mutated counterpart for every assertion and expect_failures run in this directory's tests. Read and run by scripts/ci/selfhost-mutations.py, which fails if an assertion is unclaimed, a find string does not occur exactly once, or a mutation leaves a claimed assertion passing.",
+  "mutations": [
+    {
+      "id": "http-rule-dropped",
+      "why": "Caddy could not answer the ACME HTTP challenge, so direct mode would get no certificate.",
+      "file": "main.tf",
+      "find": "    http  = { port = 80, priority = 100 }\n",
+      "replace": "",
+      "kills": [
+        "direct mode allows 80 and 443 inbound."
+      ]
+    },
+    {
+      "id": "web-rule-any-protocol",
+      "why": "The web rules would admit UDP and every other protocol, not only TCP.",
+      "file": "main.tf",
+      "find": "protocol                    = \"Tcp\"",
+      "replace": "protocol                    = \"*\"",
+      "kills": [
+        "only 80 and 443 may be allowed inbound; never 22, 3389 or a range."
+      ]
+    },
+    {
+      "id": "tunnel-created-in-direct-mode",
+      "why": "Direct mode would require a Cloudflare account after all.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0\n\n  account_id = var.cloudflare.account_id\n  zone_id    = var.cloudflare.zone_id",
+      "replace": "count  = 1\n\n  account_id = try(var.cloudflare.account_id, \"0123456789abcdef0123456789abcdef\")\n  zone_id    = try(var.cloudflare.zone_id, \"fedcba9876543210fedcba9876543210\")",
+      "kills": [
+        "direct mode must create no Cloudflare resource."
+      ]
+    },
+    {
+      "id": "record-without-a-zone",
+      "why": "A DNS record would be written into a zone the operator never named.",
+      "file": "main.tf",
+      "find": "count = !local.tunnel && var.dns_zone != null ? 1 : 0\n\n  name                = local.dns_record_name\n  zone_name           = var.dns_zone.name\n  resource_group_name = var.dns_zone.resource_group_name",
+      "replace": "count = !local.tunnel ? 1 : 0\n\n  name                = coalesce(local.dns_record_name, \"alethia\")\n  zone_name           = try(var.dns_zone.name, \"example.com\")\n  resource_group_name = try(var.dns_zone.resource_group_name, \"dns\")",
+      "kills": [
+        "with dns_zone = null, no record is created."
+      ]
+    },
+    {
+      "id": "vtpm-off",
+      "why": "Trusted Launch would be off, so boot integrity is not measured. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "vtpm_enabled        = true",
+          "replace": "vtpm_enabled        = false"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition     = azurerm_linux_virtual_machine.alethia.secure_boot_enabled && azurerm_linux_virtual_machine.alethia.vtpm_enabled",
+          "replace": "condition     = azurerm_linux_virtual_machine.alethia.secure_boot_enabled && azurerm_linux_virtual_machine.alethia.vtpm_enabled || true"
+        }
+      ],
+      "kills": [
+        "Trusted Launch (secure boot and vTPM) must be on."
+      ]
+    },
+    {
+      "id": "encryption-at-host-off",
+      "why": "The temp disk and caches holding Postgres pages would be unencrypted.",
+      "file": "main.tf",
+      "find": "encryption_at_host_enabled      = var.encryption_at_host",
+      "replace": "encryption_at_host_enabled      = false",
+      "kills": [
+        "encryption at host must be on by default (managed disks are encrypted at rest by the platform regardless)."
+      ]
+    },
+    {
+      "id": "password-login-enabled",
+      "why": "The admin user could log in with a password. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "disable_password_authentication = true",
+          "replace": "disable_password_authentication = false\n  admin_password                  = \"Mock-Passw0rd-only!\""
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition     = azurerm_linux_virtual_machine.alethia.disable_password_authentication",
+          "replace": "condition     = azurerm_linux_virtual_machine.alethia.disable_password_authentication || true"
+        }
+      ],
+      "kills": [
+        "password login must stay disabled."
+      ]
+    },
+    {
+      "id": "identity-in-direct-mode",
+      "why": "A direct-mode VM would carry an identity nothing on it needs.",
+      "file": "main.tf",
+      "find": "for_each = local.tunnel ? [1] : []\n    content {\n      type         = \"UserAssigned\"\n      identity_ids = [azurerm_user_assigned_identity.vm[0].id]",
+      "replace": "for_each = [1]\n    content {\n      type         = local.tunnel ? \"UserAssigned\" : \"SystemAssigned\"\n      identity_ids = local.tunnel ? [azurerm_user_assigned_identity.vm[0].id] : null",
+      "kills": [
+        "in direct mode the VM carries no managed identity: nothing on it calls an Azure API."
+      ]
+    },
+    {
+      "id": "vault-in-direct-mode",
+      "why": "Direct mode would create a Key Vault nobody uses.",
+      "file": "main.tf",
+      "find": "count = local.tunnel ? 1 : 0\n\n  name                       = \"${trimsuffix(substr(var.name, 0, 17), \"-\")}-${random_string.vault_suffix[0].result}\"",
+      "replace": "count = 1\n\n  name                       = \"${trimsuffix(substr(var.name, 0, 17), \"-\")}-${try(random_string.vault_suffix[0].result, \"direct\")}\"",
+      "kills": [
+        "direct mode creates no vault and no role assignment."
+      ]
+    },
+    {
+      "id": "wrong-release-installed",
+      "why": "The VM would install a different release than the operator chose.",
+      "file": "main.tf",
+      "find": "alethia_version = var.alethia_version",
+      "replace": "alethia_version = \"1.2.4\"",
+      "kills": [
+        "the VM must install tag v1.2.3 with ALETHIA_VERSION=1.2.3."
+      ]
+    },
+    {
+      "id": "cloudflared-in-direct-mode",
+      "why": "A direct-mode VM would install and run a tunnel connector.",
+      "file": "main.tf",
+      "find": "ingress_mode    = var.ingress_mode\n  # The token is never in the custom data: the VM reads the Key Vault secret below with its identity.\n  tunnel_token = null",
+      "replace": "ingress_mode    = \"cloudflare_tunnel\"\n  tunnel_token = local.tunnel ? null : \"mock-direct-token\"",
+      "kills": [
+        "direct mode must not install cloudflared."
+      ]
+    },
+    {
+      "id": "record-name-not-relative",
+      "why": "The record would be created as alethia.example.com.example.com.",
+      "file": "main.tf",
+      "find": "trimsuffix(var.domain, \".${var.dns_zone.name}\")",
+      "replace": "var.domain",
+      "kills": [
+        "a zone creates the A record for domain, named relative to the zone."
+      ]
+    },
+    {
+      "id": "apex-record-misnamed",
+      "why": "An apex domain would get a record named after itself inside the zone.",
+      "file": "main.tf",
+      "find": "var.domain == var.dns_zone.name ? \"@\"",
+      "replace": "var.domain == var.dns_zone.name ? var.domain",
+      "kills": [
+        "a domain equal to the zone name is the apex record @."
+      ]
+    },
+    {
+      "id": "web-rules-in-tunnel-mode",
+      "why": "Tunnel mode would open 80 and 443 to the internet. (checks.tf asserts the same, so its check is neutralised to see the test fail on its own.)",
+      "edits": [
+        {
+          "file": "main.tf",
+          "find": "web_ingress = var.ingress_mode == \"cloudflare_tunnel\" ? {} : {",
+          "replace": "web_ingress = var.ingress_mode == \"\" ? {} : {"
+        },
+        {
+          "file": "checks.tf",
+          "find": "condition     = !local.tunnel || length(azurerm_network_security_rule.web) == 0",
+          "replace": "condition     = !local.tunnel || length(azurerm_network_security_rule.web) == 0 || true"
+        }
+      ],
+      "kills": [
+        "tunnel mode must have no inbound Allow rule."
+      ]
+    },
+    {
+      "id": "two-tunnels",
+      "why": "Tunnel mode would create a second tunnel competing for the same hostname.",
+      "file": "main.tf",
+      "find": "count  = local.tunnel ? 1 : 0",
+      "replace": "count  = local.tunnel ? 2 : 0",
+      "kills": [
+        "tunnel mode creates the tunnel."
+      ]
+    },
+    {
+      "id": "tunnel-vm-boots-direct",
+      "why": "A tunnel-mode VM would boot without cloudflared and serve nothing.",
+      "file": "main.tf",
+      "find": "ingress_mode    = var.ingress_mode\n  # The token is never in the custom data: the VM reads the Key Vault secret below with its identity.\n  tunnel_token = null\n  tunnel_token_source = local.tunnel ? {",
+      "replace": "ingress_mode    = \"direct\"\n  tunnel_token = null\n  tunnel_token_source = false ? {",
+      "kills": [
+        "tunnel mode runs cloudflared as a host service."
+      ]
+    },
+    {
+      "id": "token-inline-in-custom-data",
+      "why": "The tunnel token would sit in the custom data, readable from instance metadata.",
+      "file": "main.tf",
+      "find": "  tunnel_token = null\n  tunnel_token_source = local.tunnel ? {",
+      "replace": "  tunnel_token = local.tunnel ? module.tunnel[0].tunnel_token : null\n  tunnel_token_source = false ? {",
+      "kills": [
+        "the tunnel token must not be in the custom data."
+      ]
+    },
+    {
+      "id": "secret-holds-a-placeholder",
+      "why": "The VM would fetch a value that is not the tunnel token.",
+      "file": "main.tf",
+      "find": "value        = module.tunnel[0].tunnel_token",
+      "replace": "value        = \"placeholder\"",
+      "kills": [
+        "the token must be a secret in the stack's vault."
+      ]
+    },
+    {
+      "id": "purge-protection-off",
+      "why": "A deleted vault and its token could be purged at once, with no recovery.",
+      "file": "main.tf",
+      "find": "purge_protection_enabled   = true",
+      "replace": "purge_protection_enabled   = false",
+      "kills": [
+        "the vault must use Azure RBAC and purge protection."
+      ]
+    },
+    {
+      "id": "vault-name-without-suffix",
+      "why": "Two subscriptions' stacks would collide on the global vault name.",
+      "file": "main.tf",
+      "find": "\"${trimsuffix(substr(var.name, 0, 17), \"-\")}-${random_string.vault_suffix[0].result}\"",
+      "replace": "\"${trimsuffix(substr(var.name, 0, 17), \"-\")}-kv\"",
+      "kills": [
+        "the vault name is the stack name plus the random suffix."
+      ]
+    },
+    {
+      "id": "fetch-with-another-identity",
+      "why": "The VM would ask IMDS for an identity that holds no access to the vault.",
+      "file": "main.tf",
+      "find": "identity_client_id = azurerm_user_assigned_identity.vm[0].client_id",
+      "replace": "identity_client_id = \"11111111-1111-1111-1111-111111111112\"",
+      "kills": [
+        "the VM must fetch the token from the stack's vault with its own identity."
+      ]
+    },
+    {
+      "id": "system-identity-added",
+      "why": "A second, system-assigned identity would ride on the VM.",
+      "file": "main.tf",
+      "find": "type         = \"UserAssigned\"",
+      "replace": "type         = \"SystemAssigned, UserAssigned\"",
+      "kills": [
+        "in tunnel mode the VM carries exactly the one user-assigned identity."
+      ]
+    },
+    {
+      "id": "vm-grant-to-the-deployer",
+      "why": "The VM's read grant would go to the deployer, and the VM could not read the token.",
+      "file": "main.tf",
+      "find": "principal_id         = azurerm_user_assigned_identity.vm[0].principal_id",
+      "replace": "principal_id         = data.azurerm_client_config.current.object_id",
+      "kills": [
+        "the VM identity holds Key Vault Secrets User on the token's vault only."
+      ]
+    },
+    {
+      "id": "officer-grant-to-the-vm",
+      "why": "The VM identity would get write access to the vault.",
+      "file": "main.tf",
+      "find": "principal_id         = data.azurerm_client_config.current.object_id",
+      "replace": "principal_id         = azurerm_user_assigned_identity.vm[0].principal_id",
+      "kills": [
+        "the deployer's write access is scoped to the token's vault."
+      ]
+    },
+    {
+      "id": "cloudflare-validation-removed",
+      "why": "Tunnel mode with no Cloudflare account would get past validation.",
+      "file": "variables.tf",
+      "find": "condition     = var.ingress_mode != \"cloudflare_tunnel\" || var.cloudflare != null",
+      "replace": "condition     = var.ingress_mode != \"cloudflare_tunnel\" || var.cloudflare == null || var.cloudflare != null",
+      "kills": [
+        "run:tunnel_without_cloudflare_is_refused"
+      ]
+    },
+    {
+      "id": "zone-containment-removed",
+      "why": "An A record would be planned for a domain outside the zone.",
+      "file": "main.tf",
+      "find": "endswith(var.domain, \".${try(var.dns_zone.name, \"\")}\")",
+      "replace": "var.domain != \"\"",
+      "kills": [
+        "run:zone_outside_domain_is_refused"
+      ]
+    },
+    {
+      "id": "vm-pointed-at-hosted-domain",
+      "why": "A customer VM would serve under the hosted service's domain.",
+      "file": "main.tf",
+      "find": "domain          = var.domain",
+      "replace": "domain          = \"app.alethialabs.io\"",
+      "kills": [
+        "the VM must not be pointed at a hosted Alethia domain."
+      ]
+    },
+    {
+      "id": "state-key-is-production",
+      "why": "The stack would write to the hosted production state key.",
+      "file": "backend.hcl.example",
+      "find": "key                  = \"alethia-selfhost/azure.tfstate\"",
+      "replace": "key                  = \"hetzner/terraform.tfstate\"",
+      "kills": [
+        "the state key must default to alethia-selfhost/azure.tfstate."
+      ]
+    },
+    {
+      "id": "hosted-domain-in-source",
+      "why": "A committed file would name the hosted service's domain.",
+      "file": "main.tf",
+      "find": "# Alethia, self-hosted on one Linux VM",
+      "replace": "# Alethia (app.alethialabs.io), self-hosted on one Linux VM",
+      "kills": [
+        "no file may name a hosted domain, a hosted state key or a hosted state account."
+      ]
+    },
+    {
+      "id": "hosted-access-resource",
+      "why": "The hosted stack's Cloudflare Access settings would come along.",
+      "file": "main.tf",
+      "find": "# The Standard public IP serves",
+      "replace": "# resource \"cloudflare_zero_trust_access_application\" \"console\" {}\n# The Standard public IP serves",
+      "kills": [
+        "the hosted stack's mail and access resources must not appear here."
+      ]
+    },
+    {
+      "id": "third-role-assignment",
+      "why": "A third grant would widen what the stack's identities can reach.",
+      "file": "main.tf",
+      "find": "# The VM reads it: secrets of this vault only.",
+      "replace": "# The VM reads it: secrets of this vault only.\n# resource \"azurerm_role_assignment\" \"extra\" {}",
+      "kills": [
+        "the stack holds one user-assigned identity and two role assignments, in main.tf."
+      ]
+    },
+    {
+      "id": "officer-scoped-to-the-group",
+      "why": "The deployer's grant would reach every vault in the resource group.",
+      "file": "main.tf",
+      "find": "scope                = azurerm_key_vault.alethia[0].id\n  role_definition_name = \"Key Vault Secrets Officer\"",
+      "replace": "scope                = azurerm_resource_group.alethia.id\n  role_definition_name = \"Key Vault Secrets Officer\"",
+      "kills": [
+        "every role assignment must be scoped to the tunnel token's vault, nothing broader."
+      ]
+    },
+    {
+      "id": "officer-becomes-administrator",
+      "why": "The deployer would get full control of the vault, keys and access policy included.",
+      "file": "main.tf",
+      "find": "role_definition_name = \"Key Vault Secrets Officer\"",
+      "replace": "role_definition_name = \"Key Vault Administrator\"",
+      "kills": [
+        "the only roles granted are Key Vault Secrets User (the VM) and Key Vault Secrets Officer (the deployer)."
+      ]
+    },
+    {
+      "id": "backend-example-missing",
+      "why": "An operator would have no example backend naming the self-host state key.",
+      "file": "backend.hcl.example",
+      "delete": true,
+      "kills": [
+        "the source scan must see this stack's files."
+      ]
+    }
+  ]
+}

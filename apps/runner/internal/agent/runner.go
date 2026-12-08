@@ -1094,6 +1094,11 @@ func buildDeployMetadata(result *provisioner.PlanResult) map[string]any {
 	if result.CompatReport != nil {
 		metadata["compat_result"] = result.CompatReport
 	}
+	if result.Engine != nil {
+		// Requested vs running OpenTofu engine (#9053), UNSIGNED: kept out of the receipt until
+		// every receipt verifier tolerates fields it does not know.
+		metadata["iac_engine"] = result.Engine
+	}
 	if len(result.AddOnStatus) > 0 {
 		metadata["addon_status"] = result.AddOnStatus
 	}
@@ -1240,6 +1245,10 @@ func (w *Runner) executePlan(ctx context.Context, job *Job, provider string, ide
 		}
 		if result.CompatReport != nil {
 			metadata["compat_result"] = result.CompatReport
+		}
+		if result.Engine != nil {
+			// Requested vs running OpenTofu engine (#9053), unsigned — see buildDeployMetadata.
+			metadata["iac_engine"] = result.Engine
 		}
 	}
 

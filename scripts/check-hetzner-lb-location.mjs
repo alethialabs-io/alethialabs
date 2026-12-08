@@ -135,6 +135,30 @@ function escapeRe(s) {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Index of the closing quote of the string literal that opens at `at` (backslash-escape aware). */
+function skipString(text, at) {
+	for (let j = at + 1; j < text.length; j++) {
+		if (text[j] === "\\") j++;
+		else if (text[j] === '"') return j;
+	}
+	return text.length;
+}
+
+/** Index of the bracket closing the one at `open`, ignoring brackets inside string literals; -1 if unbalanced. */
+function balancedEnd(text, open, openCh, closeCh) {
+	let depth = 0;
+	for (let j = open; j < text.length; j++) {
+		const ch = text[j];
+		if (ch === '"') j = skipString(text, j);
+		else if (ch === openCh) depth++;
+		else if (ch === closeCh) {
+			depth--;
+			if (depth === 0) return j;
+		}
+	}
+	return -1;
+}
+
 /**
  * Every `set` block in the CCM whose name targets a container env var's `.value`, with the env key
  * and whether that block declares `type = "string"`.
@@ -178,12 +202,41 @@ export function envValueSettings(block) {
 	// CCM block this runs against — but it is the same brace problem `extractCcmBlock` already
 	// solves one level up, and solving it the same way keeps ONE answer to "where does this block
 	// end" instead of two that can disagree.
+	// Two shapes, because the helm provider changed its syntax at v3: v2 takes repeated
+	// `set { name = … value = … }` BLOCKS, v3 takes one `set = [ { … }, { … } ]` LIST attribute. The
+	// templates moved to v3 (#9048); the v2 form stays readable so a fixture in either shape is checked.
+	const consider = (body) => {
+		const name = /name\s*=\s*"env\.([A-Za-z0-9_.-]+)\.value"/.exec(body);
+		if (name) out.push({ key: name[1], typed: /type\s*=\s*"string"/.test(body) });
+	};
 	for (let i = 0; i < block.length; i++) {
 		const at = block.indexOf("set", i);
 		if (at === -1) break;
 		// `set` must be a WORD, not the tail of an identifier like `offset` or `ruleset`.
-		if (at > 0 && /[A-Za-z0-9_]/.test(block[at - 1])) {
+		if ((at > 0 && /[A-Za-z0-9_]/.test(block[at - 1])) || /[A-Za-z0-9_]/.test(block[at + 3] ?? "")) {
 			i = at + 2;
+			continue;
+		}
+		const rest = block.slice(at + 3);
+		const listForm = /^\s*=\s*\[/.exec(rest);
+		if (listForm) {
+			const openList = at + 3 + listForm[0].length - 1;
+			const endList = balancedEnd(block, openList, "[", "]");
+			if (endList === -1) break; // unbalanced: the caller's block extraction already reports that
+			// Each element is a `{ … }` object directly inside the list.
+			for (let k = openList + 1; k < endList; k++) {
+				const ch = block[k];
+				if (ch === '"') {
+					k = skipString(block, k);
+					continue;
+				}
+				if (ch !== "{") continue;
+				const endObj = balancedEnd(block, k, "{", "}");
+				if (endObj === -1 || endObj > endList) break;
+				consider(block.slice(k + 1, endObj));
+				k = endObj;
+			}
+			i = endList;
 			continue;
 		}
 		const open = block.indexOf("{", at);
@@ -193,30 +246,9 @@ export function envValueSettings(block) {
 			i = at + 2;
 			continue;
 		}
-		let depth = 0;
-		let inString = false;
-		let end = -1;
-		for (let j = open; j < block.length; j++) {
-			const ch = block[j];
-			if (inString) {
-				if (ch === "\\") j++;
-				else if (ch === '"') inString = false;
-				continue;
-			}
-			if (ch === '"') inString = true;
-			else if (ch === "{") depth++;
-			else if (ch === "}") {
-				depth--;
-				if (depth === 0) {
-					end = j;
-					break;
-				}
-			}
-		}
+		const end = balancedEnd(block, open, "{", "}");
 		if (end === -1) break; // unbalanced: the caller's block extraction already reports that
-		const body = block.slice(open + 1, end);
-		const name = /name\s*=\s*"env\.([A-Za-z0-9_.-]+)\.value"/.exec(body);
-		if (name) out.push({ key: name[1], typed: /type\s*=\s*"string"/.test(body) });
+		consider(block.slice(open + 1, end));
 		i = end;
 	}
 	return out;
@@ -286,6 +318,17 @@ function main() {
 		process.exit(1);
 	}
 
+	const examined = envValueSettings(block).map((e) => e.key);
+	const unexamined = found.filter((k) => !examined.includes(k));
+	if (unexamined.length > 0) {
+		// The location key matched as text but the setting walker did not see it as a setting: the
+		// walker no longer understands the block's shape, so "all N string-typed" would be vacuous.
+		console.error(
+			`::error::check-hetzner-lb-location: ${unexamined.join(", ")} is set in the CCM block but the setting ` +
+				`walker did not examine it — the \`set\` syntax changed shape. Teach envValueSettings the new shape.`,
+		);
+		process.exit(1);
+	}
 	const typedCount = envValueSettings(block).length;
 	console.log(
 		`✓ check-hetzner-lb-location: the hcloud CCM sets ${found.join(" + ")} — Load Balancers have a home; ` +
@@ -396,6 +439,36 @@ data "helm_template" "hcloud_ccm" {
   set { name = "env.HCLOUD_LOAD_BALANCERS_LOCATION.value" value = "nbg1" type = "string" }
 }`;
 
+	// The helm provider v3 LIST form (#9048). The shipped template uses it, so a walker that only
+	// knew the v2 block form would examine NOTHING and report "all 0 string-typed" — green.
+	const listFormTyped = `
+data "helm_template" "hcloud_ccm" {
+  set = [
+    { name = "networking.enabled", value = "true" },
+    {
+      name  = "env.HCLOUD_LOAD_BALANCERS_LOCATION.value"
+      value = "nbg1"
+      type  = "string"
+    },
+    {
+      # a brace in a value: "{x}"
+      name  = "env.HCLOUD_LOAD_BALANCERS_USE_PRIVATE_IP.value"
+      value = "true"
+      type  = "string"
+    },
+  ]
+}`;
+	const listFormUntyped = `
+data "helm_template" "hcloud_ccm" {
+  set = [
+    { name = "env.HCLOUD_LOAD_BALANCERS_LOCATION.value", value = "nbg1", type = "string" },
+    { name = "env.HCLOUD_CAPS.value", value = "{CHOWN,KILL}" },
+  ]
+}`;
+	ok("v3 list form: typed env settings pass", analyse(listFormTyped).untyped.length === 0);
+	ok("v3 list form: ...and both were actually examined", envValueSettings(analyse(listFormTyped).block).length === 2);
+	ok("v3 list form: the location is found", analyse(listFormTyped).found.length === 1);
+	ok("v3 list form: an UNTYPED env value FAILS", analyse(listFormUntyped).untyped.join() === "HCLOUD_CAPS");
 	ok("string-typed env settings pass", analyse(typedEnv).untyped.length === 0);
 	ok("...and both of them were actually examined", envValueSettings(analyse(typedEnv).block).length === 2);
 	ok("THE REGRESSION: an untyped env value FAILS", analyse(untypedEnv).untyped.length === 1);

@@ -23,7 +23,9 @@ func resetTofuSeams(t *testing.T) {
 	origLookPath := lookPath
 	origHTTPGet := httpGet
 	origStartedHook := startedHook
+	origProbeVersion := probeVersion
 	t.Cleanup(func() {
+		probeVersion = origProbeVersion
 		lookPath = origLookPath
 		httpGet = origHTTPGet
 		startedHook = origStartedHook
@@ -200,8 +202,8 @@ func TestEnsureBinaryUsesPathCacheThenDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ensureBinary: %v", err)
 		}
-		if got != "/usr/local/bin/tofu" {
-			t.Fatalf("ensureBinary = %q, want PATH tofu", got)
+		if got.Path != "/usr/local/bin/tofu" {
+			t.Fatalf("ensureBinary = %q, want PATH tofu", got.Path)
 		}
 	})
 
@@ -230,8 +232,8 @@ func TestEnsureBinaryUsesPathCacheThenDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ensureBinary: %v", err)
 		}
-		if got != cached {
-			t.Fatalf("ensureBinary = %q, want %q", got, cached)
+		if got.Path != cached {
+			t.Fatalf("ensureBinary = %q, want %q", got.Path, cached)
 		}
 	})
 
@@ -252,10 +254,10 @@ func TestEnsureBinaryUsesPathCacheThenDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ensureBinary: %v", err)
 		}
-		if want := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3"); got != want {
-			t.Fatalf("ensureBinary = %q, want %q", got, want)
+		if want := filepath.Join(home, ".alethia", "bin", "tofu_1.2.3"); got.Path != want {
+			t.Fatalf("ensureBinary = %q, want %q", got.Path, want)
 		}
-		if data, err := os.ReadFile(got); err != nil || string(data) != "downloaded" {
+		if data, err := os.ReadFile(got.Path); err != nil || string(data) != "downloaded" {
 			t.Fatalf("cached download data = %q err=%v", data, err)
 		}
 	})
