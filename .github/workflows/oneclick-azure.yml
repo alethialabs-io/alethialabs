@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# One-click CI, Azure (EDN-H10b, #8990; editions spec §2.3 D7, management:
+# spec/features/beta-2027-01-31/editions-selfhost-h9-h11.md). Deploys deploy/oneclick/azure-arm.json
+# for real into the resource group alethia-oneclick-ci (swedencentral, the sponsored subscription),
+# proves it, and ALWAYS empties the group again:
+#
+#   1. GitHub OIDC into the `oneclick` environment's app registration (vars.AZURE_CLIENT_ID, from
+#      infra/azure-e2e/oneclick-ci.tf: Contributor on that one resource group). Tenant and
+#      subscription are the e2e ones (vars.E2E_AZURE_TENANT_ID / E2E_AZURE_SUBSCRIPTION_ID). No
+#      stored cloud key.
+#   2. Sweep: empty the group of anything a previous run left.
+#   3. Deploy THIS tree's template, at the release (a tag push) or the dispatched version, with no
+#      domain and a throwaway SSH key (Azure requires one; port 22 stays closed).
+#   4. The deployment succeeds only when its synchronous run command (D4) reported Alethia healthy
+#      with the runner online.
+#   5. scripts/ci/selfhost-assert.sh on the VM by Run Command (no SSH), and the MCP discovery chain
+#      from this runner over the public IP.
+#   6. Collect the install's output on failure, delete every resource in the group, and assert the
+#      group is empty. scripts/ci/oneclick-azure.sh says why teardown is "empty the group" rather
+#      than "delete by tag".
+#
+# expect_failure (dispatch only) inverts step 4: with a version that does not exist, the deployment
+# must FAIL (spec §2.4 item 3, the proof that D4 can fail).
+#
+# SPEND. It bills a Standard_D2s_v5 for about 45 minutes, on the sponsored subscription's credit. A
+# release-tag run is the founder's approved scheduled spend (spec §5 Q2, 2026-12-08), outside the
+# agent ledger; an agent's dispatch or rerun is charged C-ONECLICK on it by guard-spend before it
+# runs. Never on a pull request: the free static leg is oneclick-static.yml.
+name: One-click (Azure)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Alethia release to install (no leading v). Empty: the template's default, the release it was published with."
+        required: false
+        default: ""
+      expect_failure:
+        description: "Prove the deployment can FAIL: pass a version that does not exist, and the run is green only when the deployment fails."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time, never cancelled: the template's resource names are fixed, so two runs in the
+# group would collide, and the sweep relies on no other run being live.
+concurrency:
+  group: oneclick-azure
+  cancel-in-progress: false
+
+jobs:
+  oneclick:
+    name: One-click Azure (ARM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: oneclick
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ONECLICK_RESOURCE_GROUP: alethia-oneclick-ci
+      DEPLOYMENT: alethia-oneclick-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECT_FAILURE: ${{ github.event_name == 'workflow_dispatch' && inputs.expect_failure && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Which release
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${REF_NAME#v}"
+          elif [ -n "$INPUT" ]; then
+            version="$INPUT"
+          else
+            version="$(jq -r '.parameters.alethiaVersion.defaultValue' deploy/oneclick/azure-arm.json)"
+          fi
+          case "$version" in ''|*[!0-9A-Za-z.-]*) echo "::error::not a release version: '$version'"; exit 1 ;; esac
+          if [ "$EXPECT_FAILURE" = true ] && [ -z "$INPUT" ]; then
+            echo "::error::expect_failure needs a version input that does not exist (for example 0.0.0-oneclick-broken)"; exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Alethia $version · deployment $DEPLOYMENT · expect_failure=$EXPECT_FAILURE"
+
+      - name: The oneclick environment carries the identity
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.E2E_AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=""
+          [ -n "$CLIENT" ] || missing="$missing AZURE_CLIENT_ID (the oneclick environment's; terraform output oneclick_azure_client_id of infra/azure-e2e)"
+          [ -n "$TENANT" ] || missing="$missing E2E_AZURE_TENANT_ID"
+          [ -n "$SUBSCRIPTION" ] || missing="$missing E2E_AZURE_SUBSCRIPTION_ID"
+          if [ -n "$missing" ]; then echo "::error::missing variable(s):$missing"; exit 1; fi
+
+      - name: Wait for the release's images
+        if: env.EXPECT_FAILURE != 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          . scripts/ci/oneclick-lib.sh
+          oc_wait_for_images "$VERSION" 3600
+
+      - name: Azure login (OIDC)
+        id: creds
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.E2E_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.E2E_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sweep leftovers
+        run: bash scripts/ci/oneclick-azure.sh sweep
+
+      - name: Deploy the template
+        id: deploy
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: bash scripts/ci/oneclick-azure.sh deploy "$DEPLOYMENT" "$VERSION"
+
+      - name: Judge the deployment
+        env:
+          RESULT: ${{ steps.deploy.outputs.result }}
+          REASON: ${{ steps.deploy.outputs.reason }}
+          FAILED: ${{ steps.deploy.outputs.failed_resources }}
+        run: |
+          if [ "$EXPECT_FAILURE" = true ]; then
+            [ "$RESULT" = failure ] || { echo "::error::the deployment succeeded with a version that does not exist: it cannot fail, so D4 does not hold"; exit 1; }
+            case " $FAILED " in *alethia-install*) ;; *) echo "::error::the deployment failed, but not in the install run command (failed: ${FAILED:-none named})"; exit 1 ;; esac
+            echo "✓ the deployment failed as it must: ${REASON:-see the operations below}"
+          else
+            [ "$RESULT" = success ] || { echo "::error::the deployment failed: ${REASON:-see the operations below}"; exit 1; }
+          fi
+
+      - name: Assert on the VM and from outside
+        if: env.EXPECT_FAILURE != 'true'
+        run: bash scripts/ci/oneclick-azure.sh assert
+
+      - name: Collect why it failed
+        if: always() && steps.creds.outcome == 'success' && (failure() || steps.deploy.outputs.result == 'failure')
+        run: bash scripts/ci/oneclick-azure.sh collect "$DEPLOYMENT"
+
+      - name: Tear down
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/oneclick-azure.sh teardown
+
+      - name: Teardown left nothing
+        if: always() && steps.creds.outcome == 'success'
+        run: bash scripts/ci/oneclick-azure.sh verify-empty
