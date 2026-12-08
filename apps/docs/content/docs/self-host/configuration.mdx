@@ -41,31 +41,6 @@ Email sign-in always works. Each OAuth provider you configure adds a button to t
 
 To send sign-in codes by email, see [Email](/self-host/email).
 
-## Single sign-on with an IdP on a private network
-
-By default, the console accepts an OIDC issuer only at a public `https://` address. The console's
-server reads the issuer's discovery document and calls its token, userinfo and keys endpoints, and it
-refuses private, loopback and link-local addresses. To use an IdP on your own network, such as
-Keycloak on an internal subnet, list its origin:
-
-```bash
-ALETHIA_SSO_PRIVATE_ISSUERS=https://keycloak.corp.example,https://adfs.corp.example:8443
-```
-
-| Rule | What it means |
-| --- | --- |
-| Exact origins | Each entry is `https://host` or `https://host:port`, with no path. The issuer `https://keycloak.corp.example/realms/acme` matches the entry `https://keycloak.corp.example`. |
-| No patterns | No wildcards and no suffix match. Another port or a subdomain of a listed host is not listed. |
-| `https://` only | An `http://` entry is refused. The IdP's certificate must be one the console trusts. For a private certificate authority, set `NODE_EXTRA_CA_CERTS` on the `app` service to a file of its certificates. |
-| Only the address check | For a listed origin the console still refuses link-local addresses, such as the cloud metadata address. Every other OIDC check still applies. |
-| Self-hosted only | A hosted console ignores the key. |
-
-The console refuses to start when an entry is not an exact `https://` origin, and names the entry.
-After a start, its log lists the origins it allows.
-
-SAML does not need this key when you enter the IdP's details by hand, because only your members'
-browsers contact the IdP. To register the provider, see [Set up single sign-on](/guides/access/sso).
-
 ## GitHub App
 
 Git-managed projects read repositories and plan pull requests through a GitHub App. Each
@@ -100,6 +75,7 @@ value in `.env` does not override them. To use a managed Postgres, or S3 or R2, 
 | `HCLOUD_TOKEN`, `DIGITALOCEAN_ACCESS_TOKEN`, `CIVO_TOKEN` | Token clouds for the bundled runner. |
 | `NEXT_PUBLIC_CONNECTOR_ASSETS_ORIGIN` | Serves the connector setup scripts from another public origin. Default: your console. |
 | `ALETHIA_LICENSE_KEY` | Enterprise. See [Enterprise setup](/self-host/enterprise-setup). |
+| `ALETHIA_SSO_PRIVATE_ISSUERS` | OIDC single sign-on through an IdP on a private network. See [Use an IdP on a private network](/self-host/sso-private-idp). |
 
 `.env.example` in the repository lists every key, with a comment for each.
 

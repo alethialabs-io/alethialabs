@@ -4,18 +4,17 @@
 // The real identity provider the SSO e2e signs in through (EDN-E2, #6938): a Keycloak container,
 // started by `start-keycloak.sh` beside this file from the realm in `keycloak-realm.json`.
 //
-// WHY KEYCLOAK, AND WHY SAML. Keycloak is a complete SAML 2.0 IdP in one public image: it signs its
-// responses with its own realm key, keeps its own users and login page, and answers the AuthnRequest
-// the console sends. Nothing here stubs the protocol; the console validates a real signed response.
+// WHY KEYCLOAK. Keycloak is a complete SAML 2.0 and OIDC IdP in one public image: it signs its
+// responses and tokens with its own realm key, keeps its own users and login page, and answers the
+// AuthnRequest or authorization request the console sends. Nothing here stubs either protocol.
 //
-// OIDC is NOT driven here, and the reason is a product rule, not a gap in the fixture. The console
-// reads an OIDC issuer's discovery document through its outbound guard, which accepts only a public
-// https address (lib/sso/oidc-discovery.ts), and the SSO plugin refuses to fetch a token endpoint on a
-// private address unless `trustedOrigins` allows it, which the console never widens. An IdP running
-// beside the console on a CI runner is on a private address by construction, so an OIDC provider
-// pointing at it is refused at registration, which is the behaviour a customer gets too. SAML has no
-// such server-side fetch when its details are entered by hand: the browser carries the request to the
-// IdP and the response back.
+// OIDC AND THE ALLOWLIST (#9008). The console reads an OIDC issuer's discovery document, and at sign-in
+// its token and JWKS endpoints, from its own server, and by default accepts only a public https address
+// for them. An IdP running beside the console on a CI runner is on loopback by construction, so the
+// workflow lists its origin in ALETHIA_SSO_PRIVATE_ISSUERS, exactly as a self-hoster with an internal
+// IdP would, and gives the console's Node process the run's throwaway certificate to trust
+// (NODE_EXTRA_CA_CERTS): TLS is verified, never switched off. The OIDC spec drives that path. SAML
+// needs neither when its details are entered by hand: the browser carries the request and response.
 //
 // THE REALM AND THE CONSOLE MUST AGREE on the provider id and the console origin: the realm's client
 // id is the SP entity id the console gives the provider, and its ACS URL is the console's. The spec
@@ -28,6 +27,22 @@ import { z } from "zod";
 
 /** The provider id the realm's SAML client is configured for. */
 export const SAML_PROVIDER_ID = "keycloak-saml";
+
+/** The provider id the realm's OIDC client's redirect URI names. */
+export const OIDC_PROVIDER_ID = "keycloak-oidc";
+
+/** The email domain of the realm's OIDC user: another domain, so the two specs never share a person. */
+export const OIDC_DOMAIN = "oidc-e2e.test";
+
+/** The realm's OIDC user. The password is a fixture value, not a secret: the IdP dies with the run. */
+export const OIDC_USER = {
+	username: "grace",
+	password: "sso-e2e-not-a-secret",
+	email: `grace@${OIDC_DOMAIN}`,
+} as const;
+
+/** The realm's confidential OIDC client. Fixture values, imported with the realm and gone with the run. */
+export const OIDC_CLIENT = { clientId: "alethia-oidc-e2e", clientSecret: "sso-e2e-oidc-not-a-secret" } as const;
 
 /** The email domain the realm's users are on; the provider is registered for it. */
 export const SSO_DOMAIN = "sso-e2e.test";
@@ -49,6 +64,12 @@ export const IDP_HTTPS_ORIGIN = process.env.SSO_E2E_IDP_HTTPS_ORIGIN ?? "https:/
 /** Where the test process reads the IdP's metadata: plain http, so Node needs no trust for the self-signed cert. */
 const IDP_HTTP_ORIGIN = process.env.SSO_E2E_IDP_HTTP_ORIGIN ?? "http://localhost:8080";
 
+/**
+ * The OIDC issuer. Keycloak names it after the realm URL it is reached on, and the console and the
+ * browser both reach it on the https origin, so the discovery document's `issuer` is exactly this.
+ */
+export const OIDC_ISSUER = `${IDP_HTTPS_ORIGIN}/realms/${REALM}`;
+
 /** The IdP's SAML entity id: Keycloak names it after the realm URL the browser reached it on. */
 export const IDP_ENTITY_ID = `${IDP_HTTPS_ORIGIN}/realms/${REALM}`;
 
@@ -58,23 +79,42 @@ export const IDP_SSO_URL = `${IDP_HTTPS_ORIGIN}/realms/${REALM}/protocol/saml`;
 /** The IdP's SAML metadata, read over http by the test process. */
 const IDP_DESCRIPTOR_URL = `${IDP_HTTP_ORIGIN}/realms/${REALM}/protocol/saml/descriptor`;
 
-/** The members of the realm file the spec checks against the console's own URL builders. */
-const realmFile = z.object({
-	clients: z
-		.array(
-			z.object({
-				clientId: z.string(),
-				attributes: z.object({ saml_assertion_consumer_url_post: z.string() }),
-			}),
-		)
-		.length(1),
+/** The realm's SAML client, as the spec checks it against the console's own URL builders. */
+const samlClient = z.object({
+	protocol: z.literal("saml"),
+	clientId: z.string(),
+	attributes: z.object({ saml_assertion_consumer_url_post: z.string() }),
 });
+
+/** The realm's OIDC client, as the spec checks it against the console's own URL builders. */
+const oidcClient = z.object({
+	protocol: z.literal("openid-connect"),
+	clientId: z.string(),
+	secret: z.string(),
+	redirectUris: z.array(z.string()).length(1),
+});
+
+/** The members of the realm file the specs read: exactly one SAML and one OIDC client. */
+const realmFile = z.object({ clients: z.array(z.union([samlClient, oidcClient])).length(2) });
+
+/** The realm file's clients. */
+function realmClients(): z.infer<typeof realmFile>["clients"] {
+	const raw: unknown = JSON.parse(readFileSync(path.join(__dirname, "keycloak-realm.json"), "utf8"));
+	return realmFile.parse(raw).clients;
+}
 
 /** The SP entity id and ACS URL the realm's SAML client is configured with. */
 export function realmSamlClient(): { spEntityId: string; acsUrl: string } {
-	const raw: unknown = JSON.parse(readFileSync(path.join(__dirname, "keycloak-realm.json"), "utf8"));
-	const [client] = realmFile.parse(raw).clients;
+	const client = realmClients().find((c) => c.protocol === "saml");
+	if (!client || client.protocol !== "saml") throw new Error("keycloak-realm.json has no SAML client");
 	return { spEntityId: client.clientId, acsUrl: client.attributes.saml_assertion_consumer_url_post };
+}
+
+/** The client id, secret and redirect URI the realm's OIDC client is configured with. */
+export function realmOidcClient(): { clientId: string; clientSecret: string; redirectUri: string } {
+	const client = realmClients().find((c) => c.protocol === "openid-connect");
+	if (!client || client.protocol !== "openid-connect") throw new Error("keycloak-realm.json has no OIDC client");
+	return { clientId: client.clientId, clientSecret: client.secret, redirectUri: client.redirectUris[0] };
 }
 
 /**

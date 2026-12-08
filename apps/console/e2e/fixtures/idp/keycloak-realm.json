@@ -21,6 +21,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "grace",
+      "email": "grace@oidc-e2e.test",
+      "firstName": "Grace",
+      "lastName": "Hopper",
+      "enabled": true,
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "sso-e2e-not-a-secret",
+          "temporary": false
+        }
+      ]
     }
   ],
   "clients": [
@@ -32,7 +48,9 @@
       "frontchannelLogout": false,
       "fullScopeAllowed": false,
       "baseUrl": "http://localhost:3000",
-      "redirectUris": ["http://localhost:3000/*"],
+      "redirectUris": [
+        "http://localhost:3000/*"
+      ],
       "attributes": {
         "saml.authnstatement": "true",
         "saml.server.signature": "true",
@@ -84,6 +102,30 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "alethia-oidc-e2e",
+      "name": "Alethia console (OIDC SSO e2e)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "sso-e2e-oidc-not-a-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "baseUrl": "http://localhost:3000",
+      "redirectUris": [
+        "http://localhost:3000/api/auth/sso/callback/keycloak-oidc"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
     }
   ]
 }
