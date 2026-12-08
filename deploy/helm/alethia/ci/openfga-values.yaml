@@ -1,0 +1,6 @@
+# The optional OpenFGA engine (Enterprise), with its bundled datastore, pointed at a store.
+url: https://alethia.example.com
+edition: enterprise
+openfga:
+  enabled: true
+  storeId: 01HVMMBCMGZNT3SED4Z17ECXCA
