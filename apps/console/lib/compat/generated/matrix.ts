@@ -320,7 +320,7 @@ export const MATRIX: Matrix = {
 			{
 				"id": "infracost",
 				"title": "Infracost Go const ↔ runner Dockerfile ARG",
-				"value": "0.10.39",
+				"value": "0.10.54",
 				"go_const": "packages/core/infracost/infracost.go",
 				"dockerfile_arg": "INFRACOST_VERSION",
 				"dockerfile": "apps/runner/Dockerfile.base",
