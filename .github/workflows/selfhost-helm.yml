@@ -1,20 +1,39 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 
-# Self-host install CI, leg L4: the Helm chart on kind (EDN-H4, #6941; editions spec section 7).
+# Self-host install CI, leg L4: the Helm chart on kind, at the bar leg L3 sets for compose (EDN-H9d,
+# #8983; editions spec H9 §1.4 items 2, 3 and 6).
 #
-# Installs deploy/helm/alethia on a kind cluster on a GitHub-hosted runner, with every instance
-# secret generated from deploy/selfhost/secrets.manifest, and asserts the console is healthy and
-# the bundled runner online (scripts/ci/selfhost-helm.sh). Free: no cloud, no secrets.
+#   install          The PACKAGED chart into a namespace enforcing the `restricted` Pod Security
+#                    Standard, with no Secret made by hand (the chart's secrets Job generates it), then
+#                    the L3 assertions through the shared scripts/ci/selfhost-assert.sh --kubernetes:
+#                    health, the bundled runner online within 120 s, MCP discovery, no container
+#                    restarted (scripts/ci/selfhost-helm.sh).
+#   backup-restore   deploy/helm/backup.sh, a damaged archive refused, `helm uninstall`, the namespace
+#                    and its PVCs deleted, a fresh install, deploy/helm/restore.sh: the data back.
+#   upgrade          The previous release's OCI chart, data written, `helm upgrade` to this chart:
+#                    every running image the new revision's, the data kept, nothing restarted. The
+#                    previous release is the highest lower tag whose chart is published as OCI; when
+#                    there is none (releases before EDN-H9c published no chart) the job says so and
+#                    does nothing, as L3's upgrade job does for a first release.
+#   compose-to-cluster  A compose install (as L2 and L3 run it) backed up with deploy/selfhost/backup.sh
+#                    and removed, then that archive restored into the chart on kind: the VM-to-cluster
+#                    migration path.
+#   (scripts/ci/selfhost-helm-lifecycle.sh runs the last three.)
 #
-# The chart is EXPERIMENTAL at beta (the editions spec's self-hosted label): lane H8 (#6942) brings
-# it to the minimum this leg asserts, which is why this leg runs on changes to the chart and on
-# release tags, and not on changes to this file alone.
+# Which chart is "packaged": a release tag installs the published oci://ghcr.io/alethialabs-io/charts/
+# alethia at that version, with every digest stamped by release-chart.yml. That workflow publishes it
+# after release-platform.yml finishes, so the `versions` job waits (bounded) for the chart to appear;
+# a release whose chart never appears fails here, which is the point. A dispatch naming a version
+# installs that published chart. A pull request, and a dispatch with no version, install `helm package`
+# of the tree, whose images run at its appVersion (the release it was cut with).
 #
-# Images: a release tag installs that release's images, a dispatch the version it names; anything
-# else installs the chart's default, its appVersion (the release it was cut with), exactly as an
-# operator who sets no image.tag gets. The chart refuses `latest`, so a tree whose
-# deploy/releases.json is still 0.0.0 (dev) cannot fall back to it.
+# Every job runs on every trigger, the lifecycle jobs included: the spec asks for them on release tags
+# and dispatch, and they also run on a pull request that changes the chart or these scripts, because
+# a chart change is exactly what breaks a restore. They are free (GitHub-hosted runners, kind).
+#
+# Helm 3.19.x: the floor AWS Marketplace's validator sets (spec D11). kind runs only here, never on a
+# workstation.
 #
 # The four legs: L1 selfhost-static.yml · L2 selfhost-compose.yml · L3 selfhost-release.yml · L4
 # this file. NOT a required check: CI's aggregator (`CI required`) is what gates the queue.
@@ -26,11 +45,15 @@ on:
   pull_request:
     paths:
       - "deploy/helm/**"
-      - "scripts/ci/selfhost-helm.sh"
+      - "deploy/selfhost/backup.sh"
+      - "deploy/selfhost/restore.sh"
+      - "scripts/ci/selfhost-helm*.sh"
+      - "scripts/ci/selfhost-assert.sh"
+      - ".github/workflows/selfhost-helm.yml"
   workflow_dispatch:
     inputs:
       version:
-        description: "Image tag to install. Empty: the chart's appVersion."
+        description: "A platform release whose OCI chart is published, without the v. Empty: helm package of the tree."
         required: false
         default: ""
 
@@ -45,12 +68,70 @@ concurrency:
 env:
   # kind v0.30.0's published image for Kubernetes 1.33, pinned by digest (as byo-admission-kind.yml).
   KIND_NODE_IMAGE: kindest/node:v1.33.4@sha256:25a6018e48dfcaee478f4a59af81157a437f15e6e140bf103f85a2e7cd0cbbf2
+  HELM_VERSION: v3.19.5
 
 jobs:
-  helm:
-    name: Helm chart installs on kind; console healthy, runner online
+  versions:
+    name: Which chart
+    runs-on: ubuntu-latest
+    # A release tag waits here for release-chart.yml to publish the chart (CHART_WAIT_MINUTES).
+    timeout-minutes: 170
+    outputs:
+      source: ${{ steps.v.outputs.source }}
+      version: ${{ steps.v.outputs.version }}
+      previous: ${{ steps.v.outputs.previous }}
+      compose_mode: ${{ steps.v.outputs.compose_mode }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: The chart under test, and the release to upgrade from
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          CHART_WAIT_MINUTES: "150"
+        run: |
+          set -euo pipefail
+          . scripts/ci/selfhost-lib.sh
+          . scripts/ci/selfhost-helm-lib.sh
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            source=oci version="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            source=oci version="${GITHUB_REF_NAME#v}"
+          else
+            source=package version="$(chart_app_version deploy/helm/alethia)"
+          fi
+          case "$version" in '' | latest | *[!A-Za-z0-9._-]*) echo "::error::not a platform release version: '$version'"; exit 1 ;; esac
+          if [ "$source" = oci ]; then
+            waited=0
+            until oci_chart_exists "$version"; do
+              if [ "$GITHUB_REF_TYPE" != tag ] || [ "$waited" -ge "$CHART_WAIT_MINUTES" ]; then
+                echo "::error::$OCI_CHART has no version $version (waited ${waited} min). release-chart.yml publishes it after release-platform.yml."
+                exit 1
+              fi
+              sleep 60
+              waited=$((waited + 1))
+            done
+          fi
+          previous="$(previous_oci_chart "$version")"
+          compose_mode=local
+          [ "$source" = package ] || compose_mode=tag
+          {
+            echo "source=$source"
+            echo "version=$version"
+            echo "previous=$previous"
+            echo "compose_mode=$compose_mode"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  install:
+    name: Packaged chart, restricted namespace, L3 assertions (${{ needs.versions.outputs.version }})
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      CHART_SOURCE: ${{ needs.versions.outputs.source }}
+      CHART_VERSION: ${{ needs.versions.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - name: Free disk space
@@ -66,33 +147,144 @@ jobs:
       - uses: azure/setup-kubectl@v5
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.3
+          version: ${{ env.HELM_VERSION }}
       - name: Install kind CLI
         id: kind
         run: |
           bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: The version to install
-        id: v
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [ -n "${INPUT_VERSION:-}" ]; then
-            v="$INPUT_VERSION"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            v="${GITHUB_REF_NAME#v}"
-          else
-            v=""
-          fi
-          case "$v" in latest | *[!A-Za-z0-9._-]*) echo "::error::not a release image tag: $v"; exit 1 ;; esac
-          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Create the kind cluster
         run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
-      - name: Install the chart and assert
+      - name: Install the packaged chart and assert
+        run: bash scripts/ci/selfhost-helm.sh
+      - name: Delete the kind cluster
+        if: always() && steps.kind.outcome == 'success'
+        run: kind delete clusters --all || true
+
+  backup-restore:
+    name: Backup, uninstall, namespace deleted, reinstall, restore
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CHART_SOURCE: ${{ needs.versions.outputs.source }}
+      CHART_VERSION: ${{ needs.versions.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind CLI
+        id: kind
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Create the kind cluster
+        run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Backup and restore round trip
+        run: bash scripts/ci/selfhost-helm-lifecycle.sh backup-restore
+      - name: Delete the kind cluster
+        if: always() && steps.kind.outcome == 'success'
+        run: kind delete clusters --all || true
+
+  upgrade:
+    name: Upgrade from ${{ needs.versions.outputs.previous || 'the previous OCI chart' }}
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CHART_SOURCE: ${{ needs.versions.outputs.source }}
+      CHART_VERSION: ${{ needs.versions.outputs.version }}
+      PREVIOUS: ${{ needs.versions.outputs.previous }}
+    steps:
+      - name: No previous OCI chart
+        if: needs.versions.outputs.previous == ''
+        run: echo "::notice::No platform release below ${CHART_VERSION} has a published OCI chart (releases before EDN-H9c published none), so there is nothing to upgrade from. Skipped."
+      - uses: actions/checkout@v7
+        if: needs.versions.outputs.previous != ''
+      - name: Free disk space
+        if: needs.versions.outputs.previous != ''
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - uses: actions/setup-go@v7
+        if: needs.versions.outputs.previous != ''
+        with:
+          go-version-file: go.work
+      - uses: azure/setup-kubectl@v5
+        if: needs.versions.outputs.previous != ''
+      - uses: azure/setup-helm@v5
+        if: needs.versions.outputs.previous != ''
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind CLI
+        id: kind
+        if: needs.versions.outputs.previous != ''
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Create the kind cluster
+        if: needs.versions.outputs.previous != ''
+        run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Install the previous OCI chart, write data, helm upgrade
+        if: needs.versions.outputs.previous != ''
+        run: bash scripts/ci/selfhost-helm-lifecycle.sh upgrade "$PREVIOUS"
+      - name: Delete the kind cluster
+        if: always() && steps.kind.outcome == 'success'
+        run: kind delete clusters --all || true
+
+  compose-to-cluster:
+    name: A compose backup restores into the chart
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CHART_SOURCE: ${{ needs.versions.outputs.source }}
+      CHART_VERSION: ${{ needs.versions.outputs.version }}
+      ALETHIA_DIR: /opt/alethia
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          large-packages: true
+          docker-images: false
+          swap-storage: false
+      - name: Compose install at the chart's version, back up, remove
         env:
-          VERSION: ${{ steps.v.outputs.version }}
-        run: bash scripts/ci/selfhost-helm.sh "$VERSION"
+          COMPOSE_MODE: ${{ needs.versions.outputs.compose_mode }}
+        run: bash scripts/ci/selfhost-helm-lifecycle.sh compose-backup "$COMPOSE_MODE" "$CHART_VERSION"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kind CLI
+        id: kind
+        run: |
+          bash scripts/ci/go-mod-download-retry.sh -- go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Create the kind cluster
+        run: kind create cluster --name selfhost --image "$KIND_NODE_IMAGE" --wait 180s
+      - name: Install the packaged chart, restore the compose archive into it
+        run: bash scripts/ci/selfhost-helm-lifecycle.sh compose-restore
       - name: Delete the kind cluster
         if: always() && steps.kind.outcome == 'success'
         run: kind delete clusters --all || true
