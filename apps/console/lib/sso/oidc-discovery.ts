@@ -35,12 +35,21 @@
 //
 // A refusal never says which address a host resolved to: that is the server's business, logged here
 // and never shown or stored for a person to read (the guard's own rule).
+//
+// AN ISSUER ON A PRIVATE NETWORK (#9008). On a self-managed instance the operator may list exact https
+// origins in ALETHIA_SSO_PRIVATE_ISSUERS (./private-issuers.ts). Steps 2 and 4 then accept a private or
+// loopback address for a URL on a listed origin, and only for one: the guard is handed the list, judges
+// each URL (and each redirect hop) by its own exact origin, and still refuses link-local, unspecified
+// and multicast addresses there. Step 1 and step 3 are unchanged, so https is still required and the
+// document must still name the issuer exactly. A refusal on a self-managed instance adds one sentence
+// saying the allowlist exists; it never says what the host resolved to.
 
 import "server-only";
 import type { SsoOidcDiscovery, SsoTokenEndpointAuthentication } from "@alethia/enterprise-api";
 import { z } from "zod";
 import { SsrfError, UNREACHABLE_DESTINATION, assertSafeUrl, safeFetch } from "@/lib/net/ssrf-guard";
 import { log } from "@/lib/observability/log";
+import { PRIVATE_ISSUER_HINT, isSelfManaged, privateIssuerOrigins } from "@/lib/sso/private-issuers";
 
 /** How long a discovery may take, request and body together: the plugin's own ten seconds. */
 export const OIDC_DISCOVERY_TIMEOUT_MS = 10_000;
@@ -180,16 +189,24 @@ export function isAbort(error: unknown): boolean {
 	return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
-/** The sentence for an endpoint that is not https on a public address, or null when it is. */
-async function endpointRefusal(name: string, url: string): Promise<string | null> {
+/** The guard's refusal sentence, with the allowlist named on a self-managed instance. */
+function unreachable(): string {
+	return isSelfManaged() ? `${UNREACHABLE_DESTINATION} ${PRIVATE_ISSUER_HINT}` : UNREACHABLE_DESTINATION;
+}
+
+/**
+ * The sentence for an endpoint that is not https on a public address (or on a listed private
+ * origin), or null when it is.
+ */
+async function endpointRefusal(name: string, url: string, privateOrigins: ReadonlySet<string>): Promise<string | null> {
 	if (!url.startsWith("https:")) return `Invalid OIDC endpoint URL: the ${name} must be an https URL`;
 	try {
-		await assertSafeUrl(url);
+		await assertSafeUrl(url, { privateOrigins });
 		return null;
 	} catch (error) {
 		if (!(error instanceof SsrfError)) throw error;
 		log.warn("[sso] OIDC discovery: an endpoint was refused by the outbound guard", { err: error, endpoint: name });
-		return `The OIDC provider's ${name} is not usable. ${UNREACHABLE_DESTINATION}`;
+		return `The OIDC provider's ${name} is not usable. ${unreachable()}`;
 	}
 }
 
@@ -198,24 +215,28 @@ async function checkedEndpoint(
 	name: string,
 	value: string,
 	issuer: string,
+	privateOrigins: ReadonlySet<string>,
 ): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
 	const url = normalizeEndpoint(value, issuer);
 	if (!url) return { ok: false, message: `Invalid OIDC endpoint URL: the ${name} is not a URL` };
-	const refusal = await endpointRefusal(name, url);
+	const refusal = await endpointRefusal(name, url, privateOrigins);
 	return refusal ? { ok: false, message: refusal } : { ok: true, url };
 }
 
 /** Fetches the discovery document's text, or the refusal that stopped it. */
-async function fetchDocument(discoveryUrl: string): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+async function fetchDocument(
+	discoveryUrl: string,
+	privateOrigins: ReadonlySet<string>,
+): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
 	const deadline = Date.now() + OIDC_DISCOVERY_TIMEOUT_MS;
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), OIDC_DISCOVERY_TIMEOUT_MS);
 	try {
-		const response = await safeFetch(discoveryUrl, {
-			method: "GET",
-			headers: { accept: "application/json" },
-			signal: controller.signal,
-		});
+		const response = await safeFetch(
+			discoveryUrl,
+			{ method: "GET", headers: { accept: "application/json" }, signal: controller.signal },
+			{ privateOrigins },
+		);
 		if (response.status === 404) {
 			await response.body?.cancel().catch(() => {});
 			return {
@@ -233,7 +254,7 @@ async function fetchDocument(discoveryUrl: string): Promise<{ ok: true; text: st
 	} catch (error) {
 		if (error instanceof SsrfError) {
 			log.warn("[sso] OIDC discovery refused by the outbound guard", { err: error });
-			return { ok: false, message: `OIDC discovery failed: ${UNREACHABLE_DESTINATION}` };
+			return { ok: false, message: `OIDC discovery failed: ${unreachable()}` };
 		}
 		if (error instanceof TooLarge) {
 			return { ok: false, message: "OIDC discovery returned invalid data: the document is larger than 256 KiB" };
@@ -270,13 +291,18 @@ function parseDocument(text: string): { ok: true; doc: DiscoveryDocument } | { o
  * network did; the refusal's sentence is safe to show a person verbatim.
  *
  * @param issuer the issuer the administrator gave, exactly as given
+ * @param privateOrigins the operator's allowlist of private issuer origins; this process's by default
+ *   (empty on a hosted deployment)
  */
-export async function discoverOidcProvider(issuer: string): Promise<SsoOidcDiscovery> {
+export async function discoverOidcProvider(
+	issuer: string,
+	privateOrigins: ReadonlySet<string> = privateIssuerOrigins(),
+): Promise<SsoOidcDiscovery> {
 	const invalidIssuer = issuerRefusal(issuer);
 	if (invalidIssuer) return refused(invalidIssuer);
 
 	const discoveryEndpoint = discoveryUrlFor(issuer);
-	const fetched = await fetchDocument(discoveryEndpoint);
+	const fetched = await fetchDocument(discoveryEndpoint, privateOrigins);
 	if (!fetched.ok) return refused(fetched.message);
 	const parsed = parseDocument(fetched.text);
 	if (!parsed.ok) return refused(parsed.message);
@@ -294,15 +320,15 @@ export async function discoverOidcProvider(issuer: string): Promise<SsoOidcDisco
 	}
 
 	// The required ones are present (checked above); the userinfo endpoint is optional.
-	const authorizationEndpoint = await checkedEndpoint("authorization endpoint", doc.authorization_endpoint ?? "", issuer);
+	const authorizationEndpoint = await checkedEndpoint("authorization endpoint", doc.authorization_endpoint ?? "", issuer, privateOrigins);
 	if (!authorizationEndpoint.ok) return refused(authorizationEndpoint.message);
-	const tokenEndpoint = await checkedEndpoint("token endpoint", doc.token_endpoint ?? "", issuer);
+	const tokenEndpoint = await checkedEndpoint("token endpoint", doc.token_endpoint ?? "", issuer, privateOrigins);
 	if (!tokenEndpoint.ok) return refused(tokenEndpoint.message);
-	const jwksEndpoint = await checkedEndpoint("JWKS endpoint", doc.jwks_uri ?? "", issuer);
+	const jwksEndpoint = await checkedEndpoint("JWKS endpoint", doc.jwks_uri ?? "", issuer, privateOrigins);
 	if (!jwksEndpoint.ok) return refused(jwksEndpoint.message);
 	let userInfoEndpoint: string | undefined;
 	if (doc.userinfo_endpoint) {
-		const checked = await checkedEndpoint("userinfo endpoint", doc.userinfo_endpoint, issuer);
+		const checked = await checkedEndpoint("userinfo endpoint", doc.userinfo_endpoint, issuer, privateOrigins);
 		if (!checked.ok) return refused(checked.message);
 		userInfoEndpoint = checked.url;
 	}

@@ -113,7 +113,13 @@ export async function GET(
 		}
 		const parsed = signInResponse.safeParse(body);
 		if (!parsed.success) return toLogin("sign_in_unavailable");
-		return NextResponse.redirect(parsed.data.url);
+		// The sign-in's own cookies go to the browser with the redirect. An OIDC sign-in sets the state
+		// cookie the callback checks against the state it gets back (better-auth's state-cookie check);
+		// dropped here, every OIDC sign-in through this URL came back "State not persisted correctly"
+		// (found by the OIDC e2e, #9008). SAML carries its own relay state, which is why it worked.
+		const redirect = NextResponse.redirect(parsed.data.url);
+		for (const cookie of res.headers.getSetCookie()) redirect.headers.append("set-cookie", cookie);
+		return redirect;
 	} catch {
 		// e.g. the provider's domain isn't verified yet — the plugin rejects sign-in.
 		return toLogin("sso_unavailable");

@@ -7,7 +7,8 @@
 # start` booted by Playwright's webServer, email-OTP read from the teed log), starts Keycloak beside
 # it (apps/console/e2e/fixtures/idp/start-keycloak.sh), and drives the `sso` Playwright project: an
 # owner registers Keycloak as a SAML provider, and a person new to Alethia signs in through it and
-# lands in the organization with the least-privileged role.
+# lands in the organization with the least-privileged role. Then the same over OIDC, against an issuer
+# on loopback that the console reaches only because ALETHIA_SSO_PRIVATE_ISSUERS lists it (#9008).
 #
 # Free: public images, no cloud, no secret, no sandbox slot. NOT a required check: `CI required` is
 # what gates the queue. It runs on every PR that touches the SSO path, and on demand.
@@ -22,6 +23,7 @@ on:
       - "ee/src/enforced-sso/**"
       - "ee/package.json"
       - "apps/console/lib/sso/**"
+      - "apps/console/lib/net/ssrf-guard.ts"
       - "apps/console/lib/auth/**"
       - "apps/console/lib/validations/sso.ts"
       - "apps/console/components/settings/sso/**"
@@ -74,6 +76,8 @@ jobs:
       ALETHIA_STORAGE_ACCESS_KEY_ID: e2e
       ALETHIA_STORAGE_SECRET_ACCESS_KEY: e2e
       DEV_CONSOLE_LOG: /tmp/alethia-e2e-console.log
+      # Where start-keycloak.sh writes the run's throwaway certificate, for NODE_EXTRA_CA_CERTS below.
+      SSO_E2E_TLS_DIR: ${{ github.workspace }}/.sso-e2e-tls
     steps:
       - id: checkout
         uses: actions/checkout@v7
@@ -104,8 +108,21 @@ jobs:
           list=$(pnpm -F console exec playwright test --project=sso --list 2>&1) || { echo "$list"; exit 1; }
           echo "$list"
           echo "$list" | grep -qE "Total: [1-9][0-9]* test" || { echo "::error::--project=sso matched 0 tests"; exit 1; }
+      # The OIDC flow stores the new account's IdP tokens encrypted, so the console needs a credential
+      # key (SAML stores none). A throwaway one per run, generated here and masked, never committed.
+      - name: Generate a throwaway credential encryption key
+        run: |
+          key="$(openssl rand -base64 32)"
+          echo "::add-mask::$key"
+          echo "ALETHIA_CRED_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - name: Run the SSO flows
         id: flows
+        env:
+          # The OIDC flow (#9008): the IdP is on loopback, so the console reaches it only because this
+          # self-managed instance lists its exact origin, and its Node process verifies the IdP's TLS
+          # certificate against the run's own (never NODE_TLS_REJECT_UNAUTHORIZED=0).
+          ALETHIA_SSO_PRIVATE_ISSUERS: https://localhost:8443
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/.sso-e2e-tls/tls.crt
         run: pnpm -F console exec playwright test --project=sso
       - name: Keycloak log
         if: ${{ failure() }}

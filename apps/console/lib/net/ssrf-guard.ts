@@ -18,6 +18,14 @@
 //      guard, so a 3xx to a private host is rejected rather than followed.
 //
 // `safeFetch` is the single sink the alert senders call instead of raw `fetch`.
+//
+// ONE NARROW EXCEPTION, opted into per call (`GuardOptions.privateOrigins`): OIDC discovery passes the
+// operator's allowlist of private IdP origins (lib/sso/private-issuers.ts, self-managed only, #9008).
+// For a URL whose exact origin is listed, step 2 accepts private and loopback addresses — that is the
+// whole point — but still refuses the ones no IdP lives at (link-local, which holds the cloud metadata
+// service, unspecified, multicast and broadcast; `isNeverReachableIp`). Steps 1, 3 and 4 are unchanged,
+// and a redirect hop is judged by ITS origin, so a listed origin cannot redirect into an unlisted one.
+// Every caller that passes nothing gets exactly the guard above.
 
 import { isIPv4, isIPv6, type LookupFunction } from "node:net";
 import type { LookupAddress } from "node:dns";
@@ -224,6 +232,40 @@ export function isPublicUnicastIp(ip: string): boolean {
 	return false;
 }
 
+/**
+ * Returns `true` for an address no listed private origin may resolve to, whatever the operator wrote:
+ * unspecified, link-local (IPv4 169.254.0.0/16 — the cloud metadata service — and IPv6 fe80::/10),
+ * multicast, reserved and broadcast. Loopback and the private ranges are NOT here: an internal IdP
+ * lives there. An IPv4-mapped IPv6 address is judged by its IPv4. Unparseable input returns `true`.
+ */
+export function isNeverReachableIp(ip: string): boolean {
+	const bytes = ipToBytes(ip);
+	if (!bytes) return true;
+	let v4: number[] | null = bytes.length === 4 ? bytes : null;
+	if (bytes.length === 16) {
+		const mapped = bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff;
+		if (mapped) v4 = bytes.slice(12, 16);
+	}
+	if (v4) {
+		const [a, b] = v4;
+		return a === 0 || (a === 169 && b === 254) || a >= 224;
+	}
+	if (bytes.every((b) => b === 0)) return true; // :: unspecified
+	if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true; // fe80::/10 link-local
+	if (bytes[0] === 0xff) return true; // ff00::/8 multicast
+	return false;
+}
+
+/** Per-call options for {@link assertSafeUrl} and {@link safeFetch}. */
+export interface GuardOptions {
+	/**
+	 * Exact origins (`URL.origin` form) whose hosts may resolve to private or loopback addresses. Only
+	 * OIDC discovery passes this, with the operator's allowlist (lib/sso/private-issuers.ts). Empty or
+	 * absent: every address must be public unicast.
+	 */
+	privateOrigins?: ReadonlySet<string>;
+}
+
 /** Returns `true` if an HTTP status is a redirect that carries a `Location`. */
 export function isRedirectStatus(status: number): boolean {
 	return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
@@ -231,11 +273,14 @@ export function isRedirectStatus(status: number): boolean {
 
 /**
  * Validates a single URL for outbound use: requires `https:`, DNS-resolves the host, and
- * asserts every resolved address is public unicast. Throws `SsrfError` on any violation;
- * otherwise returns the parsed URL and the validated addresses (to pin the connection).
+ * asserts every resolved address is public unicast — or, for a URL whose exact origin is in
+ * `options.privateOrigins`, that none is an address no IdP lives at ({@link isNeverReachableIp}).
+ * Throws `SsrfError` on any violation; otherwise returns the parsed URL and the validated
+ * addresses (to pin the connection).
  */
 export async function assertSafeUrl(
 	url: string,
+	options: GuardOptions = {},
 ): Promise<{ url: URL; addresses: LookupAddress[] }> {
 	let parsed: URL;
 	try {
@@ -260,8 +305,9 @@ export async function assertSafeUrl(
 	if (addresses.length === 0) {
 		throw new SsrfError(`Host did not resolve to any address: ${parsed.hostname}`);
 	}
+	const listed = options.privateOrigins?.has(parsed.origin) === true;
 	for (const { address } of addresses) {
-		if (!isPublicUnicastIp(address)) {
+		if (listed ? isNeverReachableIp(address) : !isPublicUnicastIp(address)) {
 			throw new SsrfError(
 				`Refusing to connect to non-public address ${address} for host ${parsed.hostname}`,
 			);
@@ -295,12 +341,14 @@ function pinnedLookup(addresses: LookupAddress[]): LookupFunction {
  * @param url  The user-supplied target URL.
  * @param init Standard fetch init (method/headers/body/signal). `redirect` and
  *             `dispatcher` are managed internally and ignored if supplied.
+ * @param options `discardBody` for a status-only caller; `privateOrigins` (see {@link GuardOptions})
+ *             applies to every hop, each judged by its own origin.
  * @throws {SsrfError} if the URL, any resolved address, or any redirect target is unsafe.
  */
 export async function safeFetch(
 	url: string,
 	init?: RequestInit,
-	options: { discardBody?: boolean } = {},
+	options: { discardBody?: boolean } & GuardOptions = {},
 ): Promise<Response> {
 	// Combine the caller's signal with a request-wide timeout using a plain AbortController —
 	// avoids AbortSignal.any/AbortSignal.timeout, which the jsdom test env (and older runtimes)
@@ -317,7 +365,9 @@ export async function safeFetch(
 	try {
 		let currentUrl = url;
 		for (let hop = 0; ; hop++) {
-			const { url: parsed, addresses } = await assertSafeUrl(currentUrl);
+			const { url: parsed, addresses } = await assertSafeUrl(currentUrl, {
+				privateOrigins: options.privateOrigins,
+			});
 			const agent = new Agent({
 				connect: { lookup: pinnedLookup(addresses), timeout: DEFAULT_TIMEOUT_MS },
 			});
