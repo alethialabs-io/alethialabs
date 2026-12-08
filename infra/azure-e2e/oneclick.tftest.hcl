@@ -75,13 +75,26 @@ run "plans_one_group_one_subject_one_role" {
     error_message = "the one-click SP must hold Contributor on the alethia-oneclick-ci group and nothing wider."
   }
 
-  # A fixed owner list, never "whoever runs the plan" (#4903).
+  # A fixed owner list, never "whoever runs the plan" (#4903): the maintainer list plus the committed
+  # alethia-agent-ops object id from terraform.tfvars, which Application.ReadWrite.OwnedBy needs.
   assert {
     condition = alltrue([
-      azuread_application.oneclick_ci.owners == toset(["77777777-7777-7777-7777-777777777777"]),
-      azuread_service_principal.oneclick_ci.owners == toset(["77777777-7777-7777-7777-777777777777"]),
+      azuread_application.oneclick_ci.owners == toset(["77777777-7777-7777-7777-777777777777", "affa5ba7-8b65-4767-99a4-66fb67137546"]),
+      azuread_service_principal.oneclick_ci.owners == toset(["77777777-7777-7777-7777-777777777777", "affa5ba7-8b65-4767-99a4-66fb67137546"]),
     ])
-    error_message = "the one-click application and SP must be owned by entra_owner_object_ids, not the planning identity."
+    error_message = "the one-click application and SP must be owned by entra_owner_object_ids plus oneclick_extra_owner_object_ids (alethia-agent-ops), not the planning identity."
+  }
+
+  # The extra owner reaches the one-click objects ONLY: every other application and SP keeps the
+  # maintainer list alone.
+  assert {
+    condition = alltrue([
+      azuread_application.e2e.owners == toset(["77777777-7777-7777-7777-777777777777"]),
+      azuread_service_principal.e2e.owners == toset(["77777777-7777-7777-7777-777777777777"]),
+      azuread_application.spend_reporter.owners == toset(["77777777-7777-7777-7777-777777777777"]),
+      azuread_service_principal.spend_reporter.owners == toset(["77777777-7777-7777-7777-777777777777"]),
+    ])
+    error_message = "oneclick_extra_owner_object_ids must not become an owner of any other application or service principal in the stack."
   }
 
   # Additive: the e2e SP's own credentials are untouched by this file.
@@ -108,4 +121,24 @@ run "subscription_scoped_role_is_refused" {
     values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000" }
   }
   expect_failures = [azurerm_role_assignment.oneclick_ci_contributor]
+}
+
+# Without the extra list the owners fall back to the maintainer list alone.
+run "no_extra_owners_means_maintainers_only" {
+  command = plan
+  variables {
+    oneclick_extra_owner_object_ids = []
+  }
+  assert {
+    condition     = azuread_application.oneclick_ci.owners == toset(["77777777-7777-7777-7777-777777777777"])
+    error_message = "with no extra owners the one-click application must be owned by entra_owner_object_ids only."
+  }
+}
+
+run "a_non_guid_extra_owner_is_refused" {
+  command = plan
+  variables {
+    oneclick_extra_owner_object_ids = ["alethia-agent-ops"]
+  }
+  expect_failures = [var.oneclick_extra_owner_object_ids]
 }
