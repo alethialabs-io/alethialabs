@@ -41,6 +41,7 @@ import { effectiveCapacityMode } from "@/lib/cloud-providers/nosql-capacity";
 import { unsupportedKindsFor } from "@/lib/cloud-providers/unsupported-kinds";
 import { helmRegistryUrl } from "@/lib/connectors/helm-registry-hosts";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import type { NodeConfigMap, NodeKind } from "./types";
 
 /** Where a node's config lands in ProjectFormData. */
@@ -241,7 +242,7 @@ export const NODE_REGISTRY: NodeRegistry = {
 			project_name: "",
 			environment_stage: "development",
 			region: "",
-			iac_version: "1.11.4",
+			iac_version: DEFAULT_IAC_VERSION,
 		}),
 	},
 	network: {

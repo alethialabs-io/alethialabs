@@ -11,6 +11,7 @@ import {
 	type CloudProviderSlug,
 } from "@/lib/cloud-providers";
 import type { EnvironmentStage } from "@/lib/db/schema";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import { webhookCaConsumersForTemplate } from "@/lib/addons/webhook-ca-consumers";
 
 /** The quick-create template ids. UI-only — there is no template column in the schema. */
@@ -140,7 +141,7 @@ export function buildCreateInput(args: {
 			environment_stage: defaultEnvironment.stage,
 			region: defaultEnvironment.region,
 			cloud_identity_id: cloudIdentityId,
-			iac_version: "1.11.4",
+			iac_version: DEFAULT_IAC_VERSION,
 			...(environments?.length ? { environments } : {}),
 			...(webhookCaConsumers.length ? { webhook_ca_consumers: webhookCaConsumers } : {}),
 		},
@@ -193,7 +194,7 @@ export function buildEmptyCreateInput(args: {
 			environment_stage: defaultEnvironment.stage,
 			region: defaultEnvironment.region || DEFAULT_REGION.aws,
 			cloud_identity_id: null,
-			iac_version: "1.11.4",
+			iac_version: DEFAULT_IAC_VERSION,
 			...(environments?.length ? { environments } : {}),
 		},
 		network: {

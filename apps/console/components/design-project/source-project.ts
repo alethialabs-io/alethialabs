@@ -8,6 +8,7 @@ import {
 	type CloudProviderSlug,
 } from "@/lib/cloud-providers";
 import { designRevision } from "@/lib/canvas/design-revision";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
 
 /** A project loaded as the canvas source (its config + the cloud it was authored on). */
@@ -46,7 +47,7 @@ export function buildDefaultFormValues(
 				environment_stage: "development",
 				region: "",
 				cloud_identity_id: "",
-				iac_version: "1.11.4",
+				iac_version: DEFAULT_IAC_VERSION,
 			},
 			network: {
 				provision_network: true,
