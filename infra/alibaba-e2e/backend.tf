@@ -1,24 +1,22 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# OSS backend in the same Alibaba account as the RAM entities this stack creates — the Alibaba
-# analogue of infra/aws-oidc's S3 backend. The admin identity that applies this bootstrap
-# authenticates the backend natively (ALICLOUD_ACCESS_KEY / an `aliyun` profile / a RAM session),
-# so there are no separate state credentials.
+# S3 backend in the ALETHIA platform account's existing state bucket, under the key
+# `alibaba-e2e/terraform.tfstate`. The same bucket holds infra/aws-e2e and infra/e2e-issuer. It is
+# deliberately NOT an OSS bucket in the Alibaba account this stack configures (#8999):
 #
-# Partial config on purpose: the bucket is supplied at init time rather than hardcoded.
-#   tofu init -backend-config=backend.hcl
+#   1. RAM, IMS and STS are free, but OSS is a paid service. State in OSS would make the keyless
+#      setup wait on the Alibaba account's billing and verification. State in S3 does not.
+#   2. The OSS backend locks only if a TableStore instance is also stood up. `use_lockfile` on S3
+#      locks with nothing extra.
+#   3. The admin AccessKey this stack is applied with is deleted after each apply. State in that
+#      account would be unreachable whenever no admin key exists.
 #
-# The bucket itself comes from infra/alibaba-e2e/bootstrap/, which is applied first — a stack cannot
-# create the container its own state lives in. Migration runbook:
-# docs/testing/e2e-state-migration.md.
+# Two credentials, kept apart. The backend authenticates with the maintainer's Alethia AWS SSO
+# session (AWS_PROFILE=alethia-sso). The alicloud provider reads ALICLOUD_ACCESS_KEY /
+# ALICLOUD_SECRET_KEY, which `pnpm creds alibaba-bootstrap` puts in the child's environment:
 #
-# KNOWN GAP — no state locking. The OSS backend locks only when it is also given a TableStore
-# instance + table, and this repo deliberately does not stand one up for a stack exactly one
-# maintainer ever applies by hand. Stated rather than assumed: if a second operator is ever given
-# these credentials, add `tablestore_endpoint` + `tablestore_table` to backend.hcl (and an
-# `alicloud_ots_instance` + `alicloud_ots_table` to bootstrap/) before they run anything. Note the
-# 16-character cap on a TableStore instance name if you do (#1884).
+#   AWS_PROFILE=alethia-sso pnpm creds alibaba-bootstrap -- tofu init -backend-config=backend.hcl
 terraform {
-  backend "oss" {}
+  backend "s3" {}
 }

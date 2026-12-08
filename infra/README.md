@@ -28,10 +28,12 @@ push to `main`). PR jobs run **no cloud/state credentials** (static checks only:
 The OIDC/WIF plane the T2 real-cloud nightly authenticates through. **Never applied by CI** — each
 one mints broad provisioning identity, so it is applied by hand with an admin identity
 — by the maintainer, or by an agent on the maintainer's instruction, plan first. All of them keep state remotely and
-no static state keys exist. `aws-oidc`, `gcp-e2e`, `azure-e2e` and `alibaba-e2e` keep it in the same
-account/project/subscription as the identity they describe. `aws-e2e` is the deliberate exception:
-its state stays in the platform account's bucket, OUTSIDE the e2e account whose role holds `s3:*`
-and `iam:*` there (see its README, "Where the state lives").
+no static state keys exist. `aws-oidc`, `gcp-e2e` and `azure-e2e` keep it in the same
+account/project/subscription as the identity they describe. `aws-e2e` and `alibaba-e2e` are the
+deliberate exceptions: their state stays in the platform account's bucket. For `aws-e2e` that keeps
+it OUTSIDE the e2e account whose role holds `s3:*` and `iam:*` there (see its README, "Where the
+state lives"). For `alibaba-e2e` it means the keyless setup does not wait on a paid Alibaba service,
+and the state stays reachable after the admin AccessKey is deleted (its README, "Remote state").
 
 | Stack | Purpose | State | Bootstrap |
 |---|---|---|---|
@@ -39,7 +41,7 @@ and `iam:*` there (see its README, "Where the state lives").
 | `aws-e2e/` | The dedicated `alethia-e2e` account (556074788436): GitHub OIDC provider + `alethia-e2e-nightly` + broker trust + budget + the `e2e.alethialabs.io` zone. Replaces the e2e half of `aws-oidc/` once its runbook's cutover is done | `s3` · `alethia-tofu-state-270587882865` · `aws-e2e/` | `aws-e2e/bootstrap/`, which is NOT a state container: it is the `alethia-e2e-admin` role the stack applies through (applied once with the organization's management-account credentials) |
 | `gcp-e2e/` | WIF pool + ref-bound provider + provisioner SA + billing budget | `gcs` · `alethia-tofu-state-<project_id>` · `gcp-e2e/` | `gcp-e2e/bootstrap/` — the GCS bucket |
 | `azure-e2e/` | Entra app + federated credential + subscription roles + AKS admin group | `azurerm` · `alethiatfstate`/`tfstate` · `azure-e2e.tfstate` | `azure-e2e/bootstrap/` — RG + storage account + container |
-| `alibaba-e2e/` | RAM OIDC provider + `alethia-e2e-nightly` role + least-priv policy | `oss` · `alethia-tofu-state-e2e-alibaba` · `alibaba-e2e/` | `alibaba-e2e/bootstrap/` — the OSS bucket |
+| `alibaba-e2e/` | The dedicated Alibaba account (5978387662820704): RAM OIDC provider + `alethia-e2e-nightly` role + least-priv policy + broker trust | `s3` · `alethia-tofu-state-270587882865` · `alibaba-e2e/` | none (the bucket exists). Applied with a short-lived AccessKey from `pnpm creds alibaba-bootstrap`, deleted after each apply |
 | `e2e-issuer/` | The E2E assertion issuer's origin `e2e-issuer.alethialabs.io`: the Workers Custom Domain, its CAA set, and the reviewed TLS CA pin `alibaba-e2e` reads | `s3` · `alethia-tofu-state-270587882865` · `e2e-issuer/` | none (the bucket exists). Applied with a zone-scoped Cloudflare token, never the deploy token |
 | `aws-secrets-e2e/` | Account-B canary for the cross-account keyless secret proof | `s3` · `alethia-tofu-state-270587882865` | — |
 

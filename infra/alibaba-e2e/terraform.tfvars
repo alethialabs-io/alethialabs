@@ -10,14 +10,17 @@
 # `account_id` turns a check that could only ever PASS into one that can fail. checks.tf reads
 # `var.account_id == "" || current == var.account_id`, so on the default the "applied in the
 # expected account" pin is vacuously true — a safety check satisfied by the absence of its own
-# input. The id is already public in this repository (docs/testing/cloud-preflight-2026-08-24.md)
-# and is corroborated by the live repo variable E2E_ALIBABA_ROLE_ARN, which names the same account.
+# input. An account id is an identifier, not a secret: it appears in every RAM ARN, including the
+# E2E_ALIBABA_ROLE_ARN repo variable the nightly reads.
+#
+# The account is Alethia's dedicated one (international, main account, #8999). The TOVR-era account
+# 5767983785483306 is retired for Alethia use, so an apply with its credentials must fail here.
 #
 # `prod_regions` is deliberately still empty and is recorded in infra/tfvars-safety-baseline.json:
 # there is no Alibaba production estate for an e2e region to collide with yet.
 
 e2e_github_environment = "e2e-dev"
-account_id             = "5767983785483306"
+account_id             = "5978387662820704"
 
 # ---- E2E assertion broker trust (#4226) ----
 # The broker's origin, chosen by the maintainer on 2026-09-23: the Cloudflare custom domain that
