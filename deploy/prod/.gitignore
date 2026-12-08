@@ -1,4 +1,4 @@
-# Local, untracked externals for scripts/bootstrap-secrets.sh — NEVER commit.
+# Local, untracked externals for ../harness/scripts/bootstrap-secrets.sh (private harness) — NEVER commit.
 secrets.local.env
 # Any generated deploy SSH key material.
 alethia-deploy
