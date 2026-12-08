@@ -37,6 +37,15 @@
         {
           "type": "generic",
           "path": "helm/alethia/Chart.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "oneclick/aws-cloudformation.yaml"
+        },
+        {
+          "type": "json",
+          "path": "oneclick/azure-arm.json",
+          "jsonpath": "$.parameters.alethiaVersion.defaultValue"
         }
       ]
     }

@@ -1,98 +1,340 @@
 AWSTemplateFormatVersion: "2010-09-09"
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The "Launch Stack" template (self-host/one-click.mdx). Read with the spec it implements: management
+# repo, spec/features/beta-2027-01-31/editions-selfhost-h9-h11.md, section 2.3 D1-D5.
+#
+#   D1  pinned to one release: AlethiaVersion (written by release-please, release-please-config.json)
+#       picks both the installer's git tag (v<version>) and the image tag every service runs.
+#   D2  infra/cp-aws's posture: admin access by SSM Session Manager through an instance role holding
+#       only AmazonSSMManagedInstanceCore; no key pair and no port 22 unless asked for; IMDSv2
+#       required; an encrypted gp3 root volume; t3.large (8 GiB) by default.
+#   D3  the stack succeeds only when the install is healthy: the BootComplete wait condition holds a
+#       CreationPolicy that the boot script answers with cfn-signal, success only once /api/health
+#       answers and the bundled runner is online. Any failure signals failure, so the stack rolls back
+#       and shows the reason; a boot that never reports times out after 30 minutes and fails too.
+#   D5  an optional Route 53 A record, created before the install so Caddy gets a certificate on first
+#       boot.
+#
+# Why the signal goes to a wait condition and not to the instance: an instance that carries the
+# CreationPolicy itself is not CREATE_COMPLETE until it signals, and nothing that depends on it (the
+# Elastic IP association) is created before then. The install would run on a temporary public IP,
+# and Let's Encrypt's HTTP challenge to the domain's Elastic IP would never reach it. So the Elastic
+# IP is allocated first, the instance boots and waits until that address is its own, and BootComplete
+# (created after the association) is what the boot script signals.
+
 Description: >-
-  Alethia self-host control plane — a single x86 EC2 instance running
-  the docker-compose bundle (console + docs + runner + Postgres + object store),
-  behind Caddy with automatic HTTPS. One-click via "Launch Stack".
+  Alethia self-host control plane: one x86 EC2 instance running the docker-compose bundle (console,
+  docs, runner, Postgres, object store) behind Caddy with automatic HTTPS, pinned to one Alethia
+  release. The stack completes only when the install is healthy.
 
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
+      - Label: { default: "Release" }
+        Parameters: [AlethiaVersion]
       - Label: { default: "DNS / TLS" }
-        Parameters: [Domain, AcmeEmail]
+        Parameters: [Domain, HostedZoneId, AcmeEmail]
       - Label: { default: "Instance" }
-        Parameters: [InstanceType, KeyName, AllowedSshCidr, VolumeSize, UbuntuAmi]
+        Parameters: [InstanceType, VolumeSize, UbuntuAmi]
+      - Label: { default: "Optional SSH (admin access is SSM Session Manager without it)" }
+        Parameters: [KeyName, AllowedSshCidr]
     ParameterLabels:
-      Domain: { default: "Domain (A record must point here after launch)" }
+      AlethiaVersion: { default: "Alethia release to install" }
+      Domain: { default: "Domain (optional)" }
+      HostedZoneId: { default: "Route 53 hosted zone ID for the domain (optional)" }
       AcmeEmail: { default: "Email for Let's Encrypt" }
+      KeyName: { default: "EC2 key pair (optional)" }
+      AllowedSshCidr: { default: "CIDR allowed to reach SSH (optional)" }
 
 Parameters:
+  AlethiaVersion:
+    Type: String
+    Description: >-
+      The Alethia platform release to install. The installer runs from git tag v<version> and every
+      service runs image tag <version>. The default is the release this template was published with.
+    Default: "1.0.0-alpha.4" # x-release-please-version
+    AllowedPattern: "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"
+    ConstraintDescription: a platform release version, such as 1.0.0 or 1.0.0-alpha.4 (no leading v).
   Domain:
     Type: String
-    Description: Domain served by the control plane (leave blank for HTTP on the public IP).
+    Description: >-
+      Domain served by the control plane, such as alethia.example.com. Leave blank to serve plain HTTP
+      on the public IP.
     Default: ""
+    AllowedPattern: "^$|^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    ConstraintDescription: a lower-case DNS name, such as alethia.example.com, or blank.
+  HostedZoneId:
+    Type: String
+    Description: >-
+      A Route 53 public hosted zone that contains the domain. When set (with a domain), the stack
+      creates the domain's A record before the install, so HTTPS works on first boot. Leave blank to
+      create the record yourself.
+    Default: ""
+    AllowedPattern: "^$|^Z[A-Z0-9]{1,31}$"
+    ConstraintDescription: a Route 53 hosted zone ID, such as Z0123456789ABCDEFGHIJ, or blank.
   AcmeEmail:
     Type: String
     Description: Contact email for Let's Encrypt certificates.
     Default: ""
+    AllowedPattern: "^$|^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,63}$"
+    ConstraintDescription: an email address, or blank.
   InstanceType:
     Type: String
-    # x86 — the published app-bundle images are linux/amd64.
-    Default: t3.medium
-    AllowedValues: [t3.small, t3.medium, t3.large, t3.xlarge]
-  KeyName:
-    Type: AWS::EC2::KeyPair::KeyName
-    Description: Existing EC2 key pair for SSH access.
-  AllowedSshCidr:
-    Type: String
-    Description: CIDR allowed to reach SSH (22).
-    Default: 0.0.0.0/0
+    Description: x86 instance type. The bundle needs 8 GiB of memory.
+    # x86: the published images are linux/amd64.
+    Default: t3.large
+    AllowedValues: [t3.large, t3.xlarge]
   VolumeSize:
     Type: Number
-    Description: Root EBS size (GB) — holds Docker data (Postgres + object store).
-    Default: 30
-    MinValue: 20
+    Description: Encrypted gp3 root volume size in GB. It holds Docker data (Postgres and the object store).
+    Default: 40
+    MinValue: 40
+    MaxValue: 16384
   UbuntuAmi:
     # Ubuntu 24.04 LTS amd64, resolved from Canonical's public SSM parameter.
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+  KeyName:
+    Type: String
+    Description: >-
+      An existing EC2 key pair, only if you also want SSH. Admin access works without one through SSM
+      Session Manager.
+    Default: ""
+  AllowedSshCidr:
+    Type: String
+    Description: >-
+      A CIDR allowed to reach port 22, such as 203.0.113.7/32. Leave blank for no SSH rule at all.
+    Default: ""
+    AllowedPattern: "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$"
+    ConstraintDescription: an IPv4 CIDR, such as 203.0.113.7/32, or blank.
 
 Conditions:
   HasDomain: !Not [!Equals [!Ref Domain, ""]]
+  HasZone: !And
+    - !Condition HasDomain
+    - !Not [!Equals [!Ref HostedZoneId, ""]]
+  HasKey: !Not [!Equals [!Ref KeyName, ""]]
+  HasSsh: !Not [!Equals [!Ref AllowedSshCidr, ""]]
 
 Resources:
   SecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Alethia control plane (SSH + HTTP/HTTPS)
+      GroupDescription: Alethia control plane (HTTP and HTTPS for Caddy; SSH only when a CIDR is given)
       SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref AllowedSshCidr }
+        # Caddy needs both: 80 for the ACME HTTP challenge and the redirect, 443 for HTTPS.
         - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
         - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - !If
+          - HasSsh
+          - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref AllowedSshCidr }
+          - !Ref AWS::NoValue
       Tags:
         - { Key: project, Value: alethia }
         - { Key: role, Value: control-plane }
 
+  # Admin access is SSM Session Manager (`aws ssm start-session --target <instance id>`), so the role
+  # carries that managed policy and nothing else. cfn-signal needs no credentials.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: /alethia-oneclick/
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Tags:
+        - { Key: project, Value: alethia }
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: /alethia-oneclick/
+      Roles: [!Ref InstanceRole]
+
+  # AWS::EC2::Instance has no metadata options of its own; IMDSv2 is required through a launch template.
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          # 1: the containers on the instance cannot reach the metadata service, the host can.
+          HttpPutResponseHopLimit: 1
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeSize: !Ref VolumeSize
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+
+  # Allocated before the instance, so the boot script knows the address it will serve on, and the DNS
+  # record can point at it before the install starts.
+  EIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: project, Value: alethia }
+
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref Domain
+      Type: A
+      TTL: "60"
+      ResourceRecords: [!Ref EIP]
+
   Instance:
     Type: AWS::EC2::Instance
     Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
       InstanceType: !Ref InstanceType
       ImageId: !Ref UbuntuAmi
-      KeyName: !Ref KeyName
-      SecurityGroupIds: [!Ref SecurityGroup]
-      BlockDeviceMappings:
-        - DeviceName: /dev/sda1
-          Ebs: { VolumeSize: !Ref VolumeSize, VolumeType: gp3 }
+      IamInstanceProfile: !Ref InstanceProfile
+      KeyName: !If [HasKey, !Ref KeyName, !Ref AWS::NoValue]
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
       Tags:
         - { Key: Name, Value: alethia-cp }
         - { Key: project, Value: alethia }
       UserData:
-        Fn::Base64: !Sub |
-          #!/bin/bash
-          set -eux
-          apt-get update && apt-get install -y git
-          export DOMAIN="${Domain}"
-          export ACME_EMAIL="${AcmeEmail}"
-          curl -fsSL https://raw.githubusercontent.com/alethialabs-io/alethialabs/main/deploy/install.sh | sh
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Alethia one-click boot script. cloud-init runs it once, as root, on first boot. Its output
+            # is in /var/log/cloud-init-output.log. No `-x`: tracing would copy the run into that log.
+            set -euo pipefail
 
-  EIP:
-    Type: AWS::EC2::EIP
+            STACK='${AWS::StackName}'
+            REGION='${AWS::Region}'
+            VERSION='${AlethiaVersion}'
+            DOMAIN='${Domain}'
+            ACME_EMAIL='${AcmeEmail}'
+            PUBLIC_IP='${EIP}'
+            # Names the DNS record when the stack creates one, so the install starts after it exists.
+            DNS_RECORD='${DnsRecordName}'
+            ALETHIA_DIR=/opt/alethia
+            CFN_SIGNAL=/opt/aws-cfn-bootstrap/bin/cfn-signal
+            HEALTH_TIMEOUT=900
+
+            reason="the boot script failed before its first step"
+            # step NAME: log the step, and make it the reason a failure reports to the stack.
+            step() {
+            	reason="$1 failed (instance log: /var/log/cloud-init-output.log)"
+            	printf '[alethia-oneclick] %s\n' "$1"
+            }
+            fail() {
+            	reason="$1"
+            	exit 1
+            }
+            # signal CODE REASON: answer BootComplete's CreationPolicy. The wait condition is created a
+            # moment after the Elastic IP association, so an early signal is retried.
+            signal() {
+            	[ -x "$CFN_SIGNAL" ] || return 0
+            	for _ in 1 2 3 4 5 6 7 8 9 10; do
+            		"$CFN_SIGNAL" -e "$1" --reason "$2" --stack "$STACK" --resource BootComplete --region "$REGION" && return 0
+            		sleep 15
+            	done
+            }
+            trap 'rc=$?; if [ "$rc" -eq 0 ]; then signal 0 "Alethia $VERSION is healthy"; else signal 1 "$reason"; fi' EXIT
+
+            step "installing prerequisites"
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q
+            apt-get install -y -q git openssl curl ca-certificates python3-venv
+
+            step "installing cfn-signal"
+            python3 -m venv /opt/aws-cfn-bootstrap
+            /opt/aws-cfn-bootstrap/bin/pip install -q setuptools \
+            	https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
+
+            step "waiting for the Elastic IP $PUBLIC_IP"
+            imds() {
+            	local token
+            	token="$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)" &&
+            		curl -fsS -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
+            }
+            deadline=$((SECONDS + 600))
+            until [ "$(imds public-ipv4 2>/dev/null || true)" = "$PUBLIC_IP" ]; do
+            	[ "$SECONDS" -lt "$deadline" ] || fail "the Elastic IP $PUBLIC_IP was not associated within 600 s"
+            	sleep 5
+            done
+            [ -z "$DNS_RECORD" ] || printf '[alethia-oneclick] DNS record %s points at %s\n' "$DNS_RECORD" "$PUBLIC_IP"
+
+            step "running deploy/install.sh from tag v$VERSION"
+            curl -fsSL "https://raw.githubusercontent.com/alethialabs-io/alethialabs/v$VERSION/deploy/install.sh" -o /root/alethia-install.sh ||
+            	fail "could not download deploy/install.sh at tag v$VERSION (is $VERSION a published release?)"
+            REF="v$VERSION" ALETHIA_DIR="$ALETHIA_DIR" ALETHIA_VERSION="$VERSION" DOMAIN="$DOMAIN" ACME_EMAIL="$ACME_EMAIL" \
+            	sh /root/alethia-install.sh || fail "deploy/install.sh at v$VERSION exited non-zero (instance log: /var/log/cloud-init-output.log)"
+
+            # The same two checks as scripts/ci/selfhost-assert.sh steps 1 and 2, made straight to the
+            # containers: with a domain set, Caddy answers only for that hostname, and its certificate
+            # may still be on its way.
+            cd "$ALETHIA_DIR"
+            . deploy/selfhost/secrets.sh
+            compose() {
+            	docker compose -f docker-compose.yml -f deploy/selfhost/docker-compose.selfhost.yml "$@"
+            }
+            step "waiting for /api/health"
+            deadline=$((SECONDS + HEALTH_TIMEOUT))
+            until compose exec -T app wget -q -O /dev/null http://127.0.0.1:3000/api/health; do
+            	[ "$SECONDS" -lt "$deadline" ] || fail "/api/health did not answer 200 within $HEALTH_TIMEOUT s of the install"
+            	sleep 5
+            done
+
+            step "waiting for the bundled runner to come online"
+            db_user="$(env_get ALETHIA_DB_USER .env)"
+            db_name="$(env_get ALETHIA_DB_NAME .env)"
+            [ -n "$db_user" ] || db_user=alethia
+            [ -n "$db_name" ] || db_name=alethia
+            online_sql="SELECT count(*) FROM runners WHERE status = 'ONLINE' AND last_heartbeat > now() - interval '2 minutes'"
+            until [ "$(compose exec -T postgres psql -X -q -tA -U "$db_user" -d "$db_name" -c "$online_sql" 2>/dev/null || echo 0)" -ge 1 ]; do
+            	[ "$SECONDS" -lt "$deadline" ] || fail "no runner came online within $HEALTH_TIMEOUT s of the install"
+            	sleep 5
+            done
+
+            printf '[alethia-oneclick] Alethia %s is healthy\n' "$VERSION"
+          - DnsRecordName: !If [HasZone, !Ref DnsRecord, ""]
+
+  EIPAssociation:
+    Type: AWS::EC2::EIPAssociation
     Properties:
+      AllocationId: !GetAtt EIP.AllocationId
       InstanceId: !Ref Instance
-      Domain: vpc
+
+  # Answered by the boot script's cfn-signal (D3). A failure signal or no signal in 30 minutes fails
+  # the stack.
+  BootComplete:
+    Type: AWS::CloudFormation::WaitCondition
+    DependsOn: EIPAssociation
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        Timeout: PT30M
 
 Outputs:
+  AlethiaVersion:
+    Description: The Alethia release this stack installed.
+    Value: !Ref AlethiaVersion
   PublicIp:
-    Description: Point your domain's A record here, then re-run with the domain set.
+    Description: >-
+      The instance's Elastic IP. Without a hosted zone, point the domain's A record here, then re-run
+      deploy/install.sh with DOMAIN set.
     Value: !Ref EIP
+  InstanceId:
+    Description: "Admin access: aws ssm start-session --target <this id>"
+    Value: !Ref Instance
   URL:
     Value: !If [HasDomain, !Sub "https://${Domain}", !Sub "http://${EIP}"]
