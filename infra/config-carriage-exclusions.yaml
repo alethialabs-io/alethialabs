@@ -253,7 +253,7 @@ exclusions:
   #
   # The module declares `azurerm_managed_redis` (Microsoft.Cache/redisEnterprise) — adopted because
   # Azure now returns `400 BadRequest: Azure Cache for Redis is retiring` for the classic resource.
-  # Managed Redis has NO firewall sub-resource: not in the pinned azurerm 4.81.0, and not in 5.0.1.
+  # Managed Redis has NO firewall sub-resource: not in azurerm 4.81.0 or 5.0.1, nor in the pinned 5.16.0 (#9048).
   # `azurerm_redis_firewall_rule` attaches by `redis_cache_name` to `azurerm_redis_cache` — the
   # RETIRED type — so pointing it at a Managed Redis name targets a different ARM type and fails at
   # apply. The resource's only network knob is `public_network_access` (Enabled/Disabled), which is
@@ -271,7 +271,7 @@ exclusions:
   #     so the same plan applies in some customer subscriptions and 400s in others, and the
   #     provisioner cannot tell which it is in. Not a product path.
   #   · Network Security Perimeter — the one ARM mechanism whose access rules take literal CIDR
-  #     prefixes (and whose azurerm resources exist at 4.81.0/5.0.1) — has NO Microsoft.Cache type
+  #     prefixes (and whose azurerm resources exist at 4.81.0/5.0.1/5.16.0) — has NO Microsoft.Cache type
   #     on its GA onboarded-resources list, so an association targets an unsupported service.
   # RE-OPEN CONDITION, the one checkable event: Microsoft.Cache/redisEnterprise appearing on the
   # NSP onboarded list (learn.microsoft.com/azure/private-link/network-security-perimeter-concepts)

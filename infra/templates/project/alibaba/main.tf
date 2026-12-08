@@ -7,8 +7,11 @@ terraform {
 
   required_providers {
     alicloud = {
-      source  = "aliyun/alicloud"
-      version = ">= 1.230, < 2.0"
+      source = "aliyun/alicloud"
+      # Major 2 (#9048): 1.x builds still ship but carry dependencies only 2.x has updated. The
+      # version 2 upgrade guide's changes that touch these templates: `connections` on
+      # alicloud_cs_managed_kubernetes is a list now (modules/cluster/outputs.tf).
+      version = ">= 2.0, < 3.0"
     }
     random = {
       source  = "hashicorp/random"

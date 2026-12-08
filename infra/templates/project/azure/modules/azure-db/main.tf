@@ -47,10 +47,10 @@ resource "azurerm_private_dns_zone" "postgres" {
 resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
   count = local.is_postgres ? 1 : 0
 
-  name                  = "${local.server_name}-dns-link"
-  private_dns_zone_name = one(azurerm_private_dns_zone.postgres[*].name)
-  resource_group_name   = var.resource_group_name
-  virtual_network_id    = local.vnet_id_from_subnet
+  name = "${local.server_name}-dns-link"
+  # azurerm 5 names the zone by ID; the name + resource group pair is gone (#9048).
+  private_dns_zone_id = one(azurerm_private_dns_zone.postgres[*].id)
+  virtual_network_id  = local.vnet_id_from_subnet
 
   tags = local.common_tags
 }
@@ -175,10 +175,10 @@ resource "azurerm_private_dns_zone" "mysql" {
 resource "azurerm_private_dns_zone_virtual_network_link" "mysql" {
   count = local.is_postgres ? 0 : 1
 
-  name                  = "${local.server_name}-dns-link"
-  private_dns_zone_name = one(azurerm_private_dns_zone.mysql[*].name)
-  resource_group_name   = var.resource_group_name
-  virtual_network_id    = local.vnet_id_from_subnet
+  name = "${local.server_name}-dns-link"
+  # azurerm 5 names the zone by ID; the name + resource group pair is gone (#9048).
+  private_dns_zone_id = one(azurerm_private_dns_zone.mysql[*].id)
+  virtual_network_id  = local.vnet_id_from_subnet
 
   tags = local.common_tags
 }
@@ -199,7 +199,7 @@ resource "azurerm_mysql_flexible_server" "this" {
   zone                   = var.availability_zone
 
   # Stated, not inherited. A VNet-integrated server is private because of the delegated subnet
-  # above, and the attribute is optional+computed in azurerm 4.81.0 — so leaving it unset read back
+  # above, and the attribute is optional+computed in azurerm 4.81.0 and 5.16.0 — so leaving it unset read back
   # whatever the service chose, and nothing in this module SAID the server is private (#1450). The
   # PostgreSQL server above states it as `public_network_access_enabled = false`. The literal is
   # pinned by TestAzureMySQLPublicNetworkAccessDisabled (test/e2e/t2_keyless_db_pure_test.go); what

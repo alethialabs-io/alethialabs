@@ -4,7 +4,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 5.0, < 7.0"
+      version = ">= 5.0, < 9.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -153,7 +153,7 @@ resource "google_sql_database_instance" "this" {
     }
 
     # Query Insights (#5532). Three states, because `insights_config` is Optional+Computed in
-    # hashicorp/google 6.50.0: dropping the block does NOT turn Query Insights off, it keeps whatever
+    # hashicorp/google (6.50.0 and 8.12.0): dropping the block does NOT turn Query Insights off, it keeps whatever
     # the state already holds. So:
     #   null  → no block at all, which is what every instance built before #5532 has, and leaves the
     #           instance's current Query Insights setting alone (the default plan does not move);

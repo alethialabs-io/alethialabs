@@ -116,7 +116,7 @@ some GCP. (AWS-only knobs with no analogue — Karpenter, IRSA, CloudFront-WAF �
 | 6 | Database | network CIDR allowlist | ok | ✅ shipped | `azure_db_allowed_cidrs` (one firewall rule per CIDR) |
 | 7 | Database | parameter/flags | ok | ✅ shipped (#5530) | `azure_db_database_flags` (TLS parameters refused) |
 | 8 | Storage | CMEK encryption | ✅ shipped (#5532) — `cloud_storage_buckets[*].cmek_enabled` | ✅ shipped (#5530) | GCP: per bucket, one key in the project's KMS key ring, granted to the Cloud Storage service agent on that key only; Azure: `storage_containers[*].cmek_enabled` (account-wide, key in the project's Key Vault) |
-| 9 | Cache | logging | no analogue (provider has no argument, #5532): `hashicorp/google` 6.50.0, the locked version, has no logging argument on `google_redis_instance` or `google_memorystore_instance` | ✅ shipped (#5530) | Azure: `azure_cache_log_categories` (+ `azure_cache_log_workspace_id`); GCP declares no variable, because a knob nothing reads is the `gke_spot` shape |
+| 9 | Cache | logging | no analogue (provider has no argument, #5532): `hashicorp/google` has no logging argument (6.50.0, and 8.12.0, the locked version since #9048) on `google_redis_instance` or `google_memorystore_instance` | ✅ shipped (#5530) | Azure: `azure_cache_log_categories` (+ `azure_cache_log_workspace_id`); GCP declares no variable, because a knob nothing reads is the `gke_spot` shape |
 | 10 | NoSQL | PITR / replication | ✅ shipped | ✅ shipped | `firestore_point_in_time_recovery`; `cosmos_db_collections` replica regions + `cosmos_db_continuous_backup_tier` |
 
 ## Observability parity — no per-cloud TF needed
@@ -147,7 +147,7 @@ as machine-readable per-service decisions (`packages/core/argocd/decisions.go`, 
 - **`ClusterAdmins` on alibaba — WIRED ([#2005](https://github.com/alethialabs-io/alethialabs/issues/2005)), no longer a skip**.
   An earlier version of this line said the binding is "granted outside the template" (ACK via RAM),
   as if the cloud forced it. Checking the pinned provider refuted that:
-  `alicloud_cs_kubernetes_permissions` is in `aliyun/alicloud` 1.286.0 and is exactly a
+  `alicloud_cs_kubernetes_permissions` is in `aliyun/alicloud` (1.286.0, and 2.5.0 since #9048) and is exactly a
   cluster-admin binding. The template now declares `ack_cluster_admins`
   (`alibaba/cluster-admins.tf`, reachable through the Cluster `provider_config` passthrough and
   pinned by `alibaba/checks_cluster_admins.tftest.hcl`) and carries the constraint that survived

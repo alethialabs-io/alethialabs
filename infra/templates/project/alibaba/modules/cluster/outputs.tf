@@ -13,7 +13,10 @@ output "cluster_id" {
 
 output "cluster_endpoint" {
   description = "Public API server endpoint of the ACK cluster"
-  value       = try(alicloud_cs_managed_kubernetes.this.connections["api_server_internet"], "")
+  # alicloud v2 turned `connections` from a map into a one-element list (#9048). The old
+  # `connections["api_server_internet"]` form would fail inside this try() and read back "" with no
+  # error, so the index form is the one that keeps the endpoint.
+  value = try(alicloud_cs_managed_kubernetes.this.connections[0].api_server_internet, "")
 }
 
 output "kubeconfig" {
