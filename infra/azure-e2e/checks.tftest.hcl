@@ -11,6 +11,11 @@ mock_provider "azurerm" {
   mock_data "azurerm_subscription" {
     defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000" }
   }
+  # oneclick-ci.tf's role assignment refuses to plan unless its scope is a resource group under the
+  # subscription, so the invented random id would fail every run here (#8988).
+  mock_resource "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/alethia-oneclick-ci" }
+  }
 }
 mock_provider "azuread" {
   # The provider validates owners as UUIDs even under a mock, so the random string it invents fails.
