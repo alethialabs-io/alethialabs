@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# The yamllint rules `ct lint` applies to Chart.yaml and values.yaml (selfhost-helm-lint.yml passes
+# The yamllint rules `ct lint` applies to Chart.yaml and values.yaml (selfhost-static.yml job `chart` passes
 # --lint-conf). chart-testing's own default, with one change: a comment may sit ONE space after its
 # content, because release-please's marker on Chart.yaml's appVersion line is written that way
 # (`appVersion: "x" # x-release-please-version`) and that line belongs to main's release commits.

@@ -5,7 +5,7 @@
 # deploy/helm/check.sh — the static half of the chart's verification (editions spec, leg L1; H9 §1.4
 # item 1): lint, render, and the properties the chart promises. Needs helm, jq, node and openssl; no
 # cluster, and it fetches nothing. CI runs it in the `addon-charts-render` job of ci.yml, and on every
-# supported Helm line (3.19.x and 4) beside `ct lint` in selfhost-helm-lint.yml. The live half (leg
+# supported Helm line (3.19.x and 4) beside `ct lint` in selfhost-static.yml (job `chart`). The live half (leg
 # L4, install on kind) is selfhost-helm.yml.
 #
 #   bash deploy/helm/check.sh            # HELM=/path/to/helm to use another binary
