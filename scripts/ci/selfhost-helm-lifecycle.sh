@@ -148,7 +148,9 @@ backup_restore() {
 	ci_log "a5. change the data after the backup"
 	k8s_psql "INSERT INTO ci_restore_probe VALUES ('after-backup')" >/dev/null
 	k8s_s3 s3 rm "s3://$BUCKET/$KEY" >/dev/null
-	[ "$(probe_rows)" = "$MARKER,after-backup" ] || ci_fail "could not change the probe data"
+	# Expected in the database's own collation order, which probe_rows sorts by.
+	[ "$(probe_rows)" = "$(k8s_psql "SELECT string_agg(v, ',' ORDER BY v) FROM (VALUES ('$MARKER'), ('after-backup')) AS t(v)")" ] ||
+		ci_fail "could not change the probe data (got: $(probe_rows))"
 
 	ci_log "a6. helm uninstall, delete the namespace (its PVCs and the instance Secret go with it)"
 	helm uninstall "$RELEASE" --namespace "$NAMESPACE" --wait --timeout "$HELM_TIMEOUT"
