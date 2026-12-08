@@ -4,8 +4,10 @@
 # Alethia, self-hosted on one Linux VM in YOUR Azure subscription. The VM boots
 # infra/selfhost/modules/bootstrap's cloud-init, which installs the pinned release with
 # deploy/install.sh and waits until it is healthy. This file owns only what is Azure's:
-#   · the VM (Trusted Launch, encryption at host, password login disabled, no managed identity:
-#     nothing on it calls an Azure API);
+#   · the VM (Trusted Launch, encryption at host, password login disabled). In direct mode it has no
+#     managed identity: nothing on it calls an Azure API. In tunnel mode it has one user-assigned
+#     identity that can read the secrets of one Key Vault, which holds the tunnel token, so the token
+#     is never in the custom data;
 #   · the NSG: 80 and 443 in direct mode, no inbound Allow rule at all in tunnel mode, never SSH;
 #   · admin access through `az vm run-command` (the VM agent, no port) and the Serial Console;
 #   · optional DNS: an A record in your own Azure DNS zone.
@@ -14,6 +16,8 @@
 
 locals {
   tunnel = var.ingress_mode == "cloudflare_tunnel"
+
+  tunnel_token_secret = "cloudflare-tunnel-token"
 
   tags = {
     project = "alethia"
@@ -57,7 +61,95 @@ module "bootstrap" {
   domain          = var.domain
   acme_email      = var.acme_email
   ingress_mode    = var.ingress_mode
-  tunnel_token    = local.tunnel ? module.tunnel[0].tunnel_token : null
+  # The token is never in the custom data: the VM reads the Key Vault secret below with its identity.
+  tunnel_token = null
+  tunnel_token_source = local.tunnel ? {
+    azure_key_vault = {
+      vault_name         = azurerm_key_vault.alethia[0].name
+      secret_name        = local.tunnel_token_secret
+      identity_client_id = azurerm_user_assigned_identity.vm[0].client_id
+    }
+  } : null
+}
+
+# ── Tunnel token (tunnel mode only): Key Vault, read by the VM's identity ─────────────────────────
+data "azurerm_client_config" "current" {}
+
+# Key Vault names are global: a short random suffix keeps two subscriptions' stacks apart.
+resource "random_string" "vault_suffix" {
+  count = local.tunnel ? 1 : 0
+
+  length  = 6
+  upper   = false
+  special = false
+}
+
+resource "azurerm_user_assigned_identity" "vm" {
+  count = local.tunnel ? 1 : 0
+
+  name                = "${var.name}-vm"
+  location            = azurerm_resource_group.alethia.location
+  resource_group_name = azurerm_resource_group.alethia.name
+  tags                = local.tags
+}
+
+# Azure RBAC, so access is the two role assignments below and nothing else. Purge protection and a
+# 7-day soft-delete window keep a deleted token recoverable. Network access stays public: every read
+# is authenticated by Entra ID and authorized by RBAC, and the operator's apply writes from outside.
+#trivy:ignore:AVD-AZU-0013
+resource "azurerm_key_vault" "alethia" {
+  count = local.tunnel ? 1 : 0
+
+  name                       = "${trimsuffix(substr(var.name, 0, 17), "-")}-${random_string.vault_suffix[0].result}"
+  location                   = azurerm_resource_group.alethia.location
+  resource_group_name        = azurerm_resource_group.alethia.name
+  tenant_id                  = data.azurerm_client_config.current.tenant_id
+  sku_name                   = "standard"
+  rbac_authorization_enabled = true
+  purge_protection_enabled   = true
+  soft_delete_retention_days = 7
+  tags                       = local.tags
+}
+
+# The identity running the apply writes the secret.
+resource "azurerm_role_assignment" "deployer_secrets_officer" {
+  count = local.tunnel ? 1 : 0
+
+  scope                = azurerm_key_vault.alethia[0].id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
+# The VM reads it: secrets of this vault only.
+resource "azurerm_role_assignment" "vm_secrets_user" {
+  count = local.tunnel ? 1 : 0
+
+  scope                = azurerm_key_vault.alethia[0].id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.vm[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+# A new role assignment takes up to a minute or two to reach Key Vault's data plane; writing the
+# secret before then is refused with 403.
+resource "time_sleep" "vault_rbac" {
+  count = local.tunnel ? 1 : 0
+
+  create_duration = "90s"
+  depends_on      = [azurerm_role_assignment.deployer_secrets_officer]
+}
+
+# No expiry date: the connector token does not expire on its own. Rotate it by setting a new version.
+#trivy:ignore:AVD-AZU-0017
+resource "azurerm_key_vault_secret" "tunnel_token" {
+  count = local.tunnel ? 1 : 0
+
+  name         = local.tunnel_token_secret
+  value        = module.tunnel[0].tunnel_token
+  key_vault_id = azurerm_key_vault.alethia[0].id
+  content_type = "cloudflare-tunnel-token"
+
+  depends_on = [time_sleep.vault_rbac]
 }
 
 # ── Network ───────────────────────────────────────────────────────────────────
@@ -153,6 +245,15 @@ resource "azurerm_linux_virtual_machine" "alethia" {
   # The Serial Console (break-glass) rides on managed boot diagnostics.
   boot_diagnostics {}
 
+  # Tunnel mode only: the one identity, which can read the tunnel token and nothing else.
+  dynamic "identity" {
+    for_each = local.tunnel ? [1] : []
+    content {
+      type         = "UserAssigned"
+      identity_ids = [azurerm_user_assigned_identity.vm[0].id]
+    }
+  }
+
   admin_ssh_key {
     username   = var.admin_username
     public_key = var.ssh_public_key
@@ -186,6 +287,9 @@ resource "azurerm_linux_virtual_machine" "alethia" {
     # upgrades go through deploy/install.sh on the VM (README.md, "Upgrade").
     ignore_changes = [custom_data]
   }
+
+  # In tunnel mode the secret and the VM's read access exist before the VM first asks for them.
+  depends_on = [azurerm_key_vault_secret.tunnel_token, azurerm_role_assignment.vm_secrets_user]
 }
 
 resource "azurerm_dns_a_record" "alethia" {

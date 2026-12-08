@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Rendered by infra/selfhost/modules/bootstrap. cloudflared-alethia.service runs it, as root, before
+# every start: it reads the Cloudflare tunnel token from the SSM Parameter Store SecureString
+# ${parameter_name} with the instance role's credentials (IMDSv2) and writes it to
+# /etc/cloudflared/alethia.env, readable by root only. The token is never in the user data.
+#
+# Standard library only: the Ubuntu image ships python3 and no AWS CLI. It never prints the token.
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import urllib.request
+
+PARAMETER = "${parameter_name}"
+REGION = "${region}"
+ENV_FILE = "/etc/cloudflared/alethia.env"
+IMDS = "http://169.254.169.254"
+ATTEMPTS = 24
+WAIT_SECONDS = 5
+
+# IMDS and the SSM endpoint are reached directly, never through an environment proxy.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def http(method, url, headers=None, body=None):
+    """Sends one request and returns the response body as text."""
+    req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    with OPENER.open(req, timeout=10) as resp:
+        return resp.read().decode()
+
+
+def role_credentials():
+    """Returns the instance role's temporary credentials from IMDSv2."""
+    token = http("PUT", IMDS + "/latest/api/token", {"X-aws-ec2-metadata-token-ttl-seconds": "300"})
+    auth = {"X-aws-ec2-metadata-token": token}
+    base = IMDS + "/latest/meta-data/iam/security-credentials/"
+    role = http("GET", base, auth).strip().splitlines()[0]
+    return json.loads(http("GET", base + role, auth))
+
+
+def sha256_hex(data):
+    """Hex SHA-256 of bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def hmac_sha256(key, msg):
+    """HMAC-SHA256 of a text message."""
+    return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+
+
+def get_parameter():
+    """Calls SSM GetParameter (WithDecryption) with a SigV4-signed request; returns the value."""
+    creds = role_credentials()
+    host = "ssm." + REGION + ".amazonaws.com"
+    body = json.dumps({"Name": PARAMETER, "WithDecryption": True}).encode()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    day = now.strftime("%Y%m%d")
+    headers = {
+        "content-type": "application/x-amz-json-1.1",
+        "host": host,
+        "x-amz-date": amz_date,
+        "x-amz-security-token": creds["Token"],
+        "x-amz-target": "AmazonSSM.GetParameter",
+    }
+    signed = ";".join(sorted(headers))
+    canonical = "\n".join([
+        "POST",
+        "/",
+        "",
+        "".join(k + ":" + headers[k] + "\n" for k in sorted(headers)),
+        signed,
+        sha256_hex(body),
+    ])
+    scope = day + "/" + REGION + "/ssm/aws4_request"
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, sha256_hex(canonical.encode())])
+    key = ("AWS4" + creds["SecretAccessKey"]).encode()
+    for part in (day, REGION, "ssm", "aws4_request"):
+        key = hmac_sha256(key, part)
+    signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+    headers["authorization"] = (
+        "AWS4-HMAC-SHA256 Credential=" + creds["AccessKeyId"] + "/" + scope
+        + ", SignedHeaders=" + signed + ", Signature=" + signature
+    )
+    return json.loads(http("POST", "https://" + host + "/", headers, body))["Parameter"]["Value"]
+
+
+def write_env(value):
+    """Writes TUNNEL_TOKEN=<value> atomically to the root-only environment file."""
+    if not value or any(c.isspace() for c in value):
+        raise ValueError("the parameter is empty or holds whitespace")
+    os.makedirs(os.path.dirname(ENV_FILE), mode=0o755, exist_ok=True)
+    tmp = ENV_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("TUNNEL_TOKEN=" + value + "\n")
+    os.replace(tmp, ENV_FILE)
+
+
+def main():
+    """Retries while the instance role and its permissions propagate after first boot."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            write_env(get_parameter())
+            print("alethia-tunnel-token: token read from SSM parameter " + PARAMETER)
+            return 0
+        except Exception as err:  # noqa: BLE001 - every failure is retried, then reported
+            # The error's class and message only; neither carries the token.
+            print("alethia-tunnel-token: attempt %d/%d: %s: %s" % (attempt, ATTEMPTS, type(err).__name__, err), file=sys.stderr)
+            time.sleep(WAIT_SECONDS)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
