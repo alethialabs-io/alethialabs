@@ -17,6 +17,8 @@ export function canonicalReceiptJson(body: VerifyReceiptBody): string {
 	ordered.version = body.version;
 	ordered.plan_sha256 = body.plan_sha256;
 	if (body.tofu_version) ordered.tofu_version = body.tofu_version;
+	if (body.tofu_version_requested) ordered.tofu_version_requested = body.tofu_version_requested;
+	if (body.tofu_version_note) ordered.tofu_version_note = body.tofu_version_note;
 	if (body.provider_versions && Object.keys(body.provider_versions).length > 0) {
 		ordered.provider_versions = sortObject(body.provider_versions);
 	}

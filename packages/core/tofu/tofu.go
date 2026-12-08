@@ -85,6 +85,8 @@ func cancelGracePeriod() time.Duration {
 type TofuCLI struct {
 	tf      *tfexec.Terraform
 	version string
+	// engine is what ensureBinary resolved: requested vs ran, and why they differ.
+	engine Engine
 	// execPath and workDir are what the state-writing commands (Apply, Destroy) exec directly —
 	// see runStateWriting for why those two do not go through terraform-exec.
 	execPath string
@@ -104,10 +106,11 @@ func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr i
 	if tfVersion == "" {
 		tfVersion = DefaultIaCVersion
 	}
-	execPath, err := ensureBinary(ctx, tfVersion)
+	engine, err := ensureBinary(ctx, tfVersion)
 	if err != nil {
 		return nil, fmt.Errorf("failed to ensure OpenTofu binary: %w", err)
 	}
+	execPath := engine.Path
 
 	ensurePluginCache()
 
@@ -127,6 +130,10 @@ func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr i
 	}
 	tf.SetStderr(resolvedStderr)
 
+	// State the engine for this run in the job log — "requested X, running Y" — so a request
+	// the runner did not honour is visible where the run is read, not only in the receipt.
+	fmt.Fprintln(resolvedStdout, engine.LogLine())
+
 	// Stage-aware graceful cancellation. terraform-exec always SIGINTs the `tofu`
 	// child when ctx is cancelled; setting WaitDelay makes the stdlib escalate to
 	// SIGKILL only after the grace window, so a mid-apply cancel lets tofu finish the
@@ -139,12 +146,20 @@ func NewTofuCLI(ctx context.Context, tfVersion, workDir string, stdout, stderr i
 	return &TofuCLI{
 		tf:       tf,
 		version:  tfVersion,
+		engine:   engine,
 		stdout:   resolvedStdout,
 		execPath: execPath,
 		workDir:  workDir,
 		stderr:   resolvedStderr,
 		grace:    grace,
 	}, nil
+}
+
+// Engine returns the engine this CLI runs: the requested version, the version of the binary
+// that actually runs, and the reason when they differ. The provisioner records it in the
+// evidence receipt.
+func (t *TofuCLI) Engine() Engine {
+	return t.engine
 }
 
 func (t *TofuCLI) Init(ctx context.Context, backendConfig map[string]string, upgrade bool) error {
@@ -554,36 +569,53 @@ func ensurePluginCache() {
 	_ = os.MkdirAll(dir, 0o755)
 }
 
-// ensureBinary returns a path to a `tofu` binary at the requested version,
-// preferring one already on PATH (e.g. baked into the runner image), then a
-// cached download, then fetching + SHA256-verifying the release from the OpenTofu
-// GitHub releases.
-func ensureBinary(ctx context.Context, tfVersion string) (string, error) {
+// ensureBinary resolves the `tofu` binary for a run and says which version it is. It prefers
+// one already on PATH (e.g. baked into the runner image), then a cached download, then
+// fetching + SHA256-verifying the release from the OpenTofu GitHub releases.
+//
+// A PATH binary is used whatever its version — that is unchanged — but its version is now READ
+// and compared with the request (IAC-P0a, #9053). A mismatch is not an error until per-version
+// selection exists: the returned Engine carries both versions and the reason, which NewTofuCLI
+// logs and the provisioner seals into the evidence receipt. The cache and download paths are
+// keyed by the requested version, so the engine they return is the requested one by
+// construction.
+func ensureBinary(ctx context.Context, tfVersion string) (Engine, error) {
 	if path, err := lookPath("tofu"); err == nil {
-		return path, nil
+		eng := Engine{Requested: tfVersion, Path: path, Source: EngineSourcePath}
+		ran, perr := probeVersion(ctx, path)
+		switch {
+		case perr != nil:
+			eng.Reason = unknownVersionReason(tfVersion, perr)
+		default:
+			eng.Ran = ran
+			if !SameVersion(tfVersion, ran) {
+				eng.Reason = mismatchReason(tfVersion, ran)
+			}
+		}
+		return eng, nil
 	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %w", err)
+		return Engine{}, fmt.Errorf("failed to get home directory: %w", err)
 	}
 
 	installDir := filepath.Join(home, ".alethia", "bin")
 	cachedPath := filepath.Join(installDir, fmt.Sprintf("tofu_%s", tfVersion))
 	if cachedBinaryUsable(ctx, cachedPath) {
-		return cachedPath, nil
+		return Engine{Requested: tfVersion, Ran: normalizeVersion(tfVersion), Path: cachedPath, Source: EngineSourceCache}, nil
 	}
 
 	if err := os.MkdirAll(installDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create install directory: %w", err)
+		return Engine{}, fmt.Errorf("failed to create install directory: %w", err)
 	}
 
 	fmt.Printf("Downloading OpenTofu v%s...\n", tfVersion)
 	if err := downloadTofu(ctx, tfVersion, cachedPath); err != nil {
-		return "", err
+		return Engine{}, err
 	}
 	fmt.Println("OpenTofu downloaded successfully.")
-	return cachedPath, nil
+	return Engine{Requested: tfVersion, Ran: normalizeVersion(tfVersion), Path: cachedPath, Source: EngineSourceDownload}, nil
 }
 
 // cachedBinaryProbeTimeout bounds the `<cached tofu> version` liveness probe below. A

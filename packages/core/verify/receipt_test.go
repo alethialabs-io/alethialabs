@@ -6,6 +6,10 @@ package verify
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,5 +162,107 @@ func TestSigningKeyFromEnvInvalid(t *testing.T) {
 	t.Setenv(SigningKeyEnv, "not-base64!!!")
 	if _, _, _, err := SigningKeyFromEnv(); err == nil {
 		t.Fatal("invalid base64 key must error")
+	}
+}
+
+// TestBuildReceiptRecordsRequestedAndRanEngine is the receipt half of #9053: a run whose
+// requested engine differs from the one that ran carries both values and the runner's reason,
+// and they are covered by the signature like every other field.
+func TestBuildReceiptRecordsRequestedAndRanEngine(t *testing.T) {
+	pub, priv := genKey(t)
+	rep := evalFixture(t, "pass_keyless_least_priv.json")
+	r := BuildReceipt(BuildReceiptParams{
+		Report:               rep,
+		PlanBytes:            []byte("plan"),
+		TofuVersion:          "1.9.0",
+		TofuVersionRequested: "1.11.4",
+		TofuVersionReason:    "requested 1.11.4, ran 1.9.0: the baked engine ran",
+		EvaluatedAt:          "2026-12-08T00:00:00Z",
+	})
+	if r.TofuVersion != "1.9.0" || r.TofuVersionRequested != "1.11.4" {
+		t.Fatalf("receipt ran/requested = %q/%q, want 1.9.0/1.11.4", r.TofuVersion, r.TofuVersionRequested)
+	}
+	if r.TofuVersionNote != "requested 1.11.4, ran 1.9.0: the baked engine ran" {
+		t.Fatalf("TofuVersionNote = %q, want the runner's reason", r.TofuVersionNote)
+	}
+	if r.Version != ReceiptVersion {
+		t.Fatalf("Version = %q, want %q (additive fields keep the schema version)", r.Version, ReceiptVersion)
+	}
+
+	signed, err := Sign(r, priv, KeyID(pub))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	// Round-trip through JSON, as the receipt travels to the console and back to a verifier.
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, want := range []string{`"tofu_version":"1.9.0"`, `"tofu_version_requested":"1.11.4"`, `"tofu_version_note":`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("signed receipt JSON lacks %s: %s", want, raw)
+		}
+	}
+	var back SignedReceipt
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := back.Verify(pub); err != nil {
+		t.Fatalf("verify after round trip: %v", err)
+	}
+	back.Receipt.TofuVersionRequested = "1.9.0"
+	if err := back.Verify(pub); err == nil {
+		t.Fatal("rewriting the requested engine did not break the signature")
+	}
+}
+
+// TestBuildReceiptEngineNote pins when the note is written: only when a request was recorded and
+// the engine that ran is a different release (or unknown).
+func TestBuildReceiptEngineNote(t *testing.T) {
+	tests := []struct {
+		name, requested, ran, reason, want string
+	}{
+		{name: "same release", requested: "1.9.0", ran: "1.9.0", reason: "ignored", want: ""},
+		{name: "same release with v", requested: "v1.9.0", ran: "1.9.0", want: ""},
+		{name: "no request recorded", requested: "", ran: "1.9.0", reason: "x", want: ""},
+		{name: "mismatch with reason", requested: "1.11.4", ran: "1.9.0", reason: "because", want: "because"},
+		{name: "mismatch without reason", requested: "1.11.4", ran: "1.9.0", want: "requested 1.11.4, ran 1.9.0"},
+		{name: "ran unknown", requested: "1.9.0", ran: "", want: "requested 1.9.0, ran unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := BuildReceipt(BuildReceiptParams{TofuVersion: tt.ran, TofuVersionRequested: tt.requested, TofuVersionReason: tt.reason})
+			if r.TofuVersionNote != tt.want {
+				t.Fatalf("TofuVersionNote = %q, want %q", r.TofuVersionNote, tt.want)
+			}
+		})
+	}
+}
+
+// TestReceiptWithoutEngineRequestKeepsItsBytes is the backwards-compatibility lock: a receipt
+// that records no requested engine (every receipt signed before #9053) canonicalizes to exactly
+// the bytes it did before, so its signature still verifies. It checks a REAL signed receipt
+// committed under demos/proofs when the monorepo is present, plus the field-omission rule.
+func TestReceiptWithoutEngineRequestKeepsItsBytes(t *testing.T) {
+	r := sampleReceipt(t)
+	b, err := canonicalBytes(r)
+	if err != nil {
+		t.Fatalf("canonicalize: %v", err)
+	}
+	if strings.Contains(string(b), "tofu_version_requested") || strings.Contains(string(b), "tofu_version_note") {
+		t.Fatalf("a receipt with no requested engine must omit the new fields: %s", b)
+	}
+
+	proof := filepath.Join("..", "..", "..", "demos", "proofs", "aws", "20260825T220300Z", "receipt.json")
+	data, err := os.ReadFile(proof)
+	if err != nil {
+		t.Skipf("no monorepo proof receipt at %s: %v", proof, err)
+	}
+	var sr SignedReceipt
+	if err := json.Unmarshal(data, &sr); err != nil {
+		t.Fatalf("decode %s: %v", proof, err)
+	}
+	if err := sr.VerifySelf(); err != nil {
+		t.Fatalf("a receipt signed before #9053 no longer verifies: %v", err)
 	}
 }

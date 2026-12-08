@@ -141,8 +141,8 @@ func TestEnsureBinary_PropagatesDownloadFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "registry unreachable") {
 		t.Fatalf("ensureBinary error = %v, want the download failure", err)
 	}
-	if got != "" {
-		t.Fatalf("ensureBinary returned path %q alongside an error", got)
+	if got.Path != "" {
+		t.Fatalf("ensureBinary returned path %q alongside an error", got.Path)
 	}
 }
 

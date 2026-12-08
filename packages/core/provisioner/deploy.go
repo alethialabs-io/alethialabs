@@ -916,7 +916,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		}
 		// Plan jobs get an (advisory) evidence receipt too, so the console can show
 		// the verdict + signed receipt before any apply is approved.
-		attachReceipt(&result, planFile, planJSON, nil, stdout)
+		attachReceipt(&result, planFile, planJSON, tf.Engine(), nil, stdout)
 		fmt.Fprintln(stdout, "Dry-run complete. Plan and cost analysis finished.")
 		return &result, nil
 	}
@@ -997,7 +997,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 
 	// Seal the evidence receipt for this apply (records any applied override as an
 	// exception) before mutating any infrastructure.
-	attachReceipt(&result, planFile, planJSON, params.VerifyOverride, stdout)
+	attachReceipt(&result, planFile, planJSON, tf.Engine(), params.VerifyOverride, stdout)
 
 	// Mark the apply phase BEFORE mutating any infrastructure. A mid-flight cancel from
 	// here on may leave cloud resources not yet recorded in state, so the runner reads
@@ -1566,8 +1566,10 @@ func runnerIdentity() string {
 // evidence receipt to the result. It is a no-op when there is no verification
 // report (e.g. the plan JSON could not be produced). `override` is the waiver that
 // was applied on the apply path (nil on dry-run / plan jobs), recorded in the
-// receipt as an exception.
-func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, override *verify.Override, stdout io.Writer) {
+// receipt as an exception. `engine` is what the TofuCLI resolved: its Requested version
+// and Reason are sealed alongside the plan's own TerraformVersion (the engine that ran), so
+// a request the runner did not honour is evidence in the receipt, not silence (#9053).
+func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, engine tofu.Engine, override *verify.Override, stdout io.Writer) {
 	if result.VerifyReport == nil {
 		return
 	}
@@ -1577,12 +1579,14 @@ func attachReceipt(result *PlanResult, planFile string, planJSON *tfjson.Plan, o
 		tofuVer = planJSON.TerraformVersion
 	}
 	receipt := verify.BuildReceipt(verify.BuildReceiptParams{
-		Report:      result.VerifyReport,
-		PlanBytes:   planBytes,
-		TofuVersion: tofuVer,
-		Override:    override,
-		Runner:      runnerIdentity(),
-		EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
+		Report:               result.VerifyReport,
+		PlanBytes:            planBytes,
+		TofuVersion:          tofuVer,
+		TofuVersionRequested: engine.Requested,
+		TofuVersionReason:    engine.Reason,
+		Override:             override,
+		Runner:               runnerIdentity(),
+		EvaluatedAt:          time.Now().UTC().Format(time.RFC3339),
 	})
 
 	priv, keyID, ok, err := verify.SigningKeyFromEnv()
