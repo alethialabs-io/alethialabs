@@ -4,6 +4,7 @@
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import type { NodeKind } from "@/components/design-project/canvas/graph/types";
 import { DB_ENGINES, DEFAULT_REGION, type CloudProviderSlug } from "@/lib/cloud-providers";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import { slugify } from "@/lib/utils/slugify";
 import { type ProjectFormData, projectFormSchema } from "@/lib/validations/project-form.schema";
 import type { DetectedService } from "@/types/jsonb.types";
@@ -230,7 +231,7 @@ export function mergeScansToFormData(
 			environment_stage: "development",
 			region: opts.region || DEFAULT_REGION[provider],
 			cloud_identity_id: opts.identityId,
-			iac_version: "1.11.4",
+			iac_version: DEFAULT_IAC_VERSION,
 		},
 		network: dd("network"),
 		cluster: dd("cluster"),

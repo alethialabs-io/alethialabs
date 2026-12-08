@@ -12,6 +12,7 @@
 // aws|azure|gcp|alibaba|digitalocean|hetzner|civo; cloud_identity_status = pending|testing|connected|
 // degraded|disconnected|failed.
 
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import { cloudProvider } from "@/lib/db/schema/enums";
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import type { CloudCredentials, DriftDetail, DriftResourceKind } from "@/types/jsonb.types";
@@ -180,7 +181,7 @@ export async function seedProject(
 			project_name: name,
 			slug,
 			region,
-			iac_version: "1.8.0",
+			iac_version: DEFAULT_IAC_VERSION,
 		})}
 		returning id`;
 	const projectId = proj.id;

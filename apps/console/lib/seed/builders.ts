@@ -4,6 +4,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
 import { signedJob } from "@/lib/db/signed-job";
+import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import type { Db } from "@/lib/db";
 import {
 	auditLog,
@@ -239,7 +240,7 @@ export async function seedProjects(
 				project_name: p.name,
 				slug: p.key,
 				region: p.region,
-				iac_version: "1.0.0",
+				iac_version: DEFAULT_IAC_VERSION,
 				estimated_monthly_cost: prodCost,
 			})
 			.onConflictDoNothing();
