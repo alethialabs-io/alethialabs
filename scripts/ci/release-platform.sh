@@ -75,19 +75,21 @@ check_manifest() {
 # `<image>:<commit>` in the registry while none of the image's inputs changed since. Returns 1 (with
 # the reason on stdout as ::error:: lines) when there is none.
 source_commit() {
-  local img="$1" paths c n=0
+  local img="$1" paths c prev="" n=0
   paths="$(bash "$GROUPS_SCRIPT" --paths "$img")" || { echo "::error::$img: no image group names it"; return 1; }
   for c in $(git rev-list --first-parent --max-count="$WALK_DEPTH" "$SHA"); do
     n=$((n + 1))
     # Unquoted on purpose: $paths is a space-separated pathspec list (see deploy-console-image-groups.sh).
     # shellcheck disable=SC2086
     if ! git diff --quiet "$c" "$SHA" -- $paths; then
-      echo "::error::$img: no image was pushed for any commit since its inputs last changed. The newest change is in ${c:0:12}..${SHA:0:12}:" >&2
+      # $prev is the oldest walked commit whose inputs equal $SHA's: the one that needed an image.
+      echo "::error::$img: no image was pushed for any commit since its inputs last changed. ${prev:0:12} is the commit that needs one (its inputs changed in ${c:0:12}..${prev:0:12}):" >&2
       # shellcheck disable=SC2086
       git diff --name-only "$c" "$SHA" -- $paths 2>/dev/null | head -10 | sed 's/^/::error::  /' >&2 || true
-      echo "::error::$img: deploy-console.yml must build that change on main first (re-run it, or dispatch it), then re-run this release." >&2
+      echo "::error::$img: deploy-console.yml must build ${prev:0:12} on main first (wait for its run, re-run it, or dispatch it), then re-run this release." >&2
       return 1
     fi
+    prev="$c"
     if [ -n "$(digest_of "${IMAGE_PREFIX}/${img}:${c}")" ]; then
       echo "$c"
       return 0
@@ -95,6 +97,16 @@ source_commit() {
   done
   echo "::error::$img: none of the newest $WALK_DEPTH first-parent commits of ${SHA:0:12} has an image, and its inputs did not change in that range. Raise WALK_DEPTH only after checking why deploy-console has not tagged them." >&2
   return 1
+}
+
+# release_please_files COMPONENT — every file release-please writes on COMPONENT's release PR, read from
+# release-please-config.json (the package's changelog and extra-files) plus the root manifest. Only
+# the self-test reads it: it is the fixture for "a release PR changes no image input".
+release_please_files() {
+  local config="${RELEASE_PLEASE_CONFIG:-$SELF_DIR/../../release-please-config.json}"
+  jq -r --arg c "$1" '.packages | to_entries[] | select(.value.component == $c) | .key as $k
+    | ([.value["changelog-path"] // "CHANGELOG.md"] + [.value["extra-files"][]?.path]) | unique[] | "\($k)/\(.)"' "$config"
+  jq -r '.["manifest-file"] // ".release-please-manifest.json"' "$config"
 }
 
 # sources: each promoted image's source commit and digest, as promote would choose them. Fails, after
@@ -232,6 +244,34 @@ STUB
   run "r/console:$c1 dC\nr/console-migrate:$c1 dM\nr/docs:$c1 dD\nr/runner:$c1 dOld\n" sources
   ok "sources: stale runner refused" "$rc" 1
   ok "sources: stale runner not listed" "$(awk -F'\t' '$1=="runner"' "$tmp/out")" ""
+  # 4c. THE RELEASE PR'S MERGE REF (#9187). pull_request CI checks out refs/pull/<n>/merge: a merge
+  # commit whose first parent is main's tip and whose second is release-please's commit. The files that
+  # commit writes are read from release-please-config.json, never listed here, against the REAL image
+  # pathspecs: none is an image input, so every image resolves to main's tip. A merge ref that also
+  # carries a real input change is still refused.
+  local rp_files merge f
+  rp_files="$(release_please_files platform)" || { echo "  FAIL release_please_files: cannot read release-please-config.json"; failed=$((failed + 1)); }
+  ok "release-please-config.json names the platform PR's files" "$([ -n "$rp_files" ] && printf '%s\n' "$rp_files" | grep -c '^deploy/releases.json$')" 1
+  "${g[@]}" checkout -qb rp-platform "$rel"
+  for f in $rp_files; do mkdir -p "$tmp/repo/$(dirname "$f")"; echo "release 1.0.0-alpha.5" >>"$tmp/repo/$f"; done
+  "${g[@]}" add -A; "${g[@]}" commit -qm 'chore(main): release 1.0.0-alpha.5'
+  "${g[@]}" checkout -q main
+  "${g[@]}" merge -q --no-ff --no-edit rp-platform
+  merge="$("${g[@]}" rev-parse HEAD)"
+  local at_main="r/console:$rel dC\nr/console-migrate:$rel dM\nr/docs:$rel dD\nr/runner:$rel dR\n"
+  run "$at_main" sources SHA="$merge" GROUPS_SCRIPT="$SELF_DIR/deploy-console-image-groups.sh"
+  ok "merge ref of release-please files only: succeeds" "$rc" 0
+  ok "merge ref of release-please files only: every image from main's tip" "$(cut -f2 "$tmp/out" | sort -u | tr '\n' ' ')" "$rel "
+  "${g[@]}" checkout -qb rp-dirty rp-platform
+  echo 3 >"$tmp/repo/apps/console/a"; "${g[@]}" commit -qam 'an unbuilt console change'
+  "${g[@]}" checkout -q main
+  "${g[@]}" reset -q --hard "$rel"
+  "${g[@]}" merge -q --no-ff --no-edit rp-dirty
+  run "$at_main" sources SHA="$("${g[@]}" rev-parse HEAD)" GROUPS_SCRIPT="$SELF_DIR/deploy-console-image-groups.sh"
+  ok "merge ref carrying a real console change: refused" "$rc" 1
+  ok "merge ref carrying a real console change: runner still resolves" "$(awk -F'\t' '$1=="runner" {print $2}' "$tmp/out")" "$rel"
+  "${g[@]}" reset -q --hard "$rel"
+
   # 5. check-manifest: matches at the release commit; refuses a commit without the file.
   run "" check-manifest
   ok "check-manifest: matches" "$rc" 0
