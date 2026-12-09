@@ -15,7 +15,7 @@ import { assembleAuditInput, type AuditFeed, auditOrdersFileSchema, buildAuditFi
 import { validateAgainstXsd } from "@repo/nra/xsd";
 import { describe, expect, it } from "vitest";
 import { buildEshopDocument, supplierParty } from "@/lib/billing/factura/snapshot";
-import { auditOrdersFromFacturi, auditOrdersJson, ESHOP_DOMAIN } from "@/lib/billing/nra/audit-orders";
+import { auditOrdersFromFacturi, auditOrdersJson, ESHOP_DOMAIN } from "@/lib/billing/nra/sales-documents";
 import type { Factura } from "@/lib/db/schema";
 import type { FacturaLine, FacturaParty, FacturaSnapshot } from "@/types/jsonb.types";
 

@@ -10,7 +10,7 @@
 // `nra:build`.
 //
 // And `audit-orders-<month>.json`: the console's half of the Наредба Н-18 Прил. 38 monthly audit file
-// (lib/billing/nra/audit-orders.ts): every чл. 52о document of the month with its order number,
+// (lib/billing/nra/sales-documents.ts, `auditOrdersFromFacturi`): every чл. 52о document of the month with its order number,
 // order date, transaction reference, payment method and lines, and every other number of the series.
 // `nra:audit -- --orders=… --feed=…` joins it with the books' Stripe feed and writes the XML.
 //
@@ -43,10 +43,9 @@ import { and, asc, desc, gte, lt, lte } from "drizzle-orm";
 import type Stripe from "stripe";
 import { type BalanceRow, buildExport, type ExportFile, monthWindow, type MonthWindow, sha256Hex } from "@/lib/billing/factura/export";
 import { centsToDecimal, type NraInput, parseNraInput } from "@repo/nra";
-import { auditOrdersFromFacturi, auditOrdersJson } from "@/lib/billing/nra/audit-orders";
 import { demoMonth } from "@/lib/billing/nra/demo";
 import { buildNraExport } from "@/lib/billing/nra/package";
-import { salesFileFromFacturi, salesFileJson } from "@/lib/billing/nra/sales-documents";
+import { auditOrdersFromFacturi, auditOrdersJson, salesFileFromFacturi, salesFileJson } from "@/lib/billing/nra/sales-documents";
 import { getStripe } from "@/lib/billing/stripe";
 import { getServiceDb } from "@/lib/db";
 import { type Factura, factura } from "@/lib/db/schema";
