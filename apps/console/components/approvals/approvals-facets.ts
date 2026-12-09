@@ -12,9 +12,9 @@ import { Activity, Layers, Send, Wrench } from "lucide-react";
 import type { ApprovalFacets } from "@/lib/queries/approvals";
 import type { FacetOption } from "@/lib/queries/facets";
 import type { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
-import { lookup } from "@/lib/typed-object";
-import { APPROVAL_STATUSES, type ApprovalStatus } from "@/lib/approvals/types";
-import type { ApprovalWords } from "./approval-vocabulary";
+import { lookup, typedKeys } from "@/lib/typed-object";
+import type { ApprovalStatus } from "@/lib/approvals/types";
+import { APPROVAL_STATUS, type ApprovalWords } from "./approval-vocabulary";
 
 /** The approvals filter store's state; the facets' values and mutators are the store's own. */
 type ApprovalsFilterStore = ReturnType<typeof useApprovalsFilters.getState>;
@@ -58,7 +58,7 @@ export function approvalToolbarFacets(
 	statusWord: (status: ApprovalStatus) => string,
 ): ListToolbarFacet[] {
 	const statusLabel = (value: string) => {
-		const status = APPROVAL_STATUSES.find((s) => s === value);
+		const status = typedKeys(APPROVAL_STATUS).find((s) => s === value);
 		return status ? statusWord(status) : value;
 	};
 	const operationLabel = (value: string) => labelOf(words.operation, value);
