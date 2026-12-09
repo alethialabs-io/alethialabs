@@ -103,18 +103,29 @@ RUN apk upgrade --no-cache && apk add --no-cache \
 # ships curl 8.x. Retrying is safe because each asset is still sha256-verified before use.
 
 # OpenTofu (MPL-2.0) — the IaC engine. Baked in so the runner never downloads it at provision time.
-# SHA256-verified against the published SHA256SUMS.
 # SSOT: packages/core/compat/matrix.json static_couplings[tofu].value must equal this ARG and the
 # tofu.DefaultIaCVersion Go const (asserted by the compat couplings drift test, #1214).
-ARG TOFU_VERSION=1.9.0
+#
+# The archive is checked against a sha256 PINNED here, per arch, copied from the release's official
+# tofu_<v>_SHA256SUMS when the version was bumped (#9056). A SUMS file fetched at build time from the
+# same origin as the archive proves the download is intact, not that it is the archive that was
+# reviewed; a pin does both. Bumping TOFU_VERSION without the two pins fails the build, which is the
+# point. (Verifying the SUMS signature with cosign is #9057.)
+ARG TOFU_VERSION=1.13.11
+ARG TOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
+ARG TOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/') && \
+    case "${ARCH}" in \
+      amd64) WANT="${TOFU_SHA256_AMD64}" ;; \
+      arm64) WANT="${TOFU_SHA256_ARM64}" ;; \
+      *) echo "no pinned OpenTofu sha256 for ${ARCH}" >&2; exit 1 ;; \
+    esac && \
     ASSET="tofu_${TOFU_VERSION}_linux_${ARCH}.zip" && \
     cd /tmp && \
     curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/${ASSET}" -o "${ASSET}" && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_SHA256SUMS" -o SHA256SUMS && \
-    grep " ${ASSET}\$" SHA256SUMS | sha256sum -c - && \
+    echo "${WANT}  ${ASSET}" | sha256sum -c - && \
     unzip "${ASSET}" -d /usr/local/bin tofu && \
-    rm -f "${ASSET}" SHA256SUMS && \
+    rm -f "${ASSET}" && \
     chmod +x /usr/local/bin/tofu
 
 # Infracost (Apache-2.0) — cost estimation. Baked in so the runner never downloads it at provision

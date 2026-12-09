@@ -71,6 +71,36 @@ Enterprise runs on the built-in Postgres authorization engine. To use the
 On start, the console writes the authorization model and copies your existing grants into OpenFGA.
 With either key empty, the Postgres engine stays in use.
 
+### On Kubernetes
+
+With the [Helm chart](/self-host/helm), turn OpenFGA on in your values file:
+
+```yaml title="alethia-values.yaml"
+url: https://alethia.example.com
+edition: enterprise
+openfga:
+  enabled: true
+```
+
+1. Upgrade the release with that file. The chart starts OpenFGA on its own Postgres, separate from
+   the console's database.
+2. Create a store, and note the `id` in the answer:
+
+   ```bash
+   kubectl -n alethia port-forward svc/alethia-alethia-openfga 8080:8080
+   curl -X POST http://localhost:8080/stores -H 'content-type: application/json' -d '{"name":"alethia"}'
+   ```
+
+3. Set `openfga.storeId` to that `id` in your values file, and upgrade again.
+
+On start, the console writes the authorization model and copies your existing grants into OpenFGA.
+With `openfga.storeId` empty, the Postgres engine stays in use. The chart refuses `openfga.enabled`
+with the `community` edition.
+
+The secrets Job generates `OPENFGA_DB_PASSWORD`. With `secrets.existingSecret`, add it to your Secret.
+To use your own Postgres for OpenFGA, set `openfga.postgres.enabled` to `false` and
+`openfga.postgres.host`. The backup scripts do not back up OpenFGA's database.
+
 ## Optional: register an SSO provider
 
 In **Settings → Single Sign-On**, register your identity provider over

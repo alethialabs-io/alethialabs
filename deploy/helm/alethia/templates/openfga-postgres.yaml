@@ -1,0 +1,96 @@
+{{- if and (include "alethia.openfgaEnabled" .) .Values.openfga.postgres.enabled }}
+{{- $pg := .Values.openfga.postgres }}
+# OpenFGA's own datastore, as compose's openfga-db: a separate Postgres, so the engine never touches the
+# console's database. It runs images.postgres as that image's user (securityContext.postgres).
+{{ include "alethia.serviceAccount" (dict "ctx" . "component" "openfga-postgres") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "alethia.fullname" . }}-openfga-postgres
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "alethia.selectorLabels" (dict "ctx" . "component" "openfga-postgres") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: {{ $pg.port }}
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "alethia.fullname" . }}-openfga-postgres
+  labels:
+    {{- include "alethia.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openfga-postgres
+spec:
+  serviceName: {{ include "alethia.fullname" . }}-openfga-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "alethia.selectorLabels" (dict "ctx" . "component" "openfga-postgres") | nindent 6 }}
+  template:
+    metadata:
+      {{- include "alethia.podMetadata" (dict "ctx" . "component" "openfga-postgres") | nindent 6 }}
+    spec:
+      serviceAccountName: {{ include "alethia.fullname" . }}-openfga-postgres
+      automountServiceAccountToken: false
+      {{- include "alethia.podSecurity" (dict "ctx" . "as" "postgres") | nindent 6 }}
+      {{- include "alethia.podCommon" . | trim | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ include "alethia.image" (dict "ctx" . "name" "postgres") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "alethia.containerSecurity" (dict "ctx" . "as" "postgres") | nindent 10 }}
+          env:
+            - name: POSTGRES_USER
+              value: {{ $pg.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alethia.secretName" . }}
+                  key: OPENFGA_DB_PASSWORD
+            - name: POSTGRES_DB
+              value: {{ $pg.database | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ $pg.user | quote }}, "-d", {{ $pg.database | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ $pg.user | quote }}, "-d", {{ $pg.database | quote }}]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            # The image's socket directory, writable by its own user rather than through the image layer.
+            - name: run
+              mountPath: /var/run/postgresql
+      volumes:
+        - name: run
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $pg.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.persistence.size | quote }}
+{{- end }}

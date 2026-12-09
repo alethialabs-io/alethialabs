@@ -79,6 +79,13 @@ images:
     repository: kubectl
     tag: v1.34.13
     digest: ""
+  # The optional OpenFGA engine (openfga.enabled). The compose bundle's `enterprise` profile runs the
+  # same image; its datastore runs images.postgres.
+  openfga:
+    registry: docker.io/openfga
+    repository: openfga
+    tag: v1.23.0
+    digest: ""
 
 imagePullSecrets: []
 
@@ -163,6 +170,10 @@ securityContext:
     runAsGroup: 1000
     fsGroup: 1000
   kubectl:
+    runAsUser: 65532
+    runAsGroup: 65532
+  # The openfga image's `nonroot` user.
+  openfga:
     runAsUser: 65532
     runAsGroup: 65532
 
@@ -273,6 +284,53 @@ objectStore:
   persistence:
     size: 20Gi
     storageClass: ""
+
+# ---------------------------------------------------------------------------------------------------
+# OpenFGA: the optional fine-grained authorization engine, the compose bundle's `enterprise` profile.
+# Off by default: the console's built-in Postgres engine needs nothing more, Enterprise included.
+# Enabling it needs edition=enterprise (the community image has no OpenFGA engine).
+#
+# On, the chart runs OpenFGA (its datastore schema migrated by an init container on every start) on
+# its own Postgres, so it never touches the console's database, and points the console at it
+# (OPENFGA_API_URL). The console uses it once it also has a store: create one, then set storeId and
+# upgrade. On its next start the console writes the authorization model and copies the existing
+# grants into the store. With storeId empty the Postgres engine stays in use, exactly as in compose.
+#
+#   kubectl -n <namespace> port-forward svc/<release>-alethia-openfga 8080:8080
+#   curl -X POST http://localhost:8080/stores -H 'content-type: application/json' -d '{"name":"alethia"}'
+#
+# The datastore password is OPENFGA_DB_PASSWORD in the instance Secret: the secrets Job generates it
+# with the others; an existingSecret must hold it when this is on. deploy/helm/backup.sh does not back
+# up the OpenFGA datastore.
+# ---------------------------------------------------------------------------------------------------
+openfga:
+  enabled: false
+  # The store id (a ULID) the console uses. Empty: the console keeps the Postgres engine.
+  storeId: ""
+  # Pin an authorization model id. Empty: the store's latest model.
+  modelId: ""
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  # OpenFGA's datastore. Bundled: a single Postgres StatefulSet with a PVC, as compose's openfga-db.
+  # Set enabled=false and host to use your own; the password is still OPENFGA_DB_PASSWORD.
+  postgres:
+    enabled: true
+    host: ""
+    port: 5432
+    user: openfga
+    database: openfga
+    # libpq sslmode of the datastore connection. The bundled one serves no TLS.
+    sslMode: disable
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    persistence:
+      size: 5Gi
+      storageClass: ""
 
 # ---------------------------------------------------------------------------------------------------
 # Ingress. Off by default: which controller and which TLS setup is the operator's choice (for TLS,

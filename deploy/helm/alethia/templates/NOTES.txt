@@ -31,3 +31,10 @@ ALETHIA_CRED_ENCRYPTION_KEY, and without that key no stored credential can be re
 
 Until email is configured, sign-in codes are printed in the console's log:
      kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "alethia.fullname" . }}-console
+{{- if and (include "alethia.openfgaEnabled" .) (not .Values.openfga.storeId) }}
+
+OpenFGA is running, and the console keeps the Postgres engine until it has a store. Create one, then
+set openfga.storeId in your values file to the `id` it answers with, and upgrade:
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "alethia.fullname" . }}-openfga 8080:8080
+     curl -X POST http://localhost:8080/stores -H 'content-type: application/json' -d '{"name":"alethia"}'
+{{- end }}
