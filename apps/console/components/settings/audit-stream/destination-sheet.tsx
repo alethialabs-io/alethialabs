@@ -27,7 +27,8 @@ import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@repo/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@repo/ui/sheet";
 import { cn } from "@repo/ui/utils";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { createAuditStreamDestination, updateAuditStreamDestination } from "@/app/server/actions/audit-stream";
@@ -42,13 +43,13 @@ import { AUDIT_STREAM_DATADOG_SITES } from "@/lib/validations/audit-stream-confi
 import {
 	type AuditStreamKind,
 	badgeOf,
-	DATADOG_NOTICE,
-	DATADOG_NOTICE_TITLE,
+	datadogNotice,
+	datadogNoticeTitle,
 	generateSigningSecret,
-	KIND_BLURB,
 	KIND_ORDER,
 	KIND_TITLE,
-	SECRET_NOUN,
+	kindBlurb,
+	secretNoun,
 	VERIFY_SIGNATURE_DOCS,
 } from "./audit-stream-copy";
 import {
@@ -56,7 +57,7 @@ import {
 	configOf,
 	DESTINATION_FIELDS,
 	type DestinationFormValues,
-	destinationFormSchema,
+	destinationFormSchemaIn,
 	destinationValues,
 	secretOf,
 } from "./destination-form";
@@ -94,9 +95,12 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 	const isEdit = destination !== null;
 	const [generated, setGenerated] = useState(false);
 	const [revealed, setRevealed] = useState(false);
+	const t = useTranslations("access.audit.sheet");
+	const locale = useLocale();
+	const schema = useMemo(() => destinationFormSchemaIn(locale), [locale]);
 
 	const form = useForm<DestinationFormValues>({
-		resolver: zodResolver(destinationFormSchema),
+		resolver: zodResolver(schema),
 		defaultValues: blankDestination(),
 		mode: "onSubmit",
 	});
@@ -136,12 +140,12 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 		onSuccess: (saved) => {
 			form.reset(form.getValues());
 			onOpenChange(false);
-			toast.success(isEdit ? `${saved.name} saved` : `${saved.name} added`, {
+			toast.success(isEdit ? t("saved", { name: saved.name }) : t("added", { name: saved.name }), {
 				description: isEdit
-					? "It was checked again and is tried at once, from where it stopped."
+					? t("savedDescription")
 					: saved.kind === "s3"
-						? "Streaming starts now."
-						: `Streaming starts now. The ${SECRET_NOUN[saved.kind]} is stored and will not be shown again.`,
+						? t("startsNow")
+						: t("startsNowSecret", { secret: secretNoun(saved.kind, locale) }),
 			});
 		},
 	});
@@ -165,12 +169,8 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 		save.submit(v);
 	}
 
-	const title = isEdit
-		? `${readOnly ? "View" : "Edit"} ${destination.name}`
-		: "Add a destination";
-	const description = isEdit
-		? KIND_TITLE[destination.kind]
-		: "Where should the activity log go? Streaming starts when you save.";
+	const title = isEdit ? t(readOnly ? "view" : "edit", { name: destination.name }) : t("addTitle");
+	const description = isEdit ? KIND_TITLE[destination.kind] : t("addDescription");
 
 	return (
 		<>
@@ -192,15 +192,15 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 								{isEdit ? <EditHead destination={destination} /> : null}
 								{kind === "datadog" ? (
 									<Alert>
-										<AlertTitle>{DATADOG_NOTICE_TITLE}</AlertTitle>
-										<AlertDescription>{DATADOG_NOTICE}</AlertDescription>
+										<AlertTitle>{datadogNoticeTitle(locale)}</AlertTitle>
+										<AlertDescription>{datadogNotice(locale)}</AlertDescription>
 									</Alert>
 								) : null}
 								<TextField
 									form={form}
 									name="name"
-									label="Name"
-									hint="Shown in this list, the alert and the owners' email."
+									label={t("name")}
+									hint={t("nameHint")}
 								/>
 								<KindFields form={form} kind={kind} bootstrap={bootstrap} />
 								{kind !== "s3" ? (
@@ -221,10 +221,7 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 								) : null}
 								{kind === "webhook" ? <SignatureNote /> : null}
 								{isEdit && !readOnly ? (
-									<p className="text-ui-sm text-text-secondary">
-										Saving checks the destination again and clears its failures: a failing or stopped destination
-										becomes active and is tried at once, from where it stopped.
-									</p>
+									<p className="text-ui-sm text-text-secondary">{t("editNote")}</p>
 								) : null}
 							</fieldset>
 							<FormRootError form={form} />
@@ -232,11 +229,11 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 					</Form>
 					<SheetFooter className="flex-row justify-end gap-2 border-t border-border">
 						<Button type="button" variant="outline" size="sm" onClick={() => requestOpenChange(false)}>
-							{readOnly ? "Close" : "Cancel"}
+							{readOnly ? t("close") : t("cancel")}
 						</Button>
 						{readOnly ? null : (
 							<Button type="submit" form="audit-stream-destination" size="sm" pending={save.isPending}>
-								{save.isPending ? "Saving…" : isEdit ? "Save changes" : "Add destination"}
+								{save.isPending ? t("saving") : isEdit ? t("saveChanges") : t("addDestination")}
 							</Button>
 						)}
 					</SheetFooter>
@@ -244,13 +241,9 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 			</Sheet>
 			<DiscardPrompt
 				{...unsaved.prompt}
-				title="Discard your changes?"
-				description={
-					isEdit
-						? "The changes to this destination are not saved. Closing the sheet drops them."
-						: "This destination is not added yet. Closing the sheet drops what you entered, including any secret."
-				}
-				confirmLabel="Discard changes"
+				title={t("discardTitle")}
+				description={isEdit ? t("discardEdit") : t("discardAdd")}
+				confirmLabel={t("discardConfirm")}
 			/>
 		</>
 	);
@@ -263,9 +256,11 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
  */
 function KindPicker({ form }: { form: UseFormReturn<DestinationFormValues> }) {
 	const kind = useWatch({ control: form.control, name: "kind" });
+	const t = useTranslations("access.audit.sheet");
+	const locale = useLocale();
 	return (
 		<div className="space-y-5">
-			<div role="radiogroup" aria-label="Kind" className="grid gap-2">
+			<div role="radiogroup" aria-label={t("kind")} className="grid gap-2">
 				{KIND_ORDER.map((k) => (
 					<button
 						key={k}
@@ -279,18 +274,15 @@ function KindPicker({ form }: { form: UseFormReturn<DestinationFormValues> }) {
 						)}
 					>
 						<span className="block text-ui-md font-medium text-text-primary">{KIND_TITLE[k]}</span>
-						<span className="block text-ui-sm text-text-secondary">{KIND_BLURB[k]}</span>
+						<span className="block text-ui-sm text-text-secondary">{kindBlurb(k, locale)}</span>
 					</button>
 				))}
 			</div>
 			<div className="space-y-1.5 rounded-lg border border-border px-3 py-2.5 text-ui-sm text-text-secondary">
-				<p className="font-medium text-text-primary">How delivery works</p>
-				<p>At least once. A retry can repeat an event; each event carries a stable id, so deduplicate on it.</p>
-				<p>Starts when you save. Events written before that are not sent (no backfill).</p>
-				<p>
-					If the destination is down, events are kept and sent when it recovers, for as long as the activity log keeps
-					them.
-				</p>
+				<p className="font-medium text-text-primary">{t("howDelivery")}</p>
+				<p>{t("atLeastOnce")}</p>
+				<p>{t("startsOnSave")}</p>
+				<p>{t("ifDown")}</p>
 			</div>
 		</div>
 	);
@@ -298,7 +290,9 @@ function KindPicker({ form }: { form: UseFormReturn<DestinationFormValues> }) {
 
 /** On edit: the kind (fixed) and, when it is not delivering, its state and last error. */
 function EditHead({ destination }: { destination: AuditStreamDestinationView }) {
-	const badge = badgeOf(destination);
+	const t = useTranslations("access.audit.sheet");
+	const locale = useLocale();
+	const badge = badgeOf(destination, locale);
 	const troubled = destination.enabled && destination.state !== "active";
 	return (
 		<div className="space-y-2">
@@ -306,14 +300,20 @@ function EditHead({ destination }: { destination: AuditStreamDestinationView }) 
 				<Alert variant={destination.state === "invalid" ? "destructive" : "default"}>
 					<AlertTitle>
 						{badge.label}
-						{destination.consecutiveFailures > 0 ? ` · ${destination.consecutiveFailures} failed attempts` : ""}
+						{destination.consecutiveFailures > 0
+							? t("failedAttempts", { count: String(destination.consecutiveFailures) })
+							: ""}
 					</AlertTitle>
-					{destination.lastError ? <AlertDescription>Last error: {destination.lastError}</AlertDescription> : null}
+					{destination.lastError ? (
+						<AlertDescription>{t("lastError", { error: destination.lastError })}</AlertDescription>
+					) : null}
 				</Alert>
 			) : null}
 			<p className="text-ui-sm text-text-secondary">
-				Kind: <span className="text-text-primary">{KIND_TITLE[destination.kind]}</span>. To send somewhere else, add a
-				new destination.
+				{t.rich("kindLine", {
+					kind: KIND_TITLE[destination.kind],
+					em: (chunks) => <span className="text-text-primary">{chunks}</span>,
+				})}
 			</p>
 		</div>
 	);
@@ -335,6 +335,7 @@ function TextField({
 	placeholder?: string;
 	optional?: boolean;
 }) {
+	const t = useTranslations("access.audit.sheet");
 	return (
 		<FormField
 			control={form.control}
@@ -343,7 +344,7 @@ function TextField({
 				<FormItem>
 					<FormLabel>
 						{label}
-						{optional ? <span className="font-normal text-text-tertiary"> optional</span> : null}
+						{optional ? <span className="font-normal text-text-tertiary">{t("optional")}</span> : null}
 					</FormLabel>
 					<FormControl>
 						<Input autoComplete="off" spellCheck={false} placeholder={placeholder} {...field} />
@@ -366,34 +367,31 @@ function KindFields({
 	kind: AuditStreamKind;
 	bootstrap: AuditStreamBootstrap;
 }) {
-	const privateNote = bootstrap.privateDestinationsAllowed
-		? "https:// only. This instance's operator allows private addresses."
-		: "https:// only, on a public address. No user name or password in the URL.";
+	const t = useTranslations("access.audit.sheet");
+	const privateNote = bootstrap.privateDestinationsAllowed ? t("privateAllowed") : t("publicOnly");
 	switch (kind) {
 		case "webhook":
 			return (
 				<>
-					<TextField form={form} name="url" label="Endpoint URL" placeholder="https://" hint={privateNote} />
+					<TextField form={form} name="url" label={t("endpointUrl")} placeholder="https://" hint={privateNote} />
 					<FormField
 						control={form.control}
 						name="format"
 						render={({ field }) => (
 							<FormItem>
-								<FormLabel>Body</FormLabel>
+								<FormLabel>{t("body")}</FormLabel>
 								<div>
 									<SegmentedControl<DestinationFormValues["format"]>
 										value={field.value}
 										onChange={field.onChange}
 										options={[
-											{ value: "json_array", label: "JSON array" },
+											{ value: "json_array", label: t("jsonArray") },
 											{ value: "ndjson", label: "NDJSON" },
 										]}
-										label="Body"
+										label={t("body")}
 									/>
 								</div>
-								<FormDescription>
-									One request per batch. JSON array: one array of events. NDJSON: one event per line.
-								</FormDescription>
+								<FormDescription>{t("bodyHint")}</FormDescription>
 							</FormItem>
 						)}
 					/>
@@ -405,25 +403,25 @@ function KindFields({
 					<TextField
 						form={form}
 						name="url"
-						label="HEC URL"
+						label={t("hecUrl")}
 						placeholder="https://"
-						hint={`Splunk Cloud: Settings › Data inputs › HTTP Event Collector. ${privateNote}`}
+						hint={t("hecHint", { note: privateNote })}
 					/>
 					<TextField
 						form={form}
 						name="index"
-						label="Index"
+						label={t("index")}
 						optional
-						hint="Leave empty to use the token's default index. The token must be allowed to write to it."
+						hint={t("indexHint")}
 					/>
-					<TextField form={form} name="sourcetype" label="Sourcetype" optional placeholder="alethia:audit" />
+					<TextField form={form} name="sourcetype" label={t("sourcetype")} optional placeholder="alethia:audit" />
 					<TextField
 						form={form}
 						name="source"
-						label="Source"
+						label={t("source")}
 						optional
 						placeholder="alethia"
-						hint="Letters, digits and _ . : - / only, up to 100 characters."
+						hint={t("sourceHint")}
 					/>
 				</>
 			);
@@ -435,7 +433,7 @@ function KindFields({
 						name="site"
 						render={({ field }) => (
 							<FormItem>
-								<FormLabel>Site</FormLabel>
+								<FormLabel>{t("site")}</FormLabel>
 								<Select value={field.value} onValueChange={field.onChange}>
 									<FormControl>
 										<SelectTrigger className="w-full">
@@ -450,21 +448,19 @@ function KindFields({
 										))}
 									</SelectContent>
 								</Select>
-								<FormDescription>
-									The site in your Datadog URL. Alethia sends to that site&apos;s intake; you do not type a URL.
-								</FormDescription>
+								<FormDescription>{t("siteHint")}</FormDescription>
 								<FormMessage />
 							</FormItem>
 						)}
 					/>
-					<TextField form={form} name="service" label="Service" optional placeholder="alethia" />
+					<TextField form={form} name="service" label={t("service")} optional placeholder="alethia" />
 					<TextField
 						form={form}
 						name="tags"
-						label="Tags"
+						label={t("tags")}
 						optional
 						placeholder="env:prod, source:alethia"
-						hint="Up to 20, separated by commas: key:value or a bare key, starting with a letter."
+						hint={t("tagsHint")}
 					/>
 				</>
 			);
@@ -477,25 +473,26 @@ function KindFields({
 function S3Fields({ form, bootstrap }: { form: UseFormReturn<DestinationFormValues>; bootstrap: AuditStreamBootstrap }) {
 	const bucket = useWatch({ control: form.control, name: "bucket" });
 	const prefix = useWatch({ control: form.control, name: "prefix" });
+	const t = useTranslations("access.audit.sheet");
 	return (
 		<>
-			<TextField form={form} name="bucket" label="Bucket" placeholder="acme-audit-archive" />
-			<TextField form={form} name="region" label="Region" placeholder="eu-central-1" />
+			<TextField form={form} name="bucket" label={t("bucket")} placeholder="acme-audit-archive" />
+			<TextField form={form} name="region" label={t("region")} placeholder="eu-central-1" />
 			<TextField
 				form={form}
 				name="prefix"
-				label="Key prefix"
+				label={t("prefix")}
 				optional
 				placeholder="alethia/"
-				hint="Ends in “/”. Objects are written under it, one per batch."
+				hint={t("prefixHint")}
 			/>
 			<S3TrustPanel trust={bootstrap.s3Trust} bucket={bucket.trim()} prefix={prefix.trim()} />
 			<TextField
 				form={form}
 				name="roleArn"
-				label="Role ARN"
+				label={t("roleArn")}
 				placeholder="arn:aws:iam::123456789012:role/alethia-audit-stream"
-				hint="Each delivery exchanges a short-lived token for credentials with this role. Nothing to rotate."
+				hint={t("roleArnHint")}
 			/>
 		</>
 	);
@@ -523,8 +520,10 @@ function SecretField({
 }) {
 	const replacing = useWatch({ control: form.control, name: "replaceSecret" });
 	const secret = useWatch({ control: form.control, name: "secret" });
-	const noun = SECRET_NOUN[kind];
-	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
+	const t = useTranslations("access.audit.sheet");
+	const locale = useLocale();
+	const noun = secretNoun(kind, locale);
+	const label = t(`secretLabel.${kind}`);
 
 	if (isEdit && !replacing) {
 		return (
@@ -532,7 +531,7 @@ function SecretField({
 				<p className="text-ui-sm font-medium text-text-primary">{label}</p>
 				<div className="flex flex-wrap items-center gap-2 text-ui-sm text-text-secondary">
 					<span>
-						{hasSecret ? `A ${noun} is stored. It is never shown again.` : `No ${noun} is stored.`}
+						{hasSecret ? t("stored", { noun }) : t("notStored", { noun })}
 					</span>
 					<Button
 						type="button"
@@ -540,19 +539,14 @@ function SecretField({
 						size="sm"
 						onClick={() => form.setValue("replaceSecret", true, { shouldDirty: true })}
 					>
-						Replace {noun}
+						{t("replace", { noun })}
 					</Button>
 				</div>
 			</div>
 		);
 	}
 
-	const help =
-		kind === "webhook"
-			? "At least 16 characters. Put the same value in your receiver. Once saved it is never shown again; you can replace it later."
-			: kind === "splunk_hec"
-				? "Sent as “Authorization: Splunk <token>”. Once saved it is never shown again."
-				: "An API key, not an application key. Once saved it is never shown again.";
+	const help = t(`help.${kind}`, { token: "<token>" });
 
 	return (
 		<FormField
@@ -560,7 +554,7 @@ function SecretField({
 			name="secret"
 			render={({ field }) => (
 				<FormItem>
-					<FormLabel>{isEdit ? `New ${noun}` : label}</FormLabel>
+					<FormLabel>{isEdit ? t("newSecret", { noun }) : label}</FormLabel>
 					<div className="flex items-center gap-2">
 						<FormControl>
 							<Input
@@ -573,17 +567,17 @@ function SecretField({
 						</FormControl>
 						{generated && secret ? <CopyButton text={secret} /> : null}
 						<Button type="button" variant="ghost" size="sm" onClick={onReveal}>
-							{revealed ? "Hide" : "Show"}
+							{revealed ? t("hide") : t("show")}
 						</Button>
 						{kind === "webhook" ? (
 							<Button type="button" variant="outline" size="sm" onClick={onGenerate}>
-								Generate
+								{t("generate")}
 							</Button>
 						) : null}
 					</div>
 					<FormDescription>
 						{help}
-						{isEdit ? " Saving replaces the stored one." : ""}
+						{isEdit ? t("replacesStored") : ""}
 					</FormDescription>
 					<FormMessage />
 					{isEdit ? (
@@ -597,7 +591,7 @@ function SecretField({
 								form.clearErrors("secret");
 							}}
 						>
-							Keep current
+							{t("keepCurrent")}
 						</Button>
 					) : null}
 				</FormItem>
@@ -608,18 +602,16 @@ function SecretField({
 
 /** How a receiver checks the webhook signature, with the guide's link. */
 function SignatureNote() {
+	const t = useTranslations("access.audit.sheet");
 	return (
 		<div className="space-y-2 rounded-lg border border-border px-3 py-2.5 text-ui-sm text-text-secondary">
-			<p className="font-medium text-text-primary">Checking the signature</p>
-			<p>
-				Every request carries this header. Recompute the HMAC over the timestamp, a dot and the raw body, compare in
-				constant time, and refuse old timestamps.
-			</p>
+			<p className="font-medium text-text-primary">{t("sigTitle")}</p>
+			<p>{t("sigBody")}</p>
 			<pre className="overflow-x-auto rounded-md bg-surface-sunken px-3 py-2 font-mono text-ui-xs text-text-primary">
 				{"X-Alethia-Signature: t=<unix seconds>,v1=<hex>\nv1 = hex(HMAC-SHA256(secret, t + \".\" + body))"}
 			</pre>
 			<a href={VERIFY_SIGNATURE_DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-text-primary">
-				Verify the signature (guide, with code)
+				{t("sigGuide")}
 			</a>
 		</div>
 	);
