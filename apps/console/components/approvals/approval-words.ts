@@ -8,27 +8,13 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import type { AccessChangeRequestStatus } from "@/lib/approvals/access-change/vocabulary";
 import type { ApprovalWords } from "@/components/approvals/approval-vocabulary";
 
-/** The approvals words, plus the access-change statuses, in the interface language. */
-export interface LocalApprovalWords extends ApprovalWords {
-	accessStatus: Record<AccessChangeRequestStatus, string>;
-}
-
 /** The approvals vocabulary in the interface language. */
-export function useApprovalWords(): LocalApprovalWords {
+export function useApprovalWords(): ApprovalWords {
 	const t = useTranslations("approvals.words");
 	return useMemo(
 		() => ({
-			status: {
-				pending: t("status.pending"),
-				approved: t("status.approved"),
-				consumed: t("status.consumed"),
-				rejected: t("status.rejected"),
-				expired: t("status.expired"),
-				superseded: t("status.superseded"),
-			},
 			operation: {
 				deploy: t("operation.deploy"),
 				destroy: t("operation.destroy"),
@@ -43,14 +29,6 @@ export function useApprovalWords(): LocalApprovalWords {
 				service_token: t("credential.service_token"),
 			},
 			secondPerson: t("secondPerson"),
-			accessStatus: {
-				pending: t("access.pending"),
-				approved: t("access.approved"),
-				applied: t("access.applied"),
-				failed: t("access.failed"),
-				rejected: t("access.rejected"),
-				expired: t("access.expired"),
-			},
 		}),
 		[t],
 	);
