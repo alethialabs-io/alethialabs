@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import {
 	BookOpen,
 	ChevronDown,
@@ -48,15 +49,15 @@ function size(n: number): string {
 }
 
 /** "2d ago" — "when did I last touch this" is the only useful reading of a doc's timestamp. */
-function relTime(iso: string): string {
+function relTime(iso: string, t: ReturnType<typeof useTranslations<"agent">>): string {
 	const t = Date.parse(iso);
 	if (Number.isNaN(t)) return "";
 	const m = Math.floor((Date.now() - t) / 60_000);
-	if (m < 1) return "just now";
-	if (m < 60) return `${m}m ago`;
+	if (m < 1) return t("knowledge.justNow");
+	if (m < 60) return t("rail.minutesAgo", { count: m });
 	const h = Math.floor(m / 60);
-	if (h < 24) return `${h}h ago`;
-	return `${Math.floor(h / 24)}d ago`;
+	if (h < 24) return t("rail.hoursAgo", { count: h });
+	return t("rail.daysAgo", { count: Math.floor(h / 24) });
 }
 
 /** Turn the derived markdown block into `label · value` rows — never a raw <pre> dump. */
@@ -106,7 +107,9 @@ export function AgentKnowledgePanel({
 	projectId: string | null;
 	onClose: () => void;
 }) {
-	const scope = projectId ? "Project" : "Organization";
+	const ta = useTranslations("agent");
+	const t = useTranslations("agent.knowledge");
+	const scope = projectId ? "project" : "organization";
 	const [instructions, setInstructions] = useState("");
 	const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
 	const [derived, setDerived] = useState("");
@@ -170,10 +173,10 @@ export function AgentKnowledgePanel({
 				setTimeout(() => setState("idle"), 1200);
 			} catch (e) {
 				setState("error");
-				setError(e instanceof Error ? e.message : "Save failed.");
+				setError(e instanceof Error ? e.message : t("saveFailed"));
 			}
 		},
-		[projectId, canEdit],
+		[projectId, canEdit, t],
 	);
 
 	/** Commit the open editor into the document set, then persist. */
@@ -215,26 +218,26 @@ export function AgentKnowledgePanel({
 			<div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2.5">
 				<BookOpen className="h-4 w-4 text-muted-foreground" />
 				<div className="text-sm font-medium text-foreground">
-					{scope} knowledge
+					{t("title", { scope })}
 				</div>
 				<div className="ml-auto flex items-center gap-2">
 					{!loading && !canEdit ? (
 						<span className="flex items-center gap-1 text-ui-xs text-muted-foreground">
 							<Lock className="h-3 w-3" />
-							Read-only
+							{t("readOnly")}
 						</span>
 					) : (
 						<span className="text-ui-xs text-muted-foreground">
 							{state === "saving"
-								? "Saving…"
+								? t("saving")
 								: state === "saved"
-									? "Saved."
+									? t("saved")
 									: (error ?? "")}
 						</span>
 					)}
 					<button
 						type="button"
-						aria-label="Close knowledge"
+						aria-label={t("close")}
 						onClick={onClose}
 						className="flex size-8 items-center justify-center rounded-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					>
@@ -248,12 +251,8 @@ export function AgentKnowledgePanel({
 					{loading ? (
 						<MarkLoader
 							size="region"
-							label={`Loading ${scope.toLowerCase()} knowledge`}
-							status={
-								projectId
-									? `${scope} · instructions · documents · project facts`
-									: `${scope} · instructions · documents`
-							}
+							label={t("loading", { scope })}
+							status={projectId ? t("loadingStatusProject") : t("loadingStatusOrg")}
 							className="text-muted-foreground"
 						/>
 					) : (
@@ -265,20 +264,18 @@ export function AgentKnowledgePanel({
 									className="flex items-center gap-1.5 border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
 								>
 									<Lock className="h-3.5 w-3.5 flex-none" />
-									Only members with edit access can change the{" "}
-									{projectId ? "project" : "organization"} knowledge.
+									{t("readOnlyNotice", { scope })}
 								</p>
 							)}
 
 							{/* ── Instructions ──────────────────────────────────────── */}
 							<section className="space-y-2">
-								<div className="vx-eyebrow text-ui-3xs">Instructions</div>
+								<div className="vx-eyebrow text-ui-3xs">{t("instructions")}</div>
 								<p className="text-xs text-muted-foreground">
-									How Elench should behave in{" "}
-									{projectId ? "this project" : "org chats"}. Rides every turn.
+									{t("instructionsHelp", { scope })}
 								</p>
 								<Textarea
-									aria-label="Instructions"
+									aria-label={t("instructions")}
 									data-testid="knowledge-instructions"
 									value={instructions}
 									readOnly={!canEdit}
@@ -287,8 +284,8 @@ export function AgentKnowledgePanel({
 									rows={4}
 									placeholder={
 										canEdit
-											? "e.g. This is production — always require approval before an apply, and never propose destroy."
-											: "No instructions set."
+											? t("instructionsPlaceholder")
+											: t("noInstructions")
 									}
 									className={cn(
 										"rounded-none text-sm",
@@ -300,7 +297,7 @@ export function AgentKnowledgePanel({
 							{/* ── Knowledge documents ───────────────────────────────── */}
 							<section className="space-y-2">
 								<div className="flex items-baseline justify-between gap-2">
-									<div className="vx-eyebrow text-ui-3xs">Knowledge</div>
+									<div className="vx-eyebrow text-ui-3xs">{t("knowledge")}</div>
 									<span
 										className={cn(
 											"font-mono text-ui-2xs",
@@ -311,9 +308,7 @@ export function AgentKnowledgePanel({
 									</span>
 								</div>
 								<p className="text-xs text-muted-foreground">
-									What Elench can’t work out on its own — conventions, owners,
-									runbooks, gotchas. Each document is named, so it can tell you
-									which one it drew on.
+									{t("knowledgeHelp")}
 								</p>
 
 								{/* Capacity meter — knowledge is paid for on every single turn. */}
@@ -335,12 +330,12 @@ export function AgentKnowledgePanel({
 										icon={<FileText />}
 										title={
 											canEdit
-												? "No knowledge yet."
-												: `No knowledge set for this ${projectId ? "project" : "organization"}.`
+												? t("emptyEditable")
+												: t("emptyReadOnly", { scope })
 										}
 										description={
 											canEdit
-												? "Add what Elench should always know. It can already read your live infrastructure on its own."
+												? t("emptyDescription")
 												: undefined
 										}
 									/>
@@ -363,14 +358,14 @@ export function AgentKnowledgePanel({
 														{d.title}
 													</span>
 													<span className="block font-mono text-ui-2xs text-muted-foreground">
-														{size(d.content.length)} · {relTime(d.updated_at)}
+														{size(d.content.length)} · {relTime(d.updated_at, ta)}
 													</span>
 												</span>
 												{canEdit && (
 													<span className="flex flex-none items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/doc:opacity-100">
 														<button
 															type="button"
-															aria-label={`Edit ${d.title}`}
+															aria-label={t("edit", { title: d.title })}
 															onClick={() => setEditing(d)}
 															className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground"
 														>
@@ -378,7 +373,7 @@ export function AgentKnowledgePanel({
 														</button>
 														<button
 															type="button"
-															aria-label={`Delete document ${d.title}`}
+															aria-label={t("deleteDocument", { title: d.title })}
 															onClick={() => setPendingDelete(d)}
 															className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground"
 														>
@@ -394,24 +389,24 @@ export function AgentKnowledgePanel({
 								{editing ? (
 									<div className="space-y-2 border border-border bg-muted/30 p-3">
 										<Input
-											aria-label="Document title"
+											aria-label={t("docTitle")}
 											data-testid="knowledge-doc-title"
 											value={editing.title}
 											onChange={(e) =>
 												setEditing({ ...editing, title: e.target.value })
 											}
-											placeholder="Title — e.g. Runbook: production deploys"
+											placeholder={t("docTitlePlaceholder")}
 											className="h-8 rounded-none text-sm"
 										/>
 										<Textarea
-											aria-label="Document content"
+											aria-label={t("docContent")}
 											data-testid="knowledge-doc-content"
 											value={editing.content}
 											onChange={(e) =>
 												setEditing({ ...editing, content: e.target.value })
 											}
 											rows={8}
-											placeholder="What should Elench know?"
+											placeholder={t("docContentPlaceholder")}
 											className="rounded-none text-sm"
 										/>
 										<div className="flex items-center justify-between">
@@ -425,7 +420,7 @@ export function AgentKnowledgePanel({
 													className="rounded-none"
 													onClick={() => setEditing(null)}
 												>
-													Cancel
+													{t("cancel")}
 												</Button>
 												<Button
 													size="sm"
@@ -435,7 +430,7 @@ export function AgentKnowledgePanel({
 													pending={state === "saving"}
 													onClick={commitDoc}
 												>
-													{state === "saving" ? "Saving document…" : "Save document"}
+													{state === "saving" ? t("savingDocument") : t("saveDocument")}
 												</Button>
 											</span>
 										</div>
@@ -449,7 +444,7 @@ export function AgentKnowledgePanel({
 										onClick={() => setEditing(emptyDoc())}
 									>
 										<Plus className="h-3.5 w-3.5" />
-										Add knowledge
+										{t("add")}
 									</Button>
 								) : null}
 							</section>
@@ -463,7 +458,7 @@ export function AgentKnowledgePanel({
 										className="flex w-full items-center gap-1.5 text-left"
 									>
 										<span className="vx-eyebrow text-ui-3xs">
-											Already known · auto-derived
+											{t("alreadyKnown")}
 										</span>
 										<ChevronDown
 											className={cn(
@@ -473,8 +468,7 @@ export function AgentKnowledgePanel({
 										/>
 									</button>
 									<p className="text-xs text-muted-foreground">
-										Elench reads this from live state on every turn. You don’t
-										need to write any of it down.
+										{t("alreadyKnownHelp")}
 									</p>
 									{derivedOpen && (
 										<dl className="divide-y divide-border border border-border">
@@ -505,9 +499,9 @@ export function AgentKnowledgePanel({
 				onOpenChange={(o) => {
 					if (!o) setPendingDelete(null);
 				}}
-				title={`Delete ${pendingDelete?.title ?? "this document"}?`}
-				description="Elench stops reading it on the next turn, and its text is not kept anywhere else. This cannot be undone."
-				confirmLabel="Delete document"
+				title={t("deleteTitle", { title: pendingDelete?.title ?? t("thisDocument") })}
+				description={t("deleteDescription")}
+				confirmLabel={t("deleteConfirm")}
 				severity={{ level: "confirm" }}
 				run={() => {
 					if (pendingDelete) removeDoc(pendingDelete.id);

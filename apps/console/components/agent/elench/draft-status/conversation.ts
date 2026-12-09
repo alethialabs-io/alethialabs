@@ -11,6 +11,7 @@
 // - D15's excerpt: when another tab or device SENT the message this box was editing, the conflict
 //   bar names the first 60 characters of that turn, read from the transcript once it is loaded.
 
+import type { useTranslations } from "next-intl";
 import { createContext, useContext } from "react";
 
 /** What failed to load, and how to try again. */
@@ -39,7 +40,10 @@ export function useDraftConversation(): DraftConversationFacts {
 	return useContext(DraftConversationContext);
 }
 
-/** What the bar says for a failed `step`. */
-export function loadErrorText(step: DraftLoadError["step"]): string {
-	return step === "list" ? "Your conversations could not be loaded." : "The conversation could not be loaded.";
+/** What the bar says for a failed `step`, through the draft status's translator. */
+export function loadErrorText(
+	step: DraftLoadError["step"],
+	t: ReturnType<typeof useTranslations<"agent.drafts">>,
+): string {
+	return step === "list" ? t("loadErrorList") : t("loadErrorConversation");
 }

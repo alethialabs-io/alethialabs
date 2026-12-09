@@ -17,6 +17,7 @@
 // `credential`) are not lines here: the footer states that state for as long as it lasts, and the
 // drafts host raises the once-per-entry toast that names the conversation.
 
+import EN_AGENT from "@/i18n/messages/en/agent.json";
 import { isEmptyContent, keyId, shownContent } from "@/lib/stores/elench-drafts/reducer-drafting";
 import { isUnacknowledged } from "@/lib/stores/elench-drafts/selectors";
 import type { DraftNoticeItem, DraftsView } from "@/lib/stores/elench-drafts/store";
@@ -27,57 +28,19 @@ type DraftNoticeKind = DraftNoticeItem["notice"];
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────
 
-/** Every sentence the bar, the lines and the footer say (§7.2, §7.4), each in one place. */
-export const COPY = {
-	sending: "Sending…",
-	checking: "Not sent yet. Checking…",
-	claimed: "Being sent from another tab or device.",
-	edited: "Changed in another tab or device.",
-	sentElsewhere: "This message was sent from another tab or device.",
-	discarded: "Discarded in another tab or device.",
-	uncertain:
-		"This message may already have been sent: the tab that sent it stopped confirming. Check the conversation before you send it again.",
-	copyCameBack:
-		"This message was sent, and a copy came back to the draft because the send took too long to confirm.",
-	credential: "Not saved to your account: this looks like a credential.",
-	notSent: "Not sent. Your message is back in the box.",
-	unreachable: "Not sent — Alethia couldn't be reached. Your words are kept; press Enter to try again.",
-	emptyBox: "The box is empty, so nothing was sent.",
-	waitForSend: "Wait for the message that is being sent.",
-	transcriptStale: "This conversation has newer messages. They are shown now. Press Enter to send.",
-	transcriptElsewhere:
-		"This conversation has messages from another tab or device. They are shown now. Press Enter to send.",
-	firstSent: "Your first message was sent.",
-	firstSentMoreInBox: "Your first message was sent. The text you typed after it is still in the box.",
-	keptInNewDeleted: "That conversation was deleted. Your message is kept in a new one.",
-	keptInNewStarted: "This conversation was started from another tab or device. Your message is kept in a new one.",
-	earlierVersionSent:
-		"An earlier version of this message was already sent. It is shown above. Your edit is still in the box.",
-	beingAnswered: "Being answered in another tab or device",
-	threadBusy: "Another message in this conversation is being answered",
-	reloadToContinue: "This tab runs an older version of Elench. Reload the page to continue.",
-	discardConflict: "Not discarded: this message changed in another tab or device.",
-	discardFailed: "Not discarded: something went wrong. Your message is still here.",
-	deletedUnsentRemoved: "Removed the unsent message of a conversation you deleted.",
-	saved: "Saved",
-	saving: "Saving…",
-	retrying: "Not saved to your account yet. Kept in this tab. Retrying.",
-	retryingUncached: "Not saved. This tab can't keep it either. Copy it before you close the tab.",
-	unauthorized: "Not saved: you are signed out. Sign in again in this tab to save it.",
-	membership:
-		"Not saved: you are no longer an active member of this organization. Copy your message; it is kept in this tab only.",
-	forbidden: "Not saved: you can no longer write here.",
-	limit: "Not saved: you have 200 unsent messages here. Send or discard some to save this one.",
-	error: "Not saved: something went wrong saving this message. It is kept in this tab only.",
-	address: "This organization's address changed. Open it at its new address in this tab to save.",
-	addressReopen: "This organization's address changed. Open Elench again to save.",
-	keptInTab: "Kept in this tab only. Not saved to your account.",
-} as const;
+/**
+ * Every sentence the bar, the lines and the footer say (§7.2, §7.4), each in one place: the English
+ * catalogue (`agent.drafts.copy`). The functions below decide in English, which is what they compare
+ * and test against; the slots render each sentence through `useDraftText`, which says it in the
+ * interface language.
+ */
+export const COPY = EN_AGENT.drafts.copy;
 
 /** "Not saved yet: this tab shows another organization. …" naming the org when it is known (D24). */
 export function heldOtherOrgText(orgName: string | null): string {
-	const where = orgName === null ? "that organization" : orgName;
-	return `Not saved yet: this tab shows another organization. It saves when you go back to ${where} in this tab.`;
+	return orgName === null
+		? EN_AGENT.drafts.heldOtherOrgUnnamed
+		: EN_AGENT.drafts.heldOtherOrg.replace("{org}", orgName);
 }
 
 /**
@@ -87,24 +50,7 @@ export function heldOtherOrgText(orgName: string | null): string {
  * budget, 413 length, 503 missing key), and a send that MAY have gone out (the bar, D31) are not
  * here; neither is `error`, which carries no reason.
  */
-const NOT_SENT_REASONS: ReadonlyMap<string, string> = new Map(Object.entries({
-	unauthorized: "You are signed out. Sign in again in this tab to send it.",
-	forbidden: "You can no longer write here.",
-	"scope-changed": "This tab now shows another organization.",
-	"rate-limited": "Too many requests. Wait a moment, then press Enter to send.",
-	unavailable: "The service did not answer.",
-	invalid: "This message could not be read.",
-	limit: "You have 200 unsent messages here.",
-	"draft-conflict": "This message changed in another tab or device.",
-	timeout: "Starting the conversation took longer than 30 seconds.",
-	reload: "The page was reloaded before the message was sent.",
-	"thread-not-found": "This conversation no longer exists.",
-	"project-not-found": "This project no longer exists.",
-	"org-forbidden": "You are not an active member of this organization.",
-	// The chat's own card reads these two as a generic error, so the reason is said here.
-	"status-400": "Elench could not read this message.",
-	"status-401": "You are signed out. Sign in again in this tab to send it.",
-}));
+const NOT_SENT_REASONS: ReadonlyMap<string, string> = new Map(Object.entries(EN_AGENT.drafts.reasons));
 
 /** Every sentence `notSentReason` can answer. */
 const REASONS: ReadonlySet<string> = new Set(NOT_SENT_REASONS.values());
@@ -421,6 +367,7 @@ export function signOutWarning(count: number): string {
 		: `${count} messages are not saved to your account yet and will be lost.`;
 }
 
+
 /**
  * True when a close of this tab would lose words that are unsaved for a longer reason than the
  * debounce (§7.5, Q4): a key held for another org (D24) or for a credential (D36), a key that is
@@ -437,5 +384,5 @@ export function asksBeforeUnload(view: DraftsView): boolean {
 /** The name a toast gives a conversation (G19): its title, or what it is when it has none yet. */
 export function conversationName(entry: DraftEntry | undefined): string {
 	const title = entry?.server?.title ?? null;
-	return title === null || title.trim() === "" ? "New conversation" : title;
+	return title === null || title.trim() === "" ? EN_AGENT.drafts.newConversation : title;
 }

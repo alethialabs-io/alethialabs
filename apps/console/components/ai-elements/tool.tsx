@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Badge } from "@repo/ui/badge";
 import {
   Collapsible,
@@ -44,15 +45,33 @@ export type ToolHeaderProps = {
     }
 );
 
-export const statusLabels: Record<ToolPart["state"], string> = {
-  "approval-requested": "Awaiting Approval",
-  "approval-responded": "Responded",
-  "input-available": "Running",
-  "input-streaming": "Pending",
-  "output-available": "Completed",
-  "output-denied": "Denied",
-  "output-error": "Error",
-};
+/** Each tool state's message key under `agent.toolStatus` — read through `useToolStatusLabel`. */
+const statusLabelKeys = {
+  "approval-requested": "approvalRequested",
+  "approval-responded": "approvalResponded",
+  "input-available": "inputAvailable",
+  "input-streaming": "inputStreaming",
+  "output-available": "outputAvailable",
+  "output-denied": "outputDenied",
+  "output-error": "outputError",
+} satisfies Record<ToolPart["state"], string>;
+
+/** The label for a tool state, in the interface language. */
+export function useToolStatusLabel(): (status: ToolPart["state"]) => string {
+  const t = useTranslations("agent.toolStatus");
+  return (status) => t(statusLabelKeys[status]);
+}
+
+/** A tool state's badge: its icon and its label. */
+function ToolStatusBadge({ status }: { status: ToolPart["state"] }) {
+  const label = useToolStatusLabel();
+  return (
+    <Badge className="gap-1.5 rounded-none text-xs" variant="secondary">
+      {statusIcons[status]}
+      {label(status)}
+    </Badge>
+  );
+}
 
 // Grayscale per the Alethia design system — status is shape/label, never hue.
 const statusIcons: Record<ToolPart["state"], ReactNode> = {
@@ -67,12 +86,7 @@ const statusIcons: Record<ToolPart["state"], ReactNode> = {
   "output-error": <XCircleIcon className="size-4 text-foreground" />,
 };
 
-export const getStatusBadge = (status: ToolPart["state"]) => (
-  <Badge className="gap-1.5 rounded-none text-xs" variant="secondary">
-    {statusIcons[status]}
-    {statusLabels[status]}
-  </Badge>
-);
+export const getStatusBadge = (status: ToolPart["state"]) => <ToolStatusBadge status={status} />;
 
 export const ToolHeader = ({
   className,
@@ -115,6 +129,12 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
   />
 );
 
+/** A tool body's section caption (parameters, result, error), in the interface language. */
+function ToolLabel({ name }: { name: "parameters" | "result" | "error" }) {
+  const t = useTranslations("agent.tool");
+  return <>{t(name)}</>;
+}
+
 export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolPart["input"];
 };
@@ -143,7 +163,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
       {...props}
     >
       <div className="vx-eyebrow" id={labelId}>
-        Parameters
+        <ToolLabel name="parameters" />
       </div>
       <div className="rounded-md bg-muted/50">
         <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
@@ -197,7 +217,7 @@ export const ToolOutput = ({
       {...props}
     >
       <div className="vx-eyebrow" id={labelId}>
-        {errorText ? "Error" : "Result"}
+        <ToolLabel name={errorText ? "error" : "result"} />
       </div>
       <div
         className={cn(

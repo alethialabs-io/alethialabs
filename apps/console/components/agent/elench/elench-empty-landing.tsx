@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import type { ChatStatus } from "ai";
 import { Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -31,28 +32,29 @@ export type ElenchContext = "org" | "project";
  * A viz-forcing "Try now" prompt that always asks for a generative dashboard, tailored
  * to the current context so the model fetches the right metrics before it builds.
  */
-function tryNowPrompt(context: ElenchContext): string {
-	return context === "org"
-		? "Build a dashboard of my infrastructure — clusters, jobs, cost, and drift — as stat cards and charts."
-		: "Build a dashboard for this project — cost breakdown, plan/verify status, and cluster topology — as stat cards and charts.";
+function tryNowPrompt(context: ElenchContext, t: LandingT): string {
+	return context === "org" ? t("tryNowOrg") : t("tryNowProject");
 }
 
+/** The landing's translator. */
+type LandingT = ReturnType<typeof useTranslations<"agent.landing">>;
+
 /** "9m", "3h", "2d" since a timestamp. */
-function relTime(d: Date): string {
+function relTime(d: Date, t: ReturnType<typeof useTranslations<"agent.switcher">>): string {
 	const m = Math.floor((Date.now() - d.getTime()) / 60_000);
-	if (m < 1) return "now";
-	if (m < 60) return `${m}m`;
+	if (m < 1) return t("now");
+	if (m < 60) return t("minutes", { count: m });
 	const h = Math.floor(m / 60);
-	if (h < 24) return `${h}h`;
-	return `${Math.floor(h / 24)}d`;
+	if (h < 24) return t("hours", { count: h });
+	return t("days", { count: Math.floor(h / 24) });
 }
 
 /** Local-time greeting ("Good morning/afternoon/evening"). */
-function greeting(): string {
+function greeting(t: LandingT): string {
 	const h = new Date().getHours();
-	if (h < 12) return "Good morning.";
-	if (h < 18) return "Good afternoon.";
-	return "Good evening.";
+	if (h < 12) return t("morning");
+	if (h < 18) return t("afternoon");
+	return t("evening");
 }
 
 /** The bracketed-point mark as the surface's focal graphic (grayscale, currentColor). */
@@ -101,12 +103,14 @@ export function ElenchModalLanding({
 	notice,
 	composerRef,
 }: ModalLandingProps) {
+	const t = useTranslations("agent.landing");
+	const tr = useTranslations("agent.switcher");
 	return (
 		<div className="h-full overflow-y-auto">
 			<div className="mx-auto max-w-[830px] px-6 pb-16 pt-24">
 				<ElenchMark className="mb-6 h-20 w-auto" />
 			<h1 className="mb-10 text-center text-4xl font-semibold tracking-tight">
-				What should we do today?
+				{t("hero")}
 			</h1>
 
 			{notice && <div className="mb-4">{notice}</div>}
@@ -135,28 +139,28 @@ export function ElenchModalLanding({
 				<section className="border border-border bg-muted/40 p-5">
 					<div className="flex items-start justify-between gap-3">
 						<div>
-							<div className="text-base font-semibold">Ready to keep going?</div>
+							<div className="text-base font-semibold">{t("keepGoing")}</div>
 							<div className="mt-0.5 text-ui-md text-muted-foreground">
-								Continue your recent exploration.
+								{t("continue")}
 							</div>
 						</div>
 					</div>
 					<div className="mt-4 flex gap-3">
-						{recents.slice(0, 2).map((t) => (
+						{recents.slice(0, 2).map((thread) => (
 							<button
-								key={t.id}
+								key={thread.id}
 								type="button"
-								onClick={() => onOpenThread(t.id)}
+								onClick={() => onOpenThread(thread.id)}
 								className="flex min-h-[68px] min-w-0 flex-1 flex-col justify-between border border-border bg-background p-4 text-left transition-colors hover:bg-muted"
 							>
 								<span
-									title={t.title}
+									title={thread.title}
 									className="line-clamp-2 min-w-0 break-words text-ui-md text-foreground"
 								>
-									{t.title}
+									{thread.title}
 								</span>
 								<span className="mt-4 font-mono text-ui-xs text-muted-foreground">
-									{relTime(new Date(t.updated_at))}
+									{relTime(new Date(thread.updated_at), tr)}
 								</span>
 							</button>
 						))}
@@ -170,10 +174,9 @@ export function ElenchModalLanding({
 				    asks the agent for a full generative dashboard (which then fills the pane). */}
 			<section className="flex items-center justify-between gap-4 border border-border bg-muted/40 p-5">
 				<div>
-					<div className="text-base font-semibold">Draw, describe, go.</div>
+					<div className="text-base font-semibold">{t("drawTitle")}</div>
 					<div className="mt-0.5 text-ui-md text-muted-foreground">
-						Build a live dashboard of your infrastructure — Elench gathers the data and
-						composes it into stat cards and charts in the side panel.
+						{t("drawBody")}
 					</div>
 				</div>
 				<Button
@@ -186,11 +189,11 @@ export function ElenchModalLanding({
 						// Open the split pane's widget grid immediately (its empty state is the
 						// composing hint); the model's build_dashboard blocks auto-pin into it.
 						useArtifactStore.getState().openGrid();
-						onSend(tryNowPrompt(context));
+						onSend(tryNowPrompt(context, t));
 					}}
 				>
 					<Sparkles className="h-3.5 w-3.5" />
-					Try now
+					{t("tryNow")}
 				</Button>
 			</section>
 			</div>
@@ -224,10 +227,11 @@ export function ElenchPanelEmpty({
 	suggestions,
 	supportHref,
 }: PanelEmptyProps) {
+	const t = useTranslations("agent.landing");
 	return (
 		<div className="p-3.5">
 			<div className="flex items-center justify-between border border-border bg-background px-3.5 py-2.5">
-				<span className="text-ui-md text-foreground">Need more help?</span>
+				<span className="text-ui-md text-foreground">{t("needHelp")}</span>
 				{supportHref && (
 					<Button
 						variant="outline"
@@ -236,7 +240,7 @@ export function ElenchPanelEmpty({
 						nativeButton={false}
 						render={<Link href={supportHref} />}
 					>
-						Support
+						{t("support")}
 					</Button>
 				)}
 			</div>
@@ -251,9 +255,9 @@ export function ElenchPanelEmpty({
 					<EmptyMedia>
 						<ElenchMark className="mb-4 h-14 w-auto" />
 					</EmptyMedia>
-					<EmptyTitle className="text-lg font-semibold">{greeting()}</EmptyTitle>
+					<EmptyTitle className="text-lg font-semibold">{greeting(t)}</EmptyTitle>
 					<EmptyDescription className="text-sm">
-						What are we doing today?
+						{t("panelPrompt")}
 					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>
