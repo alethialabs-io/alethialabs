@@ -1,4 +1,57 @@
 {
+	"card": {
+		"badgeGift": "Gift",
+		"badgePass": "Guest pass",
+		"until": "Until {date}",
+		"fromGift": "Gift from Alethia Labs",
+		"fromPass": "Guest pass",
+		"ends": "ends {date}",
+		"nextGift": "Next gift",
+		"nextUntil": "Pro until {date}",
+		"noCharge": "No charge"
+	},
+	"keepPro": {
+		"title": "Keep Pro",
+		"bodyGift": "Add a payment method now. You won't be charged until the gift ends.",
+		"bodyPass": "Add a payment method now. You won't be charged until the guest pass ends.",
+		"plan": "Plan",
+		"seats": "Seats",
+		"firstCharge": "First charge",
+		"vat": "VAT",
+		"then": "Then",
+		"everyMonth": "every month",
+		"firstChargeOn": "{amount} on {date}",
+		"firstChargeDate": "On {date}",
+		"add": "Add payment and keep Pro",
+		"cancel": "Not now",
+		"fine": "Cancel any time before {date} and nothing is charged."
+	},
+	"notice": {
+		"endsOn": "Pro ends on {date}",
+		"endsOnBody": "then {org} moves to Hobby.",
+		"endsTomorrow": "Pro ends tomorrow",
+		"endsTomorrowBody": "{org} moves to Hobby and anything over Hobby's limits becomes read-only.",
+		"keepPro": "Keep Pro",
+		"askOwner": "Ask an owner to keep Pro",
+		"endedTitle": "{org} is on Hobby now.",
+		"endedBody": "Nothing was deleted; some things are read-only.",
+		"restorePro": "Restore Pro",
+		"whatsReadOnly": "What's read-only",
+		"readOnlyItems": {
+			"members": "Members other than the owner can view everything but can't change anything.",
+			"alerts": "Alert policies and other Pro settings are kept, view-only, and come back when you restore Pro.",
+			"runners": "Your own runners still plan and tear down. New deploys on them follow Hobby's limits."
+		},
+		"dismiss": "Dismiss",
+		"readOnlyTitle": "Read-only on Hobby",
+		"readOnlyMember": "You can view {org}, but changes are paused until an owner restores Pro.",
+		"readOnlyRunners": "Your runners still plan and tear down. New deploys are paused until you restore Pro.",
+		"readOnlyRunnersWindDown": "Your runners still plan and tear down, and take new deploys within Hobby's limits until {date}. After that, new deploys are paused until you restore Pro.",
+		"readOnlyAlerts": "Alert policies are part of Pro. Your settings are kept and come back when you restore Pro.",
+		"readOnlyMembers": "Hobby is for one person. Members other than you can view {org} but can't change anything until you restore Pro.",
+		"accessFull": "Full access",
+		"accessViewOnly": "View only"
+	},
 	"redeem": {
 		"months": "{count, plural, one {# month} other {# months}}",
 		"days": "{count, plural, one {# day} other {# days}}",

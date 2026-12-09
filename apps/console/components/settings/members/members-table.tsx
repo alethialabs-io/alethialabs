@@ -70,7 +70,7 @@ import {
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { authClient } from "@/lib/auth/client";
 import { type OrgRole, toOrgRole, toPdpRole } from "@/lib/authz/org-access-control";
-import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
+import { useNoticeCopy } from "@/components/gifts/banners/gift-notice-copy";
 import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import { BUILT_IN_ROLE_LABELS, roleDisplayName } from "@/lib/authz/registry";
 import { userInitials } from "@/lib/user-display";
@@ -512,12 +512,13 @@ function StatusCell({ row }: CellContext<MemberRowView, unknown>) {
  * full access, everyone else can view and change nothing. Nobody is removed. An invitation has none.
  */
 function AccessCell({ row }: CellContext<MemberRowView, unknown>) {
+  const words = useNoticeCopy();
   const r = row.original;
   if (r.kind !== "member") return <span className="text-muted-foreground">—</span>;
   return toPdpRole(r.role) === "owner" ? (
-    <StatusBadge status="active" label={NOTICE.accessFull} />
+    <StatusBadge status="active" label={words.accessFull} />
   ) : (
-    <StatusBadge status="disabled" label={NOTICE.accessViewOnly} />
+    <StatusBadge status="disabled" label={words.accessViewOnly} />
   );
 }
 
@@ -790,6 +791,7 @@ function oneRowList(row: MemberRowView): KeysetList<MemberRowView> {
 /** Settings · Members: the filterable members + invitations table and its confirmations. */
 export function MembersTable() {
   const t = useTranslations("settings.members");
+  const words = useNoticeCopy();
   // The gate is the SERVER's answer, prefetched with the rows (#6129, F017): whether this org may
   // manage members (the select and actions columns) and invite, and why not. `canManage` unlocks
   // on a known `true` only, so a gate that has not answered renders no management column at all.
@@ -1141,7 +1143,7 @@ export function MembersTable() {
       {/* The owner's strip; a member reads the shell's own read-only strip (#8089). */}
       {lapse !== null && !lapse.viewerReadOnly ? (
         <div className="mb-4">
-          <ReadOnlyStrip body={NOTICE.readOnlyMembers(lapse.orgName)} canRestore={lapse.canRestore} />
+          <ReadOnlyStrip body={words.readOnlyMembers(lapse.orgName)} canRestore={lapse.canRestore} />
         </div>
       ) : null}
       {/* The stat-card strip that used to sit here is gone (banned by CLAUDE.md §6). Every
