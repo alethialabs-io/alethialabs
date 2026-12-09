@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -13,11 +14,6 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
 import type { submitCaseSchema } from "@/lib/validations/support";
-
-/** What the person is told when one file could not be attached to the case just opened. */
-export function attachmentFailedMessage(fileName: string): string {
-	return `Couldn't attach ${fileName}. Your case was opened without it — describe what it showed in a reply.`;
-}
 
 /** What a submit sends: the validated case plus any files to attach once it exists. */
 export interface SubmitCaseVariables {
@@ -45,6 +41,7 @@ export function useSubmitCase(
 	} = {},
 ) {
 	const router = useRouter();
+	const t = useTranslations("support.attachments");
 	const navigate = opts.navigate ?? true;
 	return useActionMutation(
 		async ({ values, files = [] }: SubmitCaseVariables): Promise<
@@ -58,7 +55,7 @@ export function useSubmitCase(
 					} catch {
 						// The case exists by now, and nothing adds a file to an open case, so the
 						// message says what happened rather than promising a later upload (G-03).
-						toast.error(attachmentFailedMessage(file.name));
+						toast.error(t("uploadFailed", { fileName: file.name }));
 					}
 				}
 			}

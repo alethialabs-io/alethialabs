@@ -41,8 +41,7 @@ vi.mock("@/components/support/submit/steps/step-category", () => ({
 	},
 }));
 
-import { ATTACHMENTS_NOT_KEPT } from "@/components/support/submit/steps/step-details";
-import { attachmentFailedMessage } from "@/components/support/use-submit-case";
+import { EN_MESSAGES } from "@/i18n/messages";
 import { SubmitCaseForm } from "@/components/support/submit/submit-case-form";
 import { resetTestPage, setTestSearch, testSearch } from "@/tests/components/support/submit-wizard-harness";
 
@@ -107,7 +106,7 @@ describe("a reload restores the case (G-07)", () => {
 		expect(await screen.findByLabelText("Description")).toHaveValue(DESCRIPTION);
 		expect(screen.getByLabelText("Subject")).toHaveValue(SUBJECT);
 		expect(screen.getByText(/Restored your draft/)).toBeInTheDocument();
-		expect(screen.getByText(ATTACHMENTS_NOT_KEPT)).toBeInTheDocument();
+		expect(screen.getByText(EN_MESSAGES.support.attachments.notKept)).toBeInTheDocument();
 	});
 
 	it("Start over drops the draft and returns to the first step", async () => {
@@ -180,8 +179,8 @@ describe("a server refusal lands where the person can act on it", () => {
 
 describe("a failed attachment (G-03)", () => {
 	it("says the case was opened without the file, and promises no later upload", () => {
-		const message = attachmentFailedMessage("trace.har");
-		expect(message).toContain("trace.har");
+		const message = EN_MESSAGES.support.attachments.uploadFailed;
+		expect(message).toContain("{fileName}");
 		expect(message).toContain("opened without it");
 		expect(message).not.toMatch(/later/i);
 	});

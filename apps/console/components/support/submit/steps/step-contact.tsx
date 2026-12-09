@@ -2,14 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Controller, useFormContext, useWatch } from "react-hook-form";
 import type { SubmitCaseWizardValues } from "@/components/support/submit/submit-case.wizard";
 import { FieldMessage } from "@/components/support/field-message";
-import {
-	SUPPORT_CASE_TYPE_LABELS,
-	SUPPORT_CATEGORY_LABELS,
-	SUPPORT_SEVERITY_LABELS,
-} from "@/lib/validations/support";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import {
@@ -43,15 +39,16 @@ export function StepContact({ attachmentCount }: StepContactProps) {
 		formState: { errors },
 	} = useFormContext<SubmitCaseWizardValues>();
 	const values = useWatch<SubmitCaseWizardValues>({ control });
+	const t = useTranslations("support");
 
 	return (
 		<div className="space-y-5">
 			<div className="space-y-2">
-				<Label htmlFor="support-notify-email">Notification email</Label>
+				<Label htmlFor="support-notify-email">{t("submit.contact.email")}</Label>
 				<Input
 					id="support-notify-email"
 					type="email"
-					placeholder="you@company.com"
+					placeholder={t("submit.contact.emailPlaceholder")}
 					className="max-w-md"
 					aria-invalid={errors.contact?.notifyEmail ? true : undefined}
 					aria-describedby="support-notify-email-message"
@@ -59,12 +56,12 @@ export function StepContact({ attachmentCount }: StepContactProps) {
 				/>
 				<FieldMessage
 					id="support-notify-email-message"
-					message={errors.contact?.notifyEmail ? "Enter a valid email address." : undefined}
+					message={errors.contact?.notifyEmail ? t("fieldErrors.email") : undefined}
 				/>
 			</div>
 
 			<div className="space-y-2">
-				<Label htmlFor="support-channel">Preferred channel</Label>
+				<Label htmlFor="support-channel">{t("submit.contact.channel")}</Label>
 				<Controller
 					control={control}
 					name="contact.channel"
@@ -74,8 +71,8 @@ export function StepContact({ attachmentCount }: StepContactProps) {
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="email">Email</SelectItem>
-								<SelectItem value="in_app">In-app</SelectItem>
+								<SelectItem value="email">{t("submit.contact.channelEmail")}</SelectItem>
+								<SelectItem value="in_app">{t("submit.contact.channelInApp")}</SelectItem>
 							</SelectContent>
 						</Select>
 					)}
@@ -83,22 +80,22 @@ export function StepContact({ attachmentCount }: StepContactProps) {
 			</div>
 
 			<div className="space-y-2 pt-1">
-				<Label>Review</Label>
+				<Label>{t("submit.contact.review")}</Label>
 				<div className="divide-y rounded-lg border px-4">
 					<SummaryRow
-						label="Type"
-						value={values.type ? SUPPORT_CASE_TYPE_LABELS[values.type] : "—"}
+						label={t("submit.contact.type")}
+						value={values.type ? t(`labels.type.${values.type}`) : "—"}
 					/>
 					<SummaryRow
-						label="Area"
-						value={values.category ? SUPPORT_CATEGORY_LABELS[values.category] : "—"}
+						label={t("submit.contact.area")}
+						value={values.category ? t(`labels.category.${values.category}`) : "—"}
 					/>
 					<SummaryRow
-						label="Severity"
-						value={values.severity ? SUPPORT_SEVERITY_LABELS[values.severity] : "—"}
+						label={t("submit.contact.severity")}
+						value={values.severity ? t(`labels.severity.${values.severity}`) : "—"}
 					/>
-					<SummaryRow label="Subject" value={values.subject || "—"} />
-					<SummaryRow label="Attachments" value={String(attachmentCount)} />
+					<SummaryRow label={t("submit.contact.subject")} value={values.subject || "—"} />
+					<SummaryRow label={t("submit.contact.attachments")} value={String(attachmentCount)} />
 				</div>
 			</div>
 		</div>

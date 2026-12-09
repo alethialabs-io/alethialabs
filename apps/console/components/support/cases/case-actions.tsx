@@ -15,6 +15,7 @@ import {
   RotateCcw,
   XCircle,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   closeCase,
   reopenCase,
@@ -37,28 +38,25 @@ const AVAILABLE_ACTIONS: Record<SupportCaseStatus, CaseAction[]> = {
   closed: ["reopen"],
 };
 
-/** The server action, menu label and confirmation for each lifecycle transition. */
-const ACTION_META: Record<
+/**
+ * The server action, icon and words for each lifecycle transition. The words are keys in
+ * `support.actions`: `label` names the menu item, `pending` is the progressive verb the control
+ * shows while the transition is in flight, and `done` is the confirmation.
+ */
+const ACTION_META = {
+  resolve: { label: "resolve", pending: "resolving", done: "resolved", run: resolveCase, icon: CheckCircle2 },
+  reopen: { label: "reopen", pending: "reopening", done: "reopened", run: reopenCase, icon: RotateCcw },
+  close: { label: "close", pending: "closing", done: "closed", run: closeCase, icon: XCircle },
+} as const satisfies Record<
   CaseAction,
   {
     label: string;
-    /** The progressive verb the control shows while this transition is in flight. */
     pending: string;
     done: string;
     run: (input: { id: string }) => Promise<ActionResult<{ id: string }>>;
     icon: typeof CheckCircle2;
   }
-> = {
-  resolve: {
-    label: "Mark resolved",
-    pending: "Marking resolved…",
-    done: "Case marked resolved",
-    run: resolveCase,
-    icon: CheckCircle2,
-  },
-  reopen: { label: "Reopen case", pending: "Reopening…", done: "Case reopened", run: reopenCase, icon: RotateCcw },
-  close: { label: "Close case", pending: "Closing…", done: "Case closed", run: closeCase, icon: XCircle },
-};
+>;
 
 /**
  * The status-transition control for a case. Presents only the transitions valid for the current
@@ -78,6 +76,7 @@ export function CaseActions({
   status: SupportCaseStatus;
   variant?: "menu" | "reopen";
 }) {
+  const t = useTranslations("support.actions");
   const mutation = useActionMutation(
     async (action: CaseAction): Promise<ActionResult<{ action: CaseAction }>> => {
       const result = await ACTION_META[action].run({ id: caseId });
@@ -85,7 +84,7 @@ export function CaseActions({
     },
     {
       invalidates: supportCaseKeys(),
-      successMessage: ({ action }) => ACTION_META[action].done,
+      successMessage: ({ action }) => t(ACTION_META[action].done),
     },
   );
 
@@ -99,7 +98,7 @@ export function CaseActions({
         onClick={() => mutation.mutate("reopen")}
       >
         <RotateCcw className="size-4" />
-        {mutation.isPending ? ACTION_META.reopen.pending : ACTION_META.reopen.label}
+        {mutation.isPending ? t(ACTION_META.reopen.pending) : t(ACTION_META.reopen.label)}
       </Button>
     );
   }
@@ -113,7 +112,7 @@ export function CaseActions({
         render={
           <Button variant="outline" size="sm" pending={mutation.isPending}>
             {/* While a transition runs the trigger names IT, not the menu: "Closing…". */}
-            {mutation.isPending && mutation.variables ? ACTION_META[mutation.variables].pending : "Actions"}
+            {mutation.isPending && mutation.variables ? t(ACTION_META[mutation.variables].pending) : t("menu")}
             <ChevronDown className="size-4" />
           </Button>
         }
@@ -127,7 +126,7 @@ export function CaseActions({
               onSelect={() => mutation.mutate(action)}
             >
               <Icon className="size-4" />
-              {label}
+              {t(label)}
             </DropdownMenuItem>
           );
         })}

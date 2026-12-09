@@ -9,6 +9,7 @@ import { useHydrated } from "@repo/ui/use-hydrated";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, Paperclip } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { markCaseRead } from "@/app/server/actions/support";
 import { ClassificationControl } from "@/components/classification/classification-control";
@@ -16,10 +17,6 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf } from "@/lib/rpc/refusal";
-import {
-	SUPPORT_CASE_TYPE_LABELS,
-	SUPPORT_CATEGORY_LABELS,
-} from "@/lib/validations/support";
 import { CaseActions } from "./case-actions";
 import { CaseClosedNotice } from "./case-closed-notice";
 import { CaseComposer } from "./case-composer";
@@ -31,7 +28,7 @@ import {
 } from "./case-detail-parts";
 import { CaseDetailSkeleton } from "./case-detail-skeleton";
 import { readCaseDraft } from "./case-draft";
-import { CASE_NOT_FOUND_COPY, CaseNotFound, casesListHref } from "./case-not-found";
+import { CaseNotFound, casesListHref } from "./case-not-found";
 import { useCaseQuery } from "./case-queries";
 import { CASE_RESOURCE_KIND, formatCaseNumber } from "./case-query";
 import { CaseSeverityBadge } from "./case-severity-badge";
@@ -57,6 +54,7 @@ export function CaseDetail({
 	caseId: string;
 	orgSlug: string;
 }) {
+	const t = useTranslations("support");
 	const result = useCaseQuery(caseId);
 	const { data, refetch } = result;
 	const messageCount = data?.messages.length ?? 0;
@@ -95,11 +93,11 @@ export function CaseDetail({
 		// only a real failure offers one.
 		const refusal = readRefusalOf(result.error);
 		if (refusal === "not-found") return <CaseNotFound orgSlug={orgSlug} />;
-		if (refusal) return <RegionRefusal refusal={refusal} subject="this support case" />;
+		if (refusal) return <RegionRefusal refusal={refusal} subject={t("detail.refusalSubject")} />;
 		return (
 			<RegionError
-				title="Couldn't load this case"
-				description="Something went wrong fetching the case. Try again in a moment."
+				title={t("detail.loadError")}
+				description={t("detail.loadErrorDescription")}
 				onRetry={() => refetch()}
 			/>
 		);
@@ -121,7 +119,7 @@ export function CaseDetail({
 				>
 					<ArrowLeft className="size-4" />
 					{/* Not "My cases": a support admin's list is the whole organization's (G-22). */}
-					{CASE_NOT_FOUND_COPY.back}
+					{t("detail.back")}
 				</Button>
 
 				<div className="space-y-2">
@@ -138,12 +136,12 @@ export function CaseDetail({
 							<span className="flex flex-wrap items-center gap-2 text-xs">
 								<CaseStatusBadge status={supportCase.status} />
 								<CaseSeverityBadge severity={supportCase.severity} />
-								<span>{SUPPORT_CASE_TYPE_LABELS[supportCase.type]}</span>
+								<span>{t(`labels.type.${supportCase.type}`)}</span>
 								<span aria-hidden>·</span>
-								<span>{SUPPORT_CATEGORY_LABELS[supportCase.category]}</span>
+								<span>{t(`labels.category.${supportCase.category}`)}</span>
 								<span aria-hidden>·</span>
 								<span>
-									Opened <CaseTime value={supportCase.created_at} style="date" />
+									{t("detail.opened")} <CaseTime value={supportCase.created_at} style="date" />
 								</span>
 							</span>
 						}
@@ -163,7 +161,7 @@ export function CaseDetail({
 				<div className={CASE_ATTACHMENTS}>
 					<div className={CASE_ATTACHMENTS_HEADING}>
 						<Paperclip className="size-3.5" />
-						Attachments
+						{t("detail.attachments")}
 					</div>
 					<ul className={CASE_ATTACHMENTS_LIST}>
 						{attachments.map((att) => (

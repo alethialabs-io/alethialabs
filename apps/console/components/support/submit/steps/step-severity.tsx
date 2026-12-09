@@ -2,22 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Controller, useFormContext } from "react-hook-form";
 import { ChoiceCards } from "@/components/support/submit/choice-cards";
 import type { SubmitCaseWizardValues } from "@/components/support/submit/submit-case.wizard";
 import { FieldMessage } from "@/components/support/field-message";
 import { supportCaseSeverity } from "@/lib/db/schema/enums";
-import {
-	SUPPORT_SEVERITY_GUIDANCE,
-	SUPPORT_SEVERITY_LABELS,
-} from "@/lib/validations/support";
-
-/** The cards, most urgent last, with each option's expected-response guidance. */
-const SEVERITY_OPTIONS = supportCaseSeverity.enumValues.map((value) => ({
-	value,
-	label: SUPPORT_SEVERITY_LABELS[value],
-	description: SUPPORT_SEVERITY_GUIDANCE[value],
-}));
 
 /** Step 3 — pick severity, with per-option expected-response guidance. */
 export function StepSeverity() {
@@ -25,6 +15,13 @@ export function StepSeverity() {
 		control,
 		formState: { errors },
 	} = useFormContext<SubmitCaseWizardValues>();
+	const t = useTranslations("support");
+	// The cards, most urgent last, with each option's expected-response guidance.
+	const options = supportCaseSeverity.enumValues.map((value) => ({
+		value,
+		label: t(`labels.severity.${value}`),
+		description: t(`labels.severityGuidance.${value}`),
+	}));
 
 	return (
 		<div className="space-y-4">
@@ -33,9 +30,9 @@ export function StepSeverity() {
 				name="severity"
 				render={({ field }) => (
 					<ChoiceCards
-						label="Severity"
+						label={t("submit.severity.label")}
 						name="support-severity"
-						options={SEVERITY_OPTIONS}
+						options={options}
 						value={supportCaseSeverity.enumValues.find((value) => value === field.value)}
 						onChange={field.onChange}
 						inputRef={field.ref}
@@ -47,7 +44,7 @@ export function StepSeverity() {
 			/>
 			<FieldMessage
 				id="support-severity-message"
-				message={errors.severity ? "Select a severity to continue." : undefined}
+				message={errors.severity ? t("submit.severity.required") : undefined}
 			/>
 		</div>
 	);
