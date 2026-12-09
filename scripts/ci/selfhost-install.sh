@@ -11,6 +11,7 @@
 #
 # Env: ALETHIA_DIR      where the instance lives (default /opt/alethia)
 #      ALETHIA_VERSION  the image tag every Alethia service runs (required)
+#      ACME_EMAIL       passed to the installer as an operator would (optional; see selfhost-upgrade.sh)
 #
 # `local` serves this checkout to the installer as its repository (REPO_URL=file://…, a branch
 # made at HEAD), so a pull request's own installer, overlay and scripts are what get installed.
@@ -41,7 +42,7 @@ case "$mode" in
 		sudo git config --system --add safe.directory '*'
 		ci_log "installer: this checkout (HEAD $(git -C "$ROOT" rev-parse --short HEAD)), ALETHIA_VERSION=$ALETHIA_VERSION"
 		sudo env REPO_URL="file://$ROOT" REF="$CI_BRANCH" ALETHIA_DIR="$ALETHIA_DIR" \
-			ALETHIA_VERSION="$ALETHIA_VERSION" sh "$ROOT/deploy/install.sh"
+			ALETHIA_VERSION="$ALETHIA_VERSION" ACME_EMAIL="${ACME_EMAIL:-}" sh "$ROOT/deploy/install.sh"
 		;;
 	tag)
 		tag="${2:?usage: selfhost-install.sh tag <tag>}"
@@ -49,7 +50,7 @@ case "$mode" in
 		ci_log "installer: curl | sh at $tag, ALETHIA_VERSION=$ALETHIA_VERSION"
 		curl -fsSL "https://raw.githubusercontent.com/$repo/$tag/deploy/install.sh" |
 			sudo env REPO_URL="https://github.com/$repo.git" REF="$tag" ALETHIA_DIR="$ALETHIA_DIR" \
-				ALETHIA_VERSION="$ALETHIA_VERSION" sh
+				ALETHIA_VERSION="$ALETHIA_VERSION" ACME_EMAIL="${ACME_EMAIL:-}" sh
 		;;
 	*)
 		echo "usage: $0 local | tag <tag>" >&2
