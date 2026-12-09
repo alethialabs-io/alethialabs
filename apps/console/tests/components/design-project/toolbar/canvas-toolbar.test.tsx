@@ -48,6 +48,8 @@ import {
 	NOTHING_TO_UNDO,
 } from "@/components/design-project/canvas/toolbar/reasons";
 import { NOTHING_TO_FIT } from "@/components/design-project/canvas/use-has-drawn-nodes";
+import { EMPTY_ENVIRONMENT_STATUS, RELEASED_REFUSAL } from "@/lib/canvas/component-status";
+import { EnvironmentStatusProvider } from "@/lib/canvas/environment-status-context";
 import { board } from "@/lib/canvas/store/board";
 import { boardCard } from "@/tests/fixtures/canvas/board";
 
@@ -233,6 +235,25 @@ describe("a tool that cannot be used stays on the toolbar and says why", () => {
 		renderToolbar({ environmentId: undefined });
 		expect(tool("Run")).toBeDisabled();
 		expect(tool("Run")).toHaveAccessibleDescription(NO_ENVIRONMENT);
+	});
+
+	it("Run is off, with the reason, on a released environment (#6927)", () => {
+		render(
+			<EnvironmentStatusProvider value={{ ...EMPTY_ENVIRONMENT_STATUS, deployRefusal: RELEASED_REFUSAL }}>
+				<CanvasToolbar
+					projectId="proj-1"
+					environmentId="env-1"
+					governed={false}
+					addOpen={false}
+					paletteOpen={false}
+					shortcutsOpen={false}
+					sourcesOpen={false}
+					{...handlers()}
+				/>
+			</EnvironmentStatusProvider>,
+		);
+		expect(tool("Run")).toBeDisabled();
+		expect(tool("Run")).toHaveAccessibleDescription(RELEASED_REFUSAL.message);
 	});
 
 	it("Connect needs exactly one selected service, and then opens that service's connections", async () => {

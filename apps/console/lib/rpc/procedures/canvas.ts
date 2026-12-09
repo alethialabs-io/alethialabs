@@ -53,6 +53,7 @@ import { authorize } from "@/lib/authz/guard";
 import {
 	EMPTY_ENVIRONMENT_STATUS,
 	externalStatusKey,
+	lifecycleRefusal,
 	planStaleReason,
 	resolveDeployState,
 	type ComponentServerStatus,
@@ -414,7 +415,8 @@ export async function readEnvironmentStatus(
 		env.deployed_config_hash,
 		await readDesignHash(projectId, envId, env.deployed_config_hash),
 	);
-	const deployRefusal = await readDeployRefusal(actor, projectId);
+	// A released environment is refused whatever its cloud (#6927), so its cloud is not read.
+	const deployRefusal = lifecycleRefusal(env.status) ?? (await readDeployRefusal(actor, projectId));
 
 	// GitOps wiring + ArgoCD health (#574) — the Deploy tab's read model, shared here so
 	// canvas badges ride the same poll. Best-effort: a read failure must not blank the board.

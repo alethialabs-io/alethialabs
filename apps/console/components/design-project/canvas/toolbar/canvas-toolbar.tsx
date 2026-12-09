@@ -46,6 +46,7 @@ import type { KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { Button } from "@repo/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
+import { RELEASED_REFUSAL } from "@/lib/canvas/component-status";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { useBoard } from "@/lib/canvas/store/canvas-store-provider";
 import {
@@ -240,6 +241,9 @@ export function CanvasToolbar({
 	// A connection starts from a service: the tool is live for exactly one selected service.
 	const selected = selection.length === 1 ? nodeIndex(designNodes).get(selection[0] ?? "") : undefined;
 	const service = selected?.data.kind === "service" ? selected : null;
+	// A released environment is no longer Alethia's (#6927): Run stays where it is, disabled, and
+	// says why — the server refuses every job on it anyway.
+	const released = useEnvironmentStatus().deployRefusal?.reason === "released";
 
 	/**
 	 * Open the selected service's Connections in the inspector, where a connection is added and
@@ -345,10 +349,14 @@ export function CanvasToolbar({
 			<ToolSeparator />
 
 			{/* Every job the platform can run on this environment: plan, audit, drift, probe. */}
-			{environmentId ? (
+			{environmentId && !released ? (
 				<RunMenu projectId={projectId} environmentId={environmentId} />
 			) : (
-				<ToolButton label="Run" disabledReason={NO_ENVIRONMENT} onClick={() => {}}>
+				<ToolButton
+					label="Run"
+					disabledReason={released ? RELEASED_REFUSAL.message : NO_ENVIRONMENT}
+					onClick={() => {}}
+				>
 					<Play className="h-3.5 w-3.5" />
 				</ToolButton>
 			)}
