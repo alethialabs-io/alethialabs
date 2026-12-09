@@ -615,7 +615,7 @@ var loadCatalog = func() (compat.EngineCatalog, error) {
 //  2. baked: $ALETHIA_ENGINE_DIR/<version>/tofu (default /opt/alethia/engines/tofu);
 //  3. PATH, but only a `tofu` whose probed version is exactly version;
 //  4. the engine cache: $ALETHIA_ENGINE_CACHE_DIR/<version>/tofu (default ~/.alethia/engines/tofu),
-//     when it runs and reports exactly version;
+//     when it runs and reports exactly version, and the engine source is not baked-only;
 //  5. a verified download into the engine cache (download.go: the SUMS file's cosign signature
 //     first, then the archive's line in it), when the engine source allows downloading;
 //  6. otherwise it refuses, naming what it looked for.
@@ -654,7 +654,10 @@ func ensureBinary(ctx context.Context, version string) (Engine, error) {
 		}
 	}
 
-	if cacheDir := engineCacheDir(); cacheDir != "" {
+	// baked-only means the image's engines and nothing else, so the cache is not read either; a
+	// source that does not parse reads nothing beyond the image and PATH (fail closed).
+	src, srcErr := engineSource()
+	if cacheDir := engineCacheDir(); cacheDir != "" && srcErr == nil && src.ReadsCache() {
 		p := filepath.Join(cacheDir, v, "tofu")
 		if cachedBinaryUsable(ctx, p) {
 			if ran, err := probeVersion(ctx, p); err == nil && SameVersion(v, ran) {

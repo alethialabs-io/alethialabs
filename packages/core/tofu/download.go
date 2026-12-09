@@ -33,9 +33,8 @@ import (
 // There is no SHA256-only fallback: a checksum fetched from the same origin as the binary proves the
 // download is intact, not that OpenTofu published it.
 
-// engineSourceEnv is the operator's engine-source setting (§6.1). Its parser belongs to the sources
-// unit (IAC-P2g); until it lands, only unset and "upstream" allow a download, and every other value
-// (baked-only, or a mirror this unit cannot yet parse) keeps downloads off. That fails closed.
+// engineSourceEnv is the operator's engine-source setting (§6.1), parsed by ParseEngineSource
+// (engine_source.go).
 const engineSourceEnv = "ALETHIA_ENGINE_SOURCE"
 
 // BakedCosignPath is where the runner image ships the sha256-pinned cosign it verifies its own
@@ -62,18 +61,22 @@ type sumsSignature struct {
 
 // downloadBase returns the URL prefix a version is downloaded from (without the `v<version>`
 // segment), and false when this runner's engine source does not allow downloading. The second
-// return names the source setting for the refusal text.
+// return names the source setting for the refusal text. A mirror is only a transport: whatever the
+// base, downloadTofu verifies the SUMS file's signature against the catalog identity. A value that
+// does not parse allows nothing (the runner refuses to start on one; this is the fail-closed backstop
+// for any other caller).
 func downloadBase(cat compat.EngineCatalog) (string, string, bool) {
-	raw := strings.TrimSpace(os.Getenv(engineSourceEnv))
-	shown := raw
-	if shown == "" {
-		shown = "upstream"
+	src, err := engineSource()
+	if err != nil {
+		return "", strings.TrimSpace(os.Getenv(engineSourceEnv)), false
 	}
-	if raw != "" && raw != "upstream" {
-		return "", shown, false
-	}
-	base := strings.TrimRight(strings.TrimSpace(cat.ReleaseBaseURL), "/")
-	return base, shown, base != ""
+	base, ok := src.DownloadBase(cat)
+	return base, src.String(), ok
+}
+
+// engineSource parses this process's ALETHIA_ENGINE_SOURCE.
+func engineSource() (EngineSource, error) {
+	return ParseEngineSource(os.Getenv(engineSourceEnv))
 }
 
 // signingIdentity is the certificate identity OpenTofu's release workflow signs v with: the

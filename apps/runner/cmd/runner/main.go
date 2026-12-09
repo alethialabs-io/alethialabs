@@ -117,6 +117,9 @@ func main() {
 	if !startupConfigUsable(os.Getenv, os.Stderr) {
 		os.Exit(1)
 	}
+	if !engineSettingsUsable(os.Getenv, os.Stat, os.Stderr) {
+		os.Exit(1)
+	}
 
 	if cfg.AlethiaURL == "" {
 		fmt.Fprintln(os.Stderr, "Error: ALETHIA_WEB_ORIGIN is required (set it to your Alethia control-plane URL).")
@@ -195,6 +198,20 @@ func main() {
 // every value that is not usable and never the value, to stderr.
 func startupConfigUsable(getenv func(string) string, stderr io.Writer) bool {
 	if err := config.Check(getenv); err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return false
+	}
+	return true
+}
+
+// engineSettingsUsable validates the operator's engine and provider sources (ALETHIA_ENGINE_SOURCE,
+// TF_CLI_CONFIG_FILE; docs/design/iac-engine-selection.md §6) once at start-up and reports whether the
+// runner may boot. The values themselves reach every job through the process environment: `tofu`
+// inherits it, and the container sandbox allowlists exactly these two keys. Unlike
+// startupConfigUsable's, these refusals name the value, as the spec's texts do: neither setting
+// is meant to hold a secret, and a mirror URL carrying credentials is refused.
+func engineSettingsUsable(getenv func(string) string, stat func(string) (os.FileInfo, error), stderr io.Writer) bool {
+	if _, err := agent.LoadEngineSettings(getenv, stat); err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return false
 	}
