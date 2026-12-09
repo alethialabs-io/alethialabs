@@ -43,6 +43,7 @@ import {
 	resolveReviewedPlan,
 } from "@/lib/approvals/plan-binding";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
+import { iacEngineSnapshot } from "@/lib/runners/snapshot-capabilities";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
 import { assertComponentWritable } from "@/lib/management-mode/gate";
@@ -1445,6 +1446,7 @@ async function buildConfigSnapshot(
 		// What decides each BYO namespace's admission mode on the runner: the environment's setting
 		// and which of its BYO charts have run here (#6541).
 		const byoAdmission = byoAdmissionSnapshot(environment.byo_admission_enforce, addonRows);
+		const iacEngine = iacEngineSnapshot(environment);
 		const addons: AddOnInstallSpec[] = addonRows
 			.map((r) =>
 				// A bring-your-own chart (source='byo') resolves to a git- or OCI-source spec marked
@@ -2194,6 +2196,12 @@ async function buildConfigSnapshot(
 			// #6541: emitted only when the environment has a BYO chart, so every other environment
 			// freezes the same snapshot bytes as before. See lib/addons/byo-admission.ts.
 			...(byoAdmission ? { byo_admission: byoAdmission } : {}),
+			// IAC-P2 (#9062): the environment's OpenTofu pin and ratchet, which the runner's resolver
+			// reads (docs/design/iac-engine-selection.md §2.1). Emitted only when the environment has
+			// either, and only once the key is live (lib/runners/snapshot-capabilities.ts): a job that
+			// carries it needs the `iac-engine-select` capability, so every other environment freezes
+			// the same snapshot bytes as before and is served to any runner.
+			...(iacEngine ? { iac_engine: iacEngine } : {}),
 			// Config-time compatibility report (#1218) — non-blocking; the UI surfaces
 			// its warnings (cluster inspector / add-on config sheet #1221, canvas chip #1222).
 			compat,
