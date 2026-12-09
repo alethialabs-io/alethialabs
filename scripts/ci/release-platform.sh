@@ -7,6 +7,10 @@
 #   check-manifest   does deploy/releases.json at the tagged commit name this version for every image?
 #   promote          tag console, console-migrate, docs and runner `:<version>` from the images
 #                    deploy-console.yml already pushed for an equivalent commit
+#   sources          print, without tagging anything, what `promote` would tag: one
+#                    `<image>\t<commit>\t<digest>` line per promoted image. The platform release PR's
+#                    self-host and chart legs install exactly these digests before the tag exists
+#                    (scripts/ci/selfhost-release-versions.sh candidate). Needs SHA and IMAGE_PREFIX, not VERSION.
 #   --self-test      hermetic: a stub `docker`, a temp repo. The exit code is the test.
 #
 # WHY PROMOTE, NOT REBUILD. deploy-console.yml builds every box image on each push to main and tags it
@@ -91,6 +95,19 @@ source_commit() {
   done
   echo "::error::$img: none of the newest $WALK_DEPTH first-parent commits of ${SHA:0:12} has an image, and its inputs did not change in that range. Raise WALK_DEPTH only after checking why deploy-console has not tagged them." >&2
   return 1
+}
+
+# sources: each promoted image's source commit and digest, as promote would choose them. Fails, after
+# reporting every image, when any image has no honest source.
+sources() {
+  : "${SHA:?}" "${IMAGE_PREFIX:?}"
+  local img src digest rc=0
+  for img in $PROMOTED_IMAGES; do
+    if ! src="$(source_commit "$img")"; then rc=1; continue; fi
+    digest="$(digest_of "${IMAGE_PREFIX}/${img}:${src}")"
+    printf '%s\t%s\t%s\n' "$img" "$src" "$digest"
+  done
+  return "$rc"
 }
 
 # promote: for each image, source → `:<version>`, immutably.
@@ -206,6 +223,15 @@ STUB
   # 4. the release commit's own image wins over an older equivalent one.
   run "${reg}r/console:$c3 dC3\n" promote
   ok "newest equivalent commit preferred" "$(tagged console)" dC3
+  # 4b. sources: what promote would tag, nothing tagged; a stale image refused.
+  run "$reg" sources
+  ok "sources: succeeds" "$rc" 0
+  ok "sources: console from the newest equivalent commit" "$(awk -F'\t' '$1=="console" {print $2" "$3}' "$tmp/out")" "$c1 dC"
+  ok "sources: runner from its own build" "$(awk -F'\t' '$1=="runner" {print $2" "$3}' "$tmp/out")" "$c2 dR"
+  ok "sources: tags nothing" "$(tagged console)" ""
+  run "r/console:$c1 dC\nr/console-migrate:$c1 dM\nr/docs:$c1 dD\nr/runner:$c1 dOld\n" sources
+  ok "sources: stale runner refused" "$rc" 1
+  ok "sources: stale runner not listed" "$(awk -F'\t' '$1=="runner"' "$tmp/out")" ""
   # 5. check-manifest: matches at the release commit; refuses a commit without the file.
   run "" check-manifest
   ok "check-manifest: matches" "$rc" 0
@@ -224,6 +250,7 @@ STUB
 case "${1:-}" in
   check-manifest) check_manifest ;;
   promote) promote ;;
+  sources) sources ;;
   --self-test) self_test ;;
-  *) echo "usage: $0 check-manifest|promote|--self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 check-manifest|promote|sources|--self-test" >&2; exit 2 ;;
 esac

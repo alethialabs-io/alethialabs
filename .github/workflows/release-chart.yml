@@ -26,6 +26,12 @@ name: Release chart
 # ON A PULL REQUEST it is a dry run of the same path that pushes NOTHING to GHCR: the script's hermetic
 # self-test, then resolve -> scan (report only) -> mirror -> stamp -> package -> push -> read back by
 # version, with the mirror and the chart repository being a throwaway registry container on the runner.
+# On the platform release PR no `:<version>` image exists yet (release-platform.yml tags them after the
+# merge), so the dry run reads the RELEASE CANDIDATE's digests instead (#9089): console, console-migrate,
+# runner and docs at the commit tag release-platform.yml will promote, and console-community, which is
+# built only at the tag, at the newest published release (IMAGE_TAGS_FILE, scripts/release/
+# chart-release.sh). The chart is still stamped at the version. Any other tree naming an unpublished
+# version fails, as before.
 #
 # ON DEV the chart keeps its own `version` (deploy/helm/alethia/Chart.yaml): only a copy is stamped.
 #
@@ -47,6 +53,8 @@ on:
     paths:
       - ".github/workflows/release-chart.yml"
       - "scripts/release/chart-*"
+      - "scripts/ci/selfhost-release-versions.sh"
+      - "scripts/ci/release-platform.sh"
       - "deploy/helm/alethia/**"
 
 concurrency:
@@ -83,6 +91,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         id: checkout
+        with:
+          # The release candidate is found by release-platform.sh's first-parent walk, which reads history.
+          fetch-depth: 0
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -98,9 +109,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The tree's appVersion: the last platform release, whose images exist on GHCR.
+      # The tree's appVersion: the last platform release, whose images exist on GHCR, or on the
+      # platform release PR the version being released, read at its release candidate's tags.
       - name: Version under test
-        run: echo "VERSION=$(yq -r .appVersion deploy/helm/alethia/Chart.yaml)" >> "$GITHUB_ENV"
+        run: |
+          set -euo pipefail
+          version="$(yq -r .appVersion deploy/helm/alethia/Chart.yaml)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cand="$(bash scripts/ci/selfhost-release-versions.sh candidate "$version")"
+          printf '%s\n' "$cand"
+          if printf '%s\n' "$cand" | grep -qx 'candidate=true'; then
+            bash scripts/ci/selfhost-release-versions.sh candidate-chart-tags "$version" > "$RUNNER_TEMP/candidate-image-tags.tsv"
+            echo "::notice::platform release PR: the dry run reads release candidate $version at these tags: $(tr '\t\n' '= ' < "$RUNNER_TEMP/candidate-image-tags.tsv")"
+            echo "IMAGE_TAGS_FILE=$RUNNER_TEMP/candidate-image-tags.tsv" >> "$GITHUB_ENV"
+          fi
       - name: Resolve every image digest
         run: bash scripts/release/chart-release.sh resolve
       - name: Vulnerability scan (report only on a pull request; the release enforces it)

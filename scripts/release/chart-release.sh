@@ -41,6 +41,14 @@
 #   PLAIN_HTTP     1 when MIRROR_PREFIX and CHART_REPO are a local plain-HTTP registry (the PR dry run)
 #   GATE           1 fails scan on a fixable HIGH/CRITICAL finding; 0 reports only (default: 1)
 #   IGNORE_FILE    the reviewed ignore list (default: scripts/release/chart-trivy-ignore.yaml)
+#   IMAGE_TAGS_FILE  PULL-REQUEST DRY RUN ONLY (the release job never sets it): `<values key>\t<tag>`
+#                  lines naming the tag an Alethia image's digest is read from instead of :<VERSION>.
+#                  On the platform release PR no `:<VERSION>` exists yet (release-platform.yml makes
+#                  them after the merge), so the dry run reads the release candidate: the commit tag
+#                  whose digests will be promoted, and console-community, which is built only at the
+#                  tag, at the newest published release (scripts/ci/selfhost-release-versions.sh
+#                  candidate-chart-tags). The chart is still stamped at VERSION. A key it does not
+#                  classify as an Alethia image is refused.
 #   GITHUB_STEP_SUMMARY  optional; receives the tables
 set -euo pipefail
 
@@ -102,6 +110,13 @@ resolve() {
   for name in $ALETHIA_IMAGES $THIRD_PARTY_IMAGES; do
     printf '%s\n' "$names" | grep -qx "$name" || die "$(basename "$0") lists images.$name, which values.yaml does not declare."
   done
+  if [ -n "${IMAGE_TAGS_FILE:-}" ]; then
+    [ -s "$IMAGE_TAGS_FILE" ] || die "IMAGE_TAGS_FILE $IMAGE_TAGS_FILE is missing or empty."
+    while IFS=$'\t' read -r name tag; do
+      is_in "$name" "$ALETHIA_IMAGES" || die "IMAGE_TAGS_FILE names '$name', which is not an Alethia image of the chart."
+      case "$tag" in '' | latest | *[!A-Za-z0-9._-]*) die "IMAGE_TAGS_FILE gives images.$name the tag '$tag', which is not an image tag." ;; esac
+    done <"$IMAGE_TAGS_FILE"
+  fi
   : >"$out"
   for name in $ALETHIA_IMAGES $THIRD_PARTY_IMAGES; do
     reg="$(image_field "$name" registry)"
@@ -109,6 +124,10 @@ resolve() {
     if is_in "$name" "$ALETHIA_IMAGES"; then
       kind=alethia
       tag="$VERSION"
+      if [ -n "${IMAGE_TAGS_FILE:-}" ]; then
+        tag="$(awk -F'\t' -v n="$name" '$1==n {print $2}' "$IMAGE_TAGS_FILE" | tail -n 1)"
+        tag="${tag:-$VERSION}"
+      fi
     else
       kind=third-party
       tag="$(image_field "$name" tag)"
@@ -462,6 +481,20 @@ STUB
   yq -i '.images.redis = {"registry": "docker.io/library", "repository": "redis", "tag": "7", "digest": ""}' "$tmp/chart-extra/values.yaml"
   run resolve CHART_DIR="$tmp/chart-extra"
   ok "resolve: an unclassified image refused" "$rc" 1
+  # IMAGE_TAGS_FILE (the release PR's dry run): a named image's digest is read at its tag, the rest at
+  # VERSION; a key that is not an Alethia image, and a non-tag, are refused.
+  printf 'console\tc1\n' >"$tmp/tags"
+  sed "s|/console:$V |/console:c1 |" "$tmp/registry" >"$tmp/registry.cand"
+  run resolve STUB_REGISTRY="$tmp/registry.cand" IMAGE_TAGS_FILE="$tmp/tags"
+  ok "resolve: IMAGE_TAGS_FILE reads a named image at its tag" "$rc:$(awk -F'\t' '$1=="console" {print $4}' "$tmp/work/digests.tsv")" "0:c1"
+  run resolve IMAGE_TAGS_FILE="$tmp/tags"
+  ok "resolve: ... and that tag must exist" "$rc" 1
+  printf 'postgres\tc1\n' >"$tmp/tags"
+  run resolve STUB_REGISTRY="$tmp/registry.cand" IMAGE_TAGS_FILE="$tmp/tags"
+  ok "resolve: IMAGE_TAGS_FILE naming a third-party image refused" "$rc" 1
+  printf 'console\tlatest\n' >"$tmp/tags"
+  run resolve STUB_REGISTRY="$tmp/registry.cand" IMAGE_TAGS_FILE="$tmp/tags"
+  ok "resolve: IMAGE_TAGS_FILE tag latest refused" "$rc" 1
   run resolve # restore digests.tsv
 
   # 2. scan: clean passes; a FIXABLE HIGH or CRITICAL fails under GATE=1 and is reported under GATE=0;

@@ -18,7 +18,16 @@
 # Env: NAMESPACE (default alethia) · RELEASE (default ci) · URL (default http://localhost:3000, the
 #      console port-forward) · HELM_TIMEOUT (default 10m) · CHART_SOURCE (package|oci, default
 #      package) · CHART_VERSION (the OCI chart's version; required for oci) · OCI_CHART (default
-#      oci://ghcr.io/alethialabs-io/charts/alethia)
+#      oci://ghcr.io/alethialabs-io/charts/alethia) · CHART_IMAGE_TAG (package only: the platform
+#      release PR's candidate, see below)
+#
+# CHART_IMAGE_TAG. On the platform release PR the packaged chart's appVersion is the version being
+# released, whose images do not exist until the release merges. selfhost-helm.yml then sets this to
+# the commit tag the release candidate's images carry (scripts/ci/selfhost-release-versions.sh, THE
+# RELEASE CANDIDATE) and the packaged chart is installed with `image.tag` at it: the chart's own
+# fallback for every Alethia image, so the same digests release-platform.yml will tag `:<version>`
+# run, and the release's version label is that tag (a compose archive made at it restores into it).
+# It never applies to an OCI chart: a published chart runs the digests it was stamped with.
 
 NAMESPACE="${NAMESPACE:-alethia}"
 RELEASE="${RELEASE:-ci}"
@@ -55,6 +64,10 @@ chart_ref() {
 			fi
 			CHART="$CHART_PACKAGED"
 			CHART_ARGS=()
+			if [ -n "${CHART_IMAGE_TAG:-}" ]; then
+				case "$CHART_IMAGE_TAG" in *[!A-Za-z0-9._-]* | latest) ci_fail "CHART_IMAGE_TAG is not a release candidate's image tag: '$CHART_IMAGE_TAG'" ;; esac
+				CHART_ARGS=(--set-string "image.tag=$CHART_IMAGE_TAG")
+			fi
 			;;
 		oci)
 			[ -n "$CHART_VERSION" ] || ci_fail "CHART_SOURCE=oci needs CHART_VERSION"

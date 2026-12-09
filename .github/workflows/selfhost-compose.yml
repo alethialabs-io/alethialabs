@@ -9,7 +9,11 @@
 # throwaway and dies with the runner.
 #
 #   1. install (scripts/ci/selfhost-install.sh local) at the version this tree pins: the version in
-#      deploy/releases.json, or `latest` while that is 0.0.0 (no platform release cut from this tree)
+#      deploy/releases.json, or `latest` while that is 0.0.0 (no platform release cut from this tree).
+#      On the platform release PR that version has no images yet (release-platform.yml tags them after
+#      the merge), so the leg installs the RELEASE CANDIDATE instead: the `:<commit>` images whose
+#      digests release-platform.yml will tag `:<version>` (scripts/ci/selfhost-release-versions.sh,
+#      THE RELEASE CANDIDATE; #9089). Any other tree naming an unpublished version fails.
 #   2. assert (selfhost-assert.sh): /api/health 200 through Caddy, the bundled runner ONLINE within
 #      120 s, the MCP OAuth discovery chain, no container restarted, no one-shot failed
 #   3. re-run the installer (selfhost-rerun-check.sh): no container recreated or restarted, .env
@@ -35,6 +39,7 @@ on:
       - "docker-compose.yml"
       - "scripts/check-mcp-discovery.sh"
       - "scripts/ci/selfhost-*"
+      - "scripts/ci/release-platform.sh"
       - ".github/workflows/selfhost-compose.yml"
   push:
     branches: [dev]
@@ -44,6 +49,7 @@ on:
       - "docker-compose.yml"
       - "scripts/check-mcp-discovery.sh"
       - "scripts/ci/selfhost-*"
+      - "scripts/ci/release-platform.sh"
       - ".github/workflows/selfhost-compose.yml"
   workflow_dispatch:
     inputs:
@@ -70,6 +76,16 @@ jobs:
       RESTORE_DIR: /opt/alethia-restored
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The release candidate is found by release-platform.sh's first-parent walk, which reads history.
+          fetch-depth: 0
+
+      # Hermetic (stub registry, stub repos): what decides which images the release PR installs.
+      - name: Release-candidate self-tests (release-platform.sh, selfhost-release-versions.sh)
+        run: |
+          set -euo pipefail
+          bash scripts/ci/release-platform.sh --self-test
+          bash scripts/ci/selfhost-release-versions.sh --self-test
 
       # The runner image alone is over 15 GB; reclaim the preinstalled toolchains nothing here uses.
       - name: Free disk space
