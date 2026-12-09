@@ -1,5 +1,11 @@
 # @repo/legal
 
+## 0.9.4
+
+### Patch Changes
+
+- 878ff1e: The imprint gives the NRA e-shop registration number RF0008781 (Наредба Н-18), issued on 2026-12-09.
+
 ## 0.9.3
 
 ### Patch Changes
