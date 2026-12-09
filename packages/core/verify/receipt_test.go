@@ -6,6 +6,8 @@ package verify
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,5 +160,150 @@ func TestSigningKeyFromEnvInvalid(t *testing.T) {
 	t.Setenv(SigningKeyEnv, "not-base64!!!")
 	if _, _, _, err := SigningKeyFromEnv(); err == nil {
 		t.Fatal("invalid base64 key must error")
+	}
+}
+
+// TestBuildReceiptRecordsRequestedAndRanEngine is the receipt half of IAC-P0e (#9070): a run whose
+// requested engine differs from the one that ran carries both values and the runner's reason,
+// and both are covered by the signature like every other field.
+func TestBuildReceiptRecordsRequestedAndRanEngine(t *testing.T) {
+	pub, priv := genKey(t)
+	r := BuildReceipt(BuildReceiptParams{
+		Report:               evalFixture(t, "pass_keyless_least_priv.json"),
+		PlanBytes:            []byte("plan"),
+		TofuVersion:          "1.9.0",
+		TofuVersionRequested: "1.11.4",
+		TofuVersionReason:    "requested 1.11.4, ran 1.9.0: the baked engine ran",
+		EvaluatedAt:          "2026-12-08T00:00:00Z",
+	})
+	if r.TofuVersion != "1.9.0" || r.TofuVersionRequested != "1.11.4" {
+		t.Fatalf("receipt ran/requested = %q/%q, want 1.9.0/1.11.4", r.TofuVersion, r.TofuVersionRequested)
+	}
+	if r.TofuVersionNote != "requested 1.11.4, ran 1.9.0: the baked engine ran" {
+		t.Fatalf("TofuVersionNote = %q, want the runner's reason", r.TofuVersionNote)
+	}
+	if r.Version != "elench-receipt-1" {
+		t.Fatalf("Version = %q, want elench-receipt-1 (an additive field keeps the schema version)", r.Version)
+	}
+
+	signed, err := Sign(r, priv, KeyID(pub))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	// Round-trip through JSON, as the receipt travels to the console and back to a verifier.
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, want := range []string{`"tofu_version":"1.9.0"`, `"tofu_version_requested":"1.11.4"`, `"tofu_version_note":`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("signed receipt JSON lacks %s: %s", want, raw)
+		}
+	}
+	decode := func(b []byte) *SignedReceipt {
+		t.Helper()
+		var sr SignedReceipt
+		if err := json.Unmarshal(b, &sr); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return &sr
+	}
+	if err := decode(raw).Verify(pub); err != nil {
+		t.Fatalf("verify after round trip: %v", err)
+	}
+	for name, mutated := range map[string]string{
+		"requested rewritten": strings.Replace(string(raw), `"tofu_version_requested":"1.11.4"`, `"tofu_version_requested":"1.9.0"`, 1),
+		"requested removed":   strings.Replace(string(raw), `,"tofu_version_requested":"1.11.4"`, ``, 1),
+		"note rewritten":      strings.Replace(string(raw), `the baked engine ran`, `the requested engine ran`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if mutated == string(raw) {
+				t.Fatal("mutation did not apply")
+			}
+			if err := decode([]byte(mutated)).Verify(pub); err == nil {
+				t.Fatal("a tampered engine field still verified")
+			}
+		})
+	}
+}
+
+// TestBuildReceiptEngineNote pins when the note is written: only when a request was recorded and
+// the engine that ran is a different release (or unknown).
+func TestBuildReceiptEngineNote(t *testing.T) {
+	tests := []struct {
+		name, requested, ran, reason, want string
+	}{
+		{name: "same release", requested: "1.9.0", ran: "1.9.0", reason: "ignored", want: ""},
+		{name: "same release with v", requested: "v1.9.0", ran: "1.9.0", want: ""},
+		{name: "no request recorded", requested: "", ran: "1.9.0", reason: "x", want: ""},
+		{name: "mismatch with reason", requested: "1.11.4", ran: "1.9.0", reason: "because", want: "because"},
+		{name: "mismatch without reason", requested: "1.11.4", ran: "1.9.0", want: "requested 1.11.4, ran 1.9.0"},
+		{name: "ran unknown", requested: "1.9.0", ran: "", want: "requested 1.9.0, ran unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := BuildReceipt(BuildReceiptParams{TofuVersion: tt.ran, TofuVersionRequested: tt.requested, TofuVersionReason: tt.reason})
+			if r.TofuVersionNote != tt.want {
+				t.Fatalf("TofuVersionNote = %q, want %q", r.TofuVersionNote, tt.want)
+			}
+		})
+	}
+}
+
+// engineGolden is the canonical form of engineReceipt(), written out by hand from the #9069 rule
+// rather than produced by canonical.go: the receipt-1 keys in receipt-1 order, then the two engine
+// fields sorted bytewise ("..._note" < "..._requested"). It is exactly the message a verifier
+// that predates these fields (cli-v0.16.1, which carries them as unknown) reconstructs, so a
+// receipt signed by this build verifies there. The console's twin is held to the same bytes in
+// apps/console/tests/lib/evidence/receipt-canonical.test.ts.
+const engineGolden = `{"version":"elench-receipt-1","plan_sha256":"abc123","tofu_version":"1.9.0",` +
+	`"provider_versions":{"a":"1","b":"2"},"catalog_version":"c","provider":"aws","verdict":"pass",` +
+	`"report":{"verdict":"pass","catalog_version":"c","provider":"aws","controls":[],` +
+	`"summary":{"pass":1,"fail":0,"warn":0,"not_evaluable":0}},"evaluated_at":"2026-12-08T00:00:00Z",` +
+	`"tofu_version_note":"requested 1.11.4, ran 1.9.0","tofu_version_requested":"1.11.4"}`
+
+// engineReceipt is a minimal receipt that records a requested engine the runner did not run.
+func engineReceipt() Receipt {
+	return Receipt{
+		Version:              ReceiptVersion,
+		PlanSHA256:           "abc123",
+		TofuVersion:          "1.9.0",
+		TofuVersionRequested: "1.11.4",
+		TofuVersionNote:      "requested 1.11.4, ran 1.9.0",
+		ProviderVersions:     map[string]string{"b": "2", "a": "1"},
+		CatalogVersion:       "c",
+		Provider:             "aws",
+		Verdict:              StatusPass,
+		Report: &Report{
+			Verdict: StatusPass, CatalogVersion: "c", Provider: "aws", Controls: []ControlResult{},
+			Summary: Summary{Pass: 1},
+		},
+		EvaluatedAt: "2026-12-08T00:00:00Z",
+	}
+}
+
+// TestEngineFieldsCanonicalizeAsAnOlderVerifierPlacesThem locks the compatibility claim: the
+// engine fields are signed where the canonical rule puts a field the verifier does not model, so
+// declaring them in the struct changed nothing an older verifier computes.
+func TestEngineFieldsCanonicalizeAsAnOlderVerifierPlacesThem(t *testing.T) {
+	got, err := canonicalBytes(engineReceipt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != engineGolden {
+		t.Fatalf("canonical bytes:\n got %s\nwant %s", got, engineGolden)
+	}
+	// And a receipt that records no request keeps its receipt-1 bytes: no new key appears.
+	r := engineReceipt()
+	r.TofuVersionRequested, r.TofuVersionNote = "", ""
+	plain, err := canonicalBytes(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), "tofu_version_requested") || strings.Contains(string(plain), "tofu_version_note") {
+		t.Fatalf("a receipt with no requested engine must omit the new fields: %s", plain)
+	}
+	if len(r.UnknownFields()) != 0 || len(engineReceipt().UnknownFields()) != 0 {
+		t.Fatal("this build models the engine fields; none should be reported as unknown")
 	}
 }
