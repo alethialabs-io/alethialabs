@@ -64,10 +64,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/settings/teams/page.tsx
-    phrase: "team"
-    count: 2
-    reason: "the Teams object (its settings page)"
   - file: apps/console/app/(private)/[org]/~/support/abuse/page.tsx
     phrase: "team"
     count: 1
@@ -296,10 +292,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/gifts/redeem/redeem-copy.ts
-    phrase: "team"
-    count: 1
-    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/components/onboarding/setup-guide.tsx
     phrase: "infrastructure"
     count: 1
@@ -316,14 +308,6 @@ entries:
     phrase: "team"
     count: 9
     reason: "the Teams object, a grant subject"
-  - file: apps/console/components/settings/activity/humanize-event.ts
-    phrase: "infrastructure"
-    count: 1
-    reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
-  - file: apps/console/components/settings/activity/humanize-event.ts
-    phrase: "team"
-    count: 2
-    reason: "the Teams object, an activity category"
   - file: apps/console/components/settings/agents/agent-policy-page.tsx
     phrase: "team"
     count: 1
@@ -336,18 +320,6 @@ entries:
     phrase: "identity"
     count: 1
     reason: "a connected app's identity, not a cloud account"
-  - file: apps/console/components/settings/general/project-general.tsx
-    phrase: "team"
-    count: 1
-    reason: "an owning team as a classification axis: the customer's own org chart"
-  - file: apps/console/components/settings/license/license-copy.ts
-    phrase: "team"
-    count: 4
-    reason: "the Teams object a license unlocks: a feature name, not tenancy"
-  - file: apps/console/components/settings/members/members-table.tsx
-    phrase: "team"
-    count: 3
-    reason: "the Teams object, a member's teams"
   - file: apps/console/components/settings/roles/role-sheet.tsx
     phrase: "identity"
     count: 1
@@ -404,21 +376,9 @@ entries:
     phrase: "team"
     count: 1
     reason: "your team signs in with SSO: people, not tenancy"
-  - file: apps/console/components/settings/teams/create-team-dialog.tsx
-    phrase: "team"
-    count: 4
-    reason: "the Teams object"
-  - file: apps/console/components/settings/teams/manage-team-dialog.tsx
-    phrase: "team"
-    count: 5
-    reason: "the Teams object"
-  - file: apps/console/components/settings/teams/rename-team-dialog.tsx
-    phrase: "team"
-    count: 5
-    reason: "the Teams object"
   - file: apps/console/components/settings/teams/teams-list.tsx
     phrase: "team"
-    count: 16
+    count: 1
     reason: "the Teams object"
   - file: apps/console/components/shell/breadcrumb-trail.ts
     phrase: "team"
@@ -540,6 +500,14 @@ entries:
     phrase: "team"
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
+  - file: apps/console/i18n/messages/en/gifts.json
+    phrase: "Apply"
+    count: 1
+    reason: "putting a gifted Pro plan on an organization (Apply Pro to <org>), not an infrastructure apply"
+  - file: apps/console/i18n/messages/en/gifts.json
+    phrase: "team"
+    count: 1
+    reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "team"
     count: 2
@@ -552,3 +520,11 @@ entries:
     phrase: "team"
     count: 6
     reason: "the Teams feature, and team members as people to invite"
+  - file: apps/console/i18n/messages/en/settings.json
+    phrase: "infrastructure"
+    count: 1
+    reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"
+  - file: apps/console/i18n/messages/en/settings.json
+    phrase: "team"
+    count: 43
+    reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"

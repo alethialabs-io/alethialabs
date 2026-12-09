@@ -482,7 +482,7 @@
 			},
 			"placement": {
 				"label": "Разположение",
-				"hint": "Как се изолира всеки pull request и на коя {fabric}: клъстерът, мрежата и общите добавки, на които работят една или повече среди."
+				"hint": "Как се изолира всеки pull request и на коя {fabricLabel}: клъстерът, мрежата и общите добавки, на които работят една или повече среди."
 			},
 			"credentials": {
 				"label": "Идентификационни данни",
@@ -492,11 +492,11 @@
 		"modes": {
 			"namespace": {
 				"label": "Namespace",
-				"hint": "Един namespace за всеки pull request, на избраната {fabric}."
+				"hint": "Един namespace за всеки pull request, на избраната {fabricLabel}."
 			},
 			"vcluster": {
 				"label": "vCluster",
-				"hint": "Виртуален control plane за всеки pull request, на избраната {fabric}."
+				"hint": "Виртуален control plane за всеки pull request, на избраната {fabricLabel}."
 			}
 		},
 		"projectDefault": "По подразбиране за проекта",
@@ -513,9 +513,9 @@
 		"appsPath": "Път до приложенията",
 		"placementMode": "Режим на разположение",
 		"namespacePrefix": "Префикс на namespace",
-		"placementFabric": "{fabric} за разположение",
-		"noFabric": "Този проект още няма {fabric}. Preview средите ще ползват подразбиращата се, щом има.",
-		"pickFabric": "Избери {fabric} или остави „{projectDefault}“, за да ползваш подразбиращата се за проекта.",
+		"placementFabric": "{fabricLabel} за разположение",
+		"noFabric": "Този проект още няма {fabricLabel}. Preview средите ще ползват подразбиращата се, щом има.",
+		"pickFabric": "Избери {fabricLabel} или остави „{projectDefault}“, за да ползваш подразбиращата се за проекта.",
 		"credentials": "Идентификационни данни",
 		"noCredential": "Няма · само публични хранилища",
 		"argocdOnly": "Тук са изброени само данни с предназначение ArgoCD.",
