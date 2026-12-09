@@ -890,6 +890,12 @@
 			"revokeId": "Revoke {id}",
 			"revoke": "Revoke",
 			"allFour": "all four scopes"
+		},
+		"reason": {
+			"upsell": "SCIM provisioning requires an Enterprise plan.",
+			"unavailable": "SCIM provisioning is not set up on this Alethia instance.",
+			"adminsOnly": "Only owners and admins can manage SCIM.",
+			"twoLive": "Two credentials are live. Revoke one before you issue another."
 		}
 	},
 	"audit": {
