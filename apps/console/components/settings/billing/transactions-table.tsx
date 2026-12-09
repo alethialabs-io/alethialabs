@@ -15,6 +15,8 @@
 // loaded rows and says so in the footer. No count: the console carries no list counts.
 
 import type { ColumnDef } from "@tanstack/react-table";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo } from "react";
 import { DataTable } from "@/components/data-table";
 import { RegionRefusal, refusalOf } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
@@ -25,76 +27,91 @@ import { orpc } from "@/lib/rpc/client";
 import type { TransactionInfo } from "@/lib/rpc/procedures/billing";
 import { formatDate, formatMoney } from "@repo/format";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
+import { dateLocaleFor } from "@/i18n/locales";
 
 // A transaction outcome is not one of the product statuses `statusTier()` knows — "paid" and
 // "refunded" would both fall through to `idle` — so the tier is stated explicitly and the
 // SHARED badge renders it. This replaces a file-local `StatusBadge` that collided by name
 // with @repo/ui's and with the third one in settings/members/members-table.tsx.
-const STATUS: Record<TransactionInfo["status"], { tier: StatusTier; label: string }> = {
-	paid: { tier: "active", label: "Paid" },
-	pending: { tier: "pending", label: "Pending" },
-	failed: { tier: "failed", label: "Failed" },
-	refunded: { tier: "idle", label: "Refunded" },
+// The label is `billingSettings.transactionStatus.<status>`, in the interface language.
+const STATUS_TIER: Record<TransactionInfo["status"], StatusTier> = {
+	paid: "active",
+	pending: "pending",
+	failed: "failed",
+	refunded: "idle",
 };
 
-/** The grayscale pill for one transaction outcome. */
+/** The grayscale pill for one transaction outcome, labelled in the interface language. */
 function TransactionStatusBadge({ status }: { status: TransactionInfo["status"] }) {
-	const s = STATUS[status];
-	return <StatusBadge status={status} tier={s.tier} label={s.label} />;
+	const t = useTranslations("billingSettings.transactionStatus");
+	return <StatusBadge status={status} tier={STATUS_TIER[status]} label={t(status)} />;
 }
 
-const columns: ColumnDef<TransactionInfo>[] = [
-	{
-		accessorKey: "created",
-		header: "Date",
-		cell: ({ row }) => (
-			<ClockText
-				className="font-mono text-xs text-muted-foreground"
-				sizer="30 Sept 2026"
-				text={() => formatDate(row.original.created)}
-			/>
-		),
-	},
-	{
-		accessorKey: "description",
-		header: "Description",
-		cell: ({ row }) => (
-			<span className="text-foreground">{row.original.description}</span>
-		),
-	},
-	{
-		accessorKey: "method",
-		header: "Method",
-		enableSorting: false,
-		cell: ({ row }) => (
-			<span className="font-mono text-xs text-muted-foreground">
-				{row.original.method ?? "—"}
-			</span>
-		),
-	},
-	{
-		accessorKey: "status",
-		header: "Status",
-		cell: ({ row }) => <TransactionStatusBadge status={row.original.status} />,
-	},
-	{
-		accessorKey: "amount",
-		header: () => <div className="text-right">Amount</div>,
-		cell: ({ row }) => (
-			<div className="text-right font-mono text-foreground">
-				{/* `amount` is ALREADY minor units (the Stripe charge amount), which is what
-				    formatMoney takes — no /100 here, and no *100 either. */}
-				{formatMoney(row.original.amount, row.original.currency.toUpperCase())}
-			</div>
-		),
-	},
-];
+/**
+ * The ledger's columns, headed in the interface language. A charge's `description` and `method`
+ * come from the payment provider and are shown as they are.
+ */
+function useTransactionColumns(): ColumnDef<TransactionInfo>[] {
+	const t = useTranslations("billingSettings.transactions");
+	const dateLocale = dateLocaleFor(useLocale());
+	return useMemo<ColumnDef<TransactionInfo>[]>(
+		() => [
+			{
+				accessorKey: "created",
+				header: t("colDate"),
+				cell: ({ row }) => (
+					<ClockText
+						className="font-mono text-xs text-muted-foreground"
+						sizer="30 Sept 2026"
+						text={() => formatDate(row.original.created, "date", undefined, dateLocale)}
+					/>
+				),
+			},
+			{
+				accessorKey: "description",
+				header: t("colDescription"),
+				cell: ({ row }) => (
+					<span className="text-foreground">{row.original.description}</span>
+				),
+			},
+			{
+				accessorKey: "method",
+				header: t("colMethod"),
+				enableSorting: false,
+				cell: ({ row }) => (
+					<span className="font-mono text-xs text-muted-foreground">
+						{row.original.method ?? "—"}
+					</span>
+				),
+			},
+			{
+				accessorKey: "status",
+				header: t("colStatus"),
+				cell: ({ row }) => <TransactionStatusBadge status={row.original.status} />,
+			},
+			{
+				accessorKey: "amount",
+				header: () => <div className="text-right">{t("colAmount")}</div>,
+				cell: ({ row }) => (
+					<div className="text-right font-mono text-foreground">
+						{/* `amount` is ALREADY minor units (the Stripe charge amount), which is what
+						    formatMoney takes — no /100 here, and no *100 either. */}
+						{formatMoney(row.original.amount, row.original.currency.toUpperCase())}
+					</div>
+				),
+			},
+		],
+		[t, dateLocale],
+	);
+}
 
 /** The ledger reads every charge from the first page on; the history has no filters to narrow it. */
 const NO_FILTER = {};
 
 /** The Transaction history section: every charge, paged, or its refused render. */
 export function TransactionsTable() {
+	const t = useTranslations("billingSettings.transactions");
+	const columns = useTransactionColumns();
 	const list = useKeysetList(orpc.billing.transactions, NO_FILTER);
 	// A streamed read is shown only past hydration, and a streamed server error is asked once more
 	// from the browser before it is shown (#7756); until then the table keeps its skeleton.
@@ -107,11 +124,11 @@ export function TransactionsTable() {
 	const shown = awaiting ? { ...list, query: { ...list.query, isError: false, isLoading: true } } : list;
 
 	return (
-		<SettingsSection title="Transaction history">
+		<SettingsSection title={t("title")}>
 			{refusal ? (
 				<RegionRefusal refusal={refusal} />
 			) : (
-				<DataTable columns={columns} keyset={shown} skeletonRows={4} emptyMessage="No transactions yet." />
+				<DataTable columns={columns} keyset={shown} skeletonRows={4} emptyMessage={t("empty")} />
 			)}
 		</SettingsSection>
 	);

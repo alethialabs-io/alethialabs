@@ -20,6 +20,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatMoney, money } from "@repo/format";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -104,6 +105,7 @@ export function CreditPackDialog({
 	onPurchased,
 	onUpgradeInstead,
 }: CreditPackDialogProps) {
+	const t = useTranslations("billing.creditPack");
 	const router = useRouter();
 	const [summary, setSummary] = useState<AiUsageSummary | null>(null);
 	const [pack, setPack] = useState<CreditPack | null>(null);
@@ -205,9 +207,7 @@ export function CreditPackDialog({
 	function handleSuccess(paid: CreditPack | null = pack) {
 		onPurchased?.();
 		router.refresh();
-		toast.success(
-			paid ? `Added ${paid.credits.toLocaleString("en-US")} AI credits.` : "Credits added.",
-		);
+		toast.success(paid ? t("toastAdded", { credits: paid.credits }) : t("toastAddedGeneric"));
 		handleOpenChange(false);
 	}
 
@@ -219,13 +219,13 @@ export function CreditPackDialog({
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>{pack ? "Confirm your purchase" : "Buy AI credits"}</DialogTitle>
+					<DialogTitle>{pack ? t("titleConfirm") : t("titleBuy")}</DialogTitle>
 					<DialogDescription>
 						{pack
-							? `${pack.credits.toLocaleString("en-US")} credits for ${usd(pack.amountCents)} excl. VAT. One-time — they stack on your plan and never expire.`
+							? t("descriptionPack", { credits: pack.credits, price: usd(pack.amountCents) })
 							: freeTier
-								? "Credit packs top up a paid AI plan."
-								: "A one-time purchase. Credits never expire and stack on top of your plan's included usage."}
+								? t("descriptionFree")
+								: t("descriptionList")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -276,15 +276,14 @@ export function CreditPackDialog({
 /** The free-tier panel: packs need a paid plan first (plans include far more usage per
  *  dollar than packs, so the upgrade is always the better first step). */
 function UpgradeFirst({ onUpgrade }: { onUpgrade: () => void }) {
+	const t = useTranslations("billing.creditPack");
 	return (
 		<div className="space-y-3">
 			<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm leading-relaxed text-text-secondary">
-				Top-up credits are available on AI Plus and AI Max. A paid plan includes far
-				more usage per dollar than a pack — upgrade first, then top up if you still
-				run out.
+				{t("upgradeFirst")}
 			</p>
 			<Button type="button" className="w-full" onClick={onUpgrade}>
-				Upgrade AI plan
+				{t("upgradeAiPlan")}
 			</Button>
 		</div>
 	);
@@ -300,6 +299,7 @@ function PackList({
 	paidTiersEnabled: boolean;
 	onChoose: (pack: CreditPack) => void;
 }) {
+	const t = useTranslations("billing.creditPack");
 	if (!summary) {
 		return (
 			<div className="space-y-2">
@@ -328,22 +328,22 @@ function PackList({
 						<span className="flex items-center gap-2">
 							<span className="flex flex-col">
 								<span className="text-ui-md font-medium text-text-primary">
-									{p.credits.toLocaleString("en-US")} credits
+									{t("credits", { credits: p.credits })}
 								</span>
 								<span className="font-mono text-ui-2xs text-text-tertiary">
-									One-time top-up
+									{t("oneTimeTopUp")}
 								</span>
 							</span>
 							{p.id === BEST_VALUE_PACK_ID && paidTiersEnabled && (
 								<Badge variant="secondary" className="font-mono text-ui-3xs uppercase">
-									Best value
+									{t("bestValue")}
 								</Badge>
 							)}
 						</span>
 						<span className="flex items-center gap-2">
 							{!paidTiersEnabled && (
 								<Badge variant="outline" className="font-mono text-ui-3xs uppercase">
-									Coming soon
+									{t("comingSoon")}
 								</Badge>
 							)}
 							<span className="font-mono text-ui-md text-text-secondary">
@@ -354,14 +354,13 @@ function PackList({
 				))}
 			</div>
 			<div className="flex items-center justify-between border-t border-border pt-3 text-ui-sm text-text-tertiary">
-				<span>Current balance</span>
+				<span>{t("currentBalance")}</span>
 				<span className="font-mono text-text-secondary">
-					{summary.purchasedBalance.toLocaleString("en-US")} credits
+					{t("credits", { credits: summary.purchasedBalance })}
 				</span>
 			</div>
 			<p className="text-ui-xs leading-relaxed text-text-tertiary">
-				Prices exclude VAT. Packs are priced above your plan&apos;s included rate — if
-				you hit limits often, upgrading your AI plan is the better deal.
+				{t("pricesNote")}
 			</p>
 		</div>
 	);
@@ -382,6 +381,7 @@ function ConsentStep({
 	onContinue: (consent: ImmediateStartConsent) => void;
 	onBack: () => void;
 }) {
+	const t = useTranslations("billing.creditPack");
 	const form = useForm<z.infer<typeof consentSchema>>({
 		resolver: zodResolver(consentSchema),
 		defaultValues: { startNow: false },
@@ -402,14 +402,14 @@ function ConsentStep({
 				)}
 			/>
 			<Button type="submit" className="w-full" disabled={!startNow}>
-				Continue to payment
+				{t("continueToPayment")}
 			</Button>
 			<button
 				type="button"
 				onClick={onBack}
 				className="w-full text-center text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 			>
-				← Choose a different pack
+				{t("chooseDifferentPack")}
 			</button>
 		</form>
 	);
@@ -436,6 +436,8 @@ function PurchaseStep({
 	onError: (message: string) => void;
 	onBack: () => void;
 }) {
+	const t = useTranslations("billing.creditPack");
+	const locale = useLocale();
 	if (error) {
 		return (
 			<div className="space-y-3">
@@ -443,7 +445,7 @@ function PurchaseStep({
 					{error}
 				</p>
 				<Button variant="outline" className="w-full" onClick={onBack}>
-					Back
+					{t("back")}
 				</Button>
 			</div>
 		);
@@ -461,15 +463,15 @@ function PurchaseStep({
 			<StripeElementsProvider clientSecret={clientSecret}>
 				<PaymentForm
 					mode="payment"
-					submitLabel={orderLabelFor(ask, quote ? `Pay ${formatMoney(quote.total)}` : "Pay")}
+					submitLabel={orderLabelFor(ask, quote ? t("payAmount", { amount: formatMoney(quote.total) }) : t("pay"), locale)}
 					onSuccess={onSuccess}
 					onError={onError}
 				>
 					{/* USD: the pack's invoice is raised in USD (createCreditPackIntent). */}
 					<CheckoutOrderSummary quote={quote} fallbackNet={money(pack.amountCents, "usd")}>
 						<SummaryProductRow
-							label={`${pack.credits.toLocaleString("en-US")} AI credits`}
-							detail="One-time · never expire"
+							label={t("summaryLabel", { credits: pack.credits })}
+							detail={t("summaryDetail")}
 							amount={quote?.net ?? money(pack.amountCents, "usd")}
 						/>
 					</CheckoutOrderSummary>
@@ -480,7 +482,7 @@ function PurchaseStep({
 				onClick={onBack}
 				className="w-full text-center text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 			>
-				← Choose a different pack
+				{t("chooseDifferentPack")}
 			</button>
 		</div>
 	);

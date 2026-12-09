@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getTranslations } from "next-intl/server";
 import { EarlyAccessRequestPanel } from "@/components/billing/early-access-request-panel";
 import { EarlyAccessSelfManagedNotice } from "@/components/billing/early-access-self-managed-notice";
 import { deploymentMode } from "@/lib/billing/config";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Early Access · Billing · Settings",
-	description: "Ask for complimentary Early Access to a paid plan.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("billingSettings.metadata");
+	return pageMetadata({ title: t("earlyAccessTitle"), description: t("earlyAccessDescription") });
+}
 
 /**
  * The complimentary Early Access request (EA-3, #7325). EA-2's purchase refusal for an EU business

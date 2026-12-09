@@ -10,16 +10,18 @@
 // and the route's `loading.tsx`, which knows the same deployment fact before the page resolves. It is
 // the same card the Billing and Usage pages draw on a self-managed instance.
 
+import { useTranslations } from "next-intl";
 import { Card } from "@repo/ui/card";
 import { SectionHeading } from "@repo/ui/section-heading";
 
 /** The self-managed Early Access notice: grants are a hosted-service offer, so there is no form here. */
 export function EarlyAccessSelfManagedNotice() {
+	const t = useTranslations("billing.earlyAccessSelfManaged");
 	return (
 		<Card className="p-6">
 			<SectionHeading
-				title="Self-managed deployment"
-				description="This instance isn't connected to hosted billing. Complimentary Early Access is a hosted-service offer, so there is nothing to request here. Enterprise features are unlocked by your license key."
+				title={t("title")}
+				description={t("description")}
 			/>
 		</Card>
 	);

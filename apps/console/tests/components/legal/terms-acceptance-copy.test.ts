@@ -9,10 +9,13 @@ import {
 	ACCEPTANCE_LOCALE,
 	ACCEPTED_DOCUMENTS,
 	type AcceptanceDocument,
+	acceptanceLanguage,
+	acceptanceLocale,
 	acceptanceRecord,
 	checkboxLabel,
 	checkboxLabelText,
 	gateHeading,
+	gateText,
 	noticeLine,
 	requiredMessage,
 	TERMS_ACCEPTANCE_TEXT,
@@ -155,5 +158,84 @@ describe("the fixed strings", () => {
 	it("reuse the e2e locators' constants rather than a second copy", () => {
 		expect(TERMS_ACCEPTANCE_TEXT.submit).toBe(ACCEPTANCE_LABELS.submit);
 		expect(TERMS_ACCEPTANCE_TEXT.checkboxPrefix).toBe(ACCEPTANCE_LABELS.checkboxPrefix);
+	});
+});
+
+describe("in a Bulgarian interface", () => {
+	it("shows the box in Bulgarian, linking the Bulgarian section, with the version", () => {
+		expect(checkboxLabel([TERMS], resolve, "bg")).toEqual([
+			{ kind: "text", text: "Прочетох и приемам " },
+			{
+				kind: "link",
+				documentId: "terms",
+				text: "Общите условия",
+				href: "https://legal.example/terms#bg",
+			},
+			{ kind: "text", text: " (версия 2026-08-24)" },
+			{ kind: "text", text: "." },
+		]);
+		expect(checkboxLabelText([TERMS], "bg")).toBe(
+			"Прочетох и приемам Общите условия (версия 2026-08-24).",
+		);
+	});
+
+	it("records the locale the box was shown in, and only one the document is published in", () => {
+		expect(acceptanceLanguage([TERMS], "bg")).toBe("bg");
+		expect(acceptanceLocale([TERMS], "bg")).toBe("bg-BG");
+		expect(acceptanceLocale([TERMS], "en")).toBe(ACCEPTANCE_LOCALE);
+		const terms = LEGAL_DOCUMENTS.find((d) => d.id === "terms");
+		expect(terms?.locales).toContain("bg-BG");
+		expect(acceptanceRecord(["terms"], "bg-BG")).toEqual([
+			{
+				documentId: "terms",
+				documentVersion: terms?.version,
+				documentHash: terms?.contentHash,
+				locale: "bg-BG",
+			},
+		]);
+	});
+
+	it("stays English, and records English, when a document has no Bulgarian text", () => {
+		const other: AcceptanceDocument = {
+			id: "dpa",
+			title: "Data Processing Agreement",
+			version: "2026-12-01",
+			path: "/dpa",
+			firstAcceptance: true,
+		};
+		expect(acceptanceLanguage([TERMS, other], "bg")).toBe("en");
+		expect(acceptanceLocale([TERMS, other], "bg")).toBe("en");
+		expect(checkboxLabelText([TERMS, other], "bg")).toBe(
+			"I have read and accept the Terms of Service (version 2026-08-24) and the Data Processing Agreement (version 2026-12-01).",
+		);
+	});
+
+	it("never names a locale a document is not published in", () => {
+		const privacy = LEGAL_DOCUMENTS.find((d) => d.id === "privacy");
+		expect(privacy?.locales).not.toContain("bg-BG");
+		const rows = acceptanceRecord(ACCEPTED_DOCUMENTS.map((d) => d.id), "bg-BG");
+		const wrong = rows.filter((row) => {
+			const doc = LEGAL_DOCUMENTS.find((d) => d.id === row.documentId);
+			return !doc?.locales.some((l) => l === row.locale);
+		});
+		expect(wrong).toEqual([]);
+	});
+
+	it("words the message, the heading and the gate's buttons in Bulgarian", () => {
+		expect(requiredMessage([TERMS], "bg")).toBe(
+			"Отбележете полето, за да приемете Общите условия.",
+		);
+		expect(gateHeading([TERMS], "bg").heading).toBe("Приемете нашите Общи условия");
+		expect(gateHeading([{ ...TERMS, firstAcceptance: false }], "bg").heading).toBe(
+			"Нашите Общи условия са променени",
+		);
+		expect(gateText([TERMS], "bg").submit).toBe("Приемам и продължавам");
+		expect(gateText([TERMS], "en").submit).toBe(ACCEPTANCE_LABELS.submit);
+	});
+
+	it("keeps the Privacy Policy notice in English: it has no Bulgarian text", () => {
+		expect(noticeLine(resolve).map((s) => s.text).join("")).toBe(
+			"How we use your personal data is explained in our Privacy Policy.",
+		);
 	});
 });

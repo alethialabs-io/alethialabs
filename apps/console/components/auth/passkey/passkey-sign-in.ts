@@ -14,7 +14,11 @@
 // browser has WebAuthn. The autofill is started only where the browser says conditional mediation
 // is available; a browser that cannot simply shows the field as today.
 
-/** Said on the sign-in form when a passkey sign-in did not complete. */
+/**
+ * Said on the sign-in form when a passkey sign-in did not complete. The form says it in the
+ * interface language (`auth.form.errors.passkeyFailed`, the same English); this constant is the
+ * English the tests assert.
+ */
 export const PASSKEY_SIGN_IN_FAILED = "No passkey was used. Try again, or continue with an email code.";
 
 /** The autocomplete tokens of the email field where passkeys are offered: an address, or a saved passkey. */

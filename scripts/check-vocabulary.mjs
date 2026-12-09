@@ -38,7 +38,11 @@
 // WHAT IS READ, structurally (a TypeScript parse, not a regular expression over the file):
 //   · JSX text, and every string literal or template literal WITHOUT a `${}` — a JSX attribute
 //     value, an object's `label:`, a constant — in tracked `.ts/.tsx/.js/.jsx/.mjs` files under
-//     apps/console/app/ and apps/console/components/ (the spec's scope).
+//     apps/console/app/ and apps/console/components/ (the spec's scope);
+//   · every string VALUE in the English message catalogues, apps/console/i18n/messages/en/*.json —
+//     the copy those components render through next-intl, moved there so the console can speak
+//     Bulgarian. Without this, moving a string into a catalogue would have hidden it from the
+//     guard. The Bulgarian catalogues are not read: the rejected words are English.
 //
 // WHAT IS DELIBERATELY NOT READ, so nobody reads this as more than it is:
 //   · a template literal with a `${}` (spec: "does not read interpolated strings") and any string
@@ -91,6 +95,8 @@ const VOCABULARY_FILE = "apps/console/lib/copy/vocabulary.ts";
 export const SCANNED_DIRS = ["apps/console/app/", "apps/console/components/"];
 /** Server-built strings inside the scanned directories, which the spec leaves out. */
 export const SERVER_DIRS = ["apps/console/app/api/", "apps/console/app/server/"];
+/** The English message catalogues: copy the scanned components render through `useTranslations`. */
+export const CATALOGUE_DIR = "apps/console/i18n/messages/en/";
 
 const FIX = `use the console's word for this concept — import it from ${VOCABULARY_FILE} — or, when the word means something else here, record why in ${LEDGER}`;
 
@@ -98,6 +104,7 @@ const EXTS = /\.(ts|tsx|js|jsx|mjs)$/;
 
 /** Is this tracked path one the guard reads (by location alone)? */
 export function inScope(path) {
+	if (path.startsWith(CATALOGUE_DIR) && /^[^/]+\.json$/.test(path.slice(CATALOGUE_DIR.length))) return true;
 	if (!EXTS.test(path)) return false;
 	if (!SCANNED_DIRS.some((d) => path.startsWith(d))) return false;
 	if (SERVER_DIRS.some((d) => path.startsWith(d))) return false;
@@ -221,6 +228,7 @@ function isClassList(ts, node) {
 
 /** The copy in one source text: `{ line, text }` for each JSX text and each read string literal. */
 export function copyStrings(ts, path, src) {
+	if (/\.json$/.test(path)) return catalogueStrings(src);
 	const kind = /\.tsx$/.test(path) ? ts.ScriptKind.TSX : /\.jsx$/.test(path) ? ts.ScriptKind.JSX : /\.ts$/.test(path) ? ts.ScriptKind.TS : ts.ScriptKind.JS;
 	const sf = ts.createSourceFile(path, src, ts.ScriptTarget.Latest, true, kind);
 	const out = [];
@@ -235,6 +243,28 @@ export function copyStrings(ts, path, src) {
 		ts.forEachChild(node, visit);
 	};
 	visit(sf);
+	return out;
+}
+
+/**
+ * The copy in one message catalogue: `{ line, text }` for every string value, at any depth. Keys are
+ * not copy. The line is found by walking the parsed tree alongside the text, so a value that repeats
+ * reports each of its own lines.
+ */
+export function catalogueStrings(src) {
+	const out = [];
+	const lineOf = (offset) => src.slice(0, offset).split("\n").length;
+	let cursor = 0;
+	const walk = (value) => {
+		if (typeof value === "string") {
+			const at = src.indexOf(JSON.stringify(value), cursor);
+			if (at >= 0) cursor = at + 1;
+			out.push({ line: at >= 0 ? lineOf(at) : 0, text: value });
+			return;
+		}
+		if (value && typeof value === "object") for (const child of Object.values(value)) walk(child);
+	};
+	walk(JSON.parse(src));
 	return out;
 }
 
@@ -337,7 +367,7 @@ export function parseLedger(text) {
 
 /** The tracked files this guard reads, with their contents. */
 function trackedSources(root) {
-	const listed = execFileSync("git", ["ls-files", "-z", ...SCANNED_DIRS], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+	const listed = execFileSync("git", ["ls-files", "-z", ...SCANNED_DIRS, CATALOGUE_DIR], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
 		.toString()
 		.split("\0")
 		.filter((p) => p && inScope(p));
@@ -467,8 +497,20 @@ async function selfTest() {
 		["apps/console/components/x.d.ts", false],
 		["apps/console/components/x.css", false],
 		["packages/ui/src/x.tsx", false],
+		["apps/console/i18n/messages/en/auth.json", true],
+		["apps/console/i18n/messages/bg/auth.json", false],
+		["apps/console/i18n/messages/en/nested/auth.json", false],
+		["apps/console/i18n/messages/index.ts", false],
 	];
 	for (const [path, want] of scoped) if (inScope(path) !== want) fail(`inScope(${path}) is ${!want}, want ${want}`);
+	// A catalogue's string VALUES are copy at any depth; its keys are not, and each value keeps its line.
+	{
+		const json = '{\n\t"team": {\n\t\t"lede": "Invite your team",\n\t\t"deep": { "x": "Your team" }\n\t},\n\t"b": "Your team"\n}';
+		const got = catalogueStrings(json);
+		if (got.length !== 3) fail(`a catalogue yields ${got.length} strings, want 3`);
+		if (got.map((g) => g.line).join(",") !== "3,4,6") fail(`catalogue lines are ${got.map((g) => g.line).join(",")}, want 3,4,6`);
+		if (got.some((g) => g.text === "team")) fail("a catalogue KEY is read as copy");
+	}
 	// The vocabulary: a table with no rejected word, or a malformed row, is refused.
 	for (const [name, table] of [
 		["no rows", []],

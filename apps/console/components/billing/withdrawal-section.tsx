@@ -9,7 +9,9 @@
 //
 //   · A control labelled for withdrawal. CRD art. 11a (and ЗЗП art. 52a) name the label: "withdraw
 //     from contract here", and "confirm withdrawal" for the step after it
-//     (docs/legal/TAX_MARKET_PRECONDITIONS.md §2.5). Both labels are those words, verbatim.
+//     (docs/legal/TAX_MARKET_PRECONDITIONS.md §2.5). Both labels are those words, verbatim — and in
+//     Bulgarian (i18n/messages/bg/billing.json) ЗЗП art. 52a's own: „откажете се от договора тук“ and
+//     „потвърждавам отказа“. The other Bulgarian sentences reuse the #bg Consumer rights section.
 //   · Continuously available throughout the withdrawal period. The control renders whenever
 //     `getWithdrawalRight` says the right is available, and only then — that read is the one the
 //     server's own refusal runs, so the control cannot be offered when the action would refuse it.
@@ -28,7 +30,8 @@
 // nothing. That control is the plan card's "Cancel plan"; this one ends access at once and refunds.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { formatDate, formatMoney } from "@repo/format";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
@@ -43,6 +46,7 @@ import {
 	withdrawFromContract,
 } from "@/app/server/actions/consumer-rights";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { dateLocaleFor } from "@/i18n/locales";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { legalUrl } from "@/lib/legal";
 import { orpc } from "@/lib/rpc/client";
@@ -50,9 +54,6 @@ import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 
 /** The query key of the withdrawal position; invalidated once a withdrawal is recorded. */
 const WITHDRAWAL_RIGHT_KEY = ["consumer-rights", "withdrawal-right"] as const;
-
-/** The section's heading. Named for the right, as the Consumer rights page names it. */
-const SECTION_TITLE = "Right of withdrawal";
 
 /** What `withdrawFromContract` returns: the split it recorded. */
 type WithdrawalResult = Awaited<ReturnType<typeof withdrawFromContract>>;
@@ -81,11 +82,11 @@ function fetchWithdrawalRight(): Promise<WithdrawalRight> {
 	return getWithdrawalRight();
 }
 
-/** The address a consumer can always withdraw by, from the operator record. */
-function EmailLink() {
+/** The address a consumer can always withdraw by, from the operator record; `children` is the link text. */
+function EmailLink({ children }: { children: ReactNode }) {
 	return (
 		<a className="underline underline-offset-4" href={`mailto:${LEGAL_ENTITY.contactEmail}`}>
-			{LEGAL_ENTITY.contactEmail}
+			{children}
 		</a>
 	);
 }
@@ -99,6 +100,8 @@ function EmailLink() {
  * the right existed and is over, it says why, rather than going silent.
  */
 export function WithdrawalSection() {
+	const t = useTranslations("billing.withdrawal");
+	const locale = useLocale();
 	const right = useQuery({
 		queryKey: WITHDRAWAL_RIGHT_KEY,
 		queryFn: fetchWithdrawalRight,
@@ -110,7 +113,7 @@ export function WithdrawalSection() {
 
 	if (right.isPending) {
 		return (
-			<SettingsSection title={SECTION_TITLE}>
+			<SettingsSection title={t("title")}>
 				<Skeleton className="h-24 w-full" />
 			</SettingsSection>
 		);
@@ -121,15 +124,18 @@ export function WithdrawalSection() {
 		// The read is gated on the billing permission the page already checked, so a failure here
 		// is not a refusal — and the right does not lapse because a read failed. Say how else to use it.
 		return (
-			<SettingsSection title={SECTION_TITLE}>
+			<SettingsSection title={t("title")}>
 				<Alert>
-					<AlertTitle>Couldn&apos;t load your withdrawal right</AlertTitle>
+					<AlertTitle>{t("loadFailedTitle")}</AlertTitle>
 					<AlertDescription>
 						<p>
-							If you bought as a consumer, you can also withdraw by emailing <EmailLink />.
+							{t.rich("loadFailedBody", {
+								address: LEGAL_ENTITY.contactEmail,
+								email: (chunks) => <EmailLink>{chunks}</EmailLink>,
+							})}
 						</p>
 						<Button variant="outline" size="sm" className="mt-2" onClick={() => void right.refetch()}>
-							Try again
+							{t("tryAgain")}
 						</Button>
 					</AlertDescription>
 				</Alert>
@@ -141,20 +147,23 @@ export function WithdrawalSection() {
 	if (quote) return <AvailableRight quote={quote} onWithdrawn={setResult} />;
 	if (data.reason === "period_expired") {
 		return (
-			<SettingsSection title={SECTION_TITLE}>
+			<SettingsSection title={t("title")}>
 				<Card className="p-6 text-ui-md text-muted-foreground">
-					The {WITHDRAWAL_PERIOD_DAYS}-day withdrawal period for this order ended
-					{data.expiresAt ? ` on ${formatDate(data.expiresAt, "datetime")}` : ""}. You can still cancel
-					at any time; access then continues to the end of the period you have already paid for.
+					{data.expiresAt
+						? t("periodExpiredOn", {
+								days: WITHDRAWAL_PERIOD_DAYS,
+								date: formatDate(data.expiresAt, "datetime", undefined, dateLocaleFor(locale)),
+							})
+						: t("periodExpired", { days: WITHDRAWAL_PERIOD_DAYS })}
 				</Card>
 			</SettingsSection>
 		);
 	}
 	if (data.reason === "already_ended") {
 		return (
-			<SettingsSection title={SECTION_TITLE}>
+			<SettingsSection title={t("title")}>
 				<Card className="p-6 text-ui-md text-muted-foreground">
-					This order has already ended, so there is nothing to withdraw from.
+					{t("alreadyEnded")}
 				</Card>
 			</SettingsSection>
 		);
@@ -170,6 +179,8 @@ function AvailableRight({
 	quote: WithdrawalQuote;
 	onWithdrawn: (result: WithdrawalResult) => void;
 }) {
+	const t = useTranslations("billing.withdrawal");
+	const locale = useLocale();
 	const queryClient = useQueryClient();
 	const fetchWorkspace = useWorkspaceStore((s) => s.fetchWorkspace);
 	const [confirmOpen, setConfirmOpen] = useState(false);
@@ -194,57 +205,57 @@ function AvailableRight({
 		} catch (error) {
 			// The server's reason does not survive a production server-action boundary, so this does
 			// not guess at it, and it does not claim nothing changed — it names the other way to withdraw.
-			toast.error("The withdrawal could not be completed.", {
-				description: `Try again, or withdraw by emailing ${LEGAL_ENTITY.contactEmail}.`,
+			toast.error(t("failedTitle"), {
+				description: t("failedDescription", { email: LEGAL_ENTITY.contactEmail }),
 			});
 			throw error;
 		}
 	};
 
 	return (
-		<SettingsSection title={SECTION_TITLE}>
+		<SettingsSection title={t("title")}>
 			<Card className="space-y-4 p-6" data-testid="withdrawal-right">
 				<div className="space-y-2 text-ui-md">
 					<p>
-						You may withdraw from the contract within {WITHDRAWAL_PERIOD_DAYS} days of placing your
-						order, for any reason, and you do not have to tell us why.
-						{quote.expiresAt ? ` Your withdrawal period ends ${formatDate(quote.expiresAt, "datetime")}.` : ""}
+						{t("intro", { days: WITHDRAWAL_PERIOD_DAYS })}
+						{quote.expiresAt
+							? ` ${t("periodEnds", { date: formatDate(quote.expiresAt, "datetime", undefined, dateLocaleFor(locale)) })}`
+							: ""}
 					</p>
 					<dl className="space-y-1">
 						<div className="flex flex-wrap gap-x-2">
-							<dt className="text-muted-foreground">Refunded if you withdraw now:</dt>
+							<dt className="text-muted-foreground">{t("refundLabel")}</dt>
 							<dd className="font-medium tabular-nums">{refund}</dd>
 						</div>
 						<div className="flex flex-wrap gap-x-2">
-							<dt className="text-muted-foreground">Retained for the service supplied:</dt>
+							<dt className="text-muted-foreground">{t("retainedLabel")}</dt>
 							<dd className="tabular-nums">{retained}</dd>
 						</div>
 					</dl>
 					{quote.basis ? <p className="text-muted-foreground">{quote.basis}</p> : null}
 					<p className="text-muted-foreground">
-						Withdrawing ends your access immediately, and we refund you using the same payment method
-						you paid with, without a fee.{" "}
+						{t("consequences")}{" "}
 						<a
 							className="underline underline-offset-4"
-							href={legalUrl("/consumer-rights")}
+							href={legalUrl(locale === "bg" ? "/consumer-rights#bg" : "/consumer-rights")}
 							target="_blank"
 							rel="noreferrer"
 						>
-							Consumer rights
+							{t("consumerRightsLink")}
 						</a>
 					</p>
 				</div>
 				<Button variant="destructive" onClick={() => setConfirmOpen(true)}>
-					Withdraw from contract here
+					{t("withdrawButton")}
 				</Button>
 			</Card>
 			<ConfirmAction
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}
-				title="Withdraw from this contract?"
-				description={`You will be refunded ${refund} and ${retained} will be retained for the service supplied. Withdrawing ends your access immediately, and we refund you using the same payment method you paid with, without a fee.`}
-				confirmLabel="Confirm withdrawal"
-				pendingLabel="Withdrawing…"
+				title={t("confirmTitle")}
+				description={t("confirmDescription", { refund, retained })}
+				confirmLabel={t("confirmLabel")}
+				pendingLabel={t("pendingLabel")}
 				severity={{ level: "confirm" }}
 				run={withdraw}
 			/>
@@ -254,15 +265,17 @@ function AvailableRight({
 
 /** What the consumer sees once the withdrawal is recorded: the figures the server actually moved. */
 function WithdrawnNotice({ result }: { result: WithdrawalResult }) {
+	const t = useTranslations("billing.withdrawal");
 	return (
-		<SettingsSection title={SECTION_TITLE}>
+		<SettingsSection title={t("title")}>
 			<Alert data-testid="withdrawal-recorded">
-				<AlertTitle>You have withdrawn from the contract</AlertTitle>
+				<AlertTitle>{t("withdrawnTitle")}</AlertTitle>
 				<AlertDescription>
 					<p>
-						Refund: {formatMoney(result.refundMinorUnits, result.currency)}, to the payment method you
-						paid with. Retained for the service supplied:{" "}
-						{formatMoney(result.retainedMinorUnits, result.currency)}. Your access has ended.
+						{t("withdrawnBody", {
+							refund: formatMoney(result.refundMinorUnits, result.currency),
+							retained: formatMoney(result.retainedMinorUnits, result.currency),
+						})}
 					</p>
 				</AlertDescription>
 			</Alert>

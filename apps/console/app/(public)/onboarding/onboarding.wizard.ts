@@ -35,6 +35,23 @@ export const ONBOARDING_PLANS = ["community", "pro"] as const;
 /** The sentence under an unticked terms box when the server has not said which documents it covers. */
 export const TERMS_REQUIRED_FALLBACK = "Tick the box to accept the Terms of Service.";
 
+/**
+ * The English sentences the submit schema refuses with, keyed by their catalogue key under
+ * `onboarding.form.errors`. The schema stays English (it is the contract the tests and the server
+ * share); the form shows each one translated (`FieldError` in `components/auth/onboarding-form.tsx`).
+ * A sentence not listed here — the slug rules from `@repo/org-slug`, a server refusal — is shown as given.
+ */
+export const ONBOARDING_SCHEMA_MESSAGES = {
+	nameRequired: "Give your organization a name.",
+	roleTooLong: "Keep your role under 200 characters.",
+	vatIdTooLong: "Keep the VAT number under 32 characters.",
+	countryRequired: "Select the country this organization is billed in.",
+	roleRequired: "Say what your role is — a purchase for a company needs someone who can act for it.",
+	vatStatusRequired: "Say whether the organization has a VAT number.",
+	vatIdRequired: "Enter the VAT number.",
+	stateRequired: "Select the US state this organization is billed in.",
+} as const;
+
 /** The form's values as typed. */
 export interface OnboardingValues {
 	plan: (typeof ONBOARDING_PLANS)[number];
@@ -66,13 +83,13 @@ export interface OnboardingValues {
 export const onboardingSchema = z
 	.object({
 		plan: z.enum(ONBOARDING_PLANS),
-		name: z.string().trim().min(2, "Give your organization a name.").max(200),
+		name: z.string().trim().min(2, ONBOARDING_SCHEMA_MESSAGES.nameRequired).max(200),
 		slug: z.string().max(200),
 		billingCountry: z.string(),
 		business: z.boolean(),
-		role: z.string().max(200, "Keep your role under 200 characters."),
+		role: z.string().max(200, ONBOARDING_SCHEMA_MESSAGES.roleTooLong),
 		vatIdStatus: z.enum(["", "given", "not_given"]),
-		vatId: z.string().max(32, "Keep the VAT number under 32 characters."),
+		vatId: z.string().max(32, ONBOARDING_SCHEMA_MESSAGES.vatIdTooLong),
 		billingState: z.string().max(2),
 		acceptTerms: z.boolean(),
 		termsRequired: z.boolean(),
@@ -88,14 +105,14 @@ export const onboardingSchema = z
 			ctx.addIssue({
 				code: "custom",
 				path: ["billingCountry"],
-				message: "Select the country this organization is billed in.",
+				message: ONBOARDING_SCHEMA_MESSAGES.countryRequired,
 			});
 		}
 		if (values.business && values.role.trim().length < 2) {
 			ctx.addIssue({
 				code: "custom",
 				path: ["role"],
-				message: "Say what your role is — a purchase for a company needs someone who can act for it.",
+				message: ONBOARDING_SCHEMA_MESSAGES.roleRequired,
 			});
 		}
 		const country = values.billingCountry.trim().toUpperCase();
@@ -104,18 +121,18 @@ export const onboardingSchema = z
 				ctx.addIssue({
 					code: "custom",
 					path: ["vatIdStatus"],
-					message: "Say whether the organization has a VAT number.",
+					message: ONBOARDING_SCHEMA_MESSAGES.vatStatusRequired,
 				});
 			}
 			if (values.vatIdStatus === "given" && values.vatId.trim().length === 0) {
-				ctx.addIssue({ code: "custom", path: ["vatId"], message: "Enter the VAT number." });
+				ctx.addIssue({ code: "custom", path: ["vatId"], message: ONBOARDING_SCHEMA_MESSAGES.vatIdRequired });
 			}
 		}
 		if (country === "US" && !isUsStateCode(values.billingState)) {
 			ctx.addIssue({
 				code: "custom",
 				path: ["billingState"],
-				message: "Select the US state this organization is billed in.",
+				message: ONBOARDING_SCHEMA_MESSAGES.stateRequired,
 			});
 		}
 	});

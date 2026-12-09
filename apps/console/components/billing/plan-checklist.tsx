@@ -7,8 +7,14 @@
 // pricing). Stays put while the right panel swaps name → payment.
 
 import { Check, ExternalLink } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { env } from "next-runtime-env";
-import { checkoutFeaturesIn, type PlanCatalogEntry, type SupportedCurrency } from "@repo/plan-catalog";
+import {
+	checkoutFeaturesIn,
+	localizePlan,
+	type PlanCatalogEntry,
+	type SupportedCurrency,
+} from "@repo/plan-catalog";
 import { cn } from "@repo/ui/utils";
 
 /**
@@ -24,13 +30,15 @@ export function PlanChecklist({
 	currency?: SupportedCurrency;
 	className?: string;
 }) {
-	const features = checkoutFeaturesIn(meta, currency);
+	const t = useTranslations("billing.planChecklist");
+	const locale = useLocale();
+	const features = checkoutFeaturesIn(localizePlan(meta, locale), currency);
 	const base = env("NEXT_PUBLIC_LEGAL_URL") ?? "https://alethialabs.io";
 	const pricingUrl = `${base.replace(/\/+$/, "")}/pricing`;
 
 	return (
 		<div className={cn("flex flex-col", className)}>
-			<span className="vx-eyebrow">What&apos;s included</span>
+			<span className="vx-eyebrow">{t("whatsIncluded")}</span>
 			<ul className="mt-4 space-y-4">
 				{features.map((f) => (
 					<li key={f.title} className="flex gap-2.5">
@@ -56,7 +64,7 @@ export function PlanChecklist({
 				rel="noreferrer"
 				className="mt-5 inline-flex items-center gap-1.5 text-ui-sm text-text-tertiary transition-colors hover:text-text-primary"
 			>
-				Learn more about pricing
+				{t("learnMore")}
 				<ExternalLink size={12} />
 			</a>
 		</div>

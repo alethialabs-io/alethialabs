@@ -12,6 +12,7 @@
 import type React from "react";
 import { useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { AlethiaLockup } from "@repo/brand/lockup";
@@ -21,15 +22,19 @@ import { PrivacySettingsButton } from "@repo/privacy/privacy-settings-button";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import { authClient } from "@/lib/auth/client";
-import { AUTH } from "@/lib/copy/vocabulary";
 import { legalUrl, statusUrl } from "@/lib/legal";
 import { useAuthPrefsStore } from "@/lib/stores/use-auth-prefs-store";
 import { clearAllWizardDrafts } from "@/lib/wizard/draft";
 
-/** Said when the session could not be ended: nothing in this browser was changed. */
+/**
+ * Said when the session could not be ended: nothing in this browser was changed. The shell itself
+ * says it in the interface language (`auth.shell.signOutFailed`, the same English); this constant is
+ * the English the OAuth consent screen still uses.
+ */
 export const AUTH_SHELL_SIGN_OUT_FAILED = "Couldn't sign you out. You are still signed in. Try again.";
 
 /**
@@ -45,6 +50,7 @@ export const AUTH_SHELL_SIGN_OUT_FAILED = "Couldn't sign you out. You are still 
  */
 function SignedInAs() {
   const { viewer } = useViewer();
+  const t = useTranslations("auth.shell");
   const [signingOut, setSigningOut] = useState(false);
   if (!viewer) return null;
 
@@ -60,18 +66,18 @@ function SignedInAs() {
     });
     if (outcome === "failed") {
       setSigningOut(false);
-      toast.error(AUTH_SHELL_SIGN_OUT_FAILED);
+      toast.error(t("signOutFailed"));
     }
   };
 
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span className="min-w-0 truncate text-ui-md text-text-tertiary" data-ph-mask>
-        <span className="hidden sm:inline">Signed in as </span>
+        <span className="hidden sm:inline">{t("signedInAs")} </span>
         <span className="text-text-primary">{viewer.email}</span>
       </span>
       <Button variant="outline" size="sm" onClick={signOut} pending={signingOut}>
-        {AUTH.signOut}
+        {t("signOut")}
       </Button>
     </div>
   );
@@ -132,6 +138,7 @@ export function AuthShell({
   children,
 }: AuthShellProps) {
   const status = statusUrl();
+  const t = useTranslations("auth.shell");
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-background">
       {/* The same page chrome the marketing site wears — the hairline viewport frame
@@ -153,40 +160,45 @@ export function AuthShell({
       <header className="relative z-30 flex items-center justify-between gap-4 px-8 py-6">
         <Link
           href="/"
-          aria-label="Alethia Labs — home"
+          aria-label={t("homeLabel")}
           className="vx-clamp vx-clamp--tight inline-flex items-center transition-opacity hover:opacity-80"
         >
           <AlethiaLockup tag="labs" size={24} className="text-text-primary" />
         </Link>
 
-        {switchPrompt && switchHref && switchLabel ? (
-          <div className="flex items-center gap-3 whitespace-nowrap">
-            <span className="hidden text-ui-md text-text-tertiary sm:inline">
-              {switchPrompt}
-            </span>
-            {/* This is an `<a href>` to the other front door, and it is announced as a
-                LINK: `@repo/ui/button` gives any `render` element with an `href`
-                `role="link"` (#5444). It once carried its own `role="link"` because
-                base-ui stamps `role="button"` on a non-native render, and as a button it
-                shared its accessible name with the no-account card's real "Create an
-                account" button on /login — two BUTTONS of one name, one of which carries
-                the email the visitor just typed (strict mode, run 35917620550).
-                tests/components/auth-shell-switch-role.test.tsx pins the link role. */}
-            <Button
-              variant="outline"
-              size="sm"
-              nativeButton={false}
-              render={<Link href={switchHref} />}
-            >
-              {switchLabel}
-              <ArrowRight className="size-3.5 opacity-70" />
-            </Button>
-          </div>
-        ) : (
-          // No switch means a screen past sign-in (the two front doors are the only callers that
-          // pass one), so it says who is signed in and offers the way out.
-          <SignedInAs />
-        )}
+        <div className="flex min-w-0 items-center gap-3">
+          {/* The language switch sits on every front-door screen, beside whatever the right-hand
+              side says, so a buyer can turn the purchase path into Bulgarian before typing anything. */}
+          <LanguageSwitch className="shrink-0" />
+          {switchPrompt && switchHref && switchLabel ? (
+            <div className="flex items-center gap-3 whitespace-nowrap">
+              <span className="hidden text-ui-md text-text-tertiary sm:inline">
+                {switchPrompt}
+              </span>
+              {/* This is an `<a href>` to the other front door, and it is announced as a
+                  LINK: `@repo/ui/button` gives any `render` element with an `href`
+                  `role="link"` (#5444). It once carried its own `role="link"` because
+                  base-ui stamps `role="button"` on a non-native render, and as a button it
+                  shared its accessible name with the no-account card's real "Create an
+                  account" button on /login — two BUTTONS of one name, one of which carries
+                  the email the visitor just typed (strict mode, run 35917620550).
+                  tests/components/auth-shell-switch-role.test.tsx pins the link role. */}
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link href={switchHref} />}
+              >
+                {switchLabel}
+                <ArrowRight className="size-3.5 opacity-70" />
+              </Button>
+            </div>
+          ) : (
+            // No switch means a screen past sign-in (the two front doors are the only callers that
+            // pass one), so it says who is signed in and offers the way out.
+            <SignedInAs />
+          )}
+        </div>
       </header>
 
       {/* center stage */}
@@ -207,13 +219,13 @@ export function AuthShell({
           {/* The year was hard-coded and would have quietly gone stale. */}
           <span>© {new Date().getFullYear()} {LEGAL_ENTITY.tradingName}</span>
           <a href={legalUrl("/terms")} className="vx-clamp vx-clamp--tight transition-colors hover:text-text-primary">
-            Terms
+            {t("terms")}
           </a>
           <a href={legalUrl("/privacy")} className="vx-clamp vx-clamp--tight transition-colors hover:text-text-primary">
-            Privacy
+            {t("privacy")}
           </a>
           <a href={legalUrl("/legal/source")} className="vx-clamp vx-clamp--tight transition-colors hover:text-text-primary">
-            Source
+            {t("source")}
           </a>
           {/* Consent was withdrawable from the signed-in account menu and from
               nowhere on the public pages — where the choice is actually made. */}
@@ -229,7 +241,7 @@ export function AuthShell({
           >
             <span className="ah-pulse" />
             <span className="font-mono text-ui-2xs tracking-[0.06em] text-text-tertiary transition-colors hover:text-text-primary">
-              All systems operational
+              {t("statusOk")}
             </span>
           </a>
         ) : null}

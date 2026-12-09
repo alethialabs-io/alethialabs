@@ -8,12 +8,11 @@ import type React from "react";
 import { authClient } from "@/lib/auth/client";
 import {
 	CHALLENGE_REFUSAL_CODES,
-	CHALLENGE_REFUSED_MESSAGE,
 	SIGNUP_CHALLENGE_ACTION,
 	SIGNUP_DISPOSABLE_EMAIL,
 	SIGNUP_NETWORK_LIMIT,
-	SIGNUP_REFUSAL_MESSAGES,
 	isSignupRefusalCode,
+	type SignupRefusalCode,
 } from "@/lib/auth/signup-guard/codes";
 import { requestEmailCode } from "@/app/server/actions/auth";
 import { track } from "@/lib/analytics/track";
@@ -43,6 +42,7 @@ import {
 import { ArrowRight, Fingerprint, KeyRound, Lock } from "lucide-react";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -54,7 +54,6 @@ import { hardNavigate } from "@/components/shell/hard-navigate";
 import {
 	conditionalMediationAvailable,
 	PASSKEY_AUTOCOMPLETE,
-	PASSKEY_SIGN_IN_FAILED,
 	shouldReportPasskeyFailure,
 } from "@/components/auth/passkey/passkey-sign-in";
 import { clearSentCode, readSentCode, resendCooldownLeft, writeSentCode } from "@/components/auth/sent-code";
@@ -73,36 +72,9 @@ import { useWizardEngine } from "@/lib/wizard/use-wizard";
 
 export type AuthMode = "login" | "signup";
 
-/** Per-mode copy. Logic is identical — email-OTP (type "sign-in") creates the
- * user on first verify, so signup and login share the same code paths. */
-const COPY: Record<
-	AuthMode,
-	{
-		eyebrow: string;
-		title: string;
-		sub: string;
-		emailEyebrow: string;
-		emailTitle: string;
-		verifyCta: string;
-	}
-> = {
-	login: {
-		eyebrow: "Welcome back",
-		title: "Sign in to Alethia",
-		sub: "Your clusters are where you left them.",
-		emailEyebrow: "Sign in",
-		emailTitle: "Sign in with email",
-		verifyCta: "Continue",
-	},
-	signup: {
-		eyebrow: "Get started",
-		title: "Create your account",
-		sub: "Your first cluster, on any cloud.",
-		emailEyebrow: "Get started",
-		emailTitle: "Sign up with email",
-		verifyCta: "Create account",
-	},
-};
+// Per-mode copy lives in the catalogue (`auth.form.login` / `auth.form.signup`). Logic is
+// identical — email-OTP (type "sign-in") creates the user on first verify, so signup and login
+// share the same code paths.
 
 /**
  * The sign-in page's location: the shallow one (`lib/wizard/location.ts`), with the URL that names
@@ -154,21 +126,13 @@ function digitsOnly(pasted: string): string {
 	return pasted.replace(/\D/g, "").slice(0, 6);
 }
 
-/** Shown when the sign-in code email could not be sent (or the request failed outright). */
-const SEND_FAILED_MESSAGE = "We couldn’t send the code — try again.";
-
-/** Shown when sign-in succeeded but the server did not continue the OAuth authorization. */
-const OAUTH_RESUME_FAILED_MESSAGE =
-	"You’re signed in, but the connection didn’t continue. Start it again from your app.";
-
-/**
- * Shown when the provider's signed sign-in link has expired (#8042): the server refuses every
- * sign-in that carries it, so the only way on is a new link, which only the client can start.
- */
-const CONNECTION_EXPIRED_MESSAGE = "This sign-in link has expired. Start the connection again from your app.";
-
-/** Shown when the auth server is rate-limiting this browser. */
-const RATE_LIMITED_MESSAGE = "Too many attempts — wait a minute, then try again.";
+// The form's refusals are catalogue keys under `auth.form.errors`, translated where they are shown:
+//   sendFailed         — the sign-in code email could not be sent (or the request failed outright);
+//   oauthResumeFailed  — sign-in succeeded but the server did not continue the OAuth authorization;
+//   connectionExpired  — the provider's signed sign-in link has expired (#8042): the server refuses
+//                        every sign-in that carries it, so the only way on is a new link, which only
+//                        the client can start;
+//   rateLimited        — the auth server is rate-limiting this browser.
 
 /**
  * What the form says when a code is refused, keyed by the email-OTP plugin's error code. Each says
@@ -176,20 +140,23 @@ const RATE_LIMITED_MESSAGE = "Too many attempts — wait a minute, then try agai
  * retyping it can never work — those point at Resend. `clear` empties the field only where the
  * code in it is dead; a mistyped digit is easier to fix in place.
  */
-const VERIFY_FAILURES: Record<string, { message: string; clear: boolean }> = {
-	INVALID_OTP: { message: "That code didn’t work — try again.", clear: false },
-	OTP_EXPIRED: {
-		message: "That code has expired. Use Resend code to get a new one.",
-		clear: true,
-	},
-	TOO_MANY_ATTEMPTS: {
-		message: "Too many wrong tries — that code no longer works. Use Resend code to get a new one.",
-		clear: true,
-	},
-};
+const VERIFY_FAILURES = {
+	INVALID_OTP: { key: "invalidCode", clear: false },
+	OTP_EXPIRED: { key: "codeExpired", clear: true },
+	TOO_MANY_ATTEMPTS: { key: "tooManyAttempts", clear: true },
+} as const;
 
 /** The refusal for any other code the verify call answers with: never the server's own text. */
-const VERIFY_FAILED = { message: "That code didn’t work — try again.", clear: false };
+const VERIFY_FAILED = { key: "invalidCode", clear: false } as const;
+
+/**
+ * The catalogue key (`auth.form.errors`) for each sign-up refusal code. The server's English for
+ * the same codes is `SIGNUP_REFUSAL_MESSAGES`; the catalogue's English is identical.
+ */
+const SIGNUP_REFUSAL_KEYS = {
+	[SIGNUP_DISPOSABLE_EMAIL]: "signupDisposableEmail",
+	[SIGNUP_NETWORK_LIMIT]: "signupNetworkLimit",
+} as const satisfies Record<SignupRefusalCode, string>;
 
 /**
  * The organization name as typed into the SSO entry. A pasted sign-in URL
@@ -203,22 +170,22 @@ export function ssoSlugFrom(raw: string): string {
 	return tail.split(/[/?#]/)[0] ?? "";
 }
 
-/** The SSO entry's one field: something that reduces to a well-formed organization slug. */
+/** The SSO field's message when nothing usable was typed: a catalogue key under `auth.form.errors`. */
+const SSO_SLUG_REQUIRED = "ssoSlugRequired";
+/** The SSO field's message when the name cannot be an organization slug: a catalogue key too. */
+const SSO_SLUG_INVALID = "ssoSlugInvalid";
+
+/**
+ * The SSO entry's one field: something that reduces to a well-formed organization slug. Its
+ * messages are catalogue keys, translated where the field's error is shown.
+ */
 const ssoSchema = z.object({
 	slug: z
 		.string()
-		.refine((raw) => ssoSlugFrom(raw).length > 0, "Enter your organization’s name in Alethia.")
-		.refine(
-			(raw) => isOrgSlug(ssoSlugFrom(raw)),
-			"Use the name from your organization’s sign-in link — lowercase letters, numbers and hyphens.",
-		),
+		.refine((raw) => ssoSlugFrom(raw).length > 0, SSO_SLUG_REQUIRED)
+		.refine((raw) => isOrgSlug(ssoSlugFrom(raw)), SSO_SLUG_INVALID),
 });
 type SsoValues = z.infer<typeof ssoSchema>;
-
-/** The banner for a provider hand-off that never left the page, naming the provider by its label. */
-function oauthFailedMessage(provider: AuthProvider): string {
-	return `We couldn’t start sign-in with ${lookup(PROVIDER_LABELS, provider)} — try again.`;
-}
 
 /**
  * Where a NEW account goes after its first sign-in. Every new account passes through
@@ -232,32 +199,35 @@ export function newAccountDestination(next: string | null): string {
 	return `/onboarding?next=${encodeURIComponent(next)}`;
 }
 
-/** Allowlisted banner copy keyed by `?error=` / `?message=`. Arbitrary querystring
- *  text is never rendered (anti-phishing) — unknown codes show no banner. */
-const AUTH_MESSAGES: Record<string, string> = {
-	oauth: "We couldn’t sign you in with that provider — try again.",
-	access_denied: "Sign-in was cancelled.",
-	session_expired: "Your session expired — please sign in again.",
-	verify_email: "Check your email to finish signing in.",
+/** Allowlisted banner copy keyed by `?error=` / `?message=`, as catalogue keys under
+ *  `auth.form.errors`. Arbitrary querystring text is never rendered (anti-phishing) — unknown
+ *  codes show no banner. */
+const AUTH_MESSAGES = {
+	oauth: "oauth",
+	access_denied: "accessDenied",
+	session_expired: "sessionExpired",
+	verify_email: "verifyEmail",
 	// The four reasons app/(public)/sso/[slug]/route.ts can bounce back with. They
 	// arrive under `sso_error`, and none of them had an entry here — so every SP-
 	// initiated SSO failure redirected to a login page that looked completely normal
 	// and said nothing at all. An allowlist that silently drops a code its own
 	// codebase emits is not an allowlist, it is a dropped error.
-	unknown_org: "We don’t recognize that organization.",
-	no_provider: "Single sign-on isn’t set up for that organization.",
-	sso_unavailable: "Single sign-on is temporarily unavailable — try again shortly.",
-	sign_in_unavailable: "We couldn’t start single sign-on — try again shortly.",
+	unknown_org: "unknownOrg",
+	no_provider: "noProvider",
+	sso_unavailable: "ssoUnavailable",
+	sign_in_unavailable: "ssoStartFailed",
 	// The SSO route's answer when the provider refused the connection's signed link (#8042).
-	connection_expired: CONNECTION_EXPIRED_MESSAGE,
+	connection_expired: "connectionExpired",
 	// The sign-up controls (lib/auth/signup-guard). An OAuth sign-up they refuse comes back here
-	// as `?error=<code>`; the copy is the server's own, from the one shared module.
-	[SIGNUP_DISPOSABLE_EMAIL]: SIGNUP_REFUSAL_MESSAGES[SIGNUP_DISPOSABLE_EMAIL],
-	[SIGNUP_NETWORK_LIMIT]: SIGNUP_REFUSAL_MESSAGES[SIGNUP_NETWORK_LIMIT],
-};
+	// as `?error=<code>`; the English is the server's own (`SIGNUP_REFUSAL_MESSAGES`).
+	...SIGNUP_REFUSAL_KEYS,
+} as const;
+
+/** A banner's catalogue key under `auth.form.errors`. */
+type BannerKey = (typeof AUTH_MESSAGES)[keyof typeof AUTH_MESSAGES];
 
 /**
- * The banner for a `?error=` / `?message=` / `?sso_error=` redirect, or null.
+ * The banner's catalogue key for a `?error=` / `?message=` / `?sso_error=` redirect, or null.
  *
  * Every `error` value is read, last first, because Better Auth APPENDS its own `error` to the
  * errorCallbackURL it was given, which already carries `?error=oauth`. A refused OAuth sign-up
@@ -265,14 +235,14 @@ const AUTH_MESSAGES: Record<string, string> = {
  * would show the generic provider message instead of the reason. Only allowlisted codes render;
  * `error_description` never does.
  */
-function bannerFor(searchParams: URLSearchParams): string | null {
+function bannerFor(searchParams: URLSearchParams): BannerKey | null {
 	const codes = [
 		...searchParams.getAll("error").reverse(),
 		searchParams.get("message"),
 		searchParams.get("sso_error"),
 	];
 	for (const code of codes) {
-		if (code && Object.hasOwn(AUTH_MESSAGES, code)) return AUTH_MESSAGES[code] ?? null;
+		if (code && Object.hasOwn(AUTH_MESSAGES, code)) return lookup(AUTH_MESSAGES, code) ?? null;
 	}
 	return null;
 }
@@ -387,10 +357,6 @@ export function SignupChallenge({
 	return <div ref={el} className="flex justify-center empty:hidden" />;
 }
 
-/** Shown when the challenge script could not load (an extension or a network blocking it). */
-const CHALLENGE_UNAVAILABLE_MESSAGE =
-	"The security check couldn’t load. Allow challenges.cloudflare.com, or sign in with a provider above.";
-
 /**
  * One OAuth provider tile — spinner while its own sign-in is in flight.
  *
@@ -462,7 +428,9 @@ function LeadMethodButton({
 	loadingProvider: string | null;
 	onSelect: (method: AuthMethod) => void;
 }) {
-	const name = method === "email" ? "email" : method === "passkey" ? "a passkey" : lookup(PROVIDER_LABELS, method);
+	const t = useTranslations("auth.form.lead");
+	// A passkey never reads its name: it has its own sentence.
+	const name = method === "email" ? t("emailName") : method === "passkey" ? "" : lookup(PROVIDER_LABELS, method);
 	const spinning = loadingProvider === method;
 	return (
 		<Button
@@ -471,7 +439,7 @@ function LeadMethodButton({
 			disabled={isLoading}
 			pending={spinning}
 			variant="outline"
-			aria-label={method === "passkey" ? "Sign in with a passkey (last used)" : `Continue with ${name} (last used)`}
+			aria-label={method === "passkey" ? t("passkeyLastUsed") : t("continueWithLastUsed", { method: name ?? "" })}
 			className="relative h-[46px] w-full min-w-0 gap-[9px] border-ring bg-surface-muted text-ui-md hover:bg-surface-muted"
 		>
 			{method === "email" ? (
@@ -486,11 +454,11 @@ function LeadMethodButton({
 				    provider's name alone does. Email keeps the phrase — it fits. A passkey
 				    says what it does: "Sign in with a passkey". */}
 				{method === "passkey" ? (
-					"Sign in with a passkey"
+					t("passkey")
 				) : (
 					<>
 						<span className={method === "email" ? undefined : "max-[399px]:hidden"}>
-							Continue with{" "}
+							{t("continueWith")}{" "}
 						</span>
 						{name}
 					</>
@@ -500,7 +468,7 @@ function LeadMethodButton({
 				aria-hidden="true"
 				className="vx-badge-mono pointer-events-none absolute -top-[7px] right-3 border bg-background px-1.5 py-px leading-none"
 			>
-				Last used
+				{t("lastUsed")}
 			</span>
 		</Button>
 	);
@@ -525,7 +493,26 @@ interface AuthFormProps {
 export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormProps) {
 	// Passkey sign-in signs an existing account in; it never creates one.
 	const passkeys = passkeysOffered && mode === "login";
-	const copy = COPY[mode];
+	const t = useTranslations("auth.form");
+	const te = useTranslations("auth.form.errors");
+	const copy =
+		mode === "login"
+			? {
+					eyebrow: t("login.eyebrow"),
+					title: t("login.title"),
+					sub: t("login.sub"),
+					emailEyebrow: t("login.emailEyebrow"),
+					emailTitle: t("login.emailTitle"),
+					verifyCta: t("login.verifyCta"),
+				}
+			: {
+					eyebrow: t("signup.eyebrow"),
+					title: t("signup.title"),
+					sub: t("signup.sub"),
+					emailEyebrow: t("signup.emailEyebrow"),
+					emailTitle: t("signup.emailTitle"),
+					verifyCta: t("signup.verifyCta"),
+				};
 	const searchParams = useSearchParams();
 	const router = useRouter();
 
@@ -640,8 +627,8 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const [notice, setNotice] = useState<{ text: string; step: string | null } | null>(() => {
 		// An auto-started provider clears any banner, as a click on its tile does.
 		if (hintedProvider !== null) return null;
-		const text = bannerFor(new URLSearchParams(searchParams.toString()));
-		return text === null ? null : { text, step: null };
+		const key = bannerFor(new URLSearchParams(searchParams.toString()));
+		return key === null ? null : { text: te(key), step: null };
 	});
 	const error = notice !== null && (notice.step === null || notice.step === step) ? notice.text : null;
 	/** Shows `text` on the current step, or clears the banner for null. */
@@ -666,7 +653,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				key={challengeRound}
 				siteKey={challengeSiteKey}
 				onToken={setChallengeToken}
-				onUnavailable={() => setError(CHALLENGE_UNAVAILABLE_MESSAGE)}
+				onUnavailable={() => setError(te("challengeUnavailable"))}
 			/>
 		) : null;
 
@@ -708,6 +695,10 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const successDestination =
 		mode === "signup" ? newAccountDestination(next) : (next ?? "/dashboard");
 
+	/** The banner for a provider hand-off that never left the page, naming the provider by its label. */
+	const oauthFailedMessage = (provider: AuthProvider): string =>
+		te("oauthStartFailed", { provider: lookup(PROVIDER_LABELS, provider) ?? provider });
+
 	/**
 	 * The OAuth hand-off itself, for a form already marked as signing in with `provider` (by a
 	 * click, or by the `?provider=` hint's initial state). Every exit that does not reach the
@@ -716,7 +707,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const startOAuth = async (provider: AuthProvider) => {
 		// The server refuses a sign-in that carries an expired connection link (#8042).
 		if (resumeExpired()) {
-			setError(CONNECTION_EXPIRED_MESSAGE);
+			setError(te("connectionExpired"));
 			setIsLoading(false);
 			setLoadingProvider(null);
 			return;
@@ -785,7 +776,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	const handlePasskeyLogin = async (autoFill = false) => {
 		if (!passkeys) return;
 		if (resumeExpired()) {
-			setError(CONNECTION_EXPIRED_MESSAGE);
+			setError(te("connectionExpired"));
 			return;
 		}
 		if (!autoFill) {
@@ -801,7 +792,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			error = { code: "AUTH_CANCELLED" };
 		}
 		if (error) {
-			if (shouldReportPasskeyFailure(autoFill, error)) setError(PASSKEY_SIGN_IN_FAILED);
+			if (shouldReportPasskeyFailure(autoFill, error)) setError(te("passkeyFailed"));
 			setIsLoading(false);
 			setLoadingProvider(null);
 			return;
@@ -814,7 +805,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				hardNavigate(resume);
 				return;
 			}
-			setError(OAUTH_RESUME_FAILED_MESSAGE);
+			setError(te("oauthResumeFailed"));
 			setIsLoading(false);
 			setLoadingProvider(null);
 			return;
@@ -864,7 +855,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 	 */
 	const sendCode = async (): Promise<string | null> => {
 		// The server would refuse the send for the expired signature it carries; say what to do.
-		if (resumeExpired()) return CONNECTION_EXPIRED_MESSAGE;
+		if (resumeExpired()) return te("connectionExpired");
 		const type: "sign-in" = "sign-in";
 		const body = { email: form.getValues("email").trim(), type };
 		// With the challenge on, the token rides in the header Better Auth's captcha plugin reads,
@@ -879,13 +870,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				: await authClient.emailOtp.sendVerificationOtp(body);
 			if (!error) return null;
 			if (error.code && CHALLENGE_REFUSAL_CODES.includes(error.code)) {
-				return CHALLENGE_REFUSED_MESSAGE;
+				return te("challengeRefused");
 			}
-			if (isSignupRefusalCode(error.code)) return SIGNUP_REFUSAL_MESSAGES[error.code];
-			if (error.status === 429) return RATE_LIMITED_MESSAGE;
-			return SEND_FAILED_MESSAGE;
+			if (isSignupRefusalCode(error.code)) return te(SIGNUP_REFUSAL_KEYS[error.code]);
+			if (error.status === 429) return te("rateLimited");
+			return te("sendFailed");
 		} catch {
-			return SEND_FAILED_MESSAGE;
+			return te("sendFailed");
 		}
 	};
 
@@ -929,7 +920,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			try {
 				({ outcome } = await requestEmailCode({ email: address, mode }));
 			} catch {
-				setError(SEND_FAILED_MESSAGE);
+				setError(te("sendFailed"));
 				return;
 			}
 			if (outcome === "no-account") {
@@ -977,13 +968,14 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			// shared copy. An expired or exhausted code points at Resend, because retyping it can
 			// never work; anything else is still "that code didn't work".
 			// An expired connection link is neither: no sign-in on this page can continue it.
+			const known = lookup(VERIFY_FAILURES, error.code ?? "") ?? VERIFY_FAILED;
 			const failure: { message: string; clear: boolean } = resumeExpired()
-				? { message: CONNECTION_EXPIRED_MESSAGE, clear: false }
+				? { message: te("connectionExpired"), clear: false }
 				: isSignupRefusalCode(error.code)
-					? { message: SIGNUP_REFUSAL_MESSAGES[error.code], clear: true }
+					? { message: te(SIGNUP_REFUSAL_KEYS[error.code]), clear: true }
 					: error.status === 429
-						? { message: RATE_LIMITED_MESSAGE, clear: false }
-						: (lookup(VERIFY_FAILURES, error.code ?? "") ?? VERIFY_FAILED);
+						? { message: te("rateLimited"), clear: false }
+						: { message: te(known.key), clear: known.clear };
 			setError(failure.message);
 			if (failure.clear) setCode("");
 			setIsLoading(false);
@@ -1003,7 +995,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				hardNavigate(resume);
 				return;
 			}
-			setError(OAUTH_RESUME_FAILED_MESSAGE);
+			setError(te("oauthResumeFailed"));
 			setIsLoading(false);
 			setLoadingProvider(null);
 			return;
@@ -1068,8 +1060,11 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		showStep(SIGN_IN_STEPS.email);
 	};
 
-	const emailError = form.formState.errors.email?.message;
-	const ssoError = ssoForm.formState.errors.slug?.message;
+	// The email field has one rule (`emailStepSchema`), so any error on it is that rule's sentence.
+	const emailError = form.formState.errors.email?.message ? te("invalidEmail") : undefined;
+	const ssoErrorKey = ssoForm.formState.errors.slug?.message;
+	const ssoError =
+		ssoErrorKey === undefined ? undefined : te(ssoErrorKey === SSO_SLUG_INVALID ? SSO_SLUG_INVALID : SSO_SLUG_REQUIRED);
 
 	/** The SSO entry's submit: hands off to the organization's SP-initiated sign-in route. */
 	const handleSsoContinue = (values: SsoValues) => {
@@ -1077,7 +1072,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		setLoadingProvider("sso");
 		setError(null);
 		if (resumeExpired()) {
-			setError(CONNECTION_EXPIRED_MESSAGE);
+			setError(te("connectionExpired"));
 			setIsLoading(false);
 			setLoadingProvider(null);
 			return;
@@ -1114,19 +1109,21 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
-					<p className="vx-eyebrow">Verify</p>
+					<p className="vx-eyebrow">{t("code.eyebrow")}</p>
 					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
-						Enter your code
+						{t("code.title")}
 					</h1>
 					<p className="text-ui-lg leading-[1.55] text-text-secondary">
-						We sent a 6-digit code to{" "}
-						<span className="font-medium text-text-primary">{email}</span>.{" "}
+						{t.rich("code.sentTo", {
+							address: email,
+							email: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
+						})}{" "}
 						<button
 							type="button"
 							onClick={backToEmail}
 							className="text-text-tertiary underline underline-offset-2 transition-colors hover:text-text-primary"
 						>
-							Change
+							{t("code.change")}
 						</button>
 					</p>
 				</div>
@@ -1152,7 +1149,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 									// ("418 902") or "code: 418902" fills all six boxes.
 									pasteTransformer={digitsOnly}
 									disabled={isLoading}
-									aria-label="6-digit sign-in code"
+									aria-label={t("code.otpLabel")}
 									// Never let session replay capture the login code (OTP digits render as text, not
 									// a masked <input>, so maskAllInputs alone wouldn't hide them).
 									data-ph-mask
@@ -1178,7 +1175,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 						onClick={() => handleVerify(code)}
 						disabled={isLoading || code.length < 6}
 						loading={loadingProvider === "verify"}
-						loadingLabel="Verifying…"
+						loadingLabel={t("code.verifying")}
 					>
 						{copy.verifyCta}
 					</PrimaryButton>
@@ -1191,7 +1188,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							onClick={backToEmail}
 							className="text-text-tertiary transition-colors hover:text-text-primary"
 						>
-							← Use a different email
+							{t("code.differentEmail")}
 						</button>
 						<button
 							type="button"
@@ -1200,10 +1197,10 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							className="text-text-tertiary transition-colors hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							{cooldown > 0
-								? `Resend in ${fmtCountdown(cooldown)}`
+								? t("code.resendIn", { time: fmtCountdown(cooldown) })
 								: loadingProvider === "resend"
-									? "Sending…"
-									: "Resend code"}
+									? t("code.sending")
+									: t("code.resend")}
 						</button>
 					</div>
 				</div>
@@ -1222,14 +1219,15 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		return (
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
-					<p className="vx-eyebrow">No account</p>
+					<p className="vx-eyebrow">{t("noAccount.eyebrow")}</p>
 					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
-						No account for this email
+						{t("noAccount.title")}
 					</h1>
 					<p className="text-ui-lg leading-[1.55] text-text-secondary">
-						We couldn’t find an Alethia account for{" "}
-						<span className="font-medium text-text-primary">{email}</span>. We’ve
-						emailed you a link to create one.
+						{t.rich("noAccount.body", {
+							address: email,
+							email: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
+						})}
 					</p>
 				</div>
 
@@ -1237,9 +1235,9 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 					<PrimaryButton
 						type="button"
 						onClick={() => router.push(signupHref)}
-						loadingLabel="Redirecting…"
+						loadingLabel={t("noAccount.redirecting")}
 					>
-						Create an account
+						{t("noAccount.create")}
 					</PrimaryButton>
 
 					<button
@@ -1250,7 +1248,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 						}}
 						className="mx-auto block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
-						← Use a different email
+						{t("code.differentEmail")}
 					</button>
 				</div>
 			</AuthCard>
@@ -1282,7 +1280,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							htmlFor="email"
 							className="font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary"
 						>
-							Work email
+							{t("email.label")}
 						</label>
 						{/* The clamp is on this wrapper, not on the Input: a replaced
 						    element renders no ::before, so an <input> cannot draw its own
@@ -1292,7 +1290,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							<Input
 								id="email"
 								type="email"
-								placeholder="name@company.com"
+								placeholder={t("email.placeholder")}
 								autoComplete={passkeys ? PASSKEY_AUTOCOMPLETE : "email"}
 								{...form.register("email")}
 								required
@@ -1318,9 +1316,9 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 						type="submit"
 						disabled={isLoading || !email || challengePending}
 						loading={loadingProvider === "email"}
-						loadingLabel="Sending code…"
+						loadingLabel={t("email.sending")}
 					>
-						Continue with email
+						{t("email.continue")}
 					</PrimaryButton>
 
 					<button
@@ -1331,7 +1329,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 						}}
 						className="mx-auto mt-2 block text-ui-md text-text-tertiary transition-colors hover:text-text-primary"
 					>
-						← Other sign-in options
+						{t("email.otherOptions")}
 					</button>
 				</form>
 			</AuthCard>
@@ -1349,7 +1347,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		<div className="flex items-center gap-3.5 py-2">
 			<span className="h-px flex-1 bg-border" />
 			<span className="font-mono text-ui-2xs uppercase tracking-[0.18em] text-text-disabled">
-				or
+				{t("providers.or")}
 			</span>
 			<span className="h-px flex-1 bg-border" />
 		</div>
@@ -1426,7 +1424,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							className="group h-[46px] w-full gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
 						>
 							<KeyRound className="size-4 opacity-80" />
-							Continue with email
+							{t("email.continue")}
 						</Button>
 					</>
 				) : null}
@@ -1441,7 +1439,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 						className="h-[46px] w-full gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
 					>
 						<Fingerprint className="size-4 opacity-80" />
-						Sign in with a passkey
+						{t("lead.passkey")}
 					</Button>
 				) : null}
 
@@ -1468,7 +1466,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 					className="h-[46px] w-full gap-[9px] border-border-strong text-ui-md hover:border-ring hover:bg-surface-muted"
 				>
 					<Lock className="size-4 opacity-80" />
-					Continue with SSO
+					{t("providers.sso")}
 				</Button>
 
 				{ssoOpen ? (
@@ -1482,13 +1480,13 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							htmlFor="sso-slug"
 							className="font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary"
 						>
-							Organization
+							{t("providers.ssoLabel")}
 						</label>
 						<div className="flex gap-[9px]">
 							<div className="vx-clamp vx-clamp--tight vx-clamp--field flex-1">
 								<Input
 									id="sso-slug"
-									placeholder="acme"
+									placeholder={t("providers.ssoPlaceholder")}
 									autoComplete="organization"
 									autoCapitalize="none"
 									spellCheck={false}
@@ -1506,7 +1504,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 								pending={loadingProvider === "sso"}
 								className="h-[46px] px-4 text-sm"
 							>
-								Continue
+								{t("providers.ssoContinue")}
 							</Button>
 						</div>
 						{ssoError ? (
@@ -1515,8 +1513,9 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 							</p>
 						) : (
 							<p id="sso-slug-help" className="text-ui-sm text-text-tertiary">
-								The name in your organization’s sign-in link — /sso/<span className="font-mono">name</span>.
-								You can paste the whole link.
+								{t.rich("providers.ssoHelp", {
+									mono: (chunks) => <span className="font-mono">{chunks}</span>,
+								})}
 							</p>
 						)}
 					</form>

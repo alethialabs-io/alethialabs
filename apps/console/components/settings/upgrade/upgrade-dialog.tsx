@@ -17,7 +17,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@repo/ui/dialog";
-import { planMeta } from "@repo/plan-catalog";
+import { useLocale, useTranslations } from "next-intl";
+import { localizePlan, planMeta } from "@repo/plan-catalog";
 import { useShellEdition } from "@/components/shell/shell-edition-provider";
 import { FEATURE_UPSELLS, type GatedFeature } from "./feature-catalog";
 import { UpsellActions } from "./upsell-actions";
@@ -41,11 +42,15 @@ export function UpgradeDialog({
 
   const meta = FEATURE_UPSELLS[feature];
   const Icon = meta.icon;
+  const t = useTranslations("plans.upsell");
+  const locale = useLocale();
   // Shared with FeatureUpsell and UpsellActions: one deployment answer for all three (#6939).
   // The hosted dialog's sentence is unchanged by it.
   const mode = upsellModeOf(meta, useShellEdition());
   const requirement =
-    mode.kind === "hosted" ? `This feature is available on the ${planMeta(meta.requiredPlan).name} plan.` : mode.requirement;
+    mode.kind === "hosted"
+      ? t("dialogAvailableOn", { plan: localizePlan(planMeta(meta.requiredPlan), locale).name })
+      : mode.requirement;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -55,9 +60,9 @@ export function UpgradeDialog({
           <div className="mb-1 flex size-10 items-center justify-center rounded-full bg-surface-muted text-text-tertiary">
             <Icon className="size-5" />
           </div>
-          <DialogTitle>{meta.title}</DialogTitle>
+          <DialogTitle>{t(`features.${feature}.title`)}</DialogTitle>
           <DialogDescription>
-            {meta.blurb} {requirement}
+            {t(`features.${feature}.blurb`)} {requirement}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="sm:justify-start">

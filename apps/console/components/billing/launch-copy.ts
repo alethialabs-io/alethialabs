@@ -10,6 +10,7 @@
 import { formatDate } from "@repo/format";
 import { type LaunchState, paidLaunchState } from "@repo/legal/launch";
 import { type NotOnSaleCopy, notOnSaleCopy } from "@repo/plan-catalog";
+import { dateLocaleFor, type Locale } from "@/i18n/locales";
 
 /**
  * The not-on-sale sentences for the launch state: "Pro is available from 15 Feb 2027" when a date
@@ -23,9 +24,13 @@ import { type NotOnSaleCopy, notOnSaleCopy } from "@repo/plan-catalog";
  * would show a visitor west of Greenwich the day before.
  *
  * @param state the launch state; defaults to today's `paidLaunchState().paid`.
+ * @param locale the interface language (`useLocale()`): the sentences and the date are in it.
+ *   English by default.
  */
-export function salesClosedCopy(state: LaunchState = paidLaunchState().paid): NotOnSaleCopy {
-	return notOnSaleCopy(state.status === "open" ? { status: "closed" } : state, (iso) =>
-		formatDate(iso, "date", "UTC"),
+export function salesClosedCopy(state: LaunchState = paidLaunchState().paid, locale: Locale = "en"): NotOnSaleCopy {
+	return notOnSaleCopy(
+		state.status === "open" ? { status: "closed" } : state,
+		(iso) => formatDate(iso, "date", "UTC", dateLocaleFor(locale)),
+		locale,
 	);
 }

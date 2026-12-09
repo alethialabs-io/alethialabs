@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { withPostHogConfig } from "@posthog/nextjs-config";
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
 
 // Cross-origin dev/proxy origins to allow (the public tunnel — Cloudflare quick tunnel /
 // ngrok — that `dev:stack`, or the sandbox box's tunnel, front the app with). Without this, Next blocks
@@ -77,7 +78,11 @@ async function frameHeaders() {
 	];
 }
 
-const nextConfig: NextConfig = {
+// next-intl's request configuration (the language of each request and its messages). The console
+// has no locale in its URLs; see i18n/request.ts for why.
+const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
+
+const nextConfig: NextConfig = withNextIntl({
 	output: "standalone",
 	headers: frameHeaders,
 	// `next build` type-checks against tsconfig.build.json — tsconfig.json minus every file the
@@ -277,7 +282,7 @@ const nextConfig: NextConfig = {
 			afterFiles: [...docs, ...posthog],
 		};
 	},
-};
+});
 
 // Console is the default zone: it owns the residual (incl. the `/{org}` wildcard). The
 // marketing-owned root paths are stitched to the marketing app by Caddy at the edge
