@@ -10,9 +10,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
-// ReceiptVersion identifies the receipt schema. Bump on any breaking field change.
+// ReceiptVersion identifies the receipt schema. Bump on any breaking field change. A field
+// added under the canonical rule (canonical.go, #9069) is not breaking, so it keeps the
+// version: see "Receipt versions" in the package README for why the engine fields (#9070)
+// did not bump it.
 const ReceiptVersion = "elench-receipt-1"
 
 // Receipt is the per-apply evidence record: a precise, honest statement of what
@@ -31,7 +35,18 @@ type Receipt struct {
 	PlanSHA256 string `json:"plan_sha256"`
 	// TofuVersion / ProviderVersions / CatalogVersion pin what produced the
 	// verdict — a verdict is only meaningful against the schema + controls used.
-	TofuVersion      string            `json:"tofu_version,omitempty"`
+	//
+	// TofuVersion is the engine that RAN: the version the plan JSON reports
+	// (planJSON.TerraformVersion), unchanged in meaning since receipt-1.
+	TofuVersion string `json:"tofu_version,omitempty"`
+	// TofuVersionRequested is the engine version the run was ASKED for (the project's
+	// `iac_version`, or the runner default). It is evidence of the request, not of what ran.
+	// Empty on receipts signed before it was recorded (#9070). Added after receipt-1, so the
+	// canonical rule places it after the receipt-1 keys, sorted.
+	TofuVersionRequested string `json:"tofu_version_requested,omitempty"`
+	// TofuVersionNote says why TofuVersion is not TofuVersionRequested ("requested X, ran Y:
+	// ..."). Empty when they are the same release, or when no request was recorded.
+	TofuVersionNote  string            `json:"tofu_version_note,omitempty"`
 	ProviderVersions map[string]string `json:"provider_versions,omitempty"`
 	CatalogVersion   string            `json:"catalog_version"`
 	Provider         string            `json:"provider"`
@@ -82,25 +97,31 @@ type SignedReceipt struct {
 
 // BuildReceiptParams collects everything needed to assemble a Receipt.
 type BuildReceiptParams struct {
-	Report           *Report
-	PlanBytes        []byte
-	TofuVersion      string
-	ProviderVersions map[string]string
-	Override         *Override
-	Runner           string
-	EvaluatedAt      string // RFC3339, caller-supplied
+	Report      *Report
+	PlanBytes   []byte
+	TofuVersion string
+	// TofuVersionRequested is the engine version the run asked for; TofuVersionReason is the
+	// runner's explanation when the engine it resolved differs (tofu.Engine.Reason).
+	TofuVersionRequested string
+	TofuVersionReason    string
+	ProviderVersions     map[string]string
+	Override             *Override
+	Runner               string
+	EvaluatedAt          string // RFC3339, caller-supplied
 }
 
 // BuildReceipt assembles a Receipt from a verification report and apply context.
 func BuildReceipt(p BuildReceiptParams) Receipt {
 	r := Receipt{
-		Version:          ReceiptVersion,
-		PlanSHA256:       PlanSHA256(p.PlanBytes),
-		TofuVersion:      p.TofuVersion,
-		ProviderVersions: p.ProviderVersions,
-		CatalogVersion:   CatalogVersion,
-		Runner:           p.Runner,
-		EvaluatedAt:      p.EvaluatedAt,
+		Version:              ReceiptVersion,
+		PlanSHA256:           PlanSHA256(p.PlanBytes),
+		TofuVersion:          p.TofuVersion,
+		TofuVersionRequested: strings.TrimSpace(p.TofuVersionRequested),
+		TofuVersionNote:      engineNote(p.TofuVersionRequested, p.TofuVersion, p.TofuVersionReason),
+		ProviderVersions:     p.ProviderVersions,
+		CatalogVersion:       CatalogVersion,
+		Runner:               p.Runner,
+		EvaluatedAt:          p.EvaluatedAt,
 	}
 	if p.Report != nil {
 		r.Report = p.Report
@@ -120,6 +141,26 @@ func BuildReceipt(p BuildReceiptParams) Receipt {
 		}
 	}
 	return r
+}
+
+// engineNote decides the receipt's TofuVersionNote from the requested version, the version that
+// ran (the plan's own TerraformVersion, the authority on what ran) and the runner's stated
+// reason. No request recorded, or the same release (ignoring a leading "v") -> no note. A
+// different release, or an unknown ran version -> the runner's reason, or a plain
+// "requested X, ran Y" when it gave none.
+func engineNote(requested, ran, reason string) string {
+	req := strings.TrimPrefix(strings.TrimSpace(requested), "v")
+	got := strings.TrimPrefix(strings.TrimSpace(ran), "v")
+	if req == "" || (got != "" && req == got) {
+		return ""
+	}
+	if r := strings.TrimSpace(reason); r != "" {
+		return r
+	}
+	if got == "" {
+		got = "unknown"
+	}
+	return fmt.Sprintf("requested %s, ran %s", req, got)
 }
 
 // PlanSHA256 returns the lowercase-hex SHA-256 of the plan bytes (empty string for
