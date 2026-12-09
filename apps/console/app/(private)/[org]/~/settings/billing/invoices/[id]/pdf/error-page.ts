@@ -26,8 +26,8 @@ export type InvoicePdfFailure =
 
 /**
  * The status, and the `billingSettings.pdfError` keys of the title and the sentence, for each
- * failure. The sentences are translated into the requester's interface language (`NEXT_LOCALE`,
- * else `Accept-Language`) when the page is built.
+ * failure. The sentences are translated into the requester's interface language (the saved setting,
+ * else `Accept-Language` on the purchase path) when the page is built.
  */
 const FAILURES = {
 	"signed-out": { status: 401, title: "signedOutTitle", body: "signedOutBody" },

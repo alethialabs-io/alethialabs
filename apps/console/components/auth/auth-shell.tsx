@@ -22,7 +22,6 @@ import { PrivacySettingsButton } from "@repo/privacy/privacy-settings-button";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import { useViewer } from "@/components/providers/viewer-provider";
-import { LanguageSwitch } from "@/components/i18n/language-switch";
 import { hardNavigate } from "@/components/shell/hard-navigate";
 import { signOutOfConsole } from "@/components/shell/sign-out";
 import { authClient } from "@/lib/auth/client";
@@ -167,9 +166,6 @@ export function AuthShell({
         </Link>
 
         <div className="flex min-w-0 items-center gap-3">
-          {/* The language switch sits on every front-door screen, beside whatever the right-hand
-              side says, so a buyer can turn the purchase path into Bulgarian before typing anything. */}
-          <LanguageSwitch className="shrink-0" />
           {switchPrompt && switchHref && switchLabel ? (
             <div className="flex items-center gap-3 whitespace-nowrap">
               <span className="hidden text-ui-md text-text-tertiary sm:inline">

@@ -21,7 +21,7 @@ import { LanguageSwitch } from "@/components/i18n/language-switch";
 beforeEach(() => {
 	refresh.mockReset();
 	setInterfaceLanguage.mockClear();
-	document.cookie = "NEXT_LOCALE=; path=/; max-age=0";
+	document.cookie = "alethia_locale=; path=/; max-age=0";
 });
 
 describe("LanguageSwitch", () => {
@@ -35,7 +35,7 @@ describe("LanguageSwitch", () => {
 	it("stores Bulgarian and re-renders the route", async () => {
 		render(<LanguageSwitch />);
 		await userEvent.click(screen.getByRole("button", { name: "BG" }));
-		expect(document.cookie).toContain("NEXT_LOCALE=bg");
+		expect(document.cookie).toContain("alethia_locale=bg");
 		await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
 		// Signed in, the same choice is stored on the profile, so it follows the user to another browser.
 		expect(setInterfaceLanguage).toHaveBeenCalledWith({ locale: "bg" });
@@ -51,7 +51,7 @@ describe("LanguageSwitch", () => {
 	it("does nothing when the current language is picked again", async () => {
 		render(<LanguageSwitch />);
 		await userEvent.click(screen.getByRole("button", { name: "EN" }));
-		expect(document.cookie).not.toContain("NEXT_LOCALE=");
+		expect(document.cookie).not.toContain("alethia_locale=");
 		expect(refresh).not.toHaveBeenCalled();
 		expect(setInterfaceLanguage).not.toHaveBeenCalled();
 	});

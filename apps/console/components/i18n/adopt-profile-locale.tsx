@@ -9,8 +9,8 @@ import { type Locale, localeCookie } from "@/i18n/locales";
 
 /**
  * Brings the language stored on the signed-in user's profile into a browser that has not chosen
- * one: it writes the NEXT_LOCALE cookie, and re-renders the route when the page was rendered in
- * another language (from `Accept-Language`). Rendered by the private layout only when the browser
+ * one: it writes `LOCALE_COOKIE`, and re-renders the route when the page was rendered in another
+ * language (English, or `Accept-Language` on the purchase path). Rendered by the private layout only when the browser
  * has no cookie and the profile has a language (`profileLocaleToAdopt`), so it runs once per
  * browser and renders nothing.
  */
