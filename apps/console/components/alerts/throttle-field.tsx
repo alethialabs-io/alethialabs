@@ -7,6 +7,7 @@
 // subject within the window collapse into a single notification.
 
 import { useId } from "react";
+import { useTranslations } from "next-intl";
 import { Input } from "@repo/ui/input";
 import {
 	Select,
@@ -17,13 +18,13 @@ import {
 } from "@repo/ui/select";
 
 const PRESETS = [
-	{ value: 0, label: "Every event" },
-	{ value: 300, label: "5 minutes" },
-	{ value: 900, label: "15 minutes" },
-	{ value: 3600, label: "1 hour" },
-	{ value: 21600, label: "6 hours" },
-	{ value: 86400, label: "1 day" },
-];
+	{ value: 0, label: "every" },
+	{ value: 300, label: "min5" },
+	{ value: 900, label: "min15" },
+	{ value: 3600, label: "hour1" },
+	{ value: 21600, label: "hour6" },
+	{ value: 86400, label: "day1" },
+] as const;
 const MAX = 604_800; // 7 days (matches the schema cap)
 
 interface ThrottleFieldProps {
@@ -33,6 +34,7 @@ interface ThrottleFieldProps {
 
 /** Throttle/grouping window selector with a custom minutes option. */
 export function ThrottleField({ value, onChange }: ThrottleFieldProps) {
+	const t = useTranslations("alerts.throttle");
 	const id = useId();
 	const isPreset = PRESETS.some((p) => p.value === value);
 	const mode = isPreset ? String(value) : "custom";
@@ -52,16 +54,16 @@ export function ThrottleField({ value, onChange }: ThrottleFieldProps) {
 				<SelectContent>
 					{PRESETS.map((p) => (
 						<SelectItem key={p.value} value={String(p.value)}>
-							{p.label}
+							{t(p.label)}
 						</SelectItem>
 					))}
-					<SelectItem value="custom">Custom…</SelectItem>
+					<SelectItem value="custom">{t("custom")}</SelectItem>
 				</SelectContent>
 			</Select>
 			{mode === "custom" && (
 				<div className="flex items-center gap-2">
 					<Input
-						aria-label="Custom window in minutes"
+						aria-label={t("customLabel")}
 						id={id}
 						type="number"
 						min={1}
@@ -76,7 +78,7 @@ export function ThrottleField({ value, onChange }: ThrottleFieldProps) {
 						}}
 						className="w-24"
 					/>
-					<span className="text-muted-foreground text-sm">minutes</span>
+					<span className="text-muted-foreground text-sm">{t("minutes")}</span>
 				</div>
 			)}
 		</div>

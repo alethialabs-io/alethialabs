@@ -14,6 +14,8 @@
 
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { type VerifyChannelOutcome, verifyChannel } from "@/app/server/actions/alerts";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -50,6 +52,8 @@ export function ChannelVerify({
 	lastVerifiedAt,
 	reason,
 }: ChannelVerifyProps) {
+	const t = useTranslations("alerts.verify");
+	const dateLocale = dateLocaleFor(useLocale());
 	const [result, setResult] = useState<VerifyChannelOutcome | null>(null);
 	const [attempts, setAttempts] = useState(0);
 	const [cooldown, setCooldown] = useState(0);
@@ -78,27 +82,27 @@ export function ChannelVerify({
 	};
 
 	const label = busy
-		? "Verifying…"
+		? t("verifying")
 		: cooldown > 0
-			? `Re-verify in ${fmt(cooldown)}`
+			? t("reverifyIn", { time: fmt(cooldown) })
 			: isVerified
-				? "Re-verify"
-				: "Verify";
+				? t("reverify")
+				: t("verify");
 
 	return (
 		<div className="space-y-3">
 			<div className="flex items-center justify-between gap-4">
 				<div className="min-w-0">
-					<div className="text-sm">Verification</div>
+					<div className="text-sm">{t("title")}</div>
 					<div className="text-muted-foreground text-xs">
-						Send a synthetic event to confirm the endpoint works.
+						{t("description")}
 						{lastVerifiedAt && (
 							<>
 								{" "}
-								Last verified{" "}
+								{t("lastVerified")}{" "}
 								<ClockSlot
 									sizer={VERIFIED_AT_SIZER}
-									render={() => formatDate(lastVerifiedAt, "datetime")}
+									render={() => formatDate(lastVerifiedAt, "datetime", undefined, dateLocale)}
 								/>
 								.
 							</>
@@ -136,7 +140,7 @@ export function ChannelVerify({
 					)}
 					<p className={cn(result.verified ? "text-foreground" : "text-destructive")}>
 						{result.verified
-							? "Verified — a sample event reached the endpoint."
+							? t("verified")
 							: result.error}
 					</p>
 				</div>

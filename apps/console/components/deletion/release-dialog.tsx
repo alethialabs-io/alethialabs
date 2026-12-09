@@ -26,7 +26,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@repo/ui/input";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Textarea } from "@repo/ui/textarea";
-import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -39,11 +40,14 @@ import { orpc } from "@/lib/rpc/client";
 import { saveBundle } from "./released-environment";
 
 /** The release form: why, the acknowledgement, and the typed `project/environment`. */
-function releaseSchema(environmentRef: string) {
+function releaseSchema(
+	environmentRef: string,
+	m: { reasonRequired: string; reasonTooLong: string; acknowledge: string; typeExactly: string },
+) {
 	return z.object({
-		reason: z.string().trim().min(1, "Say why you are releasing it.").max(500, "Keep it under 500 characters."),
-		acknowledged: z.boolean().refine((v) => v, "Confirm that it keeps running and billing."),
-		confirmation: z.string().refine((v) => v.trim() === environmentRef, `Type ${environmentRef} exactly to confirm`),
+		reason: z.string().trim().min(1, m.reasonRequired).max(500, m.reasonTooLong),
+		acknowledged: z.boolean().refine((v) => v, m.acknowledge),
+		confirmation: z.string().refine((v) => v.trim() === environmentRef, m.typeExactly),
 	});
 }
 
@@ -62,9 +66,20 @@ export interface ReleaseDialogProps {
 /** The release dialog. */
 export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, environmentRef, resources }: ReleaseDialogProps) {
 	const environmentName = environmentRef.split("/").slice(1).join("/");
+	const t = useTranslations("overview.deletion");
 	const [bundle, setBundle] = useState<HandoverDownload | null>(null);
+	const schema = useMemo(
+		() =>
+			releaseSchema(environmentRef, {
+				reasonRequired: t("reasonRequired"),
+				reasonTooLong: t("reasonTooLong"),
+				acknowledge: t("acknowledgeRequired"),
+				typeExactly: t("typeExactly", { ref: environmentRef }),
+			}),
+		[environmentRef, t],
+	);
 	const form = useForm({
-		resolver: zodResolver(releaseSchema(environmentRef)),
+		resolver: zodResolver(schema),
 		defaultValues: { reason: "", acknowledged: false, confirmation: "" },
 	});
 
@@ -78,11 +93,11 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 	const release = useActionMutation(releaseEnvironmentAction, {
 		// The environment is RELEASED now: every list that showed it as a blocker, or as live, moves.
 		invalidates: [orpc.deletion.key(), orpc.environments.key()],
-		successMessage: `Released ${environmentRef}. Alethia no longer manages it.`,
+		successMessage: t("released", { ref: environmentRef }),
 		closes: () => onOpenChange(false),
 	});
 	const pending = release.isPending;
-	const held = resources === null ? "Its resources" : `Its ${resources === 1 ? "1 resource" : `${resources} resources`}`;
+	const held = resources === null ? t("heldUnknown") : t("held", { count: resources });
 
 	return (
 		<AlertDialog
@@ -94,17 +109,16 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 		>
 			<AlertDialogContent>
 				<AlertDialogHeader>
-					<AlertDialogTitle>Release environment {environmentName}</AlertDialogTitle>
+					<AlertDialogTitle>{t("title", { name: environmentName })}</AlertDialogTitle>
 					<AlertDialogDescription>
-						Alethia stops managing {environmentName} and destroys nothing. {held} keep running in your cloud, and your
-						cloud keeps billing you for them. You manage them yourself from now on. A release cannot be undone.
+						{t("description", { name: environmentName, held })}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 
 				<section className="grid gap-2">
-					<SectionHeading level={3} title="1 · Download the handover bundle" />
+					<SectionHeading level={3} title={t("step1")} />
 					<p className="text-ui-sm text-muted-foreground">
-						The state, the module source, the lock file and a README that shows how to move the state to your own backend.
+						{t("step1Body")}
 					</p>
 					<div className="flex flex-wrap items-center gap-2">
 						<Button
@@ -114,7 +128,7 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 							pending={download.isPending}
 							onClick={() => download.submit({ projectId, environmentId })}
 						>
-							{bundle ? "Download again" : "Download"}
+							{bundle ? t("downloadAgain") : t("download")}
 						</Button>
 						{bundle ? (
 							<span className="font-mono text-ui-sm text-muted-foreground" aria-live="polite">
@@ -143,11 +157,11 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 							name="reason"
 							render={({ field }) => (
 								<FormItem>
-									<FormLabel>2 · Say why (recorded in Activity, which cannot be edited or erased)</FormLabel>
+									<FormLabel>{t("step2")}</FormLabel>
 									<FormControl>
 										<Textarea rows={3} {...field} disabled={pending} />
 									</FormControl>
-									<p className="text-ui-sm text-muted-foreground">Do not include personal data.</p>
+									<p className="text-ui-sm text-muted-foreground">{t("noPersonalData")}</p>
 									<FormMessage />
 								</FormItem>
 							)}
@@ -167,7 +181,7 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 											/>
 										</FormControl>
 										<span className="text-ui-md">
-											I understand {environmentName} keeps running and billing in my cloud, and Alethia cannot destroy it after this.
+											{t("acknowledge", { name: environmentName })}
 										</span>
 									</label>
 									<FormMessage />
@@ -181,7 +195,10 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 								<FormItem>
 									<FormLabel className="text-ui-md font-normal">
 										<span>
-											3 · Type <span className="font-mono font-medium">{environmentRef}</span> to confirm
+											{t.rich("step3", {
+												ref: environmentRef,
+												code: (chunks) => <span className="font-mono font-medium">{chunks}</span>,
+											})}
 										</span>
 									</FormLabel>
 									<FormControl>
@@ -192,9 +209,9 @@ export function ReleaseDialog({ open, onOpenChange, projectId, environmentId, en
 							)}
 						/>
 						<AlertDialogFooter>
-							<AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+							<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
 							<Button type="submit" variant="destructive" disabled={!bundle} pending={pending}>
-								Release {environmentName}
+								{t("release", { name: environmentName })}
 							</Button>
 						</AlertDialogFooter>
 					</form>

@@ -31,6 +31,10 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { Activity } from "lucide-react";
 import { useMemo } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import type { DateLocale } from "@repo/format";
+import { useAlertsLabels, type AlertsLabels } from "@/components/alerts/alerts-labels";
+import { dateLocaleFor } from "@/i18n/locales";
 import type { DeliveryDTO } from "@/app/server/actions/alerts";
 import { activityToolbarFacets } from "@/components/alerts/alerts-facets";
 import { DEFAULT_ACTIVITY_FILTERS } from "@/components/alerts/alerts-query";
@@ -75,6 +79,10 @@ export function ActivityPanel({
 	view: ActivityView;
 }) {
 	const { list, facets, stale } = view;
+	const t = useTranslations("alerts.activity");
+	const tf = useTranslations("alerts.facets");
+	const labels = useAlertsLabels();
+	const dateLocale = dateLocaleFor(useLocale());
 	const rows = list.rows;
 	const state =
 		list.query.data !== undefined ? "ready" : list.query.isError ? "error" : "loading";
@@ -92,8 +100,14 @@ export function ActivityPanel({
 	);
 
 	const columns = useMemo<ColumnDef<DeliveryDTO>[]>(
-		() => buildColumns(classMap),
-		[classMap],
+		() =>
+			buildColumns(classMap, labels, dateLocale, {
+				event: t("event"),
+				status: t("status"),
+				attempts: t("attempts"),
+				when: t("when"),
+			}),
+		[classMap, labels, dateLocale, t],
 	);
 
 	return (
@@ -101,18 +115,18 @@ export function ActivityPanel({
 			{state === "loading" ? (
 				<AlertsPanelSkeleton kind="activity" />
 			) : state === "error" ? (
-				<RegionError title="Couldn't load activity" onRetry={() => void list.query.refetch()} />
+				<RegionError title={t("loadFailed")} onRetry={() => void list.query.refetch()} />
 			) : (
 				<>
 			<ListToolbar
 				search={{
 					value: filters.search,
 					onChange: (value) => setFilter("search", value),
-					placeholder: "Filter activity by title or event…",
+					placeholder: t("searchPlaceholder"),
 					inputRef,
 					shortcut,
 				}}
-				facets={activityToolbarFacets(filters, setFilter, facets)}
+				facets={activityToolbarFacets(filters, setFilter, facets, tf)}
 				reset={{ count: countActiveFilters(filters, DEFAULT_ACTIVITY_FILTERS), onReset: resetFilters }}
 			/>
 
@@ -126,13 +140,13 @@ export function ActivityPanel({
 				    yet (`universeEmpty`), or nothing matching, and only the second offers Reset. */}
 				{rows.length === 0 ? (
 					list.universeEmpty === false ? (
-						<FilterEmpty className="border" noun="deliveries" onClear={resetFilters} />
+						<FilterEmpty className="border" noun={t("noun")} onClear={resetFilters} />
 					) : (
 						<EmptyState
 							className="border"
 							icon={<Activity />}
-							title="No activity yet"
-							description="Deliveries appear here once a policy routes an alert to a channel."
+							title={t("emptyTitle")}
+							description={t("emptyDescription")}
 						/>
 					)
 				) : (
@@ -160,18 +174,21 @@ export function ActivityPanel({
  */
 function buildColumns(
 	classMap: Record<string, AssignedValue[]>,
+	labels: AlertsLabels,
+	dateLocale: DateLocale,
+	headers: { event: string; status: string; attempts: string; when: string },
 ): ColumnDef<DeliveryDTO>[] {
 	return [
 		{
 			accessorKey: "title",
-			header: "Event",
+			header: headers.event,
 			enableSorting: false,
 			cell: ({ row }) => {
 				const d = row.original;
 				return (
 					<div className="flex min-w-0 max-w-[420px] items-start gap-3 whitespace-normal">
 						<StatusBadge
-							{...deliveryBadge(d.status)}
+							{...deliveryBadge(d.status, labels.deliveryStatus)}
 							showLabel={false}
 							className="mt-1 shrink-0"
 						/>
@@ -198,18 +215,18 @@ function buildColumns(
 		},
 		{
 			accessorKey: "status",
-			header: "Status",
+			header: headers.status,
 			enableSorting: false,
 			// The dot in the Event cell already carries the tier; this column carries its word.
 			cell: ({ row }) => (
 				<span className="font-mono text-ui-xs uppercase text-muted-foreground">
-					{deliveryBadge(row.original.status).label}
+					{deliveryBadge(row.original.status, labels.deliveryStatus).label}
 				</span>
 			),
 		},
 		{
 			accessorKey: "attempts",
-			header: "Attempts",
+			header: headers.attempts,
 			enableSorting: false,
 			cell: ({ row }) => (
 				<span className="font-mono text-ui-xs tabular-nums text-muted-foreground">
@@ -219,13 +236,13 @@ function buildColumns(
 		},
 		{
 			accessorKey: "created_at",
-			header: () => <div className="w-full text-right">When</div>,
+			header: () => <div className="w-full text-right">{headers.when}</div>,
 			enableSorting: false,
 			cell: ({ row }) => (
 				<div className="text-right font-mono text-ui-2xs text-muted-foreground">
 					<ClockSlot
 						sizer={WHEN_SIZER}
-						render={() => formatDate(row.original.created_at, "datetime")}
+						render={() => formatDate(row.original.created_at, "datetime", undefined, dateLocale)}
 					/>
 				</div>
 			),

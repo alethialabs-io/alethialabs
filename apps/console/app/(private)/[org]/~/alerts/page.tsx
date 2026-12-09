@@ -18,12 +18,14 @@ import { readPlanLapse } from "@/lib/gifts/lapse";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Alerts",
-	description: "Alert policies, notification channels, and delivery activity.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("alerts.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 

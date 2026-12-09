@@ -24,6 +24,7 @@ import { envHref, globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { BlockerPermissions, DeleteBlockersView } from "@/lib/rpc/procedures/deletion";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
+import { useTranslations } from "next-intl";
 import { ReleaseDialog } from "./release-dialog";
 
 /** The delete a list is for, as the read router takes it. */
@@ -34,14 +35,10 @@ export type DeleteBlockersTarget =
 	| { kind: "cloud_account"; cloudIdentityId: string };
 
 /** The sentence for a reader who cannot use every resolution a blocker offers. */
-function permissionHint(b: EnvironmentBlocker, may: BlockerPermissions | undefined): string | null {
+function permissionHint(b: EnvironmentBlocker, may: BlockerPermissions | undefined): "hintNoRole" | "hintNoRelease" | null {
 	if (b.resolve.includes("wait")) return null;
-	if (!may?.destroy && !may?.release) {
-		return `You can see what blocks this delete. Destroying or releasing ${b.environmentName} needs permissions your role does not have.`;
-	}
-	if (b.resolve.includes("release") && !may?.release) {
-		return `Releasing needs the Release environments permission on ${b.projectName}. Owners have it, and an owner can grant it through a custom role.`;
-	}
+	if (!may?.destroy && !may?.release) return "hintNoRole";
+	if (b.resolve.includes("release") && !may?.release) return "hintNoRelease";
 	return null;
 }
 
@@ -57,6 +54,7 @@ function BlockerRow({
 	orgSlug: string;
 	onRelease: (b: EnvironmentBlocker) => void;
 }) {
+	const t = useTranslations("overview.deletion");
 	const env = blocker.kind === "environment" ? blocker : null;
 	const badge = env ? envLifecycleBadge(env.status) : null;
 	const hint = env ? permissionHint(env, may) : null;
@@ -68,11 +66,15 @@ function BlockerRow({
 				<span className="text-ui-sm text-muted-foreground">{blockerFacts(blocker)}</span>
 			</div>
 			<p className="text-ui-sm text-muted-foreground">{blockerReason(blocker)}</p>
-			{hint ? <p className="text-ui-sm text-muted-foreground">{hint}</p> : null}
+			{hint && env ? (
+				<p className="text-ui-sm text-muted-foreground">
+					{t(hint, { environment: env.environmentName, project: env.projectName })}
+				</p>
+			) : null}
 			<div className="flex flex-wrap gap-2">
 				{env && env.resolve.includes("release") && may?.release ? (
 					<Button type="button" size="sm" variant="outline" onClick={() => onRelease(env)}>
-						Release {env.environmentName}
+						{t("release", { name: env.environmentName })}
 					</Button>
 				) : null}
 				{env && env.projectSlug ? (
@@ -82,12 +84,14 @@ function BlockerRow({
 						nativeButton={false}
 						render={<Link href={envHref(orgSlug, env.projectSlug, env.environmentId)} />}
 					>
-						{env.resolve.includes("wait") || !may?.destroy ? "Open environment" : `Destroy ${env.environmentName} from its page`}
+						{env.resolve.includes("wait") || !may?.destroy
+							? t("openEnvironment")
+							: t("destroyFromPage", { name: env.environmentName })}
 					</Button>
 				) : null}
 				{blocker.kind === "runner" ? (
 					<Button size="sm" variant="ghost" nativeButton={false} render={<Link href={globalHref(orgSlug, "runners")} />}>
-						Open runners
+						{t("openRunners")}
 					</Button>
 				) : null}
 			</div>
@@ -105,10 +109,11 @@ function BlockerList({
 	grouped: boolean;
 	onRelease: (b: EnvironmentBlocker) => void;
 }) {
+	const t = useTranslations("overview.deletion");
 	const orgSlug = useActiveOrgSlug();
 	const groups = new Map<string, DeleteBlocker[]>();
 	for (const b of view.blockers) {
-		const key = b.kind === "environment" ? `Project ${b.projectName}` : "Runners deployed by Alethia";
+		const key = b.kind === "environment" ? t("groupProject", { name: b.projectName }) : t("groupRunners");
 		groups.set(key, [...(groups.get(key) ?? []), b]);
 	}
 	const row = (b: DeleteBlocker) => (
@@ -122,7 +127,7 @@ function BlockerList({
 	);
 	return (
 		<section className="grid gap-2">
-			<SectionHeading level={3} title="Resolve first" description="This list updates as each one resolves." />
+			<SectionHeading level={3} title={t("resolveFirst")} description={t("resolveFirstDescription")} />
 			{grouped ? (
 				[...groups.entries()].map(([title, items]) => (
 					<div key={title} className="grid gap-1">
@@ -147,6 +152,7 @@ export function useDeleteBlockers(
 	open: boolean,
 	noun: string,
 ): { gate: ReactNode; blocked: boolean } {
+	const t = useTranslations("overview.deletion");
 	const blockers = useQuery({
 		...orpc.deletion.blockers.queryOptions({ input: target }),
 		enabled: open,
@@ -168,7 +174,7 @@ export function useDeleteBlockers(
 	if (blockers.isError) {
 		return {
 			blocked: true,
-			gate: <p className="text-ui-sm text-destructive">Could not check what blocks this {noun}. Close this and try again.</p>,
+			gate: <p className="text-ui-sm text-destructive">{t("checkFailed", { noun })}</p>,
 		};
 	}
 	const view = blockers.data;
@@ -177,7 +183,7 @@ export function useDeleteBlockers(
 			blocked: false,
 			gate: (
 				<p className="text-ui-sm text-muted-foreground">
-					Nothing blocks this. Nothing Alethia manages is left running in your cloud for this {noun}.
+					{t("nothingBlocks", { noun })}
 				</p>
 			),
 		};

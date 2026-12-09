@@ -43,7 +43,9 @@ import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { AccessChangePanel } from "./access-change-panel";
+import { useTranslations } from "next-intl";
 import { buildApprovalColumns } from "./approval-columns";
+import { useApprovalWords } from "./approval-words";
 import { ApprovalSheet } from "./approval-sheet";
 import { approvalToolbarFacets } from "./approvals-facets";
 import { ApprovalsPhoneList } from "./approvals-phone-list";
@@ -96,7 +98,22 @@ export function ApprovalsList() {
 		opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 		patchUrl(selectionPatch(row.id));
 	};
-	const columns = useMemo(() => buildApprovalColumns(), []);
+	const t = useTranslations("approvals.list");
+	const tf = useTranslations("approvals.facets");
+	const tw = useTranslations("approvals.words.status");
+	const words = useApprovalWords();
+	const columns = useMemo(
+		() =>
+			buildApprovalColumns({
+				status: t("colStatus"),
+				request: t("colRequest"),
+				requestedFor: t("colRequestedFor"),
+				digest: t("colDigest"),
+				requested: t("colRequested"),
+				outcome: t("colOutcome"),
+			}),
+		[t],
+	);
 
 	const firstPageFailed = list.query.isError && list.query.data === undefined;
 	const refusal = firstPageFailed ? readRefusalOf(list.query.error) : null;
@@ -120,7 +137,7 @@ export function ApprovalsList() {
 		return (
 			<>
 				{accessChanges}
-				<RegionRefusal className={REGION} refusal={refusal} subject="approval requests" />
+				<RegionRefusal className={REGION} refusal={refusal} subject={t("subject")} />
 				{sheet}
 			</>
 		);
@@ -131,8 +148,8 @@ export function ApprovalsList() {
 				{accessChanges}
 				<RegionError
 					className={REGION}
-					title="Couldn't load approvals"
-					description="Something went wrong on our side. Requests are safe and nothing was decided."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void list.query.refetch()}
 				/>
 				{sheet}
@@ -148,13 +165,13 @@ export function ApprovalsList() {
 					data-state="first-run"
 					icon={<ShieldCheck />}
 					level={2}
-					title="No approval requests yet"
-					description="When an agent, the Alethia CLI or a service token asks to deploy or destroy, the request waits here for a person."
+					title={t("emptyTitle")}
+					description={t("emptyDescription")}
 					action={
 						<span className="flex flex-wrap items-center justify-center gap-3">
 							{/* Settings → Connected agents (#7625): every app Alethia knows, with its setup guide. */}
 							<Button size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/settings/connected`} />}>
-								Connect an agent
+								{t("connectAgent")}
 							</Button>
 							<code className="rounded border px-2 py-1 font-mono text-ui-sm text-text-primary">alethia agent setup</code>
 						</span>
@@ -174,12 +191,12 @@ export function ApprovalsList() {
 				search={{
 					value: filters.search,
 					onChange: (value) => set("search", value),
-					placeholder: "Search project, environment or digest…",
-					ariaLabel: "Search approval requests",
+					placeholder: t("searchPlaceholder"),
+					ariaLabel: t("searchLabel"),
 					inputRef,
 					shortcut,
 				}}
-				facets={approvalToolbarFacets(filters, set, list.facets ?? undefined)}
+				facets={approvalToolbarFacets(filters, set, list.facets ?? undefined, words, tf, (s) => tw(s))}
 				reset={{ count: countActiveFilters(filters, DEFAULT_APPROVALS_FILTERS), onReset: reset }}
 			/>
 			{noMatch ? (
@@ -189,11 +206,11 @@ export function ApprovalsList() {
 						data-state="nothing-waiting"
 						icon={<CircleCheck />}
 						level={2}
-						title="Nothing is waiting for a decision"
-						description="Every request has been decided, used, replaced or has expired."
+						title={t("nothingWaitingTitle")}
+						description={t("nothingWaitingDescription")}
 						action={
 							<Button variant="outline" size="sm" onClick={() => replace(CLEARED_APPROVALS_FILTERS)}>
-								Show all requests
+								{t("showAll")}
 							</Button>
 						}
 					/>
@@ -203,7 +220,7 @@ export function ApprovalsList() {
 						<FilterEmpty
 							className="min-h-[40vh]"
 							level={2}
-							noun="requests"
+							noun={t("noun")}
 							onClear={() => replace(CLEARED_APPROVALS_FILTERS)}
 						/>
 					</div>

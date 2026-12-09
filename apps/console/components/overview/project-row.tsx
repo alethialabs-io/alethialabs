@@ -9,6 +9,7 @@
 
 import { Box } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -38,6 +39,7 @@ export function ProjectRow({
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
+	const t = useTranslations("overview.card");
 	const href = project.slug
 		? projectHref(orgSlug, project.slug)
 		: orgHref(orgSlug);
@@ -99,7 +101,7 @@ export function ProjectRow({
 						render={() => formatRelative(deployedAt)}
 					/>
 				) : (
-					"Never"
+					t("never")
 				)}
 			</TableCell>
 			<TableCell className="text-right">

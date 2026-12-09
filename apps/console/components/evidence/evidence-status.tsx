@@ -139,75 +139,117 @@ export interface Mark {
 	tone: Tone;
 }
 
+/** The words a mark can carry; each language words them in `evidence.marks`. */
+export type MarkWord =
+	| "notVerified"
+	| "verified"
+	| "warnings"
+	| "failing"
+	| "notEvaluable"
+	| "notScanned"
+	| "inSync"
+	| "drifted"
+	| "critical"
+	| "high"
+	| "low"
+	| "clean"
+	| "anchored"
+	| "signed"
+	| "unsigned";
+
+/** Words a mark: the interface language's `evidence.marks` translator, or English by default. */
+export type MarkTranslator = (key: MarkWord, values: { count: number }) => string;
+
+const ENGLISH_MARKS: Record<MarkWord, string> = {
+	notVerified: "Not verified",
+	verified: "Verified",
+	warnings: "Warnings",
+	failing: "Failing",
+	notEvaluable: "Not evaluable",
+	notScanned: "Not scanned",
+	inSync: "In sync",
+	drifted: "{count} drifted",
+	critical: "{count} critical",
+	high: "{count} high",
+	low: "{count} low",
+	clean: "Clean",
+	anchored: "Anchored",
+	signed: "Signed",
+	unsigned: "Unsigned",
+};
+
+/** The English mark words, the default for every mark helper. */
+export const englishMark: MarkTranslator = (key, { count }) => ENGLISH_MARKS[key].replace("{count}", String(count));
+
 /** Verify verdict → mark. Null verify (never checked) is an honest muted "Not verified". */
-export function verifyMark(verify: EvidenceVerify | null): Mark {
+export function verifyMark(verify: EvidenceVerify | null, t: MarkTranslator = englishMark): Mark {
 	if (!verify)
-		return { iconKey: "shield-question", label: "Not verified", tone: "muted" };
+		return { iconKey: "shield-question", label: t("notVerified", { count: 0 }), tone: "muted" };
 	switch (verify.verdict) {
 		case "pass":
-			return { iconKey: "shield-check", label: "Verified", tone: "good" };
+			return { iconKey: "shield-check", label: t("verified", { count: 0 }), tone: "good" };
 		case "warn":
-			return { iconKey: "triangle-alert", label: "Warnings", tone: "warn" };
+			return { iconKey: "triangle-alert", label: t("warnings", { count: 0 }), tone: "warn" };
 		case "fail":
-			return { iconKey: "shield-alert", label: "Failing", tone: "bad" };
+			return { iconKey: "shield-alert", label: t("failing", { count: 0 }), tone: "bad" };
 		case "not_evaluable":
 			return {
 				iconKey: "shield-question",
-				label: "Not evaluable",
+				label: t("notEvaluable", { count: 0 }),
 				tone: "unknown",
 			};
 	}
 }
 
 /** Drift posture → mark. Null drift (never scanned) is an honest muted "Not scanned". */
-export function driftMark(drift: EvidenceDrift | null): Mark {
+export function driftMark(drift: EvidenceDrift | null, t: MarkTranslator = englishMark): Mark {
 	if (!drift)
-		return { iconKey: "shield-question", label: "Not scanned", tone: "muted" };
+		return { iconKey: "shield-question", label: t("notScanned", { count: 0 }), tone: "muted" };
 	if (drift.inSync)
-		return { iconKey: "shield-check", label: "In sync", tone: "good" };
+		return { iconKey: "shield-check", label: t("inSync", { count: 0 }), tone: "good" };
 	return {
 		iconKey: "triangle-alert",
-		label: `${drift.drifted} drifted`,
+		label: t("drifted", { count: drift.drifted }),
 		tone: "bad",
 	};
 }
 
 /** Security posture → mark. `scanned=false` is "Not scanned", never a misleading all-clear. */
-export function securityMark(security: EvidenceSecurity | null): Mark {
+export function securityMark(security: EvidenceSecurity | null, t: MarkTranslator = englishMark): Mark {
 	if (!security?.scanned)
-		return { iconKey: "shield-question", label: "Not scanned", tone: "muted" };
+		return { iconKey: "shield-question", label: t("notScanned", { count: 0 }), tone: "muted" };
 	if (security.critical > 0)
 		return {
 			iconKey: "shield-alert",
-			label: `${security.critical} critical`,
+			label: t("critical", { count: security.critical }),
 			tone: "bad",
 		};
 	if (security.high > 0)
 		return {
 			iconKey: "triangle-alert",
-			label: `${security.high} high`,
+			label: t("high", { count: security.high }),
 			tone: "warn",
 		};
 	if (security.medium + security.low > 0)
 		return {
 			iconKey: "shield-check",
-			label: `${security.medium + security.low} low`,
+			label: t("low", { count: security.medium + security.low }),
 			tone: "unknown",
 		};
-	return { iconKey: "shield-check", label: "Clean", tone: "good" };
+	return { iconKey: "shield-check", label: t("clean", { count: 0 }), tone: "good" };
 }
 
 /** Receipt state → mark: signed / unsigned / none. */
-export function receiptMark(verify: EvidenceVerify | null): Mark {
+export function receiptMark(verify: EvidenceVerify | null, t: MarkTranslator = englishMark): Mark {
 	const receipt = verify?.receipt;
 	if (!receipt) return { iconKey: "minus", label: "—", tone: "muted" };
 	if (receipt.algorithm === "ed25519") {
 		// A receipt anchored in a transparency log (#885) is the strongest state — offline,
 		// third-party-verifiable proof of existence — so it outranks a plain signed receipt.
-		if (receipt.rekor) return { iconKey: "shield-check", label: "Anchored", tone: "good" };
-		return { iconKey: "file-check", label: "Signed", tone: "good" };
+		if (receipt.rekor) return { iconKey: "shield-check", label: t("anchored", { count: 0 }), tone: "good" };
+		return { iconKey: "file-check", label: t("signed", { count: 0 }), tone: "good" };
 	}
-	return { iconKey: "file-minus", label: "Unsigned", tone: "unknown" };
+	return { iconKey: "file-minus", label: t("unsigned", { count: 0 }), tone: "unknown" };
 }
 
 /**

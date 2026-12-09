@@ -6,12 +6,14 @@ import { prefetchApprovalsRoute } from "@/components/approvals/approvals-prefetc
 import { ApprovalsList } from "@/components/approvals/approvals-list";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Approvals",
-	description: "Requests to deploy or destroy that wait for a person to decide.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("approvals.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 /**
  * The approvals route (AGT-L2 spec §1): the list of requests, and the decision sheet over it when the

@@ -44,10 +44,6 @@ entries:
     phrase: "infrastructure"
     count: 1
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/app/(private)/[org]/~/evidence/page.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
     phrase: "configuration"
     count: 1
@@ -100,10 +96,6 @@ entries:
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/alerts/channel-form.ts
-    phrase: "integration"
-    count: 1
-    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "integration"
     count: 3
@@ -111,34 +103,6 @@ entries:
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "team"
     count: 2
-    reason: "Microsoft Teams, the alert channel"
-  - file: apps/console/components/alerts/channel-sheet.tsx
-    phrase: "Integrations"
-    count: 4
-    reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
-  - file: apps/console/components/alerts/channel-sheet.tsx
-    phrase: "integration"
-    count: 8
-    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
-  - file: apps/console/components/alerts/channel-sheet.tsx
-    phrase: "team"
-    count: 1
-    reason: "Microsoft Teams, the alert channel"
-  - file: apps/console/components/alerts/channels-panel.tsx
-    phrase: "Integrations"
-    count: 4
-    reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
-  - file: apps/console/components/alerts/channels-panel.tsx
-    phrase: "configuration"
-    count: 1
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
-  - file: apps/console/components/alerts/channels-panel.tsx
-    phrase: "integration"
-    count: 8
-    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
-  - file: apps/console/components/alerts/channels-panel.tsx
-    phrase: "team"
-    count: 1
     reason: "Microsoft Teams, the alert channel"
   - file: apps/console/components/auth/consent/consent-copy.ts
     phrase: "identity"
@@ -292,10 +256,6 @@ entries:
     phrase: "Apply"
     count: 1
     reason: "a promotion option (carry the source's deletions over), not a queued deploy"
-  - file: apps/console/components/evidence/evidence-empty.tsx
-    phrase: "infrastructure"
-    count: 1
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/gifts/redeem/redeem-copy.ts
     phrase: "team"
     count: 1
@@ -552,3 +512,27 @@ entries:
     phrase: "team"
     count: 6
     reason: "the Teams feature, and team members as people to invite"
+  - file: apps/console/i18n/messages/en/alerts.json
+    phrase: "Integrations"
+    count: 8
+    reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
+  - file: apps/console/i18n/messages/en/alerts.json
+    phrase: "configuration"
+    count: 1
+    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+  - file: apps/console/i18n/messages/en/alerts.json
+    phrase: "integration"
+    count: 19
+    reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
+  - file: apps/console/i18n/messages/en/alerts.json
+    phrase: "team"
+    count: 3
+    reason: "Microsoft Teams, the alert channel"
+  - file: apps/console/i18n/messages/en/evidence.json
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
+  - file: apps/console/i18n/messages/en/overview.json
+    phrase: "infrastructure"
+    count: 2
+    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"

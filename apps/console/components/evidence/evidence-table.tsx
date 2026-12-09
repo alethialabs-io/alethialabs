@@ -50,6 +50,7 @@ import { cn } from "@repo/ui/utils";
 import type { EvidenceEnvRow, RowGroup } from "./evidence-derive";
 import { isStale, lastChecked, stageShort } from "./evidence-derive";
 import { RelativeClock } from "./evidence-clock";
+import { useTranslations } from "next-intl";
 import { EVIDENCE_HELP } from "./evidence-help";
 import {
 	EVIDENCE_CARD,
@@ -68,6 +69,7 @@ import {
 	securityMark,
 	TONE_TEXT,
 	verifyMark,
+	type MarkTranslator,
 } from "./evidence-status";
 
 
@@ -127,12 +129,13 @@ function HeaderCol({
 	label: string;
 	help: keyof typeof EVIDENCE_HELP;
 }) {
+	const t = useTranslations("evidence.help");
 	const h = EVIDENCE_HELP[help];
 	return (
 		<span className="inline-flex items-center gap-1">
 			{label}
 			<FieldHelp
-				title={h.title}
+				title={t(`${help}.title`)}
 				docsHref={h.docsHref}
 				side="bottom"
 				// An ACTIVE control, so WCAG 1.4.3's inactive-component exemption does not reach it
@@ -140,7 +143,7 @@ function HeaderCol({
 				// at rest and a hover colour is not a resting state. #4612.
 				className="text-text-tertiary hover:text-text-secondary"
 			>
-				{h.body}
+				{t(`${help}.body`)}
 			</FieldHelp>
 		</span>
 	);
@@ -160,6 +163,9 @@ function EnvRow({
 	row: EvidenceEnvRow;
 	onOpen: (row: EvidenceEnvRow) => void;
 }) {
+	const tm = useTranslations("evidence.marks");
+	/** The marks worded in the interface language. */
+	const mt: MarkTranslator = (key, values) => tm(key, values);
 	return (
 		// `role="row"` restates the role the `<tr>` has: the row click is a pointer convenience,
 		// and the keyboard route to the same drawer is the environment-name `<button>` below — a
@@ -199,16 +205,16 @@ function EnvRow({
 				</div>
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={verifyMark(row.verify)} />
+				<PostureCell mark={verifyMark(row.verify, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={driftMark(row.drift)} />
+				<PostureCell mark={driftMark(row.drift, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={securityMark(row.security)} />
+				<PostureCell mark={securityMark(row.security, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
-				<PostureCell mark={receiptMark(row.verify)} />
+				<PostureCell mark={receiptMark(row.verify, mt)} />
 			</TableCell>
 			<TableCell className={EVIDENCE_CELL}>
 				{/*
@@ -259,27 +265,28 @@ export function EvidenceTable({
 	groups: RowGroup[];
 	onOpen: (row: EvidenceEnvRow) => void;
 }) {
+	const t = useTranslations("evidence.table");
 	return (
 		<div className={EVIDENCE_CARD}>
 			<Table className={EVIDENCE_TABLE_MIN}>
 				<TableHeader className="sticky top-0 z-[var(--z-sticky-head)] bg-surface-sunken">
 					<TableRow className="hover:bg-transparent">
-						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.environment)}>Environment</TableHead>
+						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.environment)}>{t("environment")}</TableHead>
 						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.verify)}>
-							<HeaderCol label="Verify" help="verify" />
+							<HeaderCol label={t("verify")} help="verify" />
 						</TableHead>
 						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.drift)}>
-							<HeaderCol label="Drift" help="drift" />
+							<HeaderCol label={t("drift")} help="drift" />
 						</TableHead>
 						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.security)}>
-							<HeaderCol label="Security" help="security" />
+							<HeaderCol label={t("security")} help="security" />
 						</TableHead>
 						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.receipt)}>
-							<HeaderCol label="Receipt" help="receipt" />
+							<HeaderCol label={t("receipt")} help="receipt" />
 						</TableHead>
-						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.checked, "text-right")}>Checked</TableHead>
+						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.checked, "text-right")}>{t("checked")}</TableHead>
 						<TableHead className={cn(EVIDENCE_HEAD, EVIDENCE_COLUMNS.open)}>
-							<span className="sr-only">Open detail</span>
+							<span className="sr-only">{t("openDetail")}</span>
 						</TableHead>
 					</TableRow>
 				</TableHeader>

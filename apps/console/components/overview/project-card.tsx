@@ -9,6 +9,7 @@
 
 import { Box, GitBranch } from "lucide-react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -16,12 +17,6 @@ import type { ProjectListItem } from "@/app/server/actions/projects";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ProjectActionsMenu } from "@/components/overview/project-actions-menu";
 import { orgHref, projectHref } from "@/lib/routing";
-
-/** Pluralizes a count into an "N thing(s)" / "No things" label. */
-function countLabel(n: number, singular: string): string {
-	if (n === 0) return `No ${singular}s`;
-	return `${n} ${singular}${n === 1 ? "" : "s"}`;
-}
 
 /** A single project tile. */
 export function ProjectCard({
@@ -42,6 +37,7 @@ export function ProjectCard({
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
+	const t = useTranslations("overview.card");
 	const href = project.slug ? projectHref(orgSlug, project.slug) : orgHref(orgSlug);
 	const provider = project.cloud_provider;
 	const repo = project.repositories[0];
@@ -52,7 +48,7 @@ export function ProjectCard({
 			{/* The whole card is the link (behind the content and the actions menu). */}
 			<Link
 				href={href}
-				aria-label={`Open ${project.project_name}`}
+				aria-label={t("open", { name: project.project_name })}
 				className="absolute inset-0 z-0 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 			/>
 
@@ -68,7 +64,7 @@ export function ProjectCard({
 							{project.project_name}
 						</div>
 						<div className="truncate font-mono text-ui-2xs text-muted-foreground">
-							{project.region || "No region"}
+							{project.region || t("noRegion")}
 							{project.environment_stage ? ` · ${project.environment_stage}` : ""}
 						</div>
 					</div>
@@ -77,9 +73,9 @@ export function ProjectCard({
 				{/* The default environment's configured services and add-ons, and what it costs. */}
 				<div className="mt-3 flex items-center justify-between gap-2">
 					<span className="truncate font-mono text-ui-xs text-muted-foreground">
-						{countLabel(project.services_count, "service")}
+						{t("services", { count: project.services_count })}
 						<span className="text-text-tertiary"> · </span>
-						{countLabel(project.addons_count, "add-on")}
+						{t("addons", { count: project.addons_count })}
 					</span>
 					{project.estimated_monthly_cost ? (
 						<span className="shrink-0 font-mono text-ui-2xs text-foreground">
@@ -93,12 +89,12 @@ export function ProjectCard({
 					<StatusBadge status={project.status} />
 					{deployedAt ? (
 						<ClockSlot
-							sizer="Deployed less than a minute ago"
+							sizer={t("deployedSizer")}
 							className="justify-items-end truncate text-ui-xs text-muted-foreground"
-							render={() => `Deployed ${formatRelative(deployedAt)}`}
+							render={() => t("deployed", { when: formatRelative(deployedAt) })}
 						/>
 					) : (
-						<span className="truncate text-ui-xs text-muted-foreground">Never deployed</span>
+						<span className="truncate text-ui-xs text-muted-foreground">{t("neverDeployed")}</span>
 					)}
 				</div>
 

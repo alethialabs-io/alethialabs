@@ -10,13 +10,15 @@ import {
 } from "@/components/overview/overview-state";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { OverviewClient } from "./overview-client";
 
-export const metadata = pageMetadata({
-	title: "Overview",
-	description: "Your organization's projects, usage, alerts, and recent jobs.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("overview.metadata");
+	return pageMetadata({ title: t("title"), description: t("description") });
+}
 
 /**
  * Join the `[org]` layout's read of the shell's job feed (`workspace.recentJobs`), or start it for

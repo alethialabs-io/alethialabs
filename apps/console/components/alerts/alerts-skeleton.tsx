@@ -10,6 +10,7 @@
 // render it from the client.
 
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@repo/ui/skeleton";
 import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
 
@@ -83,9 +84,10 @@ function SectionHeadingSkeleton() {
  * never promises a hub to someone who will get the upsell or the no-access notice (F021).
  */
 export function AlertsSkeleton() {
+	const t = useTranslations("alerts.page");
 	return (
 		<div className="space-y-12" role="status" aria-busy="true">
-			<span className="sr-only">Loading alerts</span>
+			<span className="sr-only">{t("loading")}</span>
 			{(["policies", "channels", "activity"] as const).map((kind) => (
 				<section key={kind}>
 					<SectionHeadingSkeleton />

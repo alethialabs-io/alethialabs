@@ -41,6 +41,7 @@ import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import { RelativeClock } from "./evidence-clock";
 import { EVIDENCE_HELP } from "./evidence-help";
+import { useTranslations } from "next-intl";
 import { EvIcon } from "./evidence-status";
 
 /** The list's query: no filters (the panel has no bar), so one stable object — the whole key. */
@@ -57,6 +58,7 @@ const HEAD = cn(
 
 /** One waiver row: what was waived, why, who recorded it and when, and whether it is in force. */
 function WaiverRow({ org, w }: { org: string; w: EvidenceWaiverRow }) {
+	const t = useTranslations("evidence.waivers");
 	return (
 		<TableRow className="border-border-faint hover:bg-transparent">
 			<TableCell className={cn(CELL, "whitespace-normal")}>
@@ -98,7 +100,7 @@ function WaiverRow({ org, w }: { org: string; w: EvidenceWaiverRow }) {
 						href={`/${org}/~/jobs/${w.jobId}`}
 						className="w-fit underline-offset-2 hover:text-text-primary hover:underline"
 					>
-						View job
+						{t("viewJob")}
 					</Link>
 				</div>
 			</TableCell>
@@ -107,7 +109,7 @@ function WaiverRow({ org, w }: { org: string; w: EvidenceWaiverRow }) {
 					<StatusBadge
 						status={w.active ? "active" : "expired"}
 						tier={w.active ? "active" : "disabled"}
-						label={w.active ? "Active" : "Expired"}
+						label={w.active ? t("active") : t("expired")}
 						className="text-ui-3xs"
 					/>
 					{/*
@@ -117,7 +119,7 @@ function WaiverRow({ org, w }: { org: string; w: EvidenceWaiverRow }) {
 					  * things this cell can say, not the quietest. #4612.
 					  */}
 					<span className="font-mono text-ui-2xs text-text-tertiary">
-						{w.expiry ? <RelativeClock at={w.expiry} prefix="Expires " /> : "No expiry"}
+						{w.expiry ? <RelativeClock at={w.expiry} prefix={`${t("expiresPrefix")} `} /> : t("noExpiry")}
 					</span>
 				</div>
 			</TableCell>
@@ -137,36 +139,38 @@ function WaiversPending() {
 
 /** The recorded-waivers panel below the posture table: every waiver, newest first, page by page. */
 export function EvidenceWaivers({ org }: { org: string }) {
+	const t = useTranslations("evidence.waivers");
+	const th = useTranslations("evidence.help");
 	const list = useKeysetList(orpc.evidence.waivers, WAIVERS_QUERY);
 	const { rows, query } = list;
 	return (
 		<div className="overflow-hidden rounded-lg border bg-surface shadow-sm">
 			<div className="flex items-center gap-2.5 border-b px-4 py-3.5">
 				<EvIcon name="scroll" size={15} className="text-text-secondary" />
-				<SectionHeading level={3} title="Recorded waivers" />
+				<SectionHeading level={3} title={t("heading")} />
 				<FieldHelp
-					title={EVIDENCE_HELP.waiver.title}
+					title={th("waiver.title")}
 					docsHref={EVIDENCE_HELP.waiver.docsHref}
 					side="bottom"
 					// Same active control, same tier, same reason as the table's header help. #4612.
 					className="text-text-tertiary hover:text-text-secondary"
 				>
-					{EVIDENCE_HELP.waiver.body}
+					{th("waiver.body")}
 				</FieldHelp>
 			</div>
 			{list.isPending ? (
 				<WaiversPending />
 			) : query.isError && rows.length === 0 ? (
 				<RegionError
-					title="Couldn't load the waivers"
-					description="The recorded waivers could not be read."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void query.refetch()}
 				/>
 			) : rows.length === 0 ? (
 				<EmptyState
 					className="px-4 py-10 md:p-10"
-					title="No waivers"
-					description="Every apply cleared the gate without an override."
+					title={t("emptyTitle")}
+					description={t("emptyDescription")}
 				/>
 			) : (
 				<>
@@ -176,9 +180,9 @@ export function EvidenceWaivers({ org }: { org: string }) {
 							role="status"
 							className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-ui-sm text-text-secondary"
 						>
-							{"Couldn't refresh — showing earlier waivers"}
+							{t("refreshFailed")}
 							<Button variant="ghost" size="xs" onClick={() => void query.refetch()}>
-								Try again
+								{t("tryAgain")}
 							</Button>
 						</div>
 					)}
@@ -190,10 +194,10 @@ export function EvidenceWaivers({ org }: { org: string }) {
 						    no width: it takes what is left, which would otherwise go to the phantom. */}
 						<TableHeader className="bg-surface-sunken">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className={cn(HEAD, "w-[24%]")}>Waived</TableHead>
-								<TableHead className={HEAD}>Reason</TableHead>
-								<TableHead className={cn(HEAD, "w-[170px]")}>Recorded</TableHead>
-								<TableHead className={cn(HEAD, "w-[128px]")}>Status</TableHead>
+								<TableHead className={cn(HEAD, "w-[24%]")}>{t("colWaived")}</TableHead>
+								<TableHead className={HEAD}>{t("colReason")}</TableHead>
+								<TableHead className={cn(HEAD, "w-[170px]")}>{t("colRecorded")}</TableHead>
+								<TableHead className={cn(HEAD, "w-[128px]")}>{t("colStatus")}</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>

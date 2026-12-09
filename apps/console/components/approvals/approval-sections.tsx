@@ -24,15 +24,18 @@ import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import type { ExecutionMetadata, VerifyStatus } from "@/types/jsonb.types";
 import { ApprovalCountdown } from "./approval-countdown";
 import { OperationTag, ProductionPill, RequesterMark } from "./approval-marks";
+import { useLocale, useTranslations } from "next-intl";
+import { dateLocaleFor } from "@/i18n/locales";
 import { requestedThrough, requesterName } from "./approval-vocabulary";
+import { useApprovalWords } from "./approval-words";
 
 /** A verify verdict as a status: its tier and its words. */
-const VERDICT: Record<VerifyStatus, { tier: StatusTier; label: string }> = {
-	pass: { tier: "active", label: "Passed" },
-	warn: { tier: "pending", label: "Passed with warnings" },
-	fail: { tier: "failed", label: "Failed" },
-	not_evaluable: { tier: "idle", label: "Not checked" },
-};
+const VERDICT = {
+	pass: { tier: "active", label: "verdictPass" },
+	warn: { tier: "pending", label: "verdictWarn" },
+	fail: { tier: "failed", label: "verdictFail" },
+	not_evaluable: { tier: "idle", label: "verdictNotChecked" },
+} as const satisfies Record<VerifyStatus, { tier: StatusTier; label: string }>;
 
 /** One fact row: a term and its value. Shared with the access change sheet (access-change-sheet.tsx). */
 export function Fact({ term, children }: { term: string; children: ReactNode }) {
@@ -46,40 +49,43 @@ export function Fact({ term, children }: { term: string; children: ReactNode }) 
 
 /** The Request section: what is asked, where, for whom, through what, and until when. */
 export function RequestSection({ approval }: { approval: ApprovalDetail }) {
-	const through = requestedThrough(approval);
+	const t = useTranslations("approvals.sheet");
+	const words = useApprovalWords();
+	const dateLocale = dateLocaleFor(useLocale());
+	const through = requestedThrough(approval, words);
 	return (
-		<section aria-label="Request">
-			<SectionHeading level={3} title="Request" />
+		<section aria-label={t("request")}>
+			<SectionHeading level={3} title={t("request")} />
 			<dl className="mt-2 divide-y divide-border">
-				<Fact term="Operation">
+				<Fact term={t("operation")}>
 					<OperationTag operation={approval.operation} />
 				</Fact>
-				<Fact term="Project">{approval.project_name}</Fact>
+				<Fact term={t("project")}>{approval.project_name}</Fact>
 				{approval.environment_name !== null ? (
-					<Fact term="Environment">
+					<Fact term={t("environment")}>
 						<span className="flex flex-wrap items-center gap-2">
 							<span className="font-mono">{approval.environment_name}</span>
 							{approval.environment_stage === "production" ? <ProductionPill /> : null}
 						</span>
 						{approval.environment_stage === "production" ? (
-							<span className="mt-1 block text-ui-sm text-text-secondary">This environment serves your customers.</span>
+							<span className="mt-1 block text-ui-sm text-text-secondary">{t("servesCustomers")}</span>
 						) : null}
 					</Fact>
 				) : null}
-				<Fact term="Requested for">{approval.requester_name ?? "Unknown person"}</Fact>
-				<Fact term="Requested through">
+				<Fact term={t("requestedFor")}>{approval.requester_name ?? t("unknownPerson")}</Fact>
+				<Fact term={t("requestedThroughTerm")}>
 					<span className="flex items-center gap-1.5">
 						<RequesterMark approval={approval} size={16} />
 						{through.name}
 					</span>
 					{through.kind ? <span className="mt-0.5 block text-ui-sm text-text-secondary">{through.kind}</span> : null}
 				</Fact>
-				<Fact term="Requested">
-					{formatDate(approval.created_at, "datetime")}{" "}
+				<Fact term={t("requested")}>
+					{formatDate(approval.created_at, "datetime", undefined, dateLocale)}{" "}
 					<span className="text-text-secondary">· {formatRelative(approval.created_at)}</span>
 				</Fact>
-				<Fact term="Expires">
-					{formatDate(approval.expires_at, "datetime")}
+				<Fact term={t("expires")}>
+					{formatDate(approval.expires_at, "datetime", undefined, dateLocale)}
 					{approval.status === "pending" ? (
 						<>
 							{" "}
@@ -151,30 +157,31 @@ function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFacts {
  * destroy plans existed) keeps the general statement and points at the plan.
  */
 function Teardown({ pending, failed, teardown }: { pending: boolean; failed: boolean; teardown: string[] | null }) {
+	const t = useTranslations("approvals.plan");
 	if (pending) return <Skeleton className="h-4 w-48" />;
 	if (teardown === null) {
 		return (
 			<>
-				Everything this environment runs
+				{t("everything")}
 				<span className="mt-0.5 block text-ui-sm text-text-secondary">
-					{failed ? "Couldn't read the destroy plan. Open the plan to see what it removes." : "As listed in the destroy plan."}
+					{failed ? t("destroyPlanFailed") : t("asListed")}
 				</span>
 			</>
 		);
 	}
 	if (teardown.length === 0) {
-		return <span className="text-text-secondary">The destroy plan removes nothing: this environment has no resources.</span>;
+		return <span className="text-text-secondary">{t("removesNothing")}</span>;
 	}
 	return (
 		<>
 			<span className="font-medium text-text-primary">
-				{teardown.length} resource{teardown.length > 1 ? "s" : ""}, all removed
+				{t("allRemoved", { count: teardown.length })}
 			</span>
-			<ul aria-label="Resources the destroy plan removes" className="mt-2 max-h-80 divide-y divide-border overflow-y-auto rounded-md border">
+			<ul aria-label={t("removesLabel")} className="mt-2 max-h-80 divide-y divide-border overflow-y-auto rounded-md border">
 				{teardown.map((address) => (
 					<li key={address} className="flex items-baseline justify-between gap-3 px-2 py-1.5">
 						<span className="min-w-0 break-all font-mono text-ui-sm text-text-primary">{address}</span>
-						<span className="shrink-0 text-ui-sm text-text-secondary">removed</span>
+						<span className="shrink-0 text-ui-sm text-text-secondary">{t("removed")}</span>
 					</li>
 				))}
 			</ul>
@@ -210,14 +217,12 @@ export function PlanSection({ approval, orgSlug }: { approval: ApprovalDetail; o
  * digest is the check a person can do by eye.
  */
 function ProjectDeleteSection({ approval }: { approval: ApprovalDetail }) {
+	const t = useTranslations("approvals.plan");
 	return (
-		<section aria-label="What gets deleted">
-			<SectionHeading level={3} title="What gets deleted" description="The project's record. Nothing in your cloud is destroyed." />
-			<p className="text-ui-md text-text-primary">
-				{approval.project_name}, its environments and their settings are deleted. Nothing in it is running: a project is deleted
-				only while nothing blocks it. A delete cannot be undone.
-			</p>
-			<p className="font-mono text-ui-sm text-muted-foreground">Request digest {approval.digest_prefix}…</p>
+		<section aria-label={t("deleteTitle")}>
+			<SectionHeading level={3} title={t("deleteTitle")} description={t("deleteDescription")} />
+			<p className="text-ui-md text-text-primary">{t("deleteBody", { project: approval.project_name })}</p>
+			<p className="font-mono text-ui-sm text-muted-foreground">{t("requestDigest", { digest: approval.digest_prefix })}</p>
 		</section>
 	);
 }
@@ -228,14 +233,12 @@ function ProjectDeleteSection({ approval }: { approval: ApprovalDetail }) {
  * to run if the state has moved since — so the digest is the check a person can do by eye.
  */
 function ReleaseSection({ approval }: { approval: ApprovalDetail }) {
+	const t = useTranslations("approvals.plan");
 	return (
-		<section aria-label="What gets released">
-			<SectionHeading level={3} title="What gets released" description="Alethia stops managing it and destroys nothing." />
-			<p className="text-ui-md text-text-primary">
-				{approval.environment_name}&apos;s resources keep running in your cloud, and your cloud keeps billing for them. No plan,
-				deploy or destroy can run on it again. A release cannot be undone.
-			</p>
-			<p className="font-mono text-ui-sm text-muted-foreground">Handover bundle sha256 {approval.digest_prefix}…</p>
+		<section aria-label={t("releaseTitle")}>
+			<SectionHeading level={3} title={t("releaseTitle")} description={t("releaseDescription")} />
+			<p className="text-ui-md text-text-primary">{t("releaseBody", { environment: approval.environment_name ?? "" })}</p>
+			<p className="font-mono text-ui-sm text-muted-foreground">{t("handoverDigest", { digest: approval.digest_prefix })}</p>
 		</section>
 	);
 }
@@ -257,85 +260,87 @@ function ReviewedPlanSection({
 	});
 	const facts = plan.data ? planFactsOf(plan.data.execution_metadata) : null;
 	const planHref = `/${orgSlug}/~/jobs/${planJobId}`;
-	const via = requesterName(approval);
+	const t = useTranslations("approvals.plan");
+	const words = useApprovalWords();
+	const via = requesterName(approval, words);
 
 	return (
-		<section aria-label={isDestroy ? "What gets destroyed" : "Reviewed plan"}>
+		<section aria-label={isDestroy ? t("destroyTitle") : t("reviewedTitle")}>
 			<SectionHeading
 				level={3}
-				title={isDestroy ? "What gets destroyed" : "Reviewed plan"}
-				description={isDestroy ? "Read from the destroy plan, not from the request." : "Read from the plan job, not from the request."}
+				title={isDestroy ? t("destroyTitle") : t("reviewedTitle")}
+				description={isDestroy ? t("destroyDescription") : t("reviewedDescription")}
 				actions={
 					<Button variant="outline" size="sm" nativeButton={false} render={<Link href={planHref} />}>
 						<ExternalLink aria-hidden />
-						Open plan
+						{t("openPlan")}
 					</Button>
 				}
 			/>
 			<dl className="mt-2 divide-y divide-border">
 				{isDestroy ? (
-					<Fact term="Removes">
+					<Fact term={t("removes")}>
 						<Teardown pending={plan.isPending} failed={plan.isError} teardown={facts?.teardown ?? null} />
 					</Fact>
 				) : (
-					<Fact term="Changes">
+					<Fact term={t("changes")}>
 						{plan.isPending ? (
 							<Skeleton className="h-4 w-48" />
 						) : facts?.counts ? (
 							<>
 								<span className="flex flex-wrap gap-x-3 font-mono text-ui-md">
-									<Count n={facts.counts.create} word="to add" />
-									<Count n={facts.counts.update} word="to change" />
-									{facts.counts.replace ? <Count n={facts.counts.replace} word="to replace" /> : null}
-									<Count n={facts.counts.delete} word="to destroy" strong />
+									<Count n={facts.counts.create} word={t("toAdd")} />
+									<Count n={facts.counts.update} word={t("toChange")} />
+									{facts.counts.replace ? <Count n={facts.counts.replace} word={t("toReplace")} /> : null}
+									<Count n={facts.counts.delete} word={t("toDestroy")} strong />
 								</span>
 								{facts.counts.delete ? (
 									<span className="mt-1 block text-ui-sm text-text-secondary">
-										This deploy removes {facts.counts.delete} existing resource{facts.counts.delete > 1 ? "s" : ""}.
+										{t("deployRemoves", { count: facts.counts.delete })}
 									</span>
 								) : null}
 							</>
 						) : (
 							<span className="text-text-secondary">
-								{plan.isError ? "Couldn't read the plan's changes. Open the plan to see them." : "The plan reported no changes."}
+								{plan.isError ? t("changesFailed") : t("noChanges")}
 							</span>
 						)}
 					</Fact>
 				)}
 				{!isDestroy ? (
-					<Fact term="Cost">
+					<Fact term={t("cost")}>
 						{plan.isPending ? (
 							<Skeleton className="h-4 w-32" />
 						) : facts?.monthly != null ? (
 							<>
 								<span className="font-mono">{formatMonthlyRate(facts.monthly, "exact")}</span>{" "}
-								<span className="text-text-secondary">estimated after this deploy</span>
+								<span className="text-text-secondary">{t("estimated")}</span>
 							</>
 						) : (
-							<span className="text-text-secondary">No estimate for this plan</span>
+							<span className="text-text-secondary">{t("noEstimate")}</span>
 						)}
 					</Fact>
 				) : null}
-				<Fact term="Verification">
+				<Fact term={t("verification")}>
 					{plan.isPending ? (
 						<Skeleton className="h-4 w-24" />
 					) : (
 						<StatusBadge
 							status={facts?.verdict ?? "not_evaluable"}
 							tier={VERDICT[facts?.verdict ?? "not_evaluable"].tier}
-							label={VERDICT[facts?.verdict ?? "not_evaluable"].label}
+							label={t(VERDICT[facts?.verdict ?? "not_evaluable"].label)}
 						/>
 					)}
 				</Fact>
-				<Fact term="Plan digest">
+				<Fact term={t("planDigest")}>
 					<span className="inline-flex rounded border px-2 py-0.5 font-mono text-ui-lg tracking-widest text-text-primary">
 						{approval.digest_prefix}
 					</span>
 					<span className="mt-1.5 block text-ui-sm text-text-secondary">
-						{via} showed the requester these same 8 characters. If they don&apos;t match, deny.
+						{t("digestHint", { via })}
 					</span>
 				</Fact>
-				<Fact term="Plan job">
+				<Fact term={t("planJob")}>
 					<Link className="font-mono underline underline-offset-2" href={planHref}>
 						{planJobId.slice(0, 8)}
 					</Link>
@@ -347,21 +352,23 @@ function ReviewedPlanSection({
 
 /** The requester's note: untrusted text, said to be so, rendered as data. */
 export function NoteSection({ approval }: { approval: ApprovalDetail }) {
+	const t = useTranslations("approvals.sheet");
+	const words = useApprovalWords();
 	if (!approval.note) return null;
-	const via = requesterName(approval);
+	const via = requesterName(approval, words);
 	return (
 		<section aria-labelledby="approval-note" className="space-y-2">
 			<figure className="rounded-md border border-dashed p-3">
 				<figcaption className="flex items-center justify-between gap-2">
 					<span id="approval-note" className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-						Note from the requester
+						{t("noteFrom")}
 					</span>
-					<span className="text-ui-sm text-text-tertiary">Not checked by Alethia</span>
+					<span className="text-ui-sm text-text-tertiary">{t("notChecked")}</span>
 				</figcaption>
 				<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{approval.note}</blockquote>
 			</figure>
 			<p className="text-ui-sm text-text-secondary">
-				Decide on the plan above. The note is written by {via} and can say anything.
+				{t("noteWarning", { via })}
 			</p>
 		</section>
 	);

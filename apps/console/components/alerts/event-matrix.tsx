@@ -8,6 +8,7 @@
 // events are locked without the advancedAlerting entitlement (disabled + a tooltip).
 
 import { Bell, ChevronRight, Lock } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { CATEGORY_ICON } from "@/components/alerts/policy-shared";
 import { type CatalogCategory, isSecurityKey } from "@/lib/alerts/catalog";
 import {
@@ -37,6 +38,7 @@ export function EventMatrix({
   advancedAlerting,
   editable,
 }: EventMatrixProps) {
+  const t = useTranslations("alerts.matrix");
   const set = new Set(selected);
   return (
     <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-background">
@@ -77,7 +79,7 @@ export function EventMatrix({
                           </span>
                           {!e.live && (
                             <span className="font-mono text-ui-3xs text-text-tertiary">
-                              soon
+                              {t("soon")}
                             </span>
                           )}
                         </div>
@@ -91,7 +93,7 @@ export function EventMatrix({
                             render={
                               <span className="inline-flex cursor-default items-center gap-1.5 font-mono text-ui-2xs uppercase text-text-tertiary">
                                 <Lock className="size-3" />
-                                Ent
+                                {t("enterprise")}
                               </span>
                             }
                           />
@@ -99,7 +101,7 @@ export function EventMatrix({
                             side="left"
                             className="max-w-[200px] text-xs"
                           >
-                            Security (PDP) events require an Enterprise plan.
+                            {t("enterpriseHint")}
                           </TooltipContent>
                         </Tooltip>
                       ) : editable ? (
@@ -135,7 +137,7 @@ export function EventMatrix({
                                 : "border-[1.5px] border-border",
                             )}
                           />
-                          {on ? "On" : "Off"}
+                          {on ? t("on") : t("off")}
                         </span>
                       )}
                     </div>
