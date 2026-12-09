@@ -223,6 +223,19 @@
 			"owner": "LEG-L1"
 		},
 		{
+			"id": "security.bg",
+			"title": "Security — Bulgarian translation",
+			"kind": "source-module",
+			"route": null,
+			"source": "packages/legal/src/pages/security-text.bg.ts",
+			"status": "current",
+			"sealed": false,
+			"version": null,
+			"displayedDate": null,
+			"contentHash": null,
+			"owner": "LEG-L1"
+		},
+		{
 			"id": "gdpr-accountability",
 			"title": "GDPR accountability record",
 			"kind": "internal-record",
