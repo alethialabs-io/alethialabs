@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 	"github.com/alethialabs-io/alethialabs/packages/core/utils"
 	"github.com/alethialabs-io/alethialabs/packages/core/verify"
@@ -413,7 +414,7 @@ func TestInstallArgoCDDumpsPostMortemOnHelmFailure(t *testing.T) {
 
 func TestAttachReceiptNoopsWithoutReport(t *testing.T) {
 	result := &PlanResult{}
-	attachReceipt(result, "missing-plan", nil, &verify.Override{Controls: []string{"x"}}, io.Discard)
+	attachReceipt(result, "missing-plan", nil, tofu.Engine{}, &verify.Override{Controls: []string{"x"}}, io.Discard)
 	if result.VerifyReceipt != nil {
 		t.Fatalf("VerifyReceipt = %#v, want nil without report", result.VerifyReceipt)
 	}

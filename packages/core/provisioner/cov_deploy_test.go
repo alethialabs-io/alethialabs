@@ -19,8 +19,11 @@ import (
 	"testing"
 	"time"
 
+	tfjson "github.com/hashicorp/terraform-json"
+
 	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
+	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 	"github.com/alethialabs-io/alethialabs/packages/core/verify"
 )
@@ -1487,7 +1490,7 @@ func TestDep_AttachReceiptSigning(t *testing.T) {
 
 	t.Run("no report, no receipt", func(t *testing.T) {
 		var result PlanResult
-		attachReceipt(&result, planFile, nil, nil, io.Discard)
+		attachReceipt(&result, planFile, nil, tofu.Engine{}, nil, io.Discard)
 		if result.VerifyReceipt != nil {
 			t.Error("a nil report produced a receipt — there is nothing to seal")
 		}
@@ -1497,7 +1500,7 @@ func TestDep_AttachReceiptSigning(t *testing.T) {
 		t.Setenv(verify.SigningKeyEnv, "not-base64!!")
 		var out strings.Builder
 		result := PlanResult{VerifyReport: report}
-		attachReceipt(&result, planFile, nil, nil, &out)
+		attachReceipt(&result, planFile, nil, tofu.Engine{}, nil, &out)
 		if result.VerifyReceipt == nil || result.VerifyReceipt.Algorithm != "none" {
 			t.Fatalf("want an unsigned receipt, got %+v", result.VerifyReceipt)
 		}
@@ -1509,7 +1512,7 @@ func TestDep_AttachReceiptSigning(t *testing.T) {
 		t.Setenv(verify.SigningKeyEnv, base64.StdEncoding.EncodeToString(priv))
 		var out strings.Builder
 		result := PlanResult{VerifyReport: report}
-		attachReceipt(&result, planFile, nil, nil, &out)
+		attachReceipt(&result, planFile, nil, tofu.Engine{}, nil, &out)
 		if result.VerifyReceipt == nil || result.VerifyReceipt.Algorithm != "ed25519" {
 			t.Fatalf("want an ed25519 receipt, got %+v", result.VerifyReceipt)
 		}
@@ -1517,6 +1520,45 @@ func TestDep_AttachReceiptSigning(t *testing.T) {
 			t.Errorf("receipt signature does not verify: %v", err)
 		}
 		depContains(t, out.String(), "Evidence receipt signed", "signed receipt log")
+	})
+
+	// #9070: the engine the run asked for and the engine that ran (the plan's own
+	// TerraformVersion) are both sealed into the signed receipt, with the runner's reason.
+	t.Run("a requested engine that did not run is sealed into the receipt", func(t *testing.T) {
+		priv, pub := genEd25519(t)
+		t.Setenv(verify.SigningKeyEnv, base64.StdEncoding.EncodeToString(priv))
+		result := PlanResult{VerifyReport: report}
+		engine := tofu.Engine{Requested: "1.11.4", Ran: "1.9.0", Source: tofu.EngineSourcePath, Reason: "requested 1.11.4, ran 1.9.0: baked engine"}
+		attachReceipt(&result, planFile, &tfjson.Plan{TerraformVersion: "1.9.0"}, engine, nil, io.Discard)
+		if result.VerifyReceipt == nil {
+			t.Fatal("no receipt")
+		}
+		r := result.VerifyReceipt.Receipt
+		if r.TofuVersion != "1.9.0" || r.TofuVersionRequested != "1.11.4" || r.TofuVersionNote != engine.Reason {
+			t.Fatalf("receipt engine = ran %q / requested %q / note %q, want 1.9.0 / 1.11.4 / the reason",
+				r.TofuVersion, r.TofuVersionRequested, r.TofuVersionNote)
+		}
+		if err := result.VerifyReceipt.Verify(pub); err != nil {
+			t.Errorf("receipt signature does not verify: %v", err)
+		}
+		result.VerifyReceipt.Receipt.TofuVersionRequested = "1.9.0"
+		if err := result.VerifyReceipt.Verify(pub); err == nil {
+			t.Error("rewriting the requested engine did not break the signature")
+		}
+	})
+
+	t.Run("a requested engine that ran adds no note", func(t *testing.T) {
+		t.Setenv(verify.SigningKeyEnv, "")
+		result := PlanResult{VerifyReport: report}
+		engine := tofu.Engine{Requested: "1.9.0", Ran: "1.9.0", Source: tofu.EngineSourcePath}
+		attachReceipt(&result, planFile, &tfjson.Plan{TerraformVersion: "1.9.0"}, engine, nil, io.Discard)
+		if result.VerifyReceipt == nil {
+			t.Fatal("no receipt")
+		}
+		r := result.VerifyReceipt.Receipt
+		if r.TofuVersionRequested != "1.9.0" || r.TofuVersionNote != "" {
+			t.Fatalf("receipt requested %q / note %q, want 1.9.0 and no note", r.TofuVersionRequested, r.TofuVersionNote)
+		}
 	})
 }
 
