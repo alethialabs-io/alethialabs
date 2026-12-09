@@ -5,12 +5,14 @@ import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { OrgGeneral } from "@/components/settings/general/org-general";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "General · Settings",
-	description: "Organization name, slug, and primary billing address.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("generalTitle"), description: t("generalDescription") });
+}
 
 /**
  * `/{org}/~/settings/general` (#6128, ADR 0005 D1.5). Prefetches EXACTLY the key the form reads —

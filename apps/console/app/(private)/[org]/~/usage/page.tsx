@@ -8,13 +8,14 @@ import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { rangeFromUrl } from "@/lib/query/view-url-params";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Usage",
-	description:
-		"Seats, runner-minutes and projects consumed by your organization this period.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("settings.metadata");
+	return pageMetadata({ title: t("usageTitle"), description: t("usageDescription") });
+}
 
 /**
  * Usage: seats, runner-minutes, projects consumed this period, and AI (#6127, ADR 0005 D1).
