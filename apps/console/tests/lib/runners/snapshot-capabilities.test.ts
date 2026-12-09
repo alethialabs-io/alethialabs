@@ -11,10 +11,13 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+	IAC_ENGINE_SNAPSHOT_LIVE,
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_BYO_ADMISSION,
+	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 	RUNNER_CAPABILITY_PLACEMENT_HOST_NAMESPACES,
 	RUNNER_CAPABILITY_PREVIEW_NAMESPACE_PREFIX,
+	iacEngineSnapshot,
 	ociByoAddOnIds,
 	parseRunnerCapabilities,
 	refusalForRunner,
@@ -160,5 +163,57 @@ describe("refusalForRunner", () => {
 			addons: [{ id: "api", source: "git", byo: true }, { id: "reloader" }],
 		};
 		expect(refusalForRunner("DEPLOY", gitOnly, none)).toBeNull();
+	});
+});
+
+describe("iac_engine (IAC-P2c, #9062)", () => {
+	const none = parseRunnerCapabilities(null);
+	const capable = parseRunnerCapabilities(RUNNER_CAPABILITY_IAC_ENGINE_SELECT);
+	const withEngine = { project_name: "acme", iac_engine: { pin: null, last_applied: "1.13.11" } };
+
+	it("is dark until the runner that models it ships (#9063): nothing writes the key by default", () => {
+		expect(IAC_ENGINE_SNAPSHOT_LIVE).toBe(false);
+		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" })).toBeNull();
+	});
+
+	it("once live, carries the pin and the ratchet, and leaves the key off an environment with neither", () => {
+		expect(iacEngineSnapshot({ engine_pin: "1.12.13", engine_last_applied: "1.13.11" }, true)).toEqual({
+			pin: "1.12.13",
+			last_applied: "1.13.11",
+		});
+		expect(iacEngineSnapshot({ engine_pin: null, engine_last_applied: "1.9.0" }, true)).toEqual({
+			pin: null,
+			last_applied: "1.9.0",
+		});
+		expect(iacEngineSnapshot({ engine_pin: "1.13.11", engine_last_applied: null }, true)).toEqual({
+			pin: "1.13.11",
+			last_applied: null,
+		});
+		expect(iacEngineSnapshot({ engine_pin: null, engine_last_applied: null }, true)).toBeNull();
+	});
+
+	it("refuses, for every job type, a snapshot carrying it to a runner that cannot choose its engine", () => {
+		for (const jobType of ["PLAN", "DEPLOY", "DESTROY", "DETECT_DRIFT", "STATE_SURGERY"]) {
+			const reason = refusalForRunner(jobType, withEngine, none);
+			expect(reason).toContain(RUNNER_CAPABILITY_IAC_ENGINE_SELECT);
+			expect(reason).toContain("Update the runner");
+			expect(refusalForRunner(jobType, withEngine, capable)).toBeNull();
+		}
+	});
+
+	it("is never stripped: a capable or incapable runner is served the key as stored", () => {
+		expect(snapshotForRunner(withEngine, capable)).toBe(withEngine);
+		expect(snapshotForRunner(withEngine, none)).toEqual(withEngine);
+	});
+
+	it("does not stand in for the BYO marker: a capable engine runner is still refused an OCI BYO DEPLOY", () => {
+		const both = {
+			...withEngine,
+			addons: [{ id: "payments", source: "helm", byo: true }],
+		};
+		expect(refusalForRunner("DEPLOY", both, capable)).toContain(RUNNER_CAPABILITY_ADDON_BYO_MARKER);
+		expect(
+			refusalForRunner("DEPLOY", both, new Set([RUNNER_CAPABILITY_IAC_ENGINE_SELECT, RUNNER_CAPABILITY_ADDON_BYO_MARKER])),
+		).toBeNull();
 	});
 });
