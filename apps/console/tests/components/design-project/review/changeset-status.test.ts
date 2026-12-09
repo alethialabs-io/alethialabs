@@ -23,7 +23,7 @@ import {
 	type DeployFacts,
 	type PlanPhase,
 } from "@/components/design-project/canvas/review/changeset-status";
-import type { ReviewPlan } from "@/lib/canvas/component-status";
+import { RELEASED_REFUSAL, type ReviewPlan } from "@/lib/canvas/component-status";
 import type { DeployGate } from "@/lib/canvas/store/derive";
 import type { PendingChange } from "@/lib/canvas/store/types";
 
@@ -337,6 +337,14 @@ describe("deployBlock: why Deploy is disabled", () => {
 			deploy({ refusal: { reason: "cloud-not-offered", message: "Alibaba Cloud is not available here." } }),
 		);
 		expect(block?.reason).toContain("Alibaba Cloud is not available here.");
+	});
+
+	it("a released environment is refused even with an open gate, in the server's sentence and nothing after it (#6927)", () => {
+		const block = deployBlock(deploy({ refusal: RELEASED_REFUSAL, gate: ALLOWED }));
+		expect(block).toEqual({ code: "released", reason: RELEASED_REFUSAL.message, fix: null, jobId: null });
+		expect(planBlock({ refusal: RELEASED_REFUSAL, activeJob: null, issues: 0 })?.reason).toBe(
+			RELEASED_REFUSAL.message,
+		);
 	});
 
 	it("a plan in flight is not 'another job': it is reported as the plan running", () => {
