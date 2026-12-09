@@ -298,6 +298,13 @@ describe("WizardRestoredNotice", () => {
 	});
 });
 
+describe("WizardRestoredNotice — translated", () => {
+	it("says what a translated screen gives it", () => {
+		render(<WizardRestoredNotice onStartOver={() => {}} restoredLabel="Възстановихме черновата Ви" startOverLabel="Започнете отначало" />);
+		expect(screen.getByRole("status")).toHaveTextContent("Възстановихме черновата Ви · Започнете отначало");
+	});
+});
+
 describe("WizardFormError", () => {
 	it("announces a message as an alert", () => {
 		render(<WizardFormError message="Your plan allows two pools" />);

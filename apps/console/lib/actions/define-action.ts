@@ -15,6 +15,8 @@ import {
 	type FieldErrors,
 } from "@/lib/actions/result";
 import { log } from "@/lib/observability/log";
+import { sentence } from "@/i18n/sentences";
+import { localizeForRequest } from "@/lib/i18n/request-sentences";
 
 /** What an action's body receives: the parsed, typed input. */
 export interface ActionContext<I> {
@@ -41,6 +43,9 @@ export interface ActionDefinition<S extends z.ZodType, T> {
  *   decide, such as a slug another organization holds).
  * - Anything else → `unexpected` with a reference id that is logged server-side; the original
  *   message never reaches the client (internals and validator text do not leak — F013).
+ * - A refusal's sentences leave in the request's interface language when they are server sentences
+ *   (`i18n/sentences`): the code raises them in English, and `localizeRefusal` swaps each for its
+ *   translation here, at the boundary. Anything else is shown exactly as raised.
  *
  * The returned function is async, so it is a legal export of a `"use server"` module.
  */
@@ -57,7 +62,7 @@ export function defineAction<S extends z.ZodType, T>(
 			return { ok: true, data };
 		} catch (error) {
 			unstable_rethrow(error);
-			return { ok: false, error: mapThrown(error) };
+			return { ok: false, error: await localizeRefusal(mapThrown(error)) };
 		}
 	};
 }
@@ -75,6 +80,30 @@ function validationError(error: z.ZodError): ActionError {
 	return { kind: "validation", message: first, fields };
 }
 
+/**
+ * A refusal's message (and, for a field refusal, each field's) in the request's interface language.
+ * Only a domain refusal is read: a schema's validation messages are the form's own, and the other
+ * kinds carry no sentence.
+ */
+async function localizeRefusal(error: ActionError): Promise<ActionError> {
+	switch (error.kind) {
+		case "validation": {
+			const fields: FieldErrors = {};
+			for (const [field, messages] of Object.entries(error.fields)) {
+				fields[field] = messages ? await Promise.all(messages.map(localizeForRequest)) : messages;
+			}
+			return { ...error, message: await localizeForRequest(error.message), fields };
+		}
+		case "forbidden":
+		case "not-found":
+		case "conflict":
+		case "entitlement":
+			return { ...error, message: await localizeForRequest(error.message) };
+		default:
+			return error;
+	}
+}
+
 /** Maps a thrown value onto an `ActionError`; unknown errors are logged with a reference id. */
 function mapThrown(error: unknown): ActionError {
 	if (error instanceof ActionRefusal) {
@@ -90,7 +119,7 @@ function mapThrown(error: unknown): ActionError {
 		return { kind: "validation", message: error.message, fields: error.fields };
 	}
 	if (error instanceof ForbiddenError) {
-		return { kind: "forbidden", message: "You don't have permission to do that." };
+		return { kind: "forbidden", message: sentence("noPermission") };
 	}
 	if (error instanceof UnauthorizedError) {
 		return { kind: "unauthenticated" };

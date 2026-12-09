@@ -32,6 +32,7 @@
 
 import { isStripeTestModeKey } from "@/lib/billing/stripe-key";
 import { stripeTaxEnabled } from "@/lib/billing/stripe-tax-switch";
+import { sentence } from "@/i18n/sentences";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -61,9 +62,7 @@ export const DIRECT_CARD_CHECKOUT_REFUSALS: readonly DirectCardCheckoutRefusal[]
 ];
 
 /** The one sentence a customer sees for every refusal: it names no setting and no internal reason. */
-export const DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE =
-	"Card payments are not available on this deployment yet. Hobby stays free, with no time limit. " +
-	"Contact sales@alethialabs.io and we will tell you when paid plans open.";
+export const DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE = sentence("cardCheckoutUnavailable");
 
 /**
  * Whether direct card checkout may run, and on what basis.

@@ -1,5 +1,15 @@
 {
 	"language": {
 		"label": "Language"
+	},
+	"countrySelect": {
+		"placeholder": "Select a country",
+		"search": "Search country",
+		"searchPlaceholder": "Search country…",
+		"empty": "No country found."
+	},
+	"wizard": {
+		"restored": "Restored your draft",
+		"startOver": "Start over"
 	}
 }

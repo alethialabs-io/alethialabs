@@ -96,7 +96,7 @@ function useTransactionColumns(): ColumnDef<TransactionInfo>[] {
 					<div className="text-right font-mono text-foreground">
 						{/* `amount` is ALREADY minor units (the Stripe charge amount), which is what
 						    formatMoney takes — no /100 here, and no *100 either. */}
-						{formatMoney(row.original.amount, row.original.currency.toUpperCase())}
+						{formatMoney(row.original.amount, row.original.currency.toUpperCase(), dateLocale)}
 					</div>
 				),
 			},

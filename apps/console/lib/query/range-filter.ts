@@ -16,7 +16,7 @@
 // a link identically.
 
 import { JOBS_RANGE_PRESETS } from "@/lib/rpc/inputs/jobs";
-import { type DateRange, RANGE_PRESETS } from "@repo/ui/range";
+import { type DateRange, RANGE_PRESETS, type RangePreset } from "@repo/ui/range";
 
 /** A relative window, by its quick-range preset id (`@repo/ui/range` RANGE_PRESETS). */
 export type RangePresetId = (typeof JOBS_RANGE_PRESETS)[number];
@@ -75,20 +75,32 @@ export function rangeWindowValue(window: DateRange): string {
 /**
  * The range value for a quick-range pick. A preset stays its id, so it round-trips as relative.
  * Anything typed ("10d", "yesterday") is resolved now into an explicit window, which is what it is.
+ *
+ * `presets` are the ones the picker was given — the same ids with their labels in the interface
+ * language, on a translated page — because the picker reports a pick by its LABEL. Omitted, the
+ * shared English presets.
  */
-export function rangeFromPick(window: DateRange, label: string): string {
-	const preset = RANGE_PRESETS.find((p) => p.label === label)?.id;
+export function rangeFromPick(window: DateRange, label: string, presets: readonly RangePreset[] = RANGE_PRESETS): string {
+	const preset = presets.find((p) => p.label === label)?.id;
 	return preset !== undefined && isRangePresetId(preset) ? preset : rangeWindowValue(window);
 }
 
-/** What the quick-range trigger says. A fixed window never gets a relative name. */
-export function rangeFilterLabel(range: RangeFilter, defaultLabel: string): string {
+/**
+ * What the quick-range trigger says. A fixed window never gets a relative name. `presets` and
+ * `customLabel` are the page's words for the presets and for an explicit window, English when omitted.
+ */
+export function rangeFilterLabel(
+	range: RangeFilter,
+	defaultLabel: string,
+	presets: readonly RangePreset[] = RANGE_PRESETS,
+	customLabel: string = CUSTOM_RANGE_LABEL,
+): string {
 	switch (range.kind) {
 		case "default":
 			return defaultLabel;
 		case "preset":
-			return RANGE_PRESETS.find((p) => p.id === range.preset)?.label ?? CUSTOM_RANGE_LABEL;
+			return presets.find((p) => p.id === range.preset)?.label ?? customLabel;
 		case "window":
-			return CUSTOM_RANGE_LABEL;
+			return customLabel;
 	}
 }

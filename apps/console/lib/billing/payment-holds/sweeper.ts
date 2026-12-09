@@ -56,7 +56,6 @@
 import "server-only";
 import { and, asc, eq, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import type Stripe from "stripe";
-import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { getActiveScope } from "@/lib/auth/scope";
 import { getPdp } from "@/lib/authz";
 import type { PayerCapacity } from "@repo/legal/commerce";
@@ -111,6 +110,7 @@ import {
 } from "./store";
 import { forgetSubscription } from "@/lib/billing/subscription-cache";
 import { log } from "@/lib/observability/log";
+import { sentence } from "@/i18n/sentences";
 
 /** How often the in-process sweeper ticks (§5.4). */
 export const SWEEP_INTERVAL_MS = 5 * 60_000;
@@ -338,12 +338,10 @@ async function raiseAgeAlert(lease: PurchaseLease, hold: PaymentHoldRow, deps: S
 
 // ── The link's core, and the re-link when a hold ends (§5.6) ───────────────────────────────────────
 
-const SUPPORT_EMAIL = LEGAL_ENTITY.supportEmail;
-
 /** §5.5: the link refused beside the team's other live, paid plan. */
-export const LINK_REFUSED_ORG_HAS_PLAN = `This organization already has an active plan, so this payment was not linked to it. Contact support at ${SUPPORT_EMAIL}, who will refund it or move it to the right organization.`;
+export const LINK_REFUSED_ORG_HAS_PLAN = sentence("linkRefusedOrgHasPlan");
 /** Appended to `LINK_REFUSED_ORG_HAS_PLAN` only when the alert behind it reached a channel (I8). */
-export const LINK_REFUSED_ALERTED = " We have raised this with support.";
+export const LINK_REFUSED_ALERTED = " " + sentence("raisedWithSupport");
 
 /** How long a `needs_operator` hold the link opens waits before the sweeper looks at it again (§3.1). */
 const OPERATOR_CHECK_MS = 24 * 60 * 60_000;

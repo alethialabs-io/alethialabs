@@ -29,11 +29,11 @@ import { orpc } from "@/lib/rpc/client";
 import type { InvoiceInfo } from "@/lib/rpc/procedures/billing";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useInvoiceFilters } from "@/lib/stores/use-settings-filters";
-import { DateRangeFilter } from "@repo/ui/date-range-filter";
+import { type DateRangeLabels, DateRangeFilter } from "@repo/ui/date-range-filter";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
-import { QuickRangeFilter } from "@repo/ui/quick-range-filter";
-import { type DateRange, DEFAULT_PRESET, presetRange } from "@repo/ui/range";
+import { QuickRangeFilter, type QuickRangeLabels } from "@repo/ui/quick-range-filter";
+import { type DateRange, DEFAULT_PRESET, presetRange, RANGE_PRESETS, type RangePreset } from "@repo/ui/range";
 import { cn } from "@repo/ui/utils";
 import {
 	parseRangeFilter,
@@ -54,6 +54,9 @@ import { useInvoiceColumns } from "./invoices-table";
 export function InvoicesPanel() {
 	const t = useTranslations("billingSettings.invoices");
 	const tStatus = useTranslations("billingSettings.invoiceStatus");
+	const presets = useRangePresets();
+	const quickRangeLabels = useQuickRangeLabels();
+	const dateRangeLabels = useDateRangeLabels();
 	// Filter state lives in the store; the URL mirrors it so a filtered view is shareable.
 	const filters = useInvoiceFilters((s) => s.filters);
 	const set = useInvoiceFilters((s) => s.set);
@@ -124,19 +127,22 @@ export function InvoicesPanel() {
 					extra={
 						<>
 							<QuickRangeFilter
-								label={rangeFilterLabel(choice, t("allTime"))}
+								label={rangeFilterLabel(choice, t("allTime"), presets, t("customRange"))}
 								value={range}
-								onChange={(r, label) => set("range", rangeFromPick(r, label))}
+								onChange={(r, label) => set("range", rangeFromPick(r, label, presets))}
 								unbounded={{ label: t("allTime"), onSelect: () => set("range", "") }}
+								presets={presets}
+								labels={quickRangeLabels}
 							/>
 							<DateRangeFilter
 								value={range}
 								onChange={(r) => set("range", rangeWindowValue(r))}
 								emptyLabel={choice.kind === "default" ? t("pickDates") : undefined}
+								labels={dateRangeLabels}
 							/>
 						</>
 					}
-					reset={{ count: activeFilters, onReset: reset }}
+					reset={{ count: activeFilters, onReset: reset, label: t("reset") }}
 				/>
 
 				{refusal ? (
@@ -144,7 +150,7 @@ export function InvoicesPanel() {
 				) : invoices.universeEmpty === false && invoices.rows.length === 0 && !invoices.isPlaceholderData ? (
 					// The org has invoices and none match: offer the way back (R6 F-25), as Activity
 					// does. Decided by the server's `universeEmpty`, not by whether a filter is set.
-					<FilterEmpty noun="invoices" onClear={reset} />
+					<FilterEmpty noun="invoices" onClear={reset} title={t("filterEmpty")} clearLabel={t("clearFilters")} />
 				) : (
 					// Loading (placeholder rows), the first-run empty row, a failed first page (the
 					// table's region error with a retry — never "no invoices yet", which reads as a
@@ -167,5 +173,53 @@ export function InvoicesPanel() {
 				onOpenChange={setPreviewOpen}
 			/>
 		</SettingsSection>
+	);
+}
+
+/**
+ * The quick-range presets with their labels in the interface language. The ids are the shared ones
+ * (they are what the URL stores); only the words change, and the picker reports a pick by its label,
+ * so the same list goes to `rangeFromPick` and `rangeFilterLabel`.
+ */
+function useRangePresets(): RangePreset[] {
+	const t = useTranslations("billingSettings.invoices.rangePresets");
+	return useMemo(() => {
+		const labels = new Map<string, string>([
+			["7d", t("7d")],
+			["14d", t("14d")],
+			["30d", t("30d")],
+			["3mo", t("3mo")],
+			["12mo", t("12mo")],
+		]);
+		return RANGE_PRESETS.map((p) => ({ id: p.id, label: labels.get(p.id) ?? p.label }));
+	}, [t]);
+}
+
+/** The quick-range panel's prose in the interface language (the typed grammar stays English). */
+function useQuickRangeLabels(): Partial<QuickRangeLabels> {
+	const t = useTranslations("billingSettings.invoices.quickRange");
+	return useMemo(
+		() => ({
+			relative: t("relative"),
+			relativePlaceholder: t("relativePlaceholder"),
+			relativeError: t("relativeError"),
+			fixed: t("fixed"),
+		}),
+		[t],
+	);
+}
+
+/** The precise range picker's words in the interface language. */
+function useDateRangeLabels(): Partial<DateRangeLabels> {
+	const t = useTranslations("billingSettings.invoices.dateRange");
+	return useMemo(
+		() => ({
+			placeholder: t("placeholder"),
+			start: t("start"),
+			end: t("end"),
+			apply: t("apply"),
+			localZone: (zone: string) => t("localZone", { zone }),
+		}),
+		[t],
 	);
 }

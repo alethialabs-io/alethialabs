@@ -35,6 +35,7 @@ import { checkVatNumber } from "@/lib/billing/vies";
 import { getServiceDb } from "@/lib/db";
 import { legalAcceptance, organizationBilling } from "@/lib/db/schema";
 import type { LegalAcceptanceEvidence } from "@/types/jsonb.types";
+import { localizeForRequest } from "@/lib/i18n/request-sentences";
 
 /**
  * What the CLIENT may say about an acceptance — and deliberately nothing about WHY it happened or
@@ -541,7 +542,7 @@ export async function payerConversionStatus(
 	assertAttestationMatchesCapacity(parsed);
 	assertVatAndStateCoherent(parsed);
 	const actor = await currentActor();
-	return paidConversionStatus({
+	const verdict = await paidConversionStatus({
 		userId: actor.userId,
 		organizationId: actor.orgId,
 		capacity: parsed.capacity,
@@ -549,6 +550,9 @@ export async function payerConversionStatus(
 		vatIdGiven: parsed.capacity === "organization" ? vatIdGivenOf(parsed.vatIdStatus) : null,
 		billingState: parsed.billingState ?? null,
 	});
+	// The gate words its refusals in English (lib/billing/eligibility.ts); the sheet shows this one
+	// verbatim, so it leaves in the buyer's interface language (i18n/sentences).
+	return verdict.allowed ? verdict : { ...verdict, message: await localizeForRequest(verdict.message) };
 }
 
 /** The declared payer facts for the active org, or nulls when nothing has been declared. */

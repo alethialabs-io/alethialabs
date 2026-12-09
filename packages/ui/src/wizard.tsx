@@ -289,19 +289,27 @@ export function WizardStepHeading({
 export interface WizardRestoredNoticeProps {
 	/** Drops the restored values and starts the wizard again. */
 	readonly onStartOver: () => void;
+	/** The notice's words, for a screen in another language. Defaults to "Restored your draft". */
+	readonly restoredLabel?: string;
+	/** The button's words. Defaults to "Start over". */
+	readonly startOverLabel?: string;
 }
 
 /** The line a wizard shows when it filled itself in from a saved draft. */
-export function WizardRestoredNotice({ onStartOver }: WizardRestoredNoticeProps) {
+export function WizardRestoredNotice({
+	onStartOver,
+	restoredLabel = "Restored your draft",
+	startOverLabel = "Start over",
+}: WizardRestoredNoticeProps) {
 	return (
 		<p data-slot="wizard-restored-notice" role="status" className="text-ui-sm text-muted-foreground">
-			Restored your draft ·{" "}
+			{restoredLabel} ·{" "}
 			<button
 				type="button"
 				onClick={onStartOver}
 				className="rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				Start over
+				{startOverLabel}
 			</button>
 		</p>
 	);

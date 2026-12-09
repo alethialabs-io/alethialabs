@@ -91,7 +91,7 @@ export function InvoicePreviewDialog({
 							<DetailRow label={t("total")}>
 								<span className="font-mono text-text-primary">
 									{/* `total` is ALREADY minor units — formatMoney takes cents. */}
-									{formatMoney(invoice.total, invoice.currency.toUpperCase())}
+									{formatMoney(invoice.total, invoice.currency.toUpperCase(), dateLocale)}
 								</span>
 							</DetailRow>
 						</div>

@@ -29,7 +29,7 @@ import {
 } from "@/lib/billing/subscription-price";
 import { mapStatus } from "@/lib/billing/sync";
 import { getServiceDb } from "@/lib/db";
-import { giftHistoryEntries, giftHoldsPlan, readCreditFacts } from "@/lib/gifts/plan-history";
+import { giftHistoryEntries, giftHoldsPlan, planHistoryWords, readCreditFacts } from "@/lib/gifts/plan-history";
 import {
 	type Invoice,
 	member,
@@ -61,6 +61,7 @@ import {
 	type InvoiceListParams,
 	invoiceReaderFilters,
 } from "@/lib/rpc/inputs/invoices";
+import { requestLocale } from "@/lib/i18n/request-sentences";
 
 // The billing domain's reads (#6127, ADR 0005 D1): the Billing settings page and its Invoices page.
 // The bodies MOVED here from `app/server/actions/billing.ts`; they are plain functions, so other
@@ -592,7 +593,8 @@ export interface PlanHistoryEntry {
  * event log yet, so this is derived honestly from what we know: when the org was
  * created, each gift or guest pass it redeemed (lib/gifts/plan-history.ts, #8095), and
  * the plan it's on now. (A real ledger is future work.) Newest first; the newest row is
- * the current one.
+ * the current one. The rows are written in the request's interface language; the plan's
+ * own name and tagline are the catalog's, which has no translation.
  */
 export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 	const actor = await authorizeRead("manage_billing", { type: "billing" });
@@ -607,7 +609,12 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 		.limit(1);
 	if (!org) return [];
 
-	const [billing, credits] = await Promise.all([getOrgBilling(actor.orgId), readCreditFacts(actor.orgId)]);
+	const [billing, credits, locale] = await Promise.all([
+		getOrgBilling(actor.orgId),
+		readCreditFacts(actor.orgId),
+		requestLocale(),
+	]);
+	const words = planHistoryWords(locale);
 	const now = new Date();
 	const billingFact = billing
 		? {
@@ -618,10 +625,10 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 	const entries: Omit<PlanHistoryEntry, "current">[] = [
 		{
 			when: org.createdAt.toISOString(),
-			title: "Organization created",
-			detail: `${org.name} started on the Hobby plan.`,
+			title: words.text("organizationCreated"),
+			detail: words.text("startedOnHobby", { org: org.name }),
 		},
-		...giftHistoryEntries(credits, billingFact, now),
+		...giftHistoryEntries(credits, billingFact, now, words),
 	];
 	const isLive =
 		billing && (billing.status === "active" || billing.status === "trialing");
@@ -632,7 +639,7 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 			billing.currentPeriodEnd?.toISOString() ?? now.toISOString();
 		entries.push({
 			when: since,
-			title: `On the ${meta.name} plan`,
+			title: words.text("onPlan", { plan: meta.name }),
 			detail: meta.tagline,
 		});
 	}
