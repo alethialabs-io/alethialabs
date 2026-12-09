@@ -23,8 +23,8 @@
 //
 // TIME IS THE TEST'S, NOT THE CLOCK'S (#9099). The worker's `setInterval` is a fake timer: a test makes
 // its destination due, fires one tick by hand (`tick()`), and waits until that tick's pass has FINISHED
-// — the supervised loop's run count says so, through a wrapper around `superviseLoop`. Waiting on a
-// row instead (the cursor reaching the last id) raced the worker: the cursor is written as each batch
+// — the supervised loop's heartbeat says so (`getLoopHeartbeats()`, the registry /api/health reads).
+// Waiting on a row instead (the cursor reaching the last id) raced the worker: the cursor is written as each batch
 // is delivered, but the claim ends only afterwards, and until it ends `next_attempt_at` still holds
 // the claim's two-minute lease. One run read the row in that window and saw a timestamp where the
 // finished claim writes null.
@@ -38,8 +38,6 @@ interface Hoisted {
 	previousEdition: string | undefined;
 	sent: { url: string; body: string; signature: string }[];
 	answer: number;
-	/** The delivery worker's supervised passes: how many are running, and how many have finished. */
-	passes: { running: number; finished: number };
 }
 
 const h = vi.hoisted((): Hoisted => {
@@ -49,7 +47,7 @@ const h = vi.hoisted((): Hoisted => {
 	process.env.ALETHIA_CRED_ENCRYPTION_KEY ||= Buffer.from(
 		Array.from({ length: 32 }, (_, i) => i * 7 + 3),
 	).toString("base64");
-	return { previousEdition, sent: [], answer: 200, passes: { running: 0, finished: 0 } };
+	return { previousEdition, sent: [], answer: 200 };
 });
 
 vi.mock("@/lib/net/ssrf-guard", async (importOriginal) => {
@@ -69,28 +67,12 @@ vi.mock("@/lib/net/ssrf-guard", async (importOriginal) => {
 });
 // No LISTEN connection: the worker is driven by its backoff timer here.
 vi.mock("@/lib/realtime", () => ({ getChangeTransport: () => ({ tap: () => () => {} }) }));
-// Counts the delivery worker's passes, so a test can wait for the pass a tick started to finish.
-vi.mock("@/lib/observability/heartbeats", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/observability/heartbeats")>();
-	/** The real supervisor, counting the audit-stream loop's runs in and out. */
-	async function superviseLoop<T>(id: string, fn: () => Promise<T>): Promise<T | undefined> {
-		// `LOOP_ID` in ee/src/audit-stream/worker.ts (a literal: this factory is hoisted above the file).
-		if (id !== "audit-stream-delivery") return actual.superviseLoop(id, fn);
-		h.passes.running++;
-		try {
-			return await actual.superviseLoop(id, fn);
-		} finally {
-			h.passes.running--;
-			h.passes.finished++;
-		}
-	}
-	return { ...actual, superviseLoop };
-});
 
 import { encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
 import { auditStreamDestination, authzActivityLog, organization } from "@/lib/db/schema";
 import { editionState, type EnterpriseWorkersStop, startEnterpriseWorkers } from "@/lib/enterprise";
+import { getLoopHeartbeats, type LoopHeartbeat } from "@/lib/observability/heartbeats";
 import { describeIfDb, purgeAuthzActivityLog } from "./db";
 
 // At FILE level, so the edition is restored even when the suite below is skipped.
@@ -116,22 +98,52 @@ const MAX_TICKS = 5;
  */
 const PASS_TIMEOUT_MS = 45_000;
 
-/** Waits until a pass that finished after `since` passes had finished, and none is running. */
+/** The worker's supervised loop (`LOOP_ID` in ee/src/audit-stream/worker.ts). */
+const DELIVERY_LOOP_ID = "audit-stream-delivery";
+
+/** The delivery loop's heartbeat, or null before the worker's first pass has registered it. */
+function deliveryHeartbeat(): LoopHeartbeat | null {
+	return getLoopHeartbeats().find((hb) => hb.id === DELIVERY_LOOP_ID) ?? null;
+}
+
+/** How many passes the delivery loop has started so far. */
+function passesStarted(): number {
+	return deliveryHeartbeat()?.runs ?? 0;
+}
+
+/**
+ * Whether the last pass the loop started has ended: `superviseLoop` stamps `lastRunAt` as a pass
+ * starts and `lastSuccessAt` or `lastErrorAt` (never earlier) as it ends. Under controlled time a
+ * tick starts exactly one pass — nothing else asks for one, the change notification being a no-op —
+ * so no second pass can start in the same millisecond the first one ended.
+ */
+function lastPassEnded(hb: LoopHeartbeat): boolean {
+	const started = hb.lastRunAt;
+	if (started === null) return false;
+	return [hb.lastSuccessAt, hb.lastErrorAt].some((at) => at !== null && at >= started);
+}
+
+/** Waits until the loop has started a pass after `since` passes, and that pass has ended. */
 async function passesSettled(since: number): Promise<void> {
 	const deadline = Date.now() + PASS_TIMEOUT_MS;
-	while (!(h.passes.finished > since && h.passes.running === 0)) {
+	for (;;) {
+		const hb = deliveryHeartbeat();
+		if (hb !== null && hb.runs > since && lastPassEnded(hb)) {
+			if (hb.lastErrorAt !== null && hb.lastErrorAt >= (hb.lastRunAt ?? "")) {
+				throw new Error(`the delivery pass threw: ${hb.lastError ?? "unknown error"}`);
+			}
+			return;
+		}
 		if (Date.now() > deadline) {
-			throw new Error(
-				`timed out waiting for the delivery pass (finished ${h.passes.finished}, since ${since}, running ${h.passes.running})`,
-			);
+			throw new Error(`timed out waiting for the delivery pass (since ${since}, heartbeat ${JSON.stringify(hb)})`);
 		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 }
 
-/** Fires one tick of the worker's backoff timer and waits until the pass it started has finished. */
+/** Fires one tick of the worker's backoff timer and waits until the pass it started has ended. */
 async function tick(): Promise<void> {
-	const since = h.passes.finished;
+	const since = passesStarted();
 	vi.advanceTimersByTime(TICK_MS);
 	await passesSettled(since);
 }
@@ -242,7 +254,7 @@ describeIfDb("audit-stream delivery (real Postgres, enterprise edition)", () => 
 		await getServiceDb().insert(organization).values({ id: ORG, name: `it-audit-stream-${ORG.slice(0, 8)}` });
 		// Only the interval is faked: the database driver's own timers, and `Date`, stay real.
 		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-		const since = h.passes.finished;
+		const since = passesStarted();
 		stop = startEnterpriseWorkers();
 		// The worker's boot pass claims every idle destination. Let it finish over an empty table
 		// first, so it cannot claim a destination a test creates and race the test's own trigger.
