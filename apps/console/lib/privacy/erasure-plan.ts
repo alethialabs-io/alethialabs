@@ -275,7 +275,8 @@ export const ERASURE_RULES: readonly ErasureRule[] = [
 		reason:
 			"Orders and their tax records are kept for the statutory accounting period. Erasure does " +
 			"not override a retention the law requires (GDPR art. 17(3)(b)). Its ON DELETE RESTRICT " +
-			"reference to the user is what makes that retention true rather than merely intended.",
+			"reference to the user is what makes that retention true rather than merely intended. Since " +
+			"#9138 it also outlives its organization (no foreign key to it) and refuses DELETE for every role.",
 	},
 	{
 		table: "invoice",
@@ -286,7 +287,9 @@ export const ERASURE_RULES: readonly ErasureRule[] = [
 			"Invoices are statutory accounting records for the same reason as the orders behind them " +
 			"(GDPR art. 17(3)(b)). ORG-SCOPED, not user-scoped: the table has no user column, so the " +
 			"subject's invoices are the ones issued to their personal organization — whose id is their " +
-			"user id. An org with other members is a different controller question and is not this row.",
+			"user id. An org with other members is a different controller question and is not this row. " +
+			"Enforced, not intended (#9138): the row has no foreign key to organization, so deleting the " +
+			"organization leaves it, and a trigger in programmables.sql refuses its DELETE for every role.",
 	},
 	{
 		table: "authz_activity_log",

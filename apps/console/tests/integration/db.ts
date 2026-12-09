@@ -5,11 +5,19 @@
 // SKIPS rather than fails when the dev Postgres isn't up) plus tiny seed helpers. Seeding goes
 // through getServiceDb() (bypasses RLS); tests use unique ids and clean up after themselves.
 
-import { type SQL, sql } from "drizzle-orm";
+import { inArray, type SQL, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { describe } from "vitest";
 import { getServiceDb } from "@/lib/db";
-import { authzActivityLog, grants, jobs, runners } from "@/lib/db/schema";
+import {
+	authzActivityLog,
+	commerceOrder,
+	grants,
+	invoice,
+	invoiceStatusEvent,
+	jobs,
+	runners,
+} from "@/lib/db/schema";
 
 /** Probe the dev DB once; true when reachable. */
 async function ping(): Promise<boolean> {
@@ -105,6 +113,28 @@ export async function purgeAuthzActivityLog(where: SQL): Promise<void> {
 	await getServiceDb().transaction(async (tx) => {
 		await tx.execute(sql`select set_config('app.authz_gc', 'on', true)`);
 		await tx.delete(authzActivityLog).where(where);
+	});
+}
+
+/**
+ * Removes the test's own invoice and commerce_order rows (and the invoice status history the
+ * invoice trigger wrote), for teardown only. Both tables are retained records (#9138): their
+ * triggers refuse DELETE for every role, so the one way to remove a fixture is with the triggers off
+ * for this transaction (`session_replication_role = replica`, which needs the superuser the suite
+ * migrates as — the same exemption the фактура tests use). Pass the organizations the test seeded.
+ */
+export async function purgeRetainedRows(orgIds: readonly string[]): Promise<void> {
+	if (orgIds.length === 0) return;
+	const orgs = [...orgIds];
+	await getServiceDb().transaction(async (tx) => {
+		await tx.execute(sql`set local session_replication_role = replica`);
+		const invoices = tx
+			.select({ id: invoice.id })
+			.from(invoice)
+			.where(inArray(invoice.organizationId, orgs));
+		await tx.delete(invoiceStatusEvent).where(inArray(invoiceStatusEvent.invoiceId, invoices));
+		await tx.delete(invoice).where(inArray(invoice.organizationId, orgs));
+		await tx.delete(commerceOrder).where(inArray(commerceOrder.organizationId, orgs));
 	});
 }
 
