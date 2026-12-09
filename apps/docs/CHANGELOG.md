@@ -1,5 +1,18 @@
 # docs
 
+## 0.0.27
+
+### Patch Changes
+
+- Updated dependencies [caf4546]
+  - @repo/brand@0.5.0
+
+## 0.0.26
+
+### Patch Changes
+
+- @repo/brand@0.4.8
+
 ## 0.0.25
 
 ### Patch Changes

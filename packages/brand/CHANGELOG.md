@@ -1,5 +1,23 @@
 # @repo/brand
 
+## 0.5.0
+
+### Minor Changes
+
+- caf4546: Bulgarian interface text for the purchase path: `localizePlan` / `localizeAiPlan` and a `locale` argument on the price-label and availability copy (plan-catalog), `openMarketSummary(cells, "bg")` (legal), and a `locale` and `languageSwitch` on `SiteShell` with the chrome's words in `site-text` (brand). English output is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [caf4546]
+  - @repo/legal@0.10.0
+
+## 0.4.8
+
+### Patch Changes
+
+- Updated dependencies [878ff1e]
+  - @repo/legal@0.9.4
+
 ## 0.4.7
 
 ### Patch Changes

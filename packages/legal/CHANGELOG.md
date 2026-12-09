@@ -1,5 +1,22 @@
 # @repo/legal
 
+## 0.10.0
+
+### Minor Changes
+
+- caf4546: Bulgarian interface text for the purchase path: `localizePlan` / `localizeAiPlan` and a `locale` argument on the price-label and availability copy (plan-catalog), `openMarketSummary(cells, "bg")` (legal), and a `locale` and `languageSwitch` on `SiteShell` with the chrome's words in `site-text` (brand). English output is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [caf4546]
+  - @repo/plan-catalog@2.1.0
+
+## 0.9.4
+
+### Patch Changes
+
+- 878ff1e: The imprint gives the NRA e-shop registration number RF0008781 (Наредба Н-18), issued on 2026-12-09.
+
 ## 0.9.3
 
 ### Patch Changes

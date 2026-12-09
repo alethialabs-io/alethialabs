@@ -9,18 +9,15 @@
 import { MarkLoader } from "@repo/brand/loader";
 import { Button } from "@repo/ui/button";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { getStripePromise } from "@/lib/billing/stripe-client";
-import {
-	PAYMENT_RETURN_COPY,
-	type PaymentOutcome,
-	paymentOutcomeOf,
-	readPaymentReturn,
-} from "@/lib/billing/checkout-return";
+import { type PaymentOutcome, paymentOutcomeOf, readPaymentReturn } from "@/lib/billing/checkout-return";
 
 /** Reads the returned PaymentIntent and says how the payment ended. */
 function CheckoutReturnContent() {
+	const t = useTranslations("checkout.return");
 	const search = useSearchParams().toString();
 	const returned = readPaymentReturn(search);
 	const clientSecret = returned.kind === "returned" ? returned.clientSecret : null;
@@ -43,15 +40,14 @@ function CheckoutReturnContent() {
 		};
 	}, [clientSecret]);
 
-	if (outcome === null) return <MarkLoader size="region" label="Checking your payment" />;
-	const copy = PAYMENT_RETURN_COPY[outcome];
+	if (outcome === null) return <MarkLoader size="region" label={t("checking")} />;
 	return (
 		<div className="space-y-4" data-outcome={outcome}>
 			<p className="text-ui-md leading-relaxed text-text-secondary" role="status">
-				{copy.message}
+				{t(`${outcome}.message`)}
 			</p>
 			<Button className="w-full" render={<Link href={returned.next} />}>
-				{copy.action}
+				{t(`${outcome}.action`)}
 			</Button>
 		</div>
 	);
@@ -59,12 +55,13 @@ function CheckoutReturnContent() {
 
 /** `/checkout/return` — the 3-D Secure redirect's landing page. */
 export default function CheckoutReturnPage() {
+	const t = useTranslations("checkout.return");
 	return (
 		<>
-			<p className="vx-eyebrow mb-4">Payment</p>
+			<p className="vx-eyebrow mb-4">{t("eyebrow")}</p>
 			{/* `useSearchParams` forces a client bailout; the fallback is the same loader the content
 			    shows while it asks Stripe, so the screen does not change shape twice. */}
-			<Suspense fallback={<MarkLoader size="region" label="Checking your payment" />}>
+			<Suspense fallback={<MarkLoader size="region" label={t("checking")} />}>
 				<CheckoutReturnContent />
 			</Suspense>
 		</>

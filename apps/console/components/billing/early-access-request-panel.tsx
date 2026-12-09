@@ -13,7 +13,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { formatDate } from "@repo/format";
@@ -30,9 +31,10 @@ import {
 	requestEarlyAccess,
 } from "@/app/server/actions/early-access";
 import { SettingsSection } from "@/components/settings/settings-ui";
+import { dateLocaleFor } from "@/i18n/locales";
 import type { EarlyAccessPlan, EarlyAccessRequestStatus } from "@/lib/db/schema/early-access";
 import type { EarlyAccessRequestView } from "@/lib/early-access/request";
-import { VAT_NUMBER_REFUSAL_MESSAGES, parseVatNumber } from "@/lib/early-access/vat-number";
+import { type VatNumberRefusal, parseVatNumber } from "@/lib/early-access/vat-number";
 
 /** The query key of the overview; invalidated once a request is filed. */
 const OVERVIEW_KEY = ["early-access", "overview"] as const;
@@ -43,11 +45,14 @@ const NOTE_MAX = 1000;
 /** A field label's look, matching the purchase sheet's `Field`. */
 const fieldLabelClass = "flex items-center gap-1.5 text-ui-md font-medium text-text-primary";
 
-/** The plans a grant can be asked for, as the form offers them. */
-const PLAN_OPTIONS: readonly { value: EarlyAccessPlan; label: string; description: string }[] = [
-	{ value: "pro", label: "Pro", description: "Organizations, teams and shared projects." },
-	{ value: "ai_plus", label: "AI Plus", description: "A larger weekly AI allowance." },
-	{ value: "ai_max", label: "AI Max", description: "The largest weekly AI allowance." },
+/**
+ * The plans a grant can be asked for, as the form offers them. The label is the plan's name, which
+ * is not translated; the description is `billing.earlyAccess.planDescription.<value>`.
+ */
+const PLAN_OPTIONS: readonly { value: EarlyAccessPlan; label: string }[] = [
+	{ value: "pro", label: "Pro" },
+	{ value: "ai_plus", label: "AI Plus" },
+	{ value: "ai_max", label: "AI Max" },
 ];
 
 /** The plan's label, for the request list. */
@@ -55,28 +60,38 @@ function planLabel(plan: EarlyAccessPlan): string {
 	return PLAN_OPTIONS.find((o) => o.value === plan)?.label ?? plan;
 }
 
-/** How each request status reads, and its badge tier. */
-const STATUS_COPY: Readonly<Record<EarlyAccessRequestStatus, { label: string; tier: StatusTier }>> = {
-	open: { label: "Waiting for review", tier: "pending" },
-	granted: { label: "Granted", tier: "active" },
-	declined: { label: "Declined", tier: "disabled" },
-	converted: { label: "Subscribed", tier: "active" },
+/** Each request status's badge tier; its label is `billing.earlyAccess.status.<status>`. */
+const STATUS_TIER: Readonly<Record<EarlyAccessRequestStatus, StatusTier>> = {
+	open: "pending",
+	granted: "active",
+	declined: "disabled",
+	converted: "active",
 };
 
-const schema = z.object({
-	plan: z.enum(["pro", "ai_plus", "ai_max"], { error: "Choose the plan you would like." }),
-	vatId: z
-		.string()
-		.trim()
-		.superRefine((value, ctx) => {
-			const parsed = parseVatNumber(value);
-			if (!parsed.ok) ctx.addIssue({ code: "custom", message: VAT_NUMBER_REFUSAL_MESSAGES[parsed.reason] });
-		}),
-	note: z.string().trim().max(NOTE_MAX, `Keep the note under ${NOTE_MAX} characters.`),
-});
+/** The form's validation messages, in the page's language. */
+interface SchemaMessages {
+	readonly planRequired: string;
+	readonly noteTooLong: string;
+	readonly vatRefusal: (reason: VatNumberRefusal) => string;
+}
 
-type FormInput = z.input<typeof schema>;
-type FormData = z.output<typeof schema>;
+/** The request form's schema, with its messages supplied by the caller's translator. */
+function requestSchema(messages: SchemaMessages) {
+	return z.object({
+		plan: z.enum(["pro", "ai_plus", "ai_max"], { error: messages.planRequired }),
+		vatId: z
+			.string()
+			.trim()
+			.superRefine((value, ctx) => {
+				const parsed = parseVatNumber(value);
+				if (!parsed.ok) ctx.addIssue({ code: "custom", message: messages.vatRefusal(parsed.reason) });
+			}),
+		note: z.string().trim().max(NOTE_MAX, messages.noteTooLong),
+	});
+}
+
+type FormInput = z.input<ReturnType<typeof requestSchema>>;
+type FormData = z.output<ReturnType<typeof requestSchema>>;
 
 /** Fetches the overview. Wrapped so the query never passes a client value to the action. */
 function fetchOverview() {
@@ -88,20 +103,15 @@ function fetchOverview() {
  * form (hidden while a request is open, because the server allows one open request at a time).
  */
 export function EarlyAccessRequestPanel() {
+	const t = useTranslations("billing.earlyAccess");
 	const overview = useQuery({ queryKey: OVERVIEW_KEY, queryFn: fetchOverview, retry: false });
 
 	return (
 		<>
-			<SettingsSection title="Complimentary Early Access">
+			<SettingsSection title={t("title")}>
 				<Card className="space-y-2 p-6 text-ui-md text-text-secondary">
-					<p>
-						Paid plans are not on sale yet to businesses in other EU countries that have a VAT number.
-						Until they are, your organization can ask for complimentary access to a paid plan.
-					</p>
-					<p>
-						Complimentary means free: nothing is charged and nothing is owed, now or later, and no part
-						of a complimentary period is ever charged. We review each request and reply by email.
-					</p>
+					<p>{t("introUnavailable")}</p>
+					<p>{t("introFree")}</p>
 				</Card>
 			</SettingsSection>
 
@@ -109,10 +119,10 @@ export function EarlyAccessRequestPanel() {
 				<Skeleton className="h-40 w-full" />
 			) : overview.isError ? (
 				<Alert>
-					<AlertTitle>Couldn&apos;t load your requests</AlertTitle>
+					<AlertTitle>{t("loadFailed")}</AlertTitle>
 					<AlertDescription>
 						<Button variant="outline" size="sm" className="mt-2" onClick={() => void overview.refetch()}>
-							Try again
+							{t("tryAgain")}
 						</Button>
 					</AlertDescription>
 				</Alert>
@@ -121,7 +131,7 @@ export function EarlyAccessRequestPanel() {
 					<RequestList requests={overview.data.requests} />
 					{!overview.data.grantsOpen ? (
 						<Card className="p-6 text-ui-md text-text-secondary">
-							Complimentary requests are closed. Your organization can choose a plan on the billing page.
+							{t("closed")}
 						</Card>
 					) : overview.data.requests.some((r) => r.status === "open") ? null : (
 						<RequestForm />
@@ -134,23 +144,28 @@ export function EarlyAccessRequestPanel() {
 
 /** The organization's requests, newest first. Renders nothing before the first one. */
 function RequestList({ requests }: { requests: readonly EarlyAccessRequestView[] }) {
+	const t = useTranslations("billing.earlyAccess");
+	const locale = useLocale();
 	if (requests.length === 0) return null;
 	return (
-		<SettingsSection title="Your requests">
+		<SettingsSection title={t("yourRequests")}>
 			<Card className="divide-y divide-border">
 				{requests.map((r) => (
 					<div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
 						<div className="min-w-0 space-y-0.5">
 							<p className="text-ui-md font-medium text-text-primary">{planLabel(r.plan)}</p>
 							<p className="font-mono text-ui-xs text-text-tertiary">
-								{r.vatId} · filed {formatDate(r.createdAt)}
-								{r.vies === "invalid" ? " · VIES did not confirm this number" : ""}
+								{t("requestMeta", {
+									vatId: r.vatId,
+									date: formatDate(r.createdAt, "date", undefined, dateLocaleFor(locale)),
+								})}
+								{r.vies === "invalid" ? ` · ${t("viesInvalid")}` : ""}
 							</p>
 						</div>
 						<StatusBadge
 							status={r.status}
-							tier={STATUS_COPY[r.status].tier}
-							label={STATUS_COPY[r.status].label}
+							tier={STATUS_TIER[r.status]}
+							label={t(`status.${r.status}`)}
 						/>
 					</div>
 				))}
@@ -161,7 +176,17 @@ function RequestList({ requests }: { requests: readonly EarlyAccessRequestView[]
 
 /** The request form. */
 function RequestForm() {
+	const t = useTranslations("billing.earlyAccess");
 	const queryClient = useQueryClient();
+	const schema = useMemo(
+		() =>
+			requestSchema({
+				planRequired: t("planRequired"),
+				noteTooLong: t("noteTooLong", { max: String(NOTE_MAX) }),
+				vatRefusal: (reason) => t(`vatRefusal.${reason}`),
+			}),
+		[t],
+	);
 	const [error, setError] = useState<string | null>(null);
 	const [filed, setFiled] = useState(false);
 	const form = useForm<FormInput, unknown, FormData>({
@@ -190,23 +215,23 @@ function RequestForm() {
 
 	if (filed) {
 		return (
-			<SettingsSection title="Request a grant">
+			<SettingsSection title={t("requestGrant")}>
 				<Card className="p-6 text-ui-md text-text-secondary">
-					Request sent. We will review it and reply by email to your organization&apos;s owner.
+					{t("sent")}
 				</Card>
 			</SettingsSection>
 		);
 	}
 
 	return (
-		<SettingsSection title="Request a grant">
+		<SettingsSection title={t("requestGrant")}>
 			<Card className="p-6">
 				<form onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-4">
 					<fieldset className="space-y-1.5" disabled={busy}>
 						<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
-							Plan
+							{t("plan")}
 							<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-								required
+								{t("required")}
 							</span>
 						</legend>
 						<div className="space-y-2 pt-1">
@@ -224,7 +249,7 @@ function RequestForm() {
 									<span className="flex min-w-0 flex-col gap-0.5">
 										<span className="text-ui-sm font-medium text-text-primary">{option.label}</span>
 										<span className="text-ui-xs leading-snug text-text-tertiary">
-											{option.description}
+											{t(`planDescription.${option.value}`)}
 										</span>
 									</span>
 								</label>
@@ -237,9 +262,9 @@ function RequestForm() {
 
 					<div className="space-y-1.5">
 						<Label htmlFor={vatFieldId} className={fieldLabelClass}>
-							VAT number
+							{t("vatNumber")}
 							<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-								required
+								{t("required")}
 							</span>
 						</Label>
 						<Input
@@ -251,7 +276,7 @@ function RequestForm() {
 							{...form.register("vatId")}
 						/>
 						<p className="text-ui-xs text-text-tertiary">
-							We check it against the EU&apos;s VIES register. It is used only for this request.
+							{t("vatHelp")}
 						</p>
 						{form.formState.errors.vatId?.message && (
 							<p role="alert" className="text-ui-xs text-destructive">
@@ -262,12 +287,11 @@ function RequestForm() {
 
 					<div className="space-y-1.5">
 						<Label htmlFor={noteFieldId} className={fieldLabelClass}>
-							Note (optional)
+							{t("noteLabel")}
 						</Label>
 						<Textarea id={noteFieldId} rows={3} disabled={busy} {...form.register("note")} />
 						<p className="text-ui-xs text-text-tertiary">
-							Anything you would like us to know — for example, that you intend to subscribe once paid
-							plans open in your country. A note is not binding on you or on us.
+							{t("noteHelp")}
 						</p>
 						{form.formState.errors.note?.message && (
 							<p role="alert" className="text-ui-xs text-destructive">
@@ -283,7 +307,7 @@ function RequestForm() {
 					)}
 
 					<Button type="submit" disabled={busy} className="self-start">
-						{busy ? "Sending…" : "Request complimentary access"}
+						{busy ? t("sending") : t("submit")}
 					</Button>
 				</form>
 			</Card>

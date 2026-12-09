@@ -34,6 +34,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { createSubscriptionIntent } from "@/app/server/actions/billing";
 import { type CheckoutStart, startCheckout } from "@/app/server/actions/checkout";
@@ -85,7 +86,7 @@ import {
 } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { type SupportedCurrency, planMeta } from "@repo/plan-catalog";
+import { type SupportedCurrency, localizePlan, planMeta } from "@repo/plan-catalog";
 import { Button } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
 import {
@@ -142,6 +143,9 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const fetchWorkspace = useWorkspaceStore((s) => s.fetchWorkspace);
 	const { viewer } = useViewer();
 	const ownerEmail = viewer?.email ?? "";
+	const t = useTranslations("plans.upgrade");
+	const locale = useLocale();
+	const tPayer = useTranslations("checkout.payer");
 
 	const [view, setView] = useState<View>("declare");
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -178,7 +182,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const [inviteRole, setInviteRole] = useState<Role>("operator");
 	const [sent, setSent] = useState<SentInvite[]>([]);
 
-	const meta = planMeta("pro");
+	const meta = localizePlan(planMeta("pro"), locale);
 
 	// Is Pro on sale anywhere? Asked the first time the sheet opens (never while it is closed) and
 	// then kept for the page's life: the answer moves with a deploy, not with anything a viewer
@@ -208,7 +212,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// No USD/EUR toggle for a buyer the server pins to EUR: it would re-mint in the same currency.
 	const currencyChoice = offersCurrencyChoice(intentCurrency, buyer);
 	const gate = salesGateView(sales);
-	const closedCopy = gate === "closed" ? salesClosedCopy() : null;
+	const closedCopy = gate === "closed" ? salesClosedCopy(undefined, locale) : null;
 
 	// A refusal describes the declaration that produced it. Once the payer changes a fact it is a
 	// sentence about an answer they no longer give (F031) — it names the previous country — so any
@@ -253,7 +257,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			...start,
 			onCompleted: () => {
 				void fetchWorkspace();
-				toast.success("You're on Pro — invite your team.");
+				toast.success(t("proToast"));
 				setView("invite");
 			},
 			onClosed: () => setError(CHECKOUT_CLOSED_MESSAGE),
@@ -342,14 +346,14 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			const verdict = await payerConversionStatus(facts);
 			if (!verdict.allowed) {
 				setRefusal(verdict.message);
-				setRefusalAction(refusalActionFor(verdict.reason, orgSlug));
+				setRefusalAction(refusalActionFor(verdict.reason, orgSlug, tPayer("requestEarlyAccess")));
 				return;
 			}
 			// The address comes next, still before any intent (#7324).
 			setDeclared(next);
 			setView("address");
 		} catch {
-			setRefusal("Couldn't record who this purchase is for — try again.");
+			setRefusal(t("declareFailed"));
 		} finally {
 			setDeclaring(false);
 		}
@@ -404,12 +408,10 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			}
 			await fetchWorkspace();
 			invalidateBilling();
-			toast.success("You're on Pro — invite your team.");
+			toast.success(t("proToast"));
 			setView("invite");
 		} catch {
-			toast.error(
-				"Your payment went through, but this page couldn't refresh your plan. Reload to see Pro.",
-			);
+			toast.error(t("paymentRefreshFailed"));
 		}
 	}
 
@@ -417,7 +419,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	async function addInvite() {
 		const email = inviteEmail.trim();
 		if (!isValidInviteEmail(email)) {
-			toast.error("Enter a valid email to invite.");
+			toast.error(t("inviteInvalidEmail"));
 			return;
 		}
 		const result = await viaAuth(() =>
@@ -429,7 +431,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		}
 		setSent((p) => [...p, { email, role: inviteRole }]);
 		setInviteEmail("");
-		toast.success(`Invitation sent to ${email}`);
+		toast.success(t("inviteSent", { email }));
 	}
 
 	/**
@@ -462,10 +464,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				showCloseButton={false}
 				className="w-[92vw] gap-0 overflow-hidden p-0 sm:max-w-3xl"
 			>
-				<SheetTitle className="sr-only">Upgrade to Pro</SheetTitle>
-				<SheetDescription className="sr-only">
-					Upgrade this organization to Pro and invite your teammates.
-				</SheetDescription>
+				<SheetTitle className="sr-only">{t("srTitle")}</SheetTitle>
+				<SheetDescription className="sr-only">{t("srDescription")}</SheetDescription>
 
 				{view === "declare" && closedCopy ? (
 					<PurchaseLayout
@@ -482,11 +482,11 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 									<a href={legalUrl("/contact/sales")} target="_blank" rel="noreferrer" />
 								}
 							>
-								Contact sales
+								{t("contactSales")}
 								<ArrowUpRight size={15} />
 							</Button>
 							<Button variant="outline" onClick={() => handleOpenChange(false)}>
-								Close
+								{t("close")}
 							</Button>
 						</div>
 					</PurchaseLayout>
@@ -494,12 +494,12 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 					<PurchaseLayout
 						meta={meta}
 						price={price}
-						heading="Upgrade to Pro"
-						subheading="Tell us who this purchase is for, then add a payment method."
+						heading={t("heading")}
+						subheading={t("declareSubheading")}
 						onClose={() => handleOpenChange(false)}
 					>
 						<div role="status" aria-busy="true" className="space-y-3">
-							<span className="sr-only">Checking whether Pro is on sale</span>
+							<span className="sr-only">{t("checking")}</span>
 							<Skeleton className="h-24 w-full" />
 							<Skeleton className="h-10 w-full" />
 						</div>
@@ -508,8 +508,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 					<PurchaseLayout
 						meta={meta}
 						price={price}
-						heading="Upgrade to Pro"
-						subheading="Tell us who this purchase is for, then add a payment method."
+						heading={t("heading")}
+						subheading={t("declareSubheading")}
 						onClose={() => handleOpenChange(false)}
 					>
 						<PayerDeclarationForm
@@ -517,7 +517,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 							refusal={refusal}
 							refusalAction={refusalAction}
 								onEdit={handleDraft}
-							submitLabel="Continue to payment"
+							submitLabel={t("continueToPayment")}
 							onDeclare={(d) => void handleDeclare(d)}
 						/>
 					</PurchaseLayout>
@@ -525,8 +525,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 						<PurchaseLayout
 							meta={meta}
 							price={price}
-							heading="Upgrade to Pro"
-							subheading="Where should the invoice be addressed?"
+							heading={t("heading")}
+							subheading={t("addressSubheading")}
 							onClose={() => handleOpenChange(false)}
 						>
 							<BillingAddressForm
@@ -534,7 +534,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 								capacity={declared.capacity}
 								state={declared.billingState ?? null}
 								busy={false}
-								submitLabel="Continue to payment"
+								submitLabel={t("continueToPayment")}
 								immediateStart={immediateStartAskFor(declared.capacity, declared.billingCountry, "periodic")}
 								onBack={() => {
 									setDeclared(null);
@@ -547,13 +547,13 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 					<PurchaseLayout
 						meta={meta}
 						price={price}
-						heading="Upgrade to Pro"
-						subheading="Add a payment method to unlock collaboration and higher limits."
+						heading={t("heading")}
+						subheading={t("paySubheading")}
 						onClose={() => handleOpenChange(false)}
 					>
 						{!error && !paddle && currencyChoice && (
 							<div className="mb-3 flex items-center justify-between">
-								<span className="text-ui-sm text-text-secondary">Billing currency</span>
+								<span className="text-ui-sm text-text-secondary">{t("billingCurrency")}</span>
 								<CurrencyToggle
 									value={displayCurrency}
 									onChange={switchCurrency}
@@ -571,7 +571,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 									className="w-full"
 									onClick={() => handleOpenChange(false)}
 								>
-									Close
+									{t("close")}
 								</Button>
 							</div>
 						) : clientSecret ? (
@@ -583,7 +583,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 									currency={currency}
 									submitLabel={orderLabelFor(
 										immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic"),
-										"Upgrade",
+										t("orderLabel"),
+										locale,
 									)}
 									scrollable
 									prefilled={declaration?.billingAddress ?? null}

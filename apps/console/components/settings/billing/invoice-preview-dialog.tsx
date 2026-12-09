@@ -14,6 +14,7 @@
 
 import { Download, FileClock } from "lucide-react";
 import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import type { InvoiceInfo } from "@/lib/rpc/procedures/billing";
 import { formatDate, formatMoney } from "@repo/format";
 import { Button } from "@repo/ui/button";
@@ -26,6 +27,7 @@ import {
 	DialogTitle,
 } from "@repo/ui/dialog";
 import { EmptyState } from "@repo/ui/empty";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
 	formatBillingPeriod,
 	InvoiceStatusBadge,
@@ -61,30 +63,32 @@ export function InvoicePreviewDialog({
 	onOpenChange: (o: boolean) => void;
 }) {
 	const { org } = useParams<{ org: string }>();
+	const t = useTranslations("billingSettings.invoicePreview");
+	const dateLocale = dateLocaleFor(useLocale());
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-w-2xl">
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2.5 font-mono text-sm">
-						{invoice?.number ?? "Invoice"}
+						{invoice?.number ?? t("fallbackTitle")}
 						{invoice && <InvoiceStatusBadge status={invoice.status} />}
 					</DialogTitle>
 					<DialogDescription>
-						{invoice?.description ?? "Invoice details."}
+						{invoice?.description ?? t("fallbackDescription")}
 					</DialogDescription>
 				</DialogHeader>
 
 				{invoice && (
 					<>
 						<div className="rounded-md border border-border bg-surface-sunken px-4 py-2">
-							<DetailRow label="Paid">
-								{formatDate(invoice.paidAt)}
+							<DetailRow label={t("paid")}>
+								{formatDate(invoice.paidAt, "date", undefined, dateLocale)}
 							</DetailRow>
-							<DetailRow label="Billing period">
-								{formatBillingPeriod(invoice)}
+							<DetailRow label={t("period")}>
+								{formatBillingPeriod(invoice, dateLocale)}
 							</DetailRow>
-							<DetailRow label="Total">
+							<DetailRow label={t("total")}>
 								<span className="font-mono text-text-primary">
 									{/* `total` is ALREADY minor units — formatMoney takes cents. */}
 									{formatMoney(invoice.total, invoice.currency.toUpperCase())}
@@ -95,7 +99,7 @@ export function InvoicePreviewDialog({
 						{invoice.facturaIssued ? (
 							<>
 								<iframe
-									title={`Invoice ${invoice.number ?? invoice.id}`}
+									title={t("frameTitle", { number: invoice.number ?? invoice.id })}
 									src={invoicePdfHref(org, invoice.id)}
 									className="h-[60vh] w-full rounded-md border border-border bg-surface"
 								/>
@@ -106,7 +110,7 @@ export function InvoicePreviewDialog({
 										render={<a href={invoicePdfHref(org, invoice.id, true)} />}
 									>
 										<Download size={14} />
-										Download PDF
+										{t("download")}
 									</Button>
 								</DialogFooter>
 							</>
@@ -114,8 +118,8 @@ export function InvoicePreviewDialog({
 							<EmptyState
 								className="rounded-md border border-border"
 								icon={<FileClock />}
-								title="Your invoice is being issued"
-								description="The invoice will appear here to view and download once it is issued."
+								title={t("issuingTitle")}
+								description={t("issuingDescription")}
 							/>
 						)}
 					</>

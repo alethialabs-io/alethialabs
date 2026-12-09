@@ -1,0 +1,140 @@
+{
+	"upgrade": {
+		"srTitle": "Upgrade to Pro",
+		"srDescription": "Upgrade this organization to Pro and invite your teammates.",
+		"heading": "Upgrade to Pro",
+		"declareSubheading": "Tell us who this purchase is for, then add a payment method.",
+		"addressSubheading": "Where should the invoice be addressed?",
+		"paySubheading": "Add a payment method to unlock collaboration and higher limits.",
+		"checking": "Checking whether Pro is on sale",
+		"contactSales": "Contact sales",
+		"close": "Close",
+		"continueToPayment": "Continue to payment",
+		"billingCurrency": "Billing currency",
+		"orderLabel": "Upgrade",
+		"proToast": "You're on Pro — invite your team.",
+		"declareFailed": "Couldn't record who this purchase is for — try again.",
+		"paymentRefreshFailed": "Your payment went through, but this page couldn't refresh your plan. Reload to see Pro.",
+		"inviteInvalidEmail": "Enter a valid email to invite.",
+		"inviteSent": "Invitation sent to {email}"
+	},
+	"createOrg": {
+		"srTitle": "Create an organization",
+		"srDescription": "Create a Pro organization, pay, and invite your teammates.",
+		"headingNamed": "Create {name}",
+		"headingUnnamed": "Create organization",
+		"headingDefault": "Create an organization",
+		"checkingSetup": "Checking for an organization setup to finish…",
+		"recoveryUnavailable": "We couldn't check whether you have an organization setup to finish. If you just paid for an organization, don't pay again — reopen Create an organization in a moment, or contact support.",
+		"settleFailed": "We could not confirm whether this step already went through. Do not repeat it. Reload the page to check again.",
+		"unreadableSetup": "We found an unfinished organization setup in this tab that we couldn't read. If you were charged for an organization that doesn't exist, contact support with the time of the payment.",
+		"slugCheckFailed": "Couldn't check that organization URL — try again.",
+		"declarationCheckFailed": "Couldn't check the declaration — try again.",
+		"earlierPaymentResumed": "Your earlier payment for \"{name}\" went through. Finishing the setup of that organization with it.",
+		"checkoutLostReference": "This checkout lost its reference — go back and try again.",
+		"orgUrlRefusal": "Organization URL: {message}",
+		"purchaseStartFailed": "Couldn't start the purchase — try again.",
+		"purchaseStartFailedReopen": "Couldn't start the purchase — close this and try again.",
+		"proToast": "You're on Pro — invite your team.",
+		"paddleClosedHobby": "{closed} Your organization was created on the Hobby plan — continue to try again, or upgrade later from Billing.",
+		"currencySwitchFailed": "Couldn't switch currency — try again.",
+		"trialStarted": "Trial started — your organization is ready.",
+		"trialFailed": "Couldn't start the trial — try again.",
+		"paidLostReference": "Your payment went through, but this page lost its reference to it. Contact support with the time of the payment.",
+		"paidNoAccount": "Your payment went through, but this page hasn't finished loading your account. Reload, then open Create an organization to finish.",
+		"inviteInvalidEmail": "Enter a valid email to invite.",
+		"inviteNoOrg": "Couldn't tell which organization to invite into — open the organization and invite from Members.",
+		"inviteSent": "Invitation sent to {email}",
+		"recoveredIntro": "We found a payment for an organization that isn't set up yet. Confirm who is paying to finish setting it up.",
+		"recoveredNoTaxId": "The tax ID from checkout didn't reach us — add it in the organization's billing settings once it is set up.",
+		"finishSetup": "Finish setup",
+		"continueToPayment": "Continue to payment",
+		"back": "← Back",
+		"orderLabel": "Create",
+		"nameLabel": "Organization name",
+		"done": "Done",
+		"customizeUrl": "Customize URL",
+		"urlSlugLabel": "URL slug",
+		"settingUp": "Setting up…",
+		"continue": "Continue",
+		"dueToday": "Due today",
+		"afterTrial": "After your {days}-day free trial",
+		"startTrial": "Start {days}-day free trial",
+		"trialNote": "No charge during the trial · cancel anytime",
+		"retrySlugIntro": "Your payment went through, but your organization couldn't be created at that URL — the reason is below. Choose a different URL to finish setting up.",
+		"finishing": "Finishing…",
+		"completeSetup": "Complete setup",
+		"orgUrlLabel": "Organization URL",
+		"confirmCloseQuestion": "Close before your organization is set up?",
+		"confirmCloseRunning": "Your payment went through and setup is still running — closing this panel does not stop it.",
+		"confirmCloseKept": "Your payment went through and is kept for this organization.",
+		"confirmCloseFinishLater": "To finish later, open Create an organization again — it picks up at the step that has not finished.",
+		"confirmCloseInPageOnly": "This browser isn't letting the page keep a copy, so after a reload or in another tab it will ask you again who is paying.",
+		"confirmCloseTab": "If you close this browser tab first, it will ask you again who is paying.",
+		"stayWhileFinishing": "Stay while it finishes",
+		"finishSetupNow": "Finish setup now",
+		"closeForNow": "Close for now",
+		"setupFailed": "Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+		"setupRunning": "Your payment went through — setting up your organization now."
+	},
+	"createOrgForm": {
+		"nameRequired": "Give your organization a name.",
+		"slugRequired": "Pick a slug.",
+		"slugFormat": "Lowercase letters, numbers and hyphens.",
+		"slugTooLong": "Use at most {max} characters.",
+		"slugTaken": "That slug is taken — try another.",
+		"slugReserved": "That slug is reserved — try another."
+	},
+	"paidSetup": {
+		"unattendedFailure": "Your payment went through, but we couldn't finish setting up your organization. Open Create an organization to finish.",
+		"unattendedSlugRefusal": "Your payment went through, but your organization couldn't be created at the URL you chose. Open Create an organization to choose another.",
+		"notThisAccount": "Your payment went through, but it isn't tied to this account. Contact support with the time of the payment.",
+		"orgExistsNotMember": "Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
+		"retryableFailure": "Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+		"taxIdNotSaved": "Couldn't save the tax id — add it later in billing.",
+		"addressNotSaved": "Couldn't save the billing address as the organization's address — set it in settings.",
+		"detailsNotKept": "We couldn't keep {fields} for finishing this setup from another tab ({reason}). This tab still has it.",
+		"refusedReason": "refused",
+		"fieldSlug": "the organization URL",
+		"fieldTaxId": "the tax ID",
+		"fieldPostalCode": "the postal code",
+		"fieldCardholderName": "the cardholder name",
+		"fieldBillingAddress": "the billing address"
+	},
+	"upsell": {
+		"availableOn": "Available on the {plan} plan.",
+		"dialogAvailableOn": "This feature is available on the {plan} plan.",
+		"upgradeTo": "Upgrade to {plan}",
+		"learnMore": "Learn more",
+		"features": {
+			"teams": {
+				"title": "Create and manage teams",
+				"blurb": "Group members into teams and grant access to the whole group at once, instead of one member at a time."
+			},
+			"access": {
+				"title": "Fine-grained access",
+				"blurb": "Grant scoped access to projects, runners and cloud accounts with custom roles — least privilege by default."
+			},
+			"roles": {
+				"title": "Custom roles",
+				"blurb": "Define your own roles with precise permission sets, beyond the built-in owner / admin / operator / viewer."
+			},
+			"sso": {
+				"title": "Single Sign-On",
+				"blurb": "Connect your identity provider (Okta, Entra ID, …) over SAML or OIDC and provision members automatically."
+			},
+			"invite": {
+				"title": "Invite team members",
+				"blurb": "Collaborate with your team — invite teammates and assign them roles in this organization."
+			},
+			"alerting": {
+				"title": "Alerts & notifications",
+				"blurb": "Route deploys, drift, access changes and identity events to Slack, email or webhooks with granular, per-event policies."
+			},
+			"byoRunners": {
+				"title": "Bring your own runners",
+				"blurb": "Run provisioning jobs on runners you control — deploy one into your own cloud account or register an existing one, instead of the shared managed fleet."
+			}
+		}
+	}
+}

@@ -27,11 +27,14 @@ vi.mock("@/components/settings/billing/invoice-preview-dialog", () => ({
 }));
 
 import {
-	ALL_TIME_LABEL,
 	DEFAULT_INVOICE_FILTERS,
-	NO_WINDOW_LABEL,
 	normalizeInvoiceQuery,
 } from "@/components/settings/billing/invoices-filters";
+
+/** The unbounded choice's label (`billingSettings.invoices.allTime`, English). */
+const ALL_TIME_LABEL = "All time";
+/** The date picker's label with no window (`billingSettings.invoices.pickDates`, English). */
+const NO_WINDOW_LABEL = "Pick dates";
 import {
 	CUSTOM_RANGE_LABEL,
 	parseRangeFilter as parseInvoiceRange,

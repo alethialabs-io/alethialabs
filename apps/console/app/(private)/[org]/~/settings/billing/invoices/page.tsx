@@ -3,6 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import {
 	DEFAULT_INVOICE_FILTERS,
 	normalizeInvoiceQuery,
@@ -15,10 +16,11 @@ import type { InvoiceListParams } from "@/lib/rpc/inputs/invoices";
 import { serverOrpc } from "@/lib/rpc/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
-export const metadata = pageMetadata({
-	title: "Invoices · Billing",
-	description: "Your organization's invoice history and downloadable receipts.",
-});
+/** The tab title and description, in the interface language. */
+export async function generateMetadata() {
+	const t = await getTranslations("billingSettings.metadata");
+	return pageMetadata({ title: t("invoicesTitle"), description: t("invoicesDescription") });
+}
 
 /**
  * Invoices — the dedicated, filterable history of the org's paid invoices (#6127, ADR 0005 D1).
@@ -37,6 +39,7 @@ export default async function InvoicesPage({
 	searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
 	const { org } = await params;
+	const t = await getTranslations("billingSettings.invoices");
 	const filtered = normalizeInvoiceQuery(
 		filterStateFromUrl(paramReader(await searchParams), DEFAULT_INVOICE_FILTERS),
 	);
@@ -63,7 +66,7 @@ export default async function InvoicesPage({
 					href={globalHref(org, "settings/billing")}
 					className="mb-4 inline-flex items-center font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 				>
-					← Billing
+					{t("backToBilling")}
 				</Link>
 				<InvoicesPanel />
 			</div>

@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
-import { planMeta } from "@repo/plan-catalog";
+import { localizePlan, planMeta } from "@repo/plan-catalog";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { TalkToSalesButton } from "@/components/enterprise/talk-to-sales-sheet";
 import { LICENSE } from "@/components/settings/license/license-copy";
@@ -32,7 +33,8 @@ export function UpsellActions({ feature }: { feature: GatedFeature }) {
 	const orgSlug = useActiveOrgSlug();
 	const meta = FEATURE_UPSELLS[feature];
 	const mode = upsellModeOf(meta, edition);
-	const planName = planMeta(meta.requiredPlan).name;
+	const t = useTranslations("plans.upsell");
+	const planName = localizePlan(planMeta(meta.requiredPlan), useLocale()).name;
 
 	// Learn more is an `<a href>` that opens a new tab, so it is a LINK, and `@repo/ui/button` says
 	// so for any `render` element with an `href` (#5444). "Upgrade to …" and "Talk to sales" open a
@@ -40,7 +42,7 @@ export function UpsellActions({ feature }: { feature: GatedFeature }) {
 	// tests/components/settings/upsell-actions-link-role.test.tsx pins them.
 	const learnMore = (
 		<Button size="sm" variant="ghost" nativeButton={false} render={<a href={meta.learnMoreHref} target="_blank" rel="noreferrer" />}>
-			Learn more
+			{t("learnMore")}
 		</Button>
 	);
 	if (mode.kind === "self-managed") {
@@ -59,7 +61,7 @@ export function UpsellActions({ feature }: { feature: GatedFeature }) {
 				<TalkToSalesButton variant="default" />
 			) : (
 				<Button size="sm" onClick={openUpgrade}>
-					Upgrade to {planName}
+					{t("upgradeTo", { plan: planName })}
 				</Button>
 			)}
 			{learnMore}

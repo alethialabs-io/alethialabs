@@ -17,29 +17,32 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Download, Eye } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useMemo } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { DataTable } from "@/components/data-table";
 import { ClockText } from "@/components/settings/usage/clock-text";
 import type { KeysetList } from "@/lib/query/use-keyset-list";
 import type { InvoiceInfo } from "@/lib/rpc/procedures/billing";
-import { formatDate, formatMoney } from "@repo/format";
+import { type DateLocale, formatDate, formatMoney } from "@repo/format";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
+import { dateLocaleFor } from "@/i18n/locales";
 
 // An invoice status is not one of the product statuses `statusTier()` knows — "paid",
 // "refunded" and "void" would all fall through to `idle` — so the tier is stated here and
 // the SHARED badge renders it, in place of the file-local pill this used to hand-roll.
 // `open` and `overdue` are a Paddle invoice's unpaid states (lib/billing/invoice-status.ts).
-const INVOICE_STATUS: Record<InvoiceInfo["status"], { tier: StatusTier; label: string }> = {
-	open: { tier: "pending", label: "Due" },
-	overdue: { tier: "failed", label: "Overdue" },
-	paid: { tier: "active", label: "Paid" },
-	refunded: { tier: "pending", label: "Refunded" },
-	void: { tier: "failed", label: "Void" },
+// The label is `billingSettings.invoiceStatus.<status>`, in the interface language.
+const INVOICE_STATUS_TIER: Record<InvoiceInfo["status"], StatusTier> = {
+	open: "pending",
+	overdue: "failed",
+	paid: "active",
+	refunded: "pending",
+	void: "failed",
 };
 
-/** A grayscale status pill for an invoice. */
+/** A grayscale status pill for an invoice, labelled in the interface language. */
 export function InvoiceStatusBadge({ status }: { status: InvoiceInfo["status"] }) {
-	const s = INVOICE_STATUS[status];
-	return <StatusBadge status={status} tier={s.tier} label={s.label} />;
+	const t = useTranslations("billingSettings.invoiceStatus");
+	return <StatusBadge status={status} tier={INVOICE_STATUS_TIER[status]} label={t(status)} />;
 }
 
 /**
@@ -51,20 +54,20 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceInfo["status"] }
  * first Stripe invoice carries an empty usage window as its own period, and rows mirrored before the
  * mirror read the service period off the lines (`servicePeriodOf`) hold it — they read
  * "2 Dec 2026 – 2 Dec 2026" beside a фактура billing 02.12.2026 – 02.01.2027.
+ *
+ * `dateLocale` is the date language (`dateLocaleFor(locale)`); omitted, it is `@repo/format`'s
+ * default (English).
  */
-export function formatBillingPeriod(invoice: InvoiceInfo): string {
+export function formatBillingPeriod(invoice: InvoiceInfo, dateLocale?: DateLocale): string {
 	if (
 		invoice.periodStart &&
 		invoice.periodEnd &&
 		Date.parse(invoice.periodStart) < Date.parse(invoice.periodEnd)
 	) {
-		return `${formatDate(invoice.periodStart)} – ${formatDate(invoice.periodEnd)}`;
+		return `${formatDate(invoice.periodStart, "date", undefined, dateLocale)} – ${formatDate(invoice.periodEnd, "date", undefined, dateLocale)}`;
 	}
-	return formatDate(invoice.paidAt, "month");
+	return formatDate(invoice.paidAt, "month", undefined, dateLocale);
 }
-
-/** What a row or the preview dialog says in place of a фактура that is not issued yet. */
-export const INVOICE_BEING_ISSUED = "Being issued";
 
 /** Builds the inline-preview / download href for an invoice's PDF route. */
 export function invoicePdfHref(org: string, id: string, download = false): string {
@@ -100,55 +103,57 @@ function wholeList(rows: InvoiceInfo[]): KeysetList<InvoiceInfo> {
  */
 export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): ColumnDef<InvoiceInfo>[] {
 	const { org } = useParams<{ org: string }>();
+	const t = useTranslations("billingSettings.invoices");
+	const dateLocale = dateLocaleFor(useLocale());
 
 	return useMemo<ColumnDef<InvoiceInfo>[]>(
 		() => [
 			{
 				accessorKey: "number",
-				header: "Invoice",
+				header: t("colInvoice"),
 				cell: ({ row }) =>
 					row.original.facturaIssued ? (
 						<span className="font-mono text-xs text-foreground">
 							{row.original.number ?? "—"}
 						</span>
 					) : (
-						<span className="text-xs text-muted-foreground">{INVOICE_BEING_ISSUED}</span>
+						<span className="text-xs text-muted-foreground">{t("beingIssued")}</span>
 					),
 			},
 			{
 				accessorKey: "paidAt",
 				// "Date", not "Paid": an open or overdue Paddle invoice lists the day it was issued.
-				header: "Date",
+				header: t("colDate"),
 				cell: ({ row }) => (
 					// A date in the VIEWER's zone, rendered after hydration (this table is
 					// server-rendered with its rows since #6127 — see ClockText).
 					<ClockText
 						className="font-mono text-xs text-muted-foreground"
 						sizer="30 Sept 2026"
-						text={() => formatDate(row.original.paidAt)}
+						text={() => formatDate(row.original.paidAt, "date", undefined, dateLocale)}
 					/>
 				),
 			},
 			{
 				id: "period",
-				header: "Billing period",
+				header: t("colPeriod"),
 				enableSorting: false,
 				cell: ({ row }) => (
 					<ClockText
 						className="font-mono text-xs text-muted-foreground"
 						sizer="30 Sept 2026 – 30 Sept 2026"
-						text={() => formatBillingPeriod(row.original)}
+						text={() => formatBillingPeriod(row.original, dateLocale)}
 					/>
 				),
 			},
 			{
 				accessorKey: "status",
-				header: "Status",
+				header: t("colStatus"),
 				cell: ({ row }) => <InvoiceStatusBadge status={row.original.status} />,
 			},
 			{
 				accessorKey: "total",
-				header: () => <div className="text-right">Total</div>,
+				header: () => <div className="text-right">{t("colTotal")}</div>,
 				cell: ({ row }) => (
 					<div className="text-right font-mono text-foreground">
 						{/* `total` is ALREADY minor units ("Total in the smallest currency unit"),
@@ -159,7 +164,7 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 			},
 			{
 				id: "actions",
-				header: () => <div className="text-right">Actions</div>,
+				header: () => <div className="text-right">{t("colActions")}</div>,
 				enableSorting: false,
 				cell: ({ row }) => (
 					<div className="flex items-center justify-end gap-3">
@@ -172,7 +177,7 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 							}}
 						>
 							<Eye size={12} />
-							Preview
+							{t("preview")}
 						</button>
 						{row.original.facturaIssued && (
 							<a
@@ -181,14 +186,14 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 								onClick={(e) => e.stopPropagation()}
 							>
 								<Download size={12} />
-								PDF
+								{t("pdf")}
 							</a>
 						)}
 					</div>
 				),
 			},
 		],
-		[org, onPreview],
+		[org, onPreview, t, dateLocale],
 	);
 }
 

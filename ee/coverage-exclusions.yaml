@@ -17,15 +17,24 @@
 #
 # WHAT THIS PROJECT EXCLUDES, MEASURED: two entries, both infrastructural, and that is the whole of
 # it. `include: ["src/**"]` is pure glob — no literal, so no hand-listed allowlist and no file
-# hidden by its absence. Every product module in ee/src is INSIDE the coverage scope:
-# fga-tuple-sync.ts, index.ts, license.ts, license-issue.ts, openfga-pdp.ts and scope.ts are all
-# measured, and the two with a test (license.ts, scope.ts) are measured beside the four without.
+# hidden by its absence. Every product module in ee/src, and every module directory under it
+# (scim/, session-policy/, audit-stream/, …), is INSIDE the coverage scope, and since EDN-E11
+# (#6900) each of those directories carries its OWN floor in coverage-floors.json rather than only
+# the top-level `src` one — a module that loses its tests now fails by name instead of being
+# averaged away by its neighbours.
 #
-# That is the shape worth keeping. The four untested modules are carried by the ratchet's floor,
-# where they are visible as a low number, rather than by a `baseline:` entry here that would take
-# them out of the denominator. A manifest records what an exclusion HIDES; this one hides no
-# product code, and the honest way to say that is a manifest with no `baseline:` section rather
-# than one padded to look thorough.
+# That is the shape worth keeping. A module with untested statements is carried by its floor,
+# where it is visible as a low number, rather than by a `baseline:` entry here that would take it
+# out of the denominator. A manifest records what an exclusion HIDES; this one hides no product
+# code, and the honest way to say that is a manifest with no `baseline:` section rather than one
+# padded to look thorough.
+#
+# ONE FILE STAYS IN THE DENOMINATOR THAT IS NOT PRODUCT CODE: src/registry-test-context.ts, the
+# stand-ins the registry tests share. It is not excluded, because no class in
+# scripts/check-coverage-exclusions.mjs's INFRASTRUCTURAL_CLASSES describes a co-located test
+# HELPER (`**/*.test.*` names the tests, not their support files), and adding a class is a change
+# to that guard rather than to this manifest. Its statements run whenever the registry tests do,
+# so it lifts the `src` ratio slightly; that is stated here rather than discovered.
 #
 # TO ADD AN EXCLUSION: add it to vitest.config.ts AND here, in the same PR.
 
@@ -36,8 +45,8 @@ infrastructural:
   - path: "**/*.d.ts"
     reason: Type declarations — no runtime statements exist to be covered.
 
-  # ee/ CO-LOCATES its tests: src/license.test.ts sits beside src/license.ts, and src/scope.test.ts
-  # beside src/scope.ts, because `include: ["src/**"]` is the whole package. That is the same class
+  # ee/ CO-LOCATES its tests: src/license.test.ts sits beside src/license.ts, and each module
+  # directory carries its own, because `include: ["src/**"]` is the whole package. That is the same class
   # as the console's and marketing's `tests/**` — the tests themselves — spelled for a layout that
   # has no tests directory to name.
   - path: "**/*.test.ts"

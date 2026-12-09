@@ -19,12 +19,13 @@ import { coerceEnum } from "@/lib/coerce";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { Info, Lock, Plus, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useId, useMemo, useState } from "react";
 import { Controller, type UseFormReturn, useForm } from "react-hook-form";
 import { z } from "zod";
 import { CheckoutOrderSummary, SummaryProductRow } from "@/components/billing/checkout-order-summary";
-import { BILLING_FIELD_CAPS, tooLongMessage } from "@/lib/billing/billing-field-caps";
-import { CARD_PAYMENT_ELEMENT_OPTIONS, confirmCardPayment } from "@/lib/billing/card-checkout";
+import { BILLING_FIELD_CAPS } from "@/lib/billing/billing-field-caps";
+import { CARD_NOT_CHARGED_MESSAGE, CARD_PAYMENT_ELEMENT_OPTIONS, confirmCardPayment } from "@/lib/billing/card-checkout";
 import { currentCheckoutReturnUrl } from "@/lib/billing/checkout-return";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import {
@@ -53,7 +54,9 @@ import {
   TooltipTrigger,
 } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
-import { ADDRESS_PLACEHOLDERS } from "@/components/billing/address-placeholders";
+
+/** The card form's messages (`checkout.card`). */
+type CardT = ReturnType<typeof useTranslations<"checkout.card">>;
 
 /**
  * The subset of catalog display fields the checkout form actually renders (name + the
@@ -101,25 +104,25 @@ export function billingAddressFrom(b: CollectedBilling) {
   };
 }
 
-/** A trimmed string no longer than `max` — the server's cap for the same field (billing-field-caps.ts). */
-function capped(max: number) {
-  return z.string().trim().max(max, tooLongMessage(max));
+/** The card form's schema, its messages in the interface language (`t` is `checkout.card`). */
+function checkoutSchema(t: CardT) {
+  /** A trimmed string no longer than `max` — the server's cap for the same field (billing-field-caps.ts). */
+  const capped = (max: number) => z.string().trim().max(max, t("errors.tooLong", { max }));
+  return z.object({
+    name: capped(BILLING_FIELD_CAPS.name).min(1, t("errors.name")),
+    country: capped(BILLING_FIELD_CAPS.country).min(2, t("errors.country")),
+    line1: capped(BILLING_FIELD_CAPS.line1).min(1, t("errors.line1")),
+    line2: capped(BILLING_FIELD_CAPS.line2),
+    city: capped(BILLING_FIELD_CAPS.city).min(1, t("errors.city")),
+    state: capped(BILLING_FIELD_CAPS.state),
+    postalCode: capped(BILLING_FIELD_CAPS.postalCode).min(1, t("errors.postalCode")),
+    useAsPrimary: z.boolean(),
+    taxType: z.custom<TaxIdType>(
+      (v) => typeof v === "string" && TAX_ID_TYPES.some((o) => o.value === v),
+    ),
+    taxValue: capped(BILLING_FIELD_CAPS.taxValue),
+  });
 }
-
-const schema = z.object({
-  name: capped(BILLING_FIELD_CAPS.name).min(1, "Enter the cardholder name."),
-  country: capped(BILLING_FIELD_CAPS.country).min(2, "Select a country or region."),
-  line1: capped(BILLING_FIELD_CAPS.line1).min(1, "Enter your address."),
-  line2: capped(BILLING_FIELD_CAPS.line2),
-  city: capped(BILLING_FIELD_CAPS.city).min(1, "Enter your city."),
-  state: capped(BILLING_FIELD_CAPS.state),
-  postalCode: capped(BILLING_FIELD_CAPS.postalCode).min(1, "Enter your postal code."),
-  useAsPrimary: z.boolean(),
-  taxType: z.custom<TaxIdType>(
-    (v) => typeof v === "string" && TAX_ID_TYPES.some((t) => t.value === v),
-  ),
-  taxValue: capped(BILLING_FIELD_CAPS.taxValue),
-});
 
 /** A refusal from `beforeConfirm`: the field it is about (null for the form as a whole) and why. */
 export interface CheckoutRefusal {
@@ -145,7 +148,7 @@ export function checkoutFieldOf(field: string): keyof CollectedBilling | null {
       return null;
   }
 }
-type FormData = z.infer<typeof schema>;
+type FormData = z.infer<ReturnType<typeof checkoutSchema>>;
 
 /**
  * The catalog figure for one currency as a `Money`, and zero when there is none.
@@ -235,6 +238,7 @@ interface BillingCheckoutFormProps {
   collectTaxId?: boolean;
 }
 
+/** The subscription checkout form: card, billing address, optional tax id, legal line and order summary. */
 export function BillingCheckoutForm({
   quote,
   meta,
@@ -248,6 +252,12 @@ export function BillingCheckoutForm({
   prefilled = null,
   collectTaxId = true,
 }: BillingCheckoutFormProps) {
+  const t = useTranslations("checkout.card");
+  // The address hints (`checkout.addressPlaceholders`, shared with the other address form) describe
+  // what goes in a field, never a sample value: a sample names a country and a kind of payer, and
+  // both are already declared by now. City and postal code have none — the label says it all.
+  const tPlaceholder = useTranslations("checkout.addressPlaceholders");
+  const schema = useMemo(() => checkoutSchema(t), [t]);
   const stripe = useStripe();
   const elements = useElements();
   // The Payment Element reported `ready`: until then there is nothing to confirm.
@@ -288,7 +298,8 @@ export function BillingCheckoutForm({
   const planNet = quote?.net ?? unit;
   const seats = unit.minor > 0 && planNet.minor % unit.minor === 0 ? planNet.minor / unit.minor : 1;
   // What the legal sentence names: the invoice's total (VAT included) or, without one, the net plus VAT.
-  const chargeNow = quote ? formatMoney(quote.total) : `${formatMoney(planNet)} plus VAT`;
+  const chargeNow = quote ? formatMoney(quote.total) : t("netPlusVat", { amount: formatMoney(planNet) });
+  const buttonLabel = submitLabel ?? t("create");
 
   const submitting = form.formState.isSubmitting;
 
@@ -297,7 +308,7 @@ export function BillingCheckoutForm({
     // Validates the Payment Element's own fields before anything is saved or charged.
     const submitted = await elements.submit();
     if (submitted.error) {
-      form.setError("root", { message: submitted.error.message ?? "Check your card details." });
+      form.setError("root", { message: submitted.error.message ?? t("errors.cardDetails") });
       return;
     }
     const billing: CollectedBilling = {
@@ -319,7 +330,7 @@ export function BillingCheckoutForm({
       } catch {
         refusal = {
           field: null,
-          message: "Couldn't save your billing details. You have not been charged — try again.",
+          message: t("errors.saveFailed"),
         };
       }
       if (refusal) {
@@ -344,7 +355,10 @@ export function BillingCheckoutForm({
       },
     });
     if (!result.ok) {
-      form.setError("root", { message: result.message });
+      // Stripe's own sentence is already in the Payment Element's language; ours is translated here.
+      form.setError("root", {
+        message: result.message === CARD_NOT_CHARGED_MESSAGE ? t("errors.cardNotCharged") : result.message,
+      });
       return;
     }
     // Charge confirmed — hand off; the consumer persists + swaps the view. Errors
@@ -369,22 +383,21 @@ export function BillingCheckoutForm({
             <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
               <div className="flex items-center gap-2 text-ui-md text-text-secondary">
                 <span className="font-medium text-text-primary">
-                  Included credit
+                  {t("includedCredit")}
                 </span>
                 <Tooltip>
                   <TooltipTrigger
                     render={
                       <button
                         type="button"
-                        aria-label="What is included credit?"
+                        aria-label={t("includedCreditHelp")}
                       >
                         <Info size={13} className="text-text-tertiary" />
                       </button>
                     }
                   />
                   <TooltipContent className="max-w-[220px]">
-                    A monthly usage credit applied toward metered resources
-                    (runner-minutes & AI) before any overage.
+                    {t("includedCreditTooltip")}
                   </TooltipContent>
                 </Tooltip>
               </div>
@@ -396,7 +409,7 @@ export function BillingCheckoutForm({
 
           {/* the card — Stripe's Payment Element, card only (lib/billing/card-checkout.ts) */}
           <div className="space-y-2">
-            <p className="text-ui-md font-medium text-text-primary">Card information</p>
+            <p className="text-ui-md font-medium text-text-primary">{t("cardInformation")}</p>
             <PaymentElement
               options={{
                 ...CARD_PAYMENT_ELEMENT_OPTIONS,
@@ -406,8 +419,7 @@ export function BillingCheckoutForm({
             />
             <p className="flex items-center gap-1.5 text-ui-xs text-text-tertiary">
               <Lock size={11} />
-              You authorize Alethia to charge your card for this and future
-              payments per the terms below.
+              {t("authorize")}
             </p>
           </div>
 
@@ -430,7 +442,7 @@ export function BillingCheckoutForm({
           ) : (
           <>
           {/* full name */}
-          <Field label="Full name" error={form.formState.errors.name?.message}>
+          <Field label={t("fullName")} error={form.formState.errors.name?.message}>
             {(id) => (
               <Input
                 id={id}
@@ -442,7 +454,7 @@ export function BillingCheckoutForm({
 
           {/* country */}
           <Field
-            label="Country or region"
+            label={t("country")}
             error={form.formState.errors.country?.message}
           >
             <Controller
@@ -460,13 +472,13 @@ export function BillingCheckoutForm({
 
           {/* address line 1 */}
           <Field
-            label="Address line 1"
+            label={t("line1")}
             error={form.formState.errors.line1?.message}
           >
             {(id) => (
               <Input
                 id={id}
-                placeholder={ADDRESS_PLACEHOLDERS.line1}
+                placeholder={tPlaceholder("line1")}
                 autoComplete="address-line1"
                 {...form.register("line1")}
               />
@@ -475,14 +487,14 @@ export function BillingCheckoutForm({
 
           {/* address line 2 (optional) */}
           <Field
-            label="Address line 2"
+            label={t("line2")}
             optional
             error={form.formState.errors.line2?.message}
           >
             {(id) => (
               <Input
                 id={id}
-                placeholder={ADDRESS_PLACEHOLDERS.line2}
+                placeholder={tPlaceholder("line2")}
                 autoComplete="address-line2"
                 {...form.register("line2")}
               />
@@ -491,24 +503,22 @@ export function BillingCheckoutForm({
 
           {/* city + postal code */}
           <div className="grid grid-cols-2 gap-3">
-            <Field label="City" error={form.formState.errors.city?.message}>
+            <Field label={t("city")} error={form.formState.errors.city?.message}>
               {(id) => (
                 <Input
                   id={id}
-                  placeholder={ADDRESS_PLACEHOLDERS.city || undefined}
                   autoComplete="address-level2"
                   {...form.register("city")}
                 />
               )}
             </Field>
             <Field
-              label="Postal code"
+              label={t("postalCode")}
               error={form.formState.errors.postalCode?.message}
             >
               {(id) => (
                 <Input
                   id={id}
-                  placeholder={ADDRESS_PLACEHOLDERS.postalCode || undefined}
                   autoComplete="postal-code"
                   {...form.register("postalCode")}
                 />
@@ -518,14 +528,14 @@ export function BillingCheckoutForm({
 
           {/* state / province (optional) */}
           <Field
-            label="State / province"
+            label={t("state")}
             optional
             error={form.formState.errors.state?.message}
           >
             {(id) => (
               <Input
                 id={id}
-                placeholder="Optional"
+                placeholder={t("statePlaceholder")}
                 autoComplete="address-level1"
                 {...form.register("state")}
               />
@@ -544,7 +554,7 @@ export function BillingCheckoutForm({
                   checked={field.value}
                   onCheckedChange={(v) => field.onChange(v === true)}
                 />
-                Use the billing address as my organization&apos;s primary address
+                {t("useAsPrimary")}
               </label>
             )}
           />
@@ -564,9 +574,7 @@ export function BillingCheckoutForm({
 
           {/* legal paragraph */}
           <p className="text-ui-xs leading-relaxed text-text-tertiary">
-            By clicking {submitLabel ?? "Create"}, you authorize a charge of{" "}
-            {chargeNow} now and the same amount each month until you cancel.
-            Prices exclude VAT; the VAT shown below is added to them.
+            {t("legal", { button: buttonLabel, amount: chargeNow })}
           </p>
 
           {/* order summary — net, VAT, total, then the monthly charge. ONE product line: for a
@@ -577,14 +585,14 @@ export function BillingCheckoutForm({
               label={meta.name}
               detail={
                 perSeat
-                  ? `${seats} ${seats === 1 ? "seat" : "seats"} × ${formatMoney(unit)} per month`
-                  : "per month"
+                  ? t("seatsPerMonth", { seats, price: formatMoney(unit) })
+                  : t("perMonth")
               }
               amount={planNet}
             />
             {perSeat && (
               <p className="border-t border-border px-4 py-2.5 text-ui-xs text-text-tertiary">
-                Each member is a seat, from the day they join. Viewers are free.
+                {t("seatNote")}
               </p>
             )}
           </CheckoutOrderSummary>
@@ -608,7 +616,7 @@ export function BillingCheckoutForm({
             pending={submitting}
             disabled={!stripe || !cardReady}
           >
-            {submitting ? "Processing…" : (submitLabel ?? "Create")}
+            {submitting ? t("processing") : buttonLabel}
           </Button>
         </div>
       </form>
@@ -628,6 +636,7 @@ function TaxIdSection({
   onHide: () => void;
   form: UseFormReturn<FormData>;
 }) {
+  const t = useTranslations("checkout.card");
   const taxValueId = useId();
   if (!show) {
     return (
@@ -637,7 +646,7 @@ function TaxIdSection({
         className="flex items-center gap-1.5 text-ui-sm text-text-secondary transition-colors hover:text-text-primary"
       >
         <Plus size={13} />
-        Add a tax ID
+        {t("addTaxId")}
       </button>
     );
   }
@@ -646,16 +655,16 @@ function TaxIdSection({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
         <label htmlFor={taxValueId} className="text-ui-md font-medium text-text-primary">
-          Tax ID
+          {t("taxId")}
         </label>
         <button
           type="button"
           onClick={onHide}
-          aria-label="Remove tax ID"
+          aria-label={t("removeTaxId")}
           className="flex items-center gap-1 font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary transition-colors hover:text-text-primary"
         >
           <X size={12} />
-          Remove
+          {t("remove")}
         </button>
       </div>
       <div className="grid grid-cols-[180px_1fr] gap-2">
@@ -679,9 +688,9 @@ function TaxIdSection({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TAX_ID_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    {t.label}
+                {TAX_ID_TYPES.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {t(`taxIdTypes.${option.value}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -719,13 +728,14 @@ function Field({
    * same text with no association. */
   children: React.ReactNode | ((id: string) => React.ReactNode);
 }) {
+  const t = useTranslations("checkout.card");
   const id = useId();
   const text = (
     <>
       {label}
       {optional && (
         <span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
-          optional
+          {t("optional")}
         </span>
       )}
     </>

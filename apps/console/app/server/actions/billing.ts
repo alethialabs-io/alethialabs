@@ -237,6 +237,8 @@ import {
 	type UsageReport,
 } from "@/lib/rpc/procedures/usage";
 import { log } from "@/lib/observability/log";
+import { getLocale } from "next-intl/server";
+import { stripeLocaleFor } from "@/i18n/locales";
 
 // ── Reads moved to the read router (#6127, ADR 0005 D1) ─────────────────────────────────────────
 // The billing and usage READS live in `lib/rpc/procedures/billing.ts` and `procedures/usage.ts`,
@@ -1428,6 +1430,8 @@ async function startCheckoutSession(
 			payment_method_types: cardOnlyPaymentMethodTypes(),
 			...tax,
 			...pinnedCurrency,
+			// The hosted page in the buyer's interface language (i18n/request.ts).
+			locale: stripeLocaleFor(await getLocale()),
 			success_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=success`,
 			cancel_url: `${cfg.appUrl}/dashboard/settings/billing?checkout=cancelled`,
 		},
@@ -4463,6 +4467,7 @@ export async function createBillingPortalSession(): Promise<{ url: string }> {
 	}
 	const session = await getStripe().billingPortal.sessions.create({
 		customer: billing.stripeCustomerId,
+		locale: stripeLocaleFor(await getLocale()),
 		return_url: `${getStripeConfig().appUrl}/dashboard/settings/billing`,
 	});
 	return { url: session.url };

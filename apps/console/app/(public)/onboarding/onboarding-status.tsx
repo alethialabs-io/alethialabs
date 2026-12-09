@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { Button } from "@repo/ui/button";
 import { AuthCard, AuthShell } from "@/components/auth/auth-shell";
@@ -8,25 +9,36 @@ import { AuthCard, AuthShell } from "@/components/auth/auth-shell";
 /** The three states in which /onboarding shows a card instead of the form. */
 export type OnboardingStatusKind = "no-org" | "unknown" | "in-flight";
 
-/** What each card says: what happened, and what the person can do about it. */
-const COPY: Record<OnboardingStatusKind, { eyebrow: string; heading: string; body: string; retry: string }> = {
+/** The keys of one card's copy in the `onboarding.status` catalogue. */
+type CardSection = "noOrg" | "unknown" | "inFlight";
+
+/** What each card says, as catalogue keys: what happened, and what the person can do about it. */
+const COPY: Record<
+	OnboardingStatusKind,
+	{
+		eyebrow: `${CardSection}.eyebrow`;
+		heading: `${CardSection}.heading`;
+		body: `${CardSection}.body`;
+		retry: `${CardSection}.retry`;
+	}
+> = {
 	"no-org": {
-		eyebrow: "Setup incomplete",
-		heading: "We couldn't finish setting up your account",
-		body: "Your sign-in worked, but we couldn't create your organization. This is on us, not you. Try again — if it keeps happening, write to support and we'll fix it from our side.",
-		retry: "Try again",
+		eyebrow: "noOrg.eyebrow",
+		heading: "noOrg.heading",
+		body: "noOrg.body",
+		retry: "noOrg.retry",
 	},
 	unknown: {
-		eyebrow: "Setup paused",
-		heading: "We couldn't check your account",
-		body: "Something on our side didn't answer, so we can't tell yet whether your organization is ready. Try again in a moment.",
-		retry: "Try again",
+		eyebrow: "unknown.eyebrow",
+		heading: "unknown.heading",
+		body: "unknown.body",
+		retry: "unknown.retry",
 	},
 	"in-flight": {
-		eyebrow: "Finishing your subscription",
-		heading: "Your payment is still being confirmed",
-		body: "Stripe hasn't confirmed this organization's payment yet, so this page won't start anything else. Check again in a minute — you'll go straight into the console once it's confirmed.",
-		retry: "Check again",
+		eyebrow: "inFlight.eyebrow",
+		heading: "inFlight.heading",
+		body: "inFlight.body",
+		retry: "inFlight.retry",
 	},
 };
 
@@ -37,24 +49,25 @@ const COPY: Record<OnboardingStatusKind, { eyebrow: string; heading: string; bod
  * names the support address. None of them offers a payment or a trial.
  */
 export function OnboardingStatus({ kind, retryHref }: { kind: OnboardingStatusKind; retryHref: string }) {
+	const t = useTranslations("onboarding.status");
 	const copy = COPY[kind];
 	const support = LEGAL_ENTITY.supportEmail;
 	return (
 		<AuthShell>
 			<AuthCard>
 				<div className="flex flex-col gap-2.5">
-					<p className="vx-eyebrow">{copy.eyebrow}</p>
+					<p className="vx-eyebrow">{t(copy.eyebrow)}</p>
 					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
-						{copy.heading}
+						{t(copy.heading)}
 					</h1>
-					<p className="text-ui-lg leading-[1.55] text-text-secondary">{copy.body}</p>
+					<p className="text-ui-lg leading-[1.55] text-text-secondary">{t(copy.body)}</p>
 				</div>
 				<div className="mt-7 flex flex-col gap-3">
 					<Button nativeButton={false} render={<a href={retryHref} />} className="h-[46px] w-full text-sm">
-						{copy.retry}
+						{t(copy.retry)}
 					</Button>
 					<p className="text-center text-ui-sm text-text-tertiary">
-						Still stuck?{" "}
+						{t("stillStuck")}{" "}
 						<a
 							href={`mailto:${support}`}
 							className="underline underline-offset-4 hover:text-text-primary focus-visible:text-text-primary"

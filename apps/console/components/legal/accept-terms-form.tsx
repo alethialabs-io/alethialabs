@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useLocale } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Fragment, useId } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -12,14 +13,14 @@ import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { acceptLegalDocuments } from "@/app/server/actions/legal";
 import {
-	ACCEPTANCE_LOCALE,
 	type AcceptanceDocument,
+	acceptanceLocale,
 	type CopySegment,
 	checkboxLabel,
 	gateHeading,
+	gateText,
 	noticeLine,
 	requiredMessage,
-	TERMS_ACCEPTANCE_TEXT,
 } from "@/components/legal/terms-acceptance-copy";
 import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 
@@ -63,7 +64,9 @@ function Segments({ segments }: { segments: readonly CopySegment[] }) {
  *     An acceptance of "the Terms" with no version is not evidence of anything.
  *
  * Every word comes from `terms-acceptance-copy.ts`, the module onboarding renders from too, so the
- * two surfaces cannot word the same agreement differently. Links go through `legalUrl`.
+ * two surfaces cannot word the same agreement differently. Links go through `legalUrl`. In a Bulgarian
+ * interface the module picks the Bulgarian wording when every document has Bulgarian text, and the
+ * record names the locale it chose (`acceptanceLocale`), never the interface language.
  */
 export function AcceptTermsForm({
 	documents,
@@ -73,13 +76,14 @@ export function AcceptTermsForm({
 	next: string;
 }) {
 	const router = useRouter();
+	const locale = useLocale();
 	const labelId = useId();
 	const schema = z.object({
 		/**
 		 * A single, unticked box. Not pre-ticked, and not implied by pressing the button: an acceptance
 		 * the user did not perform is not an acceptance.
 		 */
-		accepted: z.boolean().refine((v) => v, { message: requiredMessage(documents) }),
+		accepted: z.boolean().refine((v) => v, { message: requiredMessage(documents, locale) }),
 	});
 	const form = useForm<{ accepted: boolean }>({
 		resolver: zodResolver(schema),
@@ -90,7 +94,8 @@ export function AcceptTermsForm({
 	// The button follows the box itself, not `isValid`: a recorded failure sets a root error, and a
 	// root error would leave `isValid` false until the box was unticked and ticked again.
 	const accepted = useWatch({ control, name: "accepted" });
-	const copy = gateHeading(documents);
+	const copy = gateHeading(documents, locale);
+	const text = gateText(documents, locale);
 	const notice = noticeLine();
 	const failure = errors.root?.server?.message;
 
@@ -99,7 +104,7 @@ export function AcceptTermsForm({
 		try {
 			await acceptLegalDocuments({
 				documentIds: documents.map((d) => d.id),
-				locale: ACCEPTANCE_LOCALE,
+				locale: acceptanceLocale(documents, locale),
 				// No context and no surface: WHY this acceptance happened and where it was shown are
 				// decided by the server from the stored history, never asserted from here (#5009).
 				// The browser's own clock, recorded alongside the server's.
@@ -109,7 +114,7 @@ export function AcceptTermsForm({
 		} catch {
 			// A thrown server error reaches a production build as a digest, never a sentence the
 			// person can use (A-07), so the form's own sentence is shown instead of its message.
-			form.setError(ROOT_SERVER_ERROR, { type: "server", message: TERMS_ACCEPTANCE_TEXT.recordFailed });
+			form.setError(ROOT_SERVER_ERROR, { type: "server", message: text.recordFailed });
 		}
 	}
 
@@ -138,7 +143,7 @@ export function AcceptTermsForm({
 						)}
 					/>
 					<span id={labelId}>
-						<Segments segments={checkboxLabel(documents)} />
+						<Segments segments={checkboxLabel(documents, undefined, locale)} />
 					</span>
 				</label>
 				{notice.length > 0 ? (
@@ -155,7 +160,7 @@ export function AcceptTermsForm({
 			) : null}
 
 			<Button type="submit" disabled={!accepted || isSubmitting} className="h-[46px] w-full text-sm">
-				{isSubmitting ? TERMS_ACCEPTANCE_TEXT.submitting : TERMS_ACCEPTANCE_TEXT.submit}
+				{isSubmitting ? text.submitting : text.submit}
 			</Button>
 		</form>
 	);

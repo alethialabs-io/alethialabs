@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal, refusalOf, retryUnlessRefused } from "@/components/settings/billing/read-state";
 import { SettingsSection } from "@/components/settings/settings-ui";
@@ -29,6 +30,7 @@ import { InvoicesTable } from "./invoices-table";
 /** The Invoices section of the Billing page: the newest five, and a link to all of them. */
 export function RecentInvoices() {
 	const { org } = useParams<{ org: string }>();
+	const t = useTranslations("billingSettings.invoices");
 	const rows = useQuery(
 		orpc.billing.invoices.queryOptions({
 			input: RECENT_INVOICES_INPUT,
@@ -58,27 +60,27 @@ export function RecentInvoices() {
 			href={`/${org}/~/settings/billing/invoices`}
 			className="font-mono text-ui-xs text-text-tertiary transition-colors hover:text-text-primary"
 		>
-			View all invoices →
+			{t("viewAll")}
 		</Link>
 	);
 
 	return (
 		<SettingsSection
-			title="Invoices"
+			title={t("title")}
 			action={invoices && invoices.length > 0 ? viewAll : undefined}
 		>
 			{invoices !== undefined ? (
 				<InvoicesTable
 					rows={invoices}
 					onPreview={openPreview}
-					emptyMessage="No invoices yet — they appear here after your first payment."
+					emptyMessage={t("recentEmpty")}
 				/>
 			) : refusal ? (
 				<RegionRefusal refusal={refusal} />
 			) : failed ? (
 				<RegionError
-					title="Couldn't load invoices"
-					description="Something went wrong reading this organization's invoices."
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void rows.refetch()}
 				/>
 			) : (

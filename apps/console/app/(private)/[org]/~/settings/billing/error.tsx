@@ -9,6 +9,7 @@
 
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { ErrorState } from "@repo/ui/error-state";
 import { captureException } from "@/lib/analytics/track";
@@ -22,6 +23,7 @@ export default function BillingError({
 	reset: () => void;
 }) {
 	const router = useRouter();
+	const t = useTranslations("billingSettings.error");
 	const [retrying, startRetry] = useTransition();
 
 	useEffect(() => {
@@ -38,16 +40,16 @@ export default function BillingError({
 
 	return (
 		<ErrorState
-			title="Billing didn't load"
-			description="We couldn't read your billing details just now. Your plan is unaffected, and nothing was charged."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("retry")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">
-							ref {error.digest}
+							{t("ref", { digest: error.digest })}
 						</span>
 					) : null}
 				</>

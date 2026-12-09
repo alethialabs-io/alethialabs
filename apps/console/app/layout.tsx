@@ -5,6 +5,8 @@ import type { Metadata } from "next";
 import "@xyflow/react/dist/style.css";
 import { PublicEnvScript } from "next-runtime-env";
 import { brandFontVariables } from "@repo/brand/fonts";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@repo/ui/sonner";
 import { Providers } from "./providers";
@@ -35,13 +37,20 @@ export const metadata: Metadata = {
 	},
 };
 
-export default function RootLayout({
+/**
+ * The document shell: fonts, theme, the data layer, toasts — and the interface language. `lang`
+ * follows the request's language (`i18n/request.ts`) so a screen reader reads Bulgarian copy with
+ * Bulgarian pronunciation, and `NextIntlClientProvider` hands the same language and its messages
+ * to client components.
+ */
+export default async function RootLayout({
 	children,
 }: Readonly<{
 	children: React.ReactNode;
 }>) {
+	const locale = await getLocale();
 	return (
-		<html lang="en" suppressHydrationWarning>
+		<html lang={locale} suppressHydrationWarning>
 			<head>
 				<PublicEnvScript />
 			</head>
@@ -59,7 +68,9 @@ export default function RootLayout({
 				    it, because localStorage wins. Keep the four surfaces on one default, or the
 				    theme flips the moment a visitor crosses from the site into the login page. */}
 				<ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-					<Providers>{children}</Providers>
+					<NextIntlClientProvider>
+						<Providers>{children}</Providers>
+					</NextIntlClientProvider>
 					{/* Bottom-center keeps toasts clear of the bottom-right floating chrome (setup
 					    guide card + assistant button) without a brittle fixed offset. Sonner already
 					    sits above everything (z-index ~1e9), so this is purely positional. */}

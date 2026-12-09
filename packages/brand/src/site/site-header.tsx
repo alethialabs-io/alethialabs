@@ -4,7 +4,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { CSSProperties, FocusEvent, KeyboardEvent } from "react";
+import type { CSSProperties, FocusEvent, KeyboardEvent, ReactNode } from "react";
 import { SiteLink } from "./site-link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu } from "lucide-react";
@@ -12,11 +12,19 @@ import { Button } from "@repo/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@repo/ui/sheet";
 import { AnimatedMark } from "./animated-mark";
 import { Icon, Wrap } from "./primitives";
+import { SITE_TEXT, type SiteLinkKey, type SiteLocale, type SiteText } from "./site-text";
 
 interface MenuLink {
-  name: string;
+  key: SiteLinkKey;
   href: string;
   external?: boolean;
+}
+
+/** A link with its words resolved for the current language. */
+interface NamedLink extends MenuLink {
+  name: string;
+  /** The screen-reader suffix of an off-site link, in the current language. */
+  newTabNote: string;
 }
 
 /*
@@ -29,21 +37,26 @@ interface MenuLink {
  * into it, so a menu holding them would re-link what the left row already says.
  */
 const LEFT_LINKS: MenuLink[] = [
-  { name: "News", href: "/news" },
+  { key: "news", href: "/news" },
   // Docs is its own surface, so it opens in a new tab like any off-site link.
-  { name: "Docs", href: "/docs", external: true },
-  { name: "Enterprise", href: "/enterprise" },
-  { name: "Pricing", href: "/pricing" },
+  { key: "docs", href: "/docs", external: true },
+  { key: "enterprise", href: "/enterprise" },
+  { key: "pricing", href: "/pricing" },
 ];
 
 const COMPANY_MENU: MenuLink[] = [
-  { name: "About", href: "/about" },
-  { name: "Open source", href: "/open-source" },
-  { name: "Security", href: "/security" },
-  { name: "Legal", href: "/legal" },
+  { key: "about", href: "/about" },
+  { key: "openSource", href: "/open-source" },
+  { key: "security", href: "/security" },
+  { key: "legal", href: "/legal" },
 ];
 
-const CONTACT_LINK: MenuLink = { name: "Contact", href: "/contact" };
+const CONTACT_LINK: MenuLink = { key: "contact", href: "/contact" };
+
+/** Names each link in `text`'s language. */
+function named(links: MenuLink[], text: SiteText): NamedLink[] {
+  return links.map((link) => ({ ...link, name: text.links[link.key], newTabNote: text.opensInNewTab }));
+}
 
 const NAV_LINK_STYLE: CSSProperties = {
   padding: "7px 12px",
@@ -54,17 +67,17 @@ const NAV_LINK_STYLE: CSSProperties = {
 };
 
 /** The small "opens elsewhere" arrow, plus words for a screen reader. */
-function ExternalMark() {
+function ExternalMark({ note }: { note: string }) {
   return (
     <>
       <ArrowUpRight aria-hidden size={12} strokeWidth={1.8} style={{ opacity: 0.7 }} />
-      <span className="sr-only"> (opens in a new tab)</span>
+      <span className="sr-only"> {note}</span>
     </>
   );
 }
 
 /** One text-only row inside a dropdown: the name, and an arrow if it leaves the site. */
-function MenuRow({ name, href, external }: MenuLink) {
+function MenuRow({ link: { name, href, external, newTabNote } }: { link: NamedLink }) {
   return (
     <SiteLink
       href={href}
@@ -84,7 +97,7 @@ function MenuRow({ name, href, external }: MenuLink) {
       }}
     >
       {name}
-      {external && <ExternalMark />}
+      {external && <ExternalMark note={newTabNote} />}
     </SiteLink>
   );
 }
@@ -110,7 +123,7 @@ function NavMenu({
   open: string | null;
   setOpen: (v: string | null) => void;
   align?: "left" | "right";
-  items: MenuLink[];
+  items: NamedLink[];
 }) {
   const active = open === id;
   const panelId = useId();
@@ -212,7 +225,7 @@ function NavMenu({
         }}
       >
         {items.map((it) => (
-          <MenuRow key={it.name} {...it} />
+          <MenuRow key={it.key} link={it} />
         ))}
       </div>
     </div>
@@ -223,7 +236,7 @@ function NavMenu({
  * is the page you are on, and the clamp reads the same attribute — so the visual
  * held state and the announced one can never disagree. An external link opens in
  * a new tab, carries the arrow mark, and is never marked current. */
-function NavLink({ item }: { item: MenuLink }) {
+function NavLink({ item }: { item: NamedLink }) {
   const pathname = usePathname();
   const current =
     !item.external && (pathname === item.href || pathname.startsWith(`${item.href}/`));
@@ -243,7 +256,7 @@ function NavLink({ item }: { item: MenuLink }) {
       }}
     >
       {item.name}
-      {item.external && <ExternalMark />}
+      {item.external && <ExternalMark note={item.newTabNote} />}
     </SiteLink>
   );
 }
@@ -293,17 +306,17 @@ function useNavContext(): NavContext {
 }
 
 /** The one call to action: "Try Alethia" for a visitor, "Dashboard" once signed in. */
-function primaryCta(nav: NavContext): { label: string; href: string } {
+function primaryCta(nav: NavContext, text: SiteText): { label: string; href: string } {
   return nav.status === "authed"
-    ? { label: "Dashboard", href: nav.dashboardPath ?? "/dashboard" }
-    : { label: "Try Alethia", href: "/signup" };
+    ? { label: text.dashboard, href: nav.dashboardPath ?? "/dashboard" }
+    : { label: text.tryAlethia, href: "/signup" };
 }
 
 const SHEET_LINK_CLASS =
   "flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary";
 
 /** A link row in the mobile sheet; closes the sheet when followed. */
-function SheetLink({ item, onNavigate }: { item: MenuLink; onNavigate: () => void }) {
+function SheetLink({ item, onNavigate }: { item: NamedLink; onNavigate: () => void }) {
   return (
     <SiteLink
       href={item.href}
@@ -313,7 +326,7 @@ function SheetLink({ item, onNavigate }: { item: MenuLink; onNavigate: () => voi
       className={SHEET_LINK_CLASS}
     >
       {item.name}
-      {item.external && <ExternalMark />}
+      {item.external && <ExternalMark note={item.newTabNote} />}
     </SiteLink>
   );
 }
@@ -325,12 +338,27 @@ function SheetLink({ item, onNavigate }: { item: MenuLink; onNavigate: () => voi
  * Company ▾ · Contact · the CTA on the right. Below 900px: the menu button on the
  * left, the lockup in the centre, and the CTA on the right — always visible, so
  * the one thing the header asks you to do never hides behind the menu.
+ *
+ * `locale` picks the words (./site-text.ts); `languageSwitch`, when an app offers more than one
+ * language, sits just before the call to action on every width.
  */
-export function Header({ homeHref = "/" }: { homeHref?: "/" | "/home" }) {
+export function Header({
+  homeHref = "/",
+  locale = "en",
+  languageSwitch,
+}: {
+  homeHref?: "/" | "/home";
+  locale?: SiteLocale;
+  languageSwitch?: ReactNode;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
   const nav = useNavContext();
-  const cta = primaryCta(nav);
+  const text = SITE_TEXT[locale];
+  const cta = primaryCta(nav, text);
+  const leftLinks = named(LEFT_LINKS, text);
+  const companyMenu = named(COMPANY_MENU, text);
+  const [contactLink] = named([CONTACT_LINK], text);
   const closeSheet = () => setMobile(false);
 
   return (
@@ -372,7 +400,7 @@ export function Header({ homeHref = "/" }: { homeHref?: "/" | "/home" }) {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Open menu"
+                  aria-label={text.openMenu}
                   className="ah-nav-mobile"
                 >
                   <Menu className="h-4 w-4" />
@@ -380,18 +408,20 @@ export function Header({ homeHref = "/" }: { homeHref?: "/" | "/home" }) {
               }
             />
             <SheetContent side="left" className="w-72 overflow-y-auto">
-              <SheetTitle className="sr-only">Site menu</SheetTitle>
-              <nav aria-label="Site" className="mt-8 flex flex-col gap-1">
-                {LEFT_LINKS.map((it) => (
-                  <SheetLink key={it.name} item={it} onNavigate={closeSheet} />
+              <SheetTitle className="sr-only">{text.siteMenu}</SheetTitle>
+              <nav aria-label={text.navSite} className="mt-8 flex flex-col gap-1">
+                {leftLinks.map((it) => (
+                  <SheetLink key={it.key} item={it} onNavigate={closeSheet} />
                 ))}
-                <p className="vx-eyebrow px-3 pb-1 pt-3">Company</p>
-                {COMPANY_MENU.map((it) => (
-                  <SheetLink key={it.name} item={it} onNavigate={closeSheet} />
+                <p className="vx-eyebrow px-3 pb-1 pt-3">{text.company}</p>
+                {companyMenu.map((it) => (
+                  <SheetLink key={it.key} item={it} onNavigate={closeSheet} />
                 ))}
-                <div className="mt-3 border-t border-border-faint pt-3">
-                  <SheetLink item={CONTACT_LINK} onNavigate={closeSheet} />
-                </div>
+                {contactLink ? (
+                  <div className="mt-3 border-t border-border-faint pt-3">
+                    <SheetLink item={contactLink} onNavigate={closeSheet} />
+                  </div>
+                ) : null}
                 <SiteLink href={cta.href} onClick={closeSheet} className="mt-3">
                   <Button size="sm" className="w-full">
                     {cta.label}
@@ -402,19 +432,19 @@ export function Header({ homeHref = "/" }: { homeHref?: "/" | "/home" }) {
           </Sheet>
 
           <nav
-            aria-label="Primary"
+            aria-label={text.navPrimary}
             className="ah-nav-desktop"
             style={{ display: "flex", alignItems: "center", gap: 2 }}
           >
-            {LEFT_LINKS.map((it) => (
-              <NavLink key={it.name} item={it} />
+            {leftLinks.map((it) => (
+              <NavLink key={it.key} item={it} />
             ))}
           </nav>
         </div>
 
         <SiteLink
           href={homeHref}
-          aria-label="Alethia Labs home"
+          aria-label={text.home}
           style={{ textDecoration: "none", color: "inherit", display: "flex" }}
         >
           {/* The animated mark folds to [ · ] on scroll. It sits in the grid's `auto`
@@ -435,20 +465,21 @@ export function Header({ homeHref = "/" }: { homeHref?: "/" | "/home" }) {
           }}
         >
           <nav
-            aria-label="Company"
+            aria-label={text.navCompany}
             className="ah-nav-desktop"
             style={{ display: "flex", alignItems: "center", gap: 2, marginRight: 10 }}
           >
             <NavMenu
-              label="Company"
+              label={text.company}
               id="company"
               open={open}
               setOpen={setOpen}
               align="right"
-              items={COMPANY_MENU}
+              items={companyMenu}
             />
-            <NavLink item={CONTACT_LINK} />
+            {contactLink ? <NavLink item={contactLink} /> : null}
           </nav>
+          {languageSwitch ? <div style={{ flexShrink: 0, marginRight: 8 }}>{languageSwitch}</div> : null}
           <SiteLink href={cta.href} style={{ flexShrink: 0 }}>
             <Button size="sm">
               {cta.label}
