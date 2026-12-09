@@ -958,8 +958,13 @@
 			"evidence": [
 				{
 					"path": "apps/console/components/shell/release-emails-setting.tsx",
-					"pattern": "title=\"Release emails\"",
-					"shows": "The account dialog has a switch named Release emails."
+					"pattern": "title=\\{t\\(\"title\"\\)\\}",
+					"shows": "The account dialog has a switch titled from the shell.releaseEmails catalogue."
+				},
+				{
+					"path": "apps/console/i18n/messages/en/shell.json",
+					"pattern": "\"releaseEmails\": \\{\\n\\t\\t\"title\": \"Release emails\"",
+					"shows": "In English that switch is named Release emails."
 				},
 				{
 					"path": "apps/console/lib/release-emails/subscription.ts",
@@ -1735,8 +1740,13 @@
 			"evidence": [
 				{
 					"path": "apps/console/components/shell/account-settings-dialog.tsx",
-					"pattern": "title=\"Delete account\"",
-					"shows": "The account settings dialog has a Delete account section."
+					"pattern": "title=\\{t\\(\"delete\\.title\"\\)\\}",
+					"shows": "The account settings dialog has a section titled from the shell.account.delete catalogue."
+				},
+				{
+					"path": "apps/console/i18n/messages/en/shell.json",
+					"pattern": "\"delete\": \\{\\n\\t\\t\\t\"title\": \"Delete account\"",
+					"shows": "In English that section is named Delete account."
 				},
 				{
 					"path": "apps/console/components/shell/account-settings-dialog.tsx",
