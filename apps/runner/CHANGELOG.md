@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.18.0...runner-v0.19.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** verify the OpenTofu release signature with cosign at image build (IAC-P1b) ([#9092](https://github.com/alethialabs-io/alethialabs/issues/9092)) ([e82b691](https://github.com/alethialabs-io/alethialabs/commit/e82b6917f6d70e455a7bd5ac49c569482d478edf))
+
 ## [0.18.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.17.0...runner-v0.18.0) (2026-12-09)
 
 
