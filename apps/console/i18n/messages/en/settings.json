@@ -467,6 +467,65 @@
 		"events": "Events",
 		"licenseSubject": "the license"
 	},
+	"preview": {
+		"sectionTitle": "Preview environments",
+		"saveNote": "Saved changes apply on the next preview reconciliation",
+		"unsavedNote": "You have unsaved changes",
+		"rows": {
+			"enable": {
+				"label": "Enable",
+				"hint": "Saved settings render the pull request preview generator."
+			},
+			"source": {
+				"label": "Source",
+				"hint": "The repository whose pull requests create preview environments."
+			},
+			"placement": {
+				"label": "Placement",
+				"hint": "How each pull request is isolated, and on which {fabric}: the cluster, network and shared add-ons that one or more environments run on."
+			},
+			"credentials": {
+				"label": "Credentials",
+				"hint": "Optional ArgoCD credential for polling private repositories."
+			}
+		},
+		"modes": {
+			"namespace": {
+				"label": "Namespace",
+				"hint": "One namespace per pull request, on the chosen {fabric}."
+			},
+			"vcluster": {
+				"label": "vCluster",
+				"hint": "A virtual control plane per pull request, on the chosen {fabric}."
+			}
+		},
+		"projectDefault": "Project default",
+		"badUrl": "Use an https:// URL on github.com, bitbucket.org or {gitlab}, naming the owner and repo (owner/repo).",
+		"saved": "Preview settings saved.",
+		"formLabel": "Preview environment settings",
+		"enabled": "Enabled",
+		"disabled": "Disabled",
+		"enabledHint": "Previews will be reconciled after deploy.",
+		"disabledHint": "No preview ApplicationSet is rendered.",
+		"enableLabel": "Enable preview environments",
+		"nestedNamespaces": "Nested repository namespaces are not supported here.",
+		"selectRepo": "Select repository...",
+		"appsPath": "Apps path",
+		"placementMode": "Placement mode",
+		"namespacePrefix": "Namespace prefix",
+		"placementFabric": "Placement {fabric}",
+		"noFabric": "This project has no {fabric} yet. Previews use its default once it has one.",
+		"pickFabric": "Pick a {fabric}, or keep {projectDefault} to use the project's default.",
+		"credentials": "Credentials",
+		"noCredential": "None · public repos only",
+		"argocdOnly": "Only ArgoCD-purpose credentials are listed here.",
+		"publicOnly": "Without a credential, the generator can poll public repositories only.",
+		"saving": "Saving…",
+		"saveChanges": "Save changes",
+		"loadFailed": "Couldn't load preview settings",
+		"goneTitle": "This project is gone",
+		"goneDescription": "It was deleted, or its address changed, while this page was open."
+	},
 	"project": {
 		"deleteRule": "This permanently deletes the project. This cannot be undone.",
 		"deleteConsequenceRemoved": "Its environments, design, and promotion history are removed.",

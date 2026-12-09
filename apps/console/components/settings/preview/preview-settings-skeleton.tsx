@@ -6,7 +6,7 @@
 // by the page's own pending branch, so there is no "use client" here.
 //
 // It is built from the form's own primitives (`SettingsSection`, `SettingsPanel`, `SettingsField`,
-// `SettingsCardFoot`) with the form's own copy (`preview-copy.ts`), so its rows take the form's
+// `SettingsCardFoot`) with the form's own copy (the `settings.preview` messages), so its rows take the form's
 // responsive geometry by construction: stacked below the panel's 32rem container step, a 200px label
 // column beside the control from it (#6135). A row's height depends on how its hint wraps at either
 // width, and a hand-drawn bar of one line cannot know that. The earlier skeleton was four one-control rows, 372px against a 736px form,
@@ -20,6 +20,7 @@
 // accounts from the query cache (see `preview-route-skeleton.tsx`); with no answer there it draws
 // the repository row.
 
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RepositorySelectorSkeleton } from "@/components/repository-selector";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
@@ -30,7 +31,7 @@ import {
 	SettingsSection,
 } from "@/components/settings/settings-ui";
 import type { GitProvider } from "@/lib/db/schema";
-import { PREVIEW_ROWS, PREVIEW_SAVE_NOTE, PREVIEW_SECTION_TITLE } from "./preview-copy";
+import { FABRIC } from "@/lib/copy/vocabulary";
 
 /**
  * Whether the viewer has a git account linked, from the `projects.linkedGitProviders` answer.
@@ -59,13 +60,14 @@ function NoteSkeleton() {
  * section (Enable, Source, Placement, Credentials) with its Save band, and no title above it.
  */
 export function PreviewSettingsSkeleton({ linked }: { linked: boolean | undefined }) {
+	const t = useTranslations("settings.preview");
 	return (
 		<SkeletonRoot>
 			<div data-slot="preview-settings-skeleton">
-				<SettingsSection title={PREVIEW_SECTION_TITLE} className="mb-0">
+				<SettingsSection title={t("sectionTitle")} className="mb-0">
 					<SettingsPanel>
 						<div className="py-1">
-							<SettingsField label={PREVIEW_ROWS.enable.label} hint={PREVIEW_ROWS.enable.hint}>
+							<SettingsField label={t("rows.enable.label")} hint={t("rows.enable.hint")}>
 								<div className="flex items-center justify-between gap-4">
 									<div className="flex min-w-0 items-center gap-2">
 										<Skeleton className="h-5 w-20 shrink-0" />
@@ -77,7 +79,7 @@ export function PreviewSettingsSkeleton({ linked }: { linked: boolean | undefine
 								</div>
 							</SettingsField>
 
-							<SettingsField label={PREVIEW_ROWS.source.label} hint={PREVIEW_ROWS.source.hint}>
+							<SettingsField label={t("rows.source.label")} hint={t("rows.source.hint")}>
 								<RepositorySelectorSkeleton linked={linked} variant="settings" />
 								<div className="flex min-h-[1lh] items-center gap-2 text-ui-xs">
 									<Skeleton className="size-3.5 shrink-0" />
@@ -90,8 +92,8 @@ export function PreviewSettingsSkeleton({ linked }: { linked: boolean | undefine
 							</SettingsField>
 
 							<SettingsField
-								label={PREVIEW_ROWS.placement.label}
-								hint={PREVIEW_ROWS.placement.hint}
+								label={t("rows.placement.label")}
+								hint={t("rows.placement.hint", { fabric: FABRIC.label })}
 							>
 								<Skeleton className="h-9 w-full" />
 								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -102,14 +104,14 @@ export function PreviewSettingsSkeleton({ linked }: { linked: boolean | undefine
 							</SettingsField>
 
 							<SettingsField
-								label={PREVIEW_ROWS.credentials.label}
-								hint={PREVIEW_ROWS.credentials.hint}
+								label={t("rows.credentials.label")}
+								hint={t("rows.credentials.hint")}
 							>
 								<Skeleton className="h-9 w-full" />
 								<NoteSkeleton />
 							</SettingsField>
 						</div>
-						<SettingsCardFoot note={PREVIEW_SAVE_NOTE}>
+						<SettingsCardFoot note={t("saveNote")}>
 							<Skeleton className="h-8 w-28" />
 						</SettingsCardFoot>
 					</SettingsPanel>
