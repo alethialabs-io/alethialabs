@@ -34,7 +34,7 @@ import {
 	type CanvasPointerEvent,
 } from "@/components/design-project/canvas/canvas-context-menu";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
-import { NOTHING_TO_FIT } from "@/components/design-project/canvas/use-has-drawn-nodes";
+import { EN_MESSAGES } from "@/i18n/messages";
 import type {
 	CanvasNode,
 	NodeKind,
@@ -43,6 +43,10 @@ import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
 import { board } from "@/lib/canvas/store/board";
 import { isDesignNode } from "@/lib/canvas/store/derive";
 import { boardCard, boardNodes, setBoardNodes, withBoardSources } from "@/tests/fixtures/canvas/board";
+
+
+/** Why every "Fit view" entry point is off on an empty board, in English. */
+const NOTHING_TO_FIT = EN_MESSAGES.design.reasons.nothingToFit;
 
 /** A store node of `kind` on AWS. `deletable` is left off unless a test pins it. */
 function makeNode<K extends NodeKind>(

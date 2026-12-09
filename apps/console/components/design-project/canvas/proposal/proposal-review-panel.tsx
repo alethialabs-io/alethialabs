@@ -12,6 +12,7 @@
 // "Accept all" is one call at one revision and one undo step on the board. It accepts every
 // undecided change except removals: a removal is always its own explicit decision.
 
+import { useTranslations } from "next-intl";
 import { formatMonthlyRate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -48,18 +49,20 @@ import { type BoardDecisionEntry, refusalSentence, useProposalDecisions } from "
 /** The order rows are listed in: what is left to decide first, what was rejected last. */
 const ORDER: Record<ProposalChange["decision"], number> = { pending: 0, accepted: 1, edited: 1, rejected: 2 };
 
-/** Where a change stands, as a status pill. */
-const STANDING: Record<ProposalChange["decision"], { label: string; tier: StatusTier }> = {
-	pending: { label: "To decide", tier: "idle" },
-	accepted: { label: "Accepted", tier: "active" },
-	edited: { label: "Accepted with changes", tier: "active" },
-	rejected: { label: "Rejected", tier: "idle" },
+/** Where a change stands, as a status pill's tier; its words are `design.proposalReview.standing`. */
+const STANDING: Record<ProposalChange["decision"], StatusTier> = {
+	pending: "idle",
+	accepted: "active",
+	edited: "active",
+	rejected: "idle",
 };
 
+type ProposalReviewT = ReturnType<typeof useTranslations<"design.proposalReview">>;
+
 /** What a change is called in the list: its kind and its name. */
-function rowName(change: ProposalChange): string {
+function rowName(t: ProposalReviewT, change: ProposalChange): string {
 	const kind = kindOfChange(change);
-	const label = kind ? NODE_REGISTRY[kind].eyebrow : "Source repository";
+	const label = kind ? NODE_REGISTRY[kind].eyebrow : t("sourceRepository");
 	const name = change.component_type === "source_repo" ? String(change.payload.repo_url ?? "") : changeName(change);
 	return name ? `${label} ${name}` : label;
 }
@@ -82,15 +85,17 @@ function canUndo(change: ProposalChange): boolean {
  * every change again and never scans again; decisions already taken carry over.
  */
 function Placement({ projectId, changeset }: { projectId: string; changeset: ProposalChangeset }) {
+	const t = useTranslations("design.proposalReview");
 	const identities = useIdentities();
 	const client = useQueryClient();
 	const designNodes = useDesignNodes();
+	const tDecision = useTranslations("design.proposalDecision");
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const place = useActionMutation(placeProposalAction, {
 		invalidates: [projectProposalQuery(projectId).queryKey],
 		onSuccess: (result) => {
 			if (result.ok) writeChangeset(client, projectId, result.changeset);
-			setRefusal(result.ok ? null : refusalSentence(result.reason));
+			setRefusal(result.ok ? null : refusalSentence(tDecision, result.reason));
 		},
 	});
 	const current = identities.find((i) => i.id === changeset.placement?.identity_id);
@@ -101,11 +106,15 @@ function Placement({ projectId, changeset }: { projectId: string; changeset: Pro
 
 	return (
 		<section className="space-y-2">
-			<SectionHeading level={3} title="Priced on" />
+			<SectionHeading level={3} title={t("pricedOn")} />
 			<p className="text-ui-sm">
 				{changeset.placement
-					? `${current?.name ?? "A cloud account"} · ${changeset.placement.region}${basis ? ` · ${basis === "live" ? "live prices" : "built-in prices"}` : ""}`
-					: "No cloud account yet, so the changes are not priced. Accepting them still works; Review plan asks for an account."}
+					? [
+							current?.name ?? t("aCloudAccount"),
+							changeset.placement.region,
+							...(basis ? [basis === "live" ? t("livePrices") : t("builtInPrices")] : []),
+						].join(" · ")
+					: t("unpricedNote")}
 			</p>
 			{choices.length > 0 && (
 				<div className="flex flex-wrap gap-1.5">
@@ -127,7 +136,7 @@ function Placement({ projectId, changeset }: { projectId: string; changeset: Pro
 								});
 							}}
 						>
-							Price on {identity.name}
+							{t("priceOn", { name: identity.name })}
 						</Button>
 					))}
 				</div>
@@ -156,8 +165,9 @@ function ChangeRow({
 	onDecide: (entry: BoardDecisionEntry) => void;
 	onOpen: () => void;
 }) {
-	const standing = STANDING[change.decision];
-	const name = rowName(change);
+	const t = useTranslations("design.proposalReview");
+	const tier = STANDING[change.decision];
+	const name = rowName(t, change);
 	const card = useAnyNode(proposalNodeId(change.key));
 	return (
 		<li data-testid="proposal-row" data-decision={change.decision} className="flex flex-col gap-1.5 border-t border-border py-2.5 first:border-t-0">
@@ -169,39 +179,44 @@ function ChangeRow({
 				) : (
 					<span className="min-w-0 truncate text-ui-md font-medium">{name}</span>
 				)}
-				<StatusBadge status={standing.label} tier={standing.tier} className="ml-auto shrink-0" />
+				<StatusBadge
+					status={change.decision}
+					label={t(`standing.${change.decision}`)}
+					tier={tier}
+					className="ml-auto shrink-0"
+				/>
 			</span>
 			<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-xs text-muted-foreground">
 				<span>{proposedFlag(change.op)}</span>
 				<span aria-hidden="true">·</span>
 				<span className="font-mono text-foreground">{priceLabel(change)}</span>
 				<span aria-hidden="true">·</span>
-				<span>{confidenceWord(change.confidence)} confidence</span>
+				<span>{t("confidence", { level: confidenceWord(change.confidence) })}</span>
 				{decidedBy && (
 					<>
 						<span aria-hidden="true">·</span>
-						<span data-testid="proposal-row-decided-by">{decidedBy}, staged</span>
+						<span data-testid="proposal-row-decided-by">{t("staged", { decidedBy })}</span>
 					</>
 				)}
 				<span className="ml-auto flex gap-1.5">
 					{change.decision === "pending" && (
 						<>
-							<Button type="button" size="xs" variant="outline" disabled={busy} aria-label={`${change.op === "DELETE" ? "Accept removal of" : "Accept"} ${name}`} onClick={() => onDecide({ change, decision: "accepted" })}>
-								{change.op === "DELETE" ? "Accept removal" : "Accept"}
+							<Button type="button" size="xs" variant="outline" disabled={busy} aria-label={t(change.op === "DELETE" ? "aria.acceptRemoval" : "aria.accept", { name })} onClick={() => onDecide({ change, decision: "accepted" })}>
+								{change.op === "DELETE" ? t("acceptRemoval") : t("accept")}
 							</Button>
-							<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={`${change.op === "DELETE" ? "Keep" : "Reject"} ${name}`} onClick={() => onDecide({ change, decision: "rejected" })}>
-								{change.op === "DELETE" ? "Keep it" : "Reject"}
+							<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={t(change.op === "DELETE" ? "aria.keep" : "aria.reject", { name })} onClick={() => onDecide({ change, decision: "rejected" })}>
+								{change.op === "DELETE" ? t("keep") : t("reject")}
 							</Button>
 						</>
 					)}
 					{change.decision === "rejected" && (
-						<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={`Restore ${name}`} onClick={() => onDecide({ change, decision: "pending" })}>
-							Restore
+						<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={t("aria.restore", { name })} onClick={() => onDecide({ change, decision: "pending" })}>
+							{t("restore")}
 						</Button>
 					)}
 					{(change.decision === "accepted" || change.decision === "edited") && canUndo(change) && (
-						<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={`Undo accepting ${name}`} onClick={() => onDecide({ change, decision: "pending" })}>
-							Undo
+						<Button type="button" size="xs" variant="ghost" disabled={busy} aria-label={t("aria.undo", { name })} onClick={() => onDecide({ change, decision: "pending" })}>
+							{t("undo")}
 						</Button>
 					)}
 				</span>
@@ -212,6 +227,7 @@ function ChangeRow({
 
 /** The whole proposal's panel over a changeset. */
 function ProposalReviewPanel({ projectId, changeset }: { projectId: string; changeset: ProposalChangeset }) {
+	const t = useTranslations("design.proposalReview");
 	const board = useBoard();
 	const close = useCloseInspector();
 	const { decide, decideMany, pending, message } = useProposalDecisions(projectId);
@@ -228,13 +244,15 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 
 	const summary =
 		left.length === 0
-			? "Every change is decided."
-			: `${left.length === 1 ? "1 change" : `${left.length} changes`} to decide${monthly !== null && monthly > 0 ? ` · ${formatMonthlyRate(monthly)} if all accepted` : ""}`;
+			? t("allDecided")
+			: monthly !== null && monthly > 0
+				? t("toDecideCost", { count: left.length, cost: formatMonthlyRate(monthly) })
+				: t("toDecide", { count: left.length });
 
 	return (
 		<InspectorFrame
-			eyebrow="Proposal"
-			title={changeset.placement ? "Proposed design" : "Proposed design · unpriced"}
+			eyebrow={t("eyebrow")}
+			title={changeset.placement ? t("title") : t("titleUnpriced")}
 			summary={summary}
 			error={message}
 			onClose={close}
@@ -248,21 +266,21 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 						disabled={acceptable.length === 0}
 						onClick={() => void decideMany(changeset, acceptable.map((change) => ({ change, decision: "accepted" as const })))}
 					>
-						Accept all
+						{t("acceptAll")}
 					</Button>
 					<Button type="button" size="sm" variant="ghost" pending={setAside.isPending} onClick={() => setAside.submit({ proposal_id: changeset.proposal_id })}>
-						Set the proposal aside
+						{t("setAside")}
 					</Button>
 				</div>
 				<p className="text-ui-sm text-muted-foreground">
 					{git
-						? "Accepted changes join the draft. This project's design lives in its repository, so they reach it through Open pull request in the bar."
-						: "Accepted changes join the draft as pending changes. Nothing is deployed until you review the plan and deploy it."}
-					{acceptable.length < left.length ? " Accept all leaves removals for you to decide one by one." : ""}
+						? t("joinsDraftGit")
+						: t("joinsDraft")}
+					{acceptable.length < left.length ? t("removalsLeft") : ""}
 				</p>
 				<Placement projectId={projectId} changeset={changeset} />
 				<section className="space-y-2">
-					<SectionHeading level={3} title="Changes" />
+					<SectionHeading level={3} title={t("changes")} />
 					<ul>
 						{rows.map((change) => (
 							<ChangeRow
@@ -283,17 +301,18 @@ function ProposalReviewPanel({ projectId, changeset }: { projectId: string; chan
 
 /** The inspector subject for the whole proposal: the panel over the proposal as the board reads it. */
 export function ProposalReviewSubject({ projectId }: { projectId: string }) {
+	const t = useTranslations("design.proposalReview");
 	const view = useProjectProposal(projectId);
 	const close = useCloseInspector();
 	if (view === undefined) return null;
 	if (view?.state !== "ready") {
 		return (
-			<InspectorFrame eyebrow="Proposal" title="Nothing to review" onClose={close}>
+			<InspectorFrame eyebrow={t("eyebrow")} title={t("nothing.title")} onClose={close}>
 				<p className="text-ui-sm text-muted-foreground">
 					{view === null
-						? "This project has no open proposal. It was decided to the end, or set aside."
+						? t("nothing.none")
 						: view.state === "scanning"
-							? "The repositories are still being scanned. The proposal appears here when the scan finishes."
+							? t("nothing.scanning")
 							: view.failure}
 				</p>
 			</InspectorFrame>

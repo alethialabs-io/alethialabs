@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Boxes, ExternalLink, GitBranch, LayoutTemplate, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@repo/ui/button";
@@ -18,12 +19,6 @@ import { SegmentedControl } from "@repo/ui/segmented-control";
 import { TEMPLATE_OPTIONS, type TemplateId } from "@/components/create-project/templates";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
 
-/** What the board is, in one sentence. The guide and its picture say the same words. */
-export const BOARD_SENTENCE =
-	"This environment is one Kubernetes cluster. Size it, add what runs on it, then review the plan.";
-
-/** Why an attach start is not offered on this instance. */
-export const NOT_ENABLED = "Not enabled on this instance.";
 
 /**
  * The clouds a template can be sized for when the project has none yet: the server's list, or why
@@ -36,9 +31,9 @@ export type CloudChoices =
 
 /** A template that is applied to the board right now, and what to do with its starter. */
 export interface AppliedTemplateNote {
-	title: string;
+	/** The template, whose title and next step are `design.boardGuide.templates.<id>`. */
+	templateId: TemplateId;
 	cloud: string;
-	sentence: string;
 	starter: { name: string; url: string } | null;
 }
 
@@ -64,16 +59,17 @@ export interface BoardGuideViewProps {
 
 /** Why the template buttons cannot be used, or null when they can. */
 function templateGate(
+	t: GuideT,
 	projectCloud: CloudProviderSlug | null,
 	choices: CloudChoices,
 ): string | null {
 	if (projectCloud) return null;
-	if (choices.status === "loading") return "Loading the clouds available here.";
-	if (choices.status === "error") {
-		return "The clouds available here could not be loaded. Reload the page to try again.";
-	}
-	return choices.clouds.length === 0 ? "No cloud a cluster can run on is available here." : null;
+	if (choices.status === "loading") return t("gate.loading");
+	if (choices.status === "error") return t("gate.error");
+	return choices.clouds.length === 0 ? t("gate.none") : null;
 }
+
+type GuideT = ReturnType<typeof useTranslations<"design.boardGuide">>;
 
 /** One start: what it is, what it does, and its actions underneath. */
 function Start({
@@ -122,11 +118,12 @@ export function BoardGuideView({
 	applied,
 }: BoardGuideViewProps) {
 	// The cloud picked for a project that has none. Until one is picked it is the first offered.
+	const t = useTranslations("design.boardGuide");
 	const [picked, setPicked] = useState<CloudProviderSlug | null>(null);
 	const choices = cloudChoices.status === "ready" ? cloudChoices.clouds : [];
 	const fallback = picked !== null && choices.includes(picked) ? picked : (choices[0] ?? null);
 	const cloud = projectCloud ?? fallback;
-	const gate = templateGate(projectCloud, cloudChoices);
+	const gate = templateGate(t, projectCloud, cloudChoices);
 
 	return (
 		<Empty className="pointer-events-auto max-w-xl flex-none gap-5">
@@ -134,26 +131,26 @@ export function BoardGuideView({
 				<EmptyMedia variant="icon">
 					<Boxes aria-hidden />
 				</EmptyMedia>
-				<EmptyTitle>Nothing designed yet</EmptyTitle>
-				<EmptyDescription>{BOARD_SENTENCE}</EmptyDescription>
+				<EmptyTitle>{t("title")}</EmptyTitle>
+				<EmptyDescription>{t("sentence")}</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent className="max-w-xl items-stretch gap-3">
 				<ul
-					aria-label="Ways to start"
+					aria-label={t("waysToStart")}
 					className="divide-y divide-border border border-border bg-background text-left"
 				>
 					<Start
 						icon={<LayoutTemplate aria-hidden />}
-						title="Start from a template"
+						title={t("template.title")}
 						description={
 							projectCloud
-								? `Sizes the cluster for ${PROVIDERS[projectCloud].name}: a version, a machine type and an auto-scaling node pool.`
-								: "Sizes the cluster: a version, a machine type and an auto-scaling node pool. No cloud account is connected yet, so pick the cloud to size for."
+								? t("template.descriptionFor", { cloud: PROVIDERS[projectCloud].name })
+								: t("template.descriptionPick")
 						}
 					>
 						{!projectCloud && choices.length > 1 && fallback && (
 							<SegmentedControl
-								label="Cloud to size for"
+								label={t("template.cloudToSizeFor")}
 								options={choices.map((slug) => ({ value: slug, label: PROVIDERS[slug].shortName }))}
 								value={fallback}
 								onChange={setPicked}
@@ -165,40 +162,40 @@ export function BoardGuideView({
 									type="button"
 									variant="outline"
 									size="sm"
-									aria-label={`Start from the ${option.title} template`}
-									title={option.description}
+									aria-label={t("template.startFrom", { template: t(`templates.${option.id}.title`) })}
+									title={t(`templates.${option.id}.description`)}
 									onClick={() => {
 										if (cloud) onTemplate(option.id, cloud);
 									}}
 								>
-									{option.title}
+									{t(`templates.${option.id}.title`)}
 								</Button>
 							</DisabledReason>
 						))}
 					</Start>
 					<Start
 						icon={<Plus aria-hidden />}
-						title="Add the first piece yourself"
-						description="A service, a database, a queue: pick one and it is drawn here. Press A to add from anywhere on the board."
+						title={t("add.title")}
+						description={t("add.description")}
 					>
 						<Button type="button" size="sm" onClick={onAdd}>
 							<Plus aria-hidden />
-							Add a component
+							{t("add.button")}
 						</Button>
 					</Start>
 					<Start
 						icon={<GitBranch aria-hidden />}
-						title="Bring your own"
-						description="Attach a Helm chart or an infrastructure-as-code module from your repository. It is scanned, then drawn here."
+						title={t("byo.title")}
+						description={t("byo.description")}
 					>
-						<DisabledReason reason={onAttachChart ? null : NOT_ENABLED}>
+						<DisabledReason reason={onAttachChart ? null : t("byo.notEnabled")}>
 							<Button type="button" variant="outline" size="sm" onClick={onAttachChart}>
-								Attach a Helm chart
+								{t("byo.chart")}
 							</Button>
 						</DisabledReason>
-						<DisabledReason reason={onAttachIac ? null : NOT_ENABLED}>
+						<DisabledReason reason={onAttachIac ? null : t("byo.notEnabled")}>
 							<Button type="button" variant="outline" size="sm" onClick={onAttachIac}>
-								Attach an IaC module
+								{t("byo.iac")}
 							</Button>
 						</DisabledReason>
 					</Start>
@@ -206,9 +203,9 @@ export function BoardGuideView({
 				{applied && (
 					<p role="status" className="text-left text-ui-sm text-muted-foreground">
 						<span className="text-foreground">
-							The cluster is sized from the {applied.title} template for {applied.cloud}.
+							{t("applied", { template: t(`templates.${applied.templateId}.title`), cloud: applied.cloud })}
 						</span>{" "}
-						{applied.sentence}
+						{t(`templates.${applied.templateId}.nextStep`)}
 						{applied.starter && (
 							<>
 								{" "}
@@ -220,7 +217,7 @@ export function BoardGuideView({
 								>
 									{applied.starter.name}
 									<ExternalLink aria-hidden className="size-3" />
-									<span className="sr-only">(opens in a new tab)</span>
+									<span className="sr-only">{t("newTab")}</span>
 								</a>
 							</>
 						)}
@@ -228,7 +225,7 @@ export function BoardGuideView({
 				)}
 				<div className="flex justify-center">
 					<Button type="button" variant="link" size="sm" onClick={onOpenCluster}>
-						Open cluster settings
+						{t("openCluster")}
 					</Button>
 				</div>
 			</EmptyContent>

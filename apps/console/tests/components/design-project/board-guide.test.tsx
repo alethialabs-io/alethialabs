@@ -38,11 +38,13 @@ vi.mock("@/lib/canvas/environment-status-context", () => ({
 	useEnvironmentStatus: () => ({ iac: null }),
 }));
 
-const { BoardGuide, SEED_UNCHECKED } = await import("@/components/design-project/canvas/board-guide");
-const { PROPOSAL_SCANNING } = await import("@/components/design-project/canvas/proposal/proposal-notice");
-const { BOARD_SENTENCE, NOT_ENABLED } = await import(
-	"@/components/design-project/canvas/empty/board-guide-view"
-);
+const { BoardGuide } = await import("@/components/design-project/canvas/board-guide");
+const { EN_MESSAGES } = await import("@/i18n/messages");
+// The guide's English, as the catalogue (and so the component under test) has it.
+const BOARD_SENTENCE = EN_MESSAGES.design.boardGuide.sentence;
+const NOT_ENABLED = EN_MESSAGES.design.boardGuide.byo.notEnabled;
+const SEED_UNCHECKED = EN_MESSAGES.design.seed.unchecked;
+const PROPOSAL_SCANNING = EN_MESSAGES.design.proposalNotice.scanning;
 const { formToGraph } = await import("@/components/design-project/canvas/graph/form-to-graph");
 const { buildDefaultFormValues } = await import("@/components/design-project/source-project");
 const { PROVIDERS } = await import("@/lib/cloud-providers");

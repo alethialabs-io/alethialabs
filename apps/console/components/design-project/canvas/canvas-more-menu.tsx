@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { useReactFlow } from "@xyflow/react";
 import {
 	Activity,
@@ -35,7 +36,8 @@ import {
 } from "@/lib/canvas/store/use-board";
 import { addableKindsFor, NODE_REGISTRY } from "./graph/node-registry";
 import type { NodeKind } from "./graph/types";
-import { NOTHING_TO_FIT, useHasDrawnNodes } from "./use-has-drawn-nodes";
+import { useToolReasons } from "./toolbar/reasons";
+import { useHasDrawnNodes } from "./use-has-drawn-nodes";
 
 /**
  * The toolbar's ⋯ menu: what belongs to the environment and to how the board is drawn, and is not
@@ -65,6 +67,8 @@ export function CanvasMoreMenu({
 }) {
 	const { fitView } = useReactFlow();
 	const canFit = useHasDrawnNodes();
+	const t = useTranslations("design.moreMenu");
+	const reasons = useToolReasons();
 	const board = useBoard();
 	const others = useOthers();
 	const openCard = (card: WorkspaceCard) => board.view.getState().openCard(card);
@@ -86,18 +90,18 @@ export function CanvasMoreMenu({
 						variant="ghost"
 						size="icon"
 						className="h-8 w-8 rounded-none"
-						aria-label="More"
-						title="More"
+						aria-label={t("more")}
+						title={t("more")}
 					>
 						<MoreHorizontal className="h-3.5 w-3.5" />
 					</Button>
 				}
 			/>
 			<DropdownMenuContent align="end" className="w-60">
-				<DropdownMenuLabel className="vx-eyebrow">Environment</DropdownMenuLabel>
+				<DropdownMenuLabel className="vx-eyebrow">{t("environment")}</DropdownMenuLabel>
 				{env.monthlyCost != null && (
 					<DropdownMenuLabel className="flex items-center justify-between gap-2 py-1 font-normal">
-						<span className="text-ui-sm text-muted-foreground">Cost, from the last plan</span>
+						<span className="text-ui-sm text-muted-foreground">{t("cost")}</span>
 						{/* `exact` because the cards on the same board are the parts of this number, and a
 						    total that rounds differently from its parts cannot be checked. */}
 						<span className="font-mono text-xs">{formatMonthlyRate(env.monthlyCost, "exact")}</span>
@@ -106,40 +110,40 @@ export function CanvasMoreMenu({
 				{!iacGoverned && (
 					<DropdownMenuItem onSelect={() => openCard({ kind: "env-settings" })}>
 						<Settings2 className="mr-2 h-4 w-4 text-muted-foreground" />
-						Environment settings
+						{t("environmentSettings")}
 					</DropdownMenuItem>
 				)}
 				<DropdownMenuItem onSelect={() => openCard({ kind: "activity" })}>
 					<Activity className="mr-2 h-4 w-4 text-muted-foreground" />
-					Activity
+					{t("activity")}
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 
-				<DropdownMenuLabel className="vx-eyebrow">View</DropdownMenuLabel>
+				<DropdownMenuLabel className="vx-eyebrow">{t("view")}</DropdownMenuLabel>
 				<DropdownMenuCheckboxItem
 					checked={showConnections}
 					onCheckedChange={() => toggleConnections()}
 				>
-					Show connections
+					{t("showConnections")}
 				</DropdownMenuCheckboxItem>
 				<DropdownMenuItem onSelect={() => void arrangeBoard(board, others, fitView)}>
 					<LayoutGrid className="mr-2 h-4 w-4 text-muted-foreground" />
-					Tidy layout
+					{t("tidy")}
 				</DropdownMenuItem>
 				<DropdownMenuItem onSelect={() => repairOverlaps()}>
 					<Shuffle className="mr-2 h-4 w-4 text-muted-foreground" />
-					Repair overlaps
+					{t("repair")}
 				</DropdownMenuItem>
 				<DropdownMenuItem
-					disabledReason={canFit ? null : NOTHING_TO_FIT}
+					disabledReason={canFit ? null : reasons.nothingToFit}
 					onSelect={() => void fitView({ padding: 0.3 })}
 				>
 					<Maximize className="mr-2 h-4 w-4 text-muted-foreground" />
-					Fit view
+					{t("fit")}
 				</DropdownMenuItem>
 
 				<DropdownMenuSeparator />
-				<DropdownMenuLabel className="vx-eyebrow">Layers</DropdownMenuLabel>
+				<DropdownMenuLabel className="vx-eyebrow">{t("layers")}</DropdownMenuLabel>
 				{addableKindsFor(coreProvider).map((kind) => {
 					const def = NODE_REGISTRY[kind];
 					return (
@@ -156,7 +160,7 @@ export function CanvasMoreMenu({
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onSelect={onShowShortcuts}>
 					<Keyboard className="mr-2 h-4 w-4 text-muted-foreground" />
-					Keyboard shortcuts
+					{t("shortcuts")}
 					<span className="ml-auto font-mono text-ui-3xs text-muted-foreground">?</span>
 				</DropdownMenuItem>
 			</DropdownMenuContent>

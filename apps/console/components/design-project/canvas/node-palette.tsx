@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { ArrowLeft, Boxes, GitBranch } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { AddonMarketItem } from "@/app/server/actions/addons";
@@ -33,7 +34,7 @@ import { useAllNodes, useBoardActions, useEffectiveProvider } from "@/lib/canvas
 import { useInspectorPrefsStore } from "@/lib/stores/use-inspector-prefs-store";
 import { NODE_REGISTRY, variantOptionsFor } from "./graph/node-registry";
 import type { NodeKind } from "./graph/types";
-import { GOVERNED_REASON, GOVERNED_ROW_REASON, notOnCloud } from "./toolbar/reasons";
+import { useToolReasons } from "./toolbar/reasons";
 import { useClusterK8sVersion } from "./use-cluster-k8s-version";
 
 interface NodePaletteProps {
@@ -149,6 +150,8 @@ export function NodePalette({
 	const clusterK8s = useClusterK8sVersion();
 	// The project root's effective provider decides which kinds this board can take.
 	const coreProvider = useEffectiveProvider(PROJECT_NODE_ID);
+	const t = useTranslations("design.palette");
+	const reasons = useToolReasons();
 	// When set, the palette shows the variant step for this kind (e.g. pick a DB engine). The ONLY
 	// nested step left: it is part of naming WHICH service you are adding, so it still precedes the
 	// add. Everything after the add happens on the rail.
@@ -215,9 +218,9 @@ export function NodePalette({
 	const offered = addCatalogue(coreProvider, flags, governed);
 	const everything = addCatalogue(null, flags, false);
 	const whyNot = governed
-		? GOVERNED_ROW_REASON
+		? reasons.governedRow
 		: coreProvider
-			? notOnCloud(getProvider(coreProvider).name)
+			? reasons.notOnCloud(getProvider(coreProvider).name)
 			: null;
 
 	/** The variant step's options for `variantKind`, provider-filtered (e.g. Hetzner's in-cluster
@@ -273,7 +276,7 @@ export function NodePalette({
 					searchText: `${entry.label} ${entry.subtitle}`,
 					disabledReason:
 						unavailable ??
-						(onCanvas ? "Already on the board. An environment has one." : null),
+						(onCanvas ? t("alreadyOnBoard") : null),
 					onSelect: () => add(entry.kind),
 					content: body(
 						<Icon className="h-4 w-4 shrink-0 text-muted-foreground" />,
@@ -298,7 +301,7 @@ export function NodePalette({
 								entry.subtitle,
 							)}
 							<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
-								Soon
+								{t("soon")}
 							</span>
 						</>
 					),
@@ -344,11 +347,11 @@ export function NodePalette({
 								/>
 							) : a.deprecated ? (
 								<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
-									Deprecated
+									{t("deprecated")}
 								</span>
 							) : (
 								<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
-									Free
+									{t("free")}
 								</span>
 							)}
 						</>
@@ -411,7 +414,7 @@ export function NodePalette({
 		content: (
 			<>
 				<ArrowLeft className="h-4 w-4 shrink-0" />
-				<span className="text-sm">Back to services</span>
+				<span className="text-sm">{t("back")}</span>
 			</>
 		),
 	};
@@ -437,10 +440,10 @@ export function NodePalette({
 			onOpenChange={handleOpenChange}
 			title={
 				variantDef
-					? `Choose ${variantDef.label.toLowerCase()} type`
-					: "Add a service"
+					? t("chooseType", { kind: variantDef.label.toLowerCase() })
+					: t("title")
 			}
-			description="Search and add infrastructure to your project."
+			description={t("description")}
 			className="sm:max-w-xl"
 			search={search}
 			onSearchChange={setSearch}
@@ -449,10 +452,10 @@ export function NodePalette({
 			{variantDef ? (
 				<>
 					<CommandInput
-						placeholder={`Choose a ${variantDef.label.toLowerCase()} type…`}
+						placeholder={t("chooseTypePlaceholder", { kind: variantDef.label.toLowerCase() })}
 					/>
 					<CommandList className="max-h-[60vh]">
-						<CommandEmpty>No option matches.</CommandEmpty>
+						<CommandEmpty>{t("noOption")}</CommandEmpty>
 						{showBack && (
 							<>
 								<CommandGroup>{item(backRow, "gap-3 text-muted-foreground")}</CommandGroup>
@@ -468,18 +471,17 @@ export function NodePalette({
 				</>
 			) : (
 				<>
-					<CommandInput placeholder="Search services — database, redis, bucket, queue…" />
+					<CommandInput placeholder={t("search")} />
 					<CommandList className="max-h-[60vh]">
-						<CommandEmpty>No service matches.</CommandEmpty>
+						<CommandEmpty>{t("noService")}</CommandEmpty>
 						{governed && (
 							<p role="note" className="px-3 py-2 text-xs text-muted-foreground">
-								{GOVERNED_REASON}
+								{reasons.governed}
 							</p>
 						)}
 						{!governed && noCloud && (
 							<p className="px-3 py-2 text-xs text-muted-foreground">
-								Tip: connect a cloud account to provision these for real — you can still
-								design now.
+								{t("tip")}
 							</p>
 						)}
 						{groups.map(({ group, items }) => (

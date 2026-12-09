@@ -17,6 +17,7 @@
 // The view is a region docked on the board's right edge, not a dialog: the board stays live beside
 // it, and a change made there shows up in step one at once.
 
+import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import {
 	useCallback,
@@ -48,24 +49,26 @@ function reveal(section: HTMLElement | null): void {
 }
 
 /** What a screen reader is told when the review's state moves. */
-function announcement(review: ReviewController): string {
-	if (review.deployPending) return "Queueing the deploy.";
-	if (review.planPending) return "Saving the design and queueing a plan.";
+function announcement(t: ReviewT, review: ReviewController): string {
+	if (review.deployPending) return t("announce.deploying");
+	if (review.planPending) return t("announce.planning");
 	switch (review.phase) {
 		case "waiting":
-			return "The plan is queued.";
+			return t("announce.waiting");
 		case "running":
-			return "The plan is running.";
+			return t("announce.running");
 		case "failed":
-			return "The plan failed.";
+			return t("announce.failed");
 		case "current":
 			return review.server?.summary
-				? `Plan complete: ${planCountsSentence(review.server.summary)}.`
-				: "Plan complete.";
+				? t("announce.completeWith", { counts: planCountsSentence(review.server.summary) })
+				: t("announce.complete");
 		default:
 			return "";
 	}
 }
+
+type ReviewT = ReturnType<typeof useTranslations<"design.review">>;
 
 /** A numbered step of the review: its heading and its body. */
 function Step({
@@ -112,18 +115,19 @@ function Issues({
 	onGoTo: (issue: ReviewIssue) => void;
 	ref: Ref<HTMLElement>;
 }) {
+	const t = useTranslations("design.review");
 	return (
 		<section
 			ref={ref}
 			tabIndex={-1}
-			aria-label="Issues to fix before planning"
+			aria-label={t("issues.label")}
 			className="space-y-3 outline-none"
 			data-testid="review-issues"
 		>
 			<SectionHeading
 				level={3}
-				title="Fix before planning"
-				description="The design cannot be saved until these are fixed, and a plan saves it first."
+				title={t("issues.title")}
+				description={t("issues.description")}
 			/>
 			<ul className="space-y-1">
 				{issues.map((issue) => (
@@ -141,10 +145,10 @@ function Issues({
 								type="button"
 								variant="outline"
 								size="xs"
-								aria-label={`Go to ${issue.subject}${issue.field ? `, ${issue.field}` : ""}`}
+								aria-label={issue.field ? t("issues.goToField", { subject: issue.subject, field: issue.field }) : t("issues.goToSubject", { subject: issue.subject })}
 								onClick={() => onGoTo(issue)}
 							>
-								Go to
+								{t("issues.goTo")}
 							</Button>
 						)}
 					</li>
@@ -161,6 +165,7 @@ function Issues({
 export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: () => void }) {
 	const board = useBoard();
 	const review = useReview(scope);
+	const t = useTranslations("design.review");
 	const root = useRef<HTMLElement>(null);
 	const issuesRef = useRef<HTMLElement>(null);
 	const changesRef = useRef<HTMLElement>(null);
@@ -208,7 +213,7 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 		<section
 			ref={root}
 			tabIndex={-1}
-			aria-label="Review and deploy"
+			aria-label={t("title")}
 			data-testid="review-view"
 			data-phase={review.phase}
 			onKeyDown={onKeyDown}
@@ -216,14 +221,14 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 		>
 			<div className="border-b border-border px-4 py-3">
 				<SectionHeading
-					title="Review and deploy"
-					description={`${scope.environmentName || "This environment"}: check what changed, run the plan, then deploy it.`}
+					title={t("title")}
+					description={t("description", { environment: scope.environmentName || t("thisEnvironment") })}
 					actions={
 						<Button
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							aria-label="Close review"
+							aria-label={t("close")}
 							onClick={onClose}
 						>
 							<X aria-hidden className="size-4" />
@@ -233,7 +238,7 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 			</div>
 
 			<p role="status" aria-live="polite" className="sr-only">
-				{announcement(review)}
+				{announcement(t, review)}
 			</p>
 
 			<div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
@@ -242,7 +247,7 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 				)}
 				<Step
 					number={1}
-					title="Design changes"
+					title={t("steps.changes")}
 					ref={changesRef}
 				>
 					<ReviewChanges
@@ -254,7 +259,7 @@ export function ReviewView({ scope, onClose }: { scope: ReviewScope; onClose: ()
 						operationsRefusal={review.operationsRefusal}
 					/>
 				</Step>
-				<Step number={2} title="Plan">
+				<Step number={2} title={t("steps.plan")}>
 					<ReviewPlanStep review={review} />
 				</Step>
 			</div>
