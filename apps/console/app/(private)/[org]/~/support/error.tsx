@@ -7,6 +7,7 @@
 // one region's failure no longer takes the whole org page with it. Copy, retry and `ref` follow
 // the region form every data-region boundary shares; `tests/components/errors/` holds the form.
 
+import { useTranslations } from "next-intl";
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@repo/ui/button";
@@ -21,6 +22,7 @@ export default function SupportError({
 	error: Error & { digest?: string };
 	reset: () => void;
 }) {
+	const t = useTranslations("support.error");
 	const router = useRouter();
 	const [retrying, startRetry] = useTransition();
 
@@ -38,16 +40,16 @@ export default function SupportError({
 
 	return (
 		<ErrorState
-			title="Support didn't load"
-			description="We couldn't load support just now. Your cases are unaffected, and you can still write to us by email."
+			title={t("title")}
+			description={t("description")}
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
-						Try again
+						{t("retry")}
 					</Button>
 					{error.digest ? (
 						<span className="basis-full select-all font-mono text-ui-xs text-text-tertiary">
-							ref {error.digest}
+							{t("ref", { digest: error.digest })}
 						</span>
 					) : null}
 				</>

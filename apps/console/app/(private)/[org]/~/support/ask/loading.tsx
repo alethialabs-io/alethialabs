@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
@@ -28,11 +29,12 @@ const SUGGESTION_WIDTHS = ["w-64", "w-72", "w-40"] as const;
  * skeleton rules").
  */
 export default function SupportAskLoading() {
+	const t = useTranslations("support.ask");
 	return (
 		<SkeletonRoot className={ASK_FRAME}>
 			<div className="min-h-0 flex-1 p-4">
 				<div className="space-y-3">
-					<p className="text-sm text-muted-foreground">Try one of these:</p>
+					<p className="text-sm text-muted-foreground">{t("tryThese")}</p>
 					<div className="flex flex-nowrap items-center gap-2 overflow-hidden py-1">
 						{SUGGESTION_WIDTHS.map((w) => (
 							<Skeleton key={w} className={`h-8 ${w} shrink-0 rounded-none`} />

@@ -3,6 +3,7 @@
 
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Lock } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ComponentProps, ReactNode } from "react";
 
 /**
@@ -20,15 +21,15 @@ export function CaseClosedNotice({
 	/** An unsent reply is kept for this case (`case-draft.ts`): say it is not lost. */
 	draftKept?: boolean;
 } & Omit<ComponentProps<typeof Alert>, "children">) {
+	const t = useTranslations("support.closed");
 	return (
 		<Alert role="status" {...props}>
 			<Lock />
-			<AlertTitle>This case is closed</AlertTitle>
+			<AlertTitle>{t("title")}</AlertTitle>
 			<AlertDescription>
 				<p>
-					It no longer takes replies. Reopen it to continue the conversation, or open a new case
-					for a different issue.
-					{draftKept ? " Your unsent reply is kept and comes back when you reopen the case." : null}
+					{t("body")}
+					{draftKept ? ` ${t("draftKept")}` : null}
 				</p>
 				{action}
 			</AlertDescription>

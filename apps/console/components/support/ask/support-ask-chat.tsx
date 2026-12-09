@@ -4,6 +4,7 @@
 
 import type { ToolUIPart, UIMessage } from "ai";
 import { RotateCcw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AgentChat } from "@/components/agent/agent-chat";
 import { ToolResultFrame } from "@/components/agent/tool-result-frame";
@@ -19,12 +20,8 @@ import { createSupportCaseInputSchema } from "@/lib/ai/support/case";
 import type { DraftAddress } from "@/lib/wizard/draft";
 import { Button } from "@repo/ui/button";
 
-/** Starter prompts for the empty state — a spread of ask/diagnose/escalate. */
-const SUGGESTIONS = [
-	"How do I connect an AWS account?",
-	"Why did my cluster provision fail?",
-	"Open a billing case",
-];
+/** Starter prompts for the empty state — a spread of ask/diagnose/escalate — as keys in `support.ask`. */
+const SUGGESTIONS = ["suggestionAws", "suggestionCluster", "suggestionBilling"] as const;
 
 /** No-op subscription: whether the page has hydrated never changes after it first flips. */
 function subscribeNever(): () => void {
@@ -91,6 +88,7 @@ function SupportAskConversation({
 	address: DraftAddress | null;
 	onStartOver: () => void;
 }) {
+	const t = useTranslations("support.ask");
 	const [initialMessages] = useState<UIMessage[]>(() =>
 		address ? readAskTranscript(address, Date.now()) : [],
 	);
@@ -118,11 +116,11 @@ function SupportAskConversation({
 		(part: ToolUIPart) => {
 			if (part.type === "tool-create_support_case") {
 				if (part.state === "input-streaming")
-					return <ToolResultFrame part={part} title="Support case" />;
+					return <ToolResultFrame part={part} title={t("toolTitle")} />;
 				const parsed = createSupportCaseInputSchema.safeParse(part.input);
 				if (!parsed.success) return null;
 				return (
-					<ToolResultFrame part={part} title="Support case">
+					<ToolResultFrame part={part} title={t("toolTitle")}>
 						<SupportCaseApprovalCard
 							proposal={{ id: part.toolCallId, ...parsed.data }}
 							orgSlug={orgSlug}
@@ -141,7 +139,7 @@ function SupportAskConversation({
 			// Everything else (read tools) falls back to the default framed result.
 			return undefined;
 		},
-		[orgSlug, addToolResult],
+		[orgSlug, addToolResult, t],
 	);
 
 	const busy = status === "submitted" || status === "streaming";
@@ -154,8 +152,8 @@ function SupportAskConversation({
 			onSend={onSend}
 			onRetry={() => void regenerate()}
 			onStop={() => void stop()}
-			suggestions={SUGGESTIONS}
-			placeholder="Ask a question, or describe what's not working…"
+			suggestions={SUGGESTIONS.map((key) => t(key))}
+			placeholder={t("placeholder")}
 			renderToolPart={renderToolPart}
 			composerLeft={
 				messages.length > 0 ? (
@@ -168,7 +166,7 @@ function SupportAskConversation({
 						onClick={onStartOver}
 					>
 						<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-						New conversation
+						{t("newConversation")}
 					</Button>
 				) : null
 			}

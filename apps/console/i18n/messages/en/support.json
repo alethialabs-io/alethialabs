@@ -1,0 +1,334 @@
+{
+	"metadata": {
+		"hubTitle": "Support",
+		"hubDescription": "Get help with Alethia — track your cases, open a new case, ask AI, or report abuse.",
+		"abuseTitle": "Report abuse · Support",
+		"abuseDescription": "Report phishing, malware, spam, copyright, or other policy violations to Alethia's trust & safety team.",
+		"askTitle": "Ask AI",
+		"askDescription": "Get instant answers about your Alethia projects, clusters, runners, and billing — or open a support case.",
+		"submitTitle": "Submit a case · Support",
+		"submitDescription": "Open a new Alethia support case — pick the type, area, and severity, then describe the issue.",
+		"casesTitle": "Cases",
+		"casesDescription": "Support cases and their conversation threads.",
+		"caseTitle": "Case",
+		"caseDescription": "A support case and its conversation thread."
+	},
+	"hub": {
+		"question": "What can we help you with?",
+		"myCasesTitle": "My cases",
+		"myCasesDescription": "View and manage your open and resolved support cases.",
+		"submitTitle": "Submit a case",
+		"submitDescription": "Create a new support case for your issue.",
+		"askTitle": "Ask AI",
+		"askDescription": "Get instant answers from the Alethia platform assistant.",
+		"abuseTitle": "Report abuse",
+		"abuseDescription": "Create and submit an abuse or security report."
+	},
+	"error": {
+		"title": "Support didn't load",
+		"description": "We couldn't load support just now. Your cases are unaffected, and you can still write to us by email.",
+		"retry": "Try again",
+		"ref": "ref {digest}"
+	},
+	"whatsNew": {
+		"title": "See what's new",
+		"description": "Stay up to date with the latest platform updates, releases, and announcements.",
+		"news": "News",
+		"docs": "Documentation",
+		"status": "Platform status",
+		"newTab": "(opens in a new tab)"
+	},
+	"topics": {
+		"badge": "Knowledge base",
+		"title": "Browse by topic",
+		"description": "Guides and references for every part of the Alethia platform.",
+		"newTab": "(opens in a new tab)",
+		"groups": {
+			"gettingStarted": "Getting started",
+			"clouds": "Clouds & connectors",
+			"gitops": "GitOps & provisioning",
+			"clusters": "Clusters & networking",
+			"security": "Security & access",
+			"cli": "CLI & API"
+		},
+		"links": {
+			"docsHome": "Documentation home",
+			"installCli": "Install the CLI",
+			"dashboard": "Dashboard overview",
+			"domainModel": "Domain model",
+			"cliReference": "CLI reference",
+			"connectAws": "Connect AWS",
+			"connectGcp": "Connect GCP",
+			"connectAzure": "Connect Azure",
+			"cloudAbstraction": "Cloud abstraction",
+			"gitProviders": "Git providers",
+			"argocd": "GitOps with ArgoCD",
+			"pipeline": "Deploy pipeline",
+			"state": "OpenTofu state",
+			"jobQueue": "Job queue",
+			"warmPool": "Warm-pool scaling",
+			"k8sClusters": "Kubernetes clusters",
+			"clusterDesign": "Cluster design",
+			"networking": "Networking",
+			"dns": "DNS & ingress",
+			"observability": "Observability",
+			"roles": "Roles & permissions",
+			"sso": "SSO / SAML",
+			"members": "Members & invitations",
+			"activity": "Activity log",
+			"platformSecurity": "Platform security",
+			"cliCommands": "CLI commands",
+			"cliAuth": "CLI authentication",
+			"cliConfig": "CLI configuration",
+			"cliIdentity": "CLI identity & global options",
+			"api": "API reference"
+		}
+	},
+	"labels": {
+		"type": {
+			"technical": "Technical",
+			"billing": "Billing",
+			"account": "Account",
+			"general": "General",
+			"abuse": "Report abuse"
+		},
+		"category": {
+			"clusters": "Clusters",
+			"jobs": "Jobs",
+			"runners": "Runners",
+			"connectors": "Connectors",
+			"networking": "Networking",
+			"billing_invoices": "Billing & invoices",
+			"account_access": "Account & access",
+			"quotas_limits": "Quotas & limits",
+			"api_cli": "API & CLI",
+			"agent_ai": "Agent & AI",
+			"other": "Other"
+		},
+		"severity": {
+			"low": "Low",
+			"normal": "Normal",
+			"high": "High",
+			"urgent": "Urgent"
+		},
+		"severityGuidance": {
+			"low": "General guidance — no rush",
+			"normal": "A question or issue that isn't blocking",
+			"high": "Important workflow impaired — needs attention soon",
+			"urgent": "Production system down — fastest response"
+		},
+		"status": {
+			"open": "Open",
+			"pending_support": "Awaiting support",
+			"pending_customer": "Awaiting your reply",
+			"resolved": "Resolved",
+			"closed": "Closed"
+		},
+		"abuseCategory": {
+			"phishing": "Phishing",
+			"malware": "Malware",
+			"spam": "Spam",
+			"copyright": "Copyright",
+			"csam": "CSAM",
+			"other": "Other"
+		}
+	},
+	"fieldErrors": {
+		"email": "Enter a valid email address.",
+		"subjectMin": "Enter a subject of at least 3 characters.",
+		"subjectMax": "Keep the subject to 200 characters or fewer.",
+		"descriptionMin": "Describe the issue in at least 10 characters.",
+		"descriptionMax": "Keep the description to 10,000 characters or fewer."
+	},
+	"attachments": {
+		"hint": "Images, PDF, text, logs, CSV, JSON or archives, up to 10 MB each.",
+		"inputLabel": "Attach files",
+		"add": "Add files",
+		"remove": "Remove {name}",
+		"rejectType": "{name}: this file type can't be attached. Images, PDF, text, logs, CSV, JSON or archives, up to 10 MB each.",
+		"rejectEmpty": "{name}: the file is empty.",
+		"rejectSize": "{name}: exceeds the 10 MB limit.",
+		"uploadFailed": "Couldn't attach {fileName}. Your case was opened without it — describe what it showed in a reply.",
+		"notKept": "Files are not kept in your draft: re-attach them after a reload."
+	},
+	"ask": {
+		"tryThese": "Try one of these:",
+		"suggestionAws": "How do I connect an AWS account?",
+		"suggestionCluster": "Why did my cluster provision fail?",
+		"suggestionBilling": "Open a billing case",
+		"placeholder": "Ask a question, or describe what's not working…",
+		"newConversation": "New conversation",
+		"toolTitle": "Support case"
+	},
+	"approval": {
+		"opened": "{reference} opened.",
+		"caseOpened": "Case opened.",
+		"viewCase": "View case",
+		"dismissed": "Dismissed.",
+		"notOpened": "Case not opened.",
+		"checkCases": "Check your cases",
+		"beforeAskingAgain": "before asking again.",
+		"review": "Review the details, then submit this case to support.",
+		"dismiss": "Dismiss",
+		"submit": "Submit case"
+	},
+	"list": {
+		"submit": "Submit a case",
+		"refusalSubject": "these support cases",
+		"loadErrorAll": "Couldn't load the cases",
+		"loadErrorMine": "Couldn't load your cases",
+		"loadErrorDescription": "Something went wrong fetching the support cases. Try again in a moment.",
+		"filterNoun": "cases",
+		"emptyTitle": "No cases yet",
+		"emptyDescription": "When you open a support case it will appear here.",
+		"unread": "Unread",
+		"openedBy": "Opened by {name}"
+	},
+	"filter": {
+		"searchPlaceholder": "Filter by case number or subject…",
+		"searchLabel": "Search cases",
+		"severity": "Severity",
+		"severitySearch": "Search severity…",
+		"type": "Type",
+		"typeSearch": "Search type…",
+		"buckets": {
+			"all": "All",
+			"active": "Active",
+			"resolved": "Resolved"
+		}
+	},
+	"detail": {
+		"back": "Back to cases",
+		"notFoundTitle": "Case not found",
+		"notFoundDescription": "This support case doesn't exist, or you don't have access to it.",
+		"notFoundRouteTitle": "Nothing here.",
+		"refusalSubject": "this support case",
+		"loadError": "Couldn't load this case",
+		"loadErrorDescription": "Something went wrong fetching the case. Try again in a moment.",
+		"opened": "Opened",
+		"attachments": "Attachments"
+	},
+	"thread": {
+		"label": "Case conversation",
+		"emptyTitle": "No messages yet",
+		"emptyDescription": "Replies on this case will appear here.",
+		"roles": {
+			"customer": "You",
+			"staff": "Alethia Support",
+			"ai": "Assistant",
+			"system": "System"
+		}
+	},
+	"composer": {
+		"label": "Reply",
+		"placeholder": "Write a reply… (⌘/Ctrl + Enter to send)",
+		"send": "Send",
+		"sending": "Sending…"
+	},
+	"actions": {
+		"menu": "Actions",
+		"resolve": "Mark resolved",
+		"resolving": "Marking resolved…",
+		"resolved": "Case marked resolved",
+		"reopen": "Reopen case",
+		"reopening": "Reopening…",
+		"reopened": "Case reopened",
+		"close": "Close case",
+		"closing": "Closing…",
+		"closed": "Case closed"
+	},
+	"closed": {
+		"title": "This case is closed",
+		"body": "It no longer takes replies. Reopen it to continue the conversation, or open a new case for a different issue.",
+		"draftKept": "Your unsent reply is kept and comes back when you reopen the case."
+	},
+	"submit": {
+		"stepperLabel": "New support case",
+		"steps": {
+			"type": "Type",
+			"area": "Area",
+			"severity": "Severity",
+			"details": "Details",
+			"contact": "Contact"
+		},
+		"copy": {
+			"typeTitle": "What kind of case is this?",
+			"typeDescription": "This helps us route your case to the right team.",
+			"areaTitle": "Which area is this about?",
+			"areaDescription": "Pick the service or area closest to your issue.",
+			"severityTitle": "How severe is this?",
+			"severityDescription": "Set the urgency so we can prioritize your case.",
+			"detailsTitle": "Tell us what's happening",
+			"detailsDescription": "A clear subject and detailed description help us resolve this faster.",
+			"contactTitle": "How should we reach you?",
+			"contactDescription": "We'll send case updates to this address."
+		},
+		"unanswered": {
+			"type": "Choose a case type to continue.",
+			"area": "Choose an area to continue.",
+			"severity": "Choose a severity to continue."
+		},
+		"submit": "Submit case",
+		"continue": "Continue",
+		"type": {
+			"label": "Case type",
+			"required": "Select a case type to continue.",
+			"abusePrompt": "Reporting phishing, malware, spam, or a policy violation?",
+			"reportAbuse": "Report abuse",
+			"descriptions": {
+				"technical": "Something in the platform isn't working as expected.",
+				"billing": "Invoices, plans, seats, or payment questions.",
+				"account": "Access, login, org, or membership issues.",
+				"general": "Anything else — questions or guidance."
+			}
+		},
+		"area": {
+			"label": "Service / area",
+			"placeholder": "Select an area",
+			"required": "Select an area to continue."
+		},
+		"severity": {
+			"label": "Severity",
+			"required": "Select a severity to continue."
+		},
+		"details": {
+			"subject": "Subject",
+			"subjectPlaceholder": "Short summary of the issue",
+			"description": "Description",
+			"descriptionPlaceholder": "What happened, what you expected, and any steps to reproduce…",
+			"attachments": "Attachments (optional)"
+		},
+		"contact": {
+			"email": "Notification email",
+			"emailPlaceholder": "you@company.com",
+			"channel": "Preferred channel",
+			"channelEmail": "Email",
+			"channelInApp": "In-app",
+			"review": "Review",
+			"type": "Type",
+			"area": "Area",
+			"severity": "Severity",
+			"subject": "Subject",
+			"attachments": "Attachments"
+		}
+	},
+	"abuse": {
+		"category": "Category (optional)",
+		"categoryPlaceholder": "Select a category",
+		"resource": "Reported resource (optional)",
+		"resourcePlaceholder": "URL, IP, domain, or resource identifier",
+		"resourceHint": "Where you saw the abusive content or activity.",
+		"relationship": "Your relationship",
+		"relationshipAffected": "I'm directly affected",
+		"relationshipThirdParty": "I'm reporting on someone else's behalf",
+		"subject": "Subject",
+		"subjectPlaceholder": "Short summary of the report",
+		"description": "Description",
+		"descriptionPlaceholder": "Describe the abuse, including any relevant details or evidence…",
+		"evidence": "Evidence (optional)",
+		"email": "Notification email",
+		"emailPlaceholder": "you@company.com",
+		"submit": "Submit report",
+		"submitting": "Submitting…"
+	}
+}

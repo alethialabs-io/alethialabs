@@ -56,7 +56,10 @@ export const ATTACHMENT_ACCEPT = [
 	...Object.keys(TYPE_BY_EXTENSION).map((ext) => `.${ext}`),
 ].join(",");
 
-/** The sentence under the picker that says what it takes. */
+/**
+ * The sentence that says what the picker takes, as the upload route refuses with it. The picker
+ * shows the same sentence from the `support.attachments` catalogue, in the viewer's language.
+ */
 export const ATTACHMENT_HINT = "Images, PDF, text, logs, CSV, JSON or archives, up to 10 MB each.";
 
 /** True when `contentType` (without parameters) is on the allowlist. */
@@ -83,12 +86,16 @@ export function resolveAttachmentType(fileName: string, reportedType: string): s
 	return TYPE_BY_EXTENSION[extensionOf(fileName)] ?? null;
 }
 
-/** Why a file cannot be attached, or `null` when it can. Said to the person as is. */
-export function attachmentRejection(file: { name: string; type: string; size: number }): string | null {
-	if (resolveAttachmentType(file.name, file.type) === null) {
-		return `${file.name}: this file type can't be attached. ${ATTACHMENT_HINT}`;
-	}
-	if (file.size <= 0) return `${file.name}: the file is empty.`;
-	if (file.size > MAX_ATTACHMENT_BYTES) return `${file.name}: exceeds the 10 MB limit.`;
+/** Why a file can be refused: a type not on the list, no bytes, or more than the limit. */
+export type AttachmentRejection = "type" | "empty" | "size";
+
+/**
+ * Why a file cannot be attached, or `null` when it can. A reason, not a sentence: the picker says
+ * it in the viewer's language (`support.attachments.reject*`).
+ */
+export function attachmentRejection(file: { name: string; type: string; size: number }): AttachmentRejection | null {
+	if (resolveAttachmentType(file.name, file.type) === null) return "type";
+	if (file.size <= 0) return "empty";
+	if (file.size > MAX_ATTACHMENT_BYTES) return "size";
 	return null;
 }

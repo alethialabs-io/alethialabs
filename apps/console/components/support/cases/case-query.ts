@@ -35,13 +35,6 @@ export const CASE_BUCKETS = ["all", "active", "resolved"] as const;
 
 export type CaseBucket = (typeof CASE_BUCKETS)[number];
 
-/** Chip labels for the bucket group, in display order. */
-export const CASE_BUCKET_LABELS: Record<CaseBucket, string> = {
-	all: "All",
-	active: "Active",
-	resolved: "Resolved",
-};
-
 /**
  * The "My cases" filter state (the shape its zustand store holds). A type alias rather
  * than an interface so it satisfies the store / url-sync generics' `Record` constraints

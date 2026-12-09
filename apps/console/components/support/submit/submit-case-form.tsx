@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { FormProvider } from "react-hook-form";
 import { toast } from "sonner";
@@ -37,48 +38,25 @@ interface SubmitCaseFormProps {
 	defaultEmail?: string;
 }
 
-/** The step rail's accessible name. */
-const STEPPER_LABEL = "New support case";
+/**
+ * The steps that open with their own heading and line of copy, by step id — keys `<id>Title` and
+ * `<id>Description` in `support.submit.copy`.
+ */
+const STEP_IDS = ["type", "area", "severity", "details", "contact"] as const;
 
-/** The heading and one line of copy each step opens with. */
-interface StepCopy {
-	readonly title: string;
-	readonly description: string;
+/** A step id that has its own copy. */
+type StepCopyId = (typeof STEP_IDS)[number];
+
+/** Narrows the engine's step id to one with its own copy and rail label. */
+function isStepCopyId(id: string): id is StepCopyId {
+	return STEP_IDS.some((known) => known === id);
 }
 
-/** Each step's heading, by step id. */
-const STEP_COPY: Readonly<Record<string, StepCopy>> = {
-	type: {
-		title: "What kind of case is this?",
-		description: "This helps us route your case to the right team.",
-	},
-	area: {
-		title: "Which area is this about?",
-		description: "Pick the service or area closest to your issue.",
-	},
-	severity: {
-		title: "How severe is this?",
-		description: "Set the urgency so we can prioritize your case.",
-	},
-	details: {
-		title: "Tell us what's happening",
-		description: "A clear subject and detailed description help us resolve this faster.",
-	},
-	contact: {
-		title: "How should we reach you?",
-		description: "We'll send case updates to this address.",
-	},
-};
-
-/** What a step without its own copy would show; never reached while every step id is above. */
-const FALLBACK_COPY: StepCopy = { title: "New support case", description: "" };
-
-/** Why Continue is disabled on a choice step whose choice is still unmade, by step index. */
-const UNANSWERED_REASON = [
-	"Choose a case type to continue.",
-	"Choose an area to continue.",
-	"Choose a severity to continue.",
-] as const;
+/**
+ * Why Continue is disabled on a choice step whose choice is still unmade, by step index — keys in
+ * `support.submit.unanswered`.
+ */
+const UNANSWERED_REASON = ["type", "area", "severity"] as const;
 
 /**
  * The wizard's frame and its button row — shared with {@link SubmitCaseFormSkeleton}, so the
@@ -94,6 +72,12 @@ const FIRST_STEP_ITEMS: readonly StepperItem[] = submitCaseWizard.steps.map((ste
 	label: step.label,
 	state: index === 0 ? "current" : "todo",
 }));
+
+/** The rail's items with each step's label in the viewer's language (`support.submit.steps`). */
+function useTranslatedItems(items: readonly StepperItem[]): StepperItem[] {
+	const t = useTranslations("support.submit.steps");
+	return items.map((item) => (isStepCopyId(item.id) ? { ...item, label: t(item.id) } : item));
+}
 
 /**
  * Whether the step at `step` (0-based) has an answer to validate at all. A step whose one choice is
@@ -133,6 +117,7 @@ function browserContext(): { consoleUrl: string; userAgent: string } {
  * they are the one thing the draft cannot keep.
  */
 export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
+	const t = useTranslations("support.submit");
 	const [files, setFiles] = useState<File[]>([]);
 	// The wizard calls this when every step passes; it is pointed at the mutation after each render.
 	const fileCase = useRef<(values: SubmitCaseWizardOutput) => void>(() => undefined);
@@ -180,7 +165,8 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
 
 	const step = wizard.current.id;
 	const index = wizard.stepNumber - 1;
-	const copy = STEP_COPY[step] ?? FALLBACK_COPY;
+	const items = useTranslatedItems(wizard.items);
+	const unanswered = UNANSWERED_REASON[index];
 	const answered = stepAnswered(index, wizard.form.getValues());
 	const pending = submit.isPending || submit.isSuccess;
 
@@ -203,14 +189,14 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
 	return (
 		<FormProvider {...wizard.form}>
 			<div className={FRAME} inert={booting} aria-busy={booting || undefined}>
-				<Stepper label={STEPPER_LABEL} items={wizard.items} onSelect={wizard.goTo} />
+				<Stepper label={t("stepperLabel")} items={items} onSelect={wizard.goTo} />
 				{wizard.restored ? <WizardRestoredNotice onStartOver={startOver} /> : null}
 
 				<form onSubmit={onEnter} noValidate>
 					<div className={STEP_BODY}>
 						<WizardStepHeading
-							title={copy.title}
-							description={copy.description}
+							title={isStepCopyId(step) ? t(`copy.${step}Title`) : t("stepperLabel")}
+							description={isStepCopyId(step) ? t(`copy.${step}Description`) : ""}
 							position={wizard.stepNumber}
 							total={wizard.stepCount}
 							level={2}
@@ -234,11 +220,11 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
 							back={wizard.stepNumber > 1 ? wizard.back : null}
 							primary={
 								wizard.isLast
-									? { kind: "submit", label: "Submit case", onPress: () => void wizard.submit() }
-									: { kind: "next", label: "Continue", onPress: () => void wizard.next() }
+									? { kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }
+									: { kind: "next", label: t("continue"), onPress: () => void wizard.next() }
 							}
 							pending={pending}
-							disabledReason={answered ? undefined : UNANSWERED_REASON[index]}
+							disabledReason={answered || unanswered === undefined ? undefined : t(`unanswered.${unanswered}`)}
 						/>
 					</div>
 				</form>
@@ -253,13 +239,14 @@ export function SubmitCaseForm({ orgSlug, defaultEmail }: SubmitCaseFormProps) {
  * placeholder where the primary button stands.
  */
 export function SubmitCaseFormSkeleton() {
-	const copy = STEP_COPY.type ?? FALLBACK_COPY;
+	const t = useTranslations("support.submit");
+	const items = useTranslatedItems(FIRST_STEP_ITEMS);
 	return (
 		<div className={FRAME} aria-busy="true">
-			<Stepper label={STEPPER_LABEL} items={FIRST_STEP_ITEMS} />
+			<Stepper label={t("stepperLabel")} items={items} />
 			<div>
 				<div className={STEP_BODY}>
-					<SectionHeading level={2} title={copy.title} description={copy.description} />
+					<SectionHeading level={2} title={t("copy.typeTitle")} description={t("copy.typeDescription")} />
 					<StepTypeSkeleton />
 				</div>
 				<div className={BUTTON_ROW}>

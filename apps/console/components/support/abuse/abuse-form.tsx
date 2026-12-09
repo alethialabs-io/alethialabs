@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
 import { toast } from "sonner";
@@ -12,12 +13,10 @@ import {
 	abuseReportWizard,
 } from "@/components/support/abuse/abuse-report.wizard";
 import { AttachmentPicker } from "@/components/support/attachment-picker";
-import { ATTACHMENT_HINT } from "@/components/support/attachment-policy";
 import { FieldMessage } from "@/components/support/field-message";
-import { ATTACHMENTS_NOT_KEPT } from "@/components/support/submit/steps/step-details";
+import { useFieldErrorText } from "@/components/support/use-field-error-text";
 import { useSubmitCase } from "@/components/support/use-submit-case";
 import { supportAbuseCategory } from "@/lib/db/schema/enums";
-import { SUPPORT_ABUSE_CATEGORY_LABELS } from "@/lib/validations/support";
 import type { WizardEnvironment, WizardLocation } from "@/lib/wizard/types";
 import { useWizardEngine } from "@/lib/wizard/use-wizard";
 import { Button } from "@repo/ui/button";
@@ -83,12 +82,6 @@ const HINT = "text-xs text-muted-foreground";
  */
 const DESCRIPTION_BOX = "min-h-40";
 
-/** Who is filing the report, relative to the abusive resource. */
-const RELATIONSHIP_LABELS: Record<"third_party" | "affected_party", string> = {
-	affected_party: "I'm directly affected",
-	third_party: "I'm reporting on someone else's behalf",
-};
-
 /**
  * The focused abuse-report form. Collects the abuse-specific fields plus a subject, description and
  * notification email on one page; the fixed parts of every abuse report (type `abuse`, category
@@ -103,6 +96,8 @@ const RELATIONSHIP_LABELS: Record<"third_party" | "affected_party", string> = {
  * (`FieldMessage`), so a message appearing never moves the submit button (F043).
  */
 export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
+	const t = useTranslations("support");
+	const fieldError = useFieldErrorText();
 	// The engine calls this once every field passes; it points at the mutation after each render.
 	const fileReport = useRef<(values: AbuseReportOutput) => void>(() => undefined);
 	// Evidence files. Held beside the form, not in it: a `File` cannot be written into the draft,
@@ -154,19 +149,19 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 
 			<section className={SECTION}>
 				<div className={FIELD}>
-					<Label htmlFor="abuse-category">Category (optional)</Label>
+					<Label htmlFor="abuse-category">{t("abuse.category")}</Label>
 					<Controller
 						control={control}
 						name="abuse.abuseCategory"
 						render={({ field }) => (
 							<Select value={field.value} onValueChange={field.onChange}>
 								<SelectTrigger id="abuse-category" className={cn("w-full", NARROW)}>
-									<SelectValue placeholder="Select a category" />
+									<SelectValue placeholder={t("abuse.categoryPlaceholder")} />
 								</SelectTrigger>
 								<SelectContent>
 									{supportAbuseCategory.enumValues.map((value) => (
 										<SelectItem key={value} value={value}>
-											{SUPPORT_ABUSE_CATEGORY_LABELS[value]}
+											{t(`labels.abuseCategory.${value}`)}
 										</SelectItem>
 									))}
 								</SelectContent>
@@ -176,18 +171,18 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 				</div>
 
 				<div className={FIELD}>
-					<Label htmlFor="abuse-resource">Reported resource (optional)</Label>
+					<Label htmlFor="abuse-resource">{t("abuse.resource")}</Label>
 					<Input
 						id="abuse-resource"
-						placeholder="URL, IP, domain, or resource identifier"
+						placeholder={t("abuse.resourcePlaceholder")}
 						className={NARROW}
 						{...register("abuse.reportedResource")}
 					/>
-					<p className={HINT}>Where you saw the abusive content or activity.</p>
+					<p className={HINT}>{t("abuse.resourceHint")}</p>
 				</div>
 
 				<div className={FIELD}>
-					<Label htmlFor="abuse-relationship">Your relationship</Label>
+					<Label htmlFor="abuse-relationship">{t("abuse.relationship")}</Label>
 					<Controller
 						control={control}
 						name="abuse.reporterRelationship"
@@ -198,10 +193,10 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="affected_party">
-										{RELATIONSHIP_LABELS.affected_party}
+										{t("abuse.relationshipAffected")}
 									</SelectItem>
 									<SelectItem value="third_party">
-										{RELATIONSHIP_LABELS.third_party}
+										{t("abuse.relationshipThirdParty")}
 									</SelectItem>
 								</SelectContent>
 							</Select>
@@ -212,54 +207,54 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 
 			<section className={RULED_SECTION}>
 				<div className={FIELD}>
-					<Label htmlFor="abuse-subject">Subject</Label>
+					<Label htmlFor="abuse-subject">{t("abuse.subject")}</Label>
 					<Input
 						id="abuse-subject"
-						placeholder="Short summary of the report"
+						placeholder={t("abuse.subjectPlaceholder")}
 						aria-invalid={errors.subject ? true : undefined}
 						aria-describedby="abuse-subject-message"
 						{...register("subject")}
 					/>
-					<FieldMessage id="abuse-subject-message" message={errors.subject?.message} />
+					<FieldMessage id="abuse-subject-message" message={fieldError(errors.subject?.message)} />
 				</div>
 
 				<div className={FIELD}>
-					<Label htmlFor="abuse-description">Description</Label>
+					<Label htmlFor="abuse-description">{t("abuse.description")}</Label>
 					<Textarea
 						id="abuse-description"
 						className={DESCRIPTION_BOX}
-						placeholder="Describe the abuse, including any relevant details or evidence…"
+						placeholder={t("abuse.descriptionPlaceholder")}
 						aria-invalid={errors.description ? true : undefined}
 						aria-describedby="abuse-description-message"
 						{...register("description")}
 					/>
-					<FieldMessage id="abuse-description-message" message={errors.description?.message} />
+					<FieldMessage id="abuse-description-message" message={fieldError(errors.description?.message)} />
 				</div>
 
 				<div className={FIELD}>
-					<Label>Evidence (optional)</Label>
+					<Label>{t("abuse.evidence")}</Label>
 					<AttachmentPicker
 						files={files}
 						onChange={setFiles}
 						onReject={(reason) => toast.error(reason)}
 					/>
-					<p className={HINT}>{ATTACHMENTS_NOT_KEPT}</p>
+					<p className={HINT}>{t("attachments.notKept")}</p>
 				</div>
 			</section>
 
 			<section className={RULED_SECTION}>
 				<div className={FIELD}>
-					<Label htmlFor="abuse-email">Notification email</Label>
+					<Label htmlFor="abuse-email">{t("abuse.email")}</Label>
 					<Input
 						id="abuse-email"
 						type="email"
-						placeholder="you@company.com"
+						placeholder={t("abuse.emailPlaceholder")}
 						className={NARROW}
 						aria-invalid={errors.contact?.notifyEmail ? true : undefined}
 						aria-describedby="abuse-email-message"
 						{...register("contact.notifyEmail")}
 					/>
-					<FieldMessage id="abuse-email-message" message={errors.contact?.notifyEmail?.message} />
+					<FieldMessage id="abuse-email-message" message={fieldError(errors.contact?.notifyEmail?.message)} />
 				</div>
 			</section>
 
@@ -267,7 +262,7 @@ export function AbuseForm({ orgSlug, defaultEmail, viewerId }: AbuseFormProps) {
 
 			<div className={BUTTON_ROW}>
 				<Button type="submit" disabled={pending}>
-					{pending ? "Submitting…" : "Submit report"}
+					{pending ? t("abuse.submitting") : t("abuse.submit")}
 				</Button>
 			</div>
 		</form>
@@ -299,14 +294,15 @@ function FieldSkeleton({ control, hint = false, message = false }: { control: st
  * draft note — as their real copy, so they wrap where the page's do.
  */
 function EvidenceSkeleton() {
+	const t = useTranslations("support.attachments");
 	return (
 		<div className={FIELD}>
 			<Skeleton className="h-3.5 w-28" />
 			<div className="space-y-2">
 				<Skeleton className="h-8 w-28 rounded-none" />
-				<p className={HINT}>{ATTACHMENT_HINT}</p>
+				<p className={HINT}>{t("hint")}</p>
 			</div>
-			<p className={HINT}>{ATTACHMENTS_NOT_KEPT}</p>
+			<p className={HINT}>{t("notKept")}</p>
 		</div>
 	);
 }
