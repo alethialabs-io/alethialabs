@@ -45,7 +45,6 @@ import type { ScimBootstrap, ScimConnectionRow } from "@/lib/rpc/procedures/scim
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { SCIM_ADMINS_ONLY, SCIM_UNAVAILABLE, SCIM_UPSELL } from "@/lib/validations/scim";
 import { ConnectionSheet, type ScimPermissions } from "./connection-sheet";
 import { CreateScimSheet, verifiedDomainLine } from "./create-scim-sheet";
 import { IssueCredentialDialog, type IssueTarget } from "./issue-credential-dialog";
@@ -164,16 +163,17 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 	// The moment the section first rendered: expiry states are days apart, so a render-stable clock is enough.
 	const [now] = useState(() => Date.now());
 	const entitled = bootstrap.scim;
+	const tReason = useTranslations("access.scim.reason");
 	const setupReason = !bootstrap.canManage
-		? SCIM_ADMINS_ONLY
+		? tReason("adminsOnly")
 		: !bootstrap.available
-			? SCIM_UNAVAILABLE
+			? tReason("unavailable")
 			: !entitled
-				? SCIM_UPSELL
+				? tReason("upsell")
 				: null;
 	const permissions: ScimPermissions = {
 		issueReason: setupReason,
-		removeReason: bootstrap.canManage ? null : SCIM_ADMINS_ONLY,
+		removeReason: bootstrap.canManage ? null : tReason("adminsOnly"),
 		entitled,
 	};
 	const issueFor = (connection: ScimConnectionRow) =>

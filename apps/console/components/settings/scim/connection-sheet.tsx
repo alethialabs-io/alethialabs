@@ -36,7 +36,6 @@ import { MESSAGES } from "@/i18n/messages";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimConnectionRow, ScimCredentialRow, ScimEndpoints } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
-import { SCIM_TWO_LIVE_REASON } from "@/lib/validations/scim";
 import type { RevokeTarget } from "./revoke-credential-dialog";
 import {
 	connectionBadge,
@@ -238,9 +237,10 @@ function Overview({
 	onDisconnect: () => void;
 }) {
 	const t = useTranslations("access.scim.sheet");
+	const tReason = useTranslations("access.scim.reason");
 	const locale = useLocale();
 	const live = liveCredentials(connection).length;
-	const issueReason = permissions.issueReason ?? (live >= 2 ? SCIM_TWO_LIVE_REASON : null);
+	const issueReason = permissions.issueReason ?? (live >= 2 ? tReason("twoLive") : null);
 	const banner = expiryBanner(label, expiryState(connection, now), locale);
 	const hint = rotationHint(label, connection.credentials, locale);
 	const columns = credentialColumns({
