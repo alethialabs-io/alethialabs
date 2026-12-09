@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // What `get_plan_result` says about a plan beyond the in-app plan result: how many resources it adds,
-// changes and destroys, the digest its verify receipt signed, and how much the environment's monthly
-// cost moves if it is applied.
+// changes and destroys, the digest its verify receipt signed, how much the environment's monthly
+// cost moves if it is applied, and the OpenTofu engine it asked for, ran and why (IAC-P2f).
 
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
@@ -12,6 +12,7 @@ import { currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { type Tx, withActorScope } from "@/lib/db";
 import { environmentCost, projects } from "@/lib/db/schema";
+import { planIacEngine } from "@/lib/iac-engine/metadata";
 import { parsePlanJSON } from "@/lib/plan/parse-plan";
 import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 import type { PlanFacts } from "./reads";
@@ -89,5 +90,6 @@ export async function readPlanFacts(jobId: string): Promise<PlanFacts> {
 		...planCounts(metadata?.plan_result),
 		plan_sha256: digest && SHA256_HEX.test(digest) ? digest : null,
 		monthly_cost_delta: await planCostDelta(actor, jobId),
+		iac_engine: planIacEngine(metadata),
 	};
 }

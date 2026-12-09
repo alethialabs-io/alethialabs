@@ -270,6 +270,17 @@ describe("get_resource", () => {
 });
 
 describe("get_plan_result", () => {
+	/** A plan on a pinned, out-of-support engine, as readPlanFacts reports it (IAC-P2f). */
+	const ENGINE = {
+		requested: "1.9.0",
+		resolved: "1.9.0",
+		ran: "1.9.0",
+		step: "pin" as const,
+		reason: "pinned on this environment",
+		raised: false,
+		warnings: [{ code: "engine_eol", level: "warning" as const, message: "OpenTofu 1.9.0 is past upstream support." }],
+	};
+
 	it("joins the in-app plan result with the counts, digest and cost change, the result read first", async () => {
 		const order: string[] = [];
 		const d = deps({
@@ -285,6 +296,7 @@ describe("get_plan_result", () => {
 					destroys: 0,
 					plan_sha256: "a".repeat(64),
 					monthly_cost_delta: { amount_minor: 1250, currency: "USD" },
+					iac_engine: ENGINE,
 				};
 			}),
 		});
@@ -300,6 +312,7 @@ describe("get_plan_result", () => {
 			verify_result: { verdict: "pass" },
 			plan_sha256: "a".repeat(64),
 			output_keys: ["plan_result"],
+			iac_engine: ENGINE,
 		});
 		expect(order).toEqual(["result", "facts"]);
 	});
@@ -307,7 +320,7 @@ describe("get_plan_result", () => {
 	it("answers a plan with no verify report as null", async () => {
 		const d = deps({
 			getPlanResult: vi.fn(async () => ({ status: "QUEUED", error: null, output_keys: [], verify_verdict: null, verify_result: null })),
-			planFacts: vi.fn(async () => ({ adds: null, changes: null, destroys: null, plan_sha256: null, monthly_cost_delta: null })),
+			planFacts: vi.fn(async () => ({ adds: null, changes: null, destroys: null, plan_sha256: null, monthly_cost_delta: null, iac_engine: null })),
 		});
 		expect(await call(d, "get_plan_result", { job_id: "plan-1" })).toMatchObject({ verify_result: null, adds: null });
 	});
