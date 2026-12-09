@@ -15,6 +15,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Info, Layers, MoreHorizontal, Plus, Shield, ShieldAlert } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useCallback, useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -79,8 +80,6 @@ import {
   facetCounts,
   grantRoleLabel,
   normalizeAccessQuery,
-  reachLabel,
-  SCOPE_LEVEL,
 } from "./access-filters";
 import { AccessNoAccess } from "./access-no-access";
 import { Combobox } from "./combobox";
@@ -88,15 +87,16 @@ import { Combobox } from "./combobox";
 /** Every read a grant write shows in: the grants list, the role catalog's grant counts. */
 const GRANT_READS = [orpc.members.key()];
 
-/** What a grant's scope reads as when its resource is not in the option lists (R6 F-19). */
-const UNKNOWN_RESOURCE_LABEL = "Unknown resource";
+/** The scope types a grant can name, in the scope picker's order. */
+const SCOPE_TYPES = ["org", "project", "runner", "cloud_identity"] as const;
 
-const SCOPE_OPTIONS = [
-  { value: "org", label: "Entire organization" },
-  { value: "project", label: "A Project" },
-  { value: "runner", label: "A runner" },
-  { value: "cloud_identity", label: "A cloud account" },
-];
+/** One of {@link SCOPE_TYPES}. */
+type ScopeType = (typeof SCOPE_TYPES)[number];
+
+/** Whether `value` is a scope type the copy names. */
+function isScopeType(value: string): value is ScopeType {
+  return SCOPE_TYPES.some((type) => type === value);
+}
 
 /**
  * The Access surface. When `projectId` is given the grants list and the grant builder are scoped
@@ -152,15 +152,19 @@ export function AccessManager({
   const { inputRef, shortcut } = useListSearchShortcut();
   const [deleting, setDeleting] = useState<AccessGrantListRow | null>(null);
   // What the revoke confirmation is RENDERING, which outlives `deleting` by one close.
-  const [revokingCopy, setRevokingCopy] = useState({ what: "this grant", who: "this member" });
+  const t = useTranslations("access.grants");
+  const [revokingCopy, setRevokingCopy] = useState(() => ({ what: t("thisGrant"), who: t("thisMember") }));
   /** Opens the revoke confirmation for `g`, naming the grant and who holds it. */
-  const askRevoke = useCallback((g: AccessGrantListRow) => {
-    setRevokingCopy({
-      what: g.roleName ? roleDisplayName(g.roleName) : (g.permissionKey ?? "this grant"),
-      who: g.principalLabel,
-    });
-    setDeleting(g);
-  }, []);
+  const askRevoke = useCallback(
+    (g: AccessGrantListRow) => {
+      setRevokingCopy({
+        what: g.roleName ? roleDisplayName(g.roleName) : (g.permissionKey ?? t("thisGrant")),
+        who: g.principalLabel,
+      });
+      setDeleting(g);
+    },
+    [t],
+  );
 
   // Custom-scoped grants are Enterprise. Without the entitlement the page body is the upsell, so
   // both reads stay disabled; a route that already learned the viewer may not read them (forbidden)
@@ -200,12 +204,12 @@ export function AccessManager({
     // A scoped id the option lists do not name (deleted, or not visible to this viewer) reads as
     // "Unknown resource" — never a UUID fragment nobody can act on (R6 F-19).
     return (type: string, id: string | null) =>
-      id ? (map.get(`${type}:${id}`) ?? UNKNOWN_RESOURCE_LABEL) : "—";
-  }, [options]);
+      id ? (map.get(`${type}:${id}`) ?? t("unknownResource")) : "—";
+  }, [options, t]);
 
   const revocation = useActionMutation(revokeGrant, {
     invalidates: GRANT_READS,
-    successMessage: "Access revoked",
+    successMessage: t("revoked"),
   });
   /** The grant a revoke is in flight for: its row menu is closed until it settles. */
   const revokingId = revocation.isPending ? revocation.variables?.id : undefined;
@@ -228,7 +232,7 @@ export function AccessManager({
         id: "principal",
         // "Member or team", the builder's own label for the same field (R6 E-25): "Principal" was
         // the only place in Settings that named a member that way.
-        header: "Member or team",
+        header: t("col.principal"),
         enableSorting: false,
         cell: ({ row }) => {
           const g = row.original;
@@ -242,7 +246,7 @@ export function AccessManager({
                   {g.principalLabel}
                 </span>
                 <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-                  {g.principalType === "team" ? "Team" : "Member"}
+                  {g.principalType === "team" ? t("team") : t("member")}
                 </span>
               </div>
             </div>
@@ -251,7 +255,7 @@ export function AccessManager({
       },
       {
         id: "role",
-        header: "Role",
+        header: t("col.role"),
         enableSorting: false,
         cell: ({ row }) => {
           const g = row.original;
@@ -270,7 +274,7 @@ export function AccessManager({
               {/* A deny is the one thing on this row that changes its meaning, so it reads
                   through the SHARED status device rather than a local pill. */}
               {g.effect === "deny" && (
-                <StatusBadge status="deny" tier="failed" label="Deny" />
+                <StatusBadge status="deny" tier="failed" label={t("effect.deny")} />
               )}
             </div>
           );
@@ -278,7 +282,7 @@ export function AccessManager({
       },
       {
         id: "scope",
-        header: "Scope",
+        header: t("col.scope"),
         enableSorting: false,
         cell: ({ row }) => {
           const g = row.original;
@@ -286,11 +290,11 @@ export function AccessManager({
             <div className="flex flex-col">
               <span className="text-foreground">
                 {g.resourceType === "org"
-                  ? "Organization"
+                  ? t("organization")
                   : resourceLabel(g.resourceType, g.resourceId)}
               </span>
               <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
-                {SCOPE_LEVEL[g.resourceType] ?? g.resourceType}
+                {isScopeType(g.resourceType) ? t(`scopeLevel.${g.resourceType}`) : g.resourceType}
               </span>
             </div>
           );
@@ -298,17 +302,17 @@ export function AccessManager({
       },
       {
         id: "reach",
-        header: "Effective reach",
+        header: t("col.reach"),
         enableSorting: false,
         cell: ({ row }) => (
           <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-            {reachLabel(row.original.resourceType)}
+            {isScopeType(row.original.resourceType) ? t(`reach.${row.original.resourceType}`) : "—"}
           </span>
         ),
       },
       {
         accessorKey: "createdAt",
-        header: "Granted",
+        header: t("col.granted"),
         cell: ({ row }) => (
           <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
             {/* WHEN the row was read comes from the payload, never from this renderer, so the
@@ -331,7 +335,7 @@ export function AccessManager({
                     variant="ghost"
                     size="icon"
                     className="size-7"
-                    aria-label={`Manage grant for ${row.original.principalLabel}`}
+                    aria-label={t("manageFor", { name: row.original.principalLabel })}
                     aria-busy={revokingId === row.original.id || undefined}
                     disabled={revokingId === row.original.id}
                   >
@@ -345,7 +349,7 @@ export function AccessManager({
                   disabledReason={writeReason}
                   onClick={() => askRevoke(row.original)}
                 >
-                  Revoke access
+                  {t("revokeAccess")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -353,7 +357,7 @@ export function AccessManager({
         ),
       },
     ],
-    [resourceLabel, revokingId, writeReason, askRevoke],
+    [resourceLabel, revokingId, writeReason, askRevoke, t],
   );
 
   return (
@@ -362,24 +366,9 @@ export function AccessManager({
       <div className="mb-[18px] flex gap-3 rounded-lg border border-border bg-surface-sunken p-4">
         <Info size={16} className="mt-0.5 shrink-0 text-text-tertiary" />
         <p className="text-ui-sm leading-relaxed text-text-secondary">
-          {projectId ? (
-            <>
-              <b className="font-medium text-text-primary">
-                Grants on this Project.
-              </b>{" "}
-              These bind a member or team to a role or permission on this Project
-              alone. Org-wide grants also apply here but are managed in
-              organization settings.
-            </>
-          ) : (
-            <>
-              <b className="font-medium text-text-primary">
-                Org → Project inheritance.
-              </b>{" "}
-              A grant on the org applies everywhere; a grant on a single Project
-              is exact. Lower scopes can add access, never remove it.
-            </>
-          )}
+          {t.rich(projectId ? "noteProject" : "noteOrg", {
+            b: (chunks) => <b className="font-medium text-text-primary">{chunks}</b>,
+          })}
         </p>
       </div>
 
@@ -391,8 +380,8 @@ export function AccessManager({
         <PeopleListSkeleton facets={projectId ? 2 : 3} columns={6} />
       ) : grantsList.query.isError && grantsList.query.data === undefined ? (
         <RegionError
-          title="Couldn't load access grants"
-          description="The grant list didn't load. No access was changed."
+          title={t("loadFailedTitle")}
+          description={t("loadFailedDescription")}
           onRetry={() => void grantsList.query.refetch()}
         />
       ) : (
@@ -401,7 +390,7 @@ export function AccessManager({
             search={{
               value: filters.search,
               onChange: (v) => set("search", v),
-              placeholder: "Search member, team or scope…",
+              placeholder: t("search"),
               inputRef,
               shortcut,
             }}
@@ -411,38 +400,38 @@ export function AccessManager({
                 ? []
                 : [
                     {
-                      label: "Scope",
+                      label: t("col.scope"),
                       icon: Layers,
-                      options: Object.keys(SCOPE_LEVEL).map((value) => ({
+                      options: SCOPE_TYPES.map((value) => ({
                         value,
-                        label: SCOPE_LEVEL[value] ?? value,
+                        label: t(`scopeLevel.${value}`),
                         hint: String(counts.scopes[value] ?? 0),
                       })),
                       value: filters.scopes,
                       onChange: (next: string[]) => set("scopes", next),
-                      searchPlaceholder: "Filter scope…",
-                      emptyText: "No scopes.",
+                      searchPlaceholder: t("filterScope"),
+                      emptyText: t("noScopes"),
                     },
                   ]),
               {
-                label: "Effect",
+                label: t("effectLabel"),
                 icon: ShieldAlert,
                 options: EFFECT_OPTIONS.map((o) => ({
                   value: o.value,
-                  label: o.label,
+                  label: t(`effect.${o.value}`),
                   hint: String(counts.effects[o.value] ?? 0),
                 })),
                 value: filters.effects,
                 onChange: (next: string[]) => set("effects", next),
-                searchPlaceholder: "Filter effect…",
-                emptyText: "No effects.",
+                searchPlaceholder: t("filterEffect"),
+                emptyText: t("noEffects"),
               },
             ]}
             extra={
               /* Roles are an open-ended entity list (built-ins + every custom role + direct
                  permission grants), so this is a searchable MultiCombobox, not a facet popover. */
               <MultiCombobox
-                placeholder="All roles"
+                placeholder={t("allRoles")}
                 icon={Shield}
                 className="w-[190px]"
                 options={Object.keys(counts.roles)
@@ -461,7 +450,7 @@ export function AccessManager({
               <DisabledReason reason={writeReason}>
                 <Button size="sm" onClick={() => setCreating(true)}>
                   <Plus size={13} />
-                  Add grant
+                  {t("add")}
                 </Button>
               </DisabledReason>
             }
@@ -475,11 +464,8 @@ export function AccessManager({
           <Sheet open={creating} onOpenChange={setCreating}>
             <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl">
               <SheetHeader className="gap-1 border-b border-border/60 p-5">
-                <SheetTitle className="font-display text-base">New grant</SheetTitle>
-                <SheetDescription className="text-xs">
-                  Bind a member or team to a role or permission on a scope. Inheritance is computed
-                  from the scope you pick.
-                </SheetDescription>
+                <SheetTitle className="font-display text-base">{t("newTitle")}</SheetTitle>
+                <SheetDescription className="text-xs">{t("newDescription")}</SheetDescription>
               </SheetHeader>
               <div className="p-5">
                 {options ? (
@@ -492,8 +478,8 @@ export function AccessManager({
                   />
                 ) : optionsQuery.isError ? (
                   <RegionError
-                    title="Couldn't load what can be granted"
-                    description="The members, roles and resources a grant can name didn't load, so a grant can't be built yet. No access was changed."
+                    title={t("optionsFailedTitle")}
+                    description={t("optionsFailedDescription")}
                     onRetry={() => void optionsQuery.refetch()}
                   />
                 ) : (
@@ -504,18 +490,18 @@ export function AccessManager({
           </Sheet>
 
           {filtered.length === 0 && grantsList.universeEmpty === false ? (
-            <FilterEmpty noun="grants" onClear={reset} />
+            <FilterEmpty noun="grants" onClear={reset} title={t("filterEmpty")} clearLabel={t("clearFilters")} />
           ) : filtered.length === 0 ? (
             <EmptyState
               className="border border-border bg-surface-sunken"
               icon={<Shield />}
-              title="No grants yet"
-              description="Add a grant to bind a member or team to a role."
+              title={t("emptyTitle")}
+              description={t("emptyDescription")}
               action={
                 writeReason === null ? (
                   <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
                     <Plus size={13} />
-                    Add grant
+                    {t("add")}
                   </Button>
                 ) : undefined
               }
@@ -542,10 +528,10 @@ export function AccessManager({
         onOpenChange={(o) => {
           if (!o) setDeleting(null);
         }}
-        title={`Revoke ${revokingCopy.what} from ${revokingCopy.who}?`}
-        description={`${revokingCopy.who} loses this access immediately. Access from other grants is unaffected. This cannot be undone.`}
-        confirmLabel="Revoke access"
-        pendingLabel="Revoking…"
+        title={t("revokeTitle", { what: revokingCopy.what, who: revokingCopy.who })}
+        description={t("revokeDescription", { who: revokingCopy.who })}
+        confirmLabel={t("revokeAccess")}
+        pendingLabel={t("revoking")}
         severity={{ level: "confirm" }}
         mutation={revocation}
         variables={deleting ? { id: deleting.id } : null}
@@ -554,8 +540,16 @@ export function AccessManager({
   );
 }
 
+/** The sentences the grant builder's form refuses a missing choice with. */
+interface GrantFormMessages {
+  pickPrincipal: string;
+  pickRole: string;
+  pickPermission: string;
+  pickResource: string;
+}
+
 /** The grant builder's form: what is granted, to whom, where. */
-const grantFormSchema = z
+const grantFormSchema = (m: GrantFormMessages) => z
   .object({
     principalId: z.string(),
     effect: z.enum(["allow", "deny"]),
@@ -570,19 +564,19 @@ const grantFormSchema = z
   // the form would reveal its missing choices one press at a time.
   .superRefine((v, ctx) => {
     if (v.principalId === "") {
-      ctx.addIssue({ code: "custom", path: ["principalId"], message: "Pick a member or team." });
+      ctx.addIssue({ code: "custom", path: ["principalId"], message: m.pickPrincipal });
     }
     if (v.mode === "role" && v.roleId === "") {
-      ctx.addIssue({ code: "custom", path: ["roleId"], message: "Pick a role." });
+      ctx.addIssue({ code: "custom", path: ["roleId"], message: m.pickRole });
     }
     if (v.mode === "permission" && v.permissionKey === "") {
-      ctx.addIssue({ code: "custom", path: ["permissionKey"], message: "Pick a permission." });
+      ctx.addIssue({ code: "custom", path: ["permissionKey"], message: m.pickPermission });
     }
     if (v.scopeType !== "org" && v.resourceId === "") {
-      ctx.addIssue({ code: "custom", path: ["resourceId"], message: "Pick what this grant applies to." });
+      ctx.addIssue({ code: "custom", path: ["resourceId"], message: m.pickResource });
     }
   });
-type GrantForm = z.infer<typeof grantFormSchema>;
+type GrantForm = z.infer<ReturnType<typeof grantFormSchema>>;
 
 /** The builder fields a server field error may name. */
 const GRANT_FIELDS = ["principalId", "roleId", "permissionKey", "resourceId"] as const;
@@ -629,8 +623,19 @@ function GrantBuilder({
     resourceError: useId(),
     effect: useId(),
   };
+  const t = useTranslations("access.grants");
+  const schema = useMemo(
+    () =>
+      grantFormSchema({
+        pickPrincipal: t("pickPrincipal"),
+        pickRole: t("pickRole"),
+        pickPermission: t("pickPermission"),
+        pickResource: t("pickResource"),
+      }),
+    [t],
+  );
   const form = useForm<GrantForm>({
-    resolver: zodResolver(grantFormSchema),
+    resolver: zodResolver(schema),
     defaultValues: {
       principalId: "",
       effect: "allow",
@@ -646,7 +651,7 @@ function GrantBuilder({
 
   const grant = useActionMutation(assignGrant, {
     invalidates: GRANT_READS,
-    successMessage: "Access granted",
+    successMessage: t("granted"),
     form: { instance: form, fields: GRANT_FIELDS },
     onRefusal: (error) =>
       form.setError("root.server", { type: "server", message: error.message }),
@@ -655,7 +660,7 @@ function GrantBuilder({
 
   const principalOpts = options.principals.map((p) => ({
     value: p.id,
-    label: p.type === "team" ? `${p.label} · team` : p.label,
+    label: p.type === "team" ? t("teamSuffix", { name: p.label }) : p.label,
   }));
   const permissionOpts = options.permissions.map((p) => ({
     value: p.key,
@@ -671,7 +676,7 @@ function GrantBuilder({
 
   // The preview reads the CURRENT choices and appears once they name a complete grant.
   const preview = useMemo(() => {
-    const parsed = grantFormSchema.safeParse(values);
+    const parsed = schema.safeParse(values);
     if (!parsed.success) return null;
     const v = parsed.data;
     const pName = options.principals.find((p) => p.id === v.principalId)?.label ?? "—";
@@ -680,9 +685,10 @@ function GrantBuilder({
         ? (options.roles.find((r) => r.id === v.roleId)?.name ?? "—")
         : v.permissionKey;
     const sName =
-      v.scopeType === "org" ? "the organization" : resourceLabel(v.scopeType, v.resourceId);
-    return { pName, wName, sName, reach: reachLabel(v.scopeType) };
-  }, [values, options, resourceLabel]);
+      v.scopeType === "org" ? t("theOrganization") : resourceLabel(v.scopeType, v.resourceId);
+    const reach = isScopeType(v.scopeType) ? t(`reach.${v.scopeType}`) : "—";
+    return { pName, wName, sName, reach };
+  }, [values, options, resourceLabel, schema, t]);
 
   const submit = form.handleSubmit((v) => {
     const principal = options.principals.find((p) => p.id === v.principalId);
@@ -702,7 +708,7 @@ function GrantBuilder({
   return (
     <form
       noValidate
-      aria-label="New grant"
+      aria-label={t("newTitle")}
       onSubmit={(e) => void submit(e)}
     >
 
@@ -710,7 +716,7 @@ function GrantBuilder({
         <div className="grid gap-3">
           <div>
             <div id={ids.principal} className="mb-1.5 text-ui-xs text-text-tertiary">
-              Member or team
+              {t("col.principal")}
             </div>
             <Controller
               control={form.control}
@@ -720,7 +726,7 @@ function GrantBuilder({
                   options={principalOpts}
                   value={field.value}
                   onChange={field.onChange}
-                  placeholder="Select a member or team…"
+                  placeholder={t("selectPrincipal")}
                   labelledBy={ids.principal}
                   describedBy={errors.principalId ? ids.principalError : undefined}
                   invalid={Boolean(errors.principalId)}
@@ -732,19 +738,19 @@ function GrantBuilder({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span id={ids.grant} className="text-ui-xs text-text-tertiary">
-                Grant
+                {t("grant")}
               </span>
               <Controller
                 control={form.control}
                 name="mode"
                 render={({ field }) => (
                   <Toggle
-                    label="Grant a role or a single permission"
+                    label={t("modeLabel")}
                     value={field.value}
                     onChange={field.onChange}
                     options={[
-                      { value: "role", label: "Role" },
-                      { value: "permission", label: "Permission" },
+                      { value: "role", label: t("mode.role") },
+                      { value: "permission", label: t("mode.permission") },
                     ]}
                   />
                 )}
@@ -756,14 +762,14 @@ function GrantBuilder({
                 name="roleId"
                 render={({ field }) => (
                   <SettingsSelect
-                    aria-label="Role"
+                    aria-label={t("col.role")}
                     value={field.value}
                     onChange={field.onChange}
                     options={[
-                      { value: "", label: "Select a role…" },
+                      { value: "", label: t("selectRole") },
                       ...options.roles.map((r) => ({
                         value: r.id,
-                        label: r.builtin ? `${roleDisplayName(r.name, true)} (built-in)` : r.name,
+                        label: r.builtin ? t("builtIn", { name: roleDisplayName(r.name, true) }) : r.name,
                       })),
                     ]}
                   />
@@ -778,7 +784,7 @@ function GrantBuilder({
                     options={permissionOpts}
                     value={field.value}
                     onChange={field.onChange}
-                    placeholder="Select a permission…"
+                    placeholder={t("selectPermission")}
                     labelledBy={ids.grant}
                     describedBy={errors.permissionKey ? ids.whatError : undefined}
                     invalid={Boolean(errors.permissionKey)}
@@ -790,7 +796,7 @@ function GrantBuilder({
           </div>
           <div>
             <div id={ids.scope} className="mb-1.5 text-ui-xs text-text-tertiary">
-              Scope
+              {t("col.scope")}
             </div>
             {projectId ? (
               // Fixed to this project — the list is already project-scoped.
@@ -807,14 +813,14 @@ function GrantBuilder({
                   name="scopeType"
                   render={({ field }) => (
                     <SettingsSelect
-                      aria-label="Scope"
+                      aria-label={t("col.scope")}
                       value={field.value}
                       onChange={(v) => {
                         field.onChange(v);
                         form.setValue("resourceId", "");
                         form.clearErrors("resourceId");
                       }}
-                      options={SCOPE_OPTIONS}
+                      options={SCOPE_TYPES.map((value) => ({ value, label: t(`scopeOption.${value}`) }))}
                     />
                   )}
                 />
@@ -828,7 +834,7 @@ function GrantBuilder({
                           options={resourceOpts}
                           value={field.value}
                           onChange={field.onChange}
-                          placeholder="Select a resource…"
+                          placeholder={t("selectResource")}
                           labelledBy={ids.scope}
                           describedBy={errors.resourceId ? ids.resourceError : undefined}
                           invalid={Boolean(errors.resourceId)}
@@ -845,19 +851,19 @@ function GrantBuilder({
 
         <div className="mt-3 flex items-center gap-2">
           <span id={ids.effect} className="text-ui-xs text-text-tertiary">
-            Effect
+            {t("effectLabel")}
           </span>
           <Controller
             control={form.control}
             name="effect"
             render={({ field }) => (
               <Toggle
-                label="Effect"
+                label={t("effectLabel")}
                 value={field.value}
                 onChange={field.onChange}
                 options={[
-                  { value: "allow", label: "Allow" },
-                  { value: "deny", label: "Deny" },
+                  { value: "allow", label: t("effect.allow") },
+                  { value: "deny", label: t("effect.deny") },
                 ]}
               />
             )}
@@ -869,11 +875,13 @@ function GrantBuilder({
         <div className="mt-3 flex items-start gap-2 rounded-md border border-border bg-surface-sunken px-3 py-2.5">
           <Info size={13} className="mt-0.5 shrink-0 text-text-tertiary" />
           <span className="text-ui-sm text-text-secondary">
-            <b className="font-medium text-text-primary">{preview.pName}</b>{" "}
-            will {effect}{" "}
-            <b className="font-medium text-text-primary">{preview.wName}</b> on{" "}
-            <b className="font-medium text-text-primary">{preview.sName}</b> —{" "}
-            {preview.reach.toLowerCase()}.
+            {t.rich(effect === "deny" ? "preview.deny" : "preview.allow", {
+              p: preview.pName,
+              w: preview.wName,
+              s: preview.sName,
+              reach: preview.reach.toLowerCase(),
+              b: (chunks) => <b className="font-medium text-text-primary">{chunks}</b>,
+            })}
           </span>
         </div>
       )}
@@ -882,10 +890,10 @@ function GrantBuilder({
 
       <div className="mt-3 flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" disabled={grant.isPending} onClick={onCancel}>
-          Cancel
+          {t("cancel")}
         </Button>
         <Button type="submit" size="sm" disabled={grant.isPending} aria-busy={grant.isPending}>
-          {grant.isPending ? "Adding…" : "Add grant"}
+          {grant.isPending ? t("adding") : t("add")}
         </Button>
       </div>
     </form>
