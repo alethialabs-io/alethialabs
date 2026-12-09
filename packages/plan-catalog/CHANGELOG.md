@@ -1,5 +1,11 @@
 # @repo/plan-catalog
 
+## 2.1.1
+
+### Patch Changes
+
+- 2222e69: Bulgarian plan taglines rewritten in plain, natural Bulgarian (no calques); Enterprise's price label reads „По запитване“, and custom roles are „Собствени роли“ as on the pricing page.
+
 ## 2.1.0
 
 ### Minor Changes
